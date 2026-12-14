@@ -17,6 +17,26 @@ import {
 
 const SUBTITLE_FIRST_BATCH = 120;
 const TRANSCRIPT_APPEND_BATCH = 200;
+export const SUBTITLE_SCROLL_EXIT_LITE_ATTR = "data-scroll-exit-lite";
+export const SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD = 120;
+
+export function syncSubtitleScrollExitLiteState(
+  listEl: HTMLElement | null | undefined,
+  itemCount: number
+): void {
+  if (!listEl) {
+    return;
+  }
+  if (itemCount >= SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD) {
+    if (listEl.getAttribute(SUBTITLE_SCROLL_EXIT_LITE_ATTR) !== "1") {
+      listEl.setAttribute(SUBTITLE_SCROLL_EXIT_LITE_ATTR, "1");
+    }
+    return;
+  }
+  if (listEl.hasAttribute(SUBTITLE_SCROLL_EXIT_LITE_ATTR)) {
+    listEl.removeAttribute(SUBTITLE_SCROLL_EXIT_LITE_ATTR);
+  }
+}
 
 interface SubtitleAppendTask {
   listEl: HTMLElement;
@@ -129,6 +149,9 @@ function insertReadingSubtitleRange(
     if (indexStr !== undefined) {
       registerSubtitleItem(listEl, Number(indexStr), child);
     }
+  }
+  if (listEl.children.length >= SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD) {
+    syncSubtitleScrollExitLiteState(listEl, listEl.children.length);
   }
 }
 

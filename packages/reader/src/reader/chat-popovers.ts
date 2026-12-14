@@ -86,6 +86,36 @@ function resolveFocusTarget(target: ChatSurfaceFocusResolver | undefined): HTMLE
   return resolved ?? null;
 }
 
+const CHAT_ACTIVE_SHEET_ATTR = "data-chat-active-sheet";
+const CHAT_SHEET_OPEN_ATTR = "data-chat-sheet-open";
+
+export function syncChatSheetStateAttributes(
+  sheetEl: HTMLElement | null | undefined,
+  activeSheetId: string | null,
+  options?: { onlyIfActiveId?: string }
+): void {
+  if (!sheetEl) {
+    return;
+  }
+  const chatRoot = sheetEl.closest<HTMLElement>(".biliscript-reading-chat");
+  const scriptPanel = sheetEl.closest<HTMLElement>(".biliscript-reading-script-panel");
+  if (activeSheetId) {
+    chatRoot?.setAttribute(CHAT_ACTIVE_SHEET_ATTR, activeSheetId);
+    scriptPanel?.setAttribute(CHAT_SHEET_OPEN_ATTR, "1");
+    return;
+  }
+  if (
+    options?.onlyIfActiveId &&
+    chatRoot &&
+    chatRoot.hasAttribute(CHAT_ACTIVE_SHEET_ATTR) &&
+    chatRoot.getAttribute(CHAT_ACTIVE_SHEET_ATTR) !== options.onlyIfActiveId
+  ) {
+    return;
+  }
+  chatRoot?.removeAttribute(CHAT_ACTIVE_SHEET_ATTR);
+  scriptPanel?.removeAttribute(CHAT_SHEET_OPEN_ATTR);
+}
+
 function clearSheetClosingState(sheetEl: HTMLElement): void {
   sheetEl.removeAttribute("data-biliscript-closing");
   sheetEl.inert = false;
@@ -155,6 +185,24 @@ export function createChatSurfaceStack(): ChatSurfaceStack {
         clearSheetClosingState(entry.element);
       }
     }
+  }
+
+  function syncSheetHostState(sheetEl: HTMLElement): void {
+    const scope = sheetEl.parentElement;
+    let activeSheetId: string | null = null;
+    for (const entry of surfaces.values()) {
+      if (entry.kind !== "sheet" || !entry.element) {
+        continue;
+      }
+      if (scope && entry.element.parentElement !== scope) {
+        continue;
+      }
+      if (isSurfaceOpen(entry)) {
+        activeSheetId = entry.id;
+        break;
+      }
+    }
+    syncChatSheetStateAttributes(sheetEl, activeSheetId);
   }
 
   function containsEventTarget(spec: ChatSurfaceSpec, target: Element): boolean {
@@ -243,6 +291,7 @@ export function createChatSurfaceStack(): ChatSurfaceStack {
         clearSheetClosingState(el);
       }
       el.hidden = false;
+      syncSheetHostState(el);
       syncTriggerState(spec, true);
       spec.onOpen?.(opts);
       if (!wasOpen && scope && supportsWebAnimations(el)) {
@@ -306,6 +355,7 @@ export function createChatSurfaceStack(): ChatSurfaceStack {
       }
       clearSheetClosingState(el);
       el.hidden = true;
+      syncSheetHostState(el);
       syncTriggerState(spec, false);
       if (!wasOpen) {
         return;

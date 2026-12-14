@@ -51,7 +51,10 @@ import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript
 import { createNumberFlow, type NumberFlowController } from "@biliscript/reader/ui/number-flow";
 import { getNoteExportActionVisual } from "@biliscript/reader/ui/note-export-visual";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
-import type { ChatSurfaceStack } from "@biliscript/reader/reader/chat-popovers";
+import {
+  syncChatSheetStateAttributes,
+  type ChatSurfaceStack
+} from "@biliscript/reader/reader/chat-popovers";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
 import { formatNoteDraftCharCountText, syncNoteDraftHeaderUi } from "./note-draft-header-ui.js";
 import {
@@ -448,6 +451,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
       return;
     }
     drawer.hidden = false;
+    syncChatSheetStateAttributes(drawer, surfaceId);
     els.triggerBtn?.setAttribute("aria-expanded", "true");
     els.triggerBtn?.classList.add("is-active");
     ensureModeSegmentedControlCurrent();
@@ -492,6 +496,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     const savePromise = dirty ? flushPendingSave() : null;
     syncMeta();
     drawer.hidden = true;
+    syncChatSheetStateAttributes(drawer, null, { onlyIfActiveId: surfaceId });
     els.triggerBtn?.setAttribute("aria-expanded", "false");
     els.triggerBtn?.classList.remove("is-active");
     syncReaderUndoCapsuleLayout();

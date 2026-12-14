@@ -57,7 +57,8 @@ import {
   calibrateReadingSubtitleItemEstimate,
   cancelReadingSubtitleAppend,
   findFirstVisibleChildIndex,
-  startReadingSubtitleAppendTask
+  startReadingSubtitleAppendTask,
+  syncSubtitleScrollExitLiteState
 } from "@biliscript/reader/reader/batched-render";
 import { beginReaderAsrSetupFlow } from "./setup-resume.js";
 import { bindOfflineAsrBannerBus, syncOfflineAsrBanner } from "./offline-asr-banner.js";
@@ -834,6 +835,7 @@ function resetSubtitleSurface(listEl: HTMLElement, mode: SubtitleSurfaceMode): v
     stage2RenderedRows.delete(listEl);
   }
   surfaceModes.set(listEl, mode);
+  listEl.setAttribute("data-surface-mode", mode);
 }
 
 export function projectSubtitleList(options?: { searchQuery?: string }): void {
@@ -871,9 +873,11 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
         resetSubtitleSurface(subtitleList, "transcribe-search");
         const renderableItems = getRenderableReadingSubtitleItems();
         let matchedHtml = "";
+        let matchedCount = 0;
         for (const item of renderableItems) {
           if (findLiteralMatches(item.content, searchQuery).length > 0) {
             matchedHtml += buildReadingSubtitleItemHtml(item, withHours);
+            matchedCount += 1;
           }
         }
         if (matchedHtml) {
@@ -885,6 +889,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
           )}</div>`;
         }
         subtitleList.scrollTop = 0;
+        syncSubtitleScrollExitLiteState(subtitleList, matchedCount);
         syncScrollTopRecedeState(subtitleList);
         subtitleScrollFollow.guardLayoutReset();
         return;
@@ -914,6 +919,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
             prefix += 1;
           }
           if (prefix === prevRows.length && prefix === nextRows.length) {
+            syncSubtitleScrollExitLiteState(subtitleList, stage2Items.length);
             return;
           }
 
@@ -1001,6 +1007,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
             restoreStage2ScrollAnchor(subtitleList, scrollAnchor, stage2Items);
             subtitleScrollFollow.guardLayoutReset();
           }
+          syncSubtitleScrollExitLiteState(subtitleList, stage2Items.length);
           syncScrollTopRecedeState(subtitleList);
           return;
         }
@@ -1019,6 +1026,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
         } else {
           subtitleList.scrollTop = 0;
         }
+        syncSubtitleScrollExitLiteState(subtitleList, stage2Items.length);
         syncScrollTopRecedeState(subtitleList);
         subtitleScrollFollow.guardLayoutReset();
         return;
@@ -1029,6 +1037,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
         withHours
       });
       subtitleList.scrollTop = 0;
+      syncSubtitleScrollExitLiteState(subtitleList, 0);
       syncScrollTopRecedeState(subtitleList);
       return;
     }
@@ -1076,6 +1085,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
       emptyTitle
     )}</div>${copyHtml}${detailHtml}${actionsWrap}</div>`;
     subtitleList.scrollTop = 0;
+    syncSubtitleScrollExitLiteState(subtitleList, 0);
     syncScrollTopRecedeState(subtitleList);
     if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
       void syncOfflineAsrBanner();
@@ -1115,6 +1125,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
   } else {
     subtitleList.scrollTop = 0;
   }
+  syncSubtitleScrollExitLiteState(subtitleList, subtitleItems.length);
   syncScrollTopRecedeState(subtitleList);
   subtitleScrollFollow.guardLayoutReset();
   calibrateReadingSubtitleItemEstimate(subtitleList, {
@@ -1308,6 +1319,8 @@ export function clearSubtitleListSurface(listEl: HTMLElement | null): void {
   }
   surfaceModes.delete(listEl);
   stage2RenderedRows.delete(listEl);
+  listEl.removeAttribute("data-surface-mode");
+  syncSubtitleScrollExitLiteState(listEl, 0);
   clearSubtitleItemIndex(listEl);
   listEl.textContent = "";
   listEl.scrollTop = 0;

@@ -130,6 +130,8 @@ describe("scroll-top-recede：顶边 36px 缩窄退隐门控、思考流行块�
 
     const subtitleList = document.createElement("div");
     subtitleList.innerHTML = "<div class='biliscript-reading-item'>line</div>";
+    subtitleList.setAttribute("data-surface-mode", "regular");
+    subtitleList.setAttribute("data-scroll-exit-lite", "1");
     subtitleList.scrollTop = 64;
     syncScrollTopRecedeState(subtitleList);
     expect(subtitleList.getAttribute(SCROLL_TOP_ACTIVE_ATTR)).toBe("1");
@@ -137,6 +139,8 @@ describe("scroll-top-recede：顶边 36px 缩窄退隐门控、思考流行块�
     clearSubtitleListSurface(subtitleList);
     expect(subtitleList.scrollTop).toBe(0);
     expect(subtitleList.hasAttribute(SCROLL_TOP_ACTIVE_ATTR)).toBe(false);
+    expect(subtitleList.hasAttribute("data-surface-mode")).toBe(false);
+    expect(subtitleList.hasAttribute("data-scroll-exit-lite")).toBe(false);
   });
 
   it("6 处独立滚动容器均声明 view(block) + exit-crossing 顶边退隐、短元素下界钳制与 @supports not 回退遮罩", () => {
@@ -155,7 +159,21 @@ describe("scroll-top-recede：顶边 36px 缩窄退隐门控、思考流行块�
     expect(readerCss).toContain(
       "@supports not ((animation-timeline: view()) and (animation-range: exit-crossing 0% exit-crossing 100%))"
     );
-    expect(readerCss).toContain('.biliscript-reading-subtitle[data-scroll-top="1"] > .biliscript-reading-item');
+    expect(readerCss).toContain(
+      '#biliscript-reading-view .biliscript-reading-subtitle[data-scroll-exit-lite="1"][data-scroll-top="1"]'
+    );
+    expect(readerCss).toContain(
+      '.biliscript-reading-subtitle[data-scroll-top="1"]:not([data-scroll-exit-lite="1"]) > .biliscript-reading-item'
+    );
+    expect(readerCss).not.toContain(":not(:has(#biliscript-reading-tab-chat.is-active))");
+    expect(readerCss).not.toContain(":not(:has(#biliscript-reading-tab-overview.is-active))");
+    expect(readerCss).not.toContain(".biliscript-reading-subtitle:has(> .biliscript-reading-empty)");
+    expect(readerCss).not.toContain(".biliscript-reading-script-panel:has(.biliscript-reading-settings-panel:not([hidden]))");
+    expect(readerCss).toContain('.biliscript-reading-subtitle[data-surface-mode="empty"]');
+    expect(readerCss).toContain('.biliscript-reading-script-panel[data-biliscript-settings-open="1"] > .chat-player-loop-bar');
+    expect(readerCss).toContain(
+      '.biliscript-reading-script-panel:not([data-biliscript-settings-open="1"]) > #biliscript-reading-tabbody-subtitle[hidden]:not([data-biliscript-closing="1"])'
+    );
     expect(readerCss).toContain('.biliscript-reading-overview[data-scroll-top="1"] > :not(.biliscript-reading-ov-section, .biliscript-reading-ov-track)');
     expect(readerCss).toContain('.biliscript-reading-explain-card-content[data-scroll-top="1"]');
     expect(readerCss).toContain(".biliscript-md-math-block");

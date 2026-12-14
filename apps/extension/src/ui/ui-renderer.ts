@@ -102,7 +102,7 @@ export function buildUiHtml(): string {
   const themeHiddenAttr = state.settings?.showReaderThemeButton === false ? " hidden" : "";
   return `
     <section id="${ids.readingView}" hidden aria-hidden="true" data-biliscript-reader-ready="0" aria-busy="true">
-      <aside id="${ids.readingScriptPanel}" class="biliscript-reading-script-panel" aria-label="文摘面板">
+      <aside id="${ids.readingScriptPanel}" class="biliscript-reading-script-panel" data-active-tab="subtitle" aria-label="文摘面板">
             <header class="biliscript-reading-header">
               <div class="biliscript-reading-header-copy">
                 <div id="${ids.readingMeta}" class="biliscript-reading-meta" hidden></div>
@@ -248,8 +248,39 @@ function restoreTabScrollPosition(el: HTMLElement | null): void {
   const saved = tabScrollPositions.get(el);
   if (!saved) return;
   tabScrollPositions.delete(el);
-  el.scrollTop = saved.top;
-  el.scrollLeft = saved.left;
+  if (Math.abs(el.scrollTop - saved.top) >= 1) {
+    el.scrollTop = saved.top;
+  }
+  if (Math.abs(el.scrollLeft - saved.left) >= 1) {
+    el.scrollLeft = saved.left;
+  }
+}
+
+function blurActiveInside(el: HTMLElement): void {
+  const active = el.ownerDocument?.activeElement;
+  if (!active || !el.contains(active)) return;
+  if ("blur" in active && typeof active.blur === "function") {
+    try {
+      active.blur();
+    } catch {}
+  }
+}
+
+function syncSubtitleTabIsolation(
+  subtitleBody: HTMLElement | null = activeById(ids.readingTabBodySubtitle)
+): void {
+  if (!subtitleBody) return;
+  const inactive = subtitleBody.hidden || !subtitleBody.classList.contains("is-active");
+  if (inactive) {
+    blurActiveInside(subtitleBody);
+    subtitleBody.inert = true;
+    subtitleBody.setAttribute("aria-hidden", "true");
+    return;
+  }
+  subtitleBody.inert = false;
+  if (subtitleBody.getAttribute("aria-hidden") === "true") {
+    subtitleBody.removeAttribute("aria-hidden");
+  }
 }
 
 function cancelReadingTabTransition(): void {
@@ -262,6 +293,7 @@ function cancelReadingTabTransition(): void {
   for (const def of SCRIPT_TAB_DEFS) {
     cleanupClosingPanel(activeById(def.bodyId));
   }
+  syncSubtitleTabIsolation();
 }
 
 export function refreshDetachButton(
@@ -350,6 +382,9 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
     saveTabScrollPosition(activeById(prevDef.scrollId));
   }
 
+  const scriptPanel = activeById(ids.readingScriptPanel) ?? incomingBody?.parentElement ?? null;
+  scriptPanel?.setAttribute("data-active-tab", tab);
+
   for (const def of SCRIPT_TAB_DEFS) {
     const button = activeById(def.buttonId);
     const body = activeById(def.bodyId);
@@ -387,6 +422,9 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
       body.removeAttribute("data-tab-dir");
       body.setAttribute("hidden", "");
     }
+    if (def.name === "subtitle") {
+      syncSubtitleTabIsolation(body);
+    }
   }
 
   if (dir && nextDef && incomingBody) {
@@ -395,14 +433,18 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
   }
 
   const readingView = activeById(ids.readingView);
-  const scriptPanel = activeById(ids.readingScriptPanel) ?? incomingBody?.parentElement ?? null;
   const viewHidden = Boolean(readingView && readingView.hidden);
   if (dir && scriptPanel && outgoingBody && incomingBody && outgoingBody !== incomingBody && !viewHidden) {
     runPanelOverlapTransition({
       scope: scriptPanel,
       outgoing: outgoingBody,
       incoming: incomingBody,
-      direction: dir
+      direction: dir,
+      onExitDone: () => {
+        if (outgoingBody.id === ids.readingTabBodySubtitle) {
+          syncSubtitleTabIsolation(outgoingBody);
+        }
+      }
     });
   } else {
     cancelReadingTabTransition();

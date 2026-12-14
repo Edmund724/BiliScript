@@ -206,20 +206,29 @@ describe("对话域分割线样式", () => {
 });
 
 describe("历史内容模式投影", () => {
-  it("同一 hidden 隐藏标签行和对话内容，直接切换而无透明叠字", () => {
+  it("通过显式抽屉状态属性隐藏标签行和对话内容，直接切换而无透明叠字或 :has() 整子树失效", () => {
     const css = read(CHAT_CSS);
     const viewScope = extractScopeBody(css, "@scope (#biliscript-reading-view)");
     const chatScope = extractScopeBody(css, "@scope (#biliscript-reading-view .biliscript-reading-chat)");
 
+    expect(css).not.toContain("#biliscript-reading-tab-body-chat");
+    expect(viewScope).not.toContain(":has(.chat-history-popover");
+    expect(viewScope).not.toContain(":has(.chat-note-draft-drawer");
+    expect(chatScope).not.toContain(":scope:has(> .chat-history-popover");
+    expect(chatScope).not.toContain(":scope:has(> .chat-note-draft-drawer");
+
     const tabsRule = (viewScope.match(/[^{}]+\{[^}]*\}/g) || []).find((r) =>
-      r.includes(".biliscript-reading-script-panel:has(#biliscript-reading-tab-body-chat.is-active):has(.chat-history-popover:not([hidden])) > .biliscript-reading-tabs-row")
+      r.includes('.biliscript-reading-script-panel[data-active-tab="chat"][data-chat-sheet-open="1"] > .biliscript-reading-tabs-row')
     );
     expect(tabsRule).toBeTruthy();
+    expect(tabsRule).not.toContain(":has(");
     expect(tabsRule).not.toContain("~");
     expect(tabsRule).not.toMatch(/opacity|transition|@starting-style/);
 
-    const contentRule = (chatScope.match(/[^{}]+\{[^}]*\}/g) || []).find((r) =>
-      r.includes(":scope:has(> .chat-history-popover:not([hidden])) > :not(.chat-history-popover)")
+    const contentRule = (chatScope.match(/[^{}]+\{[^}]*\}/g) || []).find(
+      (r) =>
+        r.includes(':scope[data-chat-active-sheet="history"] > :not(.chat-history-popover)') &&
+        r.includes(':scope[data-chat-active-sheet="note-draft"] > :not(.chat-note-draft-drawer)')
     );
     expect(contentRule).toBeTruthy();
     expect(contentRule).not.toContain("~");

@@ -289,9 +289,9 @@ describe("Phase 4.1：顶层三标签与笔记草稿双态视图交叠转场与�
 
     exitRec?.finish();
     expect(subtitleBody.getAttribute("data-biliscript-closing")).toBeNull();
-    expect(subtitleBody.inert).toBe(false);
+    expect(subtitleBody.inert).toBe(true);
     expect(subtitleBody.style.pointerEvents).toBe("");
-    expect(subtitleBody.getAttribute("aria-hidden")).toBeNull();
+    expect(subtitleBody.getAttribute("aria-hidden")).toBe("true");
 
     enterRec?.finish();
     records.length = 0;
@@ -301,11 +301,15 @@ describe("Phase 4.1：顶层三标签与笔记草稿双态视图交叠转场与�
     records.length = 0;
 
     uiRenderer.setReaderScriptTab("subtitle");
+    expect(subtitleBody.inert).toBe(false);
+    expect(subtitleBody.getAttribute("aria-hidden")).toBeNull();
     const chatExit = records.find((r) => r.target === chatBody);
     const subEnter = records.find((r) => r.target === subtitleBody);
     expect(chatExit?.keyframes[1]?.transform).toBe("translate3d(10px, 0, 0)");
     expect(subEnter?.keyframes[0]?.transform).toBe("translate3d(-14px, 0, 0)");
     records.forEach((r) => r.finish());
+    expect(chatBody.inert).toBe(false);
+    expect(chatBody.getAttribute("aria-hidden")).toBeNull();
   });
 
   it("连续快速切换顶层标签立即中断旧转场、清除过期退场标记，且各标签独立保留滚动位置", () => {
@@ -319,7 +323,8 @@ describe("Phase 4.1：顶层三标签与笔记草稿双态视图交叠转场与�
     overviewScroll.scrollTop = 150;
     uiRenderer.setReaderScriptTab("chat");
     expect(subtitleBody.getAttribute("data-biliscript-closing")).toBeNull();
-    expect(subtitleBody.inert).toBe(false);
+    expect(subtitleBody.inert).toBe(true);
+    expect(subtitleBody.getAttribute("aria-hidden")).toBe("true");
     expect(overviewBody.getAttribute("data-biliscript-closing")).toBe("1");
     expect(overviewBody.inert).toBe(true);
     expect(chatBody.hidden).toBe(false);
@@ -485,9 +490,9 @@ describe("Phase 4.1：顶层三标签与笔记草稿双态视图交叠转场与�
       setActiveReaderHost(detachedDoc, fakeDetachedWin);
 
       expect(subtitleBody.getAttribute("data-biliscript-closing")).toBeNull();
-      expect(subtitleBody.inert).toBe(false);
+      expect(subtitleBody.inert).toBe(true);
       expect(subtitleBody.style.pointerEvents).toBe("");
-      expect(subtitleBody.getAttribute("aria-hidden")).toBeNull();
+      expect(subtitleBody.getAttribute("aria-hidden")).toBe("true");
       expect(records.every((r) => r.cancel.mock.calls.length >= 1)).toBe(true);
       expect(vi.getTimerCount()).toBe(0);
 
@@ -504,5 +509,82 @@ describe("Phase 4.1：顶层三标签与笔记草稿双态视图交叠转场与�
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("scriptPanel 同步 data-active-tab、非激活字幕 Tab 始终保持 inert/aria-hidden 隔离，且无偏差时跳过 scrollTop/scrollLeft 写入", () => {
+    const { view, subtitleBody, subtitleList } = mountOpenReader();
+    const scriptPanel = document.getElementById(ids.readingScriptPanel)!;
+    const focusBtn = document.createElement("button");
+    focusBtn.type = "button";
+    subtitleList.appendChild(focusBtn);
+    focusBtn.focus();
+    expect(document.activeElement).toBe(focusBtn);
+
+    expect(scriptPanel.getAttribute("data-active-tab")).toBe("subtitle");
+    expect(Boolean(subtitleBody.inert)).toBe(false);
+    expect(subtitleBody.getAttribute("aria-hidden")).toBeNull();
+
+    let scrollTopValue = 180;
+    let scrollLeftValue = 12;
+    let scrollTopWrites = 0;
+    let scrollLeftWrites = 0;
+    Object.defineProperty(subtitleList, "scrollTop", {
+      configurable: true,
+      get: () => scrollTopValue,
+      set: (value: number) => {
+        scrollTopWrites += 1;
+        scrollTopValue = value;
+      }
+    });
+    Object.defineProperty(subtitleList, "scrollLeft", {
+      configurable: true,
+      get: () => scrollLeftValue,
+      set: (value: number) => {
+        scrollLeftWrites += 1;
+        scrollLeftValue = value;
+      }
+    });
+
+    mockMatchMedia({ "(prefers-reduced-motion: reduce)": true });
+    uiRenderer.setReaderScriptTab("chat");
+    expect(scriptPanel.getAttribute("data-active-tab")).toBe("chat");
+    expect(subtitleBody.hidden).toBe(true);
+    expect(subtitleBody.inert).toBe(true);
+    expect(subtitleBody.getAttribute("aria-hidden")).toBe("true");
+    expect(document.activeElement).not.toBe(focusBtn);
+
+    uiRenderer.setReaderScriptTab("subtitle");
+    expect(scriptPanel.getAttribute("data-active-tab")).toBe("subtitle");
+    expect(subtitleBody.hidden).toBe(false);
+    expect(subtitleBody.inert).toBe(false);
+    expect(subtitleBody.getAttribute("aria-hidden")).toBeNull();
+    expect(scrollTopWrites).toBe(0);
+    expect(scrollLeftWrites).toBe(0);
+
+    uiRenderer.setReaderScriptTab("overview");
+    expect(scriptPanel.getAttribute("data-active-tab")).toBe("overview");
+    expect(subtitleBody.inert).toBe(true);
+    expect(subtitleBody.getAttribute("aria-hidden")).toBe("true");
+
+    scrollTopValue = 180.5;
+    scrollLeftValue = 12.4;
+    uiRenderer.setReaderScriptTab("subtitle");
+    expect(scrollTopWrites).toBe(0);
+    expect(scrollLeftWrites).toBe(0);
+
+    view.hidden = true;
+    uiRenderer.setReaderScriptTab("chat");
+    expect(subtitleBody.inert).toBe(true);
+    expect(subtitleBody.getAttribute("aria-hidden")).toBe("true");
+
+    scrollTopValue = 0;
+    scrollLeftValue = 0;
+    uiRenderer.setReaderScriptTab("subtitle");
+    expect(subtitleBody.inert).toBe(false);
+    expect(subtitleBody.getAttribute("aria-hidden")).toBeNull();
+    expect(scrollTopWrites).toBe(1);
+    expect(scrollLeftWrites).toBe(1);
+    expect(scrollTopValue).toBe(180.5);
+    expect(scrollLeftValue).toBe(12.4);
   });
 });

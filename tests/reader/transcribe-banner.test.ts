@@ -1172,4 +1172,139 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     expect(syncGetSpy).not.toHaveBeenCalled();
     expect(localGetSpy).not.toHaveBeenCalled();
   });
+
+  it("字幕列表同步 data-surface-mode 与 >=120 条 data-scroll-exit-lite 阈值（常规/分批/搜索/Stage 2/清空）", async () => {
+    const {
+      SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD,
+      cancelReadingSubtitleAppend,
+      startReadingSubtitleAppendTask
+    } = await import("@biliscript/reader/reader/batched-render");
+    const list = subtitleList();
+
+    clipState.setSubtitleFetchState("empty");
+    clipState.setSubtitleBody([]);
+    statusBus.publishSubtitleStatusPhase("idle");
+    bannerCopy.projectSubtitleList();
+    expect(list.getAttribute("data-surface-mode")).toBe("empty");
+    expect(list.hasAttribute("data-scroll-exit-lite")).toBe(false);
+
+    const makeItems = (count: number, prefix = "字幕句") =>
+      Array.from({ length: count }, (_, idx) => ({
+        from: idx * 2,
+        to: idx * 2 + 1.8,
+        content: `${prefix}${idx}`
+      }));
+
+    clipState.setSubtitleFetchState("ready");
+    clipState.setSubtitleBody(makeItems(SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD - 1));
+    bannerCopy.projectSubtitleList();
+    expect(list.getAttribute("data-surface-mode")).toBe("regular");
+    expect(list.hasAttribute("data-scroll-exit-lite")).toBe(false);
+
+    clipState.setSubtitleBody(makeItems(SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD));
+    bannerCopy.projectSubtitleList();
+    expect(list.getAttribute("data-surface-mode")).toBe("regular");
+    expect(list.getAttribute("data-scroll-exit-lite")).toBe("1");
+
+    clipState.setSubtitleBody(makeItems(SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD + 40));
+    bannerCopy.projectSubtitleList();
+    expect(list.getAttribute("data-scroll-exit-lite")).toBe("1");
+    cancelReadingSubtitleAppend();
+
+    bannerCopy.clearSubtitleListSurface(list);
+    expect(list.hasAttribute("data-surface-mode")).toBe(false);
+    expect(list.hasAttribute("data-scroll-exit-lite")).toBe(false);
+
+    const origRaf = window.requestAnimationFrame;
+    const rafQueue: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    };
+    try {
+      const appendItems = makeItems(SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD).map((item, idx) => ({
+        index: idx,
+        ...item
+      }));
+      startReadingSubtitleAppendTask({
+        listEl: list,
+        items: appendItems,
+        cursor: 0,
+        withHours: false
+      });
+      expect(list.hasAttribute("data-scroll-exit-lite")).toBe(false);
+      rafQueue.shift()!(0);
+      expect(list.children.length).toBe(SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD);
+      expect(list.getAttribute("data-scroll-exit-lite")).toBe("1");
+      cancelReadingSubtitleAppend();
+    } finally {
+      window.requestAnimationFrame = origRaf;
+    }
+
+    clipState.setSubtitleBody([]);
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+    bannerCopy.projectSubtitleList();
+    expect(list.getAttribute("data-surface-mode")).toBe("transcribe-stage1");
+    expect(list.hasAttribute("data-scroll-exit-lite")).toBe(false);
+
+    const ac = new AbortController();
+    const merger = pipelineMod.createProgressiveChunkMerger();
+    const controller = previewSessionMod.createAsrPreviewSessionController({
+      runId: 42,
+      clipKey: "bilibili|BV1stage2test|2001",
+      plan: { firstChunkSeconds: 600, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+
+    const chunk0 = {
+      index: 0,
+      startSec: 0,
+      durationSec: 600,
+      overlapLeadSec: 0,
+      result: {
+        segments: Array.from({ length: SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD - 1 }, (_, i) => ({
+          start: i * 5,
+          end: i * 5 + 3,
+          text: `命中片段${i}的完整正文内容。`
+        }))
+      }
+    };
+    controller.handleStreamEvent({ type: "chunk-result", record: chunk0, snapshot: merger.push(chunk0) });
+    expect(list.getAttribute("data-surface-mode")).toBe("transcribe-stage2");
+    expect(list.querySelectorAll(".biliscript-reading-item")).toHaveLength(
+      SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD - 1
+    );
+    expect(list.hasAttribute("data-scroll-exit-lite")).toBe(false);
+
+    const chunk1 = {
+      index: 1,
+      startSec: 600,
+      durationSec: 60,
+      overlapLeadSec: 0,
+      result: {
+        segments: [{ start: 1, end: 4, text: "命中片段增量完整正文。" }]
+      }
+    };
+    controller.handleStreamEvent({ type: "chunk-result", record: chunk1, snapshot: merger.push(chunk1) });
+    expect(list.getAttribute("data-surface-mode")).toBe("transcribe-stage2");
+    expect(list.querySelectorAll(".biliscript-reading-item")).toHaveLength(
+      SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD
+    );
+    expect(list.getAttribute("data-scroll-exit-lite")).toBe("1");
+
+    bannerCopy.projectSubtitleList({ searchQuery: "命中片段增量" });
+    expect(list.getAttribute("data-surface-mode")).toBe("transcribe-search");
+    expect(list.hasAttribute("data-scroll-exit-lite")).toBe(false);
+
+    bannerCopy.projectSubtitleList({ searchQuery: "命中片段" });
+    expect(list.getAttribute("data-surface-mode")).toBe("transcribe-search");
+    expect(list.getAttribute("data-scroll-exit-lite")).toBe("1");
+
+    bannerCopy.projectSubtitleList({ searchQuery: "不存在的词" });
+    expect(list.getAttribute("data-surface-mode")).toBe("transcribe-search");
+    expect(list.hasAttribute("data-scroll-exit-lite")).toBe(false);
+  });
 });

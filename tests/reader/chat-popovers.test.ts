@@ -568,4 +568,45 @@ describe("createChatSurfaceStack：菜单弹层触发动效与逻辑同步/视�
     expect(els.modelPanel.inert).toBe(false);
     expect(toolsAnims.length).toBe(1);
   });
+
+  it("打开/切换/关闭 history 与 note-draft 抽屉同步维护显式状态属性，不误清已开互斥抽屉", () => {
+    const { stack, els } = makeStackHarness();
+    const scriptPanel = document.createElement("aside");
+    scriptPanel.className = "biliscript-reading-script-panel";
+    els.container.className = "biliscript-reading-chat";
+    scriptPanel.appendChild(els.container);
+    document.body.appendChild(scriptPanel);
+
+    const sheetAnims: ReturnType<typeof createFakeAnimation>[] = [];
+    for (const node of [els.historyPopover, els.noteDraftDrawer, els.chatMessages]) {
+      node.animate = vi.fn(() => {
+        const anim = createFakeAnimation();
+        sheetAnims.push(anim);
+        return anim as unknown as Animation;
+      }) as unknown as HTMLElement["animate"];
+    }
+
+    expect(els.container.getAttribute("data-chat-active-sheet")).toBeNull();
+    expect(scriptPanel.getAttribute("data-chat-sheet-open")).toBeNull();
+
+    stack.open("history");
+    expect(els.container.getAttribute("data-chat-active-sheet")).toBe("history");
+    expect(scriptPanel.getAttribute("data-chat-sheet-open")).toBe("1");
+
+    stack.close("note-draft", { focus: "none" });
+    expect(els.container.getAttribute("data-chat-active-sheet")).toBe("history");
+    expect(scriptPanel.getAttribute("data-chat-sheet-open")).toBe("1");
+
+    stack.open("note-draft");
+    expect(els.container.getAttribute("data-chat-active-sheet")).toBe("note-draft");
+    expect(scriptPanel.getAttribute("data-chat-sheet-open")).toBe("1");
+
+    stack.close("note-draft", { focus: "none" });
+    expect(els.container.getAttribute("data-chat-active-sheet")).toBeNull();
+    expect(scriptPanel.getAttribute("data-chat-sheet-open")).toBeNull();
+    expect(els.noteDraftDrawer.getAttribute("data-biliscript-closing")).toBe("1");
+
+    sheetAnims.forEach((anim) => anim.finish());
+    expect(els.noteDraftDrawer.hasAttribute("data-biliscript-closing")).toBe(false);
+  });
 });

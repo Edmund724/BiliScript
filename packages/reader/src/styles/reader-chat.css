@@ -452,8 +452,7 @@
     outline-offset: 2px;
   }
 
-  .biliscript-reading-script-panel:has(#biliscript-reading-tab-body-chat.is-active):has(.chat-history-popover:not([hidden])) > .biliscript-reading-tabs-row,
-  .biliscript-reading-script-panel:has(#biliscript-reading-tab-body-chat.is-active):has(.chat-note-draft-drawer:not([hidden])) > .biliscript-reading-tabs-row {
+  .biliscript-reading-script-panel[data-active-tab="chat"][data-chat-sheet-open="1"] > .biliscript-reading-tabs-row {
     display: none;
   }
 
@@ -4814,8 +4813,8 @@
   .chat-note-draft-drawer[hidden]:not([data-biliscript-closing="1"]),
   .chat-note-draft-preview[hidden]:not([data-biliscript-closing="1"]),
   .chat-note-draft-editor[hidden]:not([data-biliscript-closing="1"]),
-  :scope:has(> .chat-history-popover:not([hidden])) > :not(.chat-history-popover),
-  :scope:has(> .chat-note-draft-drawer:not([hidden])) > :not(.chat-note-draft-drawer),
+  :scope[data-chat-active-sheet="history"] > :not(.chat-history-popover),
+  :scope[data-chat-active-sheet="note-draft"] > :not(.chat-note-draft-drawer),
   .chat-model-panel-foot:has(> .chat-thinking-row[hidden]):has(> .chat-thinking-hint[hidden]) {
     display: none;
   }

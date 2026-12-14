@@ -355,10 +355,10 @@
     }
   }
 
-  .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-more-btn,
-  .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-more-menu,
-  .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-batch-popover,
-  .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-overview.is-active)) #biliscript-reading-overview-export-btn {
+  .biliscript-reading-script-panel:not([data-active-tab="chat"]) #biliscript-reading-chat-more-btn,
+  .biliscript-reading-script-panel:not([data-active-tab="chat"]) #biliscript-reading-chat-more-menu,
+  .biliscript-reading-script-panel:not([data-active-tab="chat"]) #biliscript-reading-chat-batch-popover,
+  .biliscript-reading-script-panel:not([data-active-tab="overview"]) #biliscript-reading-overview-export-btn {
     display: none;
     pointer-events: none;
   }
@@ -467,6 +467,13 @@
     display: flex;
     pointer-events: none;
     z-index: 0;
+  }
+
+  .biliscript-reading-script-panel:not([data-biliscript-settings-open="1"]) > #biliscript-reading-tabbody-subtitle[hidden]:not([data-biliscript-closing="1"]) {
+    display: flex;
+    opacity: 0;
+    pointer-events: none;
+    z-index: -1;
   }
 
   .biliscript-reading-subtitle.is-track-switching {
@@ -584,7 +591,7 @@
     color 0.24s cubic-bezier(0.2, 0, 0, 1);
   }
 
-  .biliscript-reading-subtitle:has(> .biliscript-reading-empty) {
+  .biliscript-reading-subtitle[data-surface-mode="empty"] {
     display: flex;
     flex-direction: column;
   }
@@ -721,7 +728,7 @@
     margin: 10px 16px 0;
   }
 
-  .biliscript-reading-script-panel:has(.biliscript-reading-settings-panel:not([hidden])) > .chat-player-loop-bar {
+  .biliscript-reading-script-panel[data-biliscript-settings-open="1"] > .chat-player-loop-bar {
     display: none;
   }
 
@@ -5164,6 +5171,10 @@ body:has(#movie_player.ytp-fullscreen) #biliscript-reading-view:not([data-bilisc
   --bs-exit-blur: var(--biliscript-scroll-exit-blur-compact, 0px);
 }
 
+#biliscript-reading-view .biliscript-reading-subtitle[data-scroll-exit-lite="1"][data-scroll-top="1"] {
+  --bs-top-mask: var(--biliscript-scroll-exit-mask, 32px);
+}
+
 @supports not ((animation-timeline: view()) and (animation-range: exit-crossing 0% exit-crossing 100%)) {
   #biliscript-reading-view :is(.biliscript-reading-subtitle, .biliscript-reading-overview)[data-scroll-top="1"] {
     --bs-top-mask: var(--biliscript-scroll-exit-mask, 32px);
@@ -5190,7 +5201,7 @@ body:has(#movie_player.ytp-fullscreen) #biliscript-reading-view:not([data-bilisc
 
 @supports (animation-timeline: view()) and (animation-range: exit-crossing 0% exit-crossing 100%) {
   #biliscript-reading-view :is(
-    .biliscript-reading-subtitle[data-scroll-top="1"] > .biliscript-reading-item,
+    .biliscript-reading-subtitle[data-scroll-top="1"]:not([data-scroll-exit-lite="1"]) > .biliscript-reading-item,
     .biliscript-reading-overview[data-scroll-top="1"] > :not(.biliscript-reading-ov-section, .biliscript-reading-ov-track),
     .biliscript-reading-overview[data-scroll-top="1"] > .biliscript-reading-ov-section > :not(ul),
     .biliscript-reading-overview[data-scroll-top="1"] .biliscript-reading-ov-community-item,

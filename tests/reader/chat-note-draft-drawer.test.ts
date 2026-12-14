@@ -457,4 +457,54 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
     vi.unstubAllGlobals();
     drawer.dispose();
   });
+
+  it("独立挂载（无 surfaceStack）打开与关闭草稿抽屉同步维护显式状态属性且不覆盖其他已开抽屉", async () => {
+    const { host, els, messages } = createDrawerDom();
+    const scriptPanel = document.createElement("aside");
+    scriptPanel.className = "biliscript-reading-script-panel";
+    const chatRoot = document.createElement("div");
+    chatRoot.className = "biliscript-reading-chat";
+    chatRoot.appendChild(els.drawer);
+    scriptPanel.appendChild(chatRoot);
+    host.appendChild(scriptPanel);
+
+    const drawer = createChatNoteDraftDrawer({
+      els,
+      getDraftTarget: () => ({
+        site: "bilibili",
+        bvid: "BV1sheetattr1",
+        cid: "101",
+        url: "https://www.bilibili.com/video/BV1sheetattr1"
+      }),
+      getTimestampNavDeps: () => ({
+        contextUrl: "https://www.bilibili.com/video/BV1sheetattr1",
+        isContextValid: () => true,
+        notice: vi.fn(),
+        seek: vi.fn(),
+        getSubtitlePreview: () => null,
+        tooltipContainer: messages
+      })
+    });
+
+    try {
+      expect(chatRoot.getAttribute("data-chat-active-sheet")).toBeNull();
+      expect(scriptPanel.getAttribute("data-chat-sheet-open")).toBeNull();
+
+      await drawer.open();
+      expect(chatRoot.getAttribute("data-chat-active-sheet")).toBe("note-draft");
+      expect(scriptPanel.getAttribute("data-chat-sheet-open")).toBe("1");
+
+      await drawer.close({ restoreFocus: false });
+      expect(chatRoot.getAttribute("data-chat-active-sheet")).toBeNull();
+      expect(scriptPanel.getAttribute("data-chat-sheet-open")).toBeNull();
+
+      chatRoot.setAttribute("data-chat-active-sheet", "history");
+      scriptPanel.setAttribute("data-chat-sheet-open", "1");
+      await drawer.close({ restoreFocus: false });
+      expect(chatRoot.getAttribute("data-chat-active-sheet")).toBe("history");
+      expect(scriptPanel.getAttribute("data-chat-sheet-open")).toBe("1");
+    } finally {
+      drawer.dispose();
+    }
+  });
 });
