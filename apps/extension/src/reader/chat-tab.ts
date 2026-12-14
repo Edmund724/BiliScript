@@ -56,6 +56,7 @@ import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { requestReaderManualAsr } from "../asr/asr-trigger.js";
 import { ensureOnDemandAsrSubtitle } from "./on-demand-asr.js";
 import { createChatBatchUi } from "@biliscript/reader/reader/chat-batch-ui";
+import type { BatchSummarySnapshot } from "@biliscript/core/ai/batch-summary";
 import { createBatchSummaryController } from "./batch-summary-controller.js";
 import { desktopPlayer } from "./sync.js";
 import { doesConversationMatchCurrentContext } from "@biliscript/core/ai/conversation";
@@ -322,6 +323,7 @@ let initInFlight: Promise<void> | null = null;
 let syncMoreMenuSlidersFromState = (): void => {};
 let syncMoreMenuSlidersPatch = (_patch: ChatDisplaySettingsPatch): void => {};
 let sessionClosed = false;
+let latestBatchSnapshot: BatchSummarySnapshot | null = null;
 
 const suggestionsSlot = createChatSuggestionsSlot({
   messages: els.messages,
@@ -816,6 +818,9 @@ const chatDomain = createChatTabDomain({
   getPageUrl: resolveActiveVideoUrl,
   isSessionClosed: () => sessionClosed,
   isReaderTranscribing,
+  isBatchTranscribing: () =>
+    latestBatchSnapshot?.status === "running" &&
+    latestBatchSnapshot.currentItem?.stage === "transcribing",
   asrNotice: els.asrNotice,
   pageBvid: () => extractVideoId(resolveActiveVideoUrl()),
   startSubtitleFetch,
@@ -1059,7 +1064,9 @@ const batchController = createBatchSummaryController({
   },
   isAutoAsrSuppressed: isAutoAsrOnOpenSuppressed,
   onSnapshot: (next) => {
+    latestBatchSnapshot = next;
     batchUi.render(next);
+    chatDomain.refreshAsrNotice();
   }
 });
 
@@ -1488,6 +1495,7 @@ function activateSessionTriggers(): void {
 
   let boundWin: Window | null = getActiveReaderWindow();
   const onWindowUnload = (): void => {
+    latestBatchSnapshot = null;
     batchController.closeSession();
     clearPendingQuickActionRetry();
     chatDomain.cancelScrollFollow();
@@ -1668,6 +1676,7 @@ export function deactivateChatTabOverlays(): void {
 export function closeChatSession(): void {
   sessionGeneration += 1;
   sessionClosed = true;
+  latestBatchSnapshot = null;
   batchController.closeSession();
   liveCredentialReady = false;
   initInFlight = null;

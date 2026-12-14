@@ -213,5 +213,32 @@ describe("Component Tokens: 组件层契约测试", () => {
 
       expect(mdThemeCss).toMatch(/#biliscript-reading-view \.markdown-body :is\(h1, h2, h3\)\s*\{[^}]*text-wrap:\s*pretty;/);
     });
+
+    it("对话顶部状态条共享 Flyme 玻璃卡面令牌、空态图标与光晕收敛至冷蓝单色系，且 tab-body 零冗余水平外边距", () => {
+      const gateCss = stripCssComments(readStyleFile(GATE_CSS));
+      const readerCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader.css"));
+      const flymeLight = BASE_GATE();
+      const flymeDark = DARK_GATE();
+
+      expect(gateCss).toMatch(
+        /:scope#biliscript-reading-view :is\(\.chat-asr-notice,\s*\.chat-batch-bar,\s*\.chat-live-status\)\s*\{[^}]*border-color:\s*transparent;[^}]*background:\s*var\(--biliscript-reader-card\);[^}]*box-shadow:\s*var\(--biliscript-reader-card-highlight\);/
+      );
+      expect(gateCss).toContain("#biliscript-reading-view .biliscript-reading-chat .chat-batch-bar");
+      expect(gateCss).toContain("#biliscript-reading-view .biliscript-reading-chat .chat-asr-notice");
+      expect(gateCss).toContain("#biliscript-reading-view .biliscript-reading-chat .chat-live-status");
+
+      const lightGlow = flymeLight.match(/--biliscript-gemini-glow:[^;]+;/)?.[0] ?? "";
+      const darkGlow = flymeDark.match(/--biliscript-gemini-glow:[^;]+;/)?.[0] ?? "";
+      expect(lightGlow).toContain("--biliscript-primitive-color-blue-");
+      expect(lightGlow).not.toContain("gemini-purple");
+      expect(darkGlow).toContain("--biliscript-primitive-color-blue-");
+      expect(darkGlow).not.toContain("gemini-purple");
+
+      expect(gateCss).toContain("fill: url(#biliscript-hero-g);");
+      expect(gateCss).toContain(".chat-hero-stop-start");
+
+      const tabBody = readerCss.match(/\.biliscript-reading-tab-body\s*\{[^}]*\}/)?.[0] ?? "";
+      expect(tabBody).toMatch(/margin:\s*8px 0 4px;/);
+    });
   });
 });

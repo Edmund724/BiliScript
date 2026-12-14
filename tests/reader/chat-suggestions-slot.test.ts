@@ -66,7 +66,10 @@ describe("建议区深模块：生命周期、渲染与交互", () => {
     expect(node()!.id).toBe(SLOT_ID);
     expect(node()!.parentElement).toBe(container);
     expect(container.querySelector(".chat-hero")).not.toBe(null);
-    expect(container.querySelector(".chat-hero-icon svg")?.getAttribute("aria-hidden")).toBe("true");
+    const heroSvg = container.querySelector(".chat-hero-icon svg");
+    expect(heroSvg?.getAttribute("aria-hidden")).toBe("true");
+    expect(heroSvg?.innerHTML).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(heroSvg?.querySelector("linearGradient#biliscript-hero-g")).not.toBe(null);
     expect(container.querySelector(".chat-hero-title")?.textContent).toBe("围绕这期视频，问点什么");
     expect(container.querySelector(".chat-note-split-pill")).toBe(null);
     expect(chipTexts()).toEqual(["问题一", "问题二"]);

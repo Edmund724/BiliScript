@@ -111,6 +111,7 @@ export interface CreateSendGateDeps {
   replayInFlight: () => Promise<void> | null;
   isSessionClosed: () => boolean;
   isReaderTranscribing: () => boolean;
+  isBatchTranscribing?: () => boolean;
   asrNotice: HTMLElement | null;
   pageBvid: () => string | null;
   clip: () => ClipState;
@@ -151,7 +152,8 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
     }
     const transcribing = deps.isReaderTranscribing() || chatSessionState.asrTranscribingActive;
     const waitingAutoResume = transcribing && Boolean(deps.hasPendingAutoResume?.());
-    deps.asrNotice.hidden = !transcribing && !asrWaitingActive;
+    const suppressedByBatch = Boolean(deps.isBatchTranscribing?.()) && !asrWaitingActive && !waitingAutoResume;
+    deps.asrNotice.hidden = suppressedByBatch || (!transcribing && !asrWaitingActive);
     deps.asrNotice.textContent =
       asrWaitingActive || waitingAutoResume ? ASR_WAITING_NOTICE : ASR_TRANSCRIBING_NOTICE;
   }

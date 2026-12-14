@@ -7,7 +7,8 @@ import {
   SUBTITLE_READ_FAILED_NOTICE,
   SUBTITLE_RETRYING_NOTICE,
   SUBTITLE_RETRY_READY_NOTICE,
-  ASR_TRANSCRIBING_NOTICE
+  ASR_TRANSCRIBING_NOTICE,
+  ASR_WAITING_NOTICE
 } from "../../apps/extension/src/chat/send-gate.js";
 import { chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
 import type { ChatSessionContextSnapshot } from "../../packages/reader/src/chat/chat-state.js";
@@ -1260,6 +1261,32 @@ describe("发送闸 createSendGate", () => {
       releaseAsr();
       await Promise.resolve();
       expect(waitingCalls).toEqual([true, false]);
+    });
+
+    it("批量总结处于语音转写阶段时抑制重复的 .chat-asr-notice，退出转写阶段或有待恢复自动总结时恢复显示", () => {
+      let batchTranscribing = true;
+      let pendingAutoResume = false;
+      const asrNotice = document.createElement("div");
+      const h = makeHarness({
+        asrNotice,
+        isReaderTranscribing: () => true,
+        isBatchTranscribing: () => batchTranscribing,
+        hasPendingAutoResume: () => pendingAutoResume
+      });
+
+      h.gate.refreshAsrNotice();
+      expect(asrNotice.hidden).toBe(true);
+
+      pendingAutoResume = true;
+      h.gate.refreshAsrNotice();
+      expect(asrNotice.hidden).toBe(false);
+      expect(asrNotice.textContent).toBe(ASR_WAITING_NOTICE);
+
+      pendingAutoResume = false;
+      batchTranscribing = false;
+      h.gate.refreshAsrNotice();
+      expect(asrNotice.hidden).toBe(false);
+      expect(asrNotice.textContent).toBe(ASR_TRANSCRIBING_NOTICE);
     });
   });
 });

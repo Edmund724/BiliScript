@@ -440,10 +440,16 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
       deps.barEl.hidden = true;
       deps.barEl.innerHTML = "";
       deps.barEl.dataset.state = "idle";
+      delete deps.barEl.dataset.stage;
       return;
     }
     deps.barEl.hidden = false;
     deps.barEl.dataset.state = snapshot.status;
+    if (isActive && snapshot.currentItem) {
+      deps.barEl.dataset.stage = snapshot.currentItem.stage;
+    } else {
+      delete deps.barEl.dataset.stage;
+    }
     deps.barEl.innerHTML = isActive
       ? buildRunningBarHtml(snapshot)
       : buildSummaryBarHtml(snapshot);

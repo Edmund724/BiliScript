@@ -134,6 +134,7 @@ export interface CreateChatTabDomainDeps {
   fetchContext?: ContextFetch;
   isSessionClosed: () => boolean;
   isReaderTranscribing: () => boolean;
+  isBatchTranscribing?: () => boolean;
   asrNotice: HTMLElement | null;
   pageBvid: () => string | null;
   startSubtitleFetch: (options?: StartSubtitleFetchOptions) => Promise<boolean>;
@@ -528,6 +529,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     replayInFlight: () => replay?.inFlight ?? null,
     isSessionClosed: deps.isSessionClosed,
     isReaderTranscribing: deps.isReaderTranscribing,
+    ...(deps.isBatchTranscribing !== undefined ? { isBatchTranscribing: deps.isBatchTranscribing } : {}),
     asrNotice: deps.asrNotice,
     pageBvid: deps.pageBvid,
     clip: () => deps.clip() as ClipState,

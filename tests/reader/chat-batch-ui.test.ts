@@ -109,6 +109,7 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     );
     ui.render(machine.getSnapshot());
     expect(barEl.hidden).toBe(false);
+    expect(barEl.dataset.stage).toBe("summarizing");
     expect(triggerBtn.classList.contains("is-batch-active")).toBe(true);
     expect(barEl.textContent).toContain("已完成 0/3");
     expect(barEl.textContent).toContain("总结中 · 第一期视频");
@@ -156,6 +157,7 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     ui.render(machine.finish("no-next-video"));
 
     expect(triggerBtn.classList.contains("is-batch-active")).toBe(false);
+    expect(barEl.dataset.stage).toBeUndefined();
     expect(barEl.textContent).toContain("已到列表末尾（无下一集）");
     expect(barEl.textContent).toContain("成功 1 · 跳过 1 · 失败 1");
     const items = barEl.querySelectorAll<HTMLButtonElement>(".chat-batch-summary-item");

@@ -2748,9 +2748,9 @@
   .chat-asr-notice {
     flex: 0 0 auto;
     margin: 0 0 8px;
-    padding: 8px 12px;
+    padding: 8px 16px;
     border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--biliscript-radius-panel);
+    border-radius: var(--biliscript-radius-xl);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     background: var(--biliscript-reader-surface-2);
     color: var(--biliscript-reader-muted);
@@ -2770,9 +2770,9 @@
     flex-wrap: wrap;
     gap: 8px 12px;
     margin: 0 0 8px;
-    padding: 8px 12px;
+    padding: 12px 16px;
     border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--biliscript-radius-panel);
+    border-radius: var(--biliscript-radius-xl);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     background: var(--biliscript-reader-surface-2);
     opacity: 1;
@@ -2857,9 +2857,9 @@
     flex-direction: column;
     gap: var(--biliscript-space-sm);
     margin: 0 0 var(--biliscript-space-sm);
-    padding: 8px 12px;
+    padding: 12px 16px;
     border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--biliscript-radius-panel);
+    border-radius: var(--biliscript-radius-xl);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     background: var(--biliscript-reader-surface-2);
   }
@@ -2929,8 +2929,8 @@
   }
 
   .chat-batch-bar-btn {
-    min-height: 24px;
-    padding: 2px 8px;
+    min-height: 28px;
+    padding: 4px 8px;
     border: 0;
     border-radius: var(--btn-radius, var(--biliscript-radius-pill));
     background: transparent;

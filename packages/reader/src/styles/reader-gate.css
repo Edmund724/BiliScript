@@ -302,8 +302,8 @@ body[data-biliscript-reader-mode="1"],
     rgba(var(--biliscript-primitive-color-gemini-amber-light-rgb), 0.65) 100%
   );
   --biliscript-gemini-glow:
-    0 6px 22px -4px rgba(var(--biliscript-primitive-color-gemini-purple-light-rgb), 0.24),
-    0 2px 8px -2px rgba(var(--biliscript-primitive-color-gemini-blue-light-rgb), 0.18);
+    0 8px 24px -4px rgba(var(--biliscript-primitive-color-blue-reflection-light-rgb), 0.16),
+    0 2px 8px -2px rgba(var(--biliscript-primitive-color-blue-500-rgb), 0.10);
 
   --btn-bg: transparent;
   --btn-text: var(--biliscript-reader-text);
@@ -515,8 +515,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
     rgba(var(--biliscript-primitive-color-gemini-amber-dark-rgb), 0.72) 100%
   );
   --biliscript-gemini-glow:
-    0 8px 26px -4px rgba(var(--biliscript-primitive-color-gemini-purple-dark-rgb), 0.28),
-    0 2px 10px -2px rgba(var(--biliscript-primitive-color-gemini-blue-dark-rgb), 0.24);
+    0 8px 26px -4px rgba(var(--biliscript-primitive-color-blue-reflection-dark-rgb), 0.22),
+    0 2px 10px -2px rgba(var(--biliscript-primitive-color-blue-400-rgb), 0.16);
 
   --pill-track-bg: rgba(var(--biliscript-primitive-color-white-rgb), 0.06);
   --pill-track-border: rgba(var(--biliscript-primitive-color-white-rgb), 0.09);
@@ -876,7 +876,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 
   :scope#biliscript-reading-view .biliscript-reading-overview {
     margin-inline: -12px;
-    padding: 8px 20px 12px 16px;
+    padding: 8px 16px 12px 12px;
   }
 
   :scope#biliscript-reading-view .biliscript-reading-ov-h {
@@ -1084,11 +1084,11 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 
   :scope#biliscript-reading-view:not([data-chat-input-glow="0"]) :is(.chat-input-card:focus-within, .biliscript-reading-ov-chapter.is-active),
   :scope#biliscript-reading-view:not([data-chat-input-glow="0"]) .biliscript-reading-ov-chapter.is-active:hover {
-    border-color: rgba(var(--biliscript-primitive-color-gemini-blue-light-rgb), 0.3);
+    border-color: rgba(var(--biliscript-primitive-color-blue-500-rgb), 0.28);
     box-shadow:
     inset 0 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.92),
     var(--biliscript-gemini-glow),
-    0 8px 30px -2px rgba(var(--biliscript-primitive-color-gemini-purple-light-rgb), 0.32);
+    0 8px 28px -2px rgba(var(--biliscript-primitive-color-blue-500-rgb), 0.22);
   }
 
   :scope#biliscript-reading-view[data-chat-input-glow="0"] :is(.chat-input-card:focus-within, .biliscript-reading-ov-chapter.is-active),
@@ -1202,11 +1202,17 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     color: var(--biliscript-reader-text);
   }
 
-  :scope#biliscript-reading-view :is(.biliscript-asr-billing-warning, .biliscript-reading-asr-banner, .biliscript-reading-ov-strip, .biliscript-reading-chat-intent, .chat-asr-notice, .chat-msg-error),
+  :scope#biliscript-reading-view :is(.biliscript-asr-billing-warning, .biliscript-reading-asr-banner, .biliscript-reading-ov-strip, .biliscript-reading-chat-intent, .chat-msg-error),
   :scope#biliscript-reading-view .chat-messages > .chat-context-notice,
   :scope#biliscript-reading-view .chat-messages > .chat-notice-shell .chat-context-notice {
     border-color: transparent;
     box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.75), 0 2px 8px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.03);
+  }
+
+  :scope#biliscript-reading-view :is(.chat-asr-notice, .chat-batch-bar, .chat-live-status) {
+    border-color: transparent;
+    background: var(--biliscript-reader-card);
+    box-shadow: var(--biliscript-reader-card-highlight);
   }
 
   :scope#biliscript-reading-view .biliscript-reading-chat-intent {
@@ -1274,8 +1280,20 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     height: 64px;
   }
 
+  :scope#biliscript-reading-view .chat-hero-icon .chat-hero-stop-start {
+    stop-color: var(--biliscript-primitive-color-blue-reflection-light);
+  }
+
+  :scope#biliscript-reading-view .chat-hero-icon .chat-hero-stop-mid {
+    stop-color: var(--biliscript-reader-accent);
+  }
+
+  :scope#biliscript-reading-view .chat-hero-icon .chat-hero-stop-end {
+    stop-color: var(--biliscript-primitive-color-blue-600);
+  }
+
   :scope#biliscript-reading-view .chat-hero-icon path {
-    fill: url(#biliscript-hero-g-light);
+    fill: url(#biliscript-hero-g);
     stroke: none;
   }
 
@@ -1307,11 +1325,11 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 @scope (#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"])) {
   :scope#biliscript-reading-view:not([data-chat-input-glow="0"]) :is(.chat-input-card:focus-within, .biliscript-reading-ov-chapter.is-active),
   :scope#biliscript-reading-view:not([data-chat-input-glow="0"]) .biliscript-reading-ov-chapter.is-active:hover {
-    border-color: rgba(var(--biliscript-primitive-color-gemini-blue-dark-rgb), 0.35);
+    border-color: rgba(var(--biliscript-primitive-color-blue-400-rgb), 0.35);
     box-shadow:
     inset 0 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.16),
     var(--biliscript-gemini-glow),
-    0 10px 32px -2px rgba(var(--biliscript-primitive-color-gemini-purple-dark-rgb), 0.36);
+    0 10px 30px -2px rgba(var(--biliscript-primitive-color-blue-400-rgb), 0.28);
   }
 
   :scope#biliscript-reading-view .biliscript-reading-mini-btn.is-primary {
@@ -1346,7 +1364,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.18), 0 10px 28px -4px rgba(var(--biliscript-primitive-color-black-rgb), 0.5), 0 2px 6px rgba(var(--biliscript-primitive-color-black-rgb), 0.3);
   }
 
-  :scope#biliscript-reading-view :is(.biliscript-asr-billing-warning, .biliscript-reading-asr-banner, .biliscript-reading-ov-strip, .chat-asr-notice, .chat-msg-error, .biliscript-reading-chat-intent),
+  :scope#biliscript-reading-view :is(.biliscript-asr-billing-warning, .biliscript-reading-asr-banner, .biliscript-reading-ov-strip, .chat-msg-error, .biliscript-reading-chat-intent),
   :scope#biliscript-reading-view .chat-messages > .chat-context-notice,
   :scope#biliscript-reading-view .chat-messages > .chat-notice-shell .chat-context-notice {
     box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.12), 0 2px 8px rgba(var(--biliscript-primitive-color-black-rgb), 0.2);
@@ -1362,8 +1380,16 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     box-shadow: var(--pill-indicator-shadow);
   }
 
-  :scope#biliscript-reading-view .chat-hero-icon path {
-    fill: url(#biliscript-hero-g-dark);
+  :scope#biliscript-reading-view .chat-hero-icon .chat-hero-stop-start {
+    stop-color: var(--biliscript-primitive-color-blue-reflection-dark);
+  }
+
+  :scope#biliscript-reading-view .chat-hero-icon .chat-hero-stop-mid {
+    stop-color: var(--biliscript-reader-accent);
+  }
+
+  :scope#biliscript-reading-view .chat-hero-icon .chat-hero-stop-end {
+    stop-color: var(--biliscript-primitive-color-blue-500);
   }
 
   :scope#biliscript-reading-view .chat-thinking-ultra-gradient {
@@ -1694,6 +1720,9 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   #biliscript-reading-view .biliscript-reading-ov-chapter,
   #biliscript-reading-view .biliscript-reading-ov-quote,
   #biliscript-reading-view .biliscript-reading-chat .chat-input-card,
+  #biliscript-reading-view .biliscript-reading-chat .chat-asr-notice,
+  #biliscript-reading-view .biliscript-reading-chat .chat-batch-bar,
+  #biliscript-reading-view .biliscript-reading-chat .chat-live-status,
   #biliscript-reading-view .biliscript-reading-chat .chat-msg-user-body,
   #biliscript-reading-view .chat-model-panel,
   #biliscript-reading-view .chat-selection-quote-pop,
@@ -1714,6 +1743,10 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 
   #biliscript-reading-view .biliscript-seg-glass {
     display: none;
+  }
+
+  #biliscript-reading-view .chat-hero-icon path {
+    fill: CanvasText;
   }
 
   #biliscript-reading-view :focus-visible,
