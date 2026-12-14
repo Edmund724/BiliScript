@@ -1,10 +1,10 @@
 import {
-  createHistoricalVideoFrameSession,
-  type HistoricalVideoFrameSnapshot
-} from "../chat/historical-video-frame.js";
+  createActiveClipHistoricalFrameSession,
+  type ClipHistoricalFrameSession,
+  type ClipHistoricalFrameSnapshot
+} from "../chat/clip-video-frame-capture.js";
 import { getActiveReaderDocument, getActiveReaderWindow } from "@biliscript/reader/shared/active-host";
 import { base64ToBytes, bytesToBase64 } from "@biliscript/core/shared/bytes";
-import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import {
   extractYoutubeVideoId,
@@ -57,13 +57,7 @@ export interface ParsedNoteKeyframeMarker extends ParsedNoteKeyframeMarkerLine {
   lineIndex: number;
 }
 
-export interface NoteKeyframeHistoricalSession {
-  capture(
-    targetTime: number,
-    options?: { timeoutMs?: number; signal?: AbortSignal }
-  ): Promise<readonly Pick<HistoricalVideoFrameSnapshot, "jpegBytes" | "currentTime" | "targetTime">[]>;
-  close(): void;
-}
+export type NoteKeyframeHistoricalSession = ClipHistoricalFrameSession;
 
 export interface NoteKeyframeEncodeInput {
   dataUrl: string;
@@ -289,7 +283,7 @@ function formatEmbeddedKeyframe(
 }
 
 function snapshotToCandidate(
-  snapshot: Pick<HistoricalVideoFrameSnapshot, "jpegBytes" | "currentTime" | "targetTime">
+  snapshot: ClipHistoricalFrameSnapshot
 ): NoteKeyframeCandidate | null {
   if (!snapshot?.jpegBytes || snapshot.jpegBytes.length === 0) {
     return null;
@@ -380,37 +374,11 @@ export async function resolveNoteKeyframes(
     getSiteCapabilities(site).supportsHistoricalFrameCapture;
   const createSession =
     options.createHistoricalSession ??
-    ((input) => {
-      const bridge = getSidePanelBridgeRuntime();
-      if (bridge) {
-        return {
-          async capture(targetTime, captureOptions) {
-            const result = await bridge.captureVideoFrames(
-              {
-                request: { times: [targetTime], spanSeconds: 0 },
-                site: input.site,
-                bvid: input.bvid,
-                cid: input.cid
-              },
-              captureOptions?.signal
-            );
-            const list = Array.isArray(result) ? result : [result];
-            return list
-              .filter((item) => Boolean(item?.image?.data))
-              .map((item) => ({
-                jpegBytes: new Uint8Array(base64ToBytes(item.image.data)),
-                currentTime: item.currentTime,
-                targetTime: item.targetTime ?? targetTime
-              }));
-          },
-          close() {}
-        };
-      }
-      return createHistoricalVideoFrameSession(
+    ((input) =>
+      createActiveClipHistoricalFrameSession(
         input,
         options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}
-      );
-    });
+      ));
   const reencode = options.reencodeDataUrl ?? ((input) => reencodeKeyframeDataUrl(input));
 
   const candidatePool: NoteKeyframeCandidate[] = [];

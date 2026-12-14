@@ -1,5 +1,3 @@
-import type { CapturedVideoFrame } from "@biliscript/core/ai/types";
-import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import {
   normalizeHotCommentsStatus,
   type HotComment
@@ -10,7 +8,6 @@ import { clipState, state } from "@biliscript/reader/core/state";
 import {
   detectActiveSite,
   extractYoutubeVideoId,
-  getSiteCapabilities,
   type BiliContentKind,
   type SiteId
 } from "@biliscript/reader/shared/site";
@@ -28,12 +25,10 @@ import {
   extractPageIndex
 } from "../bilibili/video-id-shared.js";
 import {
-  captureHistoricalVideoFrame,
-  type HistoricalFrameRequestSpec,
-  type HistoricalVideoFrameInput,
-  type HistoricalVideoFrameOptions,
-  type HistoricalVideoFrameSnapshot
-} from "../chat/historical-video-frame.js";
+  UnsupportedHistoricalFrameCaptureError,
+  captureLocalClipVideoFrames,
+  type LocalClipVideoFrameCaptureDeps
+} from "../chat/clip-video-frame-capture.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import {
   getLiveController,
@@ -44,12 +39,11 @@ import {
   subscribeLiveSessionStatus
 } from "../live/live-companion-session.js";
 import {
-  capturePageVideoFrame,
-  type PageVideoFrameSnapshot
-} from "../live/page-video-frame-capture.js";
-import { openScreenshotOverlay } from "../screenshot/overlay.js";
+  formatScreenshotSessionError,
+  runPageScreenshotOverlayCapture,
+  screenshotOverlayConfirmToPayload
+} from "../screenshot/capture-session.js";
 import type {
-  ScreenshotOverlayHandle,
   ScreenshotOverlayOptions,
   ScreenshotOverlayResult
 } from "../screenshot/types.js";
@@ -83,7 +77,6 @@ import type {
   SidePanelTabVideoContext,
   SidePanelVideoPageItem
 } from "../shared/side-panel-protocol.js";
-import { ensureScreenshotOverlayStyles } from "../shared/style-injector.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { readSitePageMetadata } from "../subtitle/site-page-metadata.js";
 import { slot } from "../subtitle/slot.js";
@@ -855,34 +848,6 @@ export interface SidePanelBridgeScreenshotDeps {
   openOverlay?: (options: ScreenshotOverlayOptions) => Promise<ScreenshotOverlayResult>;
 }
 
-function defaultLoadScreenshotImage(dataUrl: string, doc: Document): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = doc.createElement("img");
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("截图画面加载失败，请重试"));
-    img.src = dataUrl;
-  });
-}
-
-async function defaultCaptureVisibleTabForSidePanel(options: {
-  activateTab: boolean;
-}): Promise<CaptureVisibleTabResponse> {
-  const response = await sendRuntimeMessage({
-    type: "capture-visible-tab",
-    activateTab: options.activateTab
-  });
-  if (!response) {
-    return { ok: false, error: "截图请求未收到响应，请重试" };
-  }
-  return response;
-}
-
-async function blobToDataUrl(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  const mime = String(blob.type || "image/png").trim() || "image/png";
-  return `data:${mime};base64,${bytesToBase64(bytes)}`;
-}
-
 export function cancelActiveSidePanelScreenshot(): boolean {
   const cancel = activeScreenshotCancel;
   if (!cancel) {
@@ -903,25 +868,10 @@ export async function handleSidePanelBridgeCaptureScreenshot(
 ): Promise<SidePanelBridgeCaptureScreenshotResponse> {
   cancelActiveSidePanelScreenshot();
 
-  const targetDoc = deps.doc ?? document;
-  const targetWin = deps.win ?? window;
-  const video = (deps.getVideo ?? getActiveVideoElement)();
-  const ensureStylesFn = deps.ensureStyles ?? ensureScreenshotOverlayStyles;
-  const captureVisibleTabFn = deps.captureVisibleTab ?? defaultCaptureVisibleTabForSidePanel;
-  const loadImageFn = deps.loadImage ?? defaultLoadScreenshotImage;
-  const openOverlayFn = deps.openOverlay ?? openScreenshotOverlay;
-  const wasPlaying = Boolean(video && !video.paused);
-
-  let cancelled = false;
-  let overlayHandle: ScreenshotOverlayHandle | null = null;
+  const abortController = new AbortController();
   const cancelSession = () => {
-    if (cancelled) {
-      return;
-    }
-    cancelled = true;
-    overlayHandle?.cancel("user");
+    abortController.abort();
   };
-
   activeScreenshotCancel = cancelSession;
   const guardScope = createDisposableContext();
   contentEventBus.on("clip:switch-start", cancelSession, { signal: guardScope.signal });
@@ -935,131 +885,51 @@ export async function handleSidePanelBridgeCaptureScreenshot(
     { signal: guardScope.signal }
   );
 
-  if (wasPlaying && video) {
-    try {
-      video.pause();
-    } catch {
-    }
-  }
-
   try {
-    await ensureStylesFn();
-    if (cancelled) {
-      return { ok: true, result: { kind: "cancel", reason: "user" } };
-    }
-
-    const captureResp = await captureVisibleTabFn({ activateTab: false });
-    if (cancelled) {
-      return { ok: true, result: { kind: "cancel", reason: "user" } };
-    }
-    if (!captureResp.ok) {
-      return { ok: false, error: captureResp.error || "截图失败，请稍后重试" };
-    }
-
-    const image = await loadImageFn(captureResp.dataUrl, targetDoc);
-    if (cancelled) {
-      return { ok: true, result: { kind: "cancel", reason: "user" } };
-    }
-
-    const overlayResult = await openOverlayFn({
-      doc: targetDoc,
-      win: targetWin,
-      image,
+    const outcome = await runPageScreenshotOverlayCapture({
+      doc: deps.doc ?? document,
+      win: deps.win ?? window,
       theme: message.theme === "dark" ? "dark" : "light",
       palette: message.palette === "editorial" ? "editorial" : "flyme",
-      onMount: (handle) => {
-        overlayHandle = handle;
-        if (cancelled) {
-          handle.cancel("user");
-        }
-      }
+      activateTab: false,
+      signal: abortController.signal,
+      getVideo: () => (deps.getVideo ?? getActiveVideoElement)(),
+      ...(deps.ensureStyles !== undefined ? { ensureStyles: deps.ensureStyles } : {}),
+      ...(deps.captureVisibleTab !== undefined ? { captureVisibleTab: deps.captureVisibleTab } : {}),
+      ...(deps.loadImage !== undefined ? { loadImage: deps.loadImage } : {}),
+      ...(deps.openOverlay !== undefined ? { openOverlay: deps.openOverlay } : {})
     });
-    if (cancelled) {
+    if (!outcome.ok) {
+      return { ok: false, error: outcome.error };
+    }
+    if (outcome.result.kind === "cancel") {
+      return { ok: true, result: outcome.result };
+    }
+    const payload = await screenshotOverlayConfirmToPayload(outcome.result);
+    if (abortController.signal.aborted) {
       return { ok: true, result: { kind: "cancel", reason: "user" } };
     }
-
-    if (overlayResult.kind === "cancel") {
-      return { ok: true, result: overlayResult };
-    }
-
-    const mimeType = String(overlayResult.blob.type || "image/png").trim() || "image/png";
-    const dataUrl = await blobToDataUrl(overlayResult.blob);
-    const width = Math.max(1, Math.round(overlayResult.width ?? overlayResult.rect.width));
-    const height = Math.max(1, Math.round(overlayResult.height ?? overlayResult.rect.height));
-    return {
-      ok: true,
-      result: {
-        kind: "confirm",
-        dataUrl,
-        mimeType,
-        width,
-        height
-      }
-    };
+    return { ok: true, result: payload };
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error ?? "");
-    return { ok: false, error: detail.trim() || "截图失败，请稍后重试" };
+    return { ok: false, error: formatScreenshotSessionError(error) };
   } finally {
     guardScope.dispose();
-    overlayHandle = null;
     if (activeScreenshotCancel === cancelSession) {
       activeScreenshotCancel = null;
     }
-    if (wasPlaying && video) {
-      try {
-        await Promise.resolve(video.play?.()).catch(() => {});
-      } catch {
-      }
-    }
   }
 }
 
-export interface SidePanelBridgeVideoFrameDeps {
-  captureCurrent?: typeof capturePageVideoFrame;
-  captureHistorical?: (
-    input: HistoricalVideoFrameInput,
-    options?: HistoricalVideoFrameOptions
-  ) => Promise<HistoricalVideoFrameSnapshot[]>;
-}
-
-function toCapturedVideoFrame(
-  frame: PageVideoFrameSnapshot | HistoricalVideoFrameSnapshot
-): CapturedVideoFrame {
-  return {
-    image: { mime: "image/jpeg", data: bytesToBase64(frame.jpegBytes) },
-    currentTime: frame.currentTime,
-    ...("targetTime" in frame && frame.targetTime !== undefined ? { targetTime: frame.targetTime } : {}),
-    ...("anchorTime" in frame && frame.anchorTime !== undefined ? { anchorTime: frame.anchorTime } : {}),
-    detail: frame.detail,
-    sourceResolution: frame.sourceResolution,
-    outputResolution: frame.outputResolution,
-    ...(frame.qualityWarning !== undefined ? { qualityWarning: frame.qualityWarning } : {})
-  };
-}
+export type SidePanelBridgeVideoFrameDeps = Pick<
+  LocalClipVideoFrameCaptureDeps,
+  "captureCurrent" | "captureHistorical"
+>;
 
 export async function handleSidePanelBridgeCaptureVideoFrames(
   message: SidePanelBridgeCaptureVideoFramesMessage,
   deps: SidePanelBridgeVideoFrameDeps = {}
 ): Promise<SidePanelBridgeCaptureVideoFramesResponse> {
-  const request = message.request;
-  if (request === undefined || (typeof request === "object" && !("times" in request))) {
-    const detail = typeof request === "object" ? request.detail : undefined;
-    const captureCurrentFn = deps.captureCurrent ?? capturePageVideoFrame;
-    const frame = await captureCurrentFn({
-      getVideo: getActiveVideoElement,
-      ...(detail !== undefined ? { detail } : {})
-    });
-    return {
-      ok: true,
-      frame: toCapturedVideoFrame(frame)
-    };
-  }
-
   const site = message.site ?? resolveActiveSite();
-  if (!getSiteCapabilities(site).supportsHistoricalFrameCapture) {
-    return { ok: false, error: `当前站点不支持历史时间点截帧: ${site}` };
-  }
-
   const url = typeof location !== "undefined" ? location.href : clipState.currentUrl;
   const bvid =
     String(message.bvid ?? "").trim() ||
@@ -1070,28 +940,34 @@ export async function handleSidePanelBridgeCaptureVideoFrames(
   const contentKind: BiliContentKind = message.contentKind ?? clipState.contentKind;
   const aid = String(message.aid ?? clipState.aid ?? extractAid(url) ?? "").trim();
   const epId = String(message.epId ?? clipState.epId ?? "").trim();
-  const spec: HistoricalFrameRequestSpec =
-    typeof request === "number" ? { times: [request], spanSeconds: 0 } : request;
-  const captureHistoricalFn = deps.captureHistorical ?? captureHistoricalVideoFrame;
-  const frames = await captureHistoricalFn(
-    {
-      site,
-      bvid,
-      cid,
-      ...(contentKind !== "ugc" ? { contentKind } : {}),
-      ...(aid ? { aid } : {}),
-      ...(epId ? { epId } : {}),
-      times: spec.times,
-      ...(spec.spanSeconds !== undefined ? { spanSeconds: spec.spanSeconds } : {}),
-      ...(spec.maxFrames !== undefined ? { maxFrames: spec.maxFrames } : {}),
-      ...(spec.detail !== undefined ? { detail: spec.detail } : {})
-    },
-    { signal: getCurrentClipScope().signal }
-  );
-  return {
-    ok: true,
-    frames: frames.map(toCapturedVideoFrame)
-  };
+
+  try {
+    const captured = await captureLocalClipVideoFrames({
+      target: {
+        site,
+        bvid,
+        cid,
+        ...(contentKind !== "ugc" ? { contentKind } : {}),
+        ...(aid ? { aid } : {}),
+        ...(epId ? { epId } : {})
+      },
+      ...(message.request !== undefined ? { request: message.request } : {}),
+      signal: getCurrentClipScope().signal,
+      deps: {
+        getVideo: getActiveVideoElement,
+        ...(deps.captureCurrent !== undefined ? { captureCurrent: deps.captureCurrent } : {}),
+        ...(deps.captureHistorical !== undefined ? { captureHistorical: deps.captureHistorical } : {})
+      }
+    });
+    return Array.isArray(captured)
+      ? { ok: true, frames: captured }
+      : { ok: true, frame: captured };
+  } catch (error) {
+    if (error instanceof UnsupportedHistoricalFrameCaptureError) {
+      return { ok: false, error: error.message };
+    }
+    throw error;
+  }
 }
 
 export async function handleSidePanelBridgeLiveAction(

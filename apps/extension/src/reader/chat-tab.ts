@@ -124,7 +124,6 @@ import {
   startLiveCompanion,
   stopLiveCompanion
 } from "../live/live-companion-session.js";
-import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { getSidePanelBridgeRuntime, resolveActiveVideoUrl } from "../shared/side-panel-runtime-hooks.js";
 import type { SidePanelMigrationChatDraft } from "../shared/side-panel-protocol.js";
@@ -132,8 +131,7 @@ import {
   migrationDraftImageToImagePart,
   registerChatMigrationHooks
 } from "./side-panel-migration.js";
-import { bytesToBase64 } from "@biliscript/core/shared/bytes";
-import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
+import { captureActiveClipVideoFrames } from "../chat/clip-video-frame-capture.js";
 import type { VideoFrameCaptureRequest } from "@biliscript/core/ai/types";
 import { seekReadingTarget } from "./sync.js";
 import { nativeVideoState, syncNativeVideoToggleBar } from "./native-video-state.js";
@@ -887,65 +885,19 @@ const chatDomain = createChatTabDomain({
       ? currentTime
       : undefined;
   },
-  captureCurrentVideoFrame: async (request?: VideoFrameCaptureRequest, signal?: AbortSignal) => {
-    const bridge = getSidePanelBridgeRuntime();
-    if (bridge) {
-      return bridge.captureVideoFrames(
-        {
-          ...(request !== undefined ? { request } : {}),
-          site: state.clip.site,
-          bvid: state.clip.bvid,
-          cid: state.clip.cid,
-          ...(state.clip.contentKind !== "ugc" ? { contentKind: state.clip.contentKind } : {}),
-          ...(state.clip.aid ? { aid: state.clip.aid } : {}),
-          ...(state.clip.epId ? { epId: state.clip.epId } : {})
-        },
-        signal
-      );
-    }
-    if (request === undefined || (typeof request === "object" && !("times" in request))) {
-      const detail = typeof request === "object" ? request.detail : undefined;
-      const frame = await capturePageVideoFrame({
-        getVideo: getSiteRuntimeVideoElement,
-        ...(detail !== undefined ? { detail } : {})
-      });
-      return {
-        image: { mime: "image/jpeg", data: bytesToBase64(frame.jpegBytes) },
-        currentTime: frame.currentTime,
-        detail: frame.detail,
-        sourceResolution: frame.sourceResolution,
-        outputResolution: frame.outputResolution,
-        ...(frame.qualityWarning !== undefined ? { qualityWarning: frame.qualityWarning } : {})
-      };
-    }
-    if (!getSiteCapabilities(state.clip.site).supportsHistoricalFrameCapture) {
-      throw new Error(`当前站点不支持历史时间点截帧: ${state.clip.site}`);
-    }
-    const spec: HistoricalFrameRequestSpec =
-      typeof request === "number" ? { times: [request], spanSeconds: 0 } : request;
-    const frames = await captureHistoricalVideoFrame(
-      {
+  captureCurrentVideoFrame: (request?: VideoFrameCaptureRequest, signal?: AbortSignal) =>
+    captureActiveClipVideoFrames({
+      target: {
         site: state.clip.site,
         bvid: state.clip.bvid,
         cid: state.clip.cid,
-        times: spec.times,
-        ...(spec.spanSeconds !== undefined ? { spanSeconds: spec.spanSeconds } : {}),
-        ...(spec.maxFrames !== undefined ? { maxFrames: spec.maxFrames } : {}),
-        ...(spec.detail !== undefined ? { detail: spec.detail } : {})
+        ...(state.clip.contentKind !== "ugc" ? { contentKind: state.clip.contentKind } : {}),
+        ...(state.clip.aid ? { aid: state.clip.aid } : {}),
+        ...(state.clip.epId ? { epId: state.clip.epId } : {})
       },
-      signal !== undefined ? { signal } : {}
-    );
-    return frames.map((frame) => ({
-      image: { mime: "image/jpeg", data: bytesToBase64(frame.jpegBytes) },
-      currentTime: frame.currentTime,
-      ...(frame.targetTime !== undefined ? { targetTime: frame.targetTime } : {}),
-      ...(frame.anchorTime !== undefined ? { anchorTime: frame.anchorTime } : {}),
-      detail: frame.detail,
-      sourceResolution: frame.sourceResolution,
-      outputResolution: frame.outputResolution,
-      ...(frame.qualityWarning !== undefined ? { qualityWarning: frame.qualityWarning } : {})
-    }));
-  },
+      ...(request !== undefined ? { request } : {}),
+      ...(signal !== undefined ? { signal } : {})
+    }),
   getSpeechVolume: () => CHAT_DISPLAY_SLIDER_SPECS.speechVoiceVolume.normalize(state.settings?.speechVoiceVolume) / 100,
   connectPort: async () => {
     if (sessionClosed) {

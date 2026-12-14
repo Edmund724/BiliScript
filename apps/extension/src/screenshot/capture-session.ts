@@ -1,4 +1,5 @@
 import type { ImagePart } from "@biliscript/core/ai/types";
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { IMAGE_STREAMING_REJECT_MESSAGE } from "@biliscript/reader/chat/chat-input-images";
 import { IMAGE_MAX_COUNT } from "@biliscript/reader/chat/image-compress";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
@@ -53,6 +54,39 @@ export interface ScreenshotCaptureSession {
   isActive: () => boolean;
 }
 
+export interface PageScreenshotOverlayCaptureOptions {
+  readonly doc: Document;
+  readonly win: Window;
+  readonly theme: ScreenshotTheme;
+  readonly palette: ScreenshotPalette;
+  readonly activateTab?: boolean;
+  readonly signal?: AbortSignal;
+  readonly getVideo?: (doc: Document) => HTMLVideoElement | null;
+  readonly ensureStyles?: () => Promise<void>;
+  readonly captureVisibleTab?: (options: { activateTab: boolean }) => Promise<CaptureVisibleTabResponse>;
+  readonly loadImage?: (dataUrl: string, doc: Document) => Promise<HTMLImageElement>;
+  readonly openOverlay?: (options: ScreenshotOverlayOptions) => Promise<ScreenshotOverlayResult>;
+  readonly beforeCapture?: () => Promise<void> | void;
+  readonly afterCapture?: () => void;
+}
+
+export type PageScreenshotOverlayCaptureOutcome =
+  | {
+      readonly ok: true;
+      readonly cancelled: true;
+      readonly result: { readonly kind: "cancel"; readonly reason: "user" };
+    }
+  | { readonly ok: true; readonly cancelled: false; readonly result: ScreenshotOverlayResult }
+  | { readonly ok: false; readonly error: string };
+
+export interface ScreenshotConfirmPayload {
+  readonly kind: "confirm";
+  readonly dataUrl: string;
+  readonly mimeType: string;
+  readonly width: number;
+  readonly height: number;
+}
+
 function defaultWaitTwoFrames(win: Window): Promise<void> {
   return new Promise((resolve) => {
     const raf = typeof win.requestAnimationFrame === "function"
@@ -86,10 +120,117 @@ async function defaultCaptureVisibleTab(options: { activateTab: boolean }): Prom
   return response;
 }
 
-function formatSessionError(error: unknown): string {
+export function formatScreenshotSessionError(error: unknown): string {
   const detail = error instanceof Error ? error.message : String(error ?? "");
   const trimmed = detail.trim();
   return trimmed || "截图失败，请稍后重试";
+}
+
+export async function screenshotOverlayConfirmToPayload(
+  result: Extract<ScreenshotOverlayResult, { kind: "confirm" }>
+): Promise<ScreenshotConfirmPayload> {
+  const bytes = new Uint8Array(await result.blob.arrayBuffer());
+  const mimeType = String(result.blob.type || "image/png").trim() || "image/png";
+  const width = Math.max(1, Math.round(result.width ?? result.rect.width));
+  const height = Math.max(1, Math.round(result.height ?? result.rect.height));
+  return {
+    kind: "confirm",
+    dataUrl: `data:${mimeType};base64,${bytesToBase64(bytes)}`,
+    mimeType,
+    width,
+    height
+  };
+}
+
+export async function runPageScreenshotOverlayCapture(
+  options: PageScreenshotOverlayCaptureOptions
+): Promise<PageScreenshotOverlayCaptureOutcome> {
+  const { signal } = options;
+  if (signal?.aborted) {
+    return { ok: true, cancelled: true, result: { kind: "cancel", reason: "user" } };
+  }
+
+  const getVideoFn = options.getVideo ?? getSiteRuntimeVideoElement;
+  const ensureStylesFn = options.ensureStyles ?? ensureScreenshotOverlayStyles;
+  const captureVisibleTabFn = options.captureVisibleTab ?? defaultCaptureVisibleTab;
+  const loadImageFn = options.loadImage ?? defaultLoadImage;
+  const openOverlayFn = options.openOverlay ?? openScreenshotOverlay;
+
+  const video = getVideoFn(options.doc);
+  const wasPlaying = Boolean(video && !video.paused);
+  let activeOverlayHandle: ScreenshotOverlayHandle | null = null;
+  const onAbort = () => {
+    activeOverlayHandle?.cancel("user");
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+
+  if (wasPlaying && video) {
+    try {
+      video.pause();
+    } catch {
+    }
+  }
+
+  try {
+    await ensureStylesFn();
+    if (signal?.aborted) {
+      return { ok: true, cancelled: true, result: { kind: "cancel", reason: "user" } };
+    }
+
+    if (options.beforeCapture) {
+      await options.beforeCapture();
+      if (signal?.aborted) {
+        return { ok: true, cancelled: true, result: { kind: "cancel", reason: "user" } };
+      }
+    }
+
+    const captureResp = await captureVisibleTabFn({ activateTab: Boolean(options.activateTab) });
+    if (signal?.aborted) {
+      return { ok: true, cancelled: true, result: { kind: "cancel", reason: "user" } };
+    }
+    if (!captureResp.ok) {
+      return { ok: false, error: captureResp.error || "截图失败，请稍后重试" };
+    }
+
+    const image = await loadImageFn(captureResp.dataUrl, options.doc);
+    if (signal?.aborted) {
+      return { ok: true, cancelled: true, result: { kind: "cancel", reason: "user" } };
+    }
+
+    const result = await openOverlayFn({
+      doc: options.doc,
+      win: options.win,
+      image,
+      theme: options.theme,
+      palette: options.palette,
+      onMount: (handle) => {
+        activeOverlayHandle = handle;
+        if (signal?.aborted) {
+          handle.cancel("user");
+        }
+      }
+    });
+    if (signal?.aborted) {
+      return { ok: true, cancelled: true, result: { kind: "cancel", reason: "user" } };
+    }
+
+    return { ok: true, cancelled: false, result };
+  } catch (error) {
+    if (signal?.aborted) {
+      return { ok: true, cancelled: true, result: { kind: "cancel", reason: "user" } };
+    }
+    return { ok: false, error: formatScreenshotSessionError(error) };
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    activeOverlayHandle = null;
+    options.afterCapture?.();
+    if (wasPlaying && video) {
+      try {
+        await Promise.resolve(video.play?.()).catch(() => {});
+      } catch {
+      }
+    }
+  }
 }
 
 export function screenshotPayloadToImagePart(payload: {
@@ -139,12 +280,12 @@ export function createScreenshotCaptureSession(
 
   let active = false;
   let cancelled = false;
-  let activeOverlayHandle: ScreenshotOverlayHandle | null = null;
+  let activeAbortController: AbortController | null = null;
   let activeRemoteBridge: Pick<SidePanelBridgeRuntime, "captureScreenshot" | "cancelScreenshot"> | null = null;
 
   function cancel(): void {
     cancelled = true;
-    activeOverlayHandle?.cancel("user");
+    activeAbortController?.abort();
     if (activeRemoteBridge) {
       const targetBridge = activeRemoteBridge;
       activeRemoteBridge = null;
@@ -203,7 +344,7 @@ export function createScreenshotCaptureSession(
         }
       } catch (error) {
         if (!cancelled) {
-          deps.onNotice(formatSessionError(error), 4000);
+          deps.onNotice(formatScreenshotSessionError(error), 4000);
         }
       } finally {
         activeRemoteBridge = null;
@@ -223,102 +364,72 @@ export function createScreenshotCaptureSession(
     const detached = isDetachedFn();
     const openerDoc = getOpenerDocFn();
     const openerWin = getOpenerWinFn();
-    const video = getVideoFn(openerDoc);
-    const wasPlaying = Boolean(video && !video.paused);
     const readingView = detached ? null : openerDoc.getElementById(ids.readingView);
     let hidReadingView = false;
-
-    if (wasPlaying && video) {
-      try {
-        video.pause();
-      } catch {
-      }
-    }
+    const abortController = new AbortController();
+    activeAbortController = abortController;
 
     try {
-      await ensureStylesFn();
-      if (cancelled) {
-        return;
-      }
-
-      if (!detached && readingView) {
-        readingView.setAttribute(SCREENSHOT_HIDDEN_ATTR, "1");
-        hidReadingView = true;
-        await waitTwoFramesFn(openerWin);
-        if (cancelled) {
-          return;
-        }
-      }
-
-      const captureResp = await captureVisibleTabFn({ activateTab: detached });
-      if (cancelled) {
-        return;
-      }
-      if (!captureResp.ok) {
-        deps.onNotice(captureResp.error || "截图失败，请稍后重试", 4000);
-        return;
-      }
-
-      const image = await loadImageFn(captureResp.dataUrl, openerDoc);
-      if (cancelled) {
-        return;
-      }
-      const result = await openOverlayFn({
+      const outcome = await runPageScreenshotOverlayCapture({
         doc: openerDoc,
         win: openerWin,
-        image,
         theme: deps.getTheme(),
         palette: deps.getPalette(),
-        onMount: (handle) => {
-          activeOverlayHandle = handle;
-          if (cancelled) {
-            handle.cancel("user");
+        activateTab: detached,
+        signal: abortController.signal,
+        getVideo: getVideoFn,
+        ensureStyles: ensureStylesFn,
+        captureVisibleTab: captureVisibleTabFn,
+        loadImage: loadImageFn,
+        openOverlay: openOverlayFn,
+        beforeCapture: async () => {
+          if (!detached && readingView) {
+            readingView.setAttribute(SCREENSHOT_HIDDEN_ATTR, "1");
+            hidReadingView = true;
+            await waitTwoFramesFn(openerWin);
+          }
+        },
+        afterCapture: () => {
+          if (hidReadingView && readingView) {
+            readingView.removeAttribute(SCREENSHOT_HIDDEN_ATTR);
+            hidReadingView = false;
           }
         }
       });
-      if (cancelled) {
+      if (cancelled || (outcome.ok && outcome.cancelled)) {
+        return;
+      }
+      if (!outcome.ok) {
+        deps.onNotice(outcome.error, 4000);
         return;
       }
 
-      switch (result.kind) {
+      switch (outcome.result.kind) {
         case "confirm": {
-          const file = new File([result.blob], `screenshot-${nowFn()}.png`, {
+          const file = new File([outcome.result.blob], `screenshot-${nowFn()}.png`, {
             type: "image/png"
           });
           deps.onCaptured(file);
           break;
         }
         case "cancel":
-          if (result.reason === "error") {
+          if (outcome.result.reason === "error") {
             deps.onNotice("截图导出失败，请重试", 4000);
           }
           break;
         default: {
-          const exhaustive: never = result;
+          const exhaustive: never = outcome.result;
           return exhaustive;
         }
       }
-    } catch (error) {
-      if (!cancelled) {
-        deps.onNotice(formatSessionError(error), 4000);
-      }
     } finally {
-      activeOverlayHandle = null;
-      if (hidReadingView && readingView) {
-        readingView.removeAttribute(SCREENSHOT_HIDDEN_ATTR);
-      }
+      activeAbortController = null;
       if (!cancelled) {
         if (detached) {
           focusDetachedFn();
         }
         try {
           deps.focusInput();
-        } catch {
-        }
-      }
-      if (wasPlaying && video) {
-        try {
-          await Promise.resolve(video.play()).catch(() => {});
         } catch {
         }
       }

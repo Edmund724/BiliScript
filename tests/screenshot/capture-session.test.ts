@@ -6,7 +6,9 @@ import { ids } from "../../packages/reader/src/shared/dom-ids.js";
 import {
   SCREENSHOT_HIDDEN_ATTR,
   SCREENSHOT_MAX_IMAGES_REJECT_MESSAGE,
-  createScreenshotCaptureSession
+  createScreenshotCaptureSession,
+  runPageScreenshotOverlayCapture,
+  screenshotOverlayConfirmToPayload
 } from "../../apps/extension/src/screenshot/capture-session.js";
 import { openScreenshotOverlay } from "../../apps/extension/src/screenshot/overlay.js";
 
@@ -447,5 +449,150 @@ describe("openScreenshotOverlay", () => {
       getContextSpy.mockRestore();
       toBlobSpy.mockRestore();
     }
+  });
+});
+
+describe("runPageScreenshotOverlayCapture & screenshotOverlayConfirmToPayload", () => {
+  it("returns cancelled immediately without touching video or styles when signal is pre-aborted", async () => {
+    const { video, pauseSpy, playSpy } = createFakeVideo(false);
+    const ensureStyles = vi.fn().mockResolvedValue(undefined);
+    const beforeCapture = vi.fn();
+    const afterCapture = vi.fn();
+    const captureVisibleTab = vi.fn();
+    const controller = new AbortController();
+    controller.abort();
+
+    const outcome = await runPageScreenshotOverlayCapture({
+      doc: document,
+      win: window,
+      theme: "light",
+      palette: "flyme",
+      signal: controller.signal,
+      getVideo: () => video,
+      ensureStyles,
+      beforeCapture,
+      afterCapture,
+      captureVisibleTab
+    });
+
+    expect(outcome).toEqual({
+      ok: true,
+      cancelled: true,
+      result: { kind: "cancel", reason: "user" }
+    });
+    expect(pauseSpy).not.toHaveBeenCalled();
+    expect(playSpy).not.toHaveBeenCalled();
+    expect(ensureStyles).not.toHaveBeenCalled();
+    expect(beforeCapture).not.toHaveBeenCalled();
+    expect(afterCapture).not.toHaveBeenCalled();
+    expect(captureVisibleTab).not.toHaveBeenCalled();
+  });
+
+  it("aborts during beforeCapture or mounted overlay, running afterCapture cleanup and resuming video", async () => {
+    const firstVideo = createFakeVideo(false);
+    const firstController = new AbortController();
+    const afterCapture = vi.fn();
+    const captureVisibleTab = vi.fn();
+
+    const beforeOutcome = await runPageScreenshotOverlayCapture({
+      doc: document,
+      win: window,
+      theme: "dark",
+      palette: "editorial",
+      signal: firstController.signal,
+      getVideo: () => firstVideo.video,
+      ensureStyles: async () => {},
+      beforeCapture: async () => {
+        firstController.abort();
+      },
+      afterCapture,
+      captureVisibleTab
+    });
+
+    expect(beforeOutcome).toEqual({
+      ok: true,
+      cancelled: true,
+      result: { kind: "cancel", reason: "user" }
+    });
+    expect(captureVisibleTab).not.toHaveBeenCalled();
+    expect(afterCapture).toHaveBeenCalledTimes(1);
+    expect(firstVideo.pauseSpy).toHaveBeenCalledTimes(1);
+    expect(firstVideo.playSpy).toHaveBeenCalledTimes(1);
+
+    const secondVideo = createFakeVideo(false);
+    const secondController = new AbortController();
+    const handleCancelSpy = vi.fn();
+    const overlayPending = runPageScreenshotOverlayCapture({
+      doc: document,
+      win: window,
+      theme: "light",
+      palette: "flyme",
+      signal: secondController.signal,
+      getVideo: () => secondVideo.video,
+      ensureStyles: async () => {},
+      captureVisibleTab: async () => ({ ok: true, dataUrl: "data:image/png;base64,AAAA" }),
+      loadImage: async () => createFakeImage(),
+      openOverlay: (opts) =>
+        new Promise((resolve) => {
+          opts.onMount?.({
+            cancel: (reason = "user") => {
+              handleCancelSpy(reason);
+              resolve({ kind: "cancel", reason: "user" });
+            }
+          });
+        })
+    });
+
+    await vi.waitFor(() => expect(secondVideo.pauseSpy).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    await Promise.resolve();
+    secondController.abort();
+
+    const overlayOutcome = await overlayPending;
+    expect(handleCancelSpy).toHaveBeenCalledWith("user");
+    expect(overlayOutcome).toEqual({
+      ok: true,
+      cancelled: true,
+      result: { kind: "cancel", reason: "user" }
+    });
+    expect(secondVideo.playSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("formats errors cleanly while running cleanup and encodes confirm blob to dataUrl payload", async () => {
+    const { video, playSpy } = createFakeVideo(false);
+    const afterCapture = vi.fn();
+
+    const failed = await runPageScreenshotOverlayCapture({
+      doc: document,
+      win: window,
+      theme: "light",
+      palette: "flyme",
+      getVideo: () => video,
+      ensureStyles: async () => {},
+      afterCapture,
+      captureVisibleTab: async () => ({ ok: true, dataUrl: "data:image/png;base64,AAAA" }),
+      loadImage: async () => {
+        throw new Error("图片解码异常");
+      }
+    });
+
+    expect(failed).toEqual({ ok: false, error: "图片解码异常" });
+    expect(afterCapture).toHaveBeenCalledTimes(1);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+
+    const rawBytes = new Uint8Array([137, 80, 78, 71]);
+    const payload = await screenshotOverlayConfirmToPayload({
+      kind: "confirm",
+      blob: new Blob([rawBytes], { type: "image/png" }),
+      rect: { x: 0, y: 0, width: 120.4, height: 0.2 }
+    });
+
+    expect(payload).toEqual({
+      kind: "confirm",
+      dataUrl: "data:image/png;base64,iVBORw==",
+      mimeType: "image/png",
+      width: 120,
+      height: 1
+    });
   });
 });
