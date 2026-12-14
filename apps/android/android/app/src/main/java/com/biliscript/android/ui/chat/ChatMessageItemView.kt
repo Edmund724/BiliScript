@@ -3,7 +3,6 @@ package com.biliscript.android.ui.chat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -50,17 +49,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -85,7 +88,9 @@ import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.codeTextStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ChatUserMessageView(
@@ -154,7 +159,7 @@ internal fun ChatUserMessageView(
                     InlineMessageActionChip(
                         label = "编辑重发",
                         icon = Icons.Outlined.Edit,
-                        enabled = !busy,
+                        busy = busy,
                         onClick = {
                             editDraft = displayText
                             editing = true
@@ -202,7 +207,8 @@ internal fun ChatUserMessageView(
                     )
                     BiliPrimaryButton(
                         text = "保存并重发",
-                        enabled = !busy && (editDraft.isNotBlank() || message.images.isNotEmpty() || message.attachments.isNotEmpty() || message.slashSkill != null),
+                        enabled = editDraft.isNotBlank() || message.images.isNotEmpty() || message.attachments.isNotEmpty() || message.slashSkill != null,
+                        busy = busy,
                         onClick = {
                             val trimmed = editDraft.trim()
                             editing = false
@@ -315,142 +321,133 @@ internal fun ChatAssistantMessageView(
         )
     }
 
-    Surface(
+    Column(
         modifier = modifier
             .fillMaxWidth()
+            .padding(vertical = BiliScriptSpacing.xs)
             .testTag("chat_assistant_msg_${message.id}"),
-        shape = RoundedCornerShape(BiliScriptRadius.lg),
-        color = colors.card,
-        border = BorderStroke(1.dp, colors.border),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(BiliScriptSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-        ) {
-            Text(
-                text = "回答",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.textSecondary
+        Text(
+            text = "回答",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.textSecondary
+        )
+
+        if (!message.thinking.isNullOrBlank() || message.toolSteps.isNotEmpty()) {
+            ChatThoughtChain(
+                thinking = message.thinking.orEmpty(),
+                toolSteps = message.toolSteps,
+                isStreaming = isStreaming,
+                onOpenUrl = onOpenUrl
             )
+        }
 
-            if (!message.thinking.isNullOrBlank() || message.toolSteps.isNotEmpty()) {
-                ChatThoughtChain(
-                    thinking = message.thinking.orEmpty(),
-                    toolSteps = message.toolSteps,
-                    isStreaming = isStreaming,
-                    onOpenUrl = onOpenUrl
+        if (message.content.isNotBlank()) {
+            MarkdownView(
+                markdown = message.content,
+                isStreaming = isStreaming,
+                videoTitle = videoTitle,
+                onJumpToTime = onJumpToTime,
+                onOpenUrl = onOpenUrl,
+                selectable = !isStreaming
+            )
+        }
+
+        if (message.stopped) {
+            BiliStatusDot(
+                label = "已停止生成",
+                tone = BiliStatusTone.NEUTRAL
+            )
+        }
+
+        if (!isStreaming && message.content.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("chat_msg_actions_${message.id}"),
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                InlineMessageActionChip(
+                    label = "重新生成",
+                    icon = Icons.Outlined.Refresh,
+                    busy = busy,
+                    onClick = { onRegenerate(message) },
+                    modifier = Modifier.testTag("chat_msg_regenerate_${message.id}")
                 )
-            }
 
-            if (message.content.isNotBlank()) {
-                MarkdownView(
-                    markdown = message.content,
-                    isStreaming = isStreaming,
-                    videoTitle = videoTitle,
-                    onJumpToTime = onJumpToTime,
-                    onOpenUrl = onOpenUrl,
-                    selectable = !isStreaming
-                )
-            }
-
-            if (message.stopped) {
-                BiliStatusDot(
-                    label = "已停止生成",
-                    tone = BiliStatusTone.NEUTRAL
-                )
-            }
-
-            if (!isStreaming && message.content.isNotBlank()) {
-                HorizontalDivider(color = colors.border, thickness = 1.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .testTag("chat_msg_actions_${message.id}"),
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Box {
                     InlineMessageActionChip(
-                        label = "重新生成",
-                        icon = Icons.Outlined.Refresh,
-                        enabled = !busy,
-                        onClick = { onRegenerate(message) },
-                        modifier = Modifier.testTag("chat_msg_regenerate_${message.id}")
+                        label = copiedLabel ?: "复制",
+                        icon = if (copiedLabel != null) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        active = copiedLabel != null,
+                        onClick = { showCopyMenu = true },
+                        modifier = Modifier.testTag("chat_msg_copy_${message.id}")
                     )
-
-                    Box {
-                        InlineMessageActionChip(
-                            label = copiedLabel ?: "复制",
-                            icon = if (copiedLabel != null) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                            active = copiedLabel != null,
-                            onClick = { showCopyMenu = true },
-                            modifier = Modifier.testTag("chat_msg_copy_${message.id}")
+                    DropdownMenu(
+                        expanded = showCopyMenu,
+                        onDismissRequest = { showCopyMenu = false },
+                        containerColor = colors.elevated
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "复制 Markdown 原文",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textPrimary
+                                )
+                            },
+                            onClick = {
+                                showCopyMenu = false
+                                copyPlainToClipboard(context, "Markdown 原文", message.content)
+                                onCopyFeedback(message.content)
+                                copiedLabel = "已复制"
+                            },
+                            modifier = Modifier.testTag("chat_msg_copy_md")
                         )
-                        DropdownMenu(
-                            expanded = showCopyMenu,
-                            onDismissRequest = { showCopyMenu = false },
-                            containerColor = colors.elevated
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "复制 Markdown 原文",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textPrimary
-                                    )
-                                },
-                                onClick = {
-                                    showCopyMenu = false
-                                    copyPlainToClipboard(context, "Markdown 原文", message.content)
-                                    onCopyFeedback(message.content)
-                                    copiedLabel = "已复制"
-                                },
-                                modifier = Modifier.testTag("chat_msg_copy_md")
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "复制纯文本",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textPrimary
-                                    )
-                                },
-                                onClick = {
-                                    showCopyMenu = false
-                                    val plain = stripMarkdownToPlainText(message.content)
-                                    copyPlainToClipboard(context, "纯文本回复", plain)
-                                    onCopyFeedback(plain)
-                                    copiedLabel = "已复制"
-                                },
-                                modifier = Modifier.testTag("chat_msg_copy_plain")
-                            )
-                        }
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "复制纯文本",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textPrimary
+                                )
+                            },
+                            onClick = {
+                                showCopyMenu = false
+                                val plain = stripMarkdownToPlainText(message.content)
+                                copyPlainToClipboard(context, "纯文本回复", plain)
+                                onCopyFeedback(plain)
+                                copiedLabel = "已复制"
+                            },
+                            modifier = Modifier.testTag("chat_msg_copy_plain")
+                        )
                     }
-
-                    InlineMessageActionChip(
-                        label = "划选引用",
-                        icon = Icons.Outlined.FormatQuote,
-                        onClick = { showPartialSelect = true },
-                        modifier = Modifier.testTag("chat_msg_partial_select_${message.id}")
-                    )
-
-                    InlineMessageActionChip(
-                        label = if (savedNote) "已存入" else "存入笔记",
-                        icon = if (savedNote) Icons.Outlined.Check else Icons.Outlined.BookmarkAdd,
-                        active = savedNote,
-                        onClick = {
-                            onSaveToNotes(message.content)
-                            savedNote = true
-                        },
-                        modifier = Modifier.testTag("chat_msg_save_note_${message.id}")
-                    )
                 }
+
+                InlineMessageActionChip(
+                    label = "划选引用",
+                    icon = Icons.Outlined.FormatQuote,
+                    onClick = { showPartialSelect = true },
+                    modifier = Modifier.testTag("chat_msg_partial_select_${message.id}")
+                )
+
+                InlineMessageActionChip(
+                    label = if (savedNote) "已存入" else "存入笔记",
+                    icon = if (savedNote) Icons.Outlined.Check else Icons.Outlined.BookmarkAdd,
+                    active = savedNote,
+                    onClick = {
+                        onSaveToNotes(message.content)
+                        savedNote = true
+                    },
+                    modifier = Modifier.testTag("chat_msg_save_note_${message.id}")
+                )
             }
         }
+
+        HorizontalDivider(color = colors.border, thickness = 1.dp)
     }
 }
 
@@ -520,8 +517,10 @@ internal fun ChatImageThumbnail(
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
-    val bitmap = remember(image.dataUrl) {
-        ImageWebpCompressor.decodeDataUrlToBitmap(image.dataUrl, maxEdgePx = 256)
+    val imageBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = image.dataUrl) {
+        value = withContext(Dispatchers.Default) {
+            ImageWebpCompressor.decodeDataUrlToBitmap(image.dataUrl, maxEdgePx = 256)?.asImageBitmap()
+        }
     }
     Box(
         modifier = modifier
@@ -531,9 +530,10 @@ internal fun ChatImageThumbnail(
             .clickable(role = Role.Button, onClickLabel = "预览图片 ${image.name}", onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        if (bitmap != null) {
+        val decoded = imageBitmap
+        if (decoded != null) {
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = decoded,
                 contentDescription = image.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -594,11 +594,14 @@ internal fun InlineMessageActionChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    busy: Boolean = false,
     active: Boolean = false
 ) {
     val colors = BiliScriptTheme.colors
+    val interactive = enabled && !busy
+    val trueDisabled = !enabled && !busy
     val contentColor = when {
-        !enabled -> colors.textFaint
+        trueDisabled -> colors.textFaint
         active -> colors.accent
         else -> colors.textSecondary
     }
@@ -606,8 +609,9 @@ internal fun InlineMessageActionChip(
         modifier = modifier
             .heightIn(min = BiliScriptTouchMin)
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
-            .background(if (active && enabled) colors.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .background(if (active && !trueDisabled) colors.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
+            .semantics { if (busy) stateDescription = "处理中" }
+            .clickable(enabled = interactive, role = Role.Button, onClick = onClick)
             .padding(horizontal = BiliScriptSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -744,8 +748,16 @@ internal fun ChatImagePreviewDialog(
     onDismiss: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    val bitmap: Bitmap? = remember(image.dataUrl) {
-        ImageWebpCompressor.decodeDataUrlToBitmap(image.dataUrl, maxEdgePx = ImageWebpCompressor.IMAGE_MAX_EDGE)
+    var decodedOnce by remember(image.dataUrl) { mutableStateOf(false) }
+    val imageBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = image.dataUrl) {
+        decodedOnce = false
+        value = withContext(Dispatchers.Default) {
+            ImageWebpCompressor.decodeDataUrlToBitmap(
+                image.dataUrl,
+                maxEdgePx = ImageWebpCompressor.IMAGE_MAX_EDGE
+            )?.asImageBitmap()
+        }
+        decodedOnce = true
     }
 
     Dialog(
@@ -797,16 +809,23 @@ internal fun ChatImagePreviewDialog(
                         .padding(BiliScriptSpacing.lg),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (bitmap != null) {
+                    val decoded = imageBitmap
+                    if (decoded != null) {
                         Image(
-                            bitmap = bitmap.asImageBitmap(),
+                            bitmap = decoded,
                             contentDescription = image.name,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
                         )
-                    } else {
+                    } else if (decodedOnce) {
                         Text(
                             text = "无法解码预览图片。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary
+                        )
+                    } else {
+                        Text(
+                            text = "正在加载图片...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textSecondary
                         )

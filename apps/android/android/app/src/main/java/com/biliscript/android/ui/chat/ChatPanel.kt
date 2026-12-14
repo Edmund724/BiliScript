@@ -57,6 +57,7 @@ import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.ChatToolStep
 import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.ui.markdown.MarkdownView
+import com.biliscript.android.ui.markdown.isSafeMarkdownUrl
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -134,7 +135,7 @@ internal fun ChatPanel(
     val openUrlHandler: (String) -> Unit = remember(input.onOpenUrl, context) {
         input.onOpenUrl ?: { url ->
             val trimmed = url.trim()
-            if (trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true)) {
+            if (isSafeMarkdownUrl(trimmed)) {
                 runCatching {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
@@ -322,68 +323,60 @@ internal fun ChatPanel(
 
                 if (hasStreamingItem) {
                     item(key = "chat_streaming") {
-                        Surface(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(vertical = BiliScriptSpacing.xs)
                                 .testTag("reader_chat_streaming"),
-                            shape = RoundedCornerShape(BiliScriptRadius.lg),
-                            color = colors.card,
-                            border = BorderStroke(1.dp, colors.border),
-                            tonalElevation = 0.dp,
-                            shadowElevation = 0.dp
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(BiliScriptSpacing.md),
-                                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    BiliStatusDot(
-                                        label = effectiveProgress.ifBlank { "正在生成回答..." },
-                                        tone = BiliStatusTone.ACCENT,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (input.activeChatTask != null) {
-                                        BiliTouchIconButton(
-                                            onClick = { input.onCancelTask(input.activeChatTask.requestId) },
-                                            contentDescription = "停止生成",
-                                            tint = colors.danger,
-                                            modifier = Modifier.testTag("reader_chat_cancel")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Stop,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
+                                BiliStatusDot(
+                                    label = effectiveProgress.ifBlank { "正在生成回答..." },
+                                    tone = BiliStatusTone.ACCENT,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (input.activeChatTask != null) {
+                                    BiliTouchIconButton(
+                                        onClick = { input.onCancelTask(input.activeChatTask.requestId) },
+                                        contentDescription = "停止生成",
+                                        tint = colors.danger,
+                                        modifier = Modifier.testTag("reader_chat_cancel")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Stop,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
                                 }
-
-                                if (effectiveStreamingThinking.isNotBlank() || effectiveStreamingToolSteps.isNotEmpty()) {
-                                    ChatThoughtChain(
-                                        thinking = effectiveStreamingThinking,
-                                        toolSteps = effectiveStreamingToolSteps,
-                                        isStreaming = true,
-                                        onOpenUrl = openUrlHandler
-                                    )
-                                }
-
-                                if (effectiveStreamingText.isNotBlank()) {
-                                    MarkdownView(
-                                        markdown = effectiveStreamingText,
-                                        isStreaming = true,
-                                        videoTitle = input.videoTitle,
-                                        onJumpToTime = input.onJumpToTime,
-                                        onOpenUrl = openUrlHandler,
-                                        selectable = false
-                                    )
-                                }
                             }
+
+                            if (effectiveStreamingThinking.isNotBlank() || effectiveStreamingToolSteps.isNotEmpty()) {
+                                ChatThoughtChain(
+                                    thinking = effectiveStreamingThinking,
+                                    toolSteps = effectiveStreamingToolSteps,
+                                    isStreaming = true,
+                                    onOpenUrl = openUrlHandler
+                                )
+                            }
+
+                            if (effectiveStreamingText.isNotBlank()) {
+                                MarkdownView(
+                                    markdown = effectiveStreamingText,
+                                    isStreaming = true,
+                                    videoTitle = input.videoTitle,
+                                    onJumpToTime = input.onJumpToTime,
+                                    onOpenUrl = openUrlHandler,
+                                    selectable = false
+                                )
+                            }
+
+                            HorizontalDivider(color = colors.border, thickness = 1.dp)
                         }
                     }
                 }

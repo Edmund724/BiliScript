@@ -2,8 +2,7 @@ import { runOverviewAnalysis } from "@biliscript/core/ai/analysis-orchestrate";
 import type { ChatPortMessage, ChatSearchSource, ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import { buildClipOverviewIdentity } from "@biliscript/core/ai/l1-chapter-index";
 import { runLadderChat } from "@biliscript/core/ai/ladder";
-import type { AiContext, ChatMessage, DanmakuDigest, ResolvedAiProvider, StreamChatEvent } from "@biliscript/core/ai/types";
-import type { ConversationId } from "@biliscript/core/shared/brand";
+import type { AiContext, DanmakuDigest, ResolvedAiProvider } from "@biliscript/core/ai/types";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
@@ -12,49 +11,13 @@ import {
   createDanmakuDigestCache
 } from "@biliscript/core/shared/danmaku-digest";
 import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
-import type { ReaderTask, ReaderTaskEvent } from "./host-contracts";
+import type { ReaderStreamChatEvent, ReaderTask, ReaderTaskEvent } from "./host-contracts";
 import { createAiCache } from "./ai-cache";
 import { communityTools, webSearch, type SearchConfig } from "./ai-tools";
 
 declare function __aiEvent(json: string): void;
 
-type GenerationTask = Extract<ReaderTask, { kind: "overview" | "chat" }> & {
-  transcriptMode?: ChatTranscriptMode;
-  thinkingLevel?: string;
-};
-
-type AndroidStreamChatEvent =
-  | StreamChatEvent
-  | {
-      type: "tool-call";
-      id?: string;
-      name: string;
-      args: { query: string };
-      status?: string;
-    }
-  | {
-      type: "tool-result";
-      id?: string;
-      name: string;
-      query: string;
-      status: "done" | "failed" | "cancelled";
-      resultCount?: number;
-      sources: ChatSearchSource[];
-    }
-  | {
-      type: "tool-turn";
-      messages: ChatMessage[];
-    };
-
-type AndroidReaderTaskEvent =
-  | Exclude<ReaderTaskEvent, { type: "chat" }>
-  | {
-      clipKey: string;
-      requestId: string;
-      type: "chat";
-      conversationId: ConversationId;
-      event: AndroidStreamChatEvent;
-    };
+type GenerationTask = Extract<ReaderTask, { kind: "overview" | "chat" }>;
 
 export interface GenerationConfig {
   settings: Partial<KnownSettings>;
@@ -68,7 +31,7 @@ export function abortGeneration() {
   active?.abort();
 }
 
-function chatEvent(message: ChatPortMessage): AndroidStreamChatEvent | undefined {
+function chatEvent(message: ChatPortMessage): ReaderStreamChatEvent | undefined {
   switch (message.type) {
     case "token-batch":
       return { type: "token", data: message.data.join("") };
@@ -158,7 +121,7 @@ export async function generate(
     }
     return text;
   }
-  function emit(event: AndroidReaderTaskEvent) {
+  function emit(event: ReaderTaskEvent) {
     signal.throwIfAborted();
     __aiEvent(JSON.stringify(event));
   }
@@ -204,7 +167,8 @@ export async function generate(
     if (user?.role !== "user" || (!user.content.trim() && !hasImages && !hasAttachments)) {
       throw new Error("请输入提问内容后重试。");
     }
-    const effectiveThinkingLevel = task.thinkingLevel || settings.aiThinkingLevel;
+    const explicitThinkingLevel = typeof task.thinkingLevel === "string" ? task.thinkingLevel.trim() : "";
+    const effectiveThinkingLevel = explicitThinkingLevel.length > 0 ? explicitThinkingLevel : settings.aiThinkingLevel;
     const reportTurnDanmakuDigest = (digest: DanmakuDigest | null | undefined): void => {
       const compact = compactDanmakuDigest(digest);
       if (compact && onDanmakuDigest) {

@@ -49,19 +49,29 @@ import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.SubtitleTrack
 import com.biliscript.android.model.VideoClip
+import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.READER_TAB_NOTES
 import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderChatPanel
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
+import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.SubtitlePanel
 import com.biliscript.android.ui.reader.SubtitleQuoteDraft
 import com.biliscript.android.ui.reader.buildTimestampedBilibiliUrl
+import com.biliscript.android.ui.reader.findMatchingSubtitleHighlight
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.EditorialDarkColors
 import com.biliscript.android.ui.theme.EditorialLightColors
 import com.biliscript.android.ui.theme.FlymeDarkColors
 import com.biliscript.android.ui.theme.FlymeLightColors
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.Call
+import okhttp3.EventListener
+import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -73,7 +83,16 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
+import java.net.Proxy
 import java.util.TimeZone
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class SubtitleAndQuoteExportTest {
@@ -200,6 +219,68 @@ class SubtitleAndQuoteExportTest {
         assertFalse(monoFallback!!.bilingual)
         assertEquals("深入浅出：Compose _ 双语字幕流.zh-CN.vtt", monoFallback.fileName)
         assertNotNull(monoFallback.fallbackNotice)
+
+        // 150+ char video title truncates only the stem and never cuts off compound or single extensions
+        val longTitle = "超长视频标题测试用于验证字幕导出文件名截断边界".repeat(7)
+        assertTrue(longTitle.length >= 150)
+        val longTitleClip = clip.copy(title = longTitle)
+        val longSrtPayload = SubtitleExporter.buildExportPayload(
+            clip = longTitleClip,
+            cues = main,
+            secondaryCues = secondary,
+            format = SubtitleExportFormat.SRT,
+            bilingualRequested = true,
+            secondaryLang = "en",
+            includeDateInFilename = true,
+            timeZone = TimeZone.getTimeZone("UTC")
+        )!!
+        assertTrue("Filename length must be <= 120, got ${longSrtPayload.fileName.length}", longSrtPayload.fileName.length <= 120)
+        assertTrue("Filename UTF-8 bytes must be <= 240", longSrtPayload.fileName.toByteArray(Charsets.UTF_8).size <= 240)
+        assertTrue("Expected .zh-CN+en.srt preserved, got ${longSrtPayload.fileName}", longSrtPayload.fileName.endsWith(".zh-CN+en.srt"))
+
+        val rawLongExportName = "$longTitle.srt"
+        val sanitizedRawSrt = ArtifactExporter.sanitizeExportFileName(rawLongExportName, fallback = "subtitle.srt")
+        assertTrue(sanitizedRawSrt.length <= 120)
+        assertTrue(sanitizedRawSrt.toByteArray(Charsets.UTF_8).size <= 240)
+        assertTrue("Expected .srt preserved, got $sanitizedRawSrt", sanitizedRawSrt.endsWith(".srt"))
+
+        val longQuoteName = QuoteCardRenderer.buildFileName(
+            clip = longTitleClip,
+            startSec = 65.0,
+            includeDateInFilename = true,
+            timeZone = TimeZone.getTimeZone("UTC")
+        )
+        assertTrue(longQuoteName.length <= 120)
+        assertTrue(longQuoteName.toByteArray(Charsets.UTF_8).size <= 240)
+        assertTrue("Expected .png preserved, got $longQuoteName", longQuoteName.endsWith(".png"))
+
+        val writtenLongFile = ArtifactExporter.writeTempExportFile(
+            context = context,
+            fileName = rawLongExportName,
+            text = longSrtPayload.text
+        )
+        try {
+            assertTrue(writtenLongFile.exists())
+            assertTrue(writtenLongFile.name.length <= 120)
+            assertTrue(writtenLongFile.name.toByteArray(Charsets.UTF_8).size <= 240)
+            assertTrue("Temp export file must keep .srt, got ${writtenLongFile.name}", writtenLongFile.name.endsWith(".srt"))
+        } finally {
+            writtenLongFile.delete()
+        }
+
+        // Re-segmentation highlight matching must not highlight a mismatched cue at the old index
+        val savedHighlight = HighlightItem(
+            id = "h-seg-1",
+            text = "核心架构原理\nCore architecture",
+            from = 12.0,
+            source = "subtitle",
+            subtitleIndex = 1,
+            createdAt = 1L
+        )
+        val mismatchedCueAtOldIndex = SubtitleCue(from = 48.0, to = 52.0, content = "完全不同的新句子")
+        val movedCueAtNewIndex = SubtitleCue(from = 12.4, to = 16.0, content = "核心架构原理")
+        assertNull(findMatchingSubtitleHighlight(listOf(savedHighlight), index = 1, cue = mismatchedCueAtOldIndex))
+        assertEquals(savedHighlight, findMatchingSubtitleHighlight(listOf(savedHighlight), index = 3, cue = movedCueAtNewIndex))
     }
 
     @Test
@@ -456,11 +537,12 @@ class SubtitleAndQuoteExportTest {
                         )
                 )
             )
+        val clipKey = "bilibili|BV1mAam6tEL8|101"
         val parsedEvent = ReaderUiEvent.fromReaderEvent(
             ReaderEvent(
                 JSONObject()
                     .put("type", "progress")
-                    .put("clipKey", "bilibili|BV1test00001|202")
+                    .put("clipKey", clipKey)
                     .put("requestId", "asr-req-1")
                     .put("message", "已转写 2 个音频片段")
                     .put("fraction", 0.5)
@@ -472,90 +554,235 @@ class SubtitleAndQuoteExportTest {
         assertEquals(2, parsedPreview!!.flattenedCues.size)
         assertEquals("流式转写预览第一段", parsedPreview.flattenedCues[0].content)
 
-        val emptyClip = sampleClip().copy(
-            subtitleFetchState = "empty",
-            subtitleTracks = emptyList(),
-            subtitleBody = emptyList()
-        )
-        var activeAsr by mutableStateOf<ActiveTaskItem?>(
-            ActiveTaskItem(requestId = "asr-req-1", kind = "asr", progress = "已转写 2 个音频片段")
-        )
-        var previewState by mutableStateOf<AsrPreviewSnapshot?>(parsedPreview)
-        var asrError by mutableStateOf<String?>(null)
-        var overviewError by mutableStateOf<String?>("概览错误应保留")
-        var latestAsrRequestId = "asr-req-1"
-        val cancelledIds = mutableListOf<String>()
+        val baseServer = AsrServer()
+        val callLatches = ConcurrentHashMap<Call, CountDownLatch>()
+        val uploadAttempt = AtomicInteger(0)
+        val attempt1Started = CompletableDeferred<Unit>()
+        val attempt2Started = CompletableDeferred<Unit>()
 
-        composeRule.setContent {
-            BiliScriptTheme(mode = ReaderThemeMode.DARK, palette = ReaderPalette.FLYME) {
-                Box(modifier = Modifier.size(width = 400.dp, height = 720.dp)) {
-                    SubtitlePanel(
-                        clip = emptyClip,
-                        cues = emptyList(),
-                        secondaryCues = emptyList(),
-                        subtitleLoading = false,
-                        activeAsrTask = activeAsr,
-                        asrProgress = "已转写 2 个音频片段",
-                        asrFraction = 0.5,
-                        asrPreview = previewState,
-                        asrError = asrError,
-                        asrEligible = true,
-                        asrAutoFallback = "manual",
-                        searchQuery = "",
-                        onSearchQueryChange = {},
-                        onSelectTrack = {},
-                        onCancelTask = { reqId ->
-                            cancelledIds += reqId
-                            activeAsr = null
-                            previewState = null
-                        },
-                        onRetryAsr = {
-                            // Clears ONLY asrError, preserves overviewError, advances latestAsrRequestId
-                            asrError = null
-                            latestAsrRequestId = "asr-req-2"
-                            activeAsr = ActiveTaskItem(requestId = latestAsrRequestId, kind = "asr", progress = "重试转写中")
-                        },
-                        onJumpToBilibili = {},
-                        onOpenAuthLogin = {},
-                        onRequestFullSheet = {}
-                    )
+        val client = baseServer.client.newBuilder()
+            .proxy(Proxy.NO_PROXY)
+            .eventListener(object : EventListener() {
+                override fun canceled(call: Call) {
+                    callLatches[call]?.countDown()
+                }
+            })
+            .apply {
+                interceptors().add(0) { chain ->
+                    val request = chain.request()
+                    if (request.url.encodedPath == "/x/player/playurl") {
+                        val latch = CountDownLatch(1)
+                        callLatches[chain.call()] = latch
+                        val n = uploadAttempt.incrementAndGet()
+                        if (n == 1) attempt1Started.complete(Unit)
+                        if (n == 2) attempt2Started.complete(Unit)
+                        latch.await(60, TimeUnit.SECONDS)
+                        throw IOException("测试转写请求已中断")
+                    }
+                    chain.proceed(request)
                 }
             }
+            .build()
+
+        val dbName = "asr-workspace-${UUID.randomUUID()}.db"
+        val storage = NativeStorage(context, dbName)
+        val host = ReaderHost(context, storage = storage, http = NativeHttp(client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        try {
+            runBlocking {
+                host.configureAi()
+                host.configureAsr()
+                host.dispatch(
+                    "saveSettings",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("asrAutoFallback", "manual")
+                            .put("autoGenerateOverview", false)
+                    )
+                )
+                store.refreshSettings().getOrThrow()
+                val opened = store.openVideo("BV1mAam6tEL8").getOrThrow()
+                assertEquals(clipKey, opened.clipKey)
+                assertTrue(opened.asrEligible)
+            }
+
+            composeRule.setContent {
+                BiliScriptTheme(mode = ReaderThemeMode.DARK, palette = ReaderPalette.FLYME) {
+                    Box(modifier = Modifier.size(width = 400.dp, height = 740.dp)) {
+                        ReaderWorkspaceScreen(
+                            route = ReaderRoute(
+                                input = "BV1mAam6tEL8",
+                                clipKey = clipKey,
+                                initialTab = READER_TAB_SUBTITLES
+                            ),
+                            store = store,
+                            onBack = {},
+                            onOpenSettings = {},
+                            onOpenAuthLogin = {},
+                            applySystemInsets = false
+                        )
+                    }
+                }
+            }
+
+            fun publishEvent(event: ReaderEvent) {
+                val done = AtomicBoolean(false)
+                val publishError = AtomicReference<Throwable?>(null)
+                val thread = Thread {
+                    try {
+                        runBlocking { host.publish(event) }
+                    } catch (t: Throwable) {
+                        publishError.set(t)
+                    } finally {
+                        done.set(true)
+                    }
+                }
+                thread.start()
+                val deadline = System.currentTimeMillis() + 10_000L
+                while (!done.get() && System.currentTimeMillis() < deadline) {
+                    composeRule.mainClock.advanceTimeBy(50L)
+                    Thread.sleep(20L)
+                }
+                thread.join(2_000L)
+                publishError.get()?.let { throw it }
+                assertTrue("Timed out publishing event to ReaderHost", done.get())
+                composeRule.mainClock.advanceTimeBy(100L)
+            }
+
+            // Start real ASR from production ReaderWorkspaceScreen -> SubtitlePanel
+            composeRule.waitUntil(10_000L) {
+                runCatching {
+                    composeRule.onNodeWithTag("subtitle_asr_start_button").assertIsDisplayed()
+                    true
+                }.getOrDefault(false)
+            }
+            // Indeterminate LinearProgressIndicator runs an infinite animation until first fraction arrives;
+            // pause autoAdvance across the click and pump frames while publishing so SharedFlow drains cleanly.
+            composeRule.mainClock.autoAdvance = false
+            composeRule.onNodeWithTag("subtitle_asr_start_button").performClick()
+            composeRule.mainClock.advanceTimeByFrame()
+
+            val firstAsrReqId = runBlocking {
+                withTimeout(30_000L) { attempt1Started.await() }
+                val snap = JSONObject(checkNotNull(host.state.value).json).getJSONObject("snapshot")
+                val active = snap.getJSONArray("activeTasks")
+                assertTrue(active.length() > 0)
+                active.getJSONObject(0).getString("requestId")
+            }
+            publishEvent(
+                ReaderEvent(
+                    JSONObject()
+                        .put("type", "progress")
+                        .put("clipKey", clipKey)
+                        .put("requestId", firstAsrReqId)
+                        .put("message", "已转写 2 个音频片段")
+                        .put("fraction", 0.5)
+                        .put("preview", previewJson)
+                )
+            )
+            composeRule.mainClock.autoAdvance = true
+
+            // Real ReaderWorkspaceScreen renders streaming preview cues & progress bar
+            composeRule.waitUntil(5_000L) {
+                runCatching {
+                    composeRule.onNodeWithTag("subtitle_asr_preview_cue_0").assertIsDisplayed()
+                    true
+                }.getOrDefault(false)
+            }
+            composeRule.onNodeWithTag("subtitle_asr_progress_bar").assertIsDisplayed()
+            composeRule.onNodeWithText("流式转写预览第一段").assertIsDisplayed()
+            composeRule.onNodeWithText("流式转写预览第二段").assertIsDisplayed()
+
+            // Cancel active ASR task through production cancel button
+            composeRule.onNodeWithTag("subtitle_asr_cancel_button").performClick()
+            composeRule.waitUntil(10_000L) {
+                runCatching {
+                    composeRule.onNodeWithTag("subtitle_asr_progress_bar").assertDoesNotExist()
+                    true
+                }.getOrDefault(false)
+            }
+
+            // Emit an overview failure AND an ASR failure on firstAsrReqId into real ReaderHost
+            publishEvent(
+                ReaderEvent(
+                    JSONObject()
+                        .put("type", "failed")
+                        .put("clipKey", clipKey)
+                        .put("requestId", "overview-isolation-1")
+                        .put("error", "概览错误应保留")
+                )
+            )
+            publishEvent(
+                ReaderEvent(
+                    JSONObject()
+                        .put("type", "failed")
+                        .put("clipKey", clipKey)
+                        .put("requestId", firstAsrReqId)
+                        .put("error", "音频解码失败，请重试。")
+                )
+            )
+
+            composeRule.waitUntil(5_000L) {
+                runCatching {
+                    composeRule.onNodeWithTag("subtitle_asr_error_banner").assertIsDisplayed()
+                    true
+                }.getOrDefault(false)
+            }
+
+            // Retry ASR through production button -> clears ONLY asrError and advances latestAsrRequestId
+            composeRule.mainClock.autoAdvance = false
+            composeRule.onNodeWithTag("subtitle_asr_retry_button").performClick()
+            composeRule.mainClock.advanceTimeByFrame()
+            val secondAsrReqId = runBlocking {
+                withTimeout(30_000L) { attempt2Started.await() }
+                val snap = JSONObject(checkNotNull(host.state.value).json).getJSONObject("snapshot")
+                snap.getJSONArray("activeTasks").getJSONObject(0).getString("requestId")
+            }
+            publishEvent(
+                ReaderEvent(
+                    JSONObject()
+                        .put("type", "progress")
+                        .put("clipKey", clipKey)
+                        .put("requestId", secondAsrReqId)
+                        .put("message", "重试转写中")
+                        .put("fraction", 0.25)
+                )
+            )
+            composeRule.mainClock.autoAdvance = true
+            assertFalse("Retry must advance requestId", firstAsrReqId == secondAsrReqId)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("subtitle_asr_error_banner").assertDoesNotExist()
+
+            // Late stale failure from firstAsrReqId must be ignored by production ReaderWorkspaceScreen
+            publishEvent(
+                ReaderEvent(
+                    JSONObject()
+                        .put("type", "failed")
+                        .put("clipKey", clipKey)
+                        .put("requestId", firstAsrReqId)
+                        .put("error", "旧请求延迟失败")
+                )
+            )
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("subtitle_asr_error_banner").assertDoesNotExist()
+            composeRule.onNodeWithText("旧请求延迟失败").assertDoesNotExist()
+
+            // Overview tab still preserves overviewError isolated from ASR retry
+            composeRule.onNodeWithText("概览").performClick()
+            composeRule.waitUntil(5_000L) {
+                runCatching {
+                    composeRule.onNodeWithTag("reader_overview_error").assertIsDisplayed()
+                    true
+                }.getOrDefault(false)
+            }
+            composeRule.onNodeWithText("概览错误应保留").assertIsDisplayed()
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+            callLatches.values.forEach { it.countDown() }
+            store.close()
+            runBlocking { host.close() }
+            context.deleteDatabase(dbName)
         }
-
-        // Streaming preview cues & progress bar are rendered
-        composeRule.onNodeWithTag("subtitle_asr_progress_bar").assertIsDisplayed()
-        composeRule.onNodeWithTag("subtitle_asr_preview_cue_0").assertIsDisplayed()
-        composeRule.onNodeWithText("流式转写预览第一段").assertIsDisplayed()
-        composeRule.onNodeWithText("流式转写预览第二段").assertIsDisplayed()
-
-        // Cancel active ASR task
-        composeRule.onNodeWithTag("subtitle_asr_cancel_button").performClick()
-        composeRule.waitForIdle()
-        assertEquals(listOf("asr-req-1"), cancelledIds)
-
-        // Simulate failure on asr-req-1, then retry -> advances to asr-req-2 & clears ONLY asrError
-        composeRule.runOnUiThread {
-            asrError = "音频解码失败，请重试。"
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("subtitle_asr_error_banner").assertIsDisplayed()
-        composeRule.onNodeWithTag("subtitle_asr_retry_button").performClick()
-        composeRule.waitForIdle()
-        assertNull(asrError)
-        assertEquals("概览错误应保留", overviewError)
-
-        // Late stale failure from asr-req-1 must be ignored when latestAsrRequestId == asr-req-2
-        val staleFailedEvent = ReaderUiEvent.Failed(
-            clipKey = emptyClip.clipKey,
-            requestId = "asr-req-1",
-            error = "旧请求延迟失败"
-        )
-        if (staleFailedEvent.requestId == latestAsrRequestId) {
-            asrError = staleFailedEvent.error
-        }
-        assertNull(asrError)
-        assertEquals("asr-req-2", latestAsrRequestId)
     }
 
     @Test

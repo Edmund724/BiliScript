@@ -189,12 +189,18 @@ internal fun findMatchingSubtitleHighlight(
     val trimmedContent = cue.content.trim()
     return highlights.firstOrNull { item ->
         if (item.source != "subtitle") return@firstOrNull false
-        if (item.subtitleIndex != null && item.subtitleIndex == index) return@firstOrNull true
+        val itemPrimary = item.text.lineSequence().firstOrNull()?.trim().orEmpty()
+        val textMatches = trimmedContent.isNotEmpty() && itemPrimary.isNotEmpty() && (
+            itemPrimary == trimmedContent ||
+                itemPrimary.contains(trimmedContent) ||
+                trimmedContent.contains(itemPrimary)
+            )
         val itemFrom = item.from
-        itemFrom != null &&
-            abs(itemFrom - cue.from) < 0.05 &&
-            trimmedContent.isNotEmpty() &&
-            item.text.trim().contains(trimmedContent)
+        val timeNear = itemFrom != null && abs(cue.from - itemFrom) < 1.5
+        if (item.subtitleIndex != null && item.subtitleIndex == index) {
+            return@firstOrNull textMatches || timeNear
+        }
+        timeNear && textMatches
     }
 }
 
@@ -1816,7 +1822,12 @@ private fun SubtitleExportDialog(
                             enabled = payload != null && !busy,
                             onClick = {
                                 val currentPayload = payload ?: return@BiliSecondaryButton
-                                safLauncher.launch(currentPayload.fileName to currentPayload.mimeType)
+                                runCatching {
+                                    safLauncher.launch(currentPayload.fileName to currentPayload.mimeType)
+                                }.onFailure { error ->
+                                    dialogNotice = error.message?.takeIf { it.isNotBlank() }
+                                        ?: "当前环境无法打开系统文件选择器，请稍后重试。"
+                                }
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -2040,7 +2051,14 @@ private fun QuoteCardPreviewDialog(
                         BiliSecondaryButton(
                             text = "另存为",
                             enabled = previewBitmap != null && !busy,
-                            onClick = { safLauncher.launch(fileName to "image/png") },
+                            onClick = {
+                                runCatching {
+                                    safLauncher.launch(fileName to "image/png")
+                                }.onFailure { error ->
+                                    dialogError = error.message?.takeIf { it.isNotBlank() }
+                                        ?: "当前环境无法打开系统文件选择器，请稍后重试。"
+                                }
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("quote_card_save_as_button")

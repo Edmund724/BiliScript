@@ -1,6 +1,7 @@
 import type { OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
+import type { ChatSearchSource, ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import type { ChatSessionMessage } from "@biliscript/core/ai/conversation-types";
-import type { StreamChatEvent } from "@biliscript/core/ai/types";
+import type { ChatMessage, StreamChatEvent } from "@biliscript/core/ai/types";
 import type { AsrPreviewSessionSnapshot } from "@biliscript/core/asr/preview-session";
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
 import type { ConversationId } from "@biliscript/core/shared/brand";
@@ -55,8 +56,33 @@ export type ReaderTask = ReaderTaskId & (
       messages: ChatSessionMessage[];
       providerId?: string;
       model?: string;
+      thinkingLevel?: string;
+      transcriptMode?: ChatTranscriptMode;
     }
 );
+
+export type ReaderStreamChatEvent =
+  | StreamChatEvent
+  | {
+      type: "tool-call";
+      id?: string;
+      name: string;
+      args: { query: string };
+      status?: string;
+    }
+  | {
+      type: "tool-result";
+      id?: string;
+      name: string;
+      query: string;
+      status: "done" | "failed" | "cancelled";
+      resultCount?: number;
+      sources: ChatSearchSource[];
+    }
+  | {
+      type: "tool-turn";
+      messages: ChatMessage[];
+    };
 
 export type ReaderTaskEvent = ReaderTaskId & (
   | {
@@ -70,7 +96,7 @@ export type ReaderTaskEvent = ReaderTaskId & (
   | { type: "asr-ready"; subtitles: ReaderSubtitles }
   | { type: "translation-delta"; startIndex: number; items: SubtitleBodyItem[] }
   | { type: "translation-ready"; subtitles: ReaderSubtitles }
-  | { type: "chat"; conversationId: ConversationId; event: StreamChatEvent }
+  | { type: "chat"; conversationId: ConversationId; event: ReaderStreamChatEvent }
   | { type: "cancelled" }
   | { type: "failed"; error: string; permissionOrigin?: string }
 );

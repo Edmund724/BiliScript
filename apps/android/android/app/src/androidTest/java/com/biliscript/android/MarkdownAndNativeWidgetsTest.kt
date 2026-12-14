@@ -791,6 +791,7 @@ class MarkdownAndNativeWidgetsTest {
             .assertHeightIsAtLeast(44.dp)
             .performClick()
 
+        composeRule.waitUntil(5_000L) { sharedFile != null && sharedIntent != null }
         val exported = sharedFile
         try {
             assertNotNull(exported)

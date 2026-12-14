@@ -299,7 +299,10 @@ date: "{{date}}"
         } else {
             ""
         }
-        return "$datePrefix$safeTitle.md"
+        return ArtifactExporter.sanitizeExportFileName(
+            raw = "$datePrefix$safeTitle.md",
+            fallback = "video-note.md"
+        )
     }
 
     fun buildNoteTimestampDeepLink(seconds: Double, clip: VideoClip): String {
@@ -397,7 +400,7 @@ date: "{{date}}"
     }
 
     /**
-     * Reusable Markdown draft appender for Overview quotes and Task #240-B AI chat replies.
+     * Reusable Markdown draft appender for Overview quotes and AI chat replies.
      */
     fun appendMarkdownToNoteDraft(
         existingDraft: String,

@@ -68,7 +68,10 @@ internal object QuoteCardRenderer {
             ?.takeIf { it.isFinite() && it >= 0.0 }
             ?.let { "-" + formatTimestampSeconds(it).replace(':', '-') }
             .orEmpty()
-        return "$datePrefix$baseTitle-quote$timeSuffix.png"
+        return ArtifactExporter.sanitizeExportFileName(
+            raw = "$datePrefix$baseTitle-quote$timeSuffix.png",
+            fallback = "biliscript-quote.png"
+        )
     }
 
     fun renderPngBytes(

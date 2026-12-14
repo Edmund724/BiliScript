@@ -62,9 +62,7 @@ import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSurfaceCard
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -443,9 +441,7 @@ private fun ShareInSheetNotesPage(
             if (!dirty || clipKey.isBlank()) return@NotesPanel
             val draftToPersist = draft
             dirty = false
-            CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-                store.saveNoteDraft(clipKey, draftToPersist)
-            }
+            store.saveNoteDraftInBackground(clipKey, draftToPersist)
         },
         onDeleteHighlight = { id ->
             if (clipKey.isBlank()) return@NotesPanel

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -192,6 +191,7 @@ internal fun ChatComposerBar(
                         shadowElevation = 0.dp,
                         modifier = Modifier
                             .heightIn(min = BiliScriptTouchMin)
+                            .semantics { if (busy) stateDescription = "处理中" }
                             .testTag("chat_quick_prompt_$index")
                     ) {
                         Box(
@@ -372,28 +372,30 @@ internal fun ChatComposerBar(
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
             ) {
                 draft.images.forEach { img ->
-                    Box(modifier = Modifier.testTag("chat_composer_image_${img.id}")) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(BiliScriptRadius.sm))
+                            .background(colors.surface2)
+                            .padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
+                            .testTag("chat_composer_image_${img.id}"),
+                        verticalAlignment = Alignment.Top
+                    ) {
                         ChatImageThumbnail(
                             image = img,
                             onClick = { onPreviewImage(img) }
                         )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(colors.elevated.copy(alpha = 0.92f))
-                                .clickable(role = Role.Button, onClickLabel = "移除图片 ${img.name}") {
-                                    onDraftChange(draft.copy(images = draft.images.filterNot { it.id == img.id }))
-                                }
-                                .testTag("chat_composer_image_remove_${img.id}"),
-                            contentAlignment = Alignment.Center
+                        BiliTouchIconButton(
+                            onClick = {
+                                onDraftChange(draft.copy(images = draft.images.filterNot { it.id == img.id }))
+                            },
+                            contentDescription = "移除图片 ${img.name}",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.testTag("chat_composer_image_remove_${img.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "移除图片",
-                                tint = colors.textPrimary,
-                                modifier = Modifier.size(14.dp)
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -460,7 +462,8 @@ internal fun ChatComposerBar(
                     label = activeModelLabel,
                     icon = Icons.Outlined.SmartToy,
                     active = draft.overrideModel != null,
-                    enabled = modelChoices.isNotEmpty() && !busy,
+                    enabled = modelChoices.isNotEmpty(),
+                    busy = busy,
                     onClick = { modelMenuOpen = true },
                     modifier = Modifier.testTag("chat_model_selector")
                 )
@@ -509,8 +512,9 @@ internal fun ChatComposerBar(
                 ComposerControlPill(
                     label = "思考:${thinkingLevelLabel(effectiveThinking)}",
                     icon = Icons.Outlined.Psychology,
-                    active = draft.overrideThinkingLevel != null && draft.overrideThinkingLevel != "default",
-                    enabled = !busy,
+                    active = draft.overrideThinkingLevel != null && draft.overrideThinkingLevel != defaultThinkingLevel,
+                    enabled = true,
+                    busy = busy,
                     onClick = { thinkingMenuOpen = true },
                     modifier = Modifier.testTag("chat_thinking_selector")
                 )
@@ -547,7 +551,9 @@ internal fun ChatComposerBar(
             BiliTouchIconButton(
                 onClick = { manualSlashMenuOpen = !manualSlashMenuOpen },
                 contentDescription = "选择斜杠技能",
-                enabled = hasEnabledSlashSkills && !busy,
+                enabled = hasEnabledSlashSkills,
+                busy = busy,
+                showBusyIndicator = false,
                 active = showSlashMenu || draft.selectedSlashSkill != null,
                 tint = colors.textSecondary,
                 modifier = Modifier.testTag("chat_slash_button")
@@ -565,7 +571,9 @@ internal fun ChatComposerBar(
                     )
                 },
                 contentDescription = "添加图片附件",
-                enabled = !busy && draft.images.size < ImageWebpCompressor.IMAGE_MAX_COUNT,
+                enabled = draft.images.size < ImageWebpCompressor.IMAGE_MAX_COUNT,
+                busy = busy,
+                showBusyIndicator = false,
                 active = draft.images.isNotEmpty(),
                 tint = colors.textSecondary,
                 modifier = Modifier.testTag("chat_attach_image_button")
@@ -582,7 +590,9 @@ internal fun ChatComposerBar(
                     textFileLauncher.launch(arrayOf("text/*", "application/json", "application/xml", "*/*"))
                 },
                 contentDescription = "添加文本附件",
-                enabled = !busy && draft.attachments.size < TextAttachmentLoader.TEXT_ATTACHMENT_MAX_COUNT,
+                enabled = draft.attachments.size < TextAttachmentLoader.TEXT_ATTACHMENT_MAX_COUNT,
+                busy = busy,
+                showBusyIndicator = false,
                 active = draft.attachments.isNotEmpty(),
                 tint = colors.textSecondary,
                 modifier = Modifier.testTag("chat_attach_file_button")
@@ -674,8 +684,9 @@ internal fun ChatComposerBar(
                 }
             } else {
                 val canSend = draft.hasPayload && !busy
-                val containerColor = if (canSend) colors.accent else colors.surface3
-                val iconTint = if (canSend) colors.onAccent else colors.textFaint
+                val trueDisabled = !draft.hasPayload && !busy
+                val containerColor = if (trueDisabled) colors.surface3 else colors.accent
+                val iconTint = if (trueDisabled) colors.textFaint else colors.onAccent
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -685,6 +696,7 @@ internal fun ChatComposerBar(
                         .semantics {
                             contentDescription = "发送提问"
                             role = Role.Button
+                            if (busy) stateDescription = "处理中"
                         }
                         .clickable(enabled = canSend, role = Role.Button, onClick = onSend)
                         .testTag("reader_chat_send")
@@ -708,16 +720,19 @@ private fun ComposerControlPill(
     active: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    busy: Boolean = false
 ) {
     val colors = BiliScriptTheme.colors
+    val interactive = enabled && !busy
+    val trueDisabled = !enabled && !busy
     val bg = when {
-        !enabled -> colors.surface3
+        trueDisabled -> colors.surface3
         active -> colors.accentSoft
         else -> colors.surface2
     }
     val fg = when {
-        !enabled -> colors.textFaint
+        trueDisabled -> colors.textFaint
         active -> colors.accent
         else -> colors.textSecondary
     }
@@ -726,7 +741,8 @@ private fun ComposerControlPill(
             .heightIn(min = BiliScriptTouchMin)
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
             .background(bg)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { if (busy) stateDescription = "处理中" }
+            .clickable(enabled = interactive, role = Role.Button, onClick = onClick)
             .padding(horizontal = BiliScriptSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)

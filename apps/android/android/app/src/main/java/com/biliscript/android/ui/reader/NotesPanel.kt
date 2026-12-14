@@ -17,21 +17,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Launch
@@ -40,6 +36,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.SaveAs
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -68,6 +65,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.export.ArtifactExporter
@@ -79,9 +77,8 @@ import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
-import com.biliscript.android.ui.richmedia.RichMediaBlockCard
-import com.biliscript.android.ui.richmedia.RichMediaSegment
-import com.biliscript.android.ui.richmedia.splitRichMediaSegments
+import com.biliscript.android.ui.markdown.MarkdownView
+import com.biliscript.android.ui.markdown.isSafeMarkdownUrl
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -141,7 +138,8 @@ internal fun NotesPanel(
 
     var editorMode by rememberSaveable { mutableStateOf(NOTES_MODE_EDIT) }
     var exportFeedback by remember { mutableStateOf<Pair<String, BiliStatusTone>?>(null) }
-    var exporting by remember { mutableStateOf(false) }
+    var exportingAction by remember { mutableStateOf<String?>(null) }
+    val exporting = exportingAction != null
     var pendingSafMarkdown by remember { mutableStateOf<String?>(null) }
 
     val latestFlush by rememberUpdatedState(onFlushDraft)
@@ -195,7 +193,7 @@ internal fun NotesPanel(
         pendingSafMarkdown = null
         if (uri == null || markdown == null) return@rememberLauncherForActivityResult
         scope.launch {
-            exporting = true
+            exportingAction = "save_as"
             val result = withContext(Dispatchers.IO) {
                 ArtifactExporter.writeToSafUri(context, uri, markdown)
             }
@@ -205,15 +203,7 @@ internal fun NotesPanel(
                     (err.message?.takeIf { it.isNotBlank() } ?: "另存为失败，请重试。") to BiliStatusTone.DANGER
                 }
             )
-            exporting = false
-        }
-    }
-
-    val previewSegments = remember(noteDraft, editorMode) {
-        if (editorMode == NOTES_MODE_PREVIEW && noteDraft.isNotBlank()) {
-            splitRichMediaSegments(noteDraft, isStreaming = false)
-        } else {
-            emptyList()
+            exportingAction = null
         }
     }
 
@@ -311,7 +301,7 @@ internal fun NotesPanel(
                 }
             }
         } else {
-            if (previewSegments.isEmpty()) {
+            if (noteDraft.isBlank()) {
                 item(key = "notes_preview_empty") {
                     BiliSurfaceCard(
                         modifier = Modifier
@@ -326,31 +316,27 @@ internal fun NotesPanel(
                     }
                 }
             } else {
-                itemsIndexed(
-                    items = previewSegments,
-                    key = { index, _ -> "notes_preview_seg_$index" }
-                ) { index, segment ->
-                    when (segment) {
-                        is RichMediaSegment.Text -> {
-                            BiliSurfaceCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag(if (index == 0) "reader_notes_preview" else "reader_notes_preview_$index")
-                            ) {
-                                MarkdownPreviewTextSegment(
-                                    markdown = segment.content,
-                                    fontSizeScale = fontSizeScale
-                                )
-                            }
-                        }
-                        is RichMediaSegment.Block -> {
-                            RichMediaBlockCard(
-                                spec = segment.spec,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("reader_notes_preview_block_$index")
-                            )
-                        }
+                item(key = "notes_preview_content") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reader_notes_preview")
+                    ) {
+                        MarkdownView(
+                            markdown = noteDraft,
+                            videoTitle = clip?.title.orEmpty(),
+                            onJumpToTime = onJumpToBilibili,
+                            onOpenUrl = { url ->
+                                val trimmed = url.trim()
+                                if (isSafeMarkdownUrl(trimmed)) {
+                                    runCatching {
+                                        launchIntentSafely(context, Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)))
+                                    }
+                                }
+                            },
+                            selectable = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -372,7 +358,7 @@ internal fun NotesPanel(
                     NotesExportActionChip(
                         label = "复制",
                         icon = Icons.Rounded.ContentCopy,
-                        enabled = !exporting,
+                        busy = exporting,
                         onClick = {
                             onSaveNow()
                             val rendered = buildRenderedExport()
@@ -384,12 +370,13 @@ internal fun NotesPanel(
                     NotesExportActionChip(
                         label = "分享",
                         icon = Icons.Rounded.Share,
-                        enabled = !exporting,
+                        busy = exporting,
+                        showSpinner = exportingAction == "share",
                         onClick = {
                             onSaveNow()
                             val rendered = buildRenderedExport()
                             scope.launch {
-                                exporting = true
+                                exportingAction = "share"
                                 val result = runCatching {
                                     val tempFile = withContext(Dispatchers.IO) {
                                         ArtifactExporter.writeTempExportFile(
@@ -416,7 +403,7 @@ internal fun NotesPanel(
                                         (err.message?.takeIf { it.isNotBlank() } ?: "分享失败，请重试。") to BiliStatusTone.DANGER
                                     }
                                 )
-                                exporting = false
+                                exportingAction = null
                             }
                         },
                         modifier = Modifier.testTag("reader_notes_export_share")
@@ -424,12 +411,13 @@ internal fun NotesPanel(
                     NotesExportActionChip(
                         label = "存入下载",
                         icon = Icons.Rounded.Download,
-                        enabled = !exporting,
+                        busy = exporting,
+                        showSpinner = exportingAction == "downloads",
                         onClick = {
                             onSaveNow()
                             val rendered = buildRenderedExport()
                             scope.launch {
-                                exporting = true
+                                exportingAction = "downloads"
                                 val result = if (onSaveToDownloadsOverride != null) {
                                     onSaveToDownloadsOverride(rendered.fileName, rendered.markdown)
                                 } else {
@@ -448,7 +436,7 @@ internal fun NotesPanel(
                                         (err.message?.takeIf { it.isNotBlank() } ?: "存入下载失败，请重试。") to BiliStatusTone.DANGER
                                     }
                                 )
-                                exporting = false
+                                exportingAction = null
                             }
                         },
                         modifier = Modifier.testTag("reader_notes_export_downloads")
@@ -456,7 +444,8 @@ internal fun NotesPanel(
                     NotesExportActionChip(
                         label = "另存为",
                         icon = Icons.Rounded.SaveAs,
-                        enabled = !exporting,
+                        busy = exporting,
+                        showSpinner = exportingAction == "save_as",
                         onClick = {
                             onSaveNow()
                             val rendered = buildRenderedExport()
@@ -474,7 +463,7 @@ internal fun NotesPanel(
                         NotesExportActionChip(
                             label = "Obsidian",
                             icon = Icons.AutoMirrored.Rounded.Launch,
-                            enabled = !exporting,
+                            busy = exporting,
                             accent = true,
                             onClick = {
                                 onSaveNow()
@@ -622,22 +611,26 @@ private fun NotesExportActionChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    busy: Boolean = false,
+    showSpinner: Boolean = false,
     accent: Boolean = false
 ) {
     val colors = BiliScriptTheme.colors
     val shape = RoundedCornerShape(BiliScriptRadius.md)
+    val interactive = enabled && !busy
+    val trueDisabled = !enabled && !busy
     val bgColor = when {
-        !enabled -> colors.surface3
+        trueDisabled -> colors.surface3
         accent -> colors.accentSoft
         else -> colors.surface2
     }
     val contentColor = when {
-        !enabled -> colors.textFaint
+        trueDisabled -> colors.textFaint
         accent -> colors.accent
         else -> colors.textPrimary
     }
     val border = when {
-        !enabled -> null
+        trueDisabled -> null
         accent -> BorderStroke(1.dp, colors.accent.copy(alpha = 0.24f))
         else -> BorderStroke(1.dp, colors.border)
     }
@@ -646,8 +639,11 @@ private fun NotesExportActionChip(
         modifier = modifier
             .heightIn(min = BiliScriptTouchMin)
             .clip(shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
+            .clickable(enabled = interactive, role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                if (busy) stateDescription = "处理中"
+            },
         shape = shape,
         color = bgColor,
         border = border,
@@ -659,12 +655,20 @@ private fun NotesExportActionChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(16.dp)
-            )
+            if (busy && showSpinner) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = contentColor
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(
@@ -673,97 +677,6 @@ private fun NotesExportActionChip(
                 color = contentColor,
                 maxLines = 1
             )
-        }
-    }
-}
-
-@Composable
-private fun MarkdownPreviewTextSegment(
-    markdown: String,
-    fontSizeScale: Int
-) {
-    val colors = BiliScriptTheme.colors
-    val palette = BiliScriptTheme.palette
-    val lines = remember(markdown) { markdown.replace("\r\n", "\n").split("\n") }
-
-    Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)) {
-        lines.forEach { rawLine ->
-            val trimmed = rawLine.trim()
-            if (trimmed.isEmpty()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                return@forEach
-            }
-            when {
-                trimmed.startsWith("### ") -> {
-                    RichMediaInlineTextBlock(
-                        text = trimmed.removePrefix("### ").trim(),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.textPrimary
-                    )
-                }
-                trimmed.startsWith("## ") -> {
-                    RichMediaInlineTextBlock(
-                        text = trimmed.removePrefix("## ").trim(),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.textPrimary
-                    )
-                }
-                trimmed.startsWith("# ") -> {
-                    RichMediaInlineTextBlock(
-                        text = trimmed.removePrefix("# ").trim(),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.textPrimary
-                    )
-                }
-                trimmed.startsWith("> ") || trimmed == ">" -> {
-                    val quoteBody = trimmed.removePrefix(">").trim()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(3.dp)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(BiliScriptRadius.xs))
-                                .background(colors.accent)
-                        )
-                        RichMediaInlineTextBlock(
-                            text = quoteBody,
-                            style = editorialQuoteStyle(palette, fontSizeScale),
-                            color = colors.textSecondary,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
-                    ) {
-                        Text(
-                            text = "•",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textFaint
-                        )
-                        RichMediaInlineTextBlock(
-                            text = trimmed.drop(2).trim(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                else -> {
-                    RichMediaInlineTextBlock(
-                        text = rawLine,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textPrimary
-                    )
-                }
-            }
         }
     }
 }

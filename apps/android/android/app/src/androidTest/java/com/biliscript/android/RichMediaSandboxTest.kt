@@ -17,6 +17,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.ui.markdown.MarkdownBlock
+import com.biliscript.android.ui.markdown.parseMarkdownBlocks
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
 import com.biliscript.android.ui.richmedia.RichMediaBlockSpec
 import com.biliscript.android.ui.richmedia.RichMediaKind
@@ -36,10 +38,18 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.EditorialLightColors
 import com.biliscript.android.ui.theme.FlymeDarkColors
 import com.biliscript.android.ui.theme.FlymeLightColors
+import android.content.ComponentCallbacks2
+import android.graphics.Bitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -243,6 +253,77 @@ class RichMediaSandboxTest {
         assertEquals(1, streamingMathBlocks.size)
         assertEquals(RichMediaKind.MATH, streamingMathBlocks[0].spec.kind)
         assertFalse(streamingMathBlocks[0].spec.closed)
+
+        // Complex inline math promotes to closed MATH RichMedia block while lightweight inline stays inline
+        val mixedInline = "基础公式 \$E = mc^2\$ 保持行内，而矩阵 \$\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}\$ 提升为块级公式。"
+        val mixedSegments = splitRichMediaSegments(mixedInline, isStreaming = false)
+        val promotedBlocks = mixedSegments.filterIsInstance<RichMediaSegment.Block>()
+        assertEquals(1, promotedBlocks.size)
+        assertEquals(RichMediaKind.MATH, promotedBlocks[0].spec.kind)
+        assertTrue(promotedBlocks[0].spec.closed)
+        assertEquals("""\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}""", promotedBlocks[0].spec.source)
+        val inlineTexts = mixedSegments.filterIsInstance<RichMediaSegment.Text>()
+        assertTrue(inlineTexts.any { it.content.contains("\$E = mc^2\$") })
+
+        val mdBlocks = parseMarkdownBlocks(mixedInline, isStreaming = false)
+        val mdRichBlocks = mdBlocks.filterIsInstance<MarkdownBlock.RichMedia>()
+        assertEquals(1, mdRichBlocks.size)
+        assertEquals(RichMediaKind.MATH, mdRichBlocks[0].spec.kind)
+        assertTrue(mdRichBlocks[0].spec.closed)
+        assertEquals("""\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}""", mdRichBlocks[0].spec.source)
+        val mdParagraphs = mdBlocks.filterIsInstance<MarkdownBlock.Paragraph>()
+        assertTrue(mdParagraphs.any { it.text.contains("\$E = mc^2\$") })
+
+        val simpleInlineOnly = "只有简单公式 \$E = mc^2\$ 与 \$\\alpha + \\beta\$。"
+        assertTrue(splitRichMediaSegments(simpleInlineOnly, isStreaming = false).filterIsInstance<RichMediaSegment.Block>().isEmpty())
+        assertTrue(parseMarkdownBlocks(simpleInlineOnly, isStreaming = false).filterIsInstance<MarkdownBlock.RichMedia>().isEmpty())
+    }
+
+    @Test
+    fun renderSnapshotPropagatesCancellationExceptionAndTrimMemoryClearsCache() = runBlocking {
+        val flymeLight = FlymeLightColors.toRichMediaThemeSnapshot(fontScale = 1.0f)
+        val mathSpec = RichMediaBlockSpec(
+            kind = RichMediaKind.MATH,
+            source = """a^2 + b^2 = c^2""",
+            closed = true
+        )
+        // Populate cache then verify onTrimMemory clears it
+        val initial = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, flymeLight).getOrThrow()
+        assertTrue(initial.width > 0)
+        val key = RichMediaSandboxEngine.cache.buildCacheKey(mathSpec, 720, flymeLight)
+        assertTrue(RichMediaSandboxEngine.cache.get(key) != null)
+        RichMediaSandboxEngine.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+        assertNull(RichMediaSandboxEngine.cache.get(key))
+
+        // Destroy idle WebView so next renderSnapshot suspends during WebView startup/render
+        RichMediaSandboxEngine.destroy()
+        delay(80L)
+
+        val cancelSpec = RichMediaBlockSpec(
+            kind = RichMediaKind.MERMAID,
+            source = "flowchart TD\n  A[Start] --> B[Step 1]\n  B --> C[Step 2]\n  C --> D[Step 3]\n  D --> E[Done]",
+            closed = true
+        )
+        var returnedResult: Result<Bitmap>? = null
+        var caughtCancellation = false
+        val job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            try {
+                returnedResult = RichMediaSandboxEngine.renderSnapshot(context, cancelSpec, 720, flymeLight)
+            } catch (ce: CancellationException) {
+                caughtCancellation = true
+                throw ce
+            }
+        }
+        delay(10L)
+        job.cancel()
+        job.join()
+
+        assertTrue("CancellationException must not be swallowed by renderSnapshot", caughtCancellation)
+        assertNull("Cancelled renderSnapshot must not return Result.failure", returnedResult)
+
+        // Sandbox must remain healthy and render subsequent requests cleanly
+        val recovered = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, flymeLight).getOrThrow()
+        assertTrue(recovered.width > 0 && recovered.height > 0)
     }
 
     @Test

@@ -98,6 +98,7 @@ import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.findActivity
 import com.biliscript.android.ui.navigation.taskKindToInitialTab
+import com.biliscript.android.ui.richmedia.RichMediaSandboxEngine
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -108,9 +109,6 @@ import com.biliscript.android.ui.theme.BiliSegmentedControl
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.tabularNumberStyle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -180,6 +178,10 @@ internal fun ReaderWorkspaceScreen(
     val snapshot by store.snapshot.collectAsState()
     val settings by store.settings.collectAsState()
     val settingsLoaded by store.settingsLoaded.collectAsState()
+
+    LaunchedEffect(Unit) {
+        RichMediaSandboxEngine.prewarm(context)
+    }
 
     LaunchedEffect(settingsLoaded) {
         if (!settingsLoaded) {
@@ -958,11 +960,16 @@ internal fun ReaderWorkspaceScreen(
         }
     }
 
-    fun reloadSubtitlesTrack(clipKey: String, trackId: String?) {
+    fun reloadSubtitlesTrack(
+        clipKey: String,
+        trackId: String?,
+        retranslateTargetLang: String? = null
+    ) {
         scope.launch {
             subtitleLoading = true
             translationError = null
-            store.loadSubtitles(clipKey, trackId).onSuccess { raw ->
+            val result = store.loadSubtitles(clipKey, trackId)
+            result.onSuccess { raw ->
                 val track = runCatching { JSONObject(raw) }.getOrNull()
                 loadedSubtitles = SubtitleCue.listFromJsonArray(track?.optJSONArray("body"))
                 val secondary = track?.optJSONObject("secondary")
@@ -970,6 +977,9 @@ internal fun ReaderWorkspaceScreen(
                 secondaryLang = secondary?.optString("language")?.takeIf { it.isNotBlank() }
             }
             subtitleLoading = false
+            if (result.isSuccess && !retranslateTargetLang.isNullOrBlank() && loadedSubtitles.isNotEmpty()) {
+                startTranslation(retranslateTargetLang)
+            }
         }
     }
 
@@ -1045,7 +1055,7 @@ internal fun ReaderWorkspaceScreen(
             .apply {
                 if (!providerId.isNullOrBlank()) put("providerId", providerId)
                 if (!model.isNullOrBlank()) put("model", model)
-                if (!thinkingLevel.isNullOrBlank() && thinkingLevel != "default") put("thinkingLevel", thinkingLevel)
+                if (!thinkingLevel.isNullOrBlank()) put("thinkingLevel", thinkingLevel)
                 if (costConfirmed) put("costConfirmed", true)
             }
         pendingChatTaskForCostRetry = JSONObject(taskJson.toString())
@@ -1247,9 +1257,7 @@ internal fun ReaderWorkspaceScreen(
         if (!noteDraftDirty) return
         val draftToPersist = noteDraft
         noteDraftDirty = false
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            store.saveNoteDraft(clipKey, draftToPersist)
-        }
+        store.saveNoteDraftInBackground(clipKey, draftToPersist)
     }
 
     fun appendToNoteDraft(markdown: String, heading: String? = null) {
@@ -1393,7 +1401,15 @@ internal fun ReaderWorkspaceScreen(
             activeTasks.none { it.kind == "asr" || it.kind == "translation" } &&
             (effectiveSubtitles.isNotEmpty() || current.clip.selectedSubtitleId != null)
         ) {
-            reloadSubtitlesTrack(current.clipKey, current.clip.selectedSubtitleId)
+            val retranslateTarget = if (effectiveBilingualEnabled) {
+                resolveEffectiveTargetLanguage(
+                    current.clip.selectedSubtitleLang,
+                    latestSettings.readerBilingualTargetLang
+                )
+            } else {
+                null
+            }
+            reloadSubtitlesTrack(current.clipKey, current.clip.selectedSubtitleId, retranslateTarget)
         }
     }
 
@@ -1625,7 +1641,7 @@ internal fun ReaderWorkspaceScreen(
                     },
                     onSelectTargetLanguage = { lang ->
                         val target = resolveEffectiveTargetLanguage(clip.selectedSubtitleLang, lang)
-                        val shouldTranslate = settings.bilingualSubtitles || effectiveSecondary.isNotEmpty()
+                        val shouldTranslate = effectiveBilingualEnabled
                         val langChanged = subtitleLangFamily(secondaryLang ?: currentSnapshot.secondaryLang) !=
                             subtitleLangFamily(target)
                         scope.launch {
@@ -1637,8 +1653,28 @@ internal fun ReaderWorkspaceScreen(
                     },
                     onSelectSegmentationStrategy = { strategy ->
                         if (strategy != settings.subtitleSegmentationStrategy) {
+                            val previousStrategy = settings.subtitleSegmentationStrategy
+                            val shouldRetranslate = effectiveBilingualEnabled
+                            appliedSegmentationStrategy = strategy
                             scope.launch {
-                                store.updateSettings(JSONObject().put("subtitleSegmentationStrategy", strategy))
+                                val saved = store.updateSettings(
+                                    JSONObject().put("subtitleSegmentationStrategy", strategy)
+                                )
+                                if (saved.isFailure) {
+                                    appliedSegmentationStrategy = previousStrategy
+                                    return@launch
+                                }
+                                if (effectiveSubtitles.isNotEmpty() || clip.selectedSubtitleId != null) {
+                                    val retranslateTarget = if (shouldRetranslate) {
+                                        resolveEffectiveTargetLanguage(
+                                            clip.selectedSubtitleLang,
+                                            latestSettings.readerBilingualTargetLang
+                                        )
+                                    } else {
+                                        null
+                                    }
+                                    reloadSubtitlesTrack(clip.clipKey, clip.selectedSubtitleId, retranslateTarget)
+                                }
                             }
                         }
                     },

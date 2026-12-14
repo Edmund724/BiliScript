@@ -184,6 +184,89 @@ fun hasComplexInlineMath(tex: String): Boolean {
     return false
 }
 
+internal data class ComplexInlineMathSpan(
+    val start: Int,
+    val end: Int,
+    val tex: String
+)
+
+private fun Char.isMathAsciiWord(): Boolean =
+    this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9' || this == '_'
+
+internal fun findComplexInlineMathSpans(line: String): List<ComplexInlineMathSpan> {
+    if (!line.contains('$')) return emptyList()
+    val spans = mutableListOf<ComplexInlineMathSpan>()
+    var i = 0
+    while (i < line.length) {
+        val ch = line[i]
+        if (ch == '\\' && i + 1 < line.length) {
+            i += 2
+            continue
+        }
+        if (ch == '`') {
+            var ticks = 1
+            while (i + ticks < line.length && line[i + ticks] == '`') ticks += 1
+            var j = i + ticks
+            var closeTick = -1
+            while (j < line.length) {
+                if (line[j] == '`') {
+                    var run = 1
+                    while (j + run < line.length && line[j + run] == '`') run += 1
+                    if (run == ticks) {
+                        closeTick = j
+                        break
+                    }
+                    j += run
+                    continue
+                }
+                j += 1
+            }
+            i = if (closeTick >= 0) closeTick + ticks else i + ticks
+            continue
+        }
+        if (ch == '$') {
+            if (i + 1 < line.length && line[i + 1] == '$') {
+                i += 2
+                continue
+            }
+            val prevAllowed = i == 0 || (!line[i - 1].isMathAsciiWord() && line[i - 1] != '$' && line[i - 1] != '\\')
+            if (prevAllowed && i + 1 < line.length && !line[i + 1].isWhitespace()) {
+                var j = i + 1
+                var closeDollar = -1
+                while (j < line.length) {
+                    val cj = line[j]
+                    if (cj == '\\' && j + 1 < line.length) {
+                        j += 2
+                        continue
+                    }
+                    if (cj == '$') {
+                        if (j + 1 < line.length && line[j + 1] == '$') {
+                            break
+                        }
+                        val prevNotSpace = j > i + 1 && !line[j - 1].isWhitespace()
+                        val nextNotWord = j + 1 >= line.length || (!line[j + 1].isMathAsciiWord() && line[j + 1] != '\\')
+                        if (prevNotSpace && nextNotWord) {
+                            closeDollar = j
+                        }
+                        break
+                    }
+                    j += 1
+                }
+                if (closeDollar > i + 1) {
+                    val inner = line.substring(i + 1, closeDollar).trim()
+                    if (inner.isNotEmpty() && !CURRENCY_OR_NUMBER_REGEX.matches(inner) && hasComplexInlineMath(inner)) {
+                        spans.add(ComplexInlineMathSpan(start = i, end = closeDollar + 1, tex = inner))
+                    }
+                    i = closeDollar + 1
+                    continue
+                }
+            }
+        }
+        i += 1
+    }
+    return spans
+}
+
 fun parseInlineMathToAnnotatedString(
     text: String,
     baseColor: Color,
@@ -748,6 +831,11 @@ fun splitRichMediaSegments(
             continue
         }
 
+        if (rawLine.contains('$') && splitComplexInlineMathLine(rawLine, textLines, ::flushText, segments)) {
+            index += 1
+            continue
+        }
+
         textLines.add(rawLine)
         index += 1
     }
@@ -818,7 +906,7 @@ private fun splitInlineDoubleDollarLine(
     for ((start, end, closed) in matches) {
         if (start > cursor) {
             val before = line.substring(cursor, start)
-            if (before.isNotBlank()) {
+            if (before.isNotBlank() && !splitComplexInlineMathLine(before, textLines, flushText, segments)) {
                 textLines.add(before.trimEnd())
             }
         }
@@ -834,6 +922,39 @@ private fun splitInlineDoubleDollarLine(
             )
         )
         cursor = end
+    }
+    if (cursor < line.length) {
+        val tail = line.substring(cursor)
+        if (tail.isNotBlank() && !splitComplexInlineMathLine(tail, textLines, flushText, segments)) {
+            textLines.add(tail.trimStart())
+        }
+    }
+    return true
+}
+
+private fun splitComplexInlineMathLine(
+    line: String,
+    textLines: MutableList<String>,
+    flushText: () -> Unit,
+    segments: MutableList<RichMediaSegment>
+): Boolean {
+    val spans = findComplexInlineMathSpans(line)
+    if (spans.isEmpty()) return false
+    var cursor = 0
+    for (span in spans) {
+        if (span.start > cursor) {
+            val before = line.substring(cursor, span.start)
+            if (before.isNotBlank()) {
+                textLines.add(before.trimEnd())
+            }
+        }
+        flushText()
+        segments.add(
+            RichMediaSegment.Block(
+                RichMediaBlockSpec(kind = RichMediaKind.MATH, source = span.tex, closed = true)
+            )
+        )
+        cursor = span.end
     }
     if (cursor < line.length) {
         val tail = line.substring(cursor)

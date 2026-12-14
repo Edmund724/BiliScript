@@ -149,6 +149,46 @@ class OverviewAndNotesExportTest {
             NoteTemplateRenderer.buildNoteFileName(clip, includeDate = false)
         )
 
+        // 150+ char video title trims only the base stem and preserves .md extension
+        val longTitle = "超长线性代数与矩阵特征值正交对角化笔记标题测试".repeat(7)
+        assertTrue(longTitle.length >= 150)
+        val longClip = clip.copy(title = longTitle)
+        val longNoteNameWithDate = NoteTemplateRenderer.buildNoteFileName(
+            clip = longClip,
+            includeDate = true,
+            nowMillis = 1_760_000_000_000L,
+            timeZone = TimeZone.getTimeZone("UTC")
+        )
+        assertTrue("Expected <= 120 chars, got ${longNoteNameWithDate.length}", longNoteNameWithDate.length <= 120)
+        assertTrue("Expected <= 240 UTF-8 bytes", longNoteNameWithDate.toByteArray(Charsets.UTF_8).size <= 240)
+        assertTrue("Expected .md preserved, got $longNoteNameWithDate", longNoteNameWithDate.endsWith(".md"))
+
+        val longRendered = NoteTemplateRenderer.renderVideoNote(
+            clip = longClip,
+            overview = overview,
+            noteDraft = "长标题导出验证",
+            settings = settings,
+            nowMillis = 1_760_000_000_000L,
+            timeZone = TimeZone.getTimeZone("UTC")
+        )
+        assertTrue(longRendered.fileName.length <= 120)
+        assertTrue(longRendered.fileName.toByteArray(Charsets.UTF_8).size <= 240)
+        assertTrue("Expected .md preserved, got ${longRendered.fileName}", longRendered.fileName.endsWith(".md"))
+
+        val writtenLongNote = ArtifactExporter.writeTempExportFile(
+            context = context,
+            fileName = "$longTitle.md",
+            text = longRendered.markdown
+        )
+        try {
+            assertTrue(writtenLongNote.exists())
+            assertTrue(writtenLongNote.name.length <= 120)
+            assertTrue(writtenLongNote.name.toByteArray(Charsets.UTF_8).size <= 240)
+            assertTrue("Temp note file must keep .md, got ${writtenLongNote.name}", writtenLongNote.name.endsWith(".md"))
+        } finally {
+            writtenLongNote.delete()
+        }
+
         // Default template frontmatter & conditional sections
         assertTrue(rendered.markdown.startsWith("---\ntitle: \"线性代数 / 特征值与矩阵分解\""))
         assertTrue(rendered.markdown.contains("site: \"bilibili\""))

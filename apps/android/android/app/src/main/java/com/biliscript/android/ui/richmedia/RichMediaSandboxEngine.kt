@@ -1,6 +1,7 @@
 package com.biliscript.android.ui.richmedia
 
 import android.annotation.SuppressLint
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -18,11 +19,15 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -90,7 +95,34 @@ object RichMediaSandboxEngine {
     fun prewarm(context: Context) {
         val appContext = context.applicationContext
         engineScope.launch {
-            ensureWebViewStarted(appContext)
+            val ready = ensureWebViewStarted(appContext)
+            runCatching {
+                withTimeout(PREWARM_TIMEOUT_MS) { ready.await() }
+            }
+            if (renderMutex.tryLock()) {
+                try {
+                    sandboxWebView?.let { webView ->
+                        runCatching { webView.onPause() }
+                    }
+                } finally {
+                    renderMutex.unlock()
+                }
+            }
+        }
+    }
+
+    fun onTrimMemory(level: Int) {
+        cache.clear()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            engineScope.launch {
+                if (renderMutex.tryLock()) {
+                    try {
+                        teardownWebViewOnMain()
+                    } finally {
+                        renderMutex.unlock()
+                    }
+                }
+            }
         }
     }
 
@@ -122,7 +154,7 @@ object RichMediaSandboxEngine {
                     return@withLock Result.success(cached)
                 }
 
-                runCatching {
+                try {
                     val webView = ensureReadyWebView(appContext)
                     val requestId = "rm-${requestSeq.incrementAndGet()}"
                     val outcomeDeferred = CompletableDeferred<BlockRenderOutcome>()
@@ -138,6 +170,7 @@ object RichMediaSandboxEngine {
 
                     try {
                         withContext(Dispatchers.Main) {
+                            webView.onResume()
                             val initialHeightPx = safeWidthPx.coerceIn(600, 1400)
                             webView.setBackgroundColor(cardBgColor)
                             layoutOffscreen(webView, safeWidthPx, initialHeightPx)
@@ -156,10 +189,22 @@ object RichMediaSandboxEngine {
                         val bitmap = captureWebViewBitmap(webView, targetW, targetH, cardBgColor)
                         cache.put(cacheKey, bitmap)
                         rendersExecuted.incrementAndGet()
-                        bitmap
+                        Result.success(bitmap)
                     } finally {
                         pendingRenders.remove(requestId)
+                        withContext(NonCancellable + Dispatchers.Main) {
+                            if (sandboxWebView === webView) {
+                                runCatching { webView.onPause() }
+                            }
+                        }
                     }
+                } catch (timeout: TimeoutCancellationException) {
+                    coroutineContext.ensureActive()
+                    Result.failure(timeout)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    Result.failure(error)
                 }
             }
         }

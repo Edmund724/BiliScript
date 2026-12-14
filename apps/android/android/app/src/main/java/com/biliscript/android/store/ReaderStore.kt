@@ -293,6 +293,13 @@ internal class ReaderStore(
         host.dispatch("saveNoteDraft", JSONArray().put(clipKey).put(markdown))
     }
 
+    fun saveNoteDraftInBackground(clipKey: String, markdown: String) {
+        if (clipKey.isBlank()) return
+        scope.launch {
+            saveNoteDraft(clipKey, markdown)
+        }
+    }
+
     suspend fun saveHighlights(clipKey: String, highlights: List<HighlightItem>): Result<Unit> = safeCall {
         val array = JSONArray().apply { highlights.forEach { put(it.toJson()) } }
         host.dispatch("saveHighlights", JSONArray().put(clipKey).put(array))

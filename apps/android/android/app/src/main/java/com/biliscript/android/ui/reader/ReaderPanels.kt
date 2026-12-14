@@ -48,7 +48,6 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.tabularNumberStyle
-import org.json.JSONObject
 
 @Immutable
 internal data class ChatMessageItem(
@@ -57,27 +56,6 @@ internal data class ChatMessageItem(
     val thinking: String = "",
     val stopped: Boolean = false
 )
-
-internal fun parseChatMessages(json: JSONObject?): List<ChatMessageItem> {
-    val array = json?.optJSONArray("messages") ?: return emptyList()
-    return buildList(array.length()) {
-        for (index in 0 until array.length()) {
-            val item = array.optJSONObject(index) ?: continue
-            val content = item.optString("content").trim()
-            val thinking = item.optString("thinking").trim()
-            if (content.isNotEmpty() || thinking.isNotEmpty()) {
-                add(
-                    ChatMessageItem(
-                        role = item.optString("role", "assistant"),
-                        content = content,
-                        thinking = thinking,
-                        stopped = item.optBoolean("stopped", false)
-                    )
-                )
-            }
-        }
-    }
-}
 
 internal fun formatNoSubtitleReason(reason: String?): String = when (reason?.trim()) {
     "bili-login-required" -> "需登录 B 站账号后读取该视频字幕"

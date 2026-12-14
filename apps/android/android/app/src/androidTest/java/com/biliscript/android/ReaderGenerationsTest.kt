@@ -1,13 +1,22 @@
 package com.biliscript.android
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.model.ChatConversationRecord
+import com.biliscript.android.model.ChatMessageRecord
+import com.biliscript.android.model.ChatTextAttachment
+import com.biliscript.android.ui.chat.ImageWebpCompressor
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.Call
@@ -24,6 +33,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -155,6 +165,212 @@ class ReaderGenerationsTest {
             val messages = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1"))).getJSONArray("messages")
             assertEquals("部分回答", messages.getJSONObject(1).getString("content"))
             assertTrue(messages.getJSONObject(1).getBoolean("stopped"))
+        }
+    }
+
+    @Test
+    fun multimodalChatHonorsInlineDefaultThinkingAndPersistsToolTurns() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = "generation-mm-${UUID.randomUUID()}.db"
+        val capturedAiBodies = CopyOnWriteArrayList<JSONObject>()
+        val capturedSearchBodies = CopyOnWriteArrayList<JSONObject>()
+        val aiResponses = ArrayDeque(
+            listOf(
+                sse("全局高思考回答") + CHAT_DONE,
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"先联网查证最新文档。\",\"tool_calls\":[{\"index\":0,\"id\":\"call_search_1\",\"type\":\"function\",\"function\":{\"name\":\"web_search\",\"arguments\":\"{\\\"query\\\":\\\"Compose Android 17\\\"}\"}}]}}]}\n\n" +
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n" +
+                    "data: [DONE]\n\n",
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"结合搜索结果完成汇总。\"}}]}\n\n" +
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"已核实 Android 17 与附件要点。\"}}]}\n\n" +
+                    CHAT_DONE
+            )
+        )
+        val okHttp = PublicVideoServer().client.newBuilder().apply {
+            interceptors().add(0) { chain ->
+                val request = chain.request()
+                when (request.url.host) {
+                    "service.test" -> {
+                        val buffer = Buffer()
+                        request.body?.writeTo(buffer)
+                        capturedAiBodies.add(JSONObject(buffer.readUtf8()))
+                        val data = aiResponses.removeFirst()
+                        request.reply(200, data.toByteArray(), "Content-Type", "text/event-stream")
+                    }
+                    "search.test" -> {
+                        val buffer = Buffer()
+                        request.body?.writeTo(buffer)
+                        capturedSearchBodies.add(JSONObject(buffer.readUtf8()))
+                        val payload = """
+                            {"results":[{"title":"Android 17 Release Notes","url":"https://developer.android.com/android-17","content":"Compose and platform updates"}]}
+                        """.trimIndent()
+                        request.reply(200, payload.toByteArray(), "Content-Type", "application/json")
+                    }
+                    else -> chain.proceed(request)
+                }
+            }
+        }.build()
+
+        val bmp = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+        Canvas(bmp).drawColor(Color.rgb(20, 96, 180))
+        val imageAttachment = try {
+            ImageWebpCompressor.compressBitmap(bmp, name = "frame.webp").getOrThrow()
+        } finally {
+            bmp.recycle()
+        }
+        val rawBase64 = imageAttachment.dataUrl.substringAfter("base64,", "")
+        assertTrue(rawBase64.isNotEmpty())
+
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(okHttp))
+        try {
+            val aiProvider = JSONObject(
+                """
+                {"id":"mock","name":"Mock","presetId":"custom","baseUrl":"https://service.test/v1",
+                 "protocol":"openai","models":["o3"],"apiKey":"fixture"}
+                """.trimIndent()
+            )
+            val searchProvider = JSONObject(
+                """
+                {"id":"tavily-mock","name":"Tavily Mock","presetId":"tavily","type":"tavily",
+                 "baseUrl":"https://search.test","enabled":true,"apiKey":"search-key"}
+                """.trimIndent()
+            )
+            host.dispatch("saveProviders", JSONArray().put("ai").put(JSONArray().put(aiProvider)))
+            host.dispatch("saveProviders", JSONArray().put("search").put(JSONArray().put(searchProvider)))
+            host.dispatch(
+                "saveSettings",
+                JSONArray().put(
+                    JSONObject()
+                        .put("defaultModel", "mock")
+                        .put("defaultAiModel", "o3")
+                        .put("aiThinkingLevel", "high")
+                        .put("webSearchEnabled", true)
+                        .put("activeSearchProviderId", "tavily-mock")
+                        .put("enableCostGuard", false)
+                )
+            )
+            host.open(VIDEO_ID)
+
+            withTimeout(20_000) {
+                // 1. Baseline: no inline thinkingLevel inherits global aiThinkingLevel="high"
+                val baselineTask = JSONObject()
+                    .put("clipKey", KEY)
+                    .put("kind", "chat")
+                    .put("requestId", "chat-global-high")
+                    .put("conversationId", "conv-global-high")
+                    .put("messages", JSONArray("""[{"role":"user","content":"基线问题"}]"""))
+                host.next(baselineTask, "done")
+                assertEquals(1, capturedAiBodies.size)
+                assertEquals("high", capturedAiBodies[0].optString("reasoning_effort"))
+
+                // 2. Multimodal chat with explicit inline thinkingLevel="default" + web_search tool turn
+                val observedChatEventTypes = CopyOnWriteArrayList<String>()
+                var sawToolCallQuery = ""
+                var sawToolResultUrl = ""
+                var sawToolTurnCount = 0
+                val doneDeferred = CompletableDeferred<Unit>()
+                val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+                    host.events.collect { ev ->
+                        if (ev.requestId != "chat-mm-1") return@collect
+                        if (ev.type == "failed") {
+                            doneDeferred.completeExceptionally(AssertionError("Chat failed: ${ev.json}"))
+                            return@collect
+                        }
+                        if (ev.type == "chat") {
+                            val inner = JSONObject(ev.json).getJSONObject("event")
+                            val innerType = inner.getString("type")
+                            observedChatEventTypes.add(innerType)
+                            when (innerType) {
+                                "tool-call" -> sawToolCallQuery = inner.optJSONObject("args")?.optString("query").orEmpty()
+                                "tool-result" -> {
+                                    val sources = inner.optJSONArray("sources")
+                                    if (sources != null && sources.length() > 0) {
+                                        sawToolResultUrl = sources.getJSONObject(0).optString("url")
+                                    }
+                                }
+                                "tool-turn" -> sawToolTurnCount = inner.optJSONArray("messages")?.length() ?: 0
+                                "done" -> doneDeferred.complete(Unit)
+                            }
+                        }
+                    }
+                }
+                val textAttachment = ChatTextAttachment(
+                    id = "att-1",
+                    name = "spec.md",
+                    mime = "text/markdown",
+                    sizeBytes = "Android 17 checklist item".toByteArray(Charsets.UTF_8).size.toLong(),
+                    text = "Android 17 checklist item"
+                )
+                val multimodalUserMsg = ChatMessageRecord(
+                    id = "u-mm-1",
+                    role = "user",
+                    content = "结合截图与附件联网核实 Android 17 细节",
+                    userInput = "结合截图与附件联网核实 Android 17 细节",
+                    images = listOf(imageAttachment),
+                    attachments = listOf(textAttachment)
+                ).toJson()
+                val multimodalTask = JSONObject()
+                    .put("clipKey", KEY)
+                    .put("kind", "chat")
+                    .put("requestId", "chat-mm-1")
+                    .put("conversationId", "conv-multimodal")
+                    .put("thinkingLevel", "default")
+                    .put("messages", JSONArray().put(multimodalUserMsg))
+
+                host.dispatch("startTask", JSONArray().put(multimodalTask))
+                doneDeferred.await()
+                collector.cancel()
+
+                // Verify outbound wire payloads
+                assertEquals(3, capturedAiBodies.size)
+                val firstTurnBody = capturedAiBodies[1]
+                assertFalse(
+                    "Explicit inline thinkingLevel='default' must override global 'high' and omit reasoning_effort: $firstTurnBody",
+                    firstTurnBody.has("reasoning_effort")
+                )
+                val outboundMessages = firstTurnBody.getJSONArray("messages")
+                val outboundUser = (outboundMessages.length() - 1 downTo 0)
+                    .map { outboundMessages.getJSONObject(it) }
+                    .first { it.optString("role") == "user" }
+                val contentParts = outboundUser.getJSONArray("content")
+                val imagePart = (0 until contentParts.length())
+                    .map { contentParts.getJSONObject(it) }
+                    .firstOrNull { it.optString("type") == "image_url" }
+                assertNotNull("Outbound request must include image_url part: $outboundUser", imagePart)
+                val imageUrl = imagePart!!.getJSONObject("image_url").getString("url")
+                assertEquals("data:image/webp;base64,$rawBase64", imageUrl)
+                val textPayload = (0 until contentParts.length())
+                    .map { contentParts.getJSONObject(it) }
+                    .filter { it.optString("type") == "text" }
+                    .joinToString("\n") { it.optString("text") }
+                assertTrue("Outbound request must include text attachment content", textPayload.contains("Android 17 checklist item"))
+                assertTrue("Outbound request must include text attachment name", textPayload.contains("spec.md"))
+
+                assertEquals(1, capturedSearchBodies.size)
+                assertEquals("Compose Android 17", capturedSearchBodies[0].optString("query"))
+
+                // Verify tool-call / tool-result / tool-turn events streamed through ReaderHost
+                assertTrue("Expected tool-call event, saw $observedChatEventTypes", "tool-call" in observedChatEventTypes)
+                assertTrue("Expected tool-result event, saw $observedChatEventTypes", "tool-result" in observedChatEventTypes)
+                assertTrue("Expected tool-turn event, saw $observedChatEventTypes", "tool-turn" in observedChatEventTypes)
+                assertEquals("Compose Android 17", sawToolCallQuery)
+                assertEquals("https://developer.android.com/android-17", sawToolResultUrl)
+                assertTrue("Expected tool-turn messages >= 2, got $sawToolTurnCount", sawToolTurnCount >= 2)
+
+                // Verify persistence & projection when reloading conversation from storage
+                val reloadedRaw = host.dispatch("loadConversation", JSONArray().put("conv-multimodal"))
+                val reloadedRecord = ChatConversationRecord.fromJson(JSONObject(reloadedRaw))
+                val displayed = ChatMessageRecord.buildDisplayMessages(reloadedRecord.messages)
+                assertEquals(2, displayed.size)
+                assertEquals(1, displayed[0].images.size)
+                assertEquals("spec.md", displayed[0].attachments.single().name)
+                assertEquals("已核实 Android 17 与附件要点。", displayed[1].content)
+                assertEquals(1, displayed[1].toolSteps.size)
+                assertEquals("Compose Android 17", displayed[1].toolSteps[0].query)
+                assertEquals("https://developer.android.com/android-17", displayed[1].toolSteps[0].sources.single().url)
+            }
+        } finally {
+            host.close()
+            context.deleteDatabase(database)
         }
     }
 }

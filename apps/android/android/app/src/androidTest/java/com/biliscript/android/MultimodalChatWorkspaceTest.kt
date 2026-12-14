@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -698,6 +699,10 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("reader_chat_input").performTextInput("尚未发送的草稿问题")
         composeRule.onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_composer_image_img-draft").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_composer_image_remove_img-draft")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(44.dp)
+            .assertHeightIsAtLeast(44.dp)
         composeRule.onNodeWithTag("chat_composer_file_txt-draft").assertIsDisplayed()
 
         // Switch Chat -> Subtitles -> Overview -> Chat
@@ -711,6 +716,10 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("reader_chat_input").assertTextContains("尚未发送的草稿问题")
         composeRule.onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_composer_image_img-draft").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_composer_image_remove_img-draft")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(44.dp)
+            .assertHeightIsAtLeast(44.dp)
         composeRule.onNodeWithTag("chat_composer_file_txt-draft").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_thinking_selector").assertTextContains("思考:中")
     }

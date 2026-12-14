@@ -242,6 +242,7 @@ internal fun BiliTouchIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     busy: Boolean = false,
+    showBusyIndicator: Boolean = true,
     active: Boolean = false,
     tint: Color = BiliScriptTheme.colors.textPrimary,
     icon: @Composable () -> Unit
@@ -273,7 +274,7 @@ internal fun BiliTouchIconButton(
             }
             .clickable(enabled = interactive, role = Role.Button, onClick = onClick)
     ) {
-        if (busy) {
+        if (busy && showBusyIndicator) {
             CircularProgressIndicator(
                 modifier = Modifier.size(18.dp),
                 strokeWidth = 2.dp,

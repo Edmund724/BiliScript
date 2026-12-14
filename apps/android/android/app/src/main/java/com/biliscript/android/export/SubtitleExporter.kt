@@ -216,7 +216,10 @@ internal object SubtitleExporter {
             mainLang
         }
         val safeLang = ArtifactExporter.sanitizeExportFileName(langSegment, fallback = "subtitle")
-        return "$datePrefix$safeTitle.$safeLang.${format.extension}"
+        return ArtifactExporter.sanitizeExportFileName(
+            raw = "$datePrefix$safeTitle.$safeLang.${format.extension}",
+            fallback = "$fallbackTitle.${format.extension}"
+        )
     }
 
     fun buildExportPayload(

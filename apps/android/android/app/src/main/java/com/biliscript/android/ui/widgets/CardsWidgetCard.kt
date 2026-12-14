@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,9 @@ import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.tabularNumberStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 internal const val TAG_WIDGET_CARDS_CARD = "widget_cards_card"
@@ -126,6 +130,7 @@ internal fun CardsWidgetCard(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
+    val scope = rememberCoroutineScope()
 
     var currentIndex by remember(data) { mutableIntStateOf(0) }
     val safeIndex = currentIndex.coerceIn(0, (data.cards.size - 1).coerceAtLeast(0))
@@ -134,6 +139,7 @@ internal fun CardsWidgetCard(
     var flipped by remember(data, safeIndex) { mutableStateOf(false) }
     var exportNotice by remember(data) { mutableStateOf<String?>(null) }
     var exportError by remember(data) { mutableStateOf(false) }
+    var exportingAction by remember(data) { mutableStateOf<String?>(null) }
 
     val tsvContent = remember(data, videoTitle) {
         formatAnkiTsv(data, videoTitle = videoTitle.ifBlank { null })
@@ -146,15 +152,22 @@ internal fun CardsWidgetCard(
         contract = ActivityResultContracts.CreateDocument(ANKI_TSV_MIME_TYPE)
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        ArtifactExporter.writeToSafUri(context, uri, tsvContent)
-            .onSuccess {
-                exportError = false
-                exportNotice = "已保存 $tsvFileName"
+        scope.launch {
+            exportingAction = "save"
+            val result = withContext(Dispatchers.IO) {
+                ArtifactExporter.writeToSafUri(context, uri, tsvContent)
             }
-            .onFailure { err ->
-                exportError = true
-                exportNotice = err.message ?: "保存 TSV 失败，请重试"
-            }
+            exportingAction = null
+            result
+                .onSuccess {
+                    exportError = false
+                    exportNotice = "已保存 $tsvFileName"
+                }
+                .onFailure { err ->
+                    exportError = true
+                    exportNotice = err.message ?: "保存 TSV 失败，请重试"
+                }
+        }
     }
 
     val rotation by animateFloatAsState(
@@ -420,35 +433,48 @@ internal fun CardsWidgetCard(
                 ) {
                     BiliSecondaryButton(
                         text = "分享 Anki TSV",
+                        busy = exportingAction == "share",
                         onClick = {
+                            if (exportingAction != null) return@BiliSecondaryButton
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            runCatching {
-                                val tempFile = ArtifactExporter.writeTempExportFile(
-                                    context = context,
-                                    fileName = tsvFileName,
-                                    text = tsvContent
-                                )
-                                val shareIntent = ArtifactExporter.createShareIntent(
-                                    context = context,
-                                    file = tempFile,
-                                    mimeType = ANKI_TSV_MIME_TYPE,
-                                    chooserTitle = "分享 Anki 闪卡"
-                                )
-                                if (onShareTsvFile != null) {
-                                    onShareTsvFile(tempFile, shareIntent)
-                                } else {
-                                    if (context !is Activity) {
-                                        shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            scope.launch {
+                                exportingAction = "share"
+                                val writeResult = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        ArtifactExporter.writeTempExportFile(
+                                            context = context,
+                                            fileName = tsvFileName,
+                                            text = tsvContent
+                                        )
                                     }
-                                    context.startActivity(shareIntent)
                                 }
-                                tempFile
-                            }.onSuccess {
-                                exportError = false
-                                exportNotice = "已准备分享 $tsvFileName"
-                            }.onFailure { err ->
-                                exportError = true
-                                exportNotice = err.message ?: "无法导出 Anki TSV 文件"
+                                val finalResult = writeResult.mapCatching { tempFile ->
+                                    val shareIntent = ArtifactExporter.createShareIntent(
+                                        context = context,
+                                        file = tempFile,
+                                        mimeType = ANKI_TSV_MIME_TYPE,
+                                        chooserTitle = "分享 Anki 闪卡"
+                                    )
+                                    if (onShareTsvFile != null) {
+                                        onShareTsvFile(tempFile, shareIntent)
+                                    } else {
+                                        if (context !is Activity) {
+                                            shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(shareIntent)
+                                    }
+                                    tempFile
+                                }
+                                exportingAction = null
+                                finalResult
+                                    .onSuccess {
+                                        exportError = false
+                                        exportNotice = "已准备分享 $tsvFileName"
+                                    }
+                                    .onFailure { err ->
+                                        exportError = true
+                                        exportNotice = err.message ?: "无法导出 Anki TSV 文件"
+                                    }
                             }
                         },
                         leadingIcon = {
@@ -463,7 +489,9 @@ internal fun CardsWidgetCard(
 
                     BiliSecondaryButton(
                         text = "另存为 .tsv",
+                        busy = exportingAction == "save",
                         onClick = {
+                            if (exportingAction != null) return@BiliSecondaryButton
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             runCatching {
                                 safLauncher.launch(tsvFileName)

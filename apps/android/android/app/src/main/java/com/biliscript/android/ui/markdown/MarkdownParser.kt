@@ -16,6 +16,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import com.biliscript.android.ui.richmedia.RichMediaBlockSpec
 import com.biliscript.android.ui.richmedia.RichMediaKind
+import com.biliscript.android.ui.richmedia.findComplexInlineMathSpans
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.widgets.NativeWidgetKind
 import com.biliscript.android.ui.widgets.parseClockSeconds
@@ -277,7 +278,10 @@ private fun splitInlineDoubleDollarBlocks(
     for ((start, end, closed) in matches) {
         if (start > cursor) {
             val before = line.substring(cursor, start).trim()
-            if (before.isNotEmpty()) out.add(MarkdownBlock.Paragraph(before))
+            if (before.isNotEmpty()) {
+                val complex = splitComplexInlineMathBlocks(before)
+                if (complex != null) out.addAll(complex) else out.add(MarkdownBlock.Paragraph(before))
+            }
         }
         val inner = if (closed) {
             line.substring(start + 2, end - 2).trim()
@@ -292,6 +296,33 @@ private fun splitInlineDoubleDollarBlocks(
             )
         }
         cursor = end
+    }
+    if (cursor < line.length) {
+        val tail = line.substring(cursor).trim()
+        if (tail.isNotEmpty()) {
+            val complex = splitComplexInlineMathBlocks(tail)
+            if (complex != null) out.addAll(complex) else out.add(MarkdownBlock.Paragraph(tail))
+        }
+    }
+    return out
+}
+
+private fun splitComplexInlineMathBlocks(line: String): List<MarkdownBlock>? {
+    val spans = findComplexInlineMathSpans(line)
+    if (spans.isEmpty()) return null
+    val out = mutableListOf<MarkdownBlock>()
+    var cursor = 0
+    for (span in spans) {
+        if (span.start > cursor) {
+            val before = line.substring(cursor, span.start).trim()
+            if (before.isNotEmpty()) out.add(MarkdownBlock.Paragraph(before))
+        }
+        out.add(
+            MarkdownBlock.RichMedia(
+                RichMediaBlockSpec(kind = RichMediaKind.MATH, source = span.tex, closed = true)
+            )
+        )
+        cursor = span.end
     }
     if (cursor < line.length) {
         val tail = line.substring(cursor).trim()
@@ -557,12 +588,23 @@ private fun parseMarkdownBlocksInternal(
             continue
         }
 
-        // 10. Paragraph
+        // 10. Paragraph (or promoted complex inline math)
+        if (line.contains('$')) {
+            val complexBlocks = splitComplexInlineMathBlocks(line)
+            if (complexBlocks != null) {
+                blocks.addAll(complexBlocks)
+                index += 1
+                continue
+            }
+        }
         val paragraphLines = mutableListOf<String>()
         paragraphLines.add(line)
         index += 1
         while (index < lines.size && !isBlockStarter(lines, index)) {
             if (lines[index].contains("$$") && splitInlineDoubleDollarBlocks(lines[index], isStreaming) != null) {
+                break
+            }
+            if (lines[index].contains('$') && findComplexInlineMathSpans(lines[index]).isNotEmpty()) {
                 break
             }
             paragraphLines.add(lines[index])
@@ -989,7 +1031,7 @@ private fun parseMarkdownLink(text: String, openBracket: Int, end: Int): ParsedL
     )
 }
 
-private fun isSafeMarkdownUrl(url: String): Boolean {
+internal fun isSafeMarkdownUrl(url: String): Boolean {
     val lower = url.trim().lowercase()
     return lower.startsWith("https://") ||
         lower.startsWith("http://") ||

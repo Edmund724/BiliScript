@@ -37,6 +37,7 @@ import com.biliscript.android.ui.reader.LocalReaderSessionObserver
 import com.biliscript.android.ui.reader.ReaderSessionState
 import com.biliscript.android.ui.reader.applyResponsiveOrientation
 import com.biliscript.android.ui.reader.registerReaderFeature
+import com.biliscript.android.ui.richmedia.RichMediaSandboxEngine
 import com.biliscript.android.ui.settings.registerSettingsFeature
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,11 @@ class ReaderApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         ensureFeaturesRegistered()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        RichMediaSandboxEngine.onTrimMemory(level)
     }
 
     internal fun isMainProcess(): Boolean = Application.getProcessName() == packageName
