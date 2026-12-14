@@ -545,7 +545,14 @@ class DomainAndThemeTest {
         assertNotEquals(Color.White, FlymeDarkColors.onAccent)
         assertNotEquals(Color.White, EditorialDarkColors.onAccent)
         assertEquals(Color(0xFF0F1215), FlymeDarkColors.onAccent)
-        assertEquals(Color(0xFF171412), EditorialDarkColors.onAccent)
+        assertEquals(Color(0xFF262624), EditorialDarkColors.onAccent)
+        // Editorial Light elevated white card on warm ivory canvas; Editorial Dark dedicated AA danger
+        assertEquals(Color(0xFFFAF9F5), EditorialLightColors.canvas)
+        assertEquals(Color(0xFFFFFFFF), EditorialLightColors.card)
+        assertEquals(Color(0xFFB85332), EditorialLightColors.accent)
+        assertEquals(Color(0xFF262624), EditorialDarkColors.canvas)
+        assertEquals(Color(0xFFE4886A), EditorialDarkColors.accent)
+        assertEquals(Color(0xFFF66C6D), EditorialDarkColors.danger)
         // Flyme Light warn token matches amber-600 for WCAG AA contrast on white surfaces
         assertEquals(Color(0xFF945D10), FlymeLightColors.warn)
 
@@ -620,7 +627,7 @@ class DomainAndThemeTest {
 
         composeRule.waitForIdle()
         assertEquals(FontFamily.Serif, capturedHeadlineFamily)
-        assertEquals(Color(0xFF171412), capturedOnAccent)
+        assertEquals(Color(0xFF262624), capturedOnAccent)
         assertTrue(capturedIsEditorial)
 
         composeRule.onNodeWithText("概览").assertIsDisplayed()

@@ -194,7 +194,7 @@
   --bs-surface-3: light-dark(var(--biliscript-primitive-color-paper-200), var(--biliscript-primitive-color-charcoal-800));
   --bs-border: light-dark(var(--biliscript-primitive-color-paper-250), var(--biliscript-primitive-color-charcoal-750));
   --bs-border-strong: light-dark(var(--biliscript-primitive-color-paper-300), var(--biliscript-primitive-color-charcoal-700));
-  --bs-fill-hover: light-dark(rgba(var(--biliscript-primitive-color-paper-hover-rgb), 0.07), rgba(var(--biliscript-primitive-color-charcoal-hover-rgb), 0.08));
+  --bs-fill-hover: light-dark(rgba(var(--biliscript-primitive-color-paper-hover-rgb), 0.06), rgba(var(--biliscript-primitive-color-charcoal-hover-rgb), 0.08));
 
   --bs-text: light-dark(var(--biliscript-primitive-color-paper-950), var(--biliscript-primitive-color-charcoal-100));
   --bs-muted: light-dark(var(--biliscript-primitive-color-paper-600), var(--biliscript-primitive-color-charcoal-400));
@@ -206,6 +206,7 @@
   --bs-time-color: light-dark(var(--biliscript-primitive-color-terracotta-600), var(--biliscript-primitive-color-terracotta-400));
   --bs-time-bg: light-dark(rgba(var(--biliscript-primitive-color-terracotta-600-rgb), 0.10), rgba(var(--biliscript-primitive-color-terracotta-400-rgb), 0.16));
   --bs-success: light-dark(var(--biliscript-primitive-color-sage-600), var(--biliscript-primitive-color-sage-400));
+  --bs-danger: light-dark(var(--biliscript-primitive-color-red-500), var(--biliscript-primitive-color-editorial-red-400));
   --bs-chart-warn: light-dark(var(--biliscript-primitive-color-amber-600), var(--biliscript-primitive-color-amber-500));
   --bs-quote-mark: light-dark(rgba(var(--biliscript-primitive-color-paper-950-rgb), 0.09), rgba(var(--biliscript-primitive-color-charcoal-100-rgb), 0.09));
 
@@ -219,10 +220,10 @@
   --bs-panel-surface: var(--bs-surface);
   --bs-panel-blobs: none;
   --bs-mist-line: var(--bs-border-strong);
-  --bs-card-bg: light-dark(var(--biliscript-primitive-color-paper-100), var(--biliscript-primitive-color-charcoal-900));
+  --bs-card-bg: light-dark(var(--biliscript-primitive-surface-paper-elevated), var(--biliscript-primitive-color-charcoal-900));
   --bs-card-border: 1px solid var(--bs-border-strong);
-  --bs-card-shadow: none;
-  --bs-fine-border: inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-paper-shadow-rgb), 0.14);
+  --bs-card-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-paper-shadow-rgb), 0.04);
+  --bs-fine-border: inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-paper-shadow-rgb), 0.10);
   --bs-gemini-glow: none;
   --bs-gemini-focus-border: var(--bs-accent);
   --bs-gemini-focus-shadow: 0 0 0 2px var(--bs-accent-soft);
@@ -234,7 +235,7 @@
   );
   --bs-pill-bg: light-dark(var(--biliscript-primitive-color-paper-200), var(--biliscript-primitive-color-charcoal-900));
   --bs-pill-track-border: var(--bs-border-strong);
-  --bs-pill-indicator-bg: light-dark(var(--biliscript-primitive-color-paper-50), var(--biliscript-primitive-color-charcoal-800));
+  --bs-pill-indicator-bg: light-dark(var(--biliscript-primitive-surface-paper-elevated), var(--biliscript-primitive-color-charcoal-800));
   --bs-pill-indicator-border: var(--bs-border-strong);
   --bs-pill-indicator-shadow: none;
   --bs-popover-bg: light-dark(var(--biliscript-primitive-surface-paper-elevated), var(--biliscript-primitive-surface-charcoal-elevated));
@@ -246,6 +247,7 @@
 }
 
 :root[data-palette="editorial"][data-theme="dark"] {
+  --bs-card-shadow: none;
   --bs-fine-border: inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-white-rgb), 0.12);
   --bs-frame-shadow:
     0 16px 40px -6px rgba(var(--biliscript-primitive-color-black-rgb), 0.45),
@@ -1512,6 +1514,12 @@ body {
   box-shadow: var(--bs-gemini-focus-shadow);
 }
 
+:root[data-palette="editorial"] .wb-chapter-item.is-active {
+  background: color-mix(in oklab, var(--bs-accent) 7%, var(--bs-card-bg));
+  border-color: var(--bs-border);
+  box-shadow: var(--bs-card-shadow);
+}
+
 .wb-time-pill {
   font-family: var(--bs-font-mono);
   font-variant-numeric: tabular-nums;
@@ -1561,7 +1569,8 @@ body {
 
 :root[data-palette="editorial"] .wb-sub-item.is-active {
   border-radius: var(--bs-radius-xl);
-  border: 1px solid var(--bs-border-strong);
+  background: color-mix(in oklab, var(--bs-accent) 7%, var(--bs-surface-2));
+  border: none;
   box-shadow: none;
 }
 
@@ -1745,6 +1754,9 @@ body {
 
 :root[data-palette="editorial"] .wb-user-msg {
   border-radius: var(--bs-radius-xl);
+  background: var(--bs-surface-2);
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .wb-user-actions {
@@ -2041,7 +2053,7 @@ body {
 
 :root[data-palette="editorial"] .wb-composer {
   border: 1px solid var(--bs-border-strong);
-  box-shadow: none;
+  box-shadow: var(--bs-card-shadow);
 }
 
 .wb-composer-wrap:focus-within .wb-composer,

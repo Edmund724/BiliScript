@@ -545,28 +545,28 @@ ytd-watch-flexy #movie_player video.html5-main-video {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  background: radial-gradient(circle at 18% 22%, rgba(224, 131, 103, 0.18), transparent 46%), linear-gradient(140deg, #161412 0%, #211d1a 58%, #131110 100%);
+  background: radial-gradient(circle at 18% 22%, rgba(228, 136, 106, 0.18), transparent 46%), linear-gradient(140deg, #262624 0%, #30302e 58%, #1f1f1d 100%);
   pointer-events: none;
 }
 .yt-slide-tag {
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #e08367;
+  color: #e4886a;
   font-weight: 600;
 }
 .yt-slide-title {
   font-size: 25px;
   font-weight: 700;
   line-height: 1.3;
-  color: #f5f0ea;
+  color: #f0eee6;
   margin: 8px 0 10px;
   max-width: 480px;
 }
 .yt-slide-desc {
   font-size: 13px;
   line-height: 1.6;
-  color: rgba(236, 231, 225, 0.74);
+  color: rgba(240, 238, 230, 0.74);
   max-width: 460px;
 }
 .yt-slide-foot {
@@ -579,7 +579,7 @@ ytd-watch-flexy #movie_player video.html5-main-video {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.1);
   font-size: 12px;
-  color: #ece7e1;
+  color: #f0eee6;
 }
 ytd-watch-flexy #above-the-fold {
   margin-top: 14px;
@@ -605,8 +605,8 @@ ytd-watch-flexy #title-row {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #2d2825;
-  color: #e08367;
+  background: #383733;
+  color: #e4886a;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1613,7 +1613,7 @@ try {
       ),
     { timeoutMs: 15000, intervalMs: 200 }
   );
-  await captureStoreShot("03-ai-chat-editorial-light.png", "#faf6f0");
+  await captureStoreShot("03-ai-chat-editorial-light.png", "#faf9f5");
 
   await applyAppearance({ theme: "light", palette: "flyme", panelWidth: 460 });
   await click(`document.getElementById('biliscript-reading-chat-more-btn')`);

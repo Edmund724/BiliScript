@@ -299,6 +299,10 @@ body.onboarding-page {
   padding: var(--onboarding-card-pad);
 }
 
+:root[data-biliscript-onboarding="1"][data-palette="editorial"] .onboarding-card {
+  box-shadow: var(--biliscript-reader-card-shadow, none);
+}
+
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .onboarding-card {
   border-color: transparent;
   box-shadow: var(--biliscript-reader-card-highlight), var(--biliscript-reader-fine-border);

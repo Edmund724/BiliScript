@@ -112,8 +112,8 @@ internal fun ChatUserMessageView(
             .fillMaxWidth()
             .testTag("chat_user_msg_${message.id}"),
         shape = RoundedCornerShape(BiliScriptRadius.lg),
-        color = colors.accentSoft,
-        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.22f)),
+        color = if (colors.isEditorial) colors.surface2 else colors.accentSoft,
+        border = if (colors.isEditorial) null else BorderStroke(1.dp, colors.accent.copy(alpha = 0.22f)),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
@@ -136,7 +136,7 @@ internal fun ChatUserMessageView(
                     Text(
                         text = "提问",
                         style = MaterialTheme.typography.labelMedium,
-                        color = colors.accent
+                        color = if (colors.isEditorial) colors.timeAccent else colors.accent
                     )
                     if (message.slashSkill != null) {
                         Box(

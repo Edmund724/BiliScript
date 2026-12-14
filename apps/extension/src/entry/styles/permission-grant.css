@@ -73,6 +73,10 @@ body.grant-page {
   min-height: 0;
 }
 
+:root[data-biliscript-onboarding="1"][data-palette="editorial"] .grant-shell {
+  box-shadow: var(--biliscript-reader-card-shadow, none);
+}
+
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .grant-shell {
   border-color: transparent;
   box-shadow: var(--biliscript-reader-card-highlight), var(--biliscript-reader-fine-border);
