@@ -46,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,6 +71,11 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.export.NoteTemplateRenderer
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AsrPreviewSnapshot
+import com.biliscript.android.model.ChatConversationRecord
+import com.biliscript.android.model.ChatMessageRecord
+import com.biliscript.android.model.ChatQuoteAttachment
+import com.biliscript.android.model.ChatSearchSourceItem
+import com.biliscript.android.model.ChatToolStep
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.OverviewAnalysisModel
@@ -82,6 +88,12 @@ import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.openPlayer
 import com.biliscript.android.playbackUri
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.chat.ChatComposerDraft
+import com.biliscript.android.ui.chat.ChatModelChoice
+import com.biliscript.android.ui.chat.ChatPanelInput
+import com.biliscript.android.ui.chat.expandSlashSkillPrompt
+import com.biliscript.android.ui.chat.resolveModelChoices
+import com.biliscript.android.ui.chat.toMeta
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.findActivity
@@ -242,6 +254,7 @@ internal fun ReaderWorkspaceScreen(
     var latestOverviewForceRefresh by remember(session.clipKey) { mutableStateOf(false) }
     var pendingOverviewAfterAsr by remember(session.clipKey) { mutableStateOf<PendingOverviewRequest?>(null) }
     var aiProviderConfigured by remember { mutableStateOf<Boolean?>(null) }
+    var aiModelChoices by remember { mutableStateOf<List<ChatModelChoice>>(emptyList()) }
     var autoOverviewAttemptedKeys by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(store, settingsLoaded, settings.defaultModel, settings.defaultAiModel) {
@@ -249,22 +262,29 @@ internal fun ReaderWorkspaceScreen(
         store.listProviders(ProviderFamily.AI)
             .onSuccess { providers ->
                 aiProviderConfigured = isAiProviderConfigured(providers, settings)
+                aiModelChoices = resolveModelChoices(providers)
             }
             .onFailure {
                 aiProviderConfigured = false
+                aiModelChoices = emptyList()
             }
     }
 
-    var chatMessages by remember(session.clipKey) { mutableStateOf<List<ChatMessageItem>>(emptyList()) }
+    var chatConversation by remember(session.clipKey) { mutableStateOf<ChatConversationRecord?>(null) }
+    var chatMessages by remember(session.clipKey) { mutableStateOf<List<ChatMessageRecord>>(emptyList()) }
     var conversations by remember(session.clipKey) { mutableStateOf<List<ConversationSummaryModel>>(emptyList()) }
     var conversationsLoading by remember(session.clipKey) { mutableStateOf(false) }
-    var chatDraftInput by rememberSaveable { mutableStateOf("") }
-    var pendingChatQuote by remember(session.clipKey) { mutableStateOf<SubtitleQuoteDraft?>(null) }
+    val chatDraftsByClip = remember { mutableStateMapOf<String, ChatComposerDraft>() }
+    var savedChatDraftText by rememberSaveable(session.clipKey) { mutableStateOf("") }
     var chatFocusNonce by remember { mutableIntStateOf(0) }
     var chatStreamingText by remember(session.clipKey) { mutableStateOf("") }
     var chatStreamingThinking by remember(session.clipKey) { mutableStateOf("") }
     var chatStreamingProgress by remember(session.clipKey) { mutableStateOf("") }
+    var chatStreamingToolSteps by remember(session.clipKey) { mutableStateOf<List<ChatToolStep>>(emptyList()) }
     var chatError by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    var chatCostGuardMessage by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    var latestChatRequestId by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    var pendingChatTaskForCostRetry by remember(session.clipKey) { mutableStateOf<JSONObject?>(null) }
 
     var noteDraft by remember(session.clipKey) { mutableStateOf("") }
     var noteDraftDirty by remember(session.clipKey) { mutableStateOf(false) }
@@ -419,11 +439,14 @@ internal fun ReaderWorkspaceScreen(
             session = session.copy(conversationId = targetConvId)
         }
         if (targetConvId.isBlank()) {
+            chatConversation = null
             chatMessages = emptyList()
             conversationTextObserver("")
         } else {
             store.loadConversation(targetConvId).onSuccess { json ->
-                chatMessages = parseChatMessages(json)
+                val record = json?.let(ChatConversationRecord::fromJson)
+                chatConversation = record
+                chatMessages = record?.messages.orEmpty()
                 conversationTextObserver(json?.toString().orEmpty())
             }
         }
@@ -455,9 +478,11 @@ internal fun ReaderWorkspaceScreen(
                     }
                     val chatTask = event.snapshot.activeTasks.firstOrNull { it.kind == "chat" }
                     if (chatTask != null) {
+                        latestChatRequestId = chatTask.requestId
                         chatStreamingText = chatTask.partialText
                         chatStreamingThinking = chatTask.partialThinking
                         chatStreamingProgress = chatTask.progress
+                        chatStreamingToolSteps = chatTask.partialToolSteps
                     }
                     val ovTask = event.snapshot.activeTasks.firstOrNull { it.kind == "overview" }
                     if (ovTask != null) {
@@ -587,9 +612,41 @@ internal fun ReaderWorkspaceScreen(
                             chatStreamingText += event.data
                         }
                         "tool-call" -> {
-                            val label = event.toolQuery?.takeIf { it.isNotBlank() }?.let { "正在检索：$it" }
-                                ?: "正在查询资料"
+                            val toolName = event.toolName ?: "web_search"
+                            val query = event.toolQuery?.takeIf { it.isNotBlank() }
+                            val label = query?.let { "正在检索：$it" } ?: "正在查询资料"
                             chatStreamingProgress = label
+                            chatStreamingToolSteps = upsertLiveToolStep(
+                                existing = chatStreamingToolSteps,
+                                id = event.toolId,
+                                name = toolName,
+                                query = query,
+                                status = event.toolStatus ?: "searching",
+                                sources = emptyList()
+                            )
+                        }
+                        "tool-result" -> {
+                            val toolName = event.toolName ?: "web_search"
+                            val query = event.toolQuery?.takeIf { it.isNotBlank() }
+                            val status = event.toolStatus ?: "done"
+                            chatStreamingProgress = when {
+                                status == "done" && event.toolSources.isNotEmpty() -> "已检索 ${event.toolSources.size} 条资料"
+                                status == "failed" -> "资料检索失败"
+                                else -> "正在整理资料"
+                            }
+                            chatStreamingToolSteps = upsertLiveToolStep(
+                                existing = chatStreamingToolSteps,
+                                id = event.toolId,
+                                name = toolName,
+                                query = query,
+                                status = status,
+                                sources = event.toolSources
+                            )
+                        }
+                        "notice" -> {
+                            if (event.data.isNotBlank()) {
+                                chatStreamingProgress = event.data
+                            }
                         }
                         "stream-reset" -> {
                             chatStreamingThinking = ""
@@ -599,13 +656,18 @@ internal fun ReaderWorkspaceScreen(
                             chatStreamingText = ""
                             chatStreamingThinking = ""
                             chatStreamingProgress = ""
+                            chatStreamingToolSteps = emptyList()
                             chatError = null
-                            activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
+                            chatCostGuardMessage = null
+                            pendingChatTaskForCostRetry = null
+                            activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "chat" }
                             val convId = event.conversationId.ifBlank { session.conversationId }
                             if (convId.isNotBlank()) {
                                 session = session.copy(conversationId = convId, isNewConversation = false)
                                 store.loadConversation(convId).onSuccess { json ->
-                                    chatMessages = parseChatMessages(json)
+                                    val record = json?.let(ChatConversationRecord::fromJson)
+                                    chatConversation = record
+                                    chatMessages = record?.messages.orEmpty()
                                     conversationTextObserver(json?.toString().orEmpty())
                                 }
                                 store.listConversations().onSuccess { list ->
@@ -626,14 +688,17 @@ internal fun ReaderWorkspaceScreen(
                             overviewStreamingText = ""
                             overviewStreamingProgress = ""
                         }
-                        cancelledTask?.kind == "chat" -> {
+                        cancelledTask?.kind == "chat" || event.requestId == latestChatRequestId || event.requestId.startsWith("chat-") -> {
                             chatStreamingText = ""
                             chatStreamingThinking = ""
                             chatStreamingProgress = ""
-                            val convId = cancelledTask.conversationId ?: session.conversationId
+                            chatStreamingToolSteps = emptyList()
+                            val convId = cancelledTask?.conversationId ?: session.conversationId
                             if (convId.isNotBlank()) {
                                 store.loadConversation(convId).onSuccess { json ->
-                                    chatMessages = parseChatMessages(json)
+                                    val record = json?.let(ChatConversationRecord::fromJson)
+                                    chatConversation = record
+                                    chatMessages = record?.messages.orEmpty()
                                     conversationTextObserver(json?.toString().orEmpty())
                                 }
                             }
@@ -679,11 +744,17 @@ internal fun ReaderWorkspaceScreen(
                                 overviewError = event.error
                             }
                         }
-                        failedTask?.kind == "chat" -> {
-                            chatError = event.error
+                        failedTask?.kind == "chat" || event.requestId == latestChatRequestId || event.requestId.startsWith("chat-") -> {
                             chatStreamingText = ""
                             chatStreamingThinking = ""
                             chatStreamingProgress = ""
+                            chatStreamingToolSteps = emptyList()
+                            if (event.isCostGuardError) {
+                                chatCostGuardMessage = event.error
+                                chatError = null
+                            } else {
+                                chatError = event.error
+                            }
                         }
                         isAsrFailure -> {
                             // Ignore stale ASR failures whose requestId does not match the latest ASR run.
@@ -757,6 +828,7 @@ internal fun ReaderWorkspaceScreen(
                     noteDraftDirty = false
                     highlights = opened.highlights
                     activeTasks = opened.activeTasks
+                    chatConversation = null
                     chatMessages = emptyList()
                     session = session.copy(
                         input = page.input,
@@ -890,37 +962,82 @@ internal fun ReaderWorkspaceScreen(
         }
     }
 
-    fun sendChatMessage() {
-        val clipKey = matchedSnapshot?.clipKey ?: return
-        val rawPrompt = chatDraftInput.trim()
-        val attachedQuote = pendingChatQuote
-        if (rawPrompt.isEmpty() && attachedQuote == null) return
-        requestNotificationPermission()
-        chatError = null
-        val prompt = if (attachedQuote != null) {
-            attachedQuote.toPromptPrefix() + rawPrompt.ifEmpty { "请结合视频内容解析这段字幕。" }
-        } else {
-            rawPrompt
-        }
-        val convId = session.conversationId.ifBlank { "conv-${UUID.randomUUID()}" }
-        val requestId = "chat-${UUID.randomUUID()}"
-        val nextMessages = chatMessages + ChatMessageItem(role = "user", content = prompt)
-        val payloadMessages = JSONArray().apply {
-            nextMessages.forEachIndexed { idx, msg ->
-                val obj = JSONObject().put("role", msg.role).put("content", msg.content)
-                if (idx == nextMessages.lastIndex && attachedQuote != null) {
-                    obj.put("quote", attachedQuote.toChatMessageQuoteJson())
-                }
-                put(obj)
+    val activeDraftClipKey = matchedSnapshot?.clipKey?.takeIf { it.isNotBlank() } ?: session.clipKey.ifBlank { "__default__" }
+    val currentChatDraft = (chatDraftsByClip[activeDraftClipKey] ?: ChatComposerDraft(text = savedChatDraftText))
+        .let { draft ->
+            if (draft.text.isEmpty() && savedChatDraftText.isNotEmpty() && !chatDraftsByClip.containsKey(activeDraftClipKey)) {
+                draft.copy(text = savedChatDraftText)
+            } else {
+                draft
             }
         }
-        chatMessages = nextMessages
-        chatDraftInput = ""
-        pendingChatQuote = null
+
+    fun updateCurrentChatDraft(next: ChatComposerDraft) {
+        chatDraftsByClip[activeDraftClipKey] = next
+        savedChatDraftText = next.text
+    }
+
+    fun buildConversationRecordForSave(
+        convId: String,
+        clipKey: String,
+        messagesToSave: List<ChatMessageRecord>
+    ): ChatConversationRecord {
+        val now = System.currentTimeMillis()
+        val existing = chatConversation?.takeIf { it.id == convId }
+        val clip = matchedSnapshot?.clip
+        val fallbackTitle = messagesToSave.firstOrNull { it.role == "user" }
+            ?.displayUserText()
+            ?.take(48)
+            ?.ifBlank { "新对话" }
+            ?: "新对话"
+        return ChatConversationRecord(
+            id = convId,
+            title = existing?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
+            contextKey = clipKey,
+            contextTitle = existing?.contextTitle?.takeIf { it.isNotBlank() } ?: clip?.title.orEmpty(),
+            contextUrl = existing?.contextUrl?.takeIf { it.isNotBlank() } ?: clip?.url.orEmpty(),
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
+            messages = messagesToSave,
+            rawConversationJson = existing?.rawConversationJson
+        )
+    }
+
+    fun dispatchChatTask(
+        clipKey: String,
+        convId: String,
+        messagesToSend: List<ChatMessageRecord>,
+        providerId: String?,
+        model: String?,
+        thinkingLevel: String?,
+        costConfirmed: Boolean
+    ) {
+        requestNotificationPermission()
+        chatError = null
+        chatCostGuardMessage = null
         chatStreamingText = ""
         chatStreamingThinking = ""
         chatStreamingProgress = "正在思考"
+        chatStreamingToolSteps = emptyList()
+        val requestId = "chat-${UUID.randomUUID()}"
+        latestChatRequestId = requestId
         session = session.copy(conversationId = convId, isNewConversation = false)
+        val payloadMessages = JSONArray().apply {
+            messagesToSend.forEach { put(it.toJson()) }
+        }
+        val taskJson = JSONObject()
+            .put("clipKey", clipKey)
+            .put("kind", "chat")
+            .put("requestId", requestId)
+            .put("conversationId", convId)
+            .put("messages", payloadMessages)
+            .apply {
+                if (!providerId.isNullOrBlank()) put("providerId", providerId)
+                if (!model.isNullOrBlank()) put("model", model)
+                if (!thinkingLevel.isNullOrBlank() && thinkingLevel != "default") put("thinkingLevel", thinkingLevel)
+                if (costConfirmed) put("costConfirmed", true)
+            }
+        pendingChatTaskForCostRetry = JSONObject(taskJson.toString())
         val task = ActiveTaskItem(
             requestId = requestId,
             kind = "chat",
@@ -929,20 +1046,169 @@ internal fun ReaderWorkspaceScreen(
         )
         activeTasks = activeTasks.filterNot { it.kind == "chat" } + task
         scope.launch {
-            store.startTask(
-                JSONObject()
-                    .put("clipKey", clipKey)
-                    .put("kind", "chat")
-                    .put("requestId", requestId)
-                    .put("conversationId", convId)
-                    .put("messages", payloadMessages)
-            ).onFailure { error ->
+            store.startTask(taskJson).onFailure { error ->
                 activeTasks = activeTasks.filterNot { it.requestId == requestId }
                 chatStreamingProgress = ""
-                chatError = error.message?.takeIf { it.isNotBlank() }
+                chatStreamingToolSteps = emptyList()
+                val msg = error.message?.takeIf { it.isNotBlank() }
                     ?: "无法发送对话请求，请在设置中检查 AI 平台配置。"
+                if (msg.startsWith("费用确认：")) {
+                    chatCostGuardMessage = msg
+                } else {
+                    chatError = msg
+                }
             }
         }
+    }
+
+    fun sendChatMessage(quickPromptOverride: String? = null) {
+        val clipKey = matchedSnapshot?.clipKey ?: return
+        val draft = currentChatDraft
+        val rawInput = (quickPromptOverride ?: draft.text).trim()
+        val attachedQuote = if (quickPromptOverride == null) draft.quote else null
+        val attachedImages = if (quickPromptOverride == null) draft.images else emptyList()
+        val attachedFiles = if (quickPromptOverride == null) draft.attachments else emptyList()
+        val selectedSkill = if (quickPromptOverride == null) draft.selectedSlashSkill else null
+        if (rawInput.isEmpty() && attachedQuote == null && attachedImages.isEmpty() && attachedFiles.isEmpty() && selectedSkill == null) {
+            return
+        }
+
+        val expandedBody = when {
+            selectedSkill != null -> expandSlashSkillPrompt(selectedSkill, rawInput)
+            rawInput.isNotEmpty() -> rawInput
+            attachedQuote != null -> "请结合视频内容解析这段引用内容。"
+            else -> "请结合视频内容分析我附加的文件或图片。"
+        }
+        val outgoingPrompt = if (attachedQuote != null) {
+            attachedQuote.toPromptPrefix() + expandedBody
+        } else {
+            expandedBody
+        }
+
+        val convId = session.conversationId.ifBlank { "conv-${UUID.randomUUID()}" }
+        val userRecord = ChatMessageRecord(
+            id = ChatMessageRecord.newId("user"),
+            role = "user",
+            content = outgoingPrompt,
+            userInput = rawInput.takeIf { it.isNotEmpty() },
+            images = attachedImages,
+            attachments = attachedFiles,
+            slashSkill = selectedSkill?.toMeta(),
+            quote = attachedQuote
+        )
+        val nextMessages = chatMessages + userRecord
+        chatMessages = nextMessages
+        chatConversation = buildConversationRecordForSave(convId, clipKey, nextMessages)
+        if (quickPromptOverride == null) {
+            updateCurrentChatDraft(
+                draft.copy(
+                    text = "",
+                    quote = null,
+                    images = emptyList(),
+                    attachments = emptyList(),
+                    selectedSlashSkill = null
+                )
+            )
+        }
+        dispatchChatTask(
+            clipKey = clipKey,
+            convId = convId,
+            messagesToSend = nextMessages,
+            providerId = draft.overrideProviderId,
+            model = draft.overrideModel,
+            thinkingLevel = draft.overrideThinkingLevel,
+            costConfirmed = false
+        )
+    }
+
+    fun editAndResendChatMessage(target: ChatMessageRecord, newUserText: String) {
+        val clipKey = matchedSnapshot?.clipKey ?: return
+        val targetIndex = chatMessages.indexOfFirst { it.id == target.id }
+        if (targetIndex < 0) return
+        val trimmed = newUserText.trim()
+        if (trimmed.isEmpty() && target.images.isEmpty() && target.attachments.isEmpty() && target.slashSkill == null) {
+            return
+        }
+        val matchedSkill = target.slashSkill?.let { meta ->
+            settings.slashSkills.firstOrNull { it.id == meta.id || it.command == meta.command }
+        }
+        val expandedBody = when {
+            matchedSkill != null -> expandSlashSkillPrompt(matchedSkill, trimmed)
+            trimmed.isNotEmpty() -> trimmed
+            else -> "请结合视频内容分析我附加的文件或图片。"
+        }
+        val outgoingPrompt = if (target.quote != null) {
+            target.quote.toPromptPrefix() + expandedBody
+        } else {
+            expandedBody
+        }
+        val editedUser = target.copy(
+            content = outgoingPrompt,
+            userInput = trimmed.takeIf { it.isNotEmpty() }
+        )
+        val truncated = chatMessages.take(targetIndex) + editedUser
+        val convId = session.conversationId.ifBlank { "conv-${UUID.randomUUID()}" }
+        val updatedConv = buildConversationRecordForSave(convId, clipKey, truncated)
+        chatMessages = truncated
+        chatConversation = updatedConv
+        val draft = currentChatDraft
+        scope.launch {
+            store.saveConversation(updatedConv.toJson())
+            dispatchChatTask(
+                clipKey = clipKey,
+                convId = convId,
+                messagesToSend = truncated,
+                providerId = draft.overrideProviderId,
+                model = draft.overrideModel,
+                thinkingLevel = draft.overrideThinkingLevel,
+                costConfirmed = false
+            )
+        }
+    }
+
+    fun regenerateAssistantMessage(target: ChatMessageRecord) {
+        val clipKey = matchedSnapshot?.clipKey ?: return
+        val targetIndex = chatMessages.indexOfFirst { it.id == target.id }
+        val searchEnd = if (targetIndex >= 0) targetIndex else chatMessages.size
+        val userIndex = (searchEnd - 1 downTo 0).firstOrNull { chatMessages[it].role == "user" } ?: return
+        val truncated = chatMessages.take(userIndex + 1)
+        val convId = session.conversationId.ifBlank { "conv-${UUID.randomUUID()}" }
+        val updatedConv = buildConversationRecordForSave(convId, clipKey, truncated)
+        chatMessages = truncated
+        chatConversation = updatedConv
+        val draft = currentChatDraft
+        scope.launch {
+            store.saveConversation(updatedConv.toJson())
+            dispatchChatTask(
+                clipKey = clipKey,
+                convId = convId,
+                messagesToSend = truncated,
+                providerId = draft.overrideProviderId,
+                model = draft.overrideModel,
+                thinkingLevel = draft.overrideThinkingLevel,
+                costConfirmed = false
+            )
+        }
+    }
+
+    fun confirmChatCostGuard() {
+        val pending = pendingChatTaskForCostRetry ?: return
+        chatCostGuardMessage = null
+        chatError = null
+        val clipKey = pending.optString("clipKey").ifBlank { matchedSnapshot?.clipKey.orEmpty() }
+        val convId = pending.optString("conversationId").ifBlank { session.conversationId }
+        if (clipKey.isBlank() || convId.isBlank()) return
+        val retryMessages = ChatMessageRecord.listFromJsonArray(pending.optJSONArray("messages"))
+            .ifEmpty { chatMessages }
+        dispatchChatTask(
+            clipKey = clipKey,
+            convId = convId,
+            messagesToSend = retryMessages,
+            providerId = pending.optString("providerId").takeIf { it.isNotBlank() },
+            model = pending.optString("model").takeIf { it.isNotBlank() },
+            thinkingLevel = pending.optString("thinkingLevel").takeIf { it.isNotBlank() },
+            costConfirmed = true
+        )
     }
 
     fun cancelTask(requestId: String) {
@@ -1226,8 +1492,10 @@ internal fun ReaderWorkspaceScreen(
                                         conversationId = "",
                                         isNewConversation = true
                                     )
+                                    chatConversation = null
                                     chatMessages = emptyList()
                                     chatError = null
+                                    chatCostGuardMessage = null
                                     conversationTextObserver("")
                                     inlineSubpage = InlineSubpage.NONE
                                 },
@@ -1237,6 +1505,7 @@ internal fun ReaderWorkspaceScreen(
                                         conversations = conversations.filterNot { it.id == id }
                                         if (session.conversationId == id) {
                                             session = session.copy(conversationId = "", isNewConversation = true)
+                                            chatConversation = null
                                             chatMessages = emptyList()
                                             conversationTextObserver("")
                                         }
@@ -1362,7 +1631,9 @@ internal fun ReaderWorkspaceScreen(
                     onCancelTask = ::cancelTask,
                     onSaveHighlights = ::saveHighlights,
                     onQuoteToChat = { draft ->
-                        pendingChatQuote = draft
+                        updateCurrentChatDraft(
+                            currentChatDraft.copy(quote = ChatQuoteAttachment.fromSubtitleQuote(draft))
+                        )
                         chatFocusNonce += 1
                         session = session.copy(activeTab = READER_TAB_CHAT)
                     },
@@ -1410,39 +1681,58 @@ internal fun ReaderWorkspaceScreen(
         },
         chatContent = {
             panelSlots.chat(
-                chatMessages,
-                activeConversationTitle,
-                activeTasks.firstOrNull { it.kind == "chat" },
-                chatStreamingText,
-                chatStreamingThinking,
-                chatStreamingProgress,
-                chatDraftInput,
-                { chatDraftInput = it },
-                chatError,
-                ::sendChatMessage,
-                ::cancelTask,
-                {
-                    if (onOpenConversationHistoryExternal != null) {
-                        onOpenConversationHistoryExternal()
-                    } else {
-                        inlineSubpage = InlineSubpage.CONVERSATION_HISTORY
-                        scope.launch {
-                            conversationsLoading = true
-                            store.listConversations().onSuccess { conversations = it }
-                            conversationsLoading = false
+                ChatPanelInput(
+                    messages = chatMessages,
+                    activeConversationTitle = activeConversationTitle,
+                    videoTitle = matchedSnapshot?.clip?.title.orEmpty(),
+                    activeChatTask = activeTasks.firstOrNull { it.kind == "chat" },
+                    streamingText = chatStreamingText,
+                    streamingThinking = chatStreamingThinking,
+                    streamingProgress = chatStreamingProgress,
+                    streamingToolSteps = chatStreamingToolSteps,
+                    draft = currentChatDraft,
+                    onDraftChange = ::updateCurrentChatDraft,
+                    slashSkills = settings.slashSkills,
+                    modelChoices = aiModelChoices,
+                    defaultProviderId = settings.defaultModel,
+                    defaultModel = settings.defaultAiModel,
+                    defaultThinkingLevel = settings.aiThinkingLevel,
+                    errorMessage = chatError,
+                    costGuardMessage = chatCostGuardMessage,
+                    onSendMessage = { sendChatMessage() },
+                    onSendQuickPrompt = { prompt -> sendChatMessage(quickPromptOverride = prompt) },
+                    onEditAndResend = ::editAndResendChatMessage,
+                    onRegenerate = ::regenerateAssistantMessage,
+                    onSaveToNotes = { md -> appendToNoteDraft(md) },
+                    onConfirmCostGuard = ::confirmChatCostGuard,
+                    onDismissCostGuard = {
+                        chatCostGuardMessage = null
+                        pendingChatTaskForCostRetry = null
+                    },
+                    onCancelTask = ::cancelTask,
+                    onOpenConversationHistory = {
+                        if (onOpenConversationHistoryExternal != null) {
+                            onOpenConversationHistoryExternal()
+                        } else {
+                            inlineSubpage = InlineSubpage.CONVERSATION_HISTORY
+                            scope.launch {
+                                conversationsLoading = true
+                                store.listConversations().onSuccess { conversations = it }
+                                conversationsLoading = false
+                            }
                         }
-                    }
-                },
-                {
-                    session = session.copy(conversationId = "", isNewConversation = true)
-                    chatMessages = emptyList()
-                    chatError = null
-                    pendingChatQuote = null
-                    conversationTextObserver("")
-                },
-                onRequestFullSheet,
-                pendingChatQuote,
-                { pendingChatQuote = null }
+                    },
+                    onNewConversation = {
+                        session = session.copy(conversationId = "", isNewConversation = true)
+                        chatConversation = null
+                        chatMessages = emptyList()
+                        chatError = null
+                        chatCostGuardMessage = null
+                        conversationTextObserver("")
+                    },
+                    onJumpToTime = { sec -> jumpToBilibili(sec) },
+                    onRequestFullSheet = onRequestFullSheet
+                )
             )
         },
         notesContent = {
@@ -2157,5 +2447,39 @@ private fun WideDualPaneBody(
                 }
             }
         }
+    }
+}
+
+private fun upsertLiveToolStep(
+    existing: List<ChatToolStep>,
+    id: String?,
+    name: String,
+    query: String?,
+    status: String,
+    sources: List<ChatSearchSourceItem>
+): List<ChatToolStep> {
+    val idx = existing.indexOfFirst { step ->
+        if (!id.isNullOrBlank() && step.id == id) {
+            true
+        } else {
+            step.name == name && step.query == query && step.status == "searching"
+        }
+    }
+    return if (idx >= 0) {
+        val current = existing[idx]
+        val updated = current.copy(
+            status = status,
+            query = query ?: current.query,
+            sources = if (sources.isNotEmpty()) sources else current.sources
+        )
+        existing.toMutableList().apply { set(idx, updated) }
+    } else {
+        existing + ChatToolStep(
+            id = id?.takeIf { it.isNotBlank() } ?: "live_tool_${existing.size}_$name",
+            name = name,
+            query = query,
+            status = status,
+            sources = sources
+        )
     }
 }

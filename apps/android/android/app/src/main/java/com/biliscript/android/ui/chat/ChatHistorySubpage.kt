@@ -1,0 +1,184 @@
+package com.biliscript.android.ui.chat
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.biliscript.android.model.ConversationSummaryModel
+import com.biliscript.android.ui.theme.BiliPrimaryButton
+import com.biliscript.android.ui.theme.BiliScriptRadius
+import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliSurfaceCard
+import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.tabularNumberStyle
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+internal fun ChatHistorySubpage(
+    conversations: List<ConversationSummaryModel>,
+    activeConversationId: String,
+    loading: Boolean,
+    onSelectConversation: (ConversationSummaryModel) -> Unit,
+    onNewConversation: () -> Unit,
+    onDeleteConversation: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = BiliScriptTheme.colors
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("reader_conversation_history_panel"),
+        contentPadding = PaddingValues(BiliScriptSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+    ) {
+        item(key = "history_new_action") {
+            BiliPrimaryButton(
+                text = "新建对话",
+                onClick = onNewConversation,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reader_history_new_button")
+            )
+        }
+
+        if (loading) {
+            item(key = "history_loading") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = BiliScriptSpacing.xl),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.accent
+                    )
+                }
+            }
+        } else if (conversations.isEmpty()) {
+            item(key = "history_empty") {
+                BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "当前视频暂无历史对话。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
+                    )
+                }
+            }
+        } else {
+            items(
+                items = conversations,
+                key = { it.id }
+            ) { item ->
+                val isSelected = item.id == activeConversationId
+                val updatedLabel = remember(item.updatedAtMs) { formatConversationTime(item.updatedAtMs) }
+                Surface(
+                    onClick = { onSelectConversation(item) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reader_conversation_item_${item.id}"),
+                    shape = RoundedCornerShape(BiliScriptRadius.lg),
+                    color = if (isSelected) colors.accentSoft else colors.card,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) colors.accent.copy(alpha = 0.25f) else colors.border
+                    ),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = BiliScriptSpacing.md,
+                                end = BiliScriptSpacing.xs,
+                                top = BiliScriptSpacing.sm,
+                                bottom = BiliScriptSpacing.sm
+                            ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = item.title.ifBlank { "未命名对话" },
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (isSelected) colors.accent else colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val meta = buildList {
+                                add("${item.messageCount} 条消息")
+                                if (updatedLabel.isNotBlank()) add(updatedLabel)
+                            }.joinToString(" · ")
+                            Text(
+                                text = meta,
+                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                                color = colors.textFaint
+                            )
+                        }
+                        BiliTouchIconButton(
+                            onClick = { onDeleteConversation(item.id) },
+                            contentDescription = "删除对话：${item.title.ifBlank { item.id }}",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.testTag("reader_conversation_delete_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatConversationTime(epochMs: Long): String {
+    if (epochMs <= 0L) return ""
+    return runCatching {
+        SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(epochMs))
+    }.getOrDefault("")
+}

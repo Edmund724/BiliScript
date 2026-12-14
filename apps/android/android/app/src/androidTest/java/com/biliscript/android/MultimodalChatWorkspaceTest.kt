@@ -1,0 +1,724 @@
+package com.biliscript.android
+
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.export.NoteTemplateRenderer
+import com.biliscript.android.model.ActiveTaskItem
+import com.biliscript.android.model.ChatConversationRecord
+import com.biliscript.android.model.ChatImageAttachment
+import com.biliscript.android.model.ChatMessageRecord
+import com.biliscript.android.model.ChatQuoteAttachment
+import com.biliscript.android.model.ChatSearchSourceItem
+import com.biliscript.android.model.ChatSlashSkillMeta
+import com.biliscript.android.model.ChatTextAttachment
+import com.biliscript.android.model.ChatToolStep
+import com.biliscript.android.model.ConversationSummaryModel
+import com.biliscript.android.model.ReaderPalette
+import com.biliscript.android.model.ReaderSnapshotModel
+import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.model.SlashSkillItem
+import com.biliscript.android.model.SubtitleCue
+import com.biliscript.android.model.VideoClip
+import com.biliscript.android.model.stripMarkdownToPlainText
+import com.biliscript.android.ui.chat.ChatComposerDraft
+import com.biliscript.android.ui.chat.ChatHistorySubpage
+import com.biliscript.android.ui.chat.ChatModelChoice
+import com.biliscript.android.ui.chat.ChatPanel
+import com.biliscript.android.ui.chat.ChatPanelInput
+import com.biliscript.android.ui.chat.ImageWebpCompressor
+import com.biliscript.android.ui.chat.TextAttachmentLoader
+import com.biliscript.android.ui.reader.READER_TAB_CHAT
+import com.biliscript.android.ui.reader.READER_TAB_OVERVIEW
+import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.android.ui.reader.ReaderWorkspaceContent
+import com.biliscript.android.ui.reader.SubtitleQuoteDraft
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class MultimodalChatWorkspaceTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context: Context
+        get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun createTinyWebpAttachment(id: String = "img-1", name: String = "slide.webp"): ChatImageAttachment {
+        val bmp = Bitmap.createBitmap(48, 32, Bitmap.Config.ARGB_8888)
+        Canvas(bmp).drawColor(Color.rgb(42, 128, 210))
+        return try {
+            ImageWebpCompressor.compressBitmap(bmp, name = name).getOrThrow().copy(id = id)
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    @Test
+    fun chatModelsJsonRoundTripAndToolTurnProjectionPreserveAllFields() {
+        val image = createTinyWebpAttachment("img-rt", "frame.webp")
+        val textFile = ChatTextAttachment(
+            id = "txt-rt",
+            name = "notes.md",
+            mime = "text/markdown",
+            sizeBytes = 24L,
+            text = "# 提纲\n- 要点一"
+        )
+        val quote = ChatQuoteAttachment(
+            text = "这是一段关键字幕",
+            secondaryText = "This is a key cue",
+            startSec = 12.0,
+            endSec = 18.0,
+            sourceLabel = "引用字幕 · 00:12 - 00:18"
+        )
+        val slash = ChatSlashSkillMeta(id = "custom:deep", command = "deep", name = "深度拆解")
+        val userMsg = ChatMessageRecord(
+            id = "u1",
+            role = "user",
+            content = "${quote.toPromptPrefix()}请深入解析这段内容",
+            userInput = "请深入解析这段内容",
+            images = listOf(image),
+            attachments = listOf(textFile),
+            slashSkill = slash,
+            quote = quote
+        )
+        val toolCallAssistant = ChatMessageRecord(
+            id = "a_tool",
+            role = "assistant",
+            content = "",
+            thinking = "先联网核实一下发布时间。",
+            rawExtraJson = JSONObject().put(
+                "tool_calls",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", "call_search_1")
+                        .put("type", "function")
+                        .put(
+                            "function",
+                            JSONObject()
+                                .put("name", "web_search")
+                                .put("arguments", """{"query":"Compose 2026 release"}""")
+                        )
+                )
+            )
+        )
+        val toolResult = ChatMessageRecord(
+            id = "t_1",
+            role = "tool",
+            content = JSONArray().put(
+                JSONObject()
+                    .put("title", "Jetpack Compose Notes")
+                    .put("url", "https://developer.android.com/compose")
+                    .put("snippet", "Official Compose release summary")
+                    .put("paid", false)
+            ).toString(),
+            rawExtraJson = JSONObject().put("tool_call_id", "call_search_1")
+        )
+        val assistantMsg = ChatMessageRecord(
+            id = "a1",
+            role = "assistant",
+            content = "## 核心结论\n\n请参考 [官方文档](https://developer.android.com/compose) 与 **01:20**。",
+            thinking = "综合检索结果整理结论。",
+            stopped = false
+        )
+        val conv = ChatConversationRecord(
+            id = "conv-roundtrip",
+            title = "深度拆解测试",
+            contextKey = "bilibili|BV1rt|101",
+            contextTitle = "测试视频",
+            contextUrl = "https://www.bilibili.com/video/BV1rt",
+            createdAt = 1700000000000L,
+            updatedAt = 1700000005000L,
+            messages = listOf(userMsg, toolCallAssistant, toolResult, assistantMsg)
+        )
+
+        val serialized = conv.toJson()
+        // Wire format for ImagePart uses raw base64 in `data` (no `data:...;base64,` prefix)
+        val wireImage = serialized.getJSONArray("messages").getJSONObject(0)
+            .getJSONArray("images").getJSONObject(0)
+        assertEquals("image/webp", wireImage.getString("mime"))
+        assertFalse(wireImage.getString("data").startsWith("data:"))
+
+        val restored = ChatConversationRecord.fromJson(serialized)
+        assertEquals(conv.id, restored.id)
+        assertEquals(conv.title, restored.title)
+        assertEquals(4, restored.messages.size)
+        val restoredUser = restored.messages[0]
+        assertEquals(image.dataUrl, restoredUser.images.single().dataUrl)
+        assertEquals(textFile.text, restoredUser.attachments.single().text)
+        assertEquals("deep", restoredUser.slashSkill?.command)
+        assertEquals(12.0, restoredUser.quote?.startSec)
+
+        // Projection folds tool_calls + tool result into assistantMsg.toolSteps with sources
+        val displayed = ChatMessageRecord.buildDisplayMessages(restored.messages)
+        assertEquals(2, displayed.size)
+        val displayedAssistant = displayed[1]
+        assertEquals("a1", displayedAssistant.id)
+        assertTrue(displayedAssistant.thinking.orEmpty().contains("先联网核实"))
+        assertTrue(displayedAssistant.thinking.orEmpty().contains("综合检索结果"))
+        assertEquals(1, displayedAssistant.toolSteps.size)
+        assertEquals("Compose 2026 release", displayedAssistant.toolSteps[0].query)
+        assertEquals("Jetpack Compose Notes", displayedAssistant.toolSteps[0].sources.single().title)
+        assertEquals("developer.android.com", displayedAssistant.toolSteps[0].sources.single().displayDomain)
+
+        val plain = stripMarkdownToPlainText("<think>隐藏</think>\n## 标题\n**加粗** 与 [链接](https://example.com) `code`")
+        assertFalse(plain.contains("隐藏"))
+        assertFalse(plain.contains("##"))
+        assertFalse(plain.contains("**"))
+        assertTrue(plain.contains("标题"))
+        assertTrue(plain.contains("加粗"))
+        assertTrue(plain.contains("链接"))
+    }
+
+    @Test
+    fun imageWebpCompressorDownscalesOversizedBitmapAndEnforcesLimits() {
+        val large = Bitmap.createBitmap(2400, 1600, Bitmap.Config.ARGB_8888)
+        Canvas(large).drawColor(Color.rgb(30, 80, 140))
+        try {
+            val result = ImageWebpCompressor.compressBitmap(large, name = "photo.jpg")
+            assertTrue(result.isSuccess)
+            val attachment = result.getOrThrow()
+            assertEquals("image/webp", attachment.mime)
+            assertTrue(attachment.dataUrl.startsWith("data:image/webp;base64,"))
+            assertTrue(attachment.sizeBytes <= ImageWebpCompressor.IMAGE_MAX_BYTES)
+            assertEquals("photo.webp", attachment.name)
+
+            val decoded = ImageWebpCompressor.decodeDataUrlToBitmap(attachment.dataUrl, maxEdgePx = 2000)
+            assertNotNull(decoded)
+            assertEquals(1568, decoded!!.width)
+            assertEquals(1045, decoded.height)
+            decoded.recycle()
+
+            // Enforce max 4 count
+            val tooMany = ImageWebpCompressor.compressBitmap(
+                large,
+                name = "fifth.png",
+                existingCount = ImageWebpCompressor.IMAGE_MAX_COUNT
+            )
+            assertTrue(tooMany.isFailure)
+
+            // Enforce 4MB total payload
+            val overTotal = ImageWebpCompressor.compressBitmap(
+                large,
+                name = "over.png",
+                existingCount = 1,
+                existingTotalBytes = ImageWebpCompressor.IMAGE_MAX_TOTAL_BYTES.toLong()
+            )
+            assertTrue(overTotal.isFailure)
+        } finally {
+            large.recycle()
+        }
+    }
+
+    @Test
+    fun textAttachmentLoaderValidatesExtensionBomAndSizeLimit() {
+        val bomBytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +
+            "第一行\r\n第二行".toByteArray(Charsets.UTF_8)
+        val ok = TextAttachmentLoader.validateAndBuildTextAttachment("script.srt", bomBytes)
+        assertTrue(ok.isSuccess)
+        val item = ok.getOrThrow()
+        assertEquals("script.srt", item.name)
+        assertEquals("第一行\n第二行", item.text)
+
+        val badExt = TextAttachmentLoader.validateAndBuildTextAttachment("archive.zip", "hello".toByteArray())
+        assertTrue(badExt.isFailure)
+
+        val binaryData = byteArrayOf(0x41, 0x00, 0x42)
+        val binaryRejected = TextAttachmentLoader.validateAndBuildTextAttachment("notes.txt", binaryData)
+        assertTrue(binaryRejected.isFailure)
+
+        val oversized = ByteArray(TextAttachmentLoader.TEXT_ATTACHMENT_MAX_BYTES + 10) { 'a'.code.toByte() }
+        val tooBig = TextAttachmentLoader.validateAndBuildTextAttachment("huge.md", oversized)
+        assertTrue(tooBig.isFailure)
+
+        val tooMany = TextAttachmentLoader.validateAndBuildTextAttachment(
+            "fifth.json",
+            "{}".toByteArray(),
+            existingCount = TextAttachmentLoader.TEXT_ATTACHMENT_MAX_COUNT
+        )
+        assertTrue(tooMany.isFailure)
+    }
+
+    @Test
+    fun chatPanelStreamingThoughtChainSourcesWidgetsAndActionsWorkEndToEnd() {
+        val jumpedTimes = mutableListOf<Double>()
+        val openedUrls = mutableListOf<String>()
+        val editedCalls = mutableListOf<Pair<String, String>>()
+        val regeneratedIds = mutableListOf<String>()
+        var noteDraft = ""
+        var draftState by mutableStateOf(ChatComposerDraft())
+
+        val image = createTinyWebpAttachment("img-ui-1", "diagram.webp")
+        val textFile = ChatTextAttachment(
+            id = "txt-ui-1",
+            name = "outline.md",
+            mime = "text/markdown",
+            sizeBytes = 64L,
+            text = "# Outline\nSection 1"
+        )
+        val userMsg = ChatMessageRecord(
+            id = "u-1",
+            role = "user",
+            content = "请总结这个视频的要点",
+            userInput = "请总结这个视频的要点",
+            images = listOf(image),
+            attachments = listOf(textFile)
+        )
+        val assistantMd = buildString {
+            appendLine("## 核心总结")
+            appendLine("请重点看 01:15 的架构演进与状态流设计。")
+            appendLine()
+            appendLine("```biliscript-clips")
+            appendLine("""{"title":"精选片段","clips":[{"id":"c1","title":"架构总览","summary":"核心分层讲解","from":75,"to":120}]}""")
+            appendLine("```")
+            appendLine()
+            appendLine("```biliscript-quiz")
+            appendLine("""{"title":"随堂测验","questions":[{"id":"q1","type":"single","question":"主控线程职责是什么？","options":["渲染 UI","直接阻塞 I/O"],"answer":[0],"explanation":"保持主线程流畅"}]}""")
+            appendLine("```")
+            appendLine()
+            appendLine("```biliscript-cards")
+            appendLine("""{"title":"复习词卡","deck":"Android","cards":[{"id":"k1","front":"IME 同步","back":"使用 WindowInsetsAnimation 逐帧跟随"}]}""")
+            appendLine("```")
+        }
+        val assistantMsg = ChatMessageRecord(
+            id = "a-1",
+            role = "assistant",
+            content = assistantMd,
+            thinking = "先核对视频字幕与外部官方文档，再组织卡片输出。",
+            toolSteps = listOf(
+                ChatToolStep(
+                    id = "s-1",
+                    name = "web_search",
+                    query = "Android IME WindowInsetsAnimation",
+                    status = "done",
+                    sources = listOf(
+                        ChatSearchSourceItem(
+                            title = "Android IME Animation Guide",
+                            url = "https://developer.android.com/develop/ui/views/layout/sw-keyboard",
+                            snippet = "Synchronize keyboard animations with app content"
+                        )
+                    )
+                )
+            )
+        )
+
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                Box(modifier = Modifier.size(width = 410.dp, height = 780.dp)) {
+                    ChatPanel(
+                        input = ChatPanelInput(
+                            messages = listOf(userMsg, assistantMsg),
+                            activeConversationTitle = "架构问答",
+                            videoTitle = "Android 架构实战",
+                            activeChatTask = ActiveTaskItem(
+                                requestId = "chat-live",
+                                kind = "chat",
+                                progress = "正在生成内容",
+                                partialText = "流式补充结论...",
+                                partialThinking = "正在核验最新细节..."
+                            ),
+                            streamingText = "流式补充结论...",
+                            streamingThinking = "正在核验最新细节...",
+                            streamingProgress = "正在生成内容",
+                            draft = draftState,
+                            onDraftChange = { draftState = it },
+                            onEditAndResend = { target, next -> editedCalls += target.id to next },
+                            onRegenerate = { target -> regeneratedIds += target.id },
+                            onSaveToNotes = { md ->
+                                noteDraft = NoteTemplateRenderer.appendMarkdownToNoteDraft(noteDraft, md)
+                            },
+                            onJumpToTime = { sec -> jumpedTimes += sec },
+                            onOpenUrl = { url -> openedUrls += url }
+                        )
+                    )
+                }
+            }
+        }
+
+        // Streaming card rendered
+        composeRule.onNodeWithTag("reader_chat_streaming").assertIsDisplayed()
+        composeRule.onNodeWithText("流式补充结论...", substring = true).assertIsDisplayed()
+
+        // Scroll to top to inspect user message, attachments & previews
+        composeRule.onNodeWithTag("reader_chat_messages").performScrollToIndex(0)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_msg_image_img-ui-1").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("chat_image_preview_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_image_preview_close").performClick()
+        composeRule.onNodeWithTag("chat_image_preview_dialog").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("chat_msg_file_txt-ui-1").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("chat_text_preview_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_text_preview_close").performClick()
+        composeRule.onNodeWithTag("chat_text_preview_dialog").assertDoesNotExist()
+
+        // Assistant message: thought chain + search sources + native widgets + save-to-notes + copy + partial selection
+        composeRule.onNodeWithTag("reader_chat_messages").performScrollToIndex(1)
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("chat_thought_chain_toggle")[0].assertHeightIsAtLeast(44.dp).performClick()
+        composeRule.onNodeWithText("先核对视频字幕", substring = true).assertIsDisplayed()
+
+        composeRule.onNodeWithTag("chat_search_sources_toggle").assertHeightIsAtLeast(44.dp).performClick()
+        composeRule.onNodeWithTag("chat_search_source_item_0").assertIsDisplayed().performClick()
+        assertEquals(listOf("https://developer.android.com/develop/ui/views/layout/sw-keyboard"), openedUrls)
+
+        // Embedded native widgets rendered inside MarkdownView
+        composeRule.onNodeWithText("精选片段", substring = true).assertIsDisplayed()
+
+        // Scroll further down within the tall assistant card so lower widgets & action bar are cleanly visible
+        composeRule.onNodeWithTag("reader_chat_messages").performTouchInput {
+            swipeUp(startY = bottom * 0.85f, endY = top + 40f)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("随堂测验", substring = true).assertIsDisplayed()
+
+        composeRule.onNodeWithTag("reader_chat_messages").performTouchInput {
+            swipeUp(startY = bottom * 0.85f, endY = top + 40f)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("复习词卡", substring = true).assertIsDisplayed()
+
+        // Scroll to reveal the assistant message action bar cleanly
+        composeRule.onNodeWithTag("reader_chat_messages").performTouchInput {
+            swipeUp(startY = bottom * 0.85f, endY = top + 40f)
+        }
+        composeRule.waitForIdle()
+
+        // Copy Markdown / Plain text & Save-to-notes
+        composeRule.onNodeWithTag("chat_msg_copy_a-1").performClick()
+        composeRule.onNodeWithTag("chat_msg_copy_plain").performClick()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val copiedText = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        assertTrue(copiedText.contains("核心总结"))
+        assertFalse(copiedText.contains("## "))
+
+        composeRule.onNodeWithTag("chat_msg_save_note_a-1").performClick()
+        assertTrue(noteDraft.contains("核心总结"))
+
+        // Partial text selection dialog -> select exact partial substring -> quote to composer
+        composeRule.onNodeWithTag("chat_msg_partial_select_a-1").performClick()
+        composeRule.onNodeWithTag("chat_partial_selection_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_partial_selection_field").performTextInputSelection(TextRange(3, 15))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_partial_quote_button").performClick()
+        composeRule.waitForIdle()
+        assertNotNull(draftState.quote)
+        assertEquals(assistantMd.substring(3, 15).trim(), draftState.quote!!.text)
+        composeRule.onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
+    }
+
+    @Test
+    fun editResendRegenerateSlashSkillsModelThinkingAndCostGuardWork() {
+        var editedResult: Pair<String, String>? = null
+        var regeneratedId: String? = null
+        var costConfirmedCount = 0
+        var costGuardMsg by mutableStateOf<String?>("费用确认：预计消耗 20,000 tokens，是否继续？")
+        var draft by mutableStateOf(ChatComposerDraft())
+
+        val skills = listOf(
+            SlashSkillItem(
+                id = "custom:summary",
+                command = "summary",
+                name = "精炼总结",
+                description = "3 条核心要点",
+                template = "请用 3 条总结视频要点",
+                enabled = true
+            ),
+            SlashSkillItem(
+                id = "custom:disabled",
+                command = "disabled",
+                name = "已禁用技能",
+                description = "不应出现",
+                template = "禁用模板",
+                enabled = false
+            )
+        )
+        val models = listOf(
+            ChatModelChoice("openai", "OpenAI", "gpt-4.1"),
+            ChatModelChoice("anthropic", "Anthropic", "claude-sonnet-4")
+        )
+        val messages = listOf(
+            ChatMessageRecord(id = "u-edit", role = "user", content = "原始提问", userInput = "原始提问"),
+            ChatMessageRecord(id = "a-regen", role = "assistant", content = "初始回答内容")
+        )
+
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.DARK, palette = ReaderPalette.FLYME) {
+                Box(modifier = Modifier.size(width = 410.dp, height = 780.dp)) {
+                    ChatPanel(
+                        input = ChatPanelInput(
+                            messages = messages,
+                            activeConversationTitle = "交互控制测试",
+                            draft = draft,
+                            onDraftChange = { draft = it },
+                            slashSkills = skills,
+                            modelChoices = models,
+                            defaultProviderId = "openai",
+                            defaultModel = "gpt-4.1",
+                            defaultThinkingLevel = "default",
+                            costGuardMessage = costGuardMsg,
+                            onEditAndResend = { msg, text -> editedResult = msg.id to text },
+                            onRegenerate = { msg -> regeneratedId = msg.id },
+                            onConfirmCostGuard = {
+                                costConfirmedCount += 1
+                                costGuardMsg = null
+                            },
+                            onDismissCostGuard = { costGuardMsg = null }
+                        )
+                    )
+                }
+            }
+        }
+
+        // Cost guard confirmation dialog
+        composeRule.onNodeWithTag("chat_cost_guard_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("确认继续").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, costConfirmedCount)
+
+        // Edit user message in-place & save and resend
+        composeRule.onNodeWithTag("chat_msg_edit_u-edit").performClick()
+        composeRule.onNodeWithTag("chat_msg_edit_input_u-edit").performTextClearance()
+        composeRule.onNodeWithTag("chat_msg_edit_input_u-edit").performTextInput("修改后的提问")
+        composeRule.onNodeWithTag("chat_msg_edit_submit_u-edit").performClick()
+        composeRule.waitForIdle()
+        assertEquals("u-edit" to "修改后的提问", editedResult)
+
+        // Regenerate assistant message
+        composeRule.onNodeWithTag("chat_msg_regenerate_a-regen").performClick()
+        composeRule.waitForIdle()
+        assertEquals("a-regen", regeneratedId)
+
+        // /slash skill picker filters enabled skills only
+        composeRule.onNodeWithTag("reader_chat_input").performTextInput("/")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_slash_menu").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_slash_item_summary").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_slash_item_disabled").assertDoesNotExist()
+        composeRule.onNodeWithTag("chat_slash_item_summary").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_selected_slash_pill").assertIsDisplayed()
+        assertEquals("summary", draft.selectedSlashSkill?.command)
+
+        // Inline Model & Thinking selector pills
+        composeRule.onNodeWithTag("chat_model_selector").performClick()
+        composeRule.onNodeWithTag("chat_model_option_claude-sonnet-4").performClick()
+        composeRule.waitForIdle()
+        assertEquals("anthropic", draft.overrideProviderId)
+        assertEquals("claude-sonnet-4", draft.overrideModel)
+
+        composeRule.onNodeWithTag("chat_thinking_selector").performClick()
+        composeRule.onNodeWithTag("chat_thinking_option_high").performClick()
+        composeRule.waitForIdle()
+        assertEquals("high", draft.overrideThinkingLevel)
+    }
+
+    @Test
+    fun smartScrollRevealsJumpToBottomButtonAndMultiSessionHistoryManagesThreads() {
+        val longMessages = (0 until 18).flatMap { turn ->
+            listOf(
+                ChatMessageRecord(id = "u_$turn", role = "user", content = "第 $turn 轮提问：请展开讲解架构细节。"),
+                ChatMessageRecord(
+                    id = "a_$turn",
+                    role = "assistant",
+                    content = "第 $turn 轮回答：\n\n这是一段用于验证智能滚底与手动上滑脱离自动跟随的多行 Markdown 内容，涵盖状态流、渲染管线与内存隔离策略。"
+                )
+            )
+        }
+
+        var showHistory by mutableStateOf(false)
+        var conversations by mutableStateOf(
+            listOf(
+                ConversationSummaryModel("c1", "第一次对话", 1700000100000L, 4),
+                ConversationSummaryModel("c2", "第二次对话", 1700000200000L, 2)
+            )
+        )
+        var activeConvId by mutableStateOf("c1")
+        var newConvCount = 0
+
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                Box(modifier = Modifier.size(width = 400.dp, height = 640.dp)) {
+                    if (showHistory) {
+                        ChatHistorySubpage(
+                            conversations = conversations,
+                            activeConversationId = activeConvId,
+                            loading = false,
+                            onSelectConversation = { item ->
+                                activeConvId = item.id
+                                showHistory = false
+                            },
+                            onNewConversation = {
+                                newConvCount += 1
+                                activeConvId = ""
+                                showHistory = false
+                            },
+                            onDeleteConversation = { id ->
+                                conversations = conversations.filterNot { it.id == id }
+                            }
+                        )
+                    } else {
+                        ChatPanel(
+                            input = ChatPanelInput(
+                                messages = longMessages,
+                                activeConversationTitle = conversations.firstOrNull { it.id == activeConvId }?.title.orEmpty(),
+                                onOpenConversationHistory = { showHistory = true },
+                                onNewConversation = { newConvCount += 1 }
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Scroll up to item 0 -> floating jump-to-bottom button appears -> clicking returns to bottom
+        composeRule.onNodeWithTag("reader_chat_messages").performScrollToIndex(0)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_scroll_to_bottom").assertIsDisplayed().assertHeightIsAtLeast(44.dp).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_scroll_to_bottom").assertDoesNotExist()
+
+        // Open conversation history -> switch -> reopen -> delete -> new conversation
+        composeRule.onNodeWithTag("reader_chat_history_button").performClick()
+        composeRule.onNodeWithTag("reader_conversation_history_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_conversation_item_c2").performClick()
+        composeRule.waitForIdle()
+        assertEquals("c2", activeConvId)
+        composeRule.onNodeWithTag("reader_chat_title").assertTextContains("第二次对话")
+
+        composeRule.onNodeWithTag("reader_chat_history_button").performClick()
+        composeRule.onNodeWithTag("reader_conversation_delete_c1").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("c2"), conversations.map { it.id })
+        composeRule.onNodeWithTag("reader_history_new_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, newConvCount)
+        assertEquals("", activeConvId)
+    }
+
+    @Test
+    fun composerDraftRetainsTextQuoteAttachmentsAndOverridesAcrossTabSwitches() {
+        val clipKey = "bilibili|BV1draft|101"
+        val snapshot = ReaderSnapshotModel(
+            clipKey = clipKey,
+            clip = VideoClip(
+                clipKey = clipKey,
+                bvid = "BV1draft",
+                title = "草稿保留测试视频",
+                subtitleBody = listOf(SubtitleCue(10.0, 15.0, "核心字幕片段"))
+            )
+        )
+        val seedImage = createTinyWebpAttachment("img-draft", "draft.webp")
+        val seedFile = ChatTextAttachment("txt-draft", "draft.md", "text/markdown", 12L, "draft body")
+        val seedQuote = ChatQuoteAttachment.fromSubtitleQuote(
+            SubtitleQuoteDraft(clipKey = clipKey, text = "核心字幕片段", startSec = 10.0, endSec = 15.0)
+        )
+
+        composeRule.setContent {
+            var activeTab by remember { mutableStateOf(READER_TAB_CHAT) }
+            val draftsByClip = remember {
+                mutableStateMapOf(
+                    clipKey to ChatComposerDraft(
+                        text = "",
+                        quote = seedQuote,
+                        images = listOf(seedImage),
+                        attachments = listOf(seedFile),
+                        overrideThinkingLevel = "medium"
+                    )
+                )
+            }
+
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                Box(modifier = Modifier.size(width = 390.dp, height = 740.dp)) {
+                    ReaderWorkspaceContent(
+                        snapshot = snapshot,
+                        loadingVideo = false,
+                        loadError = null,
+                        playerError = null,
+                        activeTab = activeTab,
+                        onSelectTab = { activeTab = it },
+                        onRetryLoad = {},
+                        onBack = {},
+                        onOpenMultiPagePicker = {},
+                        onJumpToBilibili = {},
+                        onOpenNotes = {},
+                        onOpenSettings = {},
+                        applySystemInsets = false,
+                        subtitlesContent = { Text("字幕页", modifier = Modifier.testTag("tab_subtitles_marker")) },
+                        overviewContent = { Text("概览页", modifier = Modifier.testTag("tab_overview_marker")) },
+                        chatContent = {
+                            val currentDraft = draftsByClip[clipKey] ?: ChatComposerDraft()
+                            ChatPanel(
+                                input = ChatPanelInput(
+                                    messages = emptyList(),
+                                    activeConversationTitle = "当前对话",
+                                    draft = currentDraft,
+                                    onDraftChange = { draftsByClip[clipKey] = it }
+                                )
+                            )
+                        },
+                        notesContent = { Text("笔记页") }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("reader_chat_input").performTextInput("尚未发送的草稿问题")
+        composeRule.onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_composer_image_img-draft").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_composer_file_txt-draft").assertIsDisplayed()
+
+        // Switch Chat -> Subtitles -> Overview -> Chat
+        composeRule.onNodeWithText("字幕").performClick()
+        composeRule.onNodeWithTag("tab_subtitles_marker").assertIsDisplayed()
+        composeRule.onNodeWithText("概览").performClick()
+        composeRule.onNodeWithTag("tab_overview_marker").assertIsDisplayed()
+        composeRule.onNodeWithText("对话").performClick()
+
+        // All draft state is preserved
+        composeRule.onNodeWithTag("reader_chat_input").assertTextContains("尚未发送的草稿问题")
+        composeRule.onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_composer_image_img-draft").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_composer_file_txt-draft").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_thinking_selector").assertTextContains("思考:中")
+    }
+}

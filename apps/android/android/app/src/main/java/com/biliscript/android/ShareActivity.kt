@@ -245,6 +245,13 @@ class ShareActivity : ComponentActivity() {
                                                         isNewConversation = true
                                                     )
                                                     navigator.pop()
+                                                },
+                                                onDeletedActiveConversation = {
+                                                    activeSession.value = currentSession.copy(
+                                                        activeTab = READER_TAB_CHAT,
+                                                        conversationId = "",
+                                                        isNewConversation = true
+                                                    )
                                                 }
                                             )
                                         }
@@ -458,7 +465,8 @@ private fun ShareInSheetHistoryPage(
     store: ReaderStore,
     activeConversationId: String,
     onSelectConversation: (String) -> Unit,
-    onNewConversation: () -> Unit
+    onNewConversation: () -> Unit,
+    onDeletedActiveConversation: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var conversations by remember { mutableStateOf<List<ConversationSummaryModel>>(emptyList()) }
@@ -480,6 +488,9 @@ private fun ShareInSheetHistoryPage(
             scope.launch {
                 store.deleteConversation(id)
                 conversations = conversations.filterNot { it.id == id }
+                if (id == activeConversationId) {
+                    onDeletedActiveConversation()
+                }
             }
         }
     )

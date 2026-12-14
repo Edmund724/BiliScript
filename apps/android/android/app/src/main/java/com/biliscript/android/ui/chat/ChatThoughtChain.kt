@@ -1,0 +1,346 @@
+package com.biliscript.android.ui.chat
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.biliscript.android.model.ChatSearchSourceItem
+import com.biliscript.android.model.ChatToolStep
+import com.biliscript.android.ui.theme.BiliScriptRadius
+import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.android.ui.theme.BiliStatusDot
+import com.biliscript.android.ui.theme.BiliStatusTone
+import com.biliscript.android.ui.theme.tabularNumberStyle
+
+@Composable
+internal fun ChatThoughtChain(
+    thinking: String,
+    toolSteps: List<ChatToolStep>,
+    isStreaming: Boolean,
+    onOpenUrl: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cleanThinking = thinking.trim()
+    if (cleanThinking.isEmpty() && toolSteps.isEmpty()) return
+
+    val colors = BiliScriptTheme.colors
+    var expanded by remember(isStreaming) { mutableStateOf(isStreaming) }
+    var sourcesExpanded by remember { mutableStateOf(false) }
+
+    val allSources = remember(toolSteps) {
+        toolSteps.flatMap { it.sources }.distinctBy { it.url.ifBlank { it.title } }
+    }
+    val activeStep = toolSteps.lastOrNull { it.status == "searching" }
+    val summaryLabel = remember(isStreaming, activeStep, cleanThinking, toolSteps.size, allSources.size) {
+        when {
+            isStreaming && activeStep != null -> {
+                val query = activeStep.query?.takeIf { it.isNotBlank() }
+                if (query != null) "${activeStep.displayName}：$query" else "正在${activeStep.displayName}..."
+            }
+            isStreaming -> "正在思考..."
+            else -> buildList {
+                if (cleanThinking.isNotEmpty()) add("思考过程")
+                if (toolSteps.isNotEmpty()) add("${toolSteps.size} 次检索")
+                if (allSources.isNotEmpty()) add("${allSources.size} 条来源")
+            }.joinToString(" · ").ifBlank { "思考过程" }
+        }
+    }
+
+    val shape = RoundedCornerShape(BiliScriptRadius.md)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface2)
+            .testTag("chat_thought_chain")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = BiliScriptTouchMin)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (expanded) "收起思考过程" else "展开思考过程"
+                ) { expanded = !expanded }
+                .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+                .testTag("chat_thought_chain_toggle"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+        ) {
+            BiliStatusDot(
+                label = summaryLabel,
+                tone = if (isStreaming) BiliStatusTone.ACCENT else BiliStatusTone.NEUTRAL,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "收起" else "展开",
+                tint = colors.textFaint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = BiliScriptSpacing.md,
+                        end = BiliScriptSpacing.md,
+                        bottom = BiliScriptSpacing.md
+                    ),
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+            ) {
+                HorizontalDivider(color = colors.border, thickness = 1.dp)
+
+                if (toolSteps.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        toolSteps.forEach { step ->
+                            ToolStepRow(step = step)
+                        }
+                    }
+                }
+
+                if (cleanThinking.isNotEmpty()) {
+                    val hairlineColor = colors.border
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .drawBehind {
+                                drawRect(
+                                    color = hairlineColor,
+                                    topLeft = Offset.Zero,
+                                    size = Size(2.dp.toPx(), size.height)
+                                )
+                            }
+                            .padding(start = BiliScriptSpacing.sm)
+                    ) {
+                        Text(
+                            text = cleanThinking,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.testTag("chat_thought_chain_body")
+                        )
+                    }
+                }
+            }
+        }
+
+        if (allSources.isNotEmpty()) {
+            HorizontalDivider(color = colors.border, thickness = 1.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = BiliScriptTouchMin)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (sourcesExpanded) "收起参考来源" else "展开参考来源"
+                    ) { sourcesExpanded = !sourcesExpanded }
+                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+                    .testTag("chat_search_sources_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Public,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "联网参考来源 (${allSources.size})",
+                    style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (sourcesExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = colors.textFaint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = sourcesExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = BiliScriptSpacing.md,
+                            end = BiliScriptSpacing.md,
+                            bottom = BiliScriptSpacing.sm
+                        )
+                        .testTag("chat_search_sources_list"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    allSources.forEachIndexed { index, source ->
+                        SearchSourceRow(
+                            source = source,
+                            index = index,
+                            onOpenUrl = onOpenUrl
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolStepRow(step: ChatToolStep) {
+    val colors = BiliScriptTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("chat_tool_step_${step.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+    ) {
+        when (step.status) {
+            "searching" -> CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                strokeWidth = 1.8.dp,
+                color = colors.accent
+            )
+            "failed" -> Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = "失败",
+                tint = colors.danger,
+                modifier = Modifier.size(15.dp)
+            )
+            else -> Icon(
+                imageVector = Icons.Rounded.CheckCircleOutline,
+                contentDescription = "完成",
+                tint = colors.success,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        val querySuffix = step.query?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        val countSuffix = if (step.sources.isNotEmpty()) " (${step.sources.size})" else ""
+        Text(
+            text = "${step.displayName}$querySuffix$countSuffix",
+            style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+            color = colors.textSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun SearchSourceRow(
+    source: ChatSearchSourceItem,
+    index: Int,
+    onOpenUrl: (String) -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    val rowShape = RoundedCornerShape(BiliScriptRadius.sm)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = BiliScriptTouchMin)
+            .clip(rowShape)
+            .background(colors.surface3.copy(alpha = 0.65f))
+            .clickable(
+                enabled = source.url.isNotBlank(),
+                role = Role.Button,
+                onClickLabel = "打开来源链接"
+            ) {
+                if (source.url.isNotBlank()) onOpenUrl(source.url)
+            }
+            .padding(horizontal = BiliScriptSpacing.sm, vertical = BiliScriptSpacing.xs)
+            .testTag("chat_search_source_item_$index"),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+        ) {
+            Text(
+                text = source.displayDomain.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.04.sp),
+                color = colors.textFaint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (source.paid) {
+                Text(
+                    text = "付费源",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textFaint,
+                    maxLines = 1
+                )
+            }
+            if (source.url.isNotBlank()) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = colors.textFaint,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
+        Text(
+            text = source.title,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            color = colors.textPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (source.snippet.isNotBlank()) {
+            Text(
+                text = source.snippet,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}

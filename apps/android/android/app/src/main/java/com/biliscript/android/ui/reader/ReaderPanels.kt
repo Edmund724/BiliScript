@@ -1,58 +1,35 @@
 package com.biliscript.android.ui.reader
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AsrPreviewSnapshot
+import com.biliscript.android.model.ChatMessageRecord
+import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.MobileSettings
@@ -61,16 +38,15 @@ import com.biliscript.android.model.OverviewQuote
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.VideoPageItem
-import com.biliscript.android.ui.theme.BiliPrimaryButton
+import com.biliscript.android.ui.chat.ChatComposerDraft
+import com.biliscript.android.ui.chat.ChatHistorySubpage
+import com.biliscript.android.ui.chat.ChatPanel
+import com.biliscript.android.ui.chat.ChatPanelInput
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.BiliSurfaceCard
-import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import org.json.JSONObject
 
@@ -276,42 +252,8 @@ internal data class ReaderPanelSlots(
             onOpenAiSettings = input.onOpenAiSettings
         )
     },
-    val chat: @Composable (
-        messages: List<ChatMessageItem>,
-        activeConversationTitle: String,
-        activeChatTask: ActiveTaskItem?,
-        streamingText: String,
-        streamingThinking: String,
-        streamingProgress: String,
-        draftInput: String,
-        onDraftInputChange: (String) -> Unit,
-        errorMessage: String?,
-        onSendMessage: () -> Unit,
-        onCancelTask: (String) -> Unit,
-        onOpenConversationHistory: () -> Unit,
-        onNewConversation: () -> Unit,
-        onRequestFullSheet: () -> Unit,
-        pendingQuote: SubtitleQuoteDraft?,
-        onClearPendingQuote: () -> Unit
-    ) -> Unit = { messages, activeConversationTitle, activeChatTask, streamingText, streamingThinking, streamingProgress, draftInput, onDraftInputChange, errorMessage, onSendMessage, onCancelTask, onOpenConversationHistory, onNewConversation, onRequestFullSheet, pendingQuote, onClearPendingQuote ->
-        ReaderChatPanel(
-            messages = messages,
-            activeConversationTitle = activeConversationTitle,
-            activeChatTask = activeChatTask,
-            streamingText = streamingText,
-            streamingThinking = streamingThinking,
-            streamingProgress = streamingProgress,
-            draftInput = draftInput,
-            onDraftInputChange = onDraftInputChange,
-            errorMessage = errorMessage,
-            onSendMessage = onSendMessage,
-            onCancelTask = onCancelTask,
-            onOpenConversationHistory = onOpenConversationHistory,
-            onNewConversation = onNewConversation,
-            onRequestFullSheet = onRequestFullSheet,
-            pendingQuote = pendingQuote,
-            onClearPendingQuote = onClearPendingQuote
-        )
+    val chat: @Composable (ChatPanelInput) -> Unit = { input ->
+        ChatPanel(input = input)
     },
     val notes: @Composable (NotesPanelInput) -> Unit = { input ->
         NotesPanel(
@@ -415,337 +357,49 @@ internal fun ReaderChatPanel(
     onClearPendingQuote: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val colors = BiliScriptTheme.colors
-    val busy = activeChatTask != null
-    val effectiveStreamingText = streamingText.ifBlank { activeChatTask?.partialText.orEmpty() }
-    val effectiveStreamingThinking = streamingThinking.ifBlank { activeChatTask?.partialThinking.orEmpty() }
-    val effectiveProgress = streamingProgress.ifBlank { activeChatTask?.progress.orEmpty() }
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("reader_chat_panel")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
-        ) {
-            Text(
-                text = activeConversationTitle.ifBlank { "当前对话" },
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = BiliScriptSpacing.xs)
+    val mappedMessages = remember(messages) {
+        messages.mapIndexed { idx, item ->
+            ChatMessageRecord(
+                id = "legacy_${idx}_${item.role}_${item.content.hashCode()}",
+                role = item.role,
+                content = item.content,
+                thinking = item.thinking.takeIf { it.isNotBlank() },
+                stopped = item.stopped
             )
-            BiliTouchIconButton(
-                onClick = onOpenConversationHistory,
-                contentDescription = "切换对话历史",
-                tint = colors.textSecondary,
-                modifier = Modifier.testTag("reader_chat_history_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.History,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            BiliTouchIconButton(
-                onClick = onNewConversation,
-                contentDescription = "开启新对话",
-                tint = colors.textSecondary,
-                modifier = Modifier.testTag("reader_chat_new_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-
-        HorizontalDivider(color = colors.border, thickness = 1.dp)
-
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .testTag("reader_chat_messages"),
-            contentPadding = PaddingValues(BiliScriptSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
-        ) {
-            if (messages.isEmpty() && !busy && effectiveStreamingText.isBlank()) {
-                item(key = "chat_empty") {
-                    BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "围绕视频内容提问",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary
-                        )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
-                        Text(
-                            text = "结合字幕和章节脉络回答细节问题，对话记录会自动保存在本地。",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary
-                        )
-                    }
-                }
-            } else {
-                itemsIndexed(
-                    items = messages,
-                    key = { index, message -> "msg_${index}_${message.role}_${message.content.hashCode()}" }
-                ) { _, message ->
-                    val isUser = message.role == "user"
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(BiliScriptRadius.lg),
-                        color = if (isUser) colors.accentSoft else colors.card,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isUser) colors.accent.copy(alpha = 0.22f) else colors.border
-                        ),
-                        tonalElevation = 0.dp
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(BiliScriptSpacing.md),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
-                        ) {
-                            Text(
-                                text = if (isUser) "提问" else "回答",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isUser) colors.accent else colors.textSecondary
-                            )
-                            if (message.thinking.isNotBlank()) {
-                                Text(
-                                    text = message.thinking,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textFaint
-                                )
-                            }
-                            if (message.content.isNotBlank()) {
-                                Text(
-                                    text = message.content,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textPrimary
-                                )
-                            }
-                            if (message.stopped) {
-                                Text(
-                                    text = "已停止生成",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.textFaint
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (busy || effectiveStreamingText.isNotBlank() || effectiveStreamingThinking.isNotBlank()) {
-                item(key = "chat_streaming") {
-                    BiliSurfaceCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("reader_chat_streaming")
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            BiliStatusDot(
-                                label = effectiveProgress.ifBlank { "正在生成回答..." },
-                                tone = BiliStatusTone.ACCENT,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (activeChatTask != null) {
-                                BiliTouchIconButton(
-                                    onClick = { onCancelTask(activeChatTask.requestId) },
-                                    contentDescription = "停止生成",
-                                    tint = colors.danger,
-                                    modifier = Modifier.testTag("reader_chat_cancel")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Stop,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                        if (effectiveStreamingThinking.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
-                            Text(
-                                text = effectiveStreamingThinking,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textFaint
-                            )
-                        }
-                        if (effectiveStreamingText.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
-                            Text(
-                                text = effectiveStreamingText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textPrimary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (!errorMessage.isNullOrBlank()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.xs)
-                    .clip(RoundedCornerShape(BiliScriptRadius.sm))
-                    .background(colors.dangerSoft)
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
-            ) {
-                Text(
-                    text = errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.danger
-                )
-            }
-        }
-
-        if (pendingQuote != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
-                    .height(IntrinsicSize.Min)
-                    .clip(RoundedCornerShape(BiliScriptRadius.md))
-                    .background(colors.accentSoft)
-                    .testTag("reader_chat_quote_banner"),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .fillMaxHeight()
-                        .background(colors.accent)
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = BiliScriptSpacing.sm, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "引用字幕 · ${pendingQuote.timeRangeLabel}",
-                        style = tabularNumberStyle(MaterialTheme.typography.labelSmall),
-                        color = colors.accent,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = pendingQuote.text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                BiliTouchIconButton(
-                    onClick = onClearPendingQuote,
-                    contentDescription = "移除字幕引用",
-                    tint = colors.textSecondary,
-                    modifier = Modifier.testTag("reader_chat_quote_clear")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(color = colors.border, thickness = 1.dp)
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.card)
-                .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
-                .testTag("reader_chat_input_bar"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-        ) {
-            OutlinedTextField(
-                value = draftInput,
-                onValueChange = onDraftInputChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .onFocusChanged { state ->
-                        if (state.isFocused) onRequestFullSheet()
-                    }
-                    .testTag("reader_chat_input"),
-                maxLines = 4,
-                enabled = !busy,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                placeholder = {
-                    Text(
-                        text = "向视频提问...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textFaint
-                    )
-                },
-                shape = RoundedCornerShape(BiliScriptRadius.md),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.surface2,
-                    unfocusedContainerColor = colors.surface2,
-                    disabledContainerColor = colors.surface3,
-                    focusedBorderColor = colors.accent,
-                    unfocusedBorderColor = colors.border,
-                    cursorColor = colors.accent
-                ),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(
-                    onSend = {
-                        if ((draftInput.isNotBlank() || pendingQuote != null) && !busy) onSendMessage()
-                    }
-                )
-            )
-            if (activeChatTask != null) {
-                BiliTouchIconButton(
-                    onClick = { onCancelTask(activeChatTask.requestId) },
-                    contentDescription = "停止生成",
-                    tint = colors.danger,
-                    modifier = Modifier.testTag("reader_chat_send")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Stop,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            } else {
-                val canSend = draftInput.isNotBlank() || pendingQuote != null
-                BiliTouchIconButton(
-                    onClick = onSendMessage,
-                    contentDescription = "发送提问",
-                    enabled = canSend,
-                    active = canSend,
-                    tint = colors.accent,
-                    modifier = Modifier.testTag("reader_chat_send")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
         }
     }
+    val mappedDraft = remember(draftInput, pendingQuote) {
+        ChatComposerDraft(
+            text = draftInput,
+            quote = pendingQuote?.let(ChatQuoteAttachment::fromSubtitleQuote)
+        )
+    }
+    ChatPanel(
+        input = ChatPanelInput(
+            messages = mappedMessages,
+            activeConversationTitle = activeConversationTitle,
+            activeChatTask = activeChatTask,
+            streamingText = streamingText,
+            streamingThinking = streamingThinking,
+            streamingProgress = streamingProgress,
+            draft = mappedDraft,
+            onDraftChange = { next ->
+                if (next.text != draftInput) onDraftInputChange(next.text)
+                if (next.quote == null && pendingQuote != null) onClearPendingQuote()
+            },
+            errorMessage = errorMessage,
+            onSendMessage = onSendMessage,
+            onSendQuickPrompt = { prompt ->
+                onDraftInputChange(prompt)
+                onSendMessage()
+            },
+            onCancelTask = onCancelTask,
+            onOpenConversationHistory = onOpenConversationHistory,
+            onNewConversation = onNewConversation,
+            onRequestFullSheet = onRequestFullSheet
+        ),
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -785,122 +439,15 @@ internal fun ReaderConversationHistoryPanel(
     onDeleteConversation: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = BiliScriptTheme.colors
-
-    LazyColumn(
+    ChatHistorySubpage(
+        conversations = conversations,
+        activeConversationId = activeConversationId,
+        loading = loading,
+        onSelectConversation = onSelectConversation,
+        onNewConversation = onNewConversation,
+        onDeleteConversation = onDeleteConversation,
         modifier = modifier
-            .fillMaxSize()
-            .testTag("reader_conversation_history_panel"),
-        contentPadding = PaddingValues(BiliScriptSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-    ) {
-        item(key = "history_new_action") {
-            BiliPrimaryButton(
-                text = "开启新对话",
-                onClick = onNewConversation,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("reader_history_new_button")
-            )
-        }
-
-        if (loading) {
-            item(key = "history_loading") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = BiliScriptSpacing.xl),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.accent
-                    )
-                }
-            }
-        } else if (conversations.isEmpty()) {
-            item(key = "history_empty") {
-                BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "当前视频暂无历史对话。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary
-                    )
-                }
-            }
-        } else {
-            items(
-                items = conversations,
-                key = { it.id }
-            ) { item ->
-                val isSelected = item.id == activeConversationId
-                Surface(
-                    onClick = { onSelectConversation(item) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("reader_conversation_item_${item.id}"),
-                    shape = RoundedCornerShape(BiliScriptRadius.lg),
-                    color = if (isSelected) colors.accentSoft else colors.card,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isSelected) colors.accent.copy(alpha = 0.25f) else colors.border
-                    ),
-                    tonalElevation = 0.dp
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                start = BiliScriptSpacing.md,
-                                end = BiliScriptSpacing.xs,
-                                top = BiliScriptSpacing.sm,
-                                bottom = BiliScriptSpacing.sm
-                            ),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = item.title.ifBlank { "未命名对话" },
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                                ),
-                                color = if (isSelected) colors.accent else colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${item.messageCount} 条消息",
-                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                color = colors.textFaint
-                            )
-                        }
-                        BiliTouchIconButton(
-                            onClick = { onDeleteConversation(item.id) },
-                            contentDescription = "删除对话：${item.title.ifBlank { item.id }}",
-                            tint = colors.textSecondary
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable

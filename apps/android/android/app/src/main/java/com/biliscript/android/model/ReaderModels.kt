@@ -172,7 +172,8 @@ internal data class ActiveTaskItem(
     val progress: String = "",
     val partialText: String = "",
     val partialThinking: String = "",
-    val conversationId: String? = null
+    val conversationId: String? = null,
+    val partialToolSteps: List<ChatToolStep> = emptyList()
 ) {
     companion object {
         fun fromJson(json: JSONObject): ActiveTaskItem = ActiveTaskItem(
@@ -181,7 +182,8 @@ internal data class ActiveTaskItem(
             progress = json.optStringOrDefault("progress", ""),
             partialText = json.optStringOrDefault("partialText", ""),
             partialThinking = json.optStringOrDefault("partialThinking", ""),
-            conversationId = json.optNullableString("conversationId")
+            conversationId = json.optNullableString("conversationId"),
+            partialToolSteps = ChatToolStep.listFromJsonArray(json.optJSONArray("partialToolSteps"))
         )
 
         fun listFromJsonArray(array: JSONArray?): List<ActiveTaskItem> {
@@ -599,7 +601,10 @@ internal sealed interface ReaderUiEvent {
         val toolName: String? = null,
         val toolQuery: String? = null,
         val code: String? = null,
-        val rawEventJson: JSONObject = JSONObject()
+        val rawEventJson: JSONObject = JSONObject(),
+        val toolId: String? = null,
+        val toolStatus: String? = null,
+        val toolSources: List<ChatSearchSourceItem> = emptyList()
     ) : ReaderUiEvent
 
     @Immutable
@@ -682,9 +687,12 @@ internal sealed interface ReaderUiEvent {
                         eventType = stream.optStringOrDefault("type", ""),
                         data = stream.optStringOrDefault("data", ""),
                         toolName = stream.optNullableString("name"),
-                        toolQuery = args?.optNullableString("query"),
+                        toolQuery = args?.optNullableString("query") ?: stream.optNullableString("query"),
                         code = stream.optNullableString("code"),
-                        rawEventJson = JSONObject(stream.toString())
+                        rawEventJson = JSONObject(stream.toString()),
+                        toolId = stream.optNullableString("id"),
+                        toolStatus = stream.optNullableString("status"),
+                        toolSources = ChatSearchSourceItem.listFromJsonArray(stream.optJSONArray("sources"))
                     )
                 }
                 "cancelled" -> Cancelled(clipKey = clipKey, requestId = requestId)

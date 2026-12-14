@@ -1,8 +1,9 @@
 import { runOverviewAnalysis } from "@biliscript/core/ai/analysis-orchestrate";
-import type { ChatPortMessage, ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
+import type { ChatPortMessage, ChatSearchSource, ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import { buildClipOverviewIdentity } from "@biliscript/core/ai/l1-chapter-index";
 import { runLadderChat } from "@biliscript/core/ai/ladder";
-import type { AiContext, DanmakuDigest, ResolvedAiProvider, StreamChatEvent } from "@biliscript/core/ai/types";
+import type { AiContext, ChatMessage, DanmakuDigest, ResolvedAiProvider, StreamChatEvent } from "@biliscript/core/ai/types";
+import type { ConversationId } from "@biliscript/core/shared/brand";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
@@ -17,7 +18,43 @@ import { communityTools, webSearch, type SearchConfig } from "./ai-tools";
 
 declare function __aiEvent(json: string): void;
 
-type GenerationTask = Extract<ReaderTask, { kind: "overview" | "chat" }> & { transcriptMode?: ChatTranscriptMode };
+type GenerationTask = Extract<ReaderTask, { kind: "overview" | "chat" }> & {
+  transcriptMode?: ChatTranscriptMode;
+  thinkingLevel?: string;
+};
+
+type AndroidStreamChatEvent =
+  | StreamChatEvent
+  | {
+      type: "tool-call";
+      id?: string;
+      name: string;
+      args: { query: string };
+      status?: string;
+    }
+  | {
+      type: "tool-result";
+      id?: string;
+      name: string;
+      query: string;
+      status: "done" | "failed" | "cancelled";
+      resultCount?: number;
+      sources: ChatSearchSource[];
+    }
+  | {
+      type: "tool-turn";
+      messages: ChatMessage[];
+    };
+
+type AndroidReaderTaskEvent =
+  | Exclude<ReaderTaskEvent, { type: "chat" }>
+  | {
+      clipKey: string;
+      requestId: string;
+      type: "chat";
+      conversationId: ConversationId;
+      event: AndroidStreamChatEvent;
+    };
 
 export interface GenerationConfig {
   settings: Partial<KnownSettings>;
@@ -31,7 +68,7 @@ export function abortGeneration() {
   active?.abort();
 }
 
-function chatEvent(message: ChatPortMessage): StreamChatEvent | undefined {
+function chatEvent(message: ChatPortMessage): AndroidStreamChatEvent | undefined {
   switch (message.type) {
     case "token-batch":
       return { type: "token", data: message.data.join("") };
@@ -41,11 +78,34 @@ function chatEvent(message: ChatPortMessage): StreamChatEvent | undefined {
     case "stream-reset":
     case "done":
       return message;
-    case "tool-status":
+    case "tool-status": {
+      const toolName = message.tool === "custom_tool" ? message.toolName : (message.tool ?? "web_search");
+      const query = message.query ?? "";
       if (message.status === "searching") {
-        return { type: "tool-call", name: message.tool ?? "web_search", args: { query: message.query } };
+        return {
+          type: "tool-call",
+          ...(message.callId ? { id: message.callId } : {}),
+          name: toolName,
+          args: { query },
+          status: "searching"
+        };
       }
-      return;
+      const sources: ChatSearchSource[] =
+        "sources" in message && Array.isArray(message.sources) ? message.sources : [];
+      const resultCount =
+        "resultCount" in message && typeof message.resultCount === "number" ? message.resultCount : undefined;
+      return {
+        type: "tool-result",
+        ...(message.callId ? { id: message.callId } : {}),
+        name: toolName,
+        query,
+        status: message.status,
+        ...(resultCount !== undefined ? { resultCount } : {}),
+        sources
+      };
+    }
+    case "tool-turn":
+      return { type: "tool-turn", messages: message.messages };
     case "stopped":
       throw new Error(message.reason);
     case "error":
@@ -98,7 +158,7 @@ export async function generate(
     }
     return text;
   }
-  function emit(event: ReaderTaskEvent) {
+  function emit(event: AndroidReaderTaskEvent) {
     signal.throwIfAborted();
     __aiEvent(JSON.stringify(event));
   }
@@ -139,7 +199,12 @@ export async function generate(
 
     const { conversationId, messages } = task;
     const user = messages.at(-1);
-    if (user?.role !== "user" || !user.content.trim()) throw new Error("请输入提问内容后重试。");
+    const hasImages = Array.isArray(user?.role === "user" ? user.images : undefined) && (user?.role === "user" ? (user.images?.length ?? 0) > 0 : false);
+    const hasAttachments = Array.isArray(user?.role === "user" ? user.attachments : undefined) && (user?.role === "user" ? (user.attachments?.length ?? 0) > 0 : false);
+    if (user?.role !== "user" || (!user.content.trim() && !hasImages && !hasAttachments)) {
+      throw new Error("请输入提问内容后重试。");
+    }
+    const effectiveThinkingLevel = task.thinkingLevel || settings.aiThinkingLevel;
     const reportTurnDanmakuDigest = (digest: DanmakuDigest | null | undefined): void => {
       const compact = compactDanmakuDigest(digest);
       if (compact && onDanmakuDigest) {
@@ -168,11 +233,12 @@ export async function generate(
           danmakuStatus: chatDanmakuDigest ? "present" : "empty",
           aiSystemPrompt: settings.aiSystemPrompt
         },
-        prompt: user.content,
+        prompt: user.content.trim() || "请分析附加内容。",
+        images: user.images,
         attachments: user.attachments,
         history: messages.slice(0, -1),
         ...(task.transcriptMode ? { transcriptMode: task.transcriptMode } : {}),
-        thinkingLevel: settings.aiThinkingLevel
+        thinkingLevel: effectiveThinkingLevel
       },
       provider,
       signal,

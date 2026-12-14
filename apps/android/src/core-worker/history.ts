@@ -152,10 +152,15 @@ export function createHistory(storage: StoragePort) {
       const previous = await loadConversation(clipKey, id);
       const now = Date.now();
       const previousDanmaku = compactDanmakuDigest(previous?.danmakuDigest);
+      const firstUser = messages.find(item => item.role === "user");
+      const rawTitle = (firstUser && "userInput" in firstUser && typeof firstUser.userInput === "string" && firstUser.userInput.trim())
+        || firstUser?.content?.trim()
+        || messages[0]?.content?.trim()
+        || "新对话";
       conversation = {
         ...previous, kind: "chat", id, contextKey: clipKey, isVideoContext: true, messages,
         contextRef: buildAiContextRef(clip), contextTitle: clip.title ?? "", contextUrl: clip.url ?? "",
-        title: previous?.title || messages[0]?.content.slice(0, 48) || "新对话",
+        title: previous?.title || rawTitle.slice(0, 48) || "新对话",
         createdAt: previous?.createdAt ?? now, updatedAt: now,
         ...(previousDanmaku ? { danmakuDigest: previousDanmaku } : {})
       };
@@ -167,7 +172,7 @@ export function createHistory(storage: StoragePort) {
   async function finish(
     clipKey: string,
     kind: "overview" | "chat",
-    result: OverviewAnalysis | ChatSessionMessage | null,
+    result: OverviewAnalysis | ChatSessionMessage | ChatSessionMessage[] | null,
     transcriptMode?: ChatTranscriptMode,
     danmakuDigest?: unknown
   ) {
@@ -177,7 +182,10 @@ export function createHistory(storage: StoragePort) {
     pending.delete(key);
     try {
       if (!result) return;
-      if (job.conversation && "role" in result) {
+      const appendedMessages = Array.isArray(result)
+        ? result.filter((item): item is ChatSessionMessage => Boolean(item && typeof item === "object" && "role" in item))
+        : ("role" in result ? [result] : null);
+      if (job.conversation && appendedMessages && appendedMessages.length > 0) {
         const conversation = job.conversation;
         const turnDanmaku = compactDanmakuDigest(danmakuDigest);
         const nextDanmaku = turnDanmaku ?? compactDanmakuDigest(conversation.danmakuDigest);
@@ -185,10 +193,10 @@ export function createHistory(storage: StoragePort) {
           ...conversation,
           ...(transcriptMode ? { transcriptMode } : {}),
           ...(nextDanmaku ? { danmakuDigest: nextDanmaku } : {}),
-          messages: [...conversation.messages, result],
+          messages: [...conversation.messages, ...appendedMessages],
           updatedAt: Date.now()
         });
-      } else if (kind === "overview") {
+      } else if (kind === "overview" && !Array.isArray(result) && !("role" in result)) {
         await storage.writeCacheEntry(key, result, { family: overviewFamily, clipKey });
       }
     } finally {
