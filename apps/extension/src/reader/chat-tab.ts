@@ -1065,6 +1065,7 @@ const batchController = createBatchSummaryController({
 
 const batchUi = createChatBatchUi({
   triggerBtn: els.batchBtn,
+  exitFocusTarget: els.moreBtn ?? els.batchBtn,
   popoverEl: els.batchPopover,
   barEl: els.batchBar,
   surfaceStack,

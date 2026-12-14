@@ -185,10 +185,9 @@ describe("组合根装配与懒加载边界", () => {
     const tools = document.querySelector(".biliscript-reading-tabs-tools")!;
     expect(Array.from(tools.children).map((node) => (node as HTMLElement).id)).toEqual([
       ids.readingOverviewExportBtn,
-      ids.readingChatBatchBtn,
-      ids.readingChatBatchPopover,
       ids.readingChatMoreBtn,
-      ids.readingChatMoreMenu
+      ids.readingChatMoreMenu,
+      ids.readingChatBatchPopover
     ]);
     expect(document.querySelectorAll(".biliscript-reading-tab")).toHaveLength(3);
     expect(document.getElementById(ids.readingChatNoteDraftBtn)?.hidden).toBe(true);
@@ -199,11 +198,24 @@ describe("组合根装配与懒加载边界", () => {
     expect(moreActionBtns.map((btn) => btn.id)).toEqual([
       ids.readingChatNewBtn,
       ids.readingChatHistoryBtn,
-      ids.readingChatMoreNoteDraftBtn
+      ids.readingChatMoreNoteDraftBtn,
+      ids.readingChatBatchBtn
     ]);
     expect(moreMenu.querySelector(`#${ids.readingChatNewBtn}`)?.textContent).toContain("开启新会话");
     expect(moreMenu.querySelector(`#${ids.readingChatHistoryBtn}`)?.textContent).toContain("历史对话");
     expect(moreMenu.querySelector(`#${ids.readingChatMoreNoteDraftBtn}`)?.textContent).toContain("笔记草稿");
+    expect(moreMenu.querySelector(`#${ids.readingChatBatchBtn}`)?.textContent).toContain("批量总结");
+    const moreBtn = document.getElementById(ids.readingChatMoreBtn) as HTMLButtonElement;
+    const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
+    const batchPopover = document.getElementById(ids.readingChatBatchPopover) as HTMLElement;
+    moreBtn.click();
+    expect(moreMenu.hidden).toBe(false);
+    batchBtn.click();
+    expect(moreMenu.hidden).toBe(true);
+    expect(batchPopover.hidden).toBe(false);
+    batchPopover.querySelector<HTMLButtonElement>('[data-batch-form-action="close"]')?.click();
+    expect(batchPopover.hidden).toBe(true);
+    expect(document.activeElement).toBe(moreBtn);
     expect(document.getElementById(ids.readingChatMoreNoteDraftBtn)?.hidden).toBe(false);
     expect(moreMenu.querySelector(".biliscript-reading-chat-more-actions")).not.toBeNull();
     expect(document.getElementById(ids.readingChatDisplaySettingsBtn)?.textContent).toBe("更多显示设置");

@@ -43,7 +43,10 @@ import { ensureReaderChatStyles, ensureReaderSettingsStyles } from "../shared/st
 import { withReader } from "./reader-gate.js";
 import { reportTabIntent, subscribeUiCommand, type UiSettingsTarget } from "../reader/reader-bus.js";
 import { buildChatTabBodyHtml } from "../reader/chat-template.js";
-import { buildChatBatchTriggerHtml } from "@biliscript/reader/reader/chat-batch-ui";
+import {
+  buildChatBatchMenuItemHtml,
+  buildChatBatchPopoverHtml
+} from "@biliscript/reader/reader/chat-batch-ui";
 import { buildReaderTabsHtml } from "@biliscript/reader/reader/tabs";
 import { buildSubtitleTabBodyHtml, bindSubtitleTabEvents } from "../reader/subtitle-tab-ui.js";
 import { buildExplainPopHtml, buildExplainCardHostHtml, bindReadingExplainEvents } from "../reader/explain-pop-ui.js";
@@ -94,6 +97,7 @@ export function buildUiHtml(): string {
     state.clip.site === "youtube" || detectActiveSite() === "youtube" ? "youtube" : "bilibili";
   const siteCaps = getSiteCapabilities(activeSite);
   const themeView = themeButtonView(state.reader.readingTheme, state.reader.readingThemeMode);
+  const supportsBatchSummary = Boolean(capabilities.supportsBatchSummary && siteCaps.supportsBatchSummary);
   const detachHiddenAttr = state.settings?.showReaderDetachButton === false ? " hidden" : "";
   const themeHiddenAttr = state.settings?.showReaderThemeButton === false ? " hidden" : "";
   return `
@@ -141,7 +145,6 @@ export function buildUiHtml(): string {
               ${buildReaderTabsHtml()}
               <div class="biliscript-reading-tabs-tools">
                 ${buildOverviewExportButtonHtml()}
-                ${capabilities.supportsBatchSummary && siteCaps.supportsBatchSummary ? buildChatBatchTriggerHtml() : ""}
                 <button id="${ids.readingChatMoreBtn}" type="button" class="biliscript-reading-icon-btn" title="${CHAT_MORE_LABEL_EMPTY_DRAFT}" aria-label="${CHAT_MORE_LABEL_EMPTY_DRAFT}" aria-haspopup="true" aria-controls="${ids.readingChatMoreMenu}" aria-expanded="false">
                   ${renderUiIcon("moreVertical")}
                 </button>
@@ -158,7 +161,7 @@ export function buildUiHtml(): string {
                     <button id="${ids.readingChatMoreNoteDraftBtn}" type="button" class="biliscript-reading-chat-more-item">
                       ${renderUiIcon("notebookPen")}
                       <span>笔记草稿</span>
-                    </button>
+                    </button>${supportsBatchSummary ? buildChatBatchMenuItemHtml() : ""}
                   </div>
                   <div class="biliscript-reading-chat-more-typography">${buildChatMoreSliderRowHtml("chatLineHeight", {
                     inputId: ids.readingChatLineHeight,
@@ -177,6 +180,7 @@ export function buildUiHtml(): string {
                   </div>
                   <button id="${ids.readingChatDisplaySettingsBtn}" type="button" class="biliscript-reading-chat-more-item">更多显示设置</button>
                 </div>
+                ${supportsBatchSummary ? buildChatBatchPopoverHtml() : ""}
               </div>
             </div>
 

@@ -356,7 +356,6 @@
 
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-more-btn,
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-more-menu,
-  .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-batch-btn,
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-batch-popover,
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-overview.is-active)) #biliscript-reading-overview-export-btn {
     display: none;

@@ -12,12 +12,17 @@ import { isElementNode } from "../shared/cross-doc.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 
-export function buildChatBatchTriggerHtml(): string {
+export function buildChatBatchMenuItemHtml(): string {
   return `
-    <button id="${ids.readingChatBatchBtn}" type="button" class="biliscript-reading-icon-btn chat-batch-trigger" title="批量总结" aria-label="批量总结" aria-haspopup="dialog" aria-controls="${ids.readingChatBatchPopover}" aria-expanded="false">
-      ${renderUiIcon("sparkle")}
-      <span class="chat-batch-trigger-dot" aria-hidden="true"></span>
-    </button>
+                    <button id="${ids.readingChatBatchBtn}" type="button" class="biliscript-reading-chat-more-item chat-batch-trigger" aria-haspopup="dialog" aria-controls="${ids.readingChatBatchPopover}" aria-expanded="false">
+                      ${renderUiIcon("sparkle")}
+                      <span>批量总结</span>
+                      <span class="chat-batch-trigger-dot" aria-hidden="true"></span>
+                    </button>`;
+}
+
+export function buildChatBatchPopoverHtml(): string {
+  return `
     <div id="${ids.readingChatBatchPopover}" class="biliscript-reading-chat-batch-popover" role="dialog" aria-label="批量总结配置" hidden>
       <div class="chat-batch-popover-head">
         <span class="chat-batch-popover-title">批量总结</span>
@@ -66,6 +71,7 @@ export function buildChatBatchBarHtml(): string {
 
 export interface CreateChatBatchUiDeps {
   triggerBtn: HTMLButtonElement | null;
+  exitFocusTarget?: HTMLElement | null;
   popoverEl: HTMLElement | null;
   barEl: HTMLElement | null;
   surfaceStack?: ChatSurfaceStack;
@@ -258,7 +264,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     deps.triggerBtn?.classList.remove("is-active");
     deps.triggerBtn?.setAttribute("aria-expanded", "false");
     if (restoreFocus) {
-      deps.triggerBtn?.focus({ preventScroll: true });
+      (deps.exitFocusTarget ?? deps.triggerBtn)?.focus({ preventScroll: true });
     }
   }
 
@@ -322,6 +328,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
         kind: "popover",
         element: deps.popoverEl,
         trigger: deps.triggerBtn,
+        exitFocusTarget: deps.exitFocusTarget ?? deps.triggerBtn,
         triggerActiveClass: "is-active",
         fallbackOrigin: "top right",
         escPriority: 20,

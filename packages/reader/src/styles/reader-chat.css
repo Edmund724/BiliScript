@@ -498,18 +498,17 @@
     pointer-events: none;
   }
 
-  .chat-batch-trigger {
-    position: relative;
-  }
-
   .chat-batch-trigger.is-batch-active {
     color: var(--biliscript-reader-accent);
   }
 
+  .chat-batch-trigger.is-batch-active svg {
+    color: var(--biliscript-reader-accent);
+  }
+
   .chat-batch-trigger-dot {
-    position: absolute;
-    top: 5px;
-    right: 5px;
+    margin-left: auto;
+    flex-shrink: 0;
     width: 6px;
     height: 6px;
     border-radius: var(--biliscript-radius-circle);

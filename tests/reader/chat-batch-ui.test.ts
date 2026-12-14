@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBatchSummaryStateMachine } from "@biliscript/core/ai/batch-summary";
 import {
   buildChatBatchBarHtml,
-  buildChatBatchTriggerHtml,
+  buildChatBatchMenuItemHtml,
+  buildChatBatchPopoverHtml,
   createChatBatchUi
 } from "../../packages/reader/src/reader/chat-batch-ui.js";
 import { createChatSurfaceStack } from "../../packages/reader/src/reader/chat-popovers.js";
@@ -16,7 +17,8 @@ afterEach(() => {
 function mountBatchUi(overrides: Partial<Parameters<typeof createChatBatchUi>[0]> = {}) {
   document.body.innerHTML = `
     <div id="host">
-      ${buildChatBatchTriggerHtml()}
+      ${buildChatBatchMenuItemHtml()}
+      ${buildChatBatchPopoverHtml()}
       ${buildChatBatchBarHtml()}
     </div>
   `;
