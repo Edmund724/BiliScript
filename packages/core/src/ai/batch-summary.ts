@@ -1,7 +1,12 @@
-import { extractBvid } from "../bilibili/video-id-shared.js";
+import {
+  computeCurrentClipSignature,
+  extractBvid,
+  extractPageIndexFromUrl,
+  extractVideoId
+} from "../bilibili/video-id-shared.js";
 import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "../settings/current-default-prompts.js";
 import { shouldAutoTranscribeOnDemand } from "../settings/validators.js";
-import type { SiteId } from "../shared/site.js";
+import { detectSiteFromUrl, type SiteId } from "../shared/site.js";
 
 export type BatchSummaryStatus = "idle" | "running" | "paused" | "completed" | "stopped";
 
@@ -163,8 +168,11 @@ export function validateBatchSummaryConfig(
 }
 
 export function buildBatchVideoKey(video: BatchVideoDescriptor): string {
-  const site: SiteId = video.site === "youtube" ? "youtube" : "bilibili";
-  const bvid = String(video.bvid || "").trim() || extractBvid(String(video.url || ""));
+  const site: SiteId =
+    video.site === "youtube" || (!video.site && detectSiteFromUrl(video.url) === "youtube")
+      ? "youtube"
+      : "bilibili";
+  const bvid = String(video.bvid || "").trim() || extractVideoId(String(video.url || ""));
   const pageIndex =
     typeof video.pageIndex === "number" && Number.isInteger(video.pageIndex) && video.pageIndex >= 1
       ? video.pageIndex
@@ -183,6 +191,90 @@ export function buildBatchVideoKey(video: BatchVideoDescriptor): string {
   }
   const url = String(video.url || "").trim();
   return url ? `${site}:url:${url}` : `${site}:unknown`;
+}
+
+function normalizeValidVideoKey(key: unknown): string {
+  const text = String(key ?? "").trim();
+  if (!text || text === "unknown" || text.endsWith(":unknown")) {
+    return "";
+  }
+  return text;
+}
+
+function isMeaningfulClipSignature(sig: string): boolean {
+  const text = sig.trim();
+  return Boolean(text) && !text.startsWith("|") && !text.endsWith("||") && text !== "youtube||yt";
+}
+
+export function hasIdentifiableBatchVideo(video: BatchVideoDescriptor): boolean {
+  if (String(video.bvid || "").trim() || extractVideoId(String(video.url || ""))) {
+    return true;
+  }
+  if (String(video.aid || "").trim() && String(video.cid || "").trim()) {
+    return true;
+  }
+  const sig =
+    String(video.signature || "").trim() ||
+    (video.url ? computeCurrentClipSignature(String(video.url)) : "");
+  return isMeaningfulClipSignature(sig);
+}
+
+export function doesBatchItemMatchVideo(
+  item: Pick<BatchSummaryItem, "videoKey" | "bvid" | "pageIndex" | "url">,
+  video: BatchVideoDescriptor
+): boolean {
+  const itemSite: SiteId =
+    item.videoKey.startsWith("youtube:") || detectSiteFromUrl(item.url) === "youtube"
+      ? "youtube"
+      : "bilibili";
+  const videoSite: SiteId =
+    video.site === "youtube" || (!video.site && detectSiteFromUrl(video.url) === "youtube")
+      ? "youtube"
+      : "bilibili";
+  if (itemSite !== videoSite) {
+    return false;
+  }
+
+  const itemKey = normalizeValidVideoKey(
+    item.videoKey ||
+      buildBatchVideoKey({
+        site: itemSite,
+        bvid: item.bvid,
+        pageIndex: item.pageIndex,
+        url: item.url
+      })
+  );
+  const currentKey = normalizeValidVideoKey(buildBatchVideoKey(video));
+  if (itemKey && currentKey && itemKey === currentKey) {
+    return true;
+  }
+
+  const itemId = String(item.bvid || "").trim() || extractVideoId(String(item.url || ""));
+  const currentId = String(video.bvid || "").trim() || extractVideoId(String(video.url || ""));
+  if (itemId && currentId) {
+    if (itemId !== currentId) {
+      return false;
+    }
+    if (itemSite === "youtube") {
+      return true;
+    }
+    const itemPage = Number.isInteger(item.pageIndex) && item.pageIndex >= 1 ? item.pageIndex : 1;
+    const currentPage =
+      typeof video.pageIndex === "number" && Number.isInteger(video.pageIndex) && video.pageIndex >= 1
+        ? video.pageIndex
+        : extractPageIndexFromUrl(String(video.url || ""));
+    return itemPage === currentPage;
+  }
+
+  const itemSig = item.url ? computeCurrentClipSignature(item.url) : "";
+  const currentSig =
+    String(video.signature || "").trim() ||
+    (video.url ? computeCurrentClipSignature(String(video.url)) : "");
+  if (isMeaningfulClipSignature(itemSig) && isMeaningfulClipSignature(currentSig)) {
+    return itemSig === currentSig;
+  }
+
+  return false;
 }
 
 export function doesVideoMatchStopBvid(
@@ -244,7 +336,7 @@ export function createBatchSummaryStateMachine(
 
   function toCurrentItem(video: BatchVideoDescriptor, stage: BatchItemStage): BatchCurrentItem {
     const videoKey = buildBatchVideoKey(video);
-    const bvid = String(video.bvid || "").trim() || extractBvid(String(video.url || ""));
+    const bvid = String(video.bvid || "").trim() || extractVideoId(String(video.url || ""));
     const pageIndex =
       typeof video.pageIndex === "number" && Number.isInteger(video.pageIndex) && video.pageIndex >= 1
         ? video.pageIndex

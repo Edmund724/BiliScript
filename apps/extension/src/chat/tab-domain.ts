@@ -130,6 +130,7 @@ export interface CreateChatTabDomainDeps {
   storage?: StorageArea;
   clip: () => Partial<ClipState>;
   settings: () => Partial<Settings>;
+  getPageUrl?: () => string;
   fetchContext?: ContextFetch;
   isSessionClosed: () => boolean;
   isReaderTranscribing: () => boolean;
@@ -193,6 +194,7 @@ export interface CreateChatTabDomainDeps {
   }) => Promise<{ hotComments?: HotCommentsResult; danmaku?: DanmakuResult }>;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
   onTurnFailed?: (info: FailedChatTurnInfo) => void;
+  onLiveContextSynced?: () => void;
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
   consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
@@ -350,7 +352,13 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     }
     const renderSeqBefore = contextLoadRenderSeq;
     const ok = await contextLoad.loadContextState({ forceRefresh, silent: true, preserveInput }).catch(() => false);
-    if (deps.isSessionClosed() || isPinnedContextStrict(chatSessionState.currentConversationMeta) || runtime.isTurnActive()) {
+    if (deps.isSessionClosed() || runtime.isTurnActive()) {
+      return;
+    }
+    if (ok) {
+      deps.onLiveContextSynced?.();
+    }
+    if (isPinnedContextStrict(chatSessionState.currentConversationMeta)) {
       return;
     }
     if (ok && contextLoadRenderSeq > renderSeqBefore) {
@@ -492,7 +500,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
       deps.fetchContext ??
       createInProcessContextFetch({
         clip: deps.clip,
-        settings: deps.settings
+        settings: deps.settings,
+        ...(deps.getPageUrl !== undefined ? { url: deps.getPageUrl } : {})
       }),
     renderHistoryList: deps.renderHistoryList,
     renderInitialState: () => {

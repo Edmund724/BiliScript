@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import type { BatchSummaryConfig, BatchSummarySnapshot } from "@biliscript/core/ai/batch-summary";
+import {
+  doesBatchItemMatchVideo,
+  hasIdentifiableBatchVideo,
+  type BatchSummaryConfig,
+  type BatchSummarySnapshot
+} from "@biliscript/core/ai/batch-summary";
+import { resolveSafeVideoNavigationUrl } from "@biliscript/core/bilibili/video-id-shared";
 import type { AsrAutoFallbackMode } from "@biliscript/core/settings/defaults";
 import {
   createBatchSummaryController,
@@ -486,5 +492,88 @@ describe("batch-summary-controller 编排与全终止条件", () => {
     expect(capturedAsrSignal?.aborted).toBe(true);
     expect(h.controller.getSnapshot()?.status).toBe("stopped");
     expect(h.controller.getSnapshot()?.stopReason).toBe("user-stopped");
+  });
+
+  it("跳过已存在总结的批次条目必须携带命中的 conversationId（#233）", async () => {
+    const playlist = [makeVideo(1), makeVideo(2)];
+    const h = makePlaylistHarness(playlist, {
+      existingByBvid: { BV1batch00001: "conv-existing-1" }
+    });
+
+    h.controller.start({ ...BASE_CONFIG, overwriteExisting: false });
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+
+    const items = h.controller.getSnapshot()?.items ?? [];
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      bvid: "BV1batch00001",
+      outcome: "skipped",
+      reason: "已有历史总结",
+      conversationId: "conv-existing-1"
+    });
+    expect(items[1]).toMatchObject({
+      bvid: "BV1batch00002",
+      outcome: "success",
+      conversationId: "conv-BV1batch00002"
+    });
+  });
+
+  it("resolveSafeVideoNavigationUrl 与 doesBatchItemMatchVideo 校验安全协议并准确区分分 P 与站点（#233）", () => {
+    expect(resolveSafeVideoNavigationUrl("https://www.bilibili.com/video/BV1batch00001/?p=2")).toBe(
+      "https://www.bilibili.com/video/BV1batch00001/?p=2"
+    );
+    expect(resolveSafeVideoNavigationUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe(
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    );
+    expect(resolveSafeVideoNavigationUrl("javascript:alert(1)")).toBeNull();
+    expect(resolveSafeVideoNavigationUrl("data:text/html,1")).toBeNull();
+    expect(resolveSafeVideoNavigationUrl("https://evil.example.com/video/BV1batch00001/")).toBeNull();
+    expect(resolveSafeVideoNavigationUrl("")).toBeNull();
+
+    const biliP1 = {
+      videoKey: "bilibili:BV1batch00001:p1",
+      bvid: "BV1batch00001",
+      pageIndex: 1,
+      url: "https://www.bilibili.com/video/BV1batch00001/?p=1"
+    };
+    expect(
+      doesBatchItemMatchVideo(biliP1, {
+        site: "bilibili",
+        bvid: "BV1batch00001",
+        pageIndex: 1,
+        url: "https://www.bilibili.com/video/BV1batch00001/?spm_id_from=333"
+      })
+    ).toBe(true);
+    expect(
+      doesBatchItemMatchVideo(biliP1, {
+        site: "bilibili",
+        bvid: "BV1batch00001",
+        pageIndex: 2,
+        url: "https://www.bilibili.com/video/BV1batch00001/?p=2"
+      })
+    ).toBe(false);
+
+    const ytItem = {
+      videoKey: "youtube:dQw4w9WgXcQ",
+      bvid: "dQw4w9WgXcQ",
+      pageIndex: 1,
+      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    };
+    expect(
+      doesBatchItemMatchVideo(ytItem, {
+        site: "youtube",
+        url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"
+      })
+    ).toBe(true);
+    expect(
+      doesBatchItemMatchVideo(ytItem, {
+        site: "youtube",
+        url: "https://www.youtube.com/shorts/otherVideoId"
+      })
+    ).toBe(false);
+    expect(hasIdentifiableBatchVideo({ site: "bilibili", url: "https://www.bilibili.com/list/watchlater" })).toBe(
+      false
+    );
+    expect(hasIdentifiableBatchVideo({ site: "bilibili", bvid: "BV1batch00001" })).toBe(true);
   });
 });

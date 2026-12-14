@@ -23,6 +23,7 @@ export interface SidePanelBridgeRuntime {
   sendPlayerCommand(payload: SidePanelPlayerCommand): Promise<SidePanelPlaybackState | null>;
   canAdvanceToNextVideo(): Promise<boolean>;
   advanceToNextVideo(): Promise<PlayerAdvanceResult>;
+  navigateVideoTab(url: string): Promise<boolean>;
   setAutoAsrSuppressed(suppressed: boolean): Promise<void>;
   fetchSubtitles(options?: {
     forceRefresh?: boolean;

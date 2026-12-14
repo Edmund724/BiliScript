@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseConversationId } from "@biliscript/core/shared/brand";
 import type { DanmakuDigest } from "@biliscript/core/shared/video-dto";
 import { createSubtitleIdbStore, type SubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
@@ -522,6 +523,7 @@ describe("桌面端 AI 对话顶栏批量总结端到端集成（#230）", () =>
         });
         return { triggered: true };
       },
+      navigateVideoTab: async () => true,
       setAutoAsrSuppressed: async (suppressed: boolean) => {
         remoteSuppressedCalls.push(suppressed);
       },
@@ -621,6 +623,7 @@ describe("桌面端 AI 对话顶栏批量总结端到端集成（#230）", () =>
       sendPlayerCommand: async () => null,
       canAdvanceToNextVideo: async () => false,
       advanceToNextVideo: async () => ({ triggered: false, reason: "no-next-button" }),
+      navigateVideoTab: async () => true,
       setAutoAsrSuppressed: async (suppressed: boolean) => {
         remoteSuppressedCalls.push(suppressed);
       },
@@ -716,6 +719,7 @@ describe("桌面端 AI 对话顶栏批量总结端到端集成（#230）", () =>
       sendPlayerCommand: async () => null,
       canAdvanceToNextVideo: async () => true,
       advanceToNextVideo: advanceSpy,
+      navigateVideoTab: async () => true,
       setAutoAsrSuppressed: async (suppressed: boolean) => {
         remoteSuppressedCalls.push(suppressed);
       },
@@ -773,6 +777,462 @@ describe("桌面端 AI 对话顶栏批量总结端到端集成（#230）", () =>
       expect(readerBus.isAutoAsrOnOpenSuppressed()).toBe(false);
       expect(remoteSuppressedCalls).toEqual([true, false]);
       expect(advanceSpy).not.toHaveBeenCalled();
+    } finally {
+      unregisterBridge();
+      delete document.documentElement.dataset.biliscriptSidePanel;
+    }
+  });
+});
+
+describe("原生侧边栏批量汇总清单跨视频原位跳转与复查闭环（#233）", () => {
+  it("点击非当前视频原位导航绑定 tab 且侧栏地址不变、汇总清单常驻、目标就绪后精准定位成功/已存在跳过对应对话，点击当前视频原地打开不刷新", async () => {
+    const { registerSidePanelBridgeRuntime } = await import(
+      "../../apps/extension/src/shared/side-panel-runtime-hooks.js"
+    );
+    const { chatSessionState } = await import("@biliscript/reader/chat/chat-state");
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+
+    interface MockVideoSpec {
+      url: string;
+      bvid: string;
+      cid: string;
+      pageIndex: number;
+      title: string;
+      signature: string;
+      subtitleFetchState: "ready" | "empty";
+      subtitleContent?: string;
+    }
+
+    const videos: MockVideoSpec[] = [
+      {
+        url: "https://www.bilibili.com/video/BV1rev0000001/?p=1",
+        bvid: "BV1rev0000001",
+        cid: "701",
+        pageIndex: 1,
+        title: "已有总结第一集",
+        signature: "BV1rev0000001|1",
+        subtitleFetchState: "ready",
+        subtitleContent: "第一集字幕"
+      },
+      {
+        url: "https://www.bilibili.com/video/BV1rev0000002/?p=1",
+        bvid: "BV1rev0000002",
+        cid: "702",
+        pageIndex: 1,
+        title: "新总结第二集",
+        signature: "BV1rev0000002|1",
+        subtitleFetchState: "ready",
+        subtitleContent: "第二集字幕"
+      },
+      {
+        url: "https://www.bilibili.com/video/BV1rev0000003/?p=1",
+        bvid: "BV1rev0000003",
+        cid: "703",
+        pageIndex: 1,
+        title: "无字幕第三集",
+        signature: "BV1rev0000003|1",
+        subtitleFetchState: "empty"
+      }
+    ];
+
+    const existingConvId = parseConversationId("conv-existing-v1")!;
+    await conversationStorage.saveConversationEntry(
+      {
+        id: existingConvId,
+        kind: "chat",
+        title: "已有历史总结（第一集）",
+        contextKey: "video:BV1rev0000001|701",
+        contextTitle: "已有总结第一集",
+        contextUrl: videos[0]!.url,
+        isVideoContext: true,
+        createdAt: 1000,
+        updatedAt: 1000,
+        contextRef: {
+          site: "bilibili",
+          bvid: "BV1rev0000001",
+          cid: "701",
+          pageIndex: 1,
+          title: "已有总结第一集",
+          url: videos[0]!.url
+        },
+        messages: [
+          { role: "user", content: "总结第一集" },
+          { role: "assistant", content: "这是第一集既有历史总结内容" }
+        ]
+      },
+      { storage: storageLocal }
+    );
+
+    let activeVideoUrl = videos[0]!.url;
+    let cursor = 0;
+    const navigatedUrls: string[] = [];
+    const applyVideoToSidePanel = (spec: MockVideoSpec, opts: { emitSwitch?: boolean } = {}) => {
+      activeVideoUrl = spec.url;
+      state.clip.site = "bilibili";
+      state.clip.currentUrl = spec.url;
+      state.clip.currentClipSignature = spec.signature;
+      state.clip.bvid = spec.bvid;
+      state.clip.cid = spec.cid;
+      state.clip.pageIndex = spec.pageIndex;
+      state.clip.title = spec.title;
+      state.clip.subtitleFetchState = spec.subtitleFetchState;
+      state.clip.noSubtitleReason = null;
+      state.clip.subtitleBody = spec.subtitleContent
+        ? [{ from: 0, to: 15, content: spec.subtitleContent }]
+        : [];
+      if (opts.emitSwitch) {
+        contentEventBus.emit("clip:switch-start", {
+          url: spec.url,
+          signature: spec.signature,
+          runId: Date.now()
+        });
+        contentEventBus.emit("host:url-change", { url: spec.url });
+        contentEventBus.emit("clip:switch-settled", {
+          url: spec.url,
+          signature: spec.signature
+        });
+      }
+    };
+
+    const unregisterBridge = registerSidePanelBridgeRuntime({
+      tabId: 601,
+      getVideoUrl: () => activeVideoUrl,
+      getPlaybackState: () => ({
+        currentTime: 0,
+        duration: 120,
+        paused: false,
+        playbackRate: 1,
+        loopRange: null
+      }),
+      subscribePlayback: () => () => {},
+      sendPlayerCommand: async () => null,
+      canAdvanceToNextVideo: async () => cursor + 1 < videos.length,
+      advanceToNextVideo: async () => {
+        if (cursor + 1 >= videos.length) {
+          return { triggered: false, reason: "no-next-button" };
+        }
+        cursor += 1;
+        applyVideoToSidePanel(videos[cursor]!, { emitSwitch: true });
+        return { triggered: true };
+      },
+      navigateVideoTab: async (url: string) => {
+        navigatedUrls.push(url);
+        const target = videos.find((v) => v.url === url);
+        if (target) {
+          setTimeout(() => {
+            applyVideoToSidePanel(target, { emitSwitch: true });
+          }, 0);
+        }
+        return true;
+      },
+      setAutoAsrSuppressed: async () => {},
+      fetchSubtitles: async () => null,
+      fetchComments: async () => null,
+      syncPlayerSubtitles: async () => {},
+      resolveAudioSource: async () => null,
+      captureScreenshot: async () => ({ ok: true, result: { kind: "cancel", reason: "user" } }),
+      cancelScreenshot: async () => {},
+      captureVideoFrames: async () => [],
+      getLiveStatus: () => ({
+        state: "idle",
+        reconnecting: false,
+        muted: false,
+        outputMuted: false,
+        textToolRecords: []
+      }),
+      subscribeLiveStatus: () => () => {},
+      sendLiveAction: async () => null
+    });
+
+    try {
+      const panelHref = "https://www.bilibili.com/side-panel.html";
+      setLocationUrl(panelHref);
+      applyVideoToSidePanel(videos[0]!);
+      uiRenderer.ensureUiReady({ forceRecreate: true });
+
+      const chat = await lazyChat.ensureReaderChatTab();
+      await chat.ensureChatTabActivated();
+      const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
+      const popover = document.getElementById(ids.readingChatBatchPopover) as HTMLElement;
+      const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
+
+      batchBtn.click();
+      popover.querySelector<HTMLInputElement>('[data-batch-field="skipNoSubtitle"]')!.checked = true;
+      popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
+        new Event("submit", { cancelable: true, bubbles: true })
+      );
+
+      await vi.waitFor(() => {
+        expect(bar.dataset.state).toBe("completed");
+      });
+
+      expect(bar.textContent).toContain("成功 1 · 跳过 2 · 失败 0");
+      const summaryItems = () => bar.querySelectorAll<HTMLButtonElement>(".chat-batch-summary-item");
+      expect(summaryItems()).toHaveLength(3);
+
+      const newerV1ConvId = parseConversationId("conv-newer-v1")!;
+      await conversationStorage.saveConversationEntry(
+        {
+          id: newerV1ConvId,
+          kind: "chat",
+          title: "第一集后续新对话",
+          contextKey: "video:BV1rev0000001|701",
+          contextTitle: "已有总结第一集",
+          contextUrl: videos[0]!.url,
+          isVideoContext: true,
+          createdAt: 9999999999999,
+          updatedAt: 9999999999999,
+          contextRef: {
+            site: "bilibili",
+            bvid: "BV1rev0000001",
+            cid: "701",
+            pageIndex: 1,
+            title: "已有总结第一集",
+            url: videos[0]!.url
+          },
+          messages: [
+            { role: "user", content: "随便聊聊" },
+            { role: "assistant", content: "这是第一集更新的非总结对话" }
+          ]
+        },
+        { storage: storageLocal }
+      );
+
+      summaryItems()[0]!.click();
+      expect(navigatedUrls).toEqual([videos[0]!.url]);
+      expect(location.href).toBe(panelHref);
+
+      await vi.waitFor(() => {
+        expect(chatSessionState.currentConversationId).toBe(existingConvId);
+      });
+      expect(bar.hidden).toBe(false);
+      expect(bar.dataset.state).toBe("completed");
+      expect(summaryItems()).toHaveLength(3);
+
+      const allSummaries = await conversationStorage.listConversationSummaries(storageLocal);
+      const v2Summary = allSummaries.find((s) => s.contextKey === "video:BV1rev0000002|702");
+      expect(v2Summary).toBeDefined();
+
+      summaryItems()[1]!.click();
+      expect(navigatedUrls).toEqual([videos[0]!.url, videos[1]!.url]);
+      expect(location.href).toBe(panelHref);
+
+      await vi.waitFor(() => {
+        expect(chatSessionState.currentConversationId).toBe(v2Summary!.id);
+      });
+      expect(bar.hidden).toBe(false);
+      expect(summaryItems()).toHaveLength(3);
+
+      document.getElementById(ids.readingChatNewBtn)?.click();
+      await vi.waitFor(() => {
+        expect(chatSessionState.currentConversationId).toBe("");
+      });
+      const navCountBeforeSameVideo = navigatedUrls.length;
+      summaryItems()[1]!.click();
+
+      await vi.waitFor(() => {
+        expect(chatSessionState.currentConversationId).toBe(v2Summary!.id);
+      });
+      expect(navigatedUrls).toHaveLength(navCountBeforeSameVideo);
+
+      summaryItems()[2]!.click();
+      expect(navigatedUrls).toHaveLength(navCountBeforeSameVideo + 1);
+      expect(navigatedUrls.at(-1)).toBe(videos[2]!.url);
+
+      await vi.waitFor(() => {
+        expect(state.clip.bvid).toBe("BV1rev0000003");
+        expect(chatSessionState.currentConversationId).toBe("");
+      });
+      expect(bar.hidden).toBe(false);
+
+      const navCountOnEmptyCurrent = navigatedUrls.length;
+      summaryItems()[2]!.click();
+      expect(navigatedUrls).toHaveLength(navCountOnEmptyCurrent);
+    } finally {
+      unregisterBridge();
+      delete document.documentElement.dataset.biliscriptSidePanel;
+    }
+  });
+
+  it("跳转途中手动切往清单外视频、手动关闭汇总清单或关闭侧边栏时清空待定位意图，不误开错位对话", async () => {
+    const { registerSidePanelBridgeRuntime } = await import(
+      "../../apps/extension/src/shared/side-panel-runtime-hooks.js"
+    );
+    const { chatSessionState } = await import("@biliscript/reader/chat/chat-state");
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+
+    const v1 = {
+      url: "https://www.bilibili.com/video/BV1clr0000001/?p=1",
+      bvid: "BV1clr0000001",
+      cid: "801",
+      pageIndex: 1,
+      title: "清理测试第一集",
+      signature: "BV1clr0000001|1"
+    };
+    const v2 = {
+      url: "https://www.bilibili.com/video/BV1clr0000002/?p=1",
+      bvid: "BV1clr0000002",
+      cid: "802",
+      pageIndex: 1,
+      title: "清理测试第二集",
+      signature: "BV1clr0000002|1"
+    };
+    const externalVideo = {
+      url: "https://www.bilibili.com/video/BV1ext0000099/?p=1",
+      bvid: "BV1ext0000099",
+      cid: "899",
+      pageIndex: 1,
+      title: "清单外手动切入视频",
+      signature: "BV1ext0000099|1"
+    };
+
+    let activeVideoUrl = v1.url;
+    let advanced = false;
+    const navigatedUrls: string[] = [];
+
+    const switchTo = (
+      spec: { url: string; bvid: string; cid: string; pageIndex: number; title: string; signature: string },
+      emitSwitch = true
+    ) => {
+      activeVideoUrl = spec.url;
+      state.clip.site = "bilibili";
+      state.clip.currentUrl = spec.url;
+      state.clip.currentClipSignature = spec.signature;
+      state.clip.bvid = spec.bvid;
+      state.clip.cid = spec.cid;
+      state.clip.pageIndex = spec.pageIndex;
+      state.clip.title = spec.title;
+      state.clip.subtitleFetchState = "ready";
+      state.clip.noSubtitleReason = null;
+      state.clip.subtitleBody = [{ from: 0, to: 15, content: `${spec.title}字幕` }];
+      if (emitSwitch) {
+        contentEventBus.emit("clip:switch-start", {
+          url: spec.url,
+          signature: spec.signature,
+          runId: Date.now()
+        });
+        contentEventBus.emit("host:url-change", { url: spec.url });
+        contentEventBus.emit("clip:switch-settled", {
+          url: spec.url,
+          signature: spec.signature
+        });
+      }
+    };
+
+    const unregisterBridge = registerSidePanelBridgeRuntime({
+      tabId: 602,
+      getVideoUrl: () => activeVideoUrl,
+      getPlaybackState: () => ({
+        currentTime: 0,
+        duration: 120,
+        paused: false,
+        playbackRate: 1,
+        loopRange: null
+      }),
+      subscribePlayback: () => () => {},
+      sendPlayerCommand: async () => null,
+      canAdvanceToNextVideo: async () => !advanced,
+      advanceToNextVideo: async () => {
+        if (advanced) {
+          return { triggered: false, reason: "no-next-button" };
+        }
+        advanced = true;
+        switchTo(v2, true);
+        return { triggered: true };
+      },
+      navigateVideoTab: async (url: string) => {
+        navigatedUrls.push(url);
+        return true;
+      },
+      setAutoAsrSuppressed: async () => {},
+      fetchSubtitles: async () => null,
+      fetchComments: async () => null,
+      syncPlayerSubtitles: async () => {},
+      resolveAudioSource: async () => null,
+      captureScreenshot: async () => ({ ok: true, result: { kind: "cancel", reason: "user" } }),
+      cancelScreenshot: async () => {},
+      captureVideoFrames: async () => [],
+      getLiveStatus: () => ({
+        state: "idle",
+        reconnecting: false,
+        muted: false,
+        outputMuted: false,
+        textToolRecords: []
+      }),
+      subscribeLiveStatus: () => () => {},
+      sendLiveAction: async () => null
+    });
+
+    try {
+      setLocationUrl("https://www.bilibili.com/side-panel.html");
+      switchTo(v1, false);
+      uiRenderer.ensureUiReady({ forceRecreate: true });
+
+      const chat = await lazyChat.ensureReaderChatTab();
+      await chat.ensureChatTabActivated();
+      const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
+      const popover = document.getElementById(ids.readingChatBatchPopover) as HTMLElement;
+      const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
+
+      batchBtn.click();
+      popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
+        new Event("submit", { cancelable: true, bubbles: true })
+      );
+
+      await vi.waitFor(() => {
+        expect(bar.dataset.state).toBe("completed");
+      });
+
+      const allSummaries = await conversationStorage.listConversationSummaries(storageLocal);
+      const v1Conv = allSummaries.find((s) => s.contextKey === "video:BV1clr0000001|801");
+      expect(v1Conv).toBeDefined();
+
+      bar.querySelectorAll<HTMLButtonElement>(".chat-batch-summary-item")[0]!.click();
+      expect(navigatedUrls).toEqual([v1.url]);
+
+      switchTo(externalVideo, true);
+      await new Promise((resolve) => setTimeout(resolve, 180));
+      expect(chatSessionState.currentConversationId).not.toBe(v1Conv!.id);
+      expect(chatSessionState.currentConversationId).toBe("");
+
+      const v1NewerConvId = parseConversationId("conv-v1-after-dismiss")!;
+      await conversationStorage.saveConversationEntry(
+        {
+          id: v1NewerConvId,
+          kind: "chat",
+          title: "第一集更新对话",
+          contextKey: "video:BV1clr0000001|801",
+          contextTitle: v1.title,
+          contextUrl: v1.url,
+          isVideoContext: true,
+          createdAt: 9999999999999,
+          updatedAt: 9999999999999,
+          contextRef: {
+            site: "bilibili",
+            bvid: v1.bvid,
+            cid: v1.cid,
+            pageIndex: 1,
+            title: v1.title,
+            url: v1.url
+          },
+          messages: [
+            { role: "user", content: "后来的问题" },
+            { role: "assistant", content: "后来的回复" }
+          ]
+        },
+        { storage: storageLocal }
+      );
+
+      bar.querySelectorAll<HTMLButtonElement>(".chat-batch-summary-item")[0]!.click();
+      bar.querySelector<HTMLButtonElement>('[data-batch-bar-action="dismiss"]')!.click();
+      expect(bar.hidden).toBe(true);
+      expect(bar.dataset.state).toBe("idle");
+
+      switchTo(v1, true);
+      await vi.waitFor(() => {
+        expect(chatSessionState.currentConversationId).toBe(v1NewerConvId);
+      });
+      expect(chatSessionState.currentConversationId).not.toBe(v1Conv!.id);
     } finally {
       unregisterBridge();
       delete document.documentElement.dataset.biliscriptSidePanel;

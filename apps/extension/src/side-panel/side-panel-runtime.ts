@@ -1,4 +1,5 @@
 import type { CapturedVideoFrame } from "@biliscript/core/ai/types";
+import { resolveSafeVideoNavigationUrl } from "@biliscript/core/bilibili/video-id-shared";
 import type { PlayerAdvanceResult } from "@biliscript/reader";
 import type { KnownSettings, Settings } from "@biliscript/core/settings/defaults";
 import { logWarn } from "@biliscript/core/shared/logging";
@@ -63,10 +64,16 @@ export type SendTabMessageFn = (
   message: SidePanelBridgeContentMessage
 ) => Promise<unknown>;
 
+export type UpdateTabFn = (
+  tabId: number,
+  updateProperties: { url: string }
+) => Promise<unknown>;
+
 export interface StartSidePanelRuntimeOptions {
   host?: SidePanelHostHandle;
   hostOptions?: MountSidePanelHostOptions;
   sendTabMessage?: SendTabMessageFn;
+  updateTab?: UpdateTabFn;
   loadSettings?: () => Promise<Settings>;
   saveSettings?: (patch: Partial<KnownSettings>) => Promise<void>;
   retryDelaysMs?: readonly number[];
@@ -211,6 +218,13 @@ function defaultSendTabMessage(
   });
 }
 
+async function defaultUpdateTab(
+  tabId: number,
+  updateProperties: { url: string }
+): Promise<unknown> {
+  return chrome.tabs.update(tabId, updateProperties);
+}
+
 function waitDelay(ms: number): Promise<void> {
   if (ms <= 0) {
     return Promise.resolve();
@@ -343,6 +357,7 @@ export async function startSidePanelRuntime(
 
   const host = options.host ?? (await mountSidePanelHost(options.hostOptions));
   const sendTabMessage = options.sendTabMessage ?? defaultSendTabMessage;
+  const updateTab = options.updateTab ?? defaultUpdateTab;
   const loadSettings = options.loadSettings ?? getSettings;
   const retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
   const enterShell =
@@ -640,6 +655,26 @@ export async function startSidePanelRuntime(
         });
       }
       return { triggered: false, reason: "player-unavailable" };
+    },
+    async navigateVideoTab(rawUrl: string): Promise<boolean> {
+      if (disposed) {
+        return false;
+      }
+      const safeUrl = resolveSafeVideoNavigationUrl(rawUrl);
+      if (!safeUrl) {
+        return false;
+      }
+      try {
+        await updateTab(host.tabId, { url: safeUrl });
+        return true;
+      } catch (error) {
+        logWarn("[BILISCRIPT] side-panel navigateVideoTab failed", {
+          tabId: host.tabId,
+          url: safeUrl,
+          error
+        });
+        return false;
+      }
     },
     async setAutoAsrSuppressed(suppressed: boolean): Promise<void> {
       const next = Boolean(suppressed);

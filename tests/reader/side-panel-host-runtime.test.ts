@@ -845,4 +845,92 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     expect(callOrder).toContain("suppress:false");
     unsubState();
   });
+
+  it("bridge.navigateVideoTab 仅对合法受支持视频页原位更新绑定 tabId、拒绝非法协议且不改侧栏自身地址（#233）", async () => {
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    const panelUrl = "https://www.bilibili.com/side-panel.html";
+    setLocationUrl(panelUrl);
+
+    const mockHost = createMockHost(95, VIDEO_A_URL);
+    const contextA = makeContext();
+    const contextB = makeContext({
+      url: VIDEO_B_URL,
+      clipKey: "bilibili:BV1test000002:p2",
+      title: "测试视频 B",
+      bvid: "BV1test000002",
+      cid: "3002",
+      pageIndex: 2
+    });
+    let activeContext = contextA;
+
+    const updatedTabs: Array<{ tabId: number; url: string }> = [];
+    const updateTab = vi.fn(async (tabId: number, props: { url: string }) => {
+      updatedTabs.push({ tabId, url: props.url });
+      if (props.url === VIDEO_B_URL) {
+        activeContext = contextB;
+        mockHost.emitTabUpdated({ tabId, url: VIDEO_B_URL, status: "complete" });
+      }
+      return { id: tabId, url: props.url };
+    });
+
+    const sendTabMessage = vi.fn(
+      async <M extends SidePanelBridgeContentMessage>(
+        _tabId: number,
+        message: M
+      ): Promise<ResponseOf<M>> => {
+        if (message.type === "side-panel-bridge-get-context") {
+          return { ok: true, context: activeContext } as ResponseOf<M>;
+        }
+        if (message.type === "side-panel-bridge-fetch-subtitles") {
+          return { ok: true, result: makeSubtitlesResult(activeContext) } as ResponseOf<M>;
+        }
+        return { ok: true } as ResponseOf<M>;
+      }
+    );
+
+    const { state, transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { startSidePanelRuntime } = await import(
+      "../../apps/extension/src/side-panel/side-panel-runtime.js"
+    );
+
+    const runtime = await startSidePanelRuntime({
+      host: mockHost.host,
+      sendTabMessage,
+      updateTab,
+      loadSettings: async () => ({ ...DEFAULT_SETTINGS }),
+      saveSettings: async () => {},
+      retryDelaysMs: [0],
+      bindSettingsWatcher: () => {},
+      applyPrePaintTheme: async () => {},
+      enterReaderShell: async () => {
+        transitionReaderShell("open");
+      },
+      ensureReaderDomain: async () => ({ focusReadingView: vi.fn() })
+    });
+
+    expect(await runtime.bridge!.navigateVideoTab("javascript:alert(1)")).toBe(false);
+    expect(await runtime.bridge!.navigateVideoTab("data:text/html,<h1>x</h1>")).toBe(false);
+    expect(await runtime.bridge!.navigateVideoTab("chrome-extension://abc/side-panel.html")).toBe(false);
+    expect(await runtime.bridge!.navigateVideoTab("https://example.com/video/BV1test000002/")).toBe(false);
+    expect(updateTab).not.toHaveBeenCalled();
+
+    expect(await runtime.bridge!.navigateVideoTab(VIDEO_B_URL)).toBe(true);
+    expect(updatedTabs).toEqual([{ tabId: 95, url: VIDEO_B_URL }]);
+    expect(location.href).toBe(panelUrl);
+
+    await vi.waitFor(() => {
+      expect(state.clip.bvid).toBe("BV1test000002");
+      expect(state.clip.pageIndex).toBe(2);
+    });
+    expect(mockHost.isDisposed()).toBe(false);
+
+    const ytUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    expect(await runtime.bridge!.navigateVideoTab(ytUrl)).toBe(true);
+    expect(updatedTabs.at(-1)).toEqual({ tabId: 95, url: ytUrl });
+
+    runtime.dispose();
+    const countAfterDispose = updatedTabs.length;
+    expect(await runtime.bridge!.navigateVideoTab(VIDEO_A_URL)).toBe(false);
+    expect(updatedTabs).toHaveLength(countAfterDispose);
+  });
 });
