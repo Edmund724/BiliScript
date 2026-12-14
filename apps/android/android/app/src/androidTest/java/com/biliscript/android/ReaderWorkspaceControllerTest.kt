@@ -1,0 +1,589 @@
+package com.biliscript.android
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.model.HighlightItem
+import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.chat.ChatComposerDraft
+import com.biliscript.android.ui.navigation.ReaderRoute
+import com.biliscript.android.ui.reader.READER_TAB_CHAT
+import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.android.ui.reader.ReaderWorkspaceController
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.Call
+import okhttp3.EventListener
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.IOException
+import java.net.Proxy
+import java.security.KeyStore
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+@RunWith(AndroidJUnit4::class)
+class ReaderWorkspaceControllerTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun deleteDatabaseAndKey(database: String) {
+        context.deleteDatabase(database)
+        KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            if (containsAlias(database)) deleteEntry(database)
+        }
+    }
+
+    @Test
+    fun opensVideoPersistsNotesHighlightsAndPreservesStateAcrossSameClipRouteRebind(): Unit = runBlocking {
+        val server = PublicVideoServer()
+        val database = "workspace-ctrl-open-${UUID.randomUUID()}.db"
+        val storage = NativeStorage(context, database)
+        val host = ReaderHost(context, storage = storage, http = NativeHttp(server.client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val parentScope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        val controller = ReaderWorkspaceController(
+            store = store,
+            parentScope = parentScope,
+            initialRoute = ReaderRoute(input = "BV1mAam6tEL8", initialTab = READER_TAB_SUBTITLES)
+        )
+        try {
+            val loaded = withTimeout(15_000L) {
+                controller.state.first {
+                    it.matchedSnapshot?.clipKey == "bilibili|BV1mAam6tEL8|101" &&
+                        it.effectiveSubtitles.isNotEmpty()
+                }
+            }
+            assertEquals("公开字幕", loaded.effectiveSubtitles.first().content)
+
+            controller.updateChatDraft(ChatComposerDraft(text = "追问要点"))
+            controller.selectTab(READER_TAB_CHAT)
+            controller.updateNoteDraft("第一版笔记")
+            controller.saveNoteNow()
+            withTimeout(10_000L) {
+                controller.state.first { it.noteSavedNotice == "已保存" && !it.noteSaving }
+            }
+
+            val highlight = HighlightItem(
+                id = "hl-ctrl-1",
+                text = "公开字幕",
+                from = 0.0,
+                source = "subtitle",
+                subtitleIndex = 0,
+                createdAt = 100L
+            )
+            controller.saveHighlights(listOf(highlight))
+            assertEquals(1, controller.state.value.highlights.size)
+
+            // Re-binding same clip preserves drafts & notes without resetting clip state
+            controller.bindRoute(
+                ReaderRoute(
+                    input = loaded.matchedSnapshot!!.clip.url,
+                    clipKey = loaded.matchedSnapshot.clipKey,
+                    initialTab = READER_TAB_CHAT
+                )
+            )
+            assertEquals("追问要点", controller.state.value.currentChatDraft.text)
+            assertEquals("第一版笔记", controller.state.value.noteDraft)
+
+            // Dirty draft flushed on close survives into a fresh controller instance
+            controller.updateNoteDraft("关闭前刷新落盘")
+            controller.close()
+
+            val reopenedScope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+            val reopened = ReaderWorkspaceController(
+                store = store,
+                parentScope = reopenedScope,
+                initialRoute = ReaderRoute(
+                    input = "BV1mAam6tEL8",
+                    clipKey = "bilibili|BV1mAam6tEL8|101",
+                    initialTab = READER_TAB_SUBTITLES
+                )
+            )
+            try {
+                val restored = withTimeout(10_000L) {
+                    reopened.state.first {
+                        it.matchedSnapshot?.clipKey == "bilibili|BV1mAam6tEL8|101" &&
+                            it.noteDraft == "关闭前刷新落盘"
+                    }
+                }
+                assertEquals(1, restored.highlights.size)
+                assertEquals("hl-ctrl-1", restored.highlights[0].id)
+                reopened.deleteHighlight("hl-ctrl-1")
+                assertTrue(reopened.state.value.highlights.isEmpty())
+                withTimeout(10_000L) {
+                    store.snapshot.first { it?.highlights?.isEmpty() == true }
+                }
+            } finally {
+                reopened.close()
+                reopenedScope.cancel()
+            }
+        } finally {
+            controller.close()
+            parentScope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
+    fun targetLangSwitchDoesNotTranslateWhenBilingualOffAndSegmentationRetranslatesWhenOn(): Unit = runBlocking {
+        val server = PublicVideoServer()
+        val database = "workspace-ctrl-bilingual-${UUID.randomUUID()}.db"
+        val storage = NativeStorage(context, database)
+        val host = ReaderHost(context, storage = storage, http = NativeHttp(server.client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val parentScope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        val controller = ReaderWorkspaceController(
+            store = store,
+            parentScope = parentScope,
+            initialRoute = ReaderRoute(input = "BV1mAam6tEL8", initialTab = READER_TAB_SUBTITLES)
+        )
+        try {
+            withTimeout(15_000L) {
+                controller.state.first {
+                    it.matchedSnapshot?.clipKey == "bilibili|BV1mAam6tEL8|101" &&
+                        it.effectiveSubtitles.isNotEmpty()
+                }
+            }
+            withTimeout(10_000L) {
+                store.settingsLoaded.first { it }
+            }
+
+            // Bilingual is OFF -> changing target language persists setting without translating
+            controller.selectTargetLanguage("ja")
+            withTimeout(10_000L) {
+                controller.state.first { it.settings.readerBilingualTargetLang == "ja" }
+            }
+            assertFalse(controller.state.value.effectiveBilingualEnabled)
+            assertEquals(0, server.translationReads.get())
+
+            // Turning bilingual ON translates into ja
+            controller.toggleBilingual()
+            val translated = withTimeout(15_000L) {
+                controller.state.first {
+                    it.effectiveBilingualEnabled &&
+                        it.activeTranslationTask == null &&
+                        it.effectiveSecondary.isNotEmpty()
+                }
+            }
+            assertEquals("公開字幕", translated.effectiveSecondary.first().content)
+            assertEquals(1, server.translationReads.get())
+
+            // Changing segmentation strategy while bilingual is ON reloads subtitles and retranslates
+            controller.selectSegmentationStrategy("none")
+            val retranslated = withTimeout(15_000L) {
+                controller.state.first {
+                    it.settings.subtitleSegmentationStrategy == "none" &&
+                        it.activeTranslationTask == null &&
+                        it.effectiveSecondary.isNotEmpty() &&
+                        server.translationReads.get() >= 2
+                }
+            }
+            assertEquals("公開字幕", retranslated.effectiveSecondary.first().content)
+            val translationCountBeforeToggleOff = server.translationReads.get()
+            assertTrue(translationCountBeforeToggleOff >= 2)
+
+            // Explicitly toggling bilingual OFF suppresses retranslation on external segmentation changes
+            controller.toggleBilingual()
+            withTimeout(10_000L) {
+                controller.state.first { !it.effectiveBilingualEnabled && !it.settings.bilingualSubtitles }
+            }
+            store.updateSettings(JSONObject().put("subtitleSegmentationStrategy", "auto")).getOrThrow()
+            withTimeout(10_000L) {
+                controller.state.first {
+                    it.settings.subtitleSegmentationStrategy == "auto" &&
+                        !it.subtitleLoading &&
+                        it.activeTranslationTask == null
+                }
+            }
+            assertEquals(translationCountBeforeToggleOff, server.translationReads.get())
+        } finally {
+            controller.close()
+            parentScope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
+    fun asrOverviewChainCancelAndStaleAsrFailureIsolation(): Unit = runBlocking {
+        val baseServer = AsrServer()
+        val callLatches = ConcurrentHashMap<Call, CountDownLatch>()
+        val uploadAttempt = AtomicInteger(0)
+        val attempt1Started = CompletableDeferred<Unit>()
+        val attempt2Started = CompletableDeferred<Unit>()
+
+        val client = baseServer.client.newBuilder()
+            .proxy(Proxy.NO_PROXY)
+            .eventListener(object : EventListener() {
+                override fun canceled(call: Call) {
+                    callLatches[call]?.countDown()
+                }
+            })
+            .apply {
+                interceptors().add(0) { chain ->
+                    val request = chain.request()
+                    if (request.url.encodedPath == "/x/player/playurl") {
+                        val latch = CountDownLatch(1)
+                        callLatches[chain.call()] = latch
+                        val n = uploadAttempt.incrementAndGet()
+                        if (n == 1) attempt1Started.complete(Unit)
+                        if (n == 2) attempt2Started.complete(Unit)
+                        latch.await(60, TimeUnit.SECONDS)
+                        throw IOException("测试转写请求已中断")
+                    }
+                    chain.proceed(request)
+                }
+            }
+            .build()
+
+        val clipKey = "bilibili|BV1mAam6tEL8|101"
+        val database = "workspace-ctrl-asr-${UUID.randomUUID()}.db"
+        val storage = NativeStorage(context, database)
+        val host = ReaderHost(context, storage = storage, http = NativeHttp(client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val parentScope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        var controller: ReaderWorkspaceController? = null
+        try {
+            host.configureAi()
+            host.configureAsr()
+            host.dispatch(
+                "saveSettings",
+                JSONArray().put(
+                    JSONObject()
+                        .put("asrAutoFallback", "manual")
+                        .put("autoGenerateOverview", false)
+                )
+            )
+            store.refreshSettings().getOrThrow()
+            store.openVideo("BV1mAam6tEL8").getOrThrow()
+
+            val activeController = ReaderWorkspaceController(
+                store = store,
+                parentScope = parentScope,
+                initialRoute = ReaderRoute(
+                    input = "BV1mAam6tEL8",
+                    clipKey = clipKey,
+                    initialTab = READER_TAB_SUBTITLES
+                )
+            ).also { controller = it }
+
+            withTimeout(10_000L) {
+                activeController.state.first { it.matchedSnapshot?.clipKey == clipKey }
+            }
+
+            // Overview on subtitle-less ASR-eligible clip chains ASR first
+            activeController.requestOverviewGeneration()
+            withTimeout(30_000L) { attempt1Started.await() }
+            val chaining = withTimeout(10_000L) {
+                activeController.state.first { it.chainingAsrForOverview && it.activeAsrTask != null }
+            }
+            val firstAsrReqId = chaining.activeAsrTask!!.requestId
+
+            // Cancelling ASR chain stops both ASR task and pending overview chain
+            activeController.cancelAsrChainForOverview()
+            withTimeout(15_000L) {
+                activeController.state.first { !it.chainingAsrForOverview && it.activeAsrTask == null }
+            }
+
+            // Overview failure remains isolated when starting a fresh ASR attempt
+            host.publish(
+                ReaderEvent(
+                    JSONObject()
+                        .put("type", "failed")
+                        .put("clipKey", clipKey)
+                        .put("requestId", "overview-iso-1")
+                        .put("error", "概览失败应隔离")
+                )
+            )
+            withTimeout(10_000L) {
+                activeController.state.first { it.overviewError == "概览失败应隔离" }
+            }
+
+            activeController.startAsr()
+            withTimeout(30_000L) { attempt2Started.await() }
+            val secondState = withTimeout(10_000L) {
+                activeController.state.first {
+                    it.activeAsrTask != null && it.activeAsrTask!!.requestId != firstAsrReqId
+                }
+            }
+            val secondAsrReqId = secondState.activeAsrTask!!.requestId
+
+            // Late failure from stale firstAsrReqId must be ignored while secondAsrReqId progresses
+            host.publish(
+                ReaderEvent(
+                    JSONObject()
+                        .put("type", "failed")
+                        .put("clipKey", clipKey)
+                        .put("requestId", firstAsrReqId)
+                        .put("error", "旧请求延迟失败")
+                )
+            )
+            host.publish(
+                ReaderEvent(
+                    JSONObject()
+                        .put("type", "progress")
+                        .put("clipKey", clipKey)
+                        .put("requestId", secondAsrReqId)
+                        .put("message", "新转写进行中")
+                        .put("fraction", 0.4)
+                )
+            )
+            val progressed = withTimeout(10_000L) {
+                activeController.state.first { it.asrProgress == "新转写进行中" }
+            }
+            assertNull(progressed.asrError)
+            assertEquals("概览失败应隔离", progressed.overviewError)
+        } finally {
+            callLatches.values.forEach { it.countDown() }
+            controller?.close()
+            parentScope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
+    fun chatEditRegenerateTruncationAndCostGuardRetry(): Unit = runBlocking {
+        val aiCalls = AtomicInteger(0)
+        val server = PublicVideoServer()
+        val client = server.client.newBuilder()
+            .proxy(Proxy.NO_PROXY)
+            .apply {
+                interceptors().add(0) { chain ->
+                    val request = chain.request()
+                    if (request.url.host == "service.test") {
+                        when (aiCalls.incrementAndGet()) {
+                            1 -> request.reply(200, "${sse("重写后的第二答")}$CHAT_DONE".toByteArray(), "Content-Type", "text/event-stream")
+                            2 -> request.reply(200, "${sse("重生成后的第一答")}$CHAT_DONE".toByteArray(), "Content-Type", "text/event-stream")
+                            3 -> request.reply(500, """{"error":{"message":"临时失败"}}""".toByteArray())
+                            else -> request.reply(200, "${sse("费用确认后的回答")}$CHAT_DONE".toByteArray(), "Content-Type", "text/event-stream")
+                        }
+                    } else {
+                        chain.proceed(request)
+                    }
+                }
+            }
+            .build()
+        val database = "workspace-ctrl-chat-${UUID.randomUUID()}.db"
+        val storage = NativeStorage(context, database)
+        val host = ReaderHost(context, storage = storage, http = NativeHttp(client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val parentScope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        var controller: ReaderWorkspaceController? = null
+        try {
+            host.configureAi()
+            store.refreshSettings().getOrThrow()
+            val snap = store.openVideo("BV1mAam6tEL8").getOrThrow()
+            val messagesJson = JSONArray()
+                .put(JSONObject().put("id", "u1").put("role", "user").put("content", "第一问"))
+                .put(JSONObject().put("id", "a1").put("role", "assistant").put("content", "第一答"))
+                .put(JSONObject().put("id", "u2").put("role", "user").put("content", "第二问"))
+                .put(JSONObject().put("id", "a2").put("role", "assistant").put("content", "第二答"))
+            store.saveConversation(
+                JSONObject()
+                    .put("id", "conv-edit-1")
+                    .put("kind", "chat")
+                    .put("contextKey", snap.clipKey)
+                    .put("isVideoContext", true)
+                    .put("title", "测试对话")
+                    .put("createdAt", 1700000000000L)
+                    .put("updatedAt", 1700000000000L)
+                    .put("messages", messagesJson)
+            ).getOrThrow()
+
+            val activeController = ReaderWorkspaceController(
+                store = store,
+                parentScope = parentScope,
+                initialRoute = ReaderRoute(
+                    input = snap.clip.url,
+                    clipKey = snap.clipKey,
+                    initialTab = READER_TAB_CHAT,
+                    conversationId = "conv-edit-1"
+                )
+            ).also { controller = it }
+
+            val loaded = withTimeout(10_000L) {
+                activeController.state.first { it.chatMessages.size == 4 }
+            }
+            val secondUser = loaded.chatMessages[2]
+            activeController.editAndResendChatMessage(secondUser, "修改后的第二问")
+
+            val editedDone = withTimeout(15_000L) {
+                activeController.state.first {
+                    it.activeChatTask == null &&
+                        it.chatMessages.size == 4 &&
+                        it.chatMessages[2].content == "修改后的第二问" &&
+                        it.chatMessages[3].content == "重写后的第二答"
+                }
+            }
+            assertEquals("第一问", editedDone.chatMessages[0].content)
+            assertEquals("第一答", editedDone.chatMessages[1].content)
+
+            // Regenerate from a1 truncates back to u1 and regenerates assistant reply
+            val firstAssistant = editedDone.chatMessages[1]
+            activeController.regenerateAssistantMessage(firstAssistant)
+            val regenerated = withTimeout(15_000L) {
+                activeController.state.first {
+                    it.activeChatTask == null &&
+                        it.chatMessages.size == 2 &&
+                        it.chatMessages[0].content == "第一问" &&
+                        it.chatMessages[1].content == "重生成后的第一答"
+                }
+            }
+            assertEquals(2, regenerated.chatMessages.size)
+
+            // Dispatch a turn that fails so pendingChatTaskForCostRetry is populated and JS task is idle
+            activeController.sendChatMessage(quickPromptOverride = "触发费用确认")
+            withTimeout(15_000L) {
+                activeController.state.first { it.activeChatTask == null && it.chatError != null }
+            }
+
+            // Cost-guard error populates chatCostGuardMessage and confirmChatCostGuard retries cleanly
+            host.publish(
+                ReaderEvent(
+                    JSONObject()
+                        .put("type", "failed")
+                        .put("clipKey", snap.clipKey)
+                        .put("requestId", "chat-cost-guard-1")
+                        .put("error", "费用确认：上下文较长，请确认继续。")
+                )
+            )
+            val guarded = withTimeout(10_000L) {
+                activeController.state.first { it.chatCostGuardMessage != null }
+            }
+            assertNotNull(guarded.chatCostGuardMessage)
+            assertNull(guarded.chatError)
+
+            activeController.confirmChatCostGuard()
+            val retried = withTimeout(15_000L) {
+                activeController.state.first {
+                    it.chatCostGuardMessage == null &&
+                        it.activeChatTask == null &&
+                        it.chatMessages.lastOrNull()?.content == "费用确认后的回答"
+                }
+            }
+            assertNull(retried.chatError)
+
+            // Starting a new conversation clears messages and sets isNewConversation
+            activeController.startNewConversation(switchToChatTab = true)
+            assertTrue(activeController.state.value.chatMessages.isEmpty())
+            assertEquals("", activeController.state.value.session.conversationId)
+            assertTrue(activeController.state.value.session.isNewConversation)
+        } finally {
+            controller?.close()
+            parentScope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
+    fun switchingVideoFlushesDirtyNoteDraftToPreviousClipWithoutOverwritingNewClip(): Unit = runBlocking {
+        val server = PublicVideoServer()
+        val database = "workspace-ctrl-note-clip-${UUID.randomUUID()}.db"
+        val storage = NativeStorage(context, database)
+        val host = ReaderHost(context, storage = storage, http = NativeHttp(server.client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val parentScope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        val clipKeyP1 = "bilibili|BV1mAam6tEL8|101"
+        val clipKeyP2 = "bilibili|BV1mAam6tEL8|102"
+        var controller: ReaderWorkspaceController? = null
+        try {
+            // Seed distinct saved note on P2 so any cross-clip overwrite is caught immediately
+            val openedP2 = store.openVideo("https://www.bilibili.com/video/BV1mAam6tEL8?p=2").getOrThrow()
+            assertEquals(clipKeyP2, openedP2.clipKey)
+            store.saveNoteDraft(clipKeyP2, "P2 原有笔记").getOrThrow()
+
+            val activeController = ReaderWorkspaceController(
+                store = store,
+                parentScope = parentScope,
+                initialRoute = ReaderRoute(
+                    input = "https://www.bilibili.com/video/BV1mAam6tEL8?p=1",
+                    initialTab = READER_TAB_SUBTITLES
+                )
+            ).also { controller = it }
+
+            val loadedP1 = withTimeout(15_000L) {
+                activeController.state.first {
+                    it.matchedSnapshot?.clipKey == clipKeyP1 &&
+                        (it.matchedSnapshot?.pages?.size ?: 0) >= 2
+                }
+            }
+            val page1 = loadedP1.matchedSnapshot!!.pages[0]
+            val page2 = loadedP1.matchedSnapshot.pages[1]
+
+            // Edit P1 note draft without waiting for 700ms debounce, then switch immediately to P2
+            activeController.updateNoteDraft("P1 切集前未保存草稿")
+            activeController.selectVideoPage(page2)
+
+            val loadedP2 = withTimeout(15_000L) {
+                activeController.state.first { it.matchedSnapshot?.clipKey == clipKeyP2 }
+            }
+            assertEquals("P2 原有笔记", loadedP2.noteDraft)
+
+            // Switching back to P1 confirms the dirty draft flushed to P1 and stayed isolated from P2
+            activeController.selectVideoPage(page1)
+            val returnedP1 = withTimeout(15_000L) {
+                activeController.state.first {
+                    it.matchedSnapshot?.clipKey == clipKeyP1 && it.noteDraft == "P1 切集前未保存草稿"
+                }
+            }
+            assertEquals("P1 切集前未保存草稿", returnedP1.noteDraft)
+
+            // Also cover route-driven clip switch: dirty P1 draft flushes to P1 and never overwrites P2
+            activeController.updateNoteDraft("P1 路由切集脏草稿")
+            activeController.bindRoute(
+                ReaderRoute(
+                    input = "https://www.bilibili.com/video/BV1mAam6tEL8?p=2",
+                    clipKey = clipKeyP2,
+                    initialTab = READER_TAB_SUBTITLES
+                )
+            )
+            val routeSwitchedP2 = withTimeout(15_000L) {
+                activeController.state.first { it.matchedSnapshot?.clipKey == clipKeyP2 }
+            }
+            assertEquals("P2 原有笔记", routeSwitchedP2.noteDraft)
+
+            activeController.bindRoute(
+                ReaderRoute(
+                    input = "https://www.bilibili.com/video/BV1mAam6tEL8?p=1",
+                    clipKey = clipKeyP1,
+                    initialTab = READER_TAB_SUBTITLES
+                )
+            )
+            val persistedP1 = withTimeout(15_000L) {
+                activeController.state.first {
+                    it.matchedSnapshot?.clipKey == clipKeyP1 && it.noteDraft == "P1 路由切集脏草稿"
+                }
+            }
+            assertEquals("P1 路由切集脏草稿", persistedP1.noteDraft)
+        } finally {
+            controller?.close()
+            parentScope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+}

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.OverviewChapter
@@ -54,6 +55,9 @@ import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.chat.ChatComposerDraft
+import com.biliscript.android.ui.chat.ChatPanel
+import com.biliscript.android.ui.chat.ChatPanelInput
 import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.navigation.MainLaunchRequest
 import com.biliscript.android.ui.navigation.MainLaunchTarget
@@ -63,20 +67,18 @@ import com.biliscript.android.ui.navigation.mainAuthLoginIntent
 import com.biliscript.android.ui.navigation.mainReaderIntent
 import com.biliscript.android.ui.navigation.mainSettingsIntent
 import com.biliscript.android.ui.navigation.parseMainLaunchIntent
-import com.biliscript.android.ui.reader.ChatMessageItem
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
 import com.biliscript.android.ui.reader.MultiPagePickerDialog
+import com.biliscript.android.ui.reader.NotesPanel
+import com.biliscript.android.ui.reader.OverviewPanel
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.READER_TAB_NOTES
 import com.biliscript.android.ui.reader.READER_TAB_OVERVIEW
 import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
-import com.biliscript.android.ui.reader.ReaderChatPanel
-import com.biliscript.android.ui.reader.ReaderNotesPanel
-import com.biliscript.android.ui.reader.ReaderOverviewPanel
 import com.biliscript.android.ui.reader.ReaderSessionState
-import com.biliscript.android.ui.reader.ReaderSubtitlesPanel
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
+import com.biliscript.android.ui.reader.SubtitlePanel
 import com.biliscript.android.ui.reader.WIDE_SPLIT_MAX
 import com.biliscript.android.ui.reader.WIDE_SPLIT_MIN
 import com.biliscript.android.ui.reader.formatNoSubtitleReason
@@ -358,7 +360,7 @@ class ReaderShellAndShareTest {
                             latestFraction = it
                         },
                         subtitlesContent = {
-                            ReaderSubtitlesPanel(
+                            SubtitlePanel(
                                 clip = snapshot.clip,
                                 cues = snapshot.clip.subtitleBody,
                                 secondaryCues = emptyList(),
@@ -375,7 +377,7 @@ class ReaderShellAndShareTest {
                             )
                         },
                         overviewContent = {
-                            ReaderOverviewPanel(
+                            OverviewPanel(
                                 overview = snapshot.overview,
                                 activeOverviewTask = null,
                                 streamingOverviewText = "",
@@ -387,25 +389,21 @@ class ReaderShellAndShareTest {
                             )
                         },
                         chatContent = {
-                            ReaderChatPanel(
-                                messages = listOf(ChatMessageItem("assistant", "双栏对话内容")),
-                                activeConversationTitle = "对话 1",
-                                activeChatTask = null,
-                                streamingText = "",
-                                streamingThinking = "",
-                                streamingProgress = "",
-                                draftInput = "",
-                                onDraftInputChange = {},
-                                errorMessage = null,
-                                onSendMessage = {},
-                                onCancelTask = {},
-                                onOpenConversationHistory = {},
-                                onNewConversation = {},
-                                onRequestFullSheet = {}
+                            ChatPanel(
+                                input = ChatPanelInput(
+                                    messages = listOf(
+                                        ChatMessageRecord(
+                                            id = "assistant-dual-pane",
+                                            role = "assistant",
+                                            content = "双栏对话内容"
+                                        )
+                                    ),
+                                    activeConversationTitle = "对话 1"
+                                )
                             )
                         },
                         notesContent = {
-                            ReaderNotesPanel(
+                            NotesPanel(
                                 noteDraft = snapshot.noteDraft,
                                 onNoteDraftChange = {},
                                 saving = false,
@@ -568,7 +566,7 @@ class ReaderShellAndShareTest {
                             onOpenSettings = {},
                             applySystemInsets = false,
                             subtitlesContent = {
-                                ReaderSubtitlesPanel(
+                                SubtitlePanel(
                                     clip = snapshot.clip,
                                     cues = snapshot.clip.subtitleBody,
                                     secondaryCues = emptyList(),
@@ -586,21 +584,14 @@ class ReaderShellAndShareTest {
                             },
                             overviewContent = { Text("overview") },
                             chatContent = {
-                                ReaderChatPanel(
-                                    messages = emptyList(),
-                                    activeConversationTitle = "",
-                                    activeChatTask = null,
-                                    streamingText = "",
-                                    streamingThinking = "",
-                                    streamingProgress = "",
-                                    draftInput = draft,
-                                    onDraftInputChange = { draft = it },
-                                    errorMessage = null,
-                                    onSendMessage = {},
-                                    onCancelTask = {},
-                                    onOpenConversationHistory = {},
-                                    onNewConversation = {},
-                                    onRequestFullSheet = requestFullSheet
+                                ChatPanel(
+                                    input = ChatPanelInput(
+                                        messages = emptyList(),
+                                        activeConversationTitle = "",
+                                        draft = ChatComposerDraft(text = draft),
+                                        onDraftChange = { draft = it.text },
+                                        onRequestFullSheet = requestFullSheet
+                                    )
                                 )
                             },
                             notesContent = { Text("notes") }
@@ -793,7 +784,7 @@ class ReaderShellAndShareTest {
 
         composeRule.setContent {
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
-                ReaderSubtitlesPanel(
+                SubtitlePanel(
                     clip = activeClip,
                     cues = activeCues,
                     secondaryCues = emptyList(),

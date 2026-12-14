@@ -35,8 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import com.biliscript.android.model.ConversationSummaryModel
-import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.SyncSystemBars
 import com.biliscript.android.ui.navigation.mainAuthLoginIntent
@@ -44,10 +43,9 @@ import com.biliscript.android.ui.navigation.mainReaderIntent
 import com.biliscript.android.ui.navigation.mainSettingsIntent
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
 import com.biliscript.android.ui.reader.NotesPanel
-import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
-import com.biliscript.android.ui.reader.ReaderConversationHistoryPanel
 import com.biliscript.android.ui.reader.ReaderSessionState
+import com.biliscript.android.ui.reader.ReaderWorkspaceController
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.applyResponsiveOrientation
 import com.biliscript.android.ui.reader.snapshotMatchesTarget
@@ -63,7 +61,6 @@ import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -74,7 +71,7 @@ import kotlinx.coroutines.launch
  */
 class ShareActivity : ComponentActivity() {
     private val activeSession = MutableStateFlow<ReaderSessionState?>(null)
-    private val launchGeneration = MutableStateFlow(0L)
+    private val launchTarget = MutableStateFlow<Pair<Long, ReaderSessionState?>>(0L to null)
     private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
     private var requestedNotifications = false
     private var visible = false
@@ -107,7 +104,7 @@ class ShareActivity : ComponentActivity() {
         }
 
         val restored = ReaderSessionState.fromBundle(savedInstanceState)
-        activeSession.value = if (restored != null && restored.hasTarget()) {
+        val initialSession = if (restored != null && restored.hasTarget()) {
             if (restored.clipKey.isNotBlank()) {
                 restored.resolveWithActiveTask(app.reader.activeTask(restored.clipKey))
             } else {
@@ -116,13 +113,15 @@ class ShareActivity : ComponentActivity() {
         } else {
             sharedVideo(intent)?.let { ReaderSessionState(input = it) }
         }
+        activeSession.value = initialSession
+        launchTarget.value = 0L to initialSession
 
         setContent {
             val store = remember(app.reader) { app.store }
             val settings by store.settings.collectAsState()
             val snapshot by store.snapshot.collectAsState()
             val session by activeSession.collectAsState()
-            val generation by launchGeneration.collectAsState()
+            val incomingLaunch by launchTarget.collectAsState()
             var sheetDetent by rememberSaveable { mutableStateOf(CompanionSheetDetent.Half) }
             val navigator = rememberInSheetNavigator()
             val watchOwner = remember { Any() }
@@ -148,8 +147,8 @@ class ShareActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(generation) {
-                if (generation > 0L) {
+            LaunchedEffect(incomingLaunch.first) {
+                if (incomingLaunch.first > 0L) {
                     navigator.resetToRoot()
                     sheetDetent = CompanionSheetDetent.Half
                 }
@@ -180,6 +179,35 @@ class ShareActivity : ComponentActivity() {
                             BackHandler { dismissOverlay() }
                             ShareInvalidInputContent(onClose = ::dismissOverlay)
                         } else {
+                            // Scope controller to valid share targets so invalid input never binds stale store snapshots.
+                            val controllerScope = rememberCoroutineScope()
+                            val workspaceController = remember(store) {
+                                ReaderWorkspaceController(
+                                    store = store,
+                                    parentScope = controllerScope,
+                                    initialRoute = currentSession.toRoute(),
+                                    navigationMutex = app.navigation,
+                                    onRequestNotificationPermission = ::requestNotificationPermissionIfNeeded
+                                )
+                            }
+                            DisposableEffect(workspaceController) {
+                                onDispose { workspaceController.close() }
+                            }
+                            val workspaceState by workspaceController.state.collectAsState()
+
+                            LaunchedEffect(workspaceState.session) {
+                                if (launchTarget.value.second?.hasTarget() == true && workspaceState.session.hasTarget()) {
+                                    activeSession.value = workspaceState.session
+                                }
+                            }
+
+                            LaunchedEffect(incomingLaunch.first) {
+                                val (generation, nextSession) = incomingLaunch
+                                if (generation > 0L) {
+                                    nextSession?.takeIf { it.hasTarget() }?.toRoute()?.let(workspaceController::bindRoute)
+                                }
+                            }
+
                             InSheetNavigatorHost(
                                 navigator = navigator,
                                 onDismissRoot = ::dismissOverlay
@@ -202,7 +230,8 @@ class ShareActivity : ComponentActivity() {
                                             onOpenConversationHistoryExternal = {
                                                 navigator.push(InSheetRoute.ConversationHistory)
                                             },
-                                            onRequestFullSheet = requestFullSheet
+                                            onRequestFullSheet = requestFullSheet,
+                                            controller = workspaceController
                                         )
                                     }
                                     InSheetRoute.Notes -> {
@@ -211,10 +240,22 @@ class ShareActivity : ComponentActivity() {
                                             onBack = { navigator.pop() },
                                             pageTag = "in_sheet_notes_page"
                                         ) {
-                                            ShareInSheetNotesPage(
-                                                store = store,
+                                            NotesPanel(
+                                                noteDraft = workspaceState.noteDraft,
+                                                onNoteDraftChange = workspaceController::updateNoteDraft,
+                                                saving = workspaceState.noteSaving,
+                                                savedNotice = workspaceState.noteSavedNotice,
+                                                highlights = workspaceState.highlights,
+                                                onSaveNow = workspaceController::saveNoteNow,
+                                                onDeleteHighlight = workspaceController::deleteHighlight,
                                                 onJumpToBilibili = ::jumpCurrentClipToBilibili,
-                                                onRequestFullSheet = requestFullSheet
+                                                onRequestFullSheet = requestFullSheet,
+                                                clip = workspaceState.matchedSnapshot?.clip,
+                                                overview = workspaceState.effectiveOverview,
+                                                cues = workspaceState.effectiveSubtitles,
+                                                secondaryCues = workspaceState.effectiveSecondary,
+                                                settings = workspaceState.settings,
+                                                onFlushDraft = workspaceController::flushNoteDraft
                                             )
                                         }
                                     }
@@ -224,32 +265,19 @@ class ShareActivity : ComponentActivity() {
                                             onBack = { navigator.pop() },
                                             pageTag = "in_sheet_history_page"
                                         ) {
-                                            ShareInSheetHistoryPage(
-                                                store = store,
-                                                activeConversationId = currentSession.conversationId,
-                                                onSelectConversation = { id ->
-                                                    activeSession.value = currentSession.copy(
-                                                        activeTab = READER_TAB_CHAT,
-                                                        conversationId = id,
-                                                        isNewConversation = false
-                                                    )
+                                            ChatHistorySubpage(
+                                                conversations = workspaceState.conversations,
+                                                activeConversationId = workspaceState.session.conversationId,
+                                                loading = workspaceState.conversationsLoading,
+                                                onSelectConversation = { item ->
+                                                    workspaceController.selectConversation(item.id)
                                                     navigator.pop()
                                                 },
                                                 onNewConversation = {
-                                                    activeSession.value = currentSession.copy(
-                                                        activeTab = READER_TAB_CHAT,
-                                                        conversationId = "",
-                                                        isNewConversation = true
-                                                    )
+                                                    workspaceController.startNewConversation(switchToChatTab = true)
                                                     navigator.pop()
                                                 },
-                                                onDeletedActiveConversation = {
-                                                    activeSession.value = currentSession.copy(
-                                                        activeTab = READER_TAB_CHAT,
-                                                        conversationId = "",
-                                                        isNewConversation = true
-                                                    )
-                                                }
+                                                onDeleteConversation = workspaceController::deleteConversation
                                             )
                                         }
                                     }
@@ -288,8 +316,9 @@ class ShareActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        activeSession.value = sharedVideo(intent)?.let { ReaderSessionState(input = it) }
-        launchGeneration.value += 1L
+        val nextSession = sharedVideo(intent)?.let { ReaderSessionState(input = it) }
+        activeSession.value = nextSession
+        launchTarget.value = (launchTarget.value.first + 1L) to nextSession
     }
 
     override fun onDestroy() {
@@ -374,121 +403,6 @@ class ShareActivity : ComponentActivity() {
         requestedNotifications = true
         notificationPermissionLauncher.launch(permission)
     }
-}
-
-@Composable
-private fun ShareInSheetNotesPage(
-    store: ReaderStore,
-    onJumpToBilibili: (Double) -> Unit,
-    onRequestFullSheet: () -> Unit
-) {
-    val snapshot by store.snapshot.collectAsState()
-    val settings by store.settings.collectAsState()
-    val scope = rememberCoroutineScope()
-    val clipKey = snapshot?.clipKey.orEmpty()
-
-    var draft by remember(clipKey) { mutableStateOf(snapshot?.noteDraft.orEmpty()) }
-    var dirty by remember(clipKey) { mutableStateOf(false) }
-    var saving by remember(clipKey) { mutableStateOf(false) }
-    var savedNotice by remember(clipKey) { mutableStateOf<String?>(null) }
-    var highlights by remember(clipKey) { mutableStateOf(snapshot?.highlights.orEmpty()) }
-
-    LaunchedEffect(snapshot?.noteDraft, snapshot?.highlights) {
-        val current = snapshot ?: return@LaunchedEffect
-        if (!dirty) draft = current.noteDraft
-        highlights = current.highlights
-    }
-
-    LaunchedEffect(clipKey, draft, dirty) {
-        if (!dirty || clipKey.isBlank()) return@LaunchedEffect
-        delay(600L)
-        saving = true
-        store.saveNoteDraft(clipKey, draft).onSuccess {
-            dirty = false
-            savedNotice = "已保存"
-        }
-        saving = false
-    }
-
-    NotesPanel(
-        clip = snapshot?.clip,
-        overview = snapshot?.overview,
-        cues = snapshot?.clip?.subtitleBody.orEmpty(),
-        secondaryCues = snapshot?.secondaryBody.orEmpty(),
-        settings = settings,
-        noteDraft = draft,
-        onNoteDraftChange = {
-            draft = it
-            dirty = true
-            savedNotice = null
-        },
-        saving = saving,
-        savedNotice = savedNotice,
-        highlights = highlights,
-        onSaveNow = {
-            if (clipKey.isBlank()) return@NotesPanel
-            scope.launch {
-                saving = true
-                store.saveNoteDraft(clipKey, draft).onSuccess {
-                    dirty = false
-                    savedNotice = "已保存"
-                }
-                saving = false
-            }
-        },
-        onFlushDraft = {
-            if (!dirty || clipKey.isBlank()) return@NotesPanel
-            val draftToPersist = draft
-            dirty = false
-            store.saveNoteDraftInBackground(clipKey, draftToPersist)
-        },
-        onDeleteHighlight = { id ->
-            if (clipKey.isBlank()) return@NotesPanel
-            val updated = highlights.filterNot { it.id == id }
-            highlights = updated
-            scope.launch {
-                store.saveHighlights(clipKey, updated)
-            }
-        },
-        onJumpToBilibili = onJumpToBilibili,
-        onRequestFullSheet = onRequestFullSheet
-    )
-}
-
-@Composable
-private fun ShareInSheetHistoryPage(
-    store: ReaderStore,
-    activeConversationId: String,
-    onSelectConversation: (String) -> Unit,
-    onNewConversation: () -> Unit,
-    onDeletedActiveConversation: () -> Unit = {}
-) {
-    val scope = rememberCoroutineScope()
-    var conversations by remember { mutableStateOf<List<ConversationSummaryModel>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-
-    LaunchedEffect(store) {
-        loading = true
-        store.listConversations().onSuccess { conversations = it }
-        loading = false
-    }
-
-    ReaderConversationHistoryPanel(
-        conversations = conversations,
-        activeConversationId = activeConversationId,
-        loading = loading,
-        onSelectConversation = { item -> onSelectConversation(item.id) },
-        onNewConversation = onNewConversation,
-        onDeleteConversation = { id ->
-            scope.launch {
-                store.deleteConversation(id)
-                conversations = conversations.filterNot { it.id == id }
-                if (id == activeConversationId) {
-                    onDeletedActiveConversation()
-                }
-            }
-        }
-    )
 }
 
 @Composable

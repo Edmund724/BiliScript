@@ -45,6 +45,7 @@ import com.biliscript.android.export.SubtitleExportFormat
 import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AsrPreviewSnapshot
+import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
@@ -54,11 +55,13 @@ import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.SubtitleTrack
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.chat.ChatComposerDraft
+import com.biliscript.android.ui.chat.ChatPanel
+import com.biliscript.android.ui.chat.ChatPanelInput
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.READER_TAB_NOTES
 import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
-import com.biliscript.android.ui.reader.ReaderChatPanel
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.SubtitlePanel
@@ -891,23 +894,19 @@ class SubtitleAndQuoteExportTest {
                             },
                             overviewContent = {},
                             chatContent = {
-                                ReaderChatPanel(
-                                    messages = emptyList(),
-                                    activeConversationTitle = "当前对话",
-                                    activeChatTask = null,
-                                    streamingText = "",
-                                    streamingThinking = "",
-                                    streamingProgress = "",
-                                    draftInput = "",
-                                    onDraftInputChange = {},
-                                    errorMessage = null,
-                                    onSendMessage = {},
-                                    onCancelTask = {},
-                                    onOpenConversationHistory = {},
-                                    onNewConversation = {},
-                                    onRequestFullSheet = {},
-                                    pendingQuote = handedOffQuote,
-                                    onClearPendingQuote = { handedOffQuote = null }
+                                ChatPanel(
+                                    input = ChatPanelInput(
+                                        messages = emptyList(),
+                                        activeConversationTitle = "当前对话",
+                                        draft = ChatComposerDraft(
+                                            quote = handedOffQuote?.let(ChatQuoteAttachment::fromSubtitleQuote)
+                                        ),
+                                        onDraftChange = { next ->
+                                            if (next.quote == null && handedOffQuote != null) {
+                                                handedOffQuote = null
+                                            }
+                                        }
+                                    )
                                 )
                             },
                             notesContent = {}
