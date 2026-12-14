@@ -1,0 +1,1112 @@
+package com.biliscript.android.ui.settings
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.biliscript.android.LocalNetworkFailure
+import com.biliscript.android.model.ProviderFamily
+import com.biliscript.android.model.ProviderInput
+import com.biliscript.android.model.ProviderItem
+import com.biliscript.android.model.ProviderTestResult
+import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.navigation.ProviderEditorRoute
+import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.android.ui.theme.BiliPrimaryButton
+import com.biliscript.android.ui.theme.BiliScriptRadius
+import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.android.ui.theme.BiliSegmentOption
+import com.biliscript.android.ui.theme.BiliSegmentedControl
+import com.biliscript.android.ui.theme.BiliStatusDot
+import com.biliscript.android.ui.theme.BiliStatusTone
+import com.biliscript.android.ui.theme.BiliSurfaceCard
+import com.biliscript.android.ui.theme.codeTextStyle
+import com.biliscript.android.ui.theme.tabularNumberStyle
+import kotlinx.coroutines.launch
+
+@Immutable
+internal data class ProviderEditorDraft(
+    val id: String = "",
+    val presetId: String = "custom",
+    val name: String = "",
+    val baseUrl: String = "",
+    val protocol: String = "openai",
+    val type: String = "",
+    val model: String = "",
+    val models: List<String> = emptyList(),
+    val enabled: Boolean = true,
+    val requiresKey: Boolean = true,
+    val supportsTimestamps: Boolean = true,
+    val apiKeyInput: String = "",
+    val clearSavedKey: Boolean = false,
+    val tencentSecretId: String = "",
+    val tencentSecretKey: String = "",
+    val tencentAppId: String = ""
+) {
+    fun isTencentAsr(family: ProviderFamily): Boolean =
+        family == ProviderFamily.ASR && isTencentAsrProvider(type, id, presetId, baseUrl)
+
+    fun isDeepSeekAsr(family: ProviderFamily): Boolean =
+        family == ProviderFamily.ASR && (type == "deepseek-asr" || presetId == "deepseek-asr" || id == "deepseek-asr")
+
+    fun resolveCredentialError(family: ProviderFamily): String? {
+        if (!isTencentAsr(family) || clearSavedKey) return null
+        val hasId = tencentSecretId.trim().isNotEmpty()
+        val hasKey = tencentSecretKey.trim().isNotEmpty()
+        val hasApp = tencentAppId.trim().isNotEmpty()
+        if ((hasId || hasKey || hasApp) && (!hasId || !hasKey)) {
+            return "请同时填写腾讯云 SecretId 与 SecretKey。"
+        }
+        return null
+    }
+
+    fun buildApiKeyPayload(family: ProviderFamily): String? {
+        if (isDeepSeekAsr(family)) return ""
+        if (clearSavedKey) return ""
+        if (isTencentAsr(family)) {
+            val encoded = encodeTencentCredentialsJson(tencentSecretId, tencentSecretKey, tencentAppId)
+            return encoded.ifEmpty { null }
+        }
+        return apiKeyInput.trim().ifEmpty { null }
+    }
+
+    fun toProviderInput(family: ProviderFamily): ProviderInput {
+        val cleanModels = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val resolvedType = when (family) {
+            ProviderFamily.AI -> null
+            ProviderFamily.ASR -> type.trim().ifEmpty { "openai-transcriptions" }
+            ProviderFamily.SEARCH -> type.trim().ifEmpty { "tavily" }
+        }
+        val resolvedModel = when (family) {
+            ProviderFamily.AI -> cleanModels.firstOrNull()
+            ProviderFamily.ASR -> model.trim().ifEmpty { null }
+            ProviderFamily.SEARCH -> null
+        }
+        return ProviderInput(
+            id = id.trim(),
+            name = name.trim().ifEmpty { id.trim() },
+            baseUrl = baseUrl.trim().trimEnd('/'),
+            presetId = presetId.trim().ifEmpty { "custom" },
+            type = resolvedType,
+            model = resolvedModel,
+            models = if (family == ProviderFamily.AI) cleanModels else emptyList(),
+            protocol = if (family == ProviderFamily.AI) protocol.trim().ifEmpty { "openai" } else null,
+            enabled = enabled,
+            requiresKey = requiresKey,
+            supportsTimestamps = if (family == ProviderFamily.ASR) supportsTimestamps else null,
+            apiKey = buildApiKeyPayload(family)
+        )
+    }
+}
+
+internal fun buildDraftFromPreset(
+    family: ProviderFamily,
+    preset: ProviderItem?,
+    existingIds: Set<String>
+): ProviderEditorDraft {
+    val baseId = when {
+        preset == null || preset.id == "custom" -> generateUniqueProviderId("${family.wireValue}-custom", existingIds)
+        else -> generateUniqueProviderId(preset.id, existingIds)
+    }
+    return ProviderEditorDraft(
+        id = baseId,
+        presetId = preset?.id ?: "custom",
+        name = preset?.name?.takeIf { preset.id != "custom" } ?: "",
+        baseUrl = preset?.baseUrl ?: "",
+        protocol = preset?.protocol ?: "openai",
+        type = preset?.type ?: when (family) {
+            ProviderFamily.AI -> ""
+            ProviderFamily.ASR -> "openai-transcriptions"
+            ProviderFamily.SEARCH -> "tavily"
+        },
+        model = preset?.model ?: "",
+        models = preset?.models ?: emptyList(),
+        enabled = true,
+        requiresKey = preset?.requiresKey ?: true,
+        supportsTimestamps = preset?.supportsTimestamps ?: true
+    )
+}
+
+internal fun buildDraftFromExisting(item: ProviderItem): ProviderEditorDraft = ProviderEditorDraft(
+    id = item.id,
+    presetId = item.presetId,
+    name = item.name,
+    baseUrl = item.baseUrl,
+    protocol = item.protocol ?: "openai",
+    type = item.type ?: "",
+    model = item.model ?: "",
+    models = item.models,
+    enabled = item.enabled,
+    requiresKey = item.requiresKey,
+    supportsTimestamps = item.supportsTimestamps ?: true,
+    // Saved credentials are NEVER populated or echoed into editor inputs.
+    apiKeyInput = "",
+    clearSavedKey = false,
+    tencentSecretId = "",
+    tencentSecretKey = "",
+    tencentAppId = ""
+)
+
+private fun generateUniqueProviderId(base: String, existingIds: Set<String>): String {
+    val cleanBase = base.trim().ifEmpty { "custom" }
+    if (cleanBase !in existingIds) return cleanBase
+    var suffix = 2
+    while ("$cleanBase-$suffix" in existingIds) {
+        suffix += 1
+    }
+    return "$cleanBase-$suffix"
+}
+
+@Composable
+internal fun ProviderEditorScreen(
+    route: ProviderEditorRoute,
+    store: ReaderStore,
+    onBack: () -> Unit
+) {
+    val family = remember(route.family) { ProviderFamily.fromWire(route.family) }
+    val scope = rememberCoroutineScope()
+
+    var loading by remember(route.family, route.providerId) { mutableStateOf(true) }
+    var loadError by remember(route.family, route.providerId) { mutableStateOf<String?>(null) }
+    var existingProviders by remember(route.family, route.providerId) { mutableStateOf<List<ProviderItem>>(emptyList()) }
+    var presets by remember(route.family, route.providerId) { mutableStateOf<List<ProviderItem>>(emptyList()) }
+    var editingItem by remember(route.family, route.providerId) { mutableStateOf<ProviderItem?>(null) }
+    var initialDraft by remember(route.family, route.providerId) { mutableStateOf(ProviderEditorDraft()) }
+    var draft by remember(route.family, route.providerId) { mutableStateOf(ProviderEditorDraft()) }
+
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<ProviderTestResult?>(null) }
+    var fetchingModels by remember { mutableStateOf(false) }
+    var remoteModels by remember { mutableStateOf<List<String>>(emptyList()) }
+    var remoteModelsError by remember { mutableStateOf<String?>(null) }
+    var remoteModelsLocalError by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(route.family, route.providerId) {
+        loading = true
+        loadError = null
+        val loadedProviders = store.listProviders(family)
+        val loadedPresets = store.listPresets(family)
+        if (loadedProviders.isFailure) {
+            loadError = loadedProviders.exceptionOrNull()?.message ?: "无法读取平台列表，请返回重试。"
+            loading = false
+            return@LaunchedEffect
+        }
+        val providersList = loadedProviders.getOrDefault(emptyList())
+        val presetsList = loadedPresets.getOrDefault(emptyList())
+        existingProviders = providersList
+        presets = presetsList
+
+        val existingIds = providersList.mapTo(mutableSetOf()) { it.id }
+        val matchedExisting = route.providerId
+            .takeIf { it.isNotBlank() && !it.startsWith(PRESET_ROUTE_PREFIX) }
+            ?.let { id -> providersList.firstOrNull { it.id == id } }
+
+        val seed = if (matchedExisting != null) {
+            editingItem = matchedExisting
+            buildDraftFromExisting(matchedExisting)
+        } else {
+            editingItem = null
+            val requestedPresetId = route.providerId
+                .takeIf { it.startsWith(PRESET_ROUTE_PREFIX) }
+                ?.removePrefix(PRESET_ROUTE_PREFIX)
+                ?: "custom"
+            val matchedPreset = presetsList.firstOrNull { it.id == requestedPresetId }
+            buildDraftFromPreset(family, matchedPreset, existingIds)
+        }
+        initialDraft = seed
+        draft = seed
+        loading = false
+    }
+
+    ProviderEditorScreenContent(
+        family = family,
+        loading = loading,
+        loadError = loadError,
+        isEditing = editingItem != null,
+        hasSavedKey = editingItem?.hasSavedKey == true,
+        originalBaseUrl = editingItem?.baseUrl.orEmpty(),
+        presets = presets,
+        draft = draft,
+        initialDraft = initialDraft,
+        onDraftChange = { next ->
+            draft = next
+            saveError = null
+        },
+        onSelectPresetForCreate = { preset ->
+            val existingIds = existingProviders.mapTo(mutableSetOf()) { it.id }
+            val next = buildDraftFromPreset(family, preset, existingIds)
+            draft = next
+            testResult = null
+            remoteModels = emptyList()
+            remoteModelsError = null
+            remoteModelsLocalError = false
+            saveError = null
+        },
+        testing = testing,
+        testResult = testResult,
+        onTestConnection = {
+            if (testing || saving) return@ProviderEditorScreenContent
+            testing = true
+            testResult = null
+            scope.launch {
+                val input = draft.toProviderInput(family)
+                val result = store.testProvider(family, input)
+                testing = false
+                testResult = result.fold(
+                    onSuccess = { it },
+                    onFailure = { error ->
+                        ProviderTestResult(
+                            ok = false,
+                            error = error.message,
+                            isLocalNetworkError = error is LocalNetworkFailure || isLikelyLocalNetworkError(error.message)
+                        )
+                    }
+                )
+            }
+        },
+        fetchingModels = fetchingModels,
+        remoteModels = remoteModels,
+        remoteModelsError = remoteModelsError,
+        remoteModelsLocalError = remoteModelsLocalError,
+        onFetchRemoteModels = {
+            if (fetchingModels || saving) return@ProviderEditorScreenContent
+            fetchingModels = true
+            remoteModelsError = null
+            remoteModelsLocalError = false
+            scope.launch {
+                val input = draft.toProviderInput(family)
+                val result = store.listModels(input)
+                fetchingModels = false
+                result.onSuccess { list ->
+                    remoteModels = list
+                    if (list.isEmpty()) {
+                        remoteModelsError = "远端未返回可用模型，请手动添加模型 ID。"
+                    }
+                }.onFailure { error ->
+                    val isLocal = error is LocalNetworkFailure || isLikelyLocalNetworkError(error.message)
+                    remoteModelsLocalError = isLocal
+                    remoteModelsError = formatProviderFailureMessage(ProviderFamily.AI, error.message, isLocal)
+                }
+            }
+        },
+        saving = saving,
+        saveError = saveError,
+        onSave = {
+            if (saving) return@ProviderEditorScreenContent
+            val input = draft.toProviderInput(family)
+            val updatedList = buildList {
+                val targetId = editingItem?.id
+                var replaced = false
+                existingProviders.forEach { item ->
+                    if (targetId != null && item.id == targetId) {
+                        add(input)
+                        replaced = true
+                    } else {
+                        add(item.toInput(apiKey = null))
+                    }
+                }
+                if (!replaced) add(input)
+            }
+            saving = true
+            saveError = null
+            scope.launch {
+                val result = store.saveProviders(family, updatedList)
+                saving = false
+                result.onSuccess {
+                    initialDraft = draft
+                    onBack()
+                }.onFailure { error ->
+                    saveError = error.message?.takeIf { it.isNotBlank() }
+                        ?: "保存平台配置失败，请检查地址与字段后重试。"
+                }
+            }
+        },
+        onBack = onBack
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ProviderEditorScreenContent(
+    family: ProviderFamily,
+    loading: Boolean,
+    loadError: String?,
+    isEditing: Boolean,
+    hasSavedKey: Boolean,
+    originalBaseUrl: String,
+    presets: List<ProviderItem>,
+    draft: ProviderEditorDraft,
+    initialDraft: ProviderEditorDraft,
+    onDraftChange: (ProviderEditorDraft) -> Unit,
+    onSelectPresetForCreate: (ProviderItem) -> Unit,
+    testing: Boolean,
+    testResult: ProviderTestResult?,
+    onTestConnection: () -> Unit,
+    fetchingModels: Boolean,
+    remoteModels: List<String>,
+    remoteModelsError: String?,
+    remoteModelsLocalError: Boolean,
+    onFetchRemoteModels: () -> Unit,
+    saving: Boolean,
+    saveError: String?,
+    onSave: () -> Unit,
+    onBack: () -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    var showDiscardDialog by remember { mutableStateOf(false) }
+    var apiKeyVisible by remember { mutableStateOf(false) }
+    var tencentSecretKeyVisible by remember { mutableStateOf(false) }
+    var customModelInput by remember { mutableStateOf("") }
+    var remoteModelFilter by remember { mutableStateOf("") }
+
+    val isDirty = !loading && loadError == null && draft != initialDraft
+    val baseUrlError = remember(draft.baseUrl) { validateHttpsBaseUrl(draft.baseUrl) }
+    val idError = remember(draft.id) {
+        if (draft.id.trim().isEmpty()) "请输入平台标识。" else null
+    }
+    val credentialError = remember(draft, family) { draft.resolveCredentialError(family) }
+    val isTencent = remember(draft, family) { draft.isTencentAsr(family) }
+    val isDeepSeekAsr = remember(draft, family) { draft.isDeepSeekAsr(family) }
+    val baseUrlChangedWithSavedKey = isEditing &&
+        hasSavedKey &&
+        originalBaseUrl.isNotBlank() &&
+        draft.baseUrl.trim().trimEnd('/') != originalBaseUrl.trim().trimEnd('/')
+
+    val canSave = !loading &&
+        loadError == null &&
+        !saving &&
+        idError == null &&
+        baseUrlError == null &&
+        credentialError == null
+
+    val canTest = !loading &&
+        loadError == null &&
+        !saving &&
+        !testing &&
+        !fetchingModels &&
+        baseUrlError == null &&
+        credentialError == null &&
+        (family != ProviderFamily.AI || draft.models.isNotEmpty())
+
+    fun handleBackAttempt() {
+        if (saving) return
+        if (isDirty) {
+            showDiscardDialog = true
+        } else {
+            onBack()
+        }
+    }
+
+    BackHandler(enabled = isDirty && !saving) {
+        showDiscardDialog = true
+    }
+
+    val pageTitle = when (family) {
+        ProviderFamily.AI -> if (isEditing) "编辑 AI 平台" else "添加 AI 平台"
+        ProviderFamily.ASR -> if (isEditing) "编辑语音识别平台" else "添加语音识别平台"
+        ProviderFamily.SEARCH -> if (isEditing) "编辑联网搜索平台" else "添加联网搜索平台"
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("provider_editor_screen"),
+        color = colors.canvas
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            SettingsTopBar(
+                title = pageTitle,
+                onBack = ::handleBackAttempt,
+                backTestTag = "provider_editor_back"
+            )
+
+            when {
+                loading -> {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accent
+                        )
+                    }
+                }
+                loadError != null -> {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(BiliScriptSpacing.lg),
+                        contentAlignment = Alignment.TopStart
+                    ) {
+                        BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = loadError,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.danger
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(BiliScriptSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+                    ) {
+                        if (!isEditing && presets.isNotEmpty()) {
+                            SettingsGroupCard(title = "快速填充预设") {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
+                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                ) {
+                                    presets.forEach { preset ->
+                                        val selected = draft.presetId == preset.id
+                                        val shape = RoundedCornerShape(BiliScriptRadius.md)
+                                        Surface(
+                                            shape = shape,
+                                            color = if (selected) colors.accentSoft else colors.surface2,
+                                            border = if (selected) null else BorderStroke(1.dp, colors.border),
+                                            tonalElevation = 0.dp,
+                                            shadowElevation = 0.dp,
+                                            modifier = Modifier
+                                                .heightIn(min = BiliScriptTouchMin)
+                                                .clip(shape)
+                                                .clickable(role = Role.Button) { onSelectPresetForCreate(preset) }
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(
+                                                    horizontal = BiliScriptSpacing.md,
+                                                    vertical = BiliScriptSpacing.sm
+                                                )
+                                            ) {
+                                                Text(
+                                                    text = if (preset.id == "custom") "自定义 HTTPS" else preset.name,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = if (selected) colors.accent else colors.textPrimary,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Basic endpoint configuration
+                        SettingsGroupCard(title = "基础信息") {
+                            SettingsTextField(
+                                label = "平台名称",
+                                value = draft.name,
+                                onValueChange = { onDraftChange(draft.copy(name = it)) },
+                                placeholder = "例如 DeepSeek / 自定义服务",
+                                fieldTestTag = "provider_field_name"
+                            )
+                            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                            SettingsTextField(
+                                label = "平台标识 (ID)",
+                                value = draft.id,
+                                onValueChange = { onDraftChange(draft.copy(id = it)) },
+                                placeholder = "唯一英文标识，如 deepseek",
+                                enabled = !isEditing,
+                                readOnly = isEditing,
+                                monospace = true,
+                                errorText = idError,
+                                supportingText = if (isEditing) "已保存平台的标识不可修改。" else null,
+                                fieldTestTag = "provider_field_id"
+                            )
+                            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                            SettingsTextField(
+                                label = "HTTPS 接口地址",
+                                value = draft.baseUrl,
+                                onValueChange = { onDraftChange(draft.copy(baseUrl = it)) },
+                                placeholder = "https://api.example.com/v1",
+                                monospace = true,
+                                errorText = baseUrlError,
+                                supportingText = if (baseUrlChangedWithSavedKey) {
+                                    "修改接口地址后原密钥不会自动沿用，请重新填写密钥。"
+                                } else {
+                                    "仅支持 HTTPS 端点，不含查询参数或凭据。"
+                                },
+                                fieldTestTag = "provider_field_base_url"
+                            )
+
+                            when (family) {
+                                ProviderFamily.AI -> {
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    Text(
+                                        text = "接口协议",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colors.textPrimary
+                                    )
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                                    BiliSegmentedControl(
+                                        options = AI_PROTOCOL_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
+                                        selected = draft.protocol,
+                                        onSelect = { protocol -> onDraftChange(draft.copy(protocol = protocol)) }
+                                    )
+                                }
+                                ProviderFamily.ASR -> {
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    SettingsPickerRow(
+                                        title = "语音转写接口类型",
+                                        options = ASR_TYPE_OPTIONS,
+                                        selected = draft.type.ifBlank { "openai-transcriptions" },
+                                        onSelect = { nextType ->
+                                            onDraftChange(
+                                                draft.copy(
+                                                    type = nextType,
+                                                    requiresKey = nextType != "deepseek-asr"
+                                                )
+                                            )
+                                        },
+                                        testTag = "provider_asr_type_picker"
+                                    )
+                                    if (!isDeepSeekAsr) {
+                                        Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                        SettingsTextField(
+                                            label = "转写模型",
+                                            value = draft.model,
+                                            onValueChange = { onDraftChange(draft.copy(model = it)) },
+                                            placeholder = if (isTencent) "auto / 16k_zh / 16k_en" else "模型 ID",
+                                            monospace = true,
+                                            fieldTestTag = "provider_field_asr_model"
+                                        )
+                                        val presetModels = presets.firstOrNull { it.id == draft.presetId }?.models.orEmpty()
+                                        if (presetModels.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                            SettingsChoiceChips(
+                                                options = presetModels.map { SettingsOption(it, it) },
+                                                selected = draft.model,
+                                                onSelect = { onDraftChange(draft.copy(model = it)) }
+                                            )
+                                        }
+                                        if (draft.type == "openai-transcriptions") {
+                                            SettingsDivider()
+                                            SettingsToggleRow(
+                                                title = "接口返回句级时间戳",
+                                                checked = draft.supportsTimestamps,
+                                                onCheckedChange = { onDraftChange(draft.copy(supportsTimestamps = it)) }
+                                            )
+                                        }
+                                    }
+                                }
+                                ProviderFamily.SEARCH -> {
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    Text(
+                                        text = "搜索接口协议",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colors.textPrimary
+                                    )
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                                    BiliSegmentedControl(
+                                        options = SEARCH_TYPE_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
+                                        selected = draft.type.ifBlank { "tavily" },
+                                        onSelect = { nextType -> onDraftChange(draft.copy(type = nextType)) }
+                                    )
+                                }
+                            }
+
+                            SettingsDivider()
+                            SettingsToggleRow(
+                                title = "启用此平台",
+                                checked = draft.enabled,
+                                onCheckedChange = { onDraftChange(draft.copy(enabled = it)) },
+                                testTag = "provider_field_enabled"
+                            )
+                        }
+
+                        // Credentials section (NEVER echo saved plaintext keys!)
+                        SettingsGroupCard(title = "认证凭据") {
+                            if (isDeepSeekAsr) {
+                                BiliStatusDot(
+                                    label = if (hasSavedKey) "已自动复用官方 DeepSeek AI 密钥" else "请先在 AI 平台配置并启用官方 DeepSeek 密钥",
+                                    tone = if (hasSavedKey) BiliStatusTone.SUCCESS else BiliStatusTone.WARN
+                                )
+                            } else if (isTencent) {
+                                if (isEditing && hasSavedKey) {
+                                    BiliStatusDot(
+                                        label = if (draft.clearSavedKey) "保存后将清除已保存凭据" else "已保存腾讯云密钥",
+                                        tone = if (draft.clearSavedKey) BiliStatusTone.WARN else BiliStatusTone.SUCCESS
+                                    )
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                }
+                                SettingsTextField(
+                                    label = "SecretId",
+                                    value = draft.tencentSecretId,
+                                    onValueChange = { onDraftChange(draft.copy(tencentSecretId = it)) },
+                                    enabled = !draft.clearSavedKey,
+                                    placeholder = if (isEditing && hasSavedKey) "已保存密钥（留空保持不变）" else "输入腾讯云 SecretId",
+                                    monospace = true,
+                                    fieldTestTag = "provider_field_tencent_secret_id"
+                                )
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                SettingsTextField(
+                                    label = "SecretKey",
+                                    value = draft.tencentSecretKey,
+                                    onValueChange = { onDraftChange(draft.copy(tencentSecretKey = it)) },
+                                    enabled = !draft.clearSavedKey,
+                                    placeholder = if (isEditing && hasSavedKey) "已保存密钥（留空保持不变）" else "输入腾讯云 SecretKey",
+                                    monospace = true,
+                                    isSecret = true,
+                                    secretVisible = tencentSecretKeyVisible,
+                                    onToggleSecretVisible = { tencentSecretKeyVisible = !tencentSecretKeyVisible },
+                                    errorText = credentialError,
+                                    fieldTestTag = "provider_field_tencent_secret_key"
+                                )
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                SettingsTextField(
+                                    label = "AppId（可选）",
+                                    value = draft.tencentAppId,
+                                    onValueChange = { onDraftChange(draft.copy(tencentAppId = it)) },
+                                    enabled = !draft.clearSavedKey,
+                                    placeholder = if (isEditing && hasSavedKey) "留空保持不变" else "可选，部分场景用于鉴权",
+                                    monospace = true,
+                                    fieldTestTag = "provider_field_tencent_app_id"
+                                )
+                                if (isEditing && hasSavedKey) {
+                                    SettingsDivider()
+                                    SettingsToggleRow(
+                                        title = "清除已保存密钥",
+                                        checked = draft.clearSavedKey,
+                                        onCheckedChange = { clear ->
+                                            onDraftChange(
+                                                draft.copy(
+                                                    clearSavedKey = clear,
+                                                    tencentSecretId = if (clear) "" else draft.tencentSecretId,
+                                                    tencentSecretKey = if (clear) "" else draft.tencentSecretKey,
+                                                    tencentAppId = if (clear) "" else draft.tencentAppId
+                                                )
+                                            )
+                                        },
+                                        testTag = "provider_clear_saved_key"
+                                    )
+                                }
+                            } else {
+                                if (isEditing && hasSavedKey) {
+                                    BiliStatusDot(
+                                        label = if (draft.clearSavedKey) "保存后将清除已保存密钥" else "已保存密钥",
+                                        tone = if (draft.clearSavedKey) BiliStatusTone.WARN else BiliStatusTone.SUCCESS
+                                    )
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                } else if (!draft.requiresKey) {
+                                    BiliStatusDot(
+                                        label = "免密钥可用（填写密钥可提升额度）",
+                                        tone = BiliStatusTone.NEUTRAL
+                                    )
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                }
+                                SettingsTextField(
+                                    label = if (draft.requiresKey) "API Key" else "API Key（可选）",
+                                    value = draft.apiKeyInput,
+                                    onValueChange = { onDraftChange(draft.copy(apiKeyInput = it)) },
+                                    enabled = !draft.clearSavedKey,
+                                    placeholder = if (isEditing && hasSavedKey) {
+                                        "已保存密钥（留空保持不变）"
+                                    } else {
+                                        "输入 API Key"
+                                    },
+                                    supportingText = "已保存的密钥仅存于本机加密存储，不会回显明文。",
+                                    monospace = true,
+                                    isSecret = true,
+                                    secretVisible = apiKeyVisible,
+                                    onToggleSecretVisible = { apiKeyVisible = !apiKeyVisible },
+                                    fieldTestTag = "provider_field_api_key"
+                                )
+                                if (isEditing && hasSavedKey) {
+                                    SettingsDivider()
+                                    SettingsToggleRow(
+                                        title = "清除已保存密钥",
+                                        checked = draft.clearSavedKey,
+                                        onCheckedChange = { clear ->
+                                            onDraftChange(
+                                                draft.copy(
+                                                    clearSavedKey = clear,
+                                                    apiKeyInput = if (clear) "" else draft.apiKeyInput
+                                                )
+                                            )
+                                        },
+                                        testTag = "provider_clear_saved_key"
+                                    )
+                                }
+                            }
+                        }
+
+                        // AI Model management (remote fetch + search filter + multi-select + manual add/remove)
+                        if (family == ProviderFamily.AI) {
+                            SettingsGroupCard(
+                                title = "模型列表",
+                                trailing = {
+                                    BiliSecondaryButton(
+                                        text = "拉取远端模型",
+                                        onClick = onFetchRemoteModels,
+                                        enabled = baseUrlError == null && !saving && !testing,
+                                        busy = fetchingModels,
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("provider_fetch_models_button")
+                                    )
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                ) {
+                                    SettingsTextField(
+                                        label = "手动添加模型 ID",
+                                        value = customModelInput,
+                                        onValueChange = { customModelInput = it },
+                                        placeholder = "例如 deepseek-chat / gpt-4o",
+                                        monospace = true,
+                                        modifier = Modifier.weight(1f),
+                                        fieldTestTag = "provider_custom_model_input"
+                                    )
+                                    BiliSecondaryButton(
+                                        text = "添加",
+                                        enabled = customModelInput.trim().isNotEmpty(),
+                                        onClick = {
+                                            val candidate = customModelInput.trim()
+                                            if (candidate.isNotEmpty() && candidate !in draft.models) {
+                                                onDraftChange(draft.copy(models = draft.models + candidate))
+                                            }
+                                            customModelInput = ""
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("provider_custom_model_add")
+                                    )
+                                }
+
+                                if (draft.models.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "已选模型",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.textSecondary
+                                        )
+                                        Text(
+                                            text = "${draft.models.size}",
+                                            style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                                            color = colors.textFaint
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
+                                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                    ) {
+                                        draft.models.forEach { modelId ->
+                                            Surface(
+                                                shape = RoundedCornerShape(BiliScriptRadius.pill),
+                                                color = colors.surface2,
+                                                border = BorderStroke(1.dp, colors.border),
+                                                tonalElevation = 0.dp,
+                                                shadowElevation = 0.dp,
+                                                modifier = Modifier
+                                                    .heightIn(min = BiliScriptTouchMin)
+                                                    .clip(RoundedCornerShape(BiliScriptRadius.pill))
+                                                    .clickable(role = Role.Button) {
+                                                        onDraftChange(draft.copy(models = draft.models - modelId))
+                                                    }
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs),
+                                                    modifier = Modifier.padding(
+                                                        horizontal = BiliScriptSpacing.md,
+                                                        vertical = BiliScriptSpacing.xs
+                                                    )
+                                                ) {
+                                                    Text(
+                                                        text = modelId,
+                                                        style = codeTextStyle(MaterialTheme.typography.bodySmall),
+                                                        color = colors.textPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = "移除 $modelId",
+                                                        tint = colors.textSecondary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (!remoteModelsError.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    ProviderFailureBanner(
+                                        message = remoteModelsError,
+                                        isLocalNetworkError = remoteModelsLocalError,
+                                        testTag = "provider_remote_models_error"
+                                    )
+                                }
+
+                                if (remoteModels.isNotEmpty()) {
+                                    SettingsDivider()
+                                    val filteredRemote = remember(remoteModels, remoteModelFilter) {
+                                        val q = remoteModelFilter.trim().lowercase()
+                                        if (q.isEmpty()) remoteModels else remoteModels.filter { it.lowercase().contains(q) }
+                                    }
+                                    SettingsTextField(
+                                        label = "筛选远端模型（${filteredRemote.size} / ${remoteModels.size}）",
+                                        value = remoteModelFilter,
+                                        onValueChange = { remoteModelFilter = it },
+                                        placeholder = "输入模型关键词筛选...",
+                                        fieldTestTag = "provider_remote_model_filter"
+                                    )
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 260.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        filteredRemote.forEach { modelId ->
+                                            val checked = modelId in draft.models
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = BiliScriptTouchMin)
+                                                    .clip(RoundedCornerShape(BiliScriptRadius.sm))
+                                                    .background(if (checked) colors.accentSoft else colors.surface2)
+                                                    .clickable(role = Role.Checkbox) {
+                                                        val nextModels = if (checked) {
+                                                            draft.models - modelId
+                                                        } else {
+                                                            draft.models + modelId
+                                                        }
+                                                        onDraftChange(draft.copy(models = nextModels))
+                                                    }
+                                                    .padding(horizontal = BiliScriptSpacing.sm),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Checkbox(
+                                                    checked = checked,
+                                                    onCheckedChange = null,
+                                                    colors = CheckboxDefaults.colors(
+                                                        checkedColor = colors.accent,
+                                                        checkmarkColor = colors.onAccent,
+                                                        uncheckedColor = colors.textSecondary
+                                                    )
+                                                )
+                                                Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
+                                                Text(
+                                                    text = modelId,
+                                                    style = codeTextStyle(MaterialTheme.typography.bodySmall),
+                                                    color = if (checked) colors.accent else colors.textPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Connection test section
+                        SettingsGroupCard(title = "连通性检测") {
+                            BiliSecondaryButton(
+                                text = "测试连接",
+                                onClick = onTestConnection,
+                                enabled = canTest,
+                                busy = testing,
+                                modifier = Modifier.testTag("provider_test_button")
+                            )
+                            if (family == ProviderFamily.AI && draft.models.isEmpty()) {
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                                Text(
+                                    text = "请先添加或拉取至少一个模型后再测试连接。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary
+                                )
+                            }
+                            if (testResult != null) {
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                if (testResult.ok) {
+                                    BiliStatusDot(
+                                        label = "连接测试成功",
+                                        tone = BiliStatusTone.SUCCESS,
+                                        modifier = Modifier.testTag("provider_test_success")
+                                    )
+                                } else {
+                                    val formattedError = formatProviderFailureMessage(
+                                        family = family,
+                                        error = testResult.error,
+                                        isLocalNetworkError = testResult.isLocalNetworkError
+                                    )
+                                    ProviderFailureBanner(
+                                        message = formattedError,
+                                        isLocalNetworkError = testResult.isLocalNetworkError ||
+                                            isLikelyLocalNetworkError(testResult.error),
+                                        testTag = "provider_test_error"
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!saveError.isNullOrBlank()) {
+                            Text(
+                                text = saveError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.danger
+                            )
+                        }
+                    }
+
+                    // Bottom bar: single filled primary CTA
+                    HorizontalDivider(color = colors.border, thickness = 1.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.card)
+                            .navigationBarsPadding()
+                            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BiliSecondaryButton(
+                            text = "取消",
+                            onClick = ::handleBackAttempt,
+                            enabled = !saving,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BiliPrimaryButton(
+                            text = "保存平台",
+                            onClick = onSave,
+                            enabled = canSave,
+                            busy = saving,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("provider_save_button")
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDiscardDialog) {
+        BiliConfirmDialog(
+            title = "放弃未保存的修改？",
+            message = "当前平台配置尚未保存，离开后修改内容将丢失。",
+            confirmLabel = "放弃修改",
+            dismissLabel = "继续编辑",
+            destructive = true,
+            onConfirm = {
+                showDiscardDialog = false
+                onBack()
+            },
+            onDismiss = { showDiscardDialog = false }
+        )
+    }
+}
+
+@Composable
+internal fun ProviderFailureBanner(
+    message: String,
+    isLocalNetworkError: Boolean,
+    modifier: Modifier = Modifier,
+    testTag: String? = null
+) {
+    val colors = BiliScriptTheme.colors
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(BiliScriptRadius.md))
+            .background(if (isLocalNetworkError) colors.warnSoft else colors.dangerSoft)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .padding(BiliScriptSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+    ) {
+        BiliStatusDot(
+            label = if (isLocalNetworkError) "Android 17 局域网访问限制提示" else "连接失败",
+            tone = if (isLocalNetworkError) BiliStatusTone.WARN else BiliStatusTone.DANGER
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textPrimary
+        )
+    }
+}
