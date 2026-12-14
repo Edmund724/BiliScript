@@ -3,13 +3,14 @@ package com.biliscript.android.ui.reader
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,8 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,7 +30,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,18 +42,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ActiveTaskItem
+import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.OverviewAnalysisModel
@@ -119,36 +116,85 @@ internal fun isBiliLoginRequiredForSubtitles(clip: VideoClip): Boolean =
     clip.noSubtitleReason?.trim() == "bili-login-required" ||
         clip.subtitleFetchState == "bili-login-required"
 
+@Immutable
+internal data class SubtitlePanelInput(
+    val clip: VideoClip,
+    val cues: List<SubtitleCue>,
+    val secondaryCues: List<SubtitleCue>,
+    val secondaryLang: String? = null,
+    val subtitleLoading: Boolean,
+    val activeAsrTask: ActiveTaskItem?,
+    val asrProgress: String,
+    val asrFraction: Double? = null,
+    val asrPreview: AsrPreviewSnapshot? = null,
+    val asrError: String? = null,
+    val asrEligible: Boolean = false,
+    val asrAutoFallback: String = "on-demand",
+    val activeTranslationTask: ActiveTaskItem? = null,
+    val translationError: String? = null,
+    val bilingualEnabled: Boolean = false,
+    val bilingualDisplayOrder: String = "original-first",
+    val targetLanguage: String = "zh",
+    val segmentationStrategy: String = "auto",
+    val fontSizeScale: Int = 100,
+    val defaultExportFormat: String = "srt",
+    val includeDateInFilename: Boolean = true,
+    val highlights: List<HighlightItem> = emptyList(),
+    val searchQuery: String,
+    val onSearchQueryChange: (String) -> Unit,
+    val onSelectTrack: (String) -> Unit,
+    val onToggleBilingual: () -> Unit = {},
+    val onSelectTargetLanguage: (String) -> Unit = {},
+    val onSelectSegmentationStrategy: (String) -> Unit = {},
+    val onStartAsr: () -> Unit = {},
+    val onRetryAsr: () -> Unit = onStartAsr,
+    val onCancelTask: (String) -> Unit,
+    val onSaveHighlights: (List<HighlightItem>) -> Unit = {},
+    val onQuoteToChat: (SubtitleQuoteDraft) -> Unit = {},
+    val onJumpToBilibili: (Double) -> Unit,
+    val onOpenAuthLogin: () -> Unit,
+    val onRequestFullSheet: () -> Unit
+)
+
 internal data class ReaderPanelSlots(
-    val subtitles: @Composable (
-        clip: VideoClip,
-        cues: List<SubtitleCue>,
-        secondaryCues: List<SubtitleCue>,
-        subtitleLoading: Boolean,
-        activeAsrTask: ActiveTaskItem?,
-        asrProgress: String,
-        searchQuery: String,
-        onSearchQueryChange: (String) -> Unit,
-        onSelectTrack: (String) -> Unit,
-        onCancelTask: (String) -> Unit,
-        onJumpToBilibili: (Double) -> Unit,
-        onOpenAuthLogin: () -> Unit,
-        onRequestFullSheet: () -> Unit
-    ) -> Unit = { clip, cues, secondaryCues, subtitleLoading, activeAsrTask, asrProgress, searchQuery, onSearchQueryChange, onSelectTrack, onCancelTask, onJumpToBilibili, onOpenAuthLogin, onRequestFullSheet ->
-        ReaderSubtitlesPanel(
-            clip = clip,
-            cues = cues,
-            secondaryCues = secondaryCues,
-            subtitleLoading = subtitleLoading,
-            activeAsrTask = activeAsrTask,
-            asrProgress = asrProgress,
-            searchQuery = searchQuery,
-            onSearchQueryChange = onSearchQueryChange,
-            onSelectTrack = onSelectTrack,
-            onCancelTask = onCancelTask,
-            onJumpToBilibili = onJumpToBilibili,
-            onOpenAuthLogin = onOpenAuthLogin,
-            onRequestFullSheet = onRequestFullSheet
+    val subtitles: @Composable (SubtitlePanelInput) -> Unit = { input ->
+        SubtitlePanel(
+            clip = input.clip,
+            cues = input.cues,
+            secondaryCues = input.secondaryCues,
+            subtitleLoading = input.subtitleLoading,
+            activeAsrTask = input.activeAsrTask,
+            asrProgress = input.asrProgress,
+            searchQuery = input.searchQuery,
+            onSearchQueryChange = input.onSearchQueryChange,
+            onSelectTrack = input.onSelectTrack,
+            onCancelTask = input.onCancelTask,
+            onJumpToBilibili = input.onJumpToBilibili,
+            onOpenAuthLogin = input.onOpenAuthLogin,
+            onRequestFullSheet = input.onRequestFullSheet,
+            secondaryLang = input.secondaryLang,
+            bilingualEnabled = input.bilingualEnabled,
+            bilingualDisplayOrder = input.bilingualDisplayOrder,
+            targetLanguage = input.targetLanguage,
+            segmentationStrategy = input.segmentationStrategy,
+            fontSizeScale = input.fontSizeScale,
+            defaultExportFormat = input.defaultExportFormat,
+            includeDateInFilename = input.includeDateInFilename,
+            asrEligible = input.asrEligible,
+            asrAutoFallback = input.asrAutoFallback,
+            asrFraction = input.asrFraction,
+            asrPreview = input.asrPreview,
+            asrError = input.asrError,
+            activeTranslationTask = input.activeTranslationTask,
+            translationError = input.translationError,
+            highlights = input.highlights,
+            onToggleBilingual = input.onToggleBilingual,
+            onSelectTargetLanguage = input.onSelectTargetLanguage,
+            onSelectSegmentationStrategy = input.onSelectSegmentationStrategy,
+            onStartAsr = input.onStartAsr,
+            onRetryAsr = input.onRetryAsr,
+            onSaveHighlights = input.onSaveHighlights,
+            onQuoteToChat = input.onQuoteToChat
         )
     },
     val overview: @Composable (
@@ -186,8 +232,10 @@ internal data class ReaderPanelSlots(
         onCancelTask: (String) -> Unit,
         onOpenConversationHistory: () -> Unit,
         onNewConversation: () -> Unit,
-        onRequestFullSheet: () -> Unit
-    ) -> Unit = { messages, activeConversationTitle, activeChatTask, streamingText, streamingThinking, streamingProgress, draftInput, onDraftInputChange, errorMessage, onSendMessage, onCancelTask, onOpenConversationHistory, onNewConversation, onRequestFullSheet ->
+        onRequestFullSheet: () -> Unit,
+        pendingQuote: SubtitleQuoteDraft?,
+        onClearPendingQuote: () -> Unit
+    ) -> Unit = { messages, activeConversationTitle, activeChatTask, streamingText, streamingThinking, streamingProgress, draftInput, onDraftInputChange, errorMessage, onSendMessage, onCancelTask, onOpenConversationHistory, onNewConversation, onRequestFullSheet, pendingQuote, onClearPendingQuote ->
         ReaderChatPanel(
             messages = messages,
             activeConversationTitle = activeConversationTitle,
@@ -202,7 +250,9 @@ internal data class ReaderPanelSlots(
             onCancelTask = onCancelTask,
             onOpenConversationHistory = onOpenConversationHistory,
             onNewConversation = onNewConversation,
-            onRequestFullSheet = onRequestFullSheet
+            onRequestFullSheet = onRequestFullSheet,
+            pendingQuote = pendingQuote,
+            onClearPendingQuote = onClearPendingQuote
         )
     },
     val notes: @Composable (
@@ -247,261 +297,23 @@ internal fun ReaderSubtitlesPanel(
     onRequestFullSheet: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = BiliScriptTheme.colors
-    val filteredEntries = remember(cues, secondaryCues, searchQuery) {
-        val trimmed = searchQuery.trim()
-        cues.mapIndexedNotNull { index, cue ->
-            val secondary = secondaryCues.getOrNull(index)?.content.orEmpty()
-            if (trimmed.isEmpty() ||
-                cue.content.contains(trimmed, ignoreCase = true) ||
-                secondary.contains(trimmed, ignoreCase = true)
-            ) {
-                Triple(index, cue, secondary)
-            } else {
-                null
-            }
-        }
-    }
-
-    Column(
+    SubtitlePanel(
+        clip = clip,
+        cues = cues,
+        secondaryCues = secondaryCues,
+        subtitleLoading = subtitleLoading,
+        activeAsrTask = activeAsrTask,
+        asrProgress = asrProgress,
+        searchQuery = searchQuery,
+        onSearchQueryChange = onSearchQueryChange,
+        onSelectTrack = onSelectTrack,
+        onCancelTask = onCancelTask,
+        onJumpToBilibili = onJumpToBilibili,
+        onOpenAuthLogin = onOpenAuthLogin,
+        onRequestFullSheet = onRequestFullSheet,
+        bilingualEnabled = secondaryCues.isNotEmpty(),
         modifier = modifier
-            .fillMaxSize()
-            .testTag("reader_subtitles_panel")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                val loginRequired = isBiliLoginRequiredForSubtitles(clip)
-                val isUpowerExclusive = clip.noSubtitleReason?.trim() == "upower-exclusive"
-                val (statusLabel, statusTone) = when {
-                    activeAsrTask != null -> {
-                        val label = asrProgress.ifBlank { activeAsrTask.progress.ifBlank { "语音转写中" } }
-                        label to BiliStatusTone.ACCENT
-                    }
-                    subtitleLoading -> "正在获取字幕" to BiliStatusTone.ACCENT
-                    loginRequired -> formatNoSubtitleReason("bili-login-required") to BiliStatusTone.WARN
-                    isUpowerExclusive -> formatNoSubtitleReason("upower-exclusive") to BiliStatusTone.WARN
-                    clip.subtitleFetchState == "error" -> (
-                        if (clip.noSubtitleReason.isNullOrBlank()) "字幕加载失败"
-                        else formatNoSubtitleReason(clip.noSubtitleReason)
-                    ) to BiliStatusTone.DANGER
-                    cues.isNotEmpty() -> {
-                        val countText = if (searchQuery.isNotBlank()) {
-                            "${filteredEntries.size}/${cues.size} 条匹配"
-                        } else {
-                            "字幕就绪 · ${cues.size} 条"
-                        }
-                        countText to BiliStatusTone.SUCCESS
-                    }
-                    clip.subtitleFetchState == "empty" -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.NEUTRAL
-                    clip.subtitleTracks.isNotEmpty() -> "检测到 ${clip.subtitleTracks.size} 条字幕轨" to BiliStatusTone.ACCENT
-                    else -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.NEUTRAL
-                }
-                BiliStatusDot(
-                    label = statusLabel,
-                    tone = statusTone,
-                    modifier = Modifier.weight(1f)
-                )
-                if (activeAsrTask != null) {
-                    Spacer(modifier = Modifier.width(BiliScriptSpacing.sm))
-                    BiliDangerButton(
-                        text = "取消",
-                        onClick = { onCancelTask(activeAsrTask.requestId) }
-                    )
-                } else if (loginRequired) {
-                    Spacer(modifier = Modifier.width(BiliScriptSpacing.sm))
-                    BiliSecondaryButton(
-                        text = "去登录",
-                        onClick = onOpenAuthLogin,
-                        modifier = Modifier.testTag("reader_subtitle_login_button")
-                    )
-                }
-            }
-
-            if (clip.subtitleTracks.size > 1) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
-                ) {
-                    clip.subtitleTracks.forEach { track ->
-                        val selected = track.id == clip.selectedSubtitleId
-                        val shape = RoundedCornerShape(BiliScriptRadius.pill)
-                        Surface(
-                            modifier = Modifier
-                                .heightIn(min = BiliScriptTouchMin)
-                                .clip(shape)
-                                .selectable(
-                                    selected = selected,
-                                    role = Role.Tab,
-                                    onClick = { if (!selected) onSelectTrack(track.id) }
-                                ),
-                            shape = shape,
-                            color = if (selected) colors.accentSoft else colors.surface2,
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) colors.accent.copy(alpha = 0.25f) else colors.border
-                            ),
-                            tonalElevation = 0.dp
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = BiliScriptSpacing.md)
-                            ) {
-                                Text(
-                                    text = track.label.ifBlank { track.language.ifBlank { track.id } },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) colors.accent else colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchQueryChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { state ->
-                        if (state.isFocused) onRequestFullSheet()
-                    }
-                    .testTag("reader_subtitle_search"),
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                placeholder = {
-                    Text(
-                        text = "搜索字幕关键词",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textFaint
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = colors.textFaint,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                trailingIcon = if (searchQuery.isNotEmpty()) {
-                    {
-                        BiliTouchIconButton(
-                            onClick = { onSearchQueryChange("") },
-                            contentDescription = "清空字幕搜索",
-                            tint = colors.textSecondary
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                } else {
-                    null
-                },
-                shape = RoundedCornerShape(BiliScriptRadius.md),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.card,
-                    unfocusedContainerColor = colors.card,
-                    focusedBorderColor = colors.accent,
-                    unfocusedBorderColor = colors.border,
-                    cursorColor = colors.accent
-                )
-            )
-        }
-
-        HorizontalDivider(color = colors.border, thickness = 1.dp)
-
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .testTag("reader_subtitles_list"),
-            contentPadding = PaddingValues(BiliScriptSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-        ) {
-            if (filteredEntries.isEmpty()) {
-                item(key = "subtitle_empty_state") {
-                    BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                        val loginRequired = isBiliLoginRequiredForSubtitles(clip)
-                        val isUpowerExclusive = clip.noSubtitleReason?.trim() == "upower-exclusive"
-                        val emptyText = when {
-                            subtitleLoading -> "正在加载字幕内容..."
-                            searchQuery.isNotBlank() -> "未找到包含“$searchQuery”的字幕片段。"
-                            loginRequired ->
-                                "该视频字幕需登录 B 站账号后读取，请前往登录后重试。"
-                            isUpowerExclusive ->
-                                "该视频为充电专属内容，请在 B 站确认观看权限后重试。"
-                            clip.subtitleFetchState == "error" ->
-                                "字幕请求失败，请检查网络连接后重试。"
-                            else -> "该视频暂未提供字幕内容。"
-                        }
-                        Text(
-                            text = emptyText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary
-                        )
-                    }
-                }
-            } else {
-                items(
-                    items = filteredEntries,
-                    key = { (index, cue, _) -> "${index}_${cue.from}" }
-                ) { (index, cue, secondary) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = BiliScriptTouchMin)
-                            .clip(RoundedCornerShape(BiliScriptRadius.md))
-                            .background(colors.card)
-                            .clickable { onJumpToBilibili(cue.from) }
-                            .padding(horizontal = BiliScriptSpacing.md, vertical = 10.dp)
-                            .testTag("reader_subtitle_cue_$index"),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
-                    ) {
-                        Text(
-                            text = formatTimestampSeconds(cue.from),
-                            style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                            color = colors.timeAccent,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = cue.content,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textPrimary
-                            )
-                            if (secondary.isNotBlank()) {
-                                Text(
-                                    text = secondary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -757,6 +569,8 @@ internal fun ReaderChatPanel(
     onOpenConversationHistory: () -> Unit,
     onNewConversation: () -> Unit,
     onRequestFullSheet: () -> Unit,
+    pendingQuote: SubtitleQuoteDraft? = null,
+    onClearPendingQuote: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
@@ -960,6 +774,58 @@ internal fun ReaderChatPanel(
             }
         }
 
+        if (pendingQuote != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+                    .height(IntrinsicSize.Min)
+                    .clip(RoundedCornerShape(BiliScriptRadius.md))
+                    .background(colors.accentSoft)
+                    .testTag("reader_chat_quote_banner"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .background(colors.accent)
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = BiliScriptSpacing.sm, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "引用字幕 · ${pendingQuote.timeRangeLabel}",
+                        style = tabularNumberStyle(MaterialTheme.typography.labelSmall),
+                        color = colors.accent,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = pendingQuote.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BiliTouchIconButton(
+                    onClick = onClearPendingQuote,
+                    contentDescription = "移除字幕引用",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.testTag("reader_chat_quote_clear")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
         HorizontalDivider(color = colors.border, thickness = 1.dp)
 
         Row(
@@ -1002,7 +868,7 @@ internal fun ReaderChatPanel(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(
                     onSend = {
-                        if (draftInput.isNotBlank() && !busy) onSendMessage()
+                        if ((draftInput.isNotBlank() || pendingQuote != null) && !busy) onSendMessage()
                     }
                 )
             )
@@ -1020,11 +886,12 @@ internal fun ReaderChatPanel(
                     )
                 }
             } else {
+                val canSend = draftInput.isNotBlank() || pendingQuote != null
                 BiliTouchIconButton(
                     onClick = onSendMessage,
                     contentDescription = "发送提问",
-                    enabled = draftInput.isNotBlank(),
-                    active = draftInput.isNotBlank(),
+                    enabled = canSend,
+                    active = canSend,
                     tint = colors.accent,
                     modifier = Modifier.testTag("reader_chat_send")
                 ) {
