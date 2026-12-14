@@ -67,11 +67,14 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.export.NoteTemplateRenderer
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.OverviewAnalysisModel
+import com.biliscript.android.model.OverviewQuote
+import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.SubtitleCue
@@ -93,6 +96,9 @@ import com.biliscript.android.ui.theme.BiliSegmentedControl
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.tabularNumberStyle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -109,6 +115,12 @@ private enum class InlineSubpage {
     NOTES,
     CONVERSATION_HISTORY
 }
+
+private data class PendingOverviewRequest(
+    val clipKey: String,
+    val forceRefresh: Boolean,
+    val costConfirmed: Boolean
+)
 
 internal fun snapshotMatchesTarget(
     snapshot: ReaderSnapshotModel?,
@@ -207,6 +219,7 @@ internal fun ReaderWorkspaceScreen(
     var loadError by remember { mutableStateOf<String?>(null) }
     var playerError by remember { mutableStateOf<String?>(null) }
     var subtitleLoading by remember { mutableStateOf(false) }
+    var subtitlesSettledClipKey by remember(session.clipKey) { mutableStateOf<String?>(null) }
     var subtitleSearchQuery by rememberSaveable { mutableStateOf("") }
     var loadedSubtitles by remember(session.clipKey) { mutableStateOf<List<SubtitleCue>>(emptyList()) }
     var secondarySubtitles by remember(session.clipKey) { mutableStateOf<List<SubtitleCue>>(emptyList()) }
@@ -224,6 +237,23 @@ internal fun ReaderWorkspaceScreen(
     var overviewStreamingText by remember(session.clipKey) { mutableStateOf("") }
     var overviewStreamingProgress by remember(session.clipKey) { mutableStateOf("") }
     var overviewError by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    var overviewCostGuardMessage by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    var latestOverviewRequestId by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    var latestOverviewForceRefresh by remember(session.clipKey) { mutableStateOf(false) }
+    var pendingOverviewAfterAsr by remember(session.clipKey) { mutableStateOf<PendingOverviewRequest?>(null) }
+    var aiProviderConfigured by remember { mutableStateOf<Boolean?>(null) }
+    var autoOverviewAttemptedKeys by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(store, settingsLoaded, settings.defaultModel, settings.defaultAiModel) {
+        if (!settingsLoaded) return@LaunchedEffect
+        store.listProviders(ProviderFamily.AI)
+            .onSuccess { providers ->
+                aiProviderConfigured = isAiProviderConfigured(providers, settings)
+            }
+            .onFailure {
+                aiProviderConfigured = false
+            }
+    }
 
     var chatMessages by remember(session.clipKey) { mutableStateOf<List<ChatMessageItem>>(emptyList()) }
     var conversations by remember(session.clipKey) { mutableStateOf<List<ConversationSummaryModel>>(emptyList()) }
@@ -350,14 +380,20 @@ internal fun ReaderWorkspaceScreen(
         highlights = current.highlights
     }
 
+    val latestSettings by rememberUpdatedState(settings)
+
     // Fetch subtitles automatically when tracks exist and subtitleBody is not yet loaded.
     LaunchedEffect(matchedSnapshot?.clipKey, matchedSnapshot?.clip?.selectedSubtitleId) {
         val current = matchedSnapshot ?: return@LaunchedEffect
         if (current.clip.subtitleBody.isNotEmpty()) {
             loadedSubtitles = current.clip.subtitleBody
+            subtitlesSettledClipKey = current.clipKey
             return@LaunchedEffect
         }
-        if (current.clip.subtitleTracks.isEmpty()) return@LaunchedEffect
+        if (current.clip.subtitleTracks.isEmpty()) {
+            subtitlesSettledClipKey = current.clipKey
+            return@LaunchedEffect
+        }
         subtitleLoading = true
         store.loadSubtitles(current.clipKey, current.clip.selectedSubtitleId)
             .onSuccess { raw ->
@@ -367,6 +403,7 @@ internal fun ReaderWorkspaceScreen(
                 secondarySubtitles = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body"))
                 secondaryLang = secondary?.optString("language")?.takeIf { it.isNotBlank() }
             }
+        subtitlesSettledClipKey = current.clipKey
         subtitleLoading = false
     }
 
@@ -454,6 +491,8 @@ internal fun ReaderWorkspaceScreen(
                     asrPreview = null
                     asrError = null
                     activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "asr" }
+                    val pendingOverview = pendingOverviewAfterAsr?.takeIf { it.clipKey == clipKey }
+                    pendingOverviewAfterAsr = null
                     scope.launch {
                         store.loadSubtitles(clipKey, event.trackId ?: "asr").onSuccess { raw ->
                             val track = runCatching { JSONObject(raw) }.getOrNull()
@@ -462,6 +501,42 @@ internal fun ReaderWorkspaceScreen(
                             val secondary = track?.optJSONObject("secondary")
                             secondarySubtitles = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body"))
                             secondaryLang = secondary?.optString("language")?.takeIf { it.isNotBlank() }
+                        }
+                        if (pendingOverview != null && store.snapshot.value?.clipKey == clipKey) {
+                            val currentSettings = latestSettings
+                            overviewError = null
+                            overviewCostGuardMessage = null
+                            overviewStreamingText = ""
+                            overviewStreamingProgress = "正在启动概览生成..."
+                            latestOverviewForceRefresh = pendingOverview.forceRefresh
+                            val overviewReqId = "overview-${UUID.randomUUID()}"
+                            latestOverviewRequestId = overviewReqId
+                            val ovTask = ActiveTaskItem(
+                                requestId = overviewReqId,
+                                kind = "overview",
+                                progress = overviewStreamingProgress
+                            )
+                            activeTasks = activeTasks.filterNot { it.kind == "overview" } + ovTask
+                            store.startTask(
+                                JSONObject()
+                                    .put("clipKey", clipKey)
+                                    .put("kind", "overview")
+                                    .put("requestId", overviewReqId)
+                                    .put("forceRefresh", pendingOverview.forceRefresh)
+                                    .put("costConfirmed", pendingOverview.costConfirmed)
+                                    .put(
+                                        "sections",
+                                        JSONObject()
+                                            .put("summary", currentSettings.overviewAiSummary)
+                                            .put("chapters", currentSettings.overviewAiChapters)
+                                            .put("quotes", currentSettings.overviewAiQuotes)
+                                    )
+                            ).onFailure { error ->
+                                activeTasks = activeTasks.filterNot { it.requestId == overviewReqId }
+                                overviewStreamingProgress = ""
+                                overviewError = error.message?.takeIf { it.isNotBlank() }
+                                    ?: "无法启动章节概览生成，请在设置中检查 AI 平台配置。"
+                            }
                         }
                     }
                 }
@@ -498,7 +573,8 @@ internal fun ReaderWorkspaceScreen(
                     overviewStreamingText = ""
                     overviewStreamingProgress = ""
                     overviewError = null
-                    activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
+                    overviewCostGuardMessage = null
+                    activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "overview" }
                 }
                 is ReaderUiEvent.ChatStream -> {
                     when (event.eventType) {
@@ -542,8 +618,11 @@ internal fun ReaderWorkspaceScreen(
                 is ReaderUiEvent.Cancelled -> {
                     val cancelledTask = activeTasks.firstOrNull { it.requestId == event.requestId }
                     activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
+                    val isOverviewCancelled = cancelledTask?.kind == "overview" ||
+                        event.requestId == latestOverviewRequestId ||
+                        event.requestId.startsWith("overview-")
                     when {
-                        cancelledTask?.kind == "overview" -> {
+                        isOverviewCancelled -> {
                             overviewStreamingText = ""
                             overviewStreamingProgress = ""
                         }
@@ -569,6 +648,10 @@ internal fun ReaderWorkspaceScreen(
                                 asrProgress = ""
                                 asrFraction = null
                                 asrPreview = null
+                                if (pendingOverviewAfterAsr?.clipKey == clipKey) {
+                                    pendingOverviewAfterAsr = null
+                                    overviewStreamingProgress = ""
+                                }
                             }
                         }
                     }
@@ -576,6 +659,9 @@ internal fun ReaderWorkspaceScreen(
                 is ReaderUiEvent.Failed -> {
                     val failedTask = activeTasks.firstOrNull { it.requestId == event.requestId }
                     activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
+                    val isOverviewFailure = failedTask?.kind == "overview" ||
+                        event.requestId == latestOverviewRequestId ||
+                        event.requestId.startsWith("overview-")
                     val isAsrFailure = failedTask?.kind == "asr" ||
                         event.requestId == latestAsrRequestId ||
                         event.requestId.startsWith("asr-")
@@ -583,10 +669,15 @@ internal fun ReaderWorkspaceScreen(
                         event.requestId == latestTranslationRequestId ||
                         event.requestId.startsWith("translation-")
                     when {
-                        failedTask?.kind == "overview" -> {
-                            overviewError = event.error
+                        isOverviewFailure -> {
                             overviewStreamingText = ""
                             overviewStreamingProgress = ""
+                            if (event.isCostGuardError) {
+                                overviewCostGuardMessage = event.error
+                                overviewError = null
+                            } else {
+                                overviewError = event.error
+                            }
                         }
                         failedTask?.kind == "chat" -> {
                             chatError = event.error
@@ -601,6 +692,10 @@ internal fun ReaderWorkspaceScreen(
                                 asrFraction = null
                                 asrPreview = null
                                 asrError = event.error
+                                if (pendingOverviewAfterAsr?.clipKey == clipKey) {
+                                    pendingOverviewAfterAsr = null
+                                    overviewError = "语音转写失败，无法生成章节概览：${event.error}"
+                                }
                             }
                         }
                         isTranslationFailure -> {
@@ -678,13 +773,16 @@ internal fun ReaderWorkspaceScreen(
         }
     }
 
-    fun generateOverview() {
+    fun startOverviewTask(forceRefresh: Boolean, costConfirmed: Boolean) {
         val clipKey = matchedSnapshot?.clipKey ?: return
         requestNotificationPermission()
         overviewError = null
+        overviewCostGuardMessage = null
         overviewStreamingText = ""
         overviewStreamingProgress = "正在启动概览生成..."
+        latestOverviewForceRefresh = forceRefresh
         val requestId = "overview-${UUID.randomUUID()}"
+        latestOverviewRequestId = requestId
         val task = ActiveTaskItem(requestId = requestId, kind = "overview", progress = overviewStreamingProgress)
         activeTasks = activeTasks.filterNot { it.kind == "overview" } + task
         scope.launch {
@@ -693,11 +791,25 @@ internal fun ReaderWorkspaceScreen(
                     .put("clipKey", clipKey)
                     .put("kind", "overview")
                     .put("requestId", requestId)
+                    .put("forceRefresh", forceRefresh)
+                    .put("costConfirmed", costConfirmed)
+                    .put(
+                        "sections",
+                        JSONObject()
+                            .put("summary", settings.overviewAiSummary)
+                            .put("chapters", settings.overviewAiChapters)
+                            .put("quotes", settings.overviewAiQuotes)
+                    )
             ).onFailure { error ->
                 activeTasks = activeTasks.filterNot { it.requestId == requestId }
                 overviewStreamingProgress = ""
-                overviewError = error.message?.takeIf { it.isNotBlank() }
+                val msg = error.message?.takeIf { it.isNotBlank() }
                     ?: "无法启动章节概览生成，请在设置中检查 AI 平台配置。"
+                if (msg.startsWith("费用确认：")) {
+                    overviewCostGuardMessage = msg
+                } else {
+                    overviewError = msg
+                }
             }
         }
     }
@@ -853,12 +965,44 @@ internal fun ReaderWorkspaceScreen(
         }
     }
 
+    fun flushNoteDraftOnDispose() {
+        val clipKey = matchedSnapshot?.clipKey ?: return
+        if (!noteDraftDirty) return
+        val draftToPersist = noteDraft
+        noteDraftDirty = false
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            store.saveNoteDraft(clipKey, draftToPersist)
+        }
+    }
+
+    fun appendToNoteDraft(markdown: String, heading: String? = null) {
+        val clipKey = matchedSnapshot?.clipKey ?: return
+        val updated = NoteTemplateRenderer.appendMarkdownToNoteDraft(noteDraft, markdown, heading)
+        if (updated == noteDraft) return
+        noteDraft = updated
+        noteDraftDirty = false
+        scope.launch {
+            noteSaving = true
+            store.saveNoteDraft(clipKey, updated)
+                .onSuccess { noteSavedNotice = "已存入笔记" }
+            noteSaving = false
+        }
+    }
+
     fun saveHighlights(updated: List<HighlightItem>) {
         val clipKey = matchedSnapshot?.clipKey ?: return
         highlights = updated
         scope.launch {
             store.saveHighlights(clipKey, updated)
         }
+    }
+
+    fun saveOverviewQuoteToNotes(quote: OverviewQuote): Boolean {
+        val (updated, added) = NoteTemplateRenderer.appendOverviewQuoteToHighlights(highlights, quote)
+        if (added) {
+            saveHighlights(updated)
+        }
+        return added
     }
 
     fun deleteHighlight(id: String) {
@@ -873,6 +1017,72 @@ internal fun ReaderWorkspaceScreen(
     }
     val effectiveOverview = liveOverview ?: matchedSnapshot?.overview
     val activeConversationTitle = conversations.firstOrNull { it.id == session.conversationId }?.title.orEmpty()
+
+    fun requestOverviewGeneration(forceRefresh: Boolean = false, costConfirmed: Boolean = false) {
+        val current = matchedSnapshot ?: return
+        if (aiProviderConfigured == false) {
+            overviewError = "请在设置中添加并启用 AI 平台。"
+            return
+        }
+        if (effectiveSubtitles.isEmpty() && current.asrEligible) {
+            overviewError = null
+            overviewCostGuardMessage = null
+            pendingOverviewAfterAsr = PendingOverviewRequest(
+                clipKey = current.clipKey,
+                forceRefresh = forceRefresh,
+                costConfirmed = costConfirmed
+            )
+            if (activeTasks.none { it.kind == "asr" }) {
+                startAsr()
+            }
+            return
+        }
+        startOverviewTask(forceRefresh = forceRefresh, costConfirmed = costConfirmed)
+    }
+
+    fun cancelAsrChainForOverview() {
+        pendingOverviewAfterAsr = null
+        overviewStreamingProgress = ""
+        activeTasks.firstOrNull { it.kind == "asr" }?.let { cancelTask(it.requestId) }
+    }
+
+    // Auto-generate structured chapter overview once per clipKey when enabled & AI provider is ready.
+    LaunchedEffect(
+        matchedSnapshot?.clipKey,
+        settingsLoaded,
+        settings.autoGenerateOverview,
+        settings.overviewAiSummary,
+        settings.overviewAiChapters,
+        settings.overviewAiQuotes,
+        settings.asrAutoFallback,
+        aiProviderConfigured,
+        effectiveOverview == null,
+        effectiveSubtitles.isEmpty(),
+        subtitleLoading,
+        subtitlesSettledClipKey,
+        activeTasks.any { it.kind == "overview" || it.kind == "asr" },
+        overviewError,
+        overviewCostGuardMessage
+    ) {
+        val current = matchedSnapshot ?: return@LaunchedEffect
+        if (!settingsLoaded || !settings.autoGenerateOverview) return@LaunchedEffect
+        if (aiProviderConfigured != true) return@LaunchedEffect
+        if (effectiveOverview != null) return@LaunchedEffect
+        val awaitingInitialSubtitles = subtitleLoading ||
+            (current.clip.subtitleTracks.isNotEmpty() && effectiveSubtitles.isEmpty() && subtitlesSettledClipKey != current.clipKey)
+        if (awaitingInitialSubtitles) return@LaunchedEffect
+        if (activeTasks.any { it.kind == "overview" || it.kind == "asr" }) return@LaunchedEffect
+        if (pendingOverviewAfterAsr != null) return@LaunchedEffect
+        if (!overviewError.isNullOrBlank() || !overviewCostGuardMessage.isNullOrBlank()) return@LaunchedEffect
+        if (!settings.overviewAiSummary && !settings.overviewAiChapters && !settings.overviewAiQuotes) return@LaunchedEffect
+        val attemptedSet = autoOverviewAttemptedKeys.split('\n').filter { it.isNotBlank() }.toSet()
+        if (current.clipKey in attemptedSet) return@LaunchedEffect
+        val canRunDirectly = effectiveSubtitles.isNotEmpty()
+        val canChainAsr = effectiveSubtitles.isEmpty() && current.asrEligible && settings.asrAutoFallback != "manual"
+        if (!canRunDirectly && !canChainAsr) return@LaunchedEffect
+        autoOverviewAttemptedKeys = (attemptedSet + current.clipKey).joinToString("\n")
+        requestOverviewGeneration(forceRefresh = false, costConfirmed = false)
+    }
 
     // 3-tier ASR auto-fallback policy: only auto-starts on video open when set to "always".
     LaunchedEffect(
@@ -974,19 +1184,27 @@ internal fun ReaderWorkspaceScreen(
                     when (inlineSubpage) {
                         InlineSubpage.NOTES -> {
                             panelSlots.notes(
-                                noteDraft,
-                                {
-                                    noteDraft = it
-                                    noteDraftDirty = true
-                                    noteSavedNotice = null
-                                },
-                                noteSaving,
-                                noteSavedNotice,
-                                highlights,
-                                ::saveNoteNow,
-                                ::deleteHighlight,
-                                { sec -> jumpToBilibili(sec) },
-                                onRequestFullSheet
+                                NotesPanelInput(
+                                    clip = matchedSnapshot?.clip,
+                                    overview = effectiveOverview,
+                                    cues = effectiveSubtitles,
+                                    secondaryCues = effectiveSecondary,
+                                    settings = settings,
+                                    noteDraft = noteDraft,
+                                    onNoteDraftChange = {
+                                        noteDraft = it
+                                        noteDraftDirty = true
+                                        noteSavedNotice = null
+                                    },
+                                    saving = noteSaving,
+                                    savedNotice = noteSavedNotice,
+                                    highlights = highlights,
+                                    onSaveNow = ::saveNoteNow,
+                                    onFlushDraft = ::flushNoteDraftOnDispose,
+                                    onDeleteHighlight = ::deleteHighlight,
+                                    onJumpToBilibili = { sec -> jumpToBilibili(sec) },
+                                    onRequestFullSheet = onRequestFullSheet
+                                )
                             )
                         }
                         InlineSubpage.CONVERSATION_HISTORY -> {
@@ -1156,14 +1374,38 @@ internal fun ReaderWorkspaceScreen(
         },
         overviewContent = {
             panelSlots.overview(
-                effectiveOverview,
-                activeTasks.firstOrNull { it.kind == "overview" },
-                overviewStreamingText,
-                overviewStreamingProgress,
-                overviewError,
-                ::generateOverview,
-                ::cancelTask,
-                { sec -> jumpToBilibili(sec) }
+                OverviewPanelInput(
+                    overview = effectiveOverview,
+                    activeOverviewTask = activeTasks.firstOrNull { it.kind == "overview" },
+                    activeAsrTask = activeTasks.firstOrNull { it.kind == "asr" },
+                    chainingAsrForOverview = pendingOverviewAfterAsr?.clipKey == matchedSnapshot?.clipKey,
+                    asrProgress = asrProgress,
+                    streamingOverviewText = overviewStreamingText,
+                    streamingProgress = overviewStreamingProgress,
+                    errorMessage = overviewError,
+                    costGuardMessage = overviewCostGuardMessage,
+                    aiProviderConfigured = aiProviderConfigured ?: true,
+                    hasSubtitles = effectiveSubtitles.isNotEmpty(),
+                    asrEligible = matchedSnapshot?.asrEligible == true,
+                    overviewAiSummary = settings.overviewAiSummary,
+                    overviewAiChapters = settings.overviewAiChapters,
+                    overviewAiQuotes = settings.overviewAiQuotes,
+                    summaryIncludeComments = settings.summaryIncludeComments,
+                    summaryIncludeDanmaku = settings.summaryIncludeDanmaku,
+                    highlights = highlights,
+                    onGenerateOverview = { requestOverviewGeneration(forceRefresh = false, costConfirmed = false) },
+                    onForceRefresh = { requestOverviewGeneration(forceRefresh = true, costConfirmed = false) },
+                    onConfirmCostGuard = {
+                        overviewCostGuardMessage = null
+                        requestOverviewGeneration(forceRefresh = latestOverviewForceRefresh, costConfirmed = true)
+                    },
+                    onDismissCostGuard = { overviewCostGuardMessage = null },
+                    onCancelTask = ::cancelTask,
+                    onCancelAsrChain = ::cancelAsrChainForOverview,
+                    onJumpToBilibili = { sec -> jumpToBilibili(sec) },
+                    onSaveQuoteToNotes = ::saveOverviewQuoteToNotes,
+                    onOpenAiSettings = { onOpenSettings("ai") }
+                )
             )
         },
         chatContent = {
@@ -1205,19 +1447,27 @@ internal fun ReaderWorkspaceScreen(
         },
         notesContent = {
             panelSlots.notes(
-                noteDraft,
-                {
-                    noteDraft = it
-                    noteDraftDirty = true
-                    noteSavedNotice = null
-                },
-                noteSaving,
-                noteSavedNotice,
-                highlights,
-                ::saveNoteNow,
-                ::deleteHighlight,
-                { sec -> jumpToBilibili(sec) },
-                onRequestFullSheet
+                NotesPanelInput(
+                    clip = matchedSnapshot?.clip,
+                    overview = effectiveOverview,
+                    cues = effectiveSubtitles,
+                    secondaryCues = effectiveSecondary,
+                    settings = settings,
+                    noteDraft = noteDraft,
+                    onNoteDraftChange = {
+                        noteDraft = it
+                        noteDraftDirty = true
+                        noteSavedNotice = null
+                    },
+                    saving = noteSaving,
+                    savedNotice = noteSavedNotice,
+                    highlights = highlights,
+                    onSaveNow = ::saveNoteNow,
+                    onFlushDraft = ::flushNoteDraftOnDispose,
+                    onDeleteHighlight = ::deleteHighlight,
+                    onJumpToBilibili = { sec -> jumpToBilibili(sec) },
+                    onRequestFullSheet = onRequestFullSheet
+                )
             )
         },
         modifier = modifier

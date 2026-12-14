@@ -55,24 +55,22 @@ import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HighlightItem
+import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
+import com.biliscript.android.model.OverviewQuote
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.VideoPageItem
-import com.biliscript.android.ui.navigation.formatTimestampSeconds
-import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
-import com.biliscript.android.ui.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.editorialQuoteStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import org.json.JSONObject
 
@@ -156,6 +154,56 @@ internal data class SubtitlePanelInput(
     val onRequestFullSheet: () -> Unit
 )
 
+@Immutable
+internal data class OverviewPanelInput(
+    val overview: OverviewAnalysisModel?,
+    val activeOverviewTask: ActiveTaskItem?,
+    val activeAsrTask: ActiveTaskItem? = null,
+    val chainingAsrForOverview: Boolean = false,
+    val asrProgress: String = "",
+    val streamingOverviewText: String = "",
+    val streamingProgress: String = "",
+    val errorMessage: String? = null,
+    val costGuardMessage: String? = null,
+    val aiProviderConfigured: Boolean = true,
+    val hasSubtitles: Boolean = true,
+    val asrEligible: Boolean = false,
+    val overviewAiSummary: Boolean = true,
+    val overviewAiChapters: Boolean = true,
+    val overviewAiQuotes: Boolean = true,
+    val summaryIncludeComments: Boolean = false,
+    val summaryIncludeDanmaku: Boolean = false,
+    val highlights: List<HighlightItem> = emptyList(),
+    val onGenerateOverview: () -> Unit,
+    val onForceRefresh: () -> Unit = onGenerateOverview,
+    val onConfirmCostGuard: () -> Unit = {},
+    val onDismissCostGuard: () -> Unit = {},
+    val onCancelTask: (String) -> Unit,
+    val onCancelAsrChain: () -> Unit = {},
+    val onJumpToBilibili: (Double) -> Unit,
+    val onSaveQuoteToNotes: (OverviewQuote) -> Boolean = { false },
+    val onOpenAiSettings: () -> Unit = {}
+)
+
+@Immutable
+internal data class NotesPanelInput(
+    val clip: VideoClip?,
+    val overview: OverviewAnalysisModel? = null,
+    val cues: List<SubtitleCue> = clip?.subtitleBody.orEmpty(),
+    val secondaryCues: List<SubtitleCue> = emptyList(),
+    val settings: MobileSettings = MobileSettings(),
+    val noteDraft: String,
+    val onNoteDraftChange: (String) -> Unit,
+    val saving: Boolean,
+    val savedNotice: String?,
+    val highlights: List<HighlightItem>,
+    val onSaveNow: () -> Unit,
+    val onFlushDraft: (() -> Unit)? = null,
+    val onDeleteHighlight: (String) -> Unit,
+    val onJumpToBilibili: (Double) -> Unit,
+    val onRequestFullSheet: () -> Unit
+)
+
 internal data class ReaderPanelSlots(
     val subtitles: @Composable (SubtitlePanelInput) -> Unit = { input ->
         SubtitlePanel(
@@ -197,25 +245,35 @@ internal data class ReaderPanelSlots(
             onQuoteToChat = input.onQuoteToChat
         )
     },
-    val overview: @Composable (
-        overview: OverviewAnalysisModel?,
-        activeOverviewTask: ActiveTaskItem?,
-        streamingOverviewText: String,
-        streamingProgress: String,
-        errorMessage: String?,
-        onGenerateOverview: () -> Unit,
-        onCancelTask: (String) -> Unit,
-        onJumpToBilibili: (Double) -> Unit
-    ) -> Unit = { overview, activeOverviewTask, streamingOverviewText, streamingProgress, errorMessage, onGenerateOverview, onCancelTask, onJumpToBilibili ->
-        ReaderOverviewPanel(
-            overview = overview,
-            activeOverviewTask = activeOverviewTask,
-            streamingOverviewText = streamingOverviewText,
-            streamingProgress = streamingProgress,
-            errorMessage = errorMessage,
-            onGenerateOverview = onGenerateOverview,
-            onCancelTask = onCancelTask,
-            onJumpToBilibili = onJumpToBilibili
+    val overview: @Composable (OverviewPanelInput) -> Unit = { input ->
+        OverviewPanel(
+            overview = input.overview,
+            activeOverviewTask = input.activeOverviewTask,
+            streamingOverviewText = input.streamingOverviewText,
+            streamingProgress = input.streamingProgress,
+            errorMessage = input.errorMessage,
+            onGenerateOverview = input.onGenerateOverview,
+            onCancelTask = input.onCancelTask,
+            onJumpToBilibili = input.onJumpToBilibili,
+            activeAsrTask = input.activeAsrTask,
+            chainingAsrForOverview = input.chainingAsrForOverview,
+            asrProgress = input.asrProgress,
+            costGuardMessage = input.costGuardMessage,
+            aiProviderConfigured = input.aiProviderConfigured,
+            hasSubtitles = input.hasSubtitles,
+            asrEligible = input.asrEligible,
+            overviewAiSummary = input.overviewAiSummary,
+            overviewAiChapters = input.overviewAiChapters,
+            overviewAiQuotes = input.overviewAiQuotes,
+            summaryIncludeComments = input.summaryIncludeComments,
+            summaryIncludeDanmaku = input.summaryIncludeDanmaku,
+            highlights = input.highlights,
+            onForceRefresh = input.onForceRefresh,
+            onConfirmCostGuard = input.onConfirmCostGuard,
+            onDismissCostGuard = input.onDismissCostGuard,
+            onCancelAsrChain = input.onCancelAsrChain,
+            onSaveQuoteToNotes = input.onSaveQuoteToNotes,
+            onOpenAiSettings = input.onOpenAiSettings
         )
     },
     val chat: @Composable (
@@ -255,27 +313,23 @@ internal data class ReaderPanelSlots(
             onClearPendingQuote = onClearPendingQuote
         )
     },
-    val notes: @Composable (
-        noteDraft: String,
-        onNoteDraftChange: (String) -> Unit,
-        saving: Boolean,
-        savedNotice: String?,
-        highlights: List<HighlightItem>,
-        onSaveNow: () -> Unit,
-        onDeleteHighlight: (String) -> Unit,
-        onJumpToBilibili: (Double) -> Unit,
-        onRequestFullSheet: () -> Unit
-    ) -> Unit = { noteDraft, onNoteDraftChange, saving, savedNotice, highlights, onSaveNow, onDeleteHighlight, onJumpToBilibili, onRequestFullSheet ->
-        ReaderNotesPanel(
-            noteDraft = noteDraft,
-            onNoteDraftChange = onNoteDraftChange,
-            saving = saving,
-            savedNotice = savedNotice,
-            highlights = highlights,
-            onSaveNow = onSaveNow,
-            onDeleteHighlight = onDeleteHighlight,
-            onJumpToBilibili = onJumpToBilibili,
-            onRequestFullSheet = onRequestFullSheet
+    val notes: @Composable (NotesPanelInput) -> Unit = { input ->
+        NotesPanel(
+            noteDraft = input.noteDraft,
+            onNoteDraftChange = input.onNoteDraftChange,
+            saving = input.saving,
+            savedNotice = input.savedNotice,
+            highlights = input.highlights,
+            onSaveNow = input.onSaveNow,
+            onDeleteHighlight = input.onDeleteHighlight,
+            onJumpToBilibili = input.onJumpToBilibili,
+            onRequestFullSheet = input.onRequestFullSheet,
+            clip = input.clip,
+            overview = input.overview,
+            cues = input.cues,
+            secondaryCues = input.secondaryCues,
+            settings = input.settings,
+            onFlushDraft = input.onFlushDraft
         )
     }
 )
@@ -328,229 +382,17 @@ internal fun ReaderOverviewPanel(
     onJumpToBilibili: (Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = BiliScriptTheme.colors
-    val palette = BiliScriptTheme.palette
-
-    LazyColumn(
+    OverviewPanel(
+        overview = overview,
+        activeOverviewTask = activeOverviewTask,
+        streamingOverviewText = streamingOverviewText,
+        streamingProgress = streamingProgress,
+        errorMessage = errorMessage,
+        onGenerateOverview = onGenerateOverview,
+        onCancelTask = onCancelTask,
+        onJumpToBilibili = onJumpToBilibili,
         modifier = modifier
-            .fillMaxSize()
-            .testTag("reader_overview_panel"),
-        contentPadding = PaddingValues(BiliScriptSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
-    ) {
-        if (activeOverviewTask != null) {
-            item(key = "overview_active_task") {
-                BiliSurfaceCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("reader_overview_progress")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        BiliStatusDot(
-                            label = streamingProgress.ifBlank {
-                                activeOverviewTask.progress.ifBlank { "正在生成章节概览..." }
-                            },
-                            tone = BiliStatusTone.ACCENT,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(BiliScriptSpacing.sm))
-                        BiliDangerButton(
-                            text = "停止",
-                            onClick = { onCancelTask(activeOverviewTask.requestId) },
-                            modifier = Modifier.testTag("reader_overview_cancel")
-                        )
-                    }
-                    val previewText = streamingOverviewText.ifBlank { activeOverviewTask.partialText }
-                    if (previewText.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
-                        Text(
-                            text = previewText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 8,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
-        if (!errorMessage.isNullOrBlank()) {
-            item(key = "overview_error") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(BiliScriptRadius.md))
-                        .background(colors.dangerSoft)
-                        .padding(BiliScriptSpacing.md)
-                ) {
-                    Text(
-                        text = errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.danger
-                    )
-                }
-            }
-        }
-
-        if (overview == null) {
-            if (activeOverviewTask == null) {
-                item(key = "overview_empty") {
-                    BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "暂无章节概览",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary
-                        )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
-                        Text(
-                            text = "基于当前视频字幕提炼核心摘要、分章目录与关键金句。",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary
-                        )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
-                        BiliPrimaryButton(
-                            text = "生成章节概览",
-                            onClick = onGenerateOverview,
-                            modifier = Modifier.testTag("reader_overview_generate")
-                        )
-                    }
-                }
-            }
-        } else {
-            if (overview.summary.isNotBlank()) {
-                item(key = "overview_summary") {
-                    BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                        BiliSectionHeader(title = "内容摘要")
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
-                        Text(
-                            text = overview.summary,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colors.textPrimary
-                        )
-                    }
-                }
-            }
-
-            if (overview.chapters.isNotEmpty()) {
-                item(key = "overview_chapters_header") {
-                    BiliSectionHeader(
-                        title = "章节目录",
-                        trailing = {
-                            Text(
-                                text = "${overview.chapters.size}",
-                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                color = colors.textFaint
-                            )
-                        }
-                    )
-                }
-                itemsIndexed(
-                    items = overview.chapters,
-                    key = { index, chapter -> "chapter_${index}_${chapter.timeSec}" }
-                ) { index, chapter ->
-                    BiliSurfaceCard(
-                        onClick = { onJumpToBilibili(chapter.timeSec) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("reader_overview_chapter_$index"),
-                        contentPadding = PaddingValues(BiliScriptSpacing.md)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-                        ) {
-                            Text(
-                                text = formatTimestampSeconds(chapter.timeSec),
-                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                color = colors.timeAccent
-                            )
-                            Text(
-                                text = chapter.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        if (chapter.summary.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
-                            Text(
-                                text = chapter.summary,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (overview.quotes.isNotEmpty()) {
-                item(key = "overview_quotes_header") {
-                    BiliSectionHeader(title = "关键金句")
-                }
-                itemsIndexed(
-                    items = overview.quotes,
-                    key = { index, quote -> "quote_${index}_${quote.content.hashCode()}" }
-                ) { _, quote ->
-                    BiliSurfaceCard(
-                        onClick = quote.timeSec?.let { time -> { onJumpToBilibili(time) } },
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(BiliScriptSpacing.md)
-                    ) {
-                        Text(
-                            text = quote.content,
-                            style = editorialQuoteStyle(palette),
-                            color = colors.textPrimary
-                        )
-                        if (quote.timeSec != null) {
-                            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
-                            Text(
-                                text = formatTimestampSeconds(quote.timeSec),
-                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                color = colors.timeAccent
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (overview.communitySupplement.isNotEmpty()) {
-                item(key = "overview_community") {
-                    BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                        BiliSectionHeader(title = "社区补充")
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
-                        overview.communitySupplement.forEachIndexed { index, entry ->
-                            if (index > 0) {
-                                HorizontalDivider(
-                                    color = colors.border,
-                                    modifier = Modifier.padding(vertical = BiliScriptSpacing.xs)
-                                )
-                            }
-                            Text(
-                                text = entry,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
-
-            item(key = "overview_regenerate") {
-                BiliSecondaryButton(
-                    text = "重新生成概览",
-                    onClick = onGenerateOverview,
-                    busy = activeOverviewTask != null,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -919,148 +761,18 @@ internal fun ReaderNotesPanel(
     onRequestFullSheet: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = BiliScriptTheme.colors
-
-    LazyColumn(
+    NotesPanel(
+        noteDraft = noteDraft,
+        onNoteDraftChange = onNoteDraftChange,
+        saving = saving,
+        savedNotice = savedNotice,
+        highlights = highlights,
+        onSaveNow = onSaveNow,
+        onDeleteHighlight = onDeleteHighlight,
+        onJumpToBilibili = onJumpToBilibili,
+        onRequestFullSheet = onRequestFullSheet,
         modifier = modifier
-            .fillMaxSize()
-            .testTag("reader_notes_panel"),
-        contentPadding = PaddingValues(BiliScriptSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
-    ) {
-        item(key = "notes_editor") {
-            BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                BiliSectionHeader(
-                    title = "笔记草稿",
-                    trailing = {
-                        val (label, tone) = when {
-                            saving -> "保存中" to BiliStatusTone.ACCENT
-                            !savedNotice.isNullOrBlank() -> savedNotice to BiliStatusTone.SUCCESS
-                            else -> "自动保存" to BiliStatusTone.NEUTRAL
-                        }
-                        BiliStatusDot(label = label, tone = tone)
-                    }
-                )
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
-                OutlinedTextField(
-                    value = noteDraft,
-                    onValueChange = onNoteDraftChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 140.dp)
-                        .onFocusChanged { state ->
-                            if (state.isFocused) onRequestFullSheet()
-                        }
-                        .testTag("reader_notes_input"),
-                    minLines = 5,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                    placeholder = {
-                        Text(
-                            text = "记录视频要点与思考（支持 Markdown）...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textFaint
-                        )
-                    },
-                    shape = RoundedCornerShape(BiliScriptRadius.md),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surface2,
-                        unfocusedContainerColor = colors.surface2,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.border,
-                        cursorColor = colors.accent
-                    )
-                )
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
-                BiliSecondaryButton(
-                    text = "保存笔记",
-                    onClick = onSaveNow,
-                    busy = saving,
-                    modifier = Modifier.testTag("reader_notes_save_button")
-                )
-            }
-        }
-
-        item(key = "highlights_header") {
-            BiliSectionHeader(
-                title = "高亮摘录",
-                trailing = if (highlights.isNotEmpty()) {
-                    {
-                        Text(
-                            text = "${highlights.size}",
-                            style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                            color = colors.textFaint
-                        )
-                    }
-                } else {
-                    null
-                }
-            )
-        }
-
-        if (highlights.isEmpty()) {
-            item(key = "highlights_empty") {
-                BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "暂无高亮摘录。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary
-                    )
-                }
-            }
-        } else {
-            items(
-                items = highlights,
-                key = { it.id.ifBlank { "${it.createdAt}_${it.text.hashCode()}" } }
-            ) { highlight ->
-                BiliSurfaceCard(
-                    onClick = highlight.from?.let { time -> { onJumpToBilibili(time) } },
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        start = BiliScriptSpacing.md,
-                        end = BiliScriptSpacing.xs,
-                        top = BiliScriptSpacing.sm,
-                        bottom = BiliScriptSpacing.sm
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(vertical = BiliScriptSpacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
-                        ) {
-                            if (highlight.from != null) {
-                                Text(
-                                    text = formatTimestampSeconds(highlight.from),
-                                    style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                    color = colors.timeAccent
-                                )
-                            }
-                            Text(
-                                text = highlight.text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textPrimary
-                            )
-                        }
-                        BiliTouchIconButton(
-                            onClick = { onDeleteHighlight(highlight.id) },
-                            contentDescription = "删除摘录",
-                            tint = colors.textSecondary
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable

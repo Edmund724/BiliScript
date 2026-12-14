@@ -43,10 +43,10 @@ import com.biliscript.android.ui.navigation.mainAuthLoginIntent
 import com.biliscript.android.ui.navigation.mainReaderIntent
 import com.biliscript.android.ui.navigation.mainSettingsIntent
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
+import com.biliscript.android.ui.reader.NotesPanel
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderConversationHistoryPanel
-import com.biliscript.android.ui.reader.ReaderNotesPanel
 import com.biliscript.android.ui.reader.ReaderSessionState
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.applyResponsiveOrientation
@@ -62,7 +62,9 @@ import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSurfaceCard
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -377,6 +379,7 @@ private fun ShareInSheetNotesPage(
     onRequestFullSheet: () -> Unit
 ) {
     val snapshot by store.snapshot.collectAsState()
+    val settings by store.settings.collectAsState()
     val scope = rememberCoroutineScope()
     val clipKey = snapshot?.clipKey.orEmpty()
 
@@ -403,7 +406,12 @@ private fun ShareInSheetNotesPage(
         saving = false
     }
 
-    ReaderNotesPanel(
+    NotesPanel(
+        clip = snapshot?.clip,
+        overview = snapshot?.overview,
+        cues = snapshot?.clip?.subtitleBody.orEmpty(),
+        secondaryCues = snapshot?.secondaryBody.orEmpty(),
+        settings = settings,
         noteDraft = draft,
         onNoteDraftChange = {
             draft = it
@@ -414,7 +422,7 @@ private fun ShareInSheetNotesPage(
         savedNotice = savedNotice,
         highlights = highlights,
         onSaveNow = {
-            if (clipKey.isBlank()) return@ReaderNotesPanel
+            if (clipKey.isBlank()) return@NotesPanel
             scope.launch {
                 saving = true
                 store.saveNoteDraft(clipKey, draft).onSuccess {
@@ -424,8 +432,16 @@ private fun ShareInSheetNotesPage(
                 saving = false
             }
         },
+        onFlushDraft = {
+            if (!dirty || clipKey.isBlank()) return@NotesPanel
+            val draftToPersist = draft
+            dirty = false
+            CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+                store.saveNoteDraft(clipKey, draftToPersist)
+            }
+        },
         onDeleteHighlight = { id ->
-            if (clipKey.isBlank()) return@ReaderNotesPanel
+            if (clipKey.isBlank()) return@NotesPanel
             val updated = highlights.filterNot { it.id == id }
             highlights = updated
             scope.launch {
