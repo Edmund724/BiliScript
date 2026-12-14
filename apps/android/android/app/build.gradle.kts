@@ -90,8 +90,7 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
     })
     inputs.files(
         workspace.resolve("pnpm-lock.yaml"),
-        workspace.resolve("tsconfig.json"),
-        workspace.resolve("packages/reader/src/host/contracts.ts")
+        workspace.resolve("tsconfig.json")
     )
     outputs.dir("src/main/assets")
 }

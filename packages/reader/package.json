@@ -7,8 +7,6 @@
     "**/*.css"
   ],
   "exports": {
-    ".": "./src/index.ts",
-    "./ui": "./src/ui/index.ts",
     "./ui/*": "./src/ui/*.ts",
     "./reader/*": "./src/reader/*.ts",
     "./chat/*": "./src/chat/*.ts",
@@ -16,8 +14,6 @@
     "./subtitle/*": "./src/subtitle/*.ts",
     "./core/*": "./src/core/*.ts",
     "./shared/*": "./src/shared/*.ts",
-    "./host/*": "./src/host/*.ts",
-    "./styles/index.css": "./src/standalone.css",
     "./styles/*": "./src/styles/*"
   },
   "dependencies": {

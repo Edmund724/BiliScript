@@ -1,4 +1,4 @@
-import type { PlayerBridge } from "@biliscript/reader";
+import type { PlayerBridge } from "../shared/player-bridge.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { state } from "@biliscript/reader/core/state";
 import { activeById, getActiveReaderWindow, getOpenerDocument, isReaderDetached } from "@biliscript/reader/shared/active-host";

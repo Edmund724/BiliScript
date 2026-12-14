@@ -9,48 +9,46 @@ Set-Location apps/android/android
 .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
 ```
 
-Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器。Java 和 Kotlin 均以 JVM 21 为目标。Gradle 直接从工作区加载 Capacitor Android 9.2.0，与 Core 同版，无需生成原生工程或同步插件。AppCompat 为 1.8.0，`compileSdk` 和 `targetSdk` 均为 37，`minSdk` 保持 29。
+Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器（Compose 编译器与序列化插件 2.2.10），Java 和 Kotlin 均以 JVM 21 为目标。界面采用 Kotlin 与 Jetpack Compose（Compose BOM `2026.08.00`、Material 3、Navigation Compose 2.9.0），局部富媒体沙箱使用 AndroidX WebKit 1.18.0。`compileSdk` 和 `targetSdk` 均为 37，`minSdk` 保持 29。
 
-`preBuild` 自动执行 `pnpm build`。仅构建 APK 时可省略单独的 pnpm 构建步骤。版本来自仓库根 `package.json`。以下产物均位于 `app/build/outputs/apk/`。
+`preBuild` 自动执行 `bundleAndroidAssets` 任务并运行 `pnpm build`。仅构建 APK 时可省略单独的 pnpm 构建步骤。版本来自仓库根 `package.json`，以下产物均位于 `app/build/outputs/apk/`。
 
 - `debug/app-debug.apk` 和 `release/app-release-unsigned.apk` 均包含 `arm64-v8a` 和 `x86_64`。Release 默认未签名。
 - `androidTest/debug/app-debug-androidTest.apk` 为原版仪器包。若曾临时加入其他测试源，移除后用 `.\gradlew.bat :app:assembleDebugAndroidTest --rerun-tasks --no-build-cache` 重建并核对测试类。
 
 ## 宿主与资源
 
-- QuickJS 使用 `tsconfig.json`，输出 `app/src/main/assets/biliscript-core.js`。
-- Capacitor 使用 `tsconfig.webview.json`，从 `src/main.ts` 启动，页面和分块脚本写入 `app/src/main/assets/public/`。原生插件在 Activity 中注册，打包脚本直接生成 Capacitor 配置和空插件清单。
-- 普通手机上的主界面、分享与划词入口、官方片单均请求竖屏。`MainActivity` 和 `ShareActivity` 由原生层统一处理系统栏、挖孔和软键盘边距，`BiliLibraryActivity` 独立处理。Capacitor System Bars 的 `insetsHandling` 设为 `disable`，`style` 设为 `DARK`，深色系统栏使用浅色图标。
-- `scripts/check-webview.mjs` 检查所有静态和动态导入，仅允许阅读器使用的核心工具和数据类型进入视图包，并检查页面和产物中的 `chrome` 引用。新增网络、AI 或 ASR 调用应由原生宿主执行。
+- **原生界面**：应用主体由 Kotlin + Jetpack Compose 驱动。`MainActivity` 承载首次引导、首页与片单、全屏阅读器、设置中心与 B 站账号登录；`ShareActivity` 作为半透明可拖拽浮层承接系统分享与划词（`ACTION_SEND` / `ACTION_PROCESS_TEXT`）；`BiliLibraryActivity` 运行在独立进程 `:bili_auth`，隔离可选的 B 站登录与网页片单数据。普通手机上请求竖屏，大屏（最小宽度至少 600 dp）自动解锁方向；系统栏与安全区由 `enableEdgeToEdge()` 和 `SyncSystemBars` 统一管理。
+- **QuickJS 核心 Worker**：使用 `tsconfig.json` 编译并打包 `src/core-worker/` 与 `@biliscript/core`，输出 `app/src/main/assets/biliscript-core.js`。任务、事件与服务商契约定义在 `src/core-worker/host-contracts.ts` 和 `src/settings-contract.ts`。
+- **块级局部富媒体 WebView 沙箱**：使用 `tsconfig.rich-media.json` 编译并打包 `src/rich-media/`，输出 `app/src/main/assets/rich-media/`（`index.html`、`main.js`、`styles.css`）。`RichMediaSandboxEngine` 通过 `WebViewAssetLoader` 在固定本地来源 `https://appassets.androidplatform.net/assets/rich-media/` 下离屏渲染单个数学公式（KaTeX MathML）、Mermaid 图表与清洗后的 SVG，执行严格 CSP（`default-src 'none'; connect-src 'none'`）且不接触业务网络、存储或 JS 核心上下文。
+- **静态构建守卫**：`scripts/check-rich-media.mjs`（构建自动执行，亦可单独运行 `pnpm --dir apps/android check:rich-media`）按 esbuild 依赖图限制进入富媒体沙箱的最小模块白名单，校验 CSP 与零外部 URL，并拦截 `chrome`、宿主运行时符号及动态代码求值片段。新增网络、AI 或 ASR 能力均由原生宿主与 QuickJS 核心执行。
 
 凭据由本机 Android Keystore 密钥加密。SQLite 数据库不参与系统云备份或设备间迁移，同库的笔记和会话历史也仅保留在本机。
 
-## 升级到目标 API 37
-
-用相同应用 ID 和签名覆盖安装，保留原数据库、Keystore 别名及片单网页目录。升级期间不要卸载或清除应用数据。清理派生缓存会移除历史、字幕、译文和概览，重新打开同一视频及分 P 可取回笔记和会话。
+## 目标 API 37 与网络约束
 
 Android 17 可能限制局域网访问。当前应用未申请 `ACCESS_LOCAL_NETWORK`。自定义 AI、搜索、语音转写或模型列表服务使用局域网地址时，若建连超时或 `.local` 解析失败，请核对服务地址和网络，或在平台设置中改用可信的公网 HTTPS 地址。超时本身无法判定系统是否拦截了请求。
+
+清理派生缓存会移除历史、字幕、译文和概览，重新打开同一视频及分 P 可取回笔记和会话。
 
 ## 设备验证
 
 **Android 17（API 37）用于日常开发和完整验收。** 已合入的功能用当前集成版本统一回归，后续功能在同一环境验收。完整验收包括以下三部分。
 
-- 运行全套仪器测试，覆盖原生运行时、存储、网络、音频解码、转写和流式对话。
+- 运行全套仪器测试，覆盖原生运行时、存储、网络、音频解码、转写、流式对话、Compose 页面、富媒体沙箱与导出。
 - 单独运行前台服务与通知专项，验证拒绝通知权限、Activity 销毁后保存、并发取消、通知回跳和 `dataSync` 超时停服。
-- 在普通手机上检查首次引导、字幕阅读、分享与划词返回、分 P 跳播、旋转设备后保持竖屏、软键盘与草稿恢复。涉及 B 站客户端、登录态或系统分享目标的功能，使用具备对应条件的设备验收。
+- 在普通手机上检查首次引导、字幕阅读、分享浮层与划词返回、分 P 跳播、旋转设备后保持竖屏、软键盘与草稿恢复。涉及 B 站客户端、登录态或系统分享目标的功能，使用具备对应条件的设备验收。
 
-最小宽度至少 600 dp 的大屏上，系统可能忽略应用的方向请求。本次竖屏验收限普通手机，详见 [Android 17 目标行为变化](https://developer.android.com/about/versions/17/behavior-changes-17)。
+最小宽度至少 600 dp 的大屏上，系统可能忽略应用的方向请求。竖屏验收限普通手机，详见 [Android 17 目标行为变化](https://developer.android.com/about/versions/17/behavior-changes-17)。
 
-**Android 16（API 36）用于兼容性验证。** 日常用同一 APK 抽查启动、WebView 阅读、分享返回和后台任务。更早版本不纳入常规验收，遇到具体问题再评估。
-
-本次迁移在两版系统分别验证全新安装和同签名覆盖安装，详见 [API 37 迁移回归与复跑步骤](regression-api37.md)和[迁移前回归档案](regression-2026-12-13.md)。
+**Android 16（API 36）用于兼容性验证。** 日常用同一 APK 抽查启动、原生阅读与富媒体块渲染、分享浮层返回和后台任务。更早版本不纳入常规验收，遇到具体问题再评估。
 
 本机只按需保留 Android 17 和 16 的系统镜像和虚拟设备（AVD），每个版本最多一份镜像、一台 AVD。创建前用 `android emulator list` 和 `android sdk list` 核对已有资源。各任务和 worktree 复用同一套设备，串行运行设备测试。
 
 ### B 站账号与网络
 
 - 日常回归使用模拟器和固定 HTTP 响应。真机先在未登录状态下验证公开链接、分享、选片入口和应用生命周期。
-- 仅在验收确实依赖登录态时，手动使用符合平台规则的独立测试账号。不要使用日常主账号。片单网页的登录态仅在该网页内生效，测试后点「退出并清除」清理本机网页数据。
+- 仅在验收确实依赖登录态时，手动使用符合平台规则的独立测试账号。不要使用日常主账号。片单网页的登录态仅在 `:bili_auth` 进程内生效，测试后点「退出并清除」清理本机网页数据。
 - 遇到 HTTP 412、站点风控提示或二次验证时，停止当前在线测试。不要切换网络重试、自动反复登录或续期，也不要批量拉取数据。重复验证使用固定响应。
 
 ### 仪器测试
@@ -81,7 +79,7 @@ Android 17 可能限制局域网访问。当前应用未申请 `ACCESS_LOCAL_NET
 
 默认仪器测试未传入 `readerService`，会跳过以下三种场景。将 `adb` 加入 PATH，一次仅连接一台专用测试模拟器。以下命令会更改调试应用的通知权限，测试前记下原授权状态，全部完成后恢复。
 
-`ReaderTaskServiceTest` 让原生插件和 WebView 共用接入独立数据库、固定 HTTP 响应的 `ReaderHost`。未授权时验证 Activity 销毁后对话仍能保存。授权后并行执行两个视频的任务，通过通知的 `PendingIntent` 取消音轨下载，核对文件清理、对话续写和停服。打开完成通知后，测试读取 WebView 中的视频标题和当前对话页的完整回答。
+`ReaderTaskServiceTest` 注入独立数据库与固定 HTTP 响应的 `ReaderHost`。未授权时验证 Activity 销毁后对话仍能保存。授权后并行执行两个视频的任务，通过通知的 `PendingIntent` 取消音轨下载，核对文件清理、对话续写和停服。打开完成通知后，验证 `MainActivity` 恢复的视频标题和当前对话页的完整回答。
 
 默认由测试结束 Activity。要验证系统自动销毁，在开发者选项中打开“不保留活动”，确认 `adb shell dumpsys activity processes | Select-String mAlwaysFinishActivities` 显示 `true`。此时测试将应用移至后台，等系统销毁 Activity 后再发送后续回答。仅用 `adb shell settings put global always_finish_activities 1` 写入设置时，需重启模拟器并确认开关生效。验证后恢复原设置。
 
@@ -114,9 +112,9 @@ try {
 
 ## ReaderHost
 
-`ReaderApplication` 持有 `ReaderHost`。调用 `open(input)` 打开视频，使用返回事件的 `clipKey` 订阅 `subscribe(clipKey)`。切换视图时取消前台订阅，释放宿主时调用 `close()`。转写、概览和对话仅在界面可见时启动，最后一项任务结束即停止前台服务。
+`ReaderApplication` 持有 `ReaderHost` 与 `ReaderStore`。调用 `open(input)` 打开视频，使用返回事件的 `clipKey` 订阅 `subscribe(clipKey)`。切换视图时取消前台订阅，释放宿主时调用 `close()`。转写、概览和对话仅在界面可见时启动，最后一项任务结束即停止前台服务。
 
-- `state` 保存当前视频快照，`events` 分发事件。`subscribe` 先提供匹配的已有快照，再按 `clipKey` 接收更新。`ReaderEvent.json` 对齐[阅读器事件契约](../../packages/reader/src/host/contracts.ts)。
+- `state` 保存当前视频快照，`events` 分发事件。`subscribe` 先提供匹配的已有快照，再按 `clipKey` 接收更新。`ReaderEvent.json` 对齐[核心任务与事件契约](src/core-worker/host-contracts.ts)。
 - `dispatch("loadSubtitles", args)` 接收 JSON 数组 `[clipKey, trackId?]`，返回序列化的 `ReaderSubtitles`。轨道下载地址留在 worker 内。原生模块通过 `register` 注册命令，通过 `publish` 发布增量事件。只有 `open` 可以设置当前视频快照。
 - `snapshot.clip.subtitleFetchState` 为 `ready` 时可读取 `subtitleBody`。空轨为 `empty`，需要登录时 `noSubtitleReason` 为 `bili-login-required`。请求失败为 `error`，保留已有元信息和可解析的简介章节。
 - 字幕接口明确返回空列表、视频可完整访问且没有缓存成稿时，调用 `dispatch("startTask", args)` 启动云端转写。参数形如 `[{"kind":"asr","clipKey":"…","requestId":"…","providerId":"…","language":"zh"}]`。`providerId` 和 `language` 可省略，默认读取当前配置。

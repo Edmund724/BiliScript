@@ -38,7 +38,7 @@ import {
   isAsrVariantSourceKey,
   subtitleSourceKey
 } from "@biliscript/core/subtitle/source-key";
-import type { ReaderLoadedSubtitles, ReaderSubtitles } from "@biliscript/reader/host/contracts";
+import type { ReaderLoadedSubtitles, ReaderSubtitles } from "./host-contracts";
 import type { AndroidHttpPort } from "./http";
 import { readSegmentationStrategy } from "./settings";
 

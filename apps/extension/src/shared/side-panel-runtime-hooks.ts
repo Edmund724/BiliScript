@@ -1,5 +1,5 @@
 import type { CapturedVideoFrame } from "@biliscript/core/ai/types";
-import type { PlayerAdvanceResult } from "@biliscript/reader";
+import type { PlayerAdvanceResult } from "./player-bridge.js";
 import { state } from "@biliscript/reader/core/state";
 import type {
   SidePanelBridgeCaptureScreenshotResponse,

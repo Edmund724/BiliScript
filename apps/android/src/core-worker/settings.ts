@@ -17,7 +17,7 @@ import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/
 import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
 import * as validators from "@biliscript/core/settings/validators";
 import { resolveCatalogModel } from "@biliscript/core/shared/selected-provider";
-import type { ReaderProviderInput, ReaderTask } from "@biliscript/reader/host/contracts";
+import type { ReaderProviderInput, ReaderTask } from "./host-contracts";
 import type {
   AndroidReaderPalette,
   AndroidSettings,

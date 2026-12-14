@@ -1,10 +1,12 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
 import { logWarn } from "@biliscript/core/shared/logging";
-import type { ReaderHost } from "@biliscript/reader";
+import type { KnownSettings } from "@biliscript/core/settings/defaults";
 import type { ReaderScriptTab } from "@biliscript/reader/reader/state";
 import type { SettingsUiTarget } from "@biliscript/reader/ui/settings/sections";
 
-export type ContentSeamCapabilities = Pick<ReaderHost, "saveSettings">;
+export type ContentSeamCapabilities = {
+  saveSettings(changes: Partial<KnownSettings>): Promise<void>;
+};
 
 export type ReaderPresenterEvent =
   | { kind: "reset" }
@@ -251,7 +253,7 @@ export function requestSubtitleRefresh(options?: { forceRefresh?: boolean; manua
   }
 }
 
-export async function persistReaderSettingsThroughSeam(patch: Parameters<ReaderHost["saveSettings"]>[0]) {
+export async function persistReaderSettingsThroughSeam(patch: Partial<KnownSettings>) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch) || Object.keys(patch).length === 0) {
     return;
   }

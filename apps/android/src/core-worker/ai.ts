@@ -12,7 +12,7 @@ import {
   createDanmakuDigestCache
 } from "@biliscript/core/shared/danmaku-digest";
 import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
-import type { ReaderTask, ReaderTaskEvent } from "@biliscript/reader/host/contracts";
+import type { ReaderTask, ReaderTaskEvent } from "./host-contracts";
 import { createAiCache } from "./ai-cache";
 import { communityTools, webSearch, type SearchConfig } from "./ai-tools";
 

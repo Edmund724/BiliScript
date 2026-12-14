@@ -6,7 +6,7 @@ import { createCloudAsrTranscriber } from "@biliscript/core/asr/cloud-dispatch";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import { executeWebSearch } from "@biliscript/core/search/search-executor";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
-import type { ReaderHost, ReaderProviderInput } from "@biliscript/reader/host/contracts";
+import type { ReaderHost, ReaderProviderInput } from "./host-contracts";
 import { aiPresets, keyFor, normalize, type Family, type Providers } from "./providers";
 
 export async function listModels(http: HttpStreamPort, input: ReaderProviderInput, providers: Providers) {

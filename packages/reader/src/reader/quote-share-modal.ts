@@ -5,7 +5,6 @@ import {
   getOpenerDocument,
   registerDetachedDocumentCleanup,
 } from "../shared/active-host.js";
-import type { ReaderClient } from "../host/session.js";
 import {
   isElementNode,
   isHtmlButton,
@@ -37,7 +36,6 @@ import {
   getQuoteShareNoiseDataUrl,
   getQuoteSharePatternSvg,
   layoutQuoteCardText,
-  renderQuoteCardBase64,
   renderQuoteCardBlob,
   copyQuoteCardBlobToClipboard,
   downloadQuoteCardBlob
@@ -50,7 +48,6 @@ export interface OpenQuoteShareModalOptions {
   preset?: string;
   pattern?: QuotePatternId;
   triggerEl?: HTMLElement | null;
-  exportImage?: (mode: "clipboard" | "download") => Promise<boolean>;
 }
 
 interface SpringPoint2D {
@@ -370,7 +367,7 @@ export function openQuoteShareModal(options: OpenQuoteShareModalOptions): void {
   state.shell = shell;
   state.host = host;
 
-  bindModalEvents(host, options.exportImage);
+  bindModalEvents(host);
   setupMotionAndParallax(host);
   fitQuoteCardText(host);
   observeCardResize(host);
@@ -652,27 +649,7 @@ function setupToolbarKeyboardFallback(host: HTMLElement): void {
   });
 }
 
-export function openReaderQuote(content: string, client: ReaderClient, clipKey: string, triggerEl: HTMLElement): void {
-  openQuoteShareModal({
-    content,
-    triggerEl,
-    async exportImage(mode) {
-      const epoch = state.sessionEpoch;
-      const pngBase64 = await renderQuoteCardBase64(buildExportOptions());
-      if (epoch !== state.sessionEpoch) return false;
-      const result = await client.host.exportArtifact({
-        kind: "quote",
-        clipKey,
-        fileName: `biliscript-quote-${Date.now()}.png`,
-        mode,
-        pngBase64
-      });
-      return result.ok;
-    }
-  });
-}
-
-function bindModalEvents(host: HTMLElement, exportImage: OpenQuoteShareModalOptions["exportImage"]): void {
+function bindModalEvents(host: HTMLElement): void {
   setupToolbarKeyboardFallback(host);
   host.addEventListener("click", async (event) => {
     event.stopPropagation();
@@ -691,13 +668,13 @@ function bindModalEvents(host: HTMLElement, exportImage: OpenQuoteShareModalOpti
     }
     if (action === "copy-image") {
       if (isHtmlButton(target)) {
-        await handleCopyImageAction(target, exportImage);
+        await handleCopyImageAction(target);
       }
       return;
     }
     if (action === "download-image") {
       if (isHtmlButton(target)) {
-        await handleDownloadImageAction(target, exportImage);
+        await handleDownloadImageAction(target);
       }
       return;
     }
@@ -814,16 +791,12 @@ async function runAsyncButtonAction(options: AsyncButtonFeedbackOptions): Promis
   }
 }
 
-async function handleCopyImageAction(
-  btn: HTMLButtonElement,
-  exportImage: OpenQuoteShareModalOptions["exportImage"]
-): Promise<void> {
+async function handleCopyImageAction(btn: HTMLButtonElement): Promise<void> {
   await runAsyncButtonAction({
     btn,
     busyKey: "copying",
     loadingText: "生成中...",
     action: async () => {
-      if (exportImage) return exportImage("clipboard");
       let renderError: unknown = null;
       const blobPromise = renderQuoteCardBlob(buildExportOptions()).catch((err) => {
         renderError = err;
@@ -844,16 +817,12 @@ async function handleCopyImageAction(
   });
 }
 
-async function handleDownloadImageAction(
-  btn: HTMLButtonElement,
-  exportImage: OpenQuoteShareModalOptions["exportImage"]
-): Promise<void> {
+async function handleDownloadImageAction(btn: HTMLButtonElement): Promise<void> {
   await runAsyncButtonAction({
     btn,
     busyKey: "downloading",
     loadingText: "导出中...",
     action: async () => {
-      if (exportImage) return exportImage("download");
       const blob = await renderQuoteCardBlob(buildExportOptions());
       const filename = `biliscript-quote-${Date.now()}.png`;
       downloadQuoteCardBlob(blob, filename);

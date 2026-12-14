@@ -12,7 +12,7 @@ import {
   getAsrFailureNotice
 } from "@biliscript/core/settings/asr-failure-notice";
 import type { Settings } from "@biliscript/core/settings/defaults";
-import type { PlayerBridge } from "@biliscript/reader";
+import type { PlayerBridge } from "../shared/player-bridge.js";
 import type { NoSubtitleReason, SubtitleFetchState } from "@biliscript/reader/core/state";
 import type { EnsureOnDemandAsrResult } from "./on-demand-asr.js";
 

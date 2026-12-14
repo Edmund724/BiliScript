@@ -13,7 +13,7 @@ import { normalizeChatHistoryMaxCount } from "@biliscript/core/settings/validato
 import { isConversationId, type ConversationId } from "@biliscript/core/shared/brand";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { decodeBiliEpisodeStorageKey } from "@biliscript/core/shared/site";
-import type { ReaderTask } from "@biliscript/reader/host/contracts";
+import type { ReaderTask } from "./host-contracts";
 import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
 
 const historyFamily = "androidHistory:";

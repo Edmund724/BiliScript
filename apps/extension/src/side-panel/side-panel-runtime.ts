@@ -1,6 +1,6 @@
 import type { CapturedVideoFrame } from "@biliscript/core/ai/types";
 import { resolveSafeVideoNavigationUrl } from "@biliscript/core/bilibili/video-id-shared";
-import type { PlayerAdvanceResult } from "@biliscript/reader";
+import type { PlayerAdvanceResult } from "../shared/player-bridge.js";
 import type { KnownSettings, Settings } from "@biliscript/core/settings/defaults";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { publishSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";

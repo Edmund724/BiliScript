@@ -55,7 +55,7 @@ import type {
   VideoFrameQualityWarning,
   VideoFrameResolution
 } from "@biliscript/core/shared/video-frame-detail";
-import type { PlayerAdvanceResult } from "@biliscript/reader";
+import type { PlayerAdvanceResult } from "./player-bridge.js";
 import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 import type { VideoPlayerControlResult } from "@biliscript/core/shared/video-player-control";
 import {

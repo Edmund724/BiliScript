@@ -84,6 +84,9 @@ export function checkRichMedia({ metafile, outputFiles }, html) {
     if (/\bchrome\b(?!-extension)/.test(file.text)) {
       throw new Error(`Rich-media artifact ${file.path} references chrome API`);
     }
+    if (/\b(?:biliscriptCore|Capacitor|BiliScriptReader)\b/.test(file.text)) {
+      throw new Error(`Rich-media artifact ${file.path} references disallowed host runtime symbol`);
+    }
     if (/Function\(\s*["']return this["']\s*\)/.test(file.text)) {
       throw new Error(`Rich-media artifact ${file.path} contains Function("return this")`);
     }

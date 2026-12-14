@@ -1,6 +1,22 @@
-import type { RuntimeCapabilities } from "@biliscript/reader";
-
-export type { RuntimeCapabilities } from "@biliscript/reader";
+export interface RuntimeCapabilities {
+  readonly isFirefox: boolean;
+  readonly hasEmbeddedPlayer: boolean;
+  readonly supportsTts: boolean;
+  readonly supportsLiveCompanion: boolean;
+  readonly supportsBuiltinOfflineAsr: boolean;
+  readonly supportsHoverExplain: boolean;
+  readonly supportsPanelResize: boolean;
+  readonly supportsPanelClose?: boolean;
+  readonly supportsBrowserSidePanel: boolean;
+  readonly supportsDetachedWindow: boolean;
+  readonly supportsShortcuts: boolean;
+  readonly supportsHostPermissionRecovery: boolean;
+  readonly supportsAgentBridge: boolean;
+  readonly supportsMcp: boolean;
+  readonly supportsScreenshot: boolean;
+  readonly supportsVideoFrames: boolean;
+  readonly supportsBatchSummary?: boolean;
+}
 
 export function isFirefoxRuntime(): boolean {
   try {

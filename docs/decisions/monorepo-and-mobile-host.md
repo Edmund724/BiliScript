@@ -6,15 +6,16 @@
 
 - **`apps/extension`（`@biliscript/extension`）**：桌面浏览器扩展宿主（Chromium / Firefox）。内部按职责拆分 `public/`（清单、HTML 壳页、图标、本地化消息、引导图与主题防闪烁脚本）、`src/`（TS 与 CSS 源码）及 `chrome-types.d.ts`（扩展全局类型声明）。构建产物仍统一输出至根 `dist/` 与 `dist-firefox/`，运行时相对路径保持不变。
 - **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、设置合并、LRU 缓存算法与显式宿主端口契约。
-- **`packages/reader`（`@biliscript/reader`）**：桌面扩展和 WebView 共用的 DOM 视图、`/ui` 控件与 `/styles/*` 样式。独立页面导入 `@biliscript/reader/styles/index.css`，用 `mountReader` 绑定宿主与当前视频。切换视频只释放前台订阅，宿主按 `clipKey` 保存后台进度与结果。
-- **`apps/android`（`@biliscript/android`）**：移动端原生宿主。无头入口在 `src/core-worker/`，Gradle 工程、Kotlin 源码与生成的应用资源均在 `android/`。
-- **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区依赖 `@biliscript/core`、`@biliscript/reader`、`@capacitor/core` 和 `@capacitor/android`。Gradle 从 Android 工作区的 `node_modules` 加载 Capacitor 原生库。
+- **`packages/reader`（`@biliscript/reader`）**：跨端阅读器视图组件、Markdown 与富媒体渲染器（KaTeX MathML、Mermaid、SVG 清洗、原生微件解析与渲染）、交互原语及桌面扩展共享样式。仅通过细粒度子路径（`./ui/*`、`./reader/*`、`./chat/*`、`./notes/*`、`./subtitle/*`、`./core/*`、`./shared/*`、`./styles/*`）暴露模块，不设顶层 `"."` 入口，不承载独立整页 DOM 挂载层或宿主壳契约。
+- **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动；无头业务入口位于 `src/core-worker/`（输出 QuickJS 核心包 `assets/biliscript-core.js`），块级局部富媒体渲染沙箱位于 `src/rich-media/`（输出 `assets/rich-media/`），Gradle 工程与 Kotlin 源码均在 `android/`。
+- **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区仅依赖 `@biliscript/core` 与 `@biliscript/reader`，原生依赖统一由 Gradle 管理。
 
 ## Android 运行时边界
 
-- WebView 只负责挂载 `@biliscript/reader` 及渲染。Kotlin `ReaderHost` 独立于 Activity 和 WebView 生命周期，按 [阅读器宿主契约](../../packages/reader/src/host/contracts.ts) 交换可序列化的命令参数、结果和事件。视图重建时重新订阅宿主状态。原生视图可复用同一门面。
-- Kotlin 在专用线程上串行访问 QuickJS，上下文内运行 `@biliscript/core`。宿主提供 `wintercg-minimal` 原语，以 Keystore 和 SQLite 实现 `StoragePort`，以 OkHttp 实现 `HttpStreamPort`。视图不持有 JS 上下文或原生资源句柄。
-- 在仓库根运行 `pnpm --filter @biliscript/android build` 可独立检查并打包 worker 与 WebView。Gradle 的 `preBuild` 同步生成 `app/src/main/assets/` 下的 `biliscript-core.js`、Capacitor 配置和 `public/` 前台资源。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
+- **原生 UI 与状态协调**：Kotlin + Jetpack Compose 直接消费 `ReaderStore` 与 `ReaderHost` 状态流。`ReaderHost` 独立于 Activity 生命周期，按 [Android 核心契约](../../apps/android/src/core-worker/host-contracts.ts) 交换可序列化的命令参数、结果和事件；`MainActivity` 与 `ShareActivity` 共享同一宿主门面，切换视频或重建界面时重新订阅 `clipKey`。
+- **QuickJS 核心线程**：Kotlin 在专用线程上串行访问 QuickJS，上下文内运行 `@biliscript/core`。宿主提供 `wintercg-minimal` 原语，以 Keystore 和 SQLite 实现 `StoragePort`，以 OkHttp 实现 `HttpStreamPort`。UI 层不持有 JS 上下文或原生资源句柄。
+- **块级局部富媒体 WebView 沙箱**：仅数学公式（KaTeX MathML）、Mermaid 图表与清洗后的 SVG 块经 `RichMediaSandboxEngine` 与 `WebViewAssetLoader` 在离线本地源（`https://appassets.androidplatform.net/assets/rich-media/`）离屏渲染并回传位图。沙箱页面启用严格 CSP（`default-src 'none'; connect-src 'none'`），不接入任何业务网络、存储、服务商或扩展宿主能力。
+- **资产构建与版本派生**：在仓库根运行 `pnpm --dir apps/android build` 可独立执行类型检查、打包 QuickJS worker 与富媒体沙箱并触发依赖守卫。Gradle 的 `preBuild` 通过 `bundleAndroidAssets` 同步生成 `app/src/main/assets/biliscript-core.js` 与 `app/src/main/assets/rich-media/`。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
 
 ## TypeScript 编译隔离边界
 
@@ -22,22 +23,22 @@
 
 - **内环 `@biliscript/core`**：`packages/core/tsconfig.json` 仅启用 `"lib": ["ES2022"]`、`"types": []` 并引入最小非 DOM 运行时声明 `packages/core/env/wintercg-minimal.d.ts`（仅含 `URL`、`URLSearchParams`、`TextEncoder`/`TextDecoder`、`AbortSignal`/`AbortController`、`crypto.subtle`、`atob`/`btoa`、`structuredClone`、`setTimeout`/`clearTimeout`、`queueMicrotask`、`performance.now` 与最小 `Console`）。编译期严格禁止出现 `window`、`document`、`chrome`、`fetch`、`Request`、`Response`、`WebSocket`、`XMLHttpRequest`、`navigator`、`location`、`localStorage`、`indexedDB`、`HTMLElement`、`DOMParser` 等宿主全局符号。
 - **中环 `@biliscript/reader`**：`"lib": ["ES2022", "DOM", "DOM.Iterable"]`，允许消费标准 DOM/CSSOM API 与 `@biliscript/core` 子路径，严禁引入 `chrome.*` 扩展 API 与宿主页面脚本抓取逻辑。
-- **外环 `apps/extension`**：`apps/extension/tsconfig.json` 继承根编译选项并显式引入 `apps/extension/chrome-types.d.ts`，消费 `@biliscript/core` 子路径，负责扩展清单、Service Worker、离屏文档、经典内容脚本注入及权限网关。
-- **Android worker** 继承 `packages/core/tsconfig.json` 与最小运行时声明，禁用 DOM、扩展及 Node.js 全局类型。打包工具运行在构建机，独立于 worker 编译范围。
-- **Android WebView** 的 `tsconfig.webview.json` 继承阅读器的 DOM 编译配置。`scripts/check-webview.mjs` 按 esbuild 完整依赖图限制可进入视图的核心模块，覆盖懒加载分块，禁止引入 worker、扩展入口和未获准的核心模块。打包前检查 HTML 和所有待写入的产物，禁止引入伪造的 `chrome` 全局对象。
+- **外环 `apps/extension`**：`apps/extension/tsconfig.json` 继承根编译选项并显式引入 `apps/extension/chrome-types.d.ts`，消费 `@biliscript/core` 与 `@biliscript/reader` 子路径，负责扩展清单、Service Worker、离屏文档、经典内容脚本注入、权限网关以及桌面端 `PlayerBridge` / `RuntimeCapabilities` 契约。
+- **Android worker**：`apps/android/tsconfig.json` 继承 `packages/core/tsconfig.json` 与最小运行时声明，禁用 DOM、扩展及 Node.js 全局类型。打包工具运行在构建机，独立于 worker 编译范围。
+- **Android 富媒体沙箱**：`apps/android/tsconfig.rich-media.json` 继承 `packages/reader/tsconfig.json`。`apps/android/scripts/check-rich-media.mjs` 按 esbuild 完整依赖图校验进入沙箱的最小模块白名单（仅限 KaTeX、Mermaid、SVG 清洗所需模块与 slim vendor 桩），强制校验严格 CSP 与零外部 URL，并禁止产物出现 `chrome`、业务核心运行时或动态求值符号。
 
 ## 子路径导出与打包体积保护
 
-- **子路径导出禁大桶**：`@biliscript/core` 声明 `"sideEffects": false`，仅在 `package.json` 的 `exports` 中暴露细粒度子路径（如 `./ports`、`./ports/*` 及后续分域子路径），严禁开设顶层 `"."` barrel 入口，确保静态依赖图可精确裁剪。
+- **子路径导出禁大桶**：`@biliscript/core` 与 `@biliscript/reader` 仅在 `package.json` 的 `exports` 中暴露细粒度子路径，严禁开设顶层 `"."` barrel 入口，确保静态依赖图可精确裁剪。`@biliscript/core` 同时声明 `"sideEffects": false`。
 - **SW 360 KB 与静态禁区延续**：`scripts/build.js` 的 Service Worker 360 KB 预算、零动态 `import()` 守卫与 `BACKGROUND_FORBIDDEN_STATIC_SOURCES` 禁区校验通过 `sourcesFromMap` 同时识别 `apps/extension/src/*` 与 `@biliscript/core/*` 规范化模块 ID，核心模块迁入 `@biliscript/core` 后仍受同一静态禁区保护。
 - **B2 跨包共享闭包与双实例纪律**：`scripts/build-guards.js`、`scripts/b2-shared-closure.js` 与 `scripts/build-content.js` 共同维护跨包规范化模块 ID（扩展源码维持相对路径，共享包分别使用 `@biliscript/core/` 与 `@biliscript/reader/` 前缀）。跨包导入必须走包名子路径（相对路径仍禁越出所属源码根）；`g-core` / `g-shared` / `g-subtitle` 共享闭包去重、`CORE_FORBIDDEN_PATTERNS` 禁区、跨分组重复字节上限与双实例纪律白名单对跨包模块同样生效。
 
 ## 与《状态管理与分层存储》的连续性
 
-本决策完全承袭 [docs/decisions/storage-and-state.md](storage-and-state.md) 的既有红线，并补充移动端单页宿主适配规则：
+本决策完全承袭 [docs/decisions/storage-and-state.md](storage-and-state.md) 的既有红线，并补充移动端原生宿主适配规则：
 
 - **保留页面单例状态袋**：内容脚本侧核心状态袋、单写者内聚切片与对话会话状态袋继续保持模块级单例、编译期只读公开字段与意图级写入口，不做散字段跨目录拆碎，也不改为构造依赖注入。
-- **显式 SPA 前景视图会话重置入口**：桌面端依赖标签页刷新自然重置页面态；移动端（如单页 WebView 或原生路由切换）在切换视频或卸载前台阅读视图时，必须经显式前景会话重置/卸载入口统一清空内存状态袋并解绑订阅，避免跨视频态串扰。
+- **显式前台会话切换边界**：桌面端依赖标签页刷新自然重置页面态；移动端原生导航在切换视频或离开阅读页时，经 `ReaderStore` 显式解绑并重订阅目标 `clipKey`，避免跨视频态串扰。
 - **宿主托管在途长任务**：流式章节概览与语音转写（ASR）等长耗时任务由宿主按 `clipKey` 维护在途任务表并在后台或原生保活上下文继续执行，任务中间与终态产出直接写入 `StoragePort`（同时持有活跃 `clipKey` 免淘汰锁）。前台视图切后台、卸载或切去浏览其他视频后，任务不中断；用户重返同一 `clipKey` 时直接从持久层恢复并无缝衔接剩余流式输出。
 
 ## 六大显式宿主端口与能力分层
@@ -51,17 +52,16 @@
 5. **`ExportPort`**：笔记、字幕与媒体产物导出端口，屏蔽桌面端 `chrome.downloads` / 文件下载与移动端系统分享面板（Share Sheet）/ SAF 文档写入差异。
 6. **`KeepAlivePort`**：长耗时任务保活租约端口（`acquire` / `update` / `release`），桌面端对应离屏文档与端口保活，移动端对应 Android Foreground Service / WakeLock。
 
-在此之上，阅读器交互与端能力门控划分为三层契约：
+在此之上，各端宿主按自身边界持有独立交互契约：
 
-- **`ReaderHost`**：阅读面板宿主壳接口，承接设置读写、任务提交与取消、主题与安全区同步、导出及权限恢复动作。
-- **`PlayerBridge`**：视频播放器桥接接口，统一封装当前时间读取、跳转、倍速、截帧与播放态订阅，屏蔽网页 `<video>` DOM 探针与移动端原生播放器实现差异。
-- **`RuntimeCapabilities`**：运行期能力门控快照，覆盖桌面 Chromium、Firefox 与移动端宿主在 TTS、实时伴看、内置离线 ASR、独立阅读窗口与原生音频解码等维度的能力差异，未支持能力在入口层统一隐藏。
+- **Android `ReaderHost`**：原生宿主门面，协调 QuickJS 核心与 Kotlin 原生模块，承接设置读写、任务提交与取消、状态快照分发、导出及前台保活；命令与事件类型由 `apps/android/src/core-worker/host-contracts.ts` 声明。
+- **桌面扩展 `PlayerBridge` 与 `RuntimeCapabilities`**：位于 `apps/extension/src/shared/`，分别封装网页 `<video>` 跳播、倍速、截帧与切集控制，以及 Chromium / Firefox / 原生侧边栏的能力门控快照。
 
 ## 权衡与否决方案
 
 - **仅分目录而不设独立 `tsconfig` 编译环**：无法在编译期拦截核心层误用 `window`、`fetch` 或 `chrome.*`，问题会延迟到移动端集成阶段暴露。
-- **为 `@biliscript/core` 提供顶层 `"."` barrel 入口**：会导致模块图合并，破坏 SW 360 KB 静态禁区和 B2 `g-core` 跨组精准去重。
-- **将页面单例状态袋重构为全域依赖注入容器**：违背既有状态架构决策，造成内容脚本全链路参数膨胀；通过显式 SPA 会话重置入口与宿主按 `clipKey` 托管在途任务即可满足移动端复用。
+- **为 `@biliscript/core` 或 `@biliscript/reader` 提供顶层 `"."` barrel 入口**：会导致模块图合并，破坏 SW 360 KB 静态禁区、B2 `g-core` 跨组精准去重与富媒体沙箱白名单收敛。
+- **将页面单例状态袋重构为全域依赖注入容器**：违背既有状态架构决策，造成内容脚本全链路参数膨胀；桌面端与移动端分别通过页面作用域与 `ReaderStore` 订阅边界隔离状态。
 - **将 `packages/dsh-plugin` 纳入根 workspace**：会导致 AMO 源码包排除 DSH 插件后 `pnpm install --frozen-lockfile` 因 lockfile importers 缺失报错。
 - **强制所有发版绑定移动端 APK 构建**：会拖慢桌面扩展紧急热修发版节奏，且增加无关产物回归面。
 

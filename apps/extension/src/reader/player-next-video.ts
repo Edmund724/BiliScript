@@ -1,4 +1,4 @@
-import type { PlayerAdvanceResult } from "@biliscript/reader";
+import type { PlayerAdvanceResult } from "../shared/player-bridge.js";
 import type { SiteId } from "@biliscript/reader/shared/site";
 import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 

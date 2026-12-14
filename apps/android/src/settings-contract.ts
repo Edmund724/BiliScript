@@ -1,5 +1,5 @@
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
-import type { ReaderHost, ReaderProvider, ReaderProviderKind } from "@biliscript/reader/host/contracts";
+import type { ReaderHost, ReaderProvider, ReaderProviderKind } from "./core-worker/host-contracts";
 
 export type AndroidThemeMode = "system" | "light" | "dark";
 export type AndroidReaderPalette = "flyme" | "editorial";

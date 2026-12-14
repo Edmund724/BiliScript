@@ -12,7 +12,7 @@ import {
   effectivePresetBaseUrl, normalizeBaseUrl, type AiProviderPreset
 } from "@biliscript/core/settings/presets";
 import { normalizeProviderModels } from "@biliscript/core/shared/selected-provider";
-import type { ReaderProvider, ReaderProviderInput, ReaderProviderKind } from "@biliscript/reader/host/contracts";
+import type { ReaderProvider, ReaderProviderInput, ReaderProviderKind } from "./host-contracts";
 
 export const families = ["ai", "asr", "search"] as const;
 export type Family = typeof families[number];
