@@ -17,11 +17,12 @@ __pycache__/
 /apps/android/android/**/build/
 /apps/android/android/app/src/main/assets/
 
-# Local / agent / IDE（例外：release skill 入库）
+# Local / agent / IDE（例外：仓库级受管 skill 入库）
 .agents/*
 !.agents/skills
 .agents/skills/*
 !.agents/skills/release
+!.agents/skills/android-testing
 .env
 .scratch/
 skills-lock.json
