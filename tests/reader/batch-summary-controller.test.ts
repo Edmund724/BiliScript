@@ -527,6 +527,9 @@ describe("batch-summary-controller 编排与全终止条件", () => {
     );
     expect(resolveSafeVideoNavigationUrl("javascript:alert(1)")).toBeNull();
     expect(resolveSafeVideoNavigationUrl("data:text/html,1")).toBeNull();
+    expect(resolveSafeVideoNavigationUrl("http://www.bilibili.com/video/BV1batch00001/")).toBeNull();
+    expect(resolveSafeVideoNavigationUrl("https://user@www.bilibili.com/video/BV1batch00001/")).toBeNull();
+    expect(resolveSafeVideoNavigationUrl("https://www.bilibili.com:8443/video/BV1batch00001/")).toBeNull();
     expect(resolveSafeVideoNavigationUrl("https://evil.example.com/video/BV1batch00001/")).toBeNull();
     expect(resolveSafeVideoNavigationUrl("")).toBeNull();
 

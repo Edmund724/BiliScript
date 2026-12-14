@@ -41,6 +41,7 @@ import {
   createAsrNotConfiguredError,
   formatAsrFailureNoticeMessage
 } from "@biliscript/core/settings/asr-failure-notice";
+import { shouldAutoTranscribeOnDemand } from "@biliscript/core/settings/validators";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 import { ensureReaderShell } from "../reader/lazy-shell.js";
@@ -1344,7 +1345,39 @@ export async function runOnDemandAsr({
   ensureRunActive(runId, state.clip.fetchRunId);
   const sidePanelBridge = getSidePanelBridgeRuntime();
   if (sidePanelBridge && state.clip.site === "youtube") {
-    const bridged = await sidePanelBridge.fetchSubtitles({ manualAsr: true });
+    const settings = state.settings || (await getSettings());
+    ensureRunActive(runId, state.clip.fetchRunId);
+    if (signal?.aborted || !shouldAutoTranscribeOnDemand(settings.asrAutoFallback)) {
+      return "skip";
+    }
+    const bridged = await new Promise<Awaited<ReturnType<typeof sidePanelBridge.fetchSubtitles>> | null>(
+      (resolve, reject) => {
+        if (signal?.aborted) {
+          resolve(null);
+          return;
+        }
+        const onAbort = (): void => {
+          resolve(null);
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+        sidePanelBridge
+          .fetchSubtitles({ onDemandAsr: true })
+          .then(
+            (result) => {
+              signal?.removeEventListener("abort", onAbort);
+              resolve(result);
+            },
+            (error) => {
+              signal?.removeEventListener("abort", onAbort);
+              if (signal?.aborted) {
+                resolve(null);
+                return;
+              }
+              reject(error);
+            }
+          );
+      }
+    );
     ensureRunActive(runId, state.clip.fetchRunId);
     if (signal?.aborted) {
       return "skip";

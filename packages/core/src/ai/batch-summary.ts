@@ -167,16 +167,27 @@ export function validateBatchSummaryConfig(
   };
 }
 
+function resolveBatchVideoSite(video: Pick<BatchVideoDescriptor, "site" | "url">): SiteId {
+  return video.site === "youtube" || (!video.site && detectSiteFromUrl(video.url) === "youtube")
+    ? "youtube"
+    : "bilibili";
+}
+
+function resolveBatchVideoId(video: { bvid?: string; url?: string }): string {
+  return String(video.bvid || "").trim() || extractVideoId(String(video.url || ""));
+}
+
+function resolveBatchPageIndex(pageIndex: unknown, url?: string): number {
+  if (typeof pageIndex === "number" && Number.isInteger(pageIndex) && pageIndex >= 1) {
+    return pageIndex;
+  }
+  return url ? extractPageIndexFromUrl(url) : 1;
+}
+
 export function buildBatchVideoKey(video: BatchVideoDescriptor): string {
-  const site: SiteId =
-    video.site === "youtube" || (!video.site && detectSiteFromUrl(video.url) === "youtube")
-      ? "youtube"
-      : "bilibili";
-  const bvid = String(video.bvid || "").trim() || extractVideoId(String(video.url || ""));
-  const pageIndex =
-    typeof video.pageIndex === "number" && Number.isInteger(video.pageIndex) && video.pageIndex >= 1
-      ? video.pageIndex
-      : 1;
+  const site = resolveBatchVideoSite(video);
+  const bvid = resolveBatchVideoId(video);
+  const pageIndex = resolveBatchPageIndex(video.pageIndex);
   if (bvid) {
     return site === "youtube" ? `youtube:${bvid}` : `bilibili:${bvid}:p${pageIndex}`;
   }
@@ -207,7 +218,7 @@ function isMeaningfulClipSignature(sig: string): boolean {
 }
 
 export function hasIdentifiableBatchVideo(video: BatchVideoDescriptor): boolean {
-  if (String(video.bvid || "").trim() || extractVideoId(String(video.url || ""))) {
+  if (resolveBatchVideoId(video)) {
     return true;
   }
   if (String(video.aid || "").trim() && String(video.cid || "").trim()) {
@@ -227,10 +238,7 @@ export function doesBatchItemMatchVideo(
     item.videoKey.startsWith("youtube:") || detectSiteFromUrl(item.url) === "youtube"
       ? "youtube"
       : "bilibili";
-  const videoSite: SiteId =
-    video.site === "youtube" || (!video.site && detectSiteFromUrl(video.url) === "youtube")
-      ? "youtube"
-      : "bilibili";
+  const videoSite = resolveBatchVideoSite(video);
   if (itemSite !== videoSite) {
     return false;
   }
@@ -249,8 +257,8 @@ export function doesBatchItemMatchVideo(
     return true;
   }
 
-  const itemId = String(item.bvid || "").trim() || extractVideoId(String(item.url || ""));
-  const currentId = String(video.bvid || "").trim() || extractVideoId(String(video.url || ""));
+  const itemId = resolveBatchVideoId(item);
+  const currentId = resolveBatchVideoId(video);
   if (itemId && currentId) {
     if (itemId !== currentId) {
       return false;
@@ -258,11 +266,8 @@ export function doesBatchItemMatchVideo(
     if (itemSite === "youtube") {
       return true;
     }
-    const itemPage = Number.isInteger(item.pageIndex) && item.pageIndex >= 1 ? item.pageIndex : 1;
-    const currentPage =
-      typeof video.pageIndex === "number" && Number.isInteger(video.pageIndex) && video.pageIndex >= 1
-        ? video.pageIndex
-        : extractPageIndexFromUrl(String(video.url || ""));
+    const itemPage = resolveBatchPageIndex(item.pageIndex);
+    const currentPage = resolveBatchPageIndex(video.pageIndex, String(video.url || ""));
     return itemPage === currentPage;
   }
 

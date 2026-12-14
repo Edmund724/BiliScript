@@ -283,20 +283,37 @@ export async function handleSidePanelBridgeFetchSubtitles(
 ): Promise<{ ok: true; result: SidePanelBridgeSubtitlesResult }> {
   const forceRefresh = message.forceRefresh === true;
   const manualAsr = message.manualAsr === true;
+  const onDemandAsr = message.onDemandAsr === true;
   if (
     !forceRefresh &&
     !manualAsr &&
+    !onDemandAsr &&
     clipState.subtitleFetchState === "ready" &&
     clipState.subtitleBody.length > 0
   ) {
     return { ok: true, result: buildSubtitlesSnapshot() };
   }
   await kickSubtitleFetch(
-    (chain) =>
-      chain.refreshClip({
+    async (chain) => {
+      if (onDemandAsr && !manualAsr) {
+        const needsMetadata =
+          forceRefresh ||
+          !clipState.bvid ||
+          !clipState.cid ||
+          clipState.subtitleFetchState === "idle";
+        if (needsMetadata) {
+          await chain.refreshClip({ ...(forceRefresh ? { forceRefresh: true } : {}) });
+        }
+        if (clipState.subtitleBody.length === 0) {
+          await chain.runOnDemandAsr?.({ signal: getCurrentClipScope().signal });
+        }
+        return;
+      }
+      await chain.refreshClip({
         ...(forceRefresh ? { forceRefresh: true } : {}),
         ...(manualAsr ? { manualAsr: true } : {})
-      }),
+      });
+    },
     {
       awaitVideoMetadata: true,
       signal: getCurrentClipScope().signal
@@ -589,15 +606,6 @@ export function syncSidePanelTabBridgeOpenState(open: boolean): void {
     () => {
       bindObservedVideo();
       pushPlaybackUpdate(true);
-    },
-    { signal: scope.signal }
-  );
-  contentEventBus.on(
-    "side-panel:state-changed",
-    (event) => {
-      if (!event.open) {
-        setAutoAsrOnOpenSuppressed(false);
-      }
     },
     { signal: scope.signal }
   );

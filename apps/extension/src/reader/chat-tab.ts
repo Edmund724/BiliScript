@@ -59,6 +59,7 @@ import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { requestReaderManualAsr } from "./manual-asr-trigger.js";
 import { ensureOnDemandAsrSubtitle } from "./on-demand-asr.js";
 import {
+  buildBatchVideoKey,
   doesBatchItemMatchVideo,
   hasIdentifiableBatchVideo,
   type BatchSummaryItem
@@ -990,10 +991,20 @@ const chatDomain = createChatTabDomain({
     resolvePendingBatchTurnFromFailure(info.error);
   },
   onLiveContextSynced: () => {
-    if (pendingBatchNavigation) {
-      pendingBatchNavigation.contextSynced = true;
-      void tryFulfillPendingBatchNavigation();
+    if (!pendingBatchNavigation) {
+      return;
     }
+    const current = getCurrentBatchVideoState();
+    if (
+      !pendingBatchNavigation.leftOrigin &&
+      !doesBatchItemMatchVideo(pendingBatchNavigation.item, current) &&
+      doesBatchItemMatchVideo(pendingBatchNavigation.originItem, current)
+    ) {
+      return;
+    }
+    pendingBatchNavigation.leftOrigin = true;
+    pendingBatchNavigation.contextSynced = true;
+    void tryFulfillPendingBatchNavigation();
   }
 });
 
@@ -1005,7 +1016,9 @@ let pendingBatchNavigationSeq = 0;
 let pendingBatchNavigation: {
   readonly seq: number;
   readonly item: BatchSummaryItem;
+  readonly originItem: Pick<BatchSummaryItem, "videoKey" | "bvid" | "pageIndex" | "url">;
   readonly conversationId: string;
+  leftOrigin: boolean;
   contextSynced: boolean;
 } | null = null;
 
@@ -1050,6 +1063,9 @@ async function tryFulfillPendingBatchNavigation(): Promise<void> {
   }
   const current = getCurrentBatchVideoState();
   if (!doesBatchItemMatchVideo(target.item, current)) {
+    if (!target.leftOrigin && doesBatchItemMatchVideo(target.originItem, current)) {
+      return;
+    }
     if (hasIdentifiableBatchVideo(current)) {
       clearPendingBatchNavigation();
     }
@@ -1432,7 +1448,14 @@ const batchUi = createChatBatchUi({
       pendingBatchNavigation = {
         seq: navSeq,
         item,
+        originItem: {
+          videoKey: buildBatchVideoKey(currentVideo),
+          bvid: String(currentVideo.bvid || ""),
+          pageIndex: currentVideo.pageIndex ?? 1,
+          url: String(currentVideo.url || "")
+        },
         conversationId: item.conversationId,
+        leftOrigin: false,
         contextSynced: false
       };
     } else {
@@ -1695,6 +1718,9 @@ function activateSessionTriggers(): void {
 
   scope.track(contentEventBus.on("clip:switch-start", (event) => {
     pendingClipSwitchSignature = String(event?.signature || resolveBatchClipSignature(readBatchHostUrl()) || "");
+    if (pendingBatchNavigation) {
+      pendingBatchNavigation.leftOrigin = true;
+    }
   }));
   scope.track(contentEventBus.on("clip:switch-settled", (event) => {
     const settledSig = String(event?.signature || "");
@@ -1704,6 +1730,12 @@ function activateSessionTriggers(): void {
     if (pendingBatchNavigation && !pendingClipSwitchSignature) {
       const currentAfterSettled = getCurrentBatchVideoState();
       if (!doesBatchItemMatchVideo(pendingBatchNavigation.item, currentAfterSettled)) {
+        if (
+          !pendingBatchNavigation.leftOrigin &&
+          doesBatchItemMatchVideo(pendingBatchNavigation.originItem, currentAfterSettled)
+        ) {
+          return;
+        }
         if (hasIdentifiableBatchVideo(currentAfterSettled)) {
           clearPendingBatchNavigation();
         }

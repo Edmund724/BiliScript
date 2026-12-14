@@ -93,9 +93,6 @@ export function bindRuntimeEvents() {
   uiState.setRuntimeEventsBound(true);
 
   contentEventBus.on("side-panel:state-changed", ({ open }) => {
-    if (!open) {
-      setAutoAsrOnOpenSuppressed(false);
-    }
     syncSidePanelBridgeForOpenState(Boolean(open));
   });
   if (isSidePanelOpenForTab()) {

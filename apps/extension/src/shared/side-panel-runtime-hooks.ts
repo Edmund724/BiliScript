@@ -28,6 +28,7 @@ export interface SidePanelBridgeRuntime {
   fetchSubtitles(options?: {
     forceRefresh?: boolean;
     manualAsr?: boolean;
+    onDemandAsr?: boolean;
   }): Promise<SidePanelBridgeSubtitlesResult | null>;
   fetchComments(limit?: number): Promise<SidePanelBridgeCommentsResult | null>;
   syncPlayerSubtitles(

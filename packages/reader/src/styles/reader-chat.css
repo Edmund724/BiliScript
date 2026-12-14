@@ -527,7 +527,6 @@
     top: calc(100% + 6px);
     right: 0;
     width: min(312px, calc(100cqi - 24px));
-    max-width: calc(100cqi - 16px);
     max-height: min(72vh, 520px);
     overflow-y: auto;
     overscroll-behavior: contain;

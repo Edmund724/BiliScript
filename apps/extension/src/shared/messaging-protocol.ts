@@ -237,6 +237,7 @@ export type SidePanelBridgeFetchSubtitlesMessage = {
   type: "side-panel-bridge-fetch-subtitles";
   forceRefresh?: boolean;
   manualAsr?: boolean;
+  onDemandAsr?: boolean;
 };
 
 export type SidePanelBridgeFetchSubtitlesResponse =

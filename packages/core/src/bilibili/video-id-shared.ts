@@ -345,7 +345,10 @@ export function resolveSafeVideoNavigationUrl(rawUrl: unknown): string | null {
   } catch {
     return null;
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+  if (parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username || parsed.password || parsed.port) {
     return null;
   }
   if (!isSupportedPage(parsed.href)) {

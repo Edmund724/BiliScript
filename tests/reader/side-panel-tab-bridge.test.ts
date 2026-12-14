@@ -501,4 +501,35 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
     expect(reply).toHaveBeenCalledWith({ ok: true });
     expect(isAutoAsrOnOpenSuppressed()).toBe(false);
   });
+
+  it("handleSidePanelBridgeFetchSubtitles 收到 onDemandAsr 时调用 runOnDemandAsr 且不强制 manualAsr 重跑 refreshClip", async () => {
+    createFakeVideo(120);
+    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
+    const { handleSidePanelBridgeFetchSubtitles } = await import(
+      "../../apps/extension/src/reader/side-panel-tab-bridge.js"
+    );
+
+    clipState.setSite("youtube");
+    clipState.setBvid("yt_dQw4w9WgXcQ");
+    clipState.setCid("yt");
+    clipState.setSubtitleFetchState("empty");
+    clipState.setSubtitleBody([]);
+
+    const refreshSpy = vi.spyOn(fetcher, "refreshClip").mockResolvedValue(undefined);
+    const onDemandSpy = vi.spyOn(fetcher, "runOnDemandAsr").mockImplementation(async () => {
+      clipState.setSubtitleFetchState("ready");
+      clipState.setSubtitleBody([{ from: 0, to: 4, content: "按需转写字幕" }]);
+      return "done";
+    });
+
+    const response = await handleSidePanelBridgeFetchSubtitles({
+      type: "side-panel-bridge-fetch-subtitles",
+      onDemandAsr: true
+    });
+
+    expect(refreshSpy).not.toHaveBeenCalled();
+    expect(onDemandSpy).toHaveBeenCalledTimes(1);
+    expect(response.result.subtitleBody).toEqual([{ from: 0, to: 4, content: "按需转写字幕" }]);
+  });
 });

@@ -710,7 +710,8 @@ export async function startSidePanelRuntime(
         {
           type: "side-panel-bridge-fetch-subtitles",
           ...(opts.forceRefresh ? { forceRefresh: true } : {}),
-          ...(opts.manualAsr ? { manualAsr: true } : {})
+          ...(opts.manualAsr ? { manualAsr: true } : {}),
+          ...(opts.onDemandAsr ? { onDemandAsr: true } : {})
         },
         isOkSubtitlesResponse,
         () => disposed || seqAtStart !== switchSeq || runIdAtStart !== clipState.fetchRunId

@@ -933,4 +933,119 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     expect(await runtime.bridge!.navigateVideoTab(VIDEO_A_URL)).toBe(false);
     expect(updatedTabs).toHaveLength(countAfterDispose);
   });
+
+  it("原生侧边栏 YouTube runOnDemandAsr 遵守三档 ASR 策略、传递 onDemandAsr 标志、映射失败原因并响应中止信号", async () => {
+    const { registerSidePanelBridgeRuntime } = await import(
+      "../../apps/extension/src/shared/side-panel-runtime-hooks.js"
+    );
+    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
+    const { runOnDemandAsr } = await import("../../apps/extension/src/subtitle/fetcher.js");
+
+    clipState.setSite("youtube");
+    clipState.setBvid("yt_dQw4w9WgXcQ");
+    clipState.setCid("yt");
+    clipState.setFetchRunId(11);
+
+    const fetchSubtitlesMock = vi.fn();
+    const unregister = registerSidePanelBridgeRuntime({
+      tabId: 96,
+      getVideoUrl: () => "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      getPlaybackState: () => ({
+        currentTime: 0,
+        duration: 120,
+        paused: false,
+        playbackRate: 1,
+        loopRange: null
+      }),
+      subscribePlayback: () => () => {},
+      sendPlayerCommand: async () => null,
+      canAdvanceToNextVideo: async () => false,
+      advanceToNextVideo: async () => ({ triggered: false, reason: "no-next-button" }),
+      navigateVideoTab: async () => true,
+      setAutoAsrSuppressed: async () => {},
+      fetchSubtitles: fetchSubtitlesMock,
+      fetchComments: async () => null,
+      syncPlayerSubtitles: async () => {},
+      resolveAudioSource: async () => null,
+      captureScreenshot: async () => ({ ok: true, result: { kind: "cancel", reason: "user" } }),
+      cancelScreenshot: async () => {},
+      captureVideoFrames: async () => [],
+      getLiveStatus: () => ({
+        state: "idle",
+        reconnecting: false,
+        muted: false,
+        outputMuted: false,
+        textToolRecords: []
+      }),
+      subscribeLiveStatus: () => () => {},
+      sendLiveAction: async () => null
+    });
+
+    try {
+      state.setSettings({ ...DEFAULT_SETTINGS, asrAutoFallback: "manual" });
+      expect(await runOnDemandAsr({ runId: 11 })).toBe("skip");
+      expect(fetchSubtitlesMock).not.toHaveBeenCalled();
+
+      state.setSettings({ ...DEFAULT_SETTINGS, asrAutoFallback: "on-demand" });
+      fetchSubtitlesMock.mockResolvedValueOnce({
+        subtitleFetchState: "ready",
+        subtitles: [],
+        subtitleBody: [{ from: 0, to: 5, content: "ASR subtitle" }],
+        rawSubtitleBody: [{ from: 0, to: 5, content: "ASR subtitle" }],
+        selectedSubtitleLang: "asr",
+        selectedSubtitleId: "asr",
+        selectedSubtitleUrl: "",
+        chapters: []
+      });
+      expect(await runOnDemandAsr({ runId: 11 })).toBe("done");
+      expect(fetchSubtitlesMock).toHaveBeenCalledWith({ onDemandAsr: true });
+
+      fetchSubtitlesMock.mockResolvedValueOnce({
+        subtitleFetchState: "empty",
+        subtitles: [],
+        subtitleBody: [],
+        rawSubtitleBody: [],
+        selectedSubtitleLang: "",
+        selectedSubtitleId: "",
+        selectedSubtitleUrl: "",
+        chapters: [],
+        noSubtitleReason: "asr-disabled"
+      });
+      expect(await runOnDemandAsr({ runId: 11 })).toBe("skip");
+
+      fetchSubtitlesMock.mockResolvedValueOnce({
+        subtitleFetchState: "empty",
+        subtitles: [],
+        subtitleBody: [],
+        rawSubtitleBody: [],
+        selectedSubtitleLang: "",
+        selectedSubtitleId: "",
+        selectedSubtitleUrl: "",
+        chapters: [],
+        noSubtitleReason: "asr-empty"
+      });
+      expect(await runOnDemandAsr({ runId: 11 })).toBe("empty");
+
+      fetchSubtitlesMock.mockResolvedValueOnce({
+        subtitleFetchState: "empty",
+        subtitles: [],
+        subtitleBody: [],
+        rawSubtitleBody: [],
+        selectedSubtitleLang: "",
+        selectedSubtitleId: "",
+        selectedSubtitleUrl: "",
+        chapters: [],
+        noSubtitleReason: "asr-failed"
+      });
+      expect(await runOnDemandAsr({ runId: 11 })).toBe("error");
+
+      fetchSubtitlesMock.mockImplementationOnce(() => new Promise(() => {}));
+      const ac = new AbortController();
+      const abortPromise = runOnDemandAsr({ runId: 11, signal: ac.signal });
+      ac.abort();
+      expect(await abortPromise).toBe("skip");
+    } finally {
+      unregister();
+    }
+  });
 });
