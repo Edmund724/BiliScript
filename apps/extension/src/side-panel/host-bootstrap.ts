@@ -1,5 +1,5 @@
 import { logWarn } from "@biliscript/core/shared/logging";
-import { safePostMessage } from "../shared/messaging.js";
+import { consumeRuntimeLastError, safePostMessage } from "../shared/messaging.js";
 import {
   SIDE_PANEL_PORT_NAME,
   type SidePanelIntent,
@@ -8,6 +8,10 @@ import {
   type SidePanelTabBridgeEvent,
   type SidePanelTabUpdatedEvent
 } from "../shared/side-panel-protocol.js";
+
+const RECONNECT_INITIAL_DELAY_MS = 100;
+const RECONNECT_BACKOFF_DELAYS_MS = [250, 500, 1000, 2000, 5000] as const;
+const HEALTHY_CONNECTION_MS = 5000;
 
 export type SidePanelIntentListener = (intent: SidePanelIntent) => void;
 export type SidePanelTabUpdatedListener = (event: SidePanelTabUpdatedEvent) => void;
@@ -30,6 +34,7 @@ export interface MountSidePanelHostOptions {
   doc?: Document;
   win?: Pick<Window, "close" | "location">;
   connectPort?: (name: string) => chrome.runtime.Port;
+  notifyTabClosed?: (tabId: number) => void;
   getCurrentWindow?: () => Promise<chrome.windows.Window | undefined>;
   queryActiveTab?: (windowId?: number) => Promise<chrome.tabs.Tab | undefined>;
 }
@@ -38,6 +43,35 @@ declare global {
   interface Window {
     __BILISCRIPT_SIDE_PANEL_HOST__?: SidePanelHostHandle;
   }
+}
+
+function defaultNotifyTabClosed(tabId: number): void {
+  if (typeof chrome === "undefined" || typeof chrome.tabs?.sendMessage !== "function") {
+    return;
+  }
+  try {
+    chrome.tabs.sendMessage(
+      tabId,
+      { type: "side-panel-state-changed", open: false },
+      () => {
+        consumeRuntimeLastError();
+      }
+    );
+  } catch {
+  }
+}
+
+function isDocumentHidden(doc: Document | undefined): boolean {
+  return doc?.visibilityState === "hidden";
+}
+
+function isRuntimeInvalidated(usesDefaultConnect: boolean): boolean {
+  return (
+    usesDefaultConnect &&
+    typeof chrome !== "undefined" &&
+    Boolean(chrome.runtime) &&
+    !chrome.runtime.id
+  );
 }
 
 function isHostMessage(value: unknown): value is SidePanelPortHostMessage {
@@ -151,13 +185,82 @@ export async function mountSidePanelHost(
   const connectPort =
     options.connectPort ??
     ((name: string) => chrome.runtime.connect({ name }));
+  const notifyTabClosed = options.notifyTabClosed ?? defaultNotifyTabClosed;
+  const usesDefaultConnect = options.connectPort === undefined;
 
   let port: chrome.runtime.Port | null = null;
-  if (tabId > 0 && typeof connectPort === "function") {
-    port = connectPort(SIDE_PANEL_PORT_NAME);
+  let connectedAt = 0;
+  let rapidDisconnectCount = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectPendingOnVisible = false;
+
+  function clearReconnectTimer(): void {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  }
+
+  function scheduleReconnect(delayMs: number): void {
+    if (disposed || port !== null || reconnectTimer !== null) {
+      return;
+    }
+    if (isDocumentHidden(targetDoc)) {
+      reconnectPendingOnVisible = true;
+      return;
+    }
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (disposed || port !== null) {
+        return;
+      }
+      if (isDocumentHidden(targetDoc)) {
+        reconnectPendingOnVisible = true;
+        return;
+      }
+      connect(true);
+    }, delayMs);
+  }
+
+  function handleReconnectFailure(): void {
+    if (disposed || isRuntimeInvalidated(usesDefaultConnect)) {
+      return;
+    }
+    rapidDisconnectCount += 1;
+    const delay = RECONNECT_BACKOFF_DELAYS_MS[rapidDisconnectCount - 1];
+    if (delay === undefined) {
+      return;
+    }
+    scheduleReconnect(delay);
+  }
+
+  function connect(isReconnect: boolean): void {
+    if (disposed || tabId <= 0 || typeof connectPort !== "function") {
+      return;
+    }
+    if (isRuntimeInvalidated(usesDefaultConnect)) {
+      return;
+    }
+    clearReconnectTimer();
+    reconnectPendingOnVisible = false;
+
+    let currentPort: chrome.runtime.Port;
+    if (isReconnect) {
+      try {
+        currentPort = connectPort(SIDE_PANEL_PORT_NAME);
+      } catch {
+        handleReconnectFailure();
+        return;
+      }
+    } else {
+      currentPort = connectPort(SIDE_PANEL_PORT_NAME);
+    }
+
+    port = currentPort;
+    connectedAt = Date.now();
 
     const onPortMessage = (rawMessage: unknown) => {
-      if (disposed || !isHostMessage(rawMessage)) {
+      if (disposed || port !== currentPort || !isHostMessage(rawMessage)) {
         return;
       }
 
@@ -208,11 +311,27 @@ export async function mountSidePanelHost(
       }
     };
 
-    port.onMessage.addListener(onPortMessage);
+    const onPortDisconnect = () => {
+      consumeRuntimeLastError();
+      if (disposed || port !== currentPort) {
+        return;
+      }
+      port = null;
+      const aliveMs = Date.now() - connectedAt;
+      if (aliveMs >= HEALTHY_CONNECTION_MS) {
+        rapidDisconnectCount = 0;
+        scheduleReconnect(RECONNECT_INITIAL_DELAY_MS);
+        return;
+      }
+      handleReconnectFailure();
+    };
+
+    currentPort.onMessage.addListener(onPortMessage);
+    currentPort.onDisconnect?.addListener?.(onPortDisconnect);
 
     const sendClient = (message: SidePanelPortClientMessage) => {
-      if (port) {
-        safePostMessage(port, message);
+      if (port === currentPort) {
+        safePostMessage(currentPort, message);
       }
     };
 
@@ -222,7 +341,7 @@ export async function mountSidePanelHost(
       ...(windowId !== undefined ? { windowId } : {})
     });
 
-    if (root) {
+    if (!isReconnect && root) {
       root.dataset.sidePanelState = "ready";
     }
 
@@ -233,21 +352,52 @@ export async function mountSidePanelHost(
     });
   }
 
+  const onVisibilityChange = () => {
+    if (disposed || isDocumentHidden(targetDoc)) {
+      return;
+    }
+    if (reconnectPendingOnVisible && port === null) {
+      reconnectPendingOnVisible = false;
+      rapidDisconnectCount = 0;
+      connect(true);
+    }
+  };
+
+  if (tabId > 0 && targetDoc && typeof targetDoc.addEventListener === "function") {
+    targetDoc.addEventListener("visibilitychange", onVisibilityChange);
+  }
+
+  if (tabId > 0 && typeof connectPort === "function") {
+    connect(false);
+  }
+
   function dispose(): void {
     if (disposed) {
       return;
     }
     disposed = true;
+    clearReconnectTimer();
+    reconnectPendingOnVisible = false;
+    if (targetDoc && typeof targetDoc.removeEventListener === "function") {
+      targetDoc.removeEventListener("visibilitychange", onVisibilityChange);
+    }
     intentListeners.clear();
     tabUpdatedListeners.clear();
     tabEventListeners.clear();
     closeListeners.clear();
     bufferedIntents.length = 0;
+    const activePort = port;
+    port = null;
+    if (tabId > 0) {
+      try {
+        notifyTabClosed(tabId);
+      } catch {
+      }
+    }
     try {
-      port?.disconnect();
+      activePort?.disconnect();
     } catch {
     }
-    port = null;
   }
 
   const handle: SidePanelHostHandle = {

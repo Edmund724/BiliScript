@@ -79,6 +79,7 @@ export interface SidePanelController {
     tab: SidePanelTabRef
   ): void;
   handleTabRemoved(tabId: number): void;
+  handlePanelClosed(info: { tabId?: number; windowId?: number; path?: string }): void;
   handleActionClick(tab: SidePanelTabRef): boolean;
   handleCommand(command: string, commandTab?: SidePanelTabRef): SidePanelCommandResult;
   handleOpenRequest(
@@ -169,6 +170,7 @@ export function createNoopSidePanelController(): SidePanelController {
     async reconcileAllTabs() {},
     handleTabUpdated() {},
     handleTabRemoved() {},
+    handlePanelClosed() {},
     handleActionClick: () => false,
     handleCommand: () => "fallback",
     handleOpenRequest(_message, _sender, sendResponse) {
@@ -497,6 +499,17 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       openPanelPorts.delete(tabId);
       postHostMessage(port, { type: "side-panel-close", reason: "tab-removed" });
     }
+  }
+
+  function handlePanelClosed(info: { tabId?: number; windowId?: number; path?: string }): void {
+    const tabId = info?.tabId;
+    if (!isPositiveTabId(tabId)) {
+      return;
+    }
+    openPanelPorts.delete(tabId);
+    openPanelWindowIds.delete(tabId);
+    pendingIntents.delete(tabId);
+    sendTabStateNotification(tabId, false);
   }
 
   function executeActionClick(api: SidePanelApiAdapter, tabId: number, tabUrl: string | undefined): void {
@@ -928,6 +941,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     reconcileAllTabs,
     handleTabUpdated,
     handleTabRemoved,
+    handlePanelClosed,
     handleActionClick,
     handleCommand,
     handleOpenRequest,

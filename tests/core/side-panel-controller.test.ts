@@ -859,7 +859,88 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
       vi.unstubAllGlobals();
     }
   });
+
+  it("handlePanelClosed 在端口已丢失时仍通知视频页关闭，并避免与后续 port.onDisconnect 重复通知", async () => {
+    const { controller, notifyTabStateChanged } = createHarness({
+      initialSettings: { readerSplitLayout: true },
+      tabs: [{ id: 88, url: BILI_VIDEO_A }]
+    });
+    await controller.initialize();
+
+    controller.handlePanelClosed({ windowId: 9, path: SIDE_PANEL_PAGE_PATH });
+    expect(notifyTabStateChanged).not.toHaveBeenCalled();
+
+    controller.handlePanelClosed({ tabId: 88, windowId: 9, path: SIDE_PANEL_PAGE_PATH });
+    expect(notifyTabStateChanged).toHaveBeenCalledTimes(1);
+    expect(notifyTabStateChanged).toHaveBeenLastCalledWith(88, false);
+
+    notifyTabStateChanged.mockClear();
+    const fakePort = createFakePort();
+    controller.attachPort(fakePort.port);
+    fakePort.emitMessage({ type: "side-panel-hello", tabId: 88, windowId: 9 });
+    expect(controller.isPanelOpen(88)).toBe(true);
+    expect(notifyTabStateChanged).toHaveBeenCalledWith(88, true);
+
+    notifyTabStateChanged.mockClear();
+    controller.handlePanelClosed({ tabId: 88, windowId: 9, path: SIDE_PANEL_PAGE_PATH });
+    expect(controller.isPanelOpen(88)).toBe(false);
+    expect(notifyTabStateChanged).toHaveBeenCalledTimes(1);
+    expect(notifyTabStateChanged).toHaveBeenLastCalledWith(88, false);
+
+    fakePort.emitDisconnect();
+    expect(notifyTabStateChanged).toHaveBeenCalledTimes(1);
+  });
 });
+
+function createPairedPortConnector(
+  getController: () => ReturnType<typeof createSidePanelController>,
+  createdClientPorts: FakePort[]
+): (name: string) => chrome.runtime.Port {
+  return (name: string) => {
+    const client = createFakePort(name);
+    const server = createFakePort(name);
+    client.port.postMessage = vi.fn((msg: unknown) => {
+      client.posted.push(msg);
+      server.emitMessage(msg);
+    });
+    server.port.postMessage = vi.fn((msg: unknown) => {
+      server.posted.push(msg);
+      client.emitMessage(msg);
+    });
+    client.port.disconnect = vi.fn(() => {
+      if (client.disconnected) return;
+      client.disconnected = true;
+      server.emitDisconnect();
+    });
+    getController().attachPort(server.port);
+    createdClientPorts.push(client);
+    return client.port;
+  };
+}
+
+function stubDocumentVisibility(initial: DocumentVisibilityState): {
+  set(next: DocumentVisibilityState): void;
+  restore(): void;
+} {
+  const original = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  let current = initial;
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => current
+  });
+  return {
+    set(next) {
+      current = next;
+    },
+    restore() {
+      if (original) {
+        Object.defineProperty(document, "visibilityState", original);
+      } else {
+        delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState;
+      }
+    }
+  };
+}
 
 describe("side-panel 宿主骨架（chunk-loader 与 host-bootstrap）", () => {
   afterEach(() => {
@@ -955,5 +1036,148 @@ describe("side-panel 宿主骨架（chunk-loader 与 host-bootstrap）", () => {
     expect(closeReasons).toEqual(["toggle"]);
     expect(closeSpy).toHaveBeenCalledTimes(1);
     expect(fakePort.disconnected).toBe(true);
+  });
+
+  it("SW 空闲重启断链后 mountSidePanelHost 自动重连新控制器、恢复事件送达并在关闭时双路通知视频页", async () => {
+    vi.useFakeTimers();
+    try {
+      document.body.innerHTML = `<main id="biliscriptSidePanelRoot"></main>`;
+      const root = document.getElementById("biliscriptSidePanelRoot") as HTMLElement;
+
+      const sw1 = createHarness({
+        initialSettings: { readerSplitLayout: true },
+        tabs: [{ id: 88, url: BILI_VIDEO_A }]
+      });
+      await sw1.controller.initialize();
+
+      const sw2 = createHarness({
+        initialSettings: { readerSplitLayout: true },
+        tabs: [{ id: 88, url: BILI_VIDEO_A }]
+      });
+      await sw2.controller.initialize();
+
+      let activeController = sw1.controller;
+      const clientPorts: FakePort[] = [];
+      const notifyTabClosed = vi.fn();
+
+      const host = await mountSidePanelHost({
+        doc: document,
+        win: { close: vi.fn(), location: window.location },
+        connectPort: createPairedPortConnector(() => activeController, clientPorts),
+        notifyTabClosed,
+        getCurrentWindow: async () => ({ id: 9 }),
+        queryActiveTab: async () => ({ id: 88, windowId: 9, url: BILI_VIDEO_A })
+      });
+
+      root.dataset.sidePanelState = "mounted";
+      expect(sw1.controller.isPanelOpen(88)).toBe(true);
+      expect(sw1.notifyTabStateChanged).toHaveBeenCalledWith(88, true);
+
+      const receivedTabEvents: unknown[] = [];
+      host.onTabEvent((event) => receivedTabEvents.push(event));
+
+      vi.advanceTimersByTime(31_000);
+      activeController = sw2.controller;
+      expect(sw2.controller.isPanelOpen(88)).toBe(false);
+
+      clientPorts[0]!.emitDisconnect();
+      vi.advanceTimersByTime(150);
+
+      expect(clientPorts).toHaveLength(2);
+      expect(root.dataset.sidePanelState).toBe("mounted");
+      expect(sw2.controller.isPanelOpen(88)).toBe(true);
+      expect(sw2.notifyTabStateChanged).toHaveBeenCalledWith(88, true);
+
+      const tabEventReply = vi.fn();
+      sw2.controller.handleTabEvent(
+        {
+          type: "side-panel-tab-event",
+          event: { kind: "shortcut-action", action: "toggleSubtitleLoop" }
+        },
+        { tab: { id: 88, url: BILI_VIDEO_A } },
+        tabEventReply
+      );
+      expect(tabEventReply).toHaveBeenCalledWith({ ok: true, delivered: true });
+      expect(receivedTabEvents).toEqual([{ kind: "shortcut-action", action: "toggleSubtitleLoop" }]);
+
+      host.dispose();
+      expect(notifyTabClosed).toHaveBeenCalledTimes(1);
+      expect(notifyTabClosed).toHaveBeenCalledWith(88);
+      expect(sw2.controller.isPanelOpen(88)).toBe(false);
+      expect(sw2.notifyTabStateChanged).toHaveBeenLastCalledWith(88, false);
+
+      vi.advanceTimersByTime(10_000);
+      expect(clientPorts).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("面板隐藏时延后重连至切回可见，连续快速断链按退避封顶，已断链时关闭仍直通通知视频页", async () => {
+    vi.useFakeTimers();
+    const visibility = stubDocumentVisibility("hidden");
+
+    try {
+      document.body.innerHTML = `<main id="biliscriptSidePanelRoot"></main>`;
+      const createdPorts: FakePort[] = [];
+      const notifyTabClosed = vi.fn();
+
+      const host = await mountSidePanelHost({
+        doc: document,
+        win: { close: vi.fn(), location: window.location },
+        connectPort: (name) => {
+          const fake = createFakePort(name);
+          createdPorts.push(fake);
+          return fake.port;
+        },
+        notifyTabClosed,
+        getCurrentWindow: async () => ({ id: 9 }),
+        queryActiveTab: async () => ({ id: 88, windowId: 9, url: BILI_VIDEO_A })
+      });
+
+      expect(createdPorts).toHaveLength(1);
+      vi.advanceTimersByTime(31_000);
+      createdPorts[0]!.emitDisconnect();
+
+      vi.advanceTimersByTime(10_000);
+      expect(createdPorts).toHaveLength(1);
+
+      visibility.set("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(createdPorts).toHaveLength(2);
+
+      createdPorts[1]!.emitDisconnect();
+      vi.advanceTimersByTime(249);
+      expect(createdPorts).toHaveLength(2);
+      vi.advanceTimersByTime(1);
+      expect(createdPorts).toHaveLength(3);
+
+      createdPorts[2]!.emitDisconnect();
+      vi.advanceTimersByTime(500);
+      expect(createdPorts).toHaveLength(4);
+
+      createdPorts[3]!.emitDisconnect();
+      vi.advanceTimersByTime(1000);
+      expect(createdPorts).toHaveLength(5);
+
+      createdPorts[4]!.emitDisconnect();
+      vi.advanceTimersByTime(2000);
+      expect(createdPorts).toHaveLength(6);
+
+      createdPorts[5]!.emitDisconnect();
+      vi.advanceTimersByTime(5000);
+      expect(createdPorts).toHaveLength(7);
+
+      createdPorts[6]!.emitDisconnect();
+      vi.advanceTimersByTime(30_000);
+      expect(createdPorts).toHaveLength(7);
+
+      host.dispose();
+      expect(notifyTabClosed).toHaveBeenCalledTimes(1);
+      expect(notifyTabClosed).toHaveBeenCalledWith(88);
+    } finally {
+      visibility.restore();
+      vi.useRealTimers();
+    }
   });
 });

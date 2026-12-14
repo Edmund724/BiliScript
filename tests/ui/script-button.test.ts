@@ -1059,4 +1059,47 @@ describe("script-button 浏览器侧边栏模式联动（#220-B）", () => {
       expect.any(Function)
     );
   });
+
+  it("bfcache pageshow 恢复时向后台重查侧边栏状态，已关闭则重新显示「文摘」按钮", async () => {
+    const { syncSidePanelModePreference, setSidePanelOpenForTab } = await import(
+      "../../apps/extension/src/shared/side-panel-page-state.js"
+    );
+    const { contentEventBus } = await import("../../apps/extension/src/shared/content-event-bus.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
+    const { state } = await import("../../packages/reader/src/core/state.js");
+
+    syncSidePanelModePreference(true);
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      readerSplitLayout: true,
+      showVideoPageReaderButton: true
+    });
+
+    const sendSpy = vi.mocked(chrome.runtime.sendMessage);
+    sendSpy.mockImplementation(((_message: unknown, callback?: (resp?: unknown) => void) => {
+      callback?.({ ok: true, enabled: true, open: false });
+    }) as typeof chrome.runtime.sendMessage);
+
+    document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
+    await loadModule();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(document.getElementById("biliscript-script-button")).not.toBeNull();
+
+    setSidePanelOpenForTab(true);
+    contentEventBus.emit("side-panel:state-changed", { open: true });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(document.getElementById("biliscript-script-button")).toBeNull();
+
+    sendSpy.mockClear();
+    const pageShowEvent = new Event("pageshow");
+    Object.defineProperty(pageShowEvent, "persisted", { value: true });
+    window.dispatchEvent(pageShowEvent);
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(sendSpy).toHaveBeenCalledWith(
+      { type: "side-panel-query-state" },
+      expect.any(Function)
+    );
+    expect(document.getElementById("biliscript-script-button")).not.toBeNull();
+  });
 });

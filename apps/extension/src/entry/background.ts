@@ -961,6 +961,9 @@ watchStorageKeys(
 );
 watchStorageKeys(syncVideoCacheQuotaFromSettings, { sync: ["videoCacheMaxMb"] });
 if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+  chrome.sidePanel?.onClosed?.addListener((info) => {
+    sidePanelController.handlePanelClosed(info);
+  });
   watchStorageKeys(
     (changes) => {
       if ("readerSplitLayout" in changes) {

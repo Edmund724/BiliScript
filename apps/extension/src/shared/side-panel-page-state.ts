@@ -121,23 +121,40 @@ export function initSidePanelPageState(): void {
     })
     .catch(() => {});
 
-  const queryGen = slot.preferenceGeneration;
-  void sendRuntimeMessage({ type: "side-panel-query-state" })
-    .then((resp) => {
-      if (!resp || !resp.ok) {
+  function reconcileSidePanelStateFromBackground(): void {
+    const queryGen = slot.preferenceGeneration;
+    void sendRuntimeMessage({ type: "side-panel-query-state" })
+      .then((resp) => {
+        if (!resp || !resp.ok) {
+          return;
+        }
+        if (typeof resp.enabled === "boolean" && slot.preferenceGeneration === queryGen) {
+          slot.readerSplitLayout = supportsBrowserSidePanel() && resp.enabled;
+          slot.preferenceKnown = true;
+        }
+        if (typeof resp.open === "boolean") {
+          const nextOpen = resp.open && isBrowserSidePanelModeEnabled();
+          if (slot.sidePanelOpen !== nextOpen) {
+            slot.sidePanelOpen = nextOpen;
+            contentEventBus.emit("side-panel:state-changed", { open: nextOpen });
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
+  reconcileSidePanelStateFromBackground();
+
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (globalThis[SIDE_PANEL_PAGE_STATE_SLOT_KEY] !== slot) {
+        window.removeEventListener("pageshow", onPageShow);
         return;
       }
-      if (typeof resp.enabled === "boolean" && slot.preferenceGeneration === queryGen) {
-        slot.readerSplitLayout = supportsBrowserSidePanel() && resp.enabled;
-        slot.preferenceKnown = true;
+      if (event.persisted && isBrowserSidePanelModeEnabled()) {
+        reconcileSidePanelStateFromBackground();
       }
-      if (typeof resp.open === "boolean") {
-        const nextOpen = resp.open && isBrowserSidePanelModeEnabled();
-        if (slot.sidePanelOpen !== nextOpen) {
-          slot.sidePanelOpen = nextOpen;
-          contentEventBus.emit("side-panel:state-changed", { open: nextOpen });
-        }
-      }
-    })
-    .catch(() => {});
+    };
+    window.addEventListener("pageshow", onPageShow);
+  }
 }

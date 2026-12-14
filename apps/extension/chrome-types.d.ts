@@ -459,11 +459,23 @@ declare namespace chrome {
       windowId?: number;
     }
 
+    interface PanelClosedInfo {
+      windowId: number;
+      tabId?: number;
+      path: string;
+    }
+
+    interface PanelClosedEvent {
+      addListener(listener: (info: PanelClosedInfo) => void): void;
+      removeListener?(listener: (info: PanelClosedInfo) => void): void;
+    }
+
     function setOptions(options: PanelOptions): Promise<void>;
     function getOptions(options: GetPanelOptions): Promise<PanelOptions>;
     function setPanelBehavior(behavior: PanelBehavior): Promise<void>;
     function getPanelBehavior(): Promise<PanelBehavior>;
     function open(options: OpenOptions): Promise<void>;
+    const onClosed: PanelClosedEvent | undefined;
   }
 }
 
