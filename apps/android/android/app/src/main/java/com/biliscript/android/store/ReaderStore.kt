@@ -4,6 +4,10 @@ import android.content.Context
 import com.biliscript.android.LocalNetworkFailure
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.UiBootstrapPrefs
+import com.biliscript.android.auth.BiliAuthManager
+import com.biliscript.android.auth.BiliCredentialStore
+import com.biliscript.android.auth.parsePersonalFolders
+import com.biliscript.android.auth.parsePersonalLibraryPage
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ConversationSummaryModel
@@ -11,6 +15,8 @@ import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
+import com.biliscript.android.model.PersonalFolderItem
+import com.biliscript.android.model.PersonalLibraryPage
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderInput
 import com.biliscript.android.model.ProviderItem
@@ -43,7 +49,8 @@ import org.json.JSONObject
 internal class ReaderStore(
     private val context: Context,
     val host: ReaderHost,
-    private val bootstrapPrefs: UiBootstrapPrefs
+    private val bootstrapPrefs: UiBootstrapPrefs,
+    val authManager: BiliAuthManager = BiliAuthManager(context, BiliCredentialStore(host.storage))
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val settingsMutex = Mutex()
@@ -53,7 +60,6 @@ internal class ReaderStore(
     private val _snapshot: MutableStateFlow<ReaderSnapshotModel?>
     private val _history = MutableStateFlow<List<HistoryItem>>(emptyList())
     private val _cacheBytes = MutableStateFlow(0L)
-    private val _accountState = MutableStateFlow<AuthAccountState>(AuthAccountState.Anonymous)
     private val _uiEvents = MutableSharedFlow<ReaderUiEvent>(extraBufferCapacity = 64)
 
     val settings: StateFlow<MobileSettings>
@@ -61,7 +67,7 @@ internal class ReaderStore(
     val snapshot: StateFlow<ReaderSnapshotModel?>
     val history: StateFlow<List<HistoryItem>> = _history.asStateFlow()
     val cacheBytes: StateFlow<Long> = _cacheBytes.asStateFlow()
-    val accountState: StateFlow<AuthAccountState> = _accountState.asStateFlow()
+    val accountState: StateFlow<AuthAccountState> = authManager.accountState
     val uiEvents: SharedFlow<ReaderUiEvent> = _uiEvents.asSharedFlow()
 
     init {
@@ -323,12 +329,35 @@ internal class ReaderStore(
         host.dispatch("deleteConversation", JSONArray().put(id))
     }
 
+    suspend fun queryPersonalFolders(): Result<List<PersonalFolderItem>> = safeCall {
+        val raw = host.dispatch(
+            "queryPersonalLibrary",
+            JSONArray().put(JSONObject().put("source", "folders"))
+        )
+        parsePersonalFolders(JSONObject(raw))
+    }
+
+    suspend fun queryPersonalLibraryPage(
+        source: String,
+        folderIdentifier: String? = null,
+        page: Int = 1,
+        pageSize: Int = 20,
+        keyword: String = ""
+    ): Result<PersonalLibraryPage> = safeCall {
+        val query = JSONObject()
+            .put("source", source)
+            .put("page", page)
+            .put("pageSize", pageSize)
+            .apply {
+                if (!folderIdentifier.isNullOrBlank()) put("folder", folderIdentifier)
+                if (keyword.isNotBlank()) put("keyword", keyword)
+            }
+        val raw = host.dispatch("queryPersonalLibrary", JSONArray().put(query))
+        parsePersonalLibraryPage(JSONObject(raw))
+    }
+
     fun subscribeClip(clipKey: String): Flow<ReaderUiEvent> =
         host.subscribe(clipKey).mapNotNull(ReaderUiEvent::fromReaderEvent)
-
-    fun updateAccountState(state: AuthAccountState) {
-        _accountState.value = state
-    }
 
     fun close() {
         scope.cancel()

@@ -123,14 +123,6 @@ internal class HttpNetwork(
     private val authCookies: (() -> Map<String, String>)? = null,
     private val beforeBiliRequest: (suspend () -> Unit)? = null
 ) {
-    companion object {
-        @Volatile
-        var defaultAuthCookies: (() -> Map<String, String>)? = null
-
-        @Volatile
-        var defaultBeforeBiliRequest: (suspend () -> Unit)? = null
-    }
-
     private val client = base.newBuilder()
         .eventListenerFactory { call ->
             base.eventListenerFactory.create(call).takeUnless { it === EventListener.NONE }
@@ -142,13 +134,13 @@ internal class HttpNetwork(
         .followSslRedirects(false)
         .build()
     private val direct = client.newBuilder().proxy(Proxy.NO_PROXY).build()
-    private val cookies = AnonymousCookies { (authCookies ?: defaultAuthCookies)?.invoke().orEmpty() }
+    private val cookies = AnonymousCookies { authCookies?.invoke().orEmpty() }
 
     internal suspend fun prepareRequest(options: JSONObject) {
         if (options.optString("credentials") != "include") return
         val url = options.optString("url").toHttpUrlOrNull() ?: return
         if (!url.belongsTo("bilibili.com")) return
-        val hook = beforeBiliRequest ?: defaultBeforeBiliRequest ?: return
+        val hook = beforeBiliRequest ?: return
         val timeoutMs = options.optLong("timeoutMs")
         val capMs = if (timeoutMs > 0L) minOf(timeoutMs, 10_000L) else 10_000L
         try {

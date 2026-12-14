@@ -41,7 +41,7 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.navigation.FeatureSlots
+import com.biliscript.android.ui.auth.AccountStatusCard
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -1229,7 +1229,11 @@ internal fun StorageBackupSettingsPanel(
             }
         }
 
-        FeatureSlots.settingsAccountSlot(store, onOpenAuthLogin)
+        AccountStatusCard(
+            store = store,
+            onOpenAuthLogin = onOpenAuthLogin,
+            compact = false
+        )
 
         SettingsGroupCard(title = "关于") {
             Row(

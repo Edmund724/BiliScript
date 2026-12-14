@@ -20,7 +20,6 @@ private suspend fun ReaderHost.evaluateAuthCore(expression: String, fallbackMess
 }
 
 internal fun ReaderHost.registerAuthCommands() {
-    if (!markAuthCommandsRegistered()) return
     register("probeBiliAccount") {
         evaluateAuthCore(
             "biliscriptCore.auth.probeAccount().then(JSON.stringify)",

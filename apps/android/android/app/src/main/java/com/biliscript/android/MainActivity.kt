@@ -21,11 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
-import com.biliscript.android.auth.registerAuthCommands
 import com.biliscript.android.export.ConfigBackupExporter
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.store.WindowCoordinator
-import com.biliscript.android.ui.auth.registerAuthFeature
 import com.biliscript.android.ui.navigation.ActiveReaderObserverState
 import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
@@ -36,9 +34,7 @@ import com.biliscript.android.ui.navigation.parseMainLaunchIntent
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
 import com.biliscript.android.ui.reader.ReaderSessionState
 import com.biliscript.android.ui.reader.applyResponsiveOrientation
-import com.biliscript.android.ui.reader.registerReaderFeature
 import com.biliscript.android.ui.richmedia.RichMediaSandboxEngine
-import com.biliscript.android.ui.settings.registerSettingsFeature
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,11 +44,6 @@ import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.atomic.AtomicLong
 
 class ReaderApplication : Application() {
-    override fun onCreate() {
-        super.onCreate()
-        ensureFeaturesRegistered()
-    }
-
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         RichMediaSandboxEngine.onTrimMemory(level)
@@ -60,27 +51,25 @@ class ReaderApplication : Application() {
 
     internal fun isMainProcess(): Boolean = Application.getProcessName() == packageName
 
-    internal fun ensureFeaturesRegistered() {
-        if (!isMainProcess()) return
-        registerReaderFeature()
-        registerSettingsFeature()
-        registerAuthFeature(authManager)
-    }
-
     internal val keepAlive by lazy { AndroidKeepAlive(this) }
     internal val storage by lazy { NativeStorage(this) }
     internal val authManager by lazy {
         BiliAuthManager(
             context = this,
-            credentialStore = BiliCredentialStore(storage),
-            onAccountStateChanged = { state ->
-                synchronized(storeLock) {
-                    cachedStore?.updateAccountState(state)
-                }
-            }
+            credentialStore = BiliCredentialStore(storage)
         )
     }
-    internal val reader by lazy { ReaderHost(this, storage = storage, keepAlive = keepAlive) }
+    internal val reader by lazy {
+        val http = if (isMainProcess()) {
+            NativeHttp(
+                authCookies = authManager::currentAuthCookies,
+                beforeBiliRequest = { authManager.ensureSessionFresh() }
+            )
+        } else {
+            NativeHttp()
+        }
+        ReaderHost(this, storage = storage, http = http, keepAlive = keepAlive)
+    }
     internal val bootstrapPrefs by lazy { UiBootstrapPrefs(this) }
     private val storeLock = Any()
     private var cachedStoreHost: ReaderHost? = null
@@ -93,13 +82,7 @@ class ReaderApplication : Application() {
                 existing
             } else {
                 existing?.close()
-                if (isMainProcess()) {
-                    currentHost.registerAuthCommands()
-                }
-                ReaderStore(this, currentHost, bootstrapPrefs).also {
-                    if (isMainProcess()) {
-                        authManager.syncCachedStateToStore(it)
-                    }
+                ReaderStore(this, currentHost, bootstrapPrefs, authManager).also {
                     cachedStoreHost = currentHost
                     cachedStore = it
                 }
@@ -142,7 +125,6 @@ open class MainActivity : ComponentActivity() {
         applyResponsiveOrientation()
         enableEdgeToEdge()
         val app = application as ReaderApplication
-        app.ensureFeaturesRegistered()
         notificationPermissionLauncher = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
@@ -179,9 +161,9 @@ open class MainActivity : ComponentActivity() {
                 store.refreshSettings()
                 launch(Dispatchers.IO) {
                     runCatching { ConfigBackupExporter.cleanupExpiredExports(applicationContext) }
-                    app.authManager.initialize(store)
+                    app.authManager.initialize()
                     if (app.authManager.hasStoredSession()) {
-                        runCatching { app.authManager.ensureSessionFresh(store = store) }
+                        runCatching { app.authManager.ensureSessionFresh() }
                     }
                 }
             }

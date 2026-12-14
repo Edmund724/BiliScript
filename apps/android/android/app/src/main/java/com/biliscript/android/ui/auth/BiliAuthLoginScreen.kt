@@ -119,8 +119,8 @@ internal sealed interface QrLoginUiState {
 @Composable
 internal fun BiliAuthLoginScreen(
     store: ReaderStore,
-    authManager: BiliAuthManager,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    authManager: BiliAuthManager = store.authManager
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -142,8 +142,8 @@ internal fun BiliAuthLoginScreen(
     var qrReloadToken by remember { mutableIntStateOf(0) }
     var resumePollTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(authManager, store) {
-        authManager.initialize(store)
+    LaunchedEffect(authManager) {
+        authManager.initialize()
     }
 
     val clearWebLauncher = rememberLauncherForActivityResult(
@@ -159,7 +159,7 @@ internal fun BiliAuthLoginScreen(
         actionNotice = null
         actionIsError = false
         scope.launch {
-            val completed = authManager.completeWebViewLogin(data, store)
+            val completed = authManager.completeWebViewLogin(data)
             webLoginBusy = false
             completed.onSuccess {
                 onBack()
@@ -202,7 +202,7 @@ internal fun BiliAuthLoginScreen(
     }
 
     suspend fun pollOnce(qrcodeKey: String): Boolean {
-        return when (val poll = authManager.pollQrCode(qrcodeKey, store)) {
+        return when (val poll = authManager.pollQrCode(qrcodeKey)) {
             QrPollResult.WaitingScan -> true
             QrPollResult.ScannedAwaitingConfirm -> {
                 val current = qrState
@@ -342,8 +342,7 @@ internal fun BiliAuthLoginScreen(
                 scope.launch {
                     val result = authManager.loginWithManualCookie(
                         rawCookie = manualCookie,
-                        rawRefreshToken = manualRefreshToken.ifBlank { null },
-                        store = store
+                        rawRefreshToken = manualRefreshToken.ifBlank { null }
                     )
                     manualSubmitting = false
                     result.onSuccess {
@@ -374,7 +373,7 @@ internal fun BiliAuthLoginScreen(
             confirmLabel = "退出登录",
             onConfirm = {
                 showLogoutConfirm = false
-                authManager.logout(store) {
+                authManager.logout {
                     runCatching { clearWebLauncher.launch(clearAuthWebDataIntent(context)) }
                 }
             },

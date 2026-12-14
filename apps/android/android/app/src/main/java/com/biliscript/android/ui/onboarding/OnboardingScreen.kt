@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.navigation.FeatureSlots
+import com.biliscript.android.ui.auth.AccountStatusCard
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -378,7 +378,11 @@ private fun AccountAndServicesStep(
         color = colors.textPrimary
     )
 
-    FeatureSlots.onboardingAccountSlot(store, onOpenAuthLogin)
+    AccountStatusCard(
+        store = store,
+        onOpenAuthLogin = onOpenAuthLogin,
+        compact = true
+    )
 
     BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
         BiliSectionHeader(title = "模型与扩展服务")

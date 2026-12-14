@@ -13,7 +13,6 @@ import com.biliscript.android.EXTRA_RESULT_REFRESH_TOKEN
 import com.biliscript.android.EXTRA_RESULT_SESSDATA
 import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.model.AuthAccountState
-import com.biliscript.android.store.ReaderStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -190,8 +189,7 @@ internal class BiliAuthManager(
     context: Context,
     val credentialStore: BiliCredentialStore,
     client: OkHttpClient = OkHttpClient(),
-    private val clockMs: () -> Long = System::currentTimeMillis,
-    private val onAccountStateChanged: ((AuthAccountState) -> Unit)? = null
+    private val clockMs: () -> Long = System::currentTimeMillis
 ) {
     private sealed interface NavProbeOutcome {
         data class Authenticated(val account: AuthAccountState.Authenticated) : NavProbeOutcome
@@ -225,46 +223,27 @@ internal class BiliAuthManager(
         )
     }
 
-    private fun notifyState(store: ReaderStore? = null) {
-        val latest = _accountState.value
-        onAccountStateChanged?.invoke(latest)
-        store?.updateAccountState(latest)
-    }
-
-    private fun ensureLoadedFromStore(store: ReaderStore? = null): BiliCredentials? {
+    private fun ensureLoadedFromStore(): BiliCredentials? {
         if (loaded.get()) {
-            store?.updateAccountState(_accountState.value)
             return cachedCredentials.get()
         }
         val epochBefore = sessionEpoch.get()
         val fromDisk = credentialStore.read()
-        var updated = false
-        val result = synchronized(stateLock) {
+        return synchronized(stateLock) {
             if (loaded.get() || sessionEpoch.get() != epochBefore) {
                 cachedCredentials.get()
             } else {
                 loaded.set(true)
                 cachedCredentials.set(fromDisk)
                 _accountState.value = buildInitialAccountState(fromDisk)
-                updated = true
                 fromDisk
             }
         }
-        if (updated) {
-            notifyState(store)
-        } else {
-            store?.updateAccountState(_accountState.value)
-        }
-        return result
     }
 
-    suspend fun initialize(store: ReaderStore? = null): AuthAccountState = withContext(Dispatchers.IO) {
-        ensureLoadedFromStore(store)
+    suspend fun initialize(): AuthAccountState = withContext(Dispatchers.IO) {
+        ensureLoadedFromStore()
         _accountState.value
-    }
-
-    fun syncCachedStateToStore(store: ReaderStore) {
-        store.updateAccountState(_accountState.value)
     }
 
     fun currentAuthCookies(): Map<String, String> =
@@ -293,8 +272,7 @@ internal class BiliAuthManager(
     }
 
     suspend fun pollQrCode(
-        qrcodeKey: String,
-        store: ReaderStore? = null
+        qrcodeKey: String
     ): QrPollResult = withContext(Dispatchers.IO) {
         runCatching {
             val pollUrl = "$QR_POLL_URL?qrcode_key=${URLEncoder.encode(qrcodeKey, "UTF-8")}"
@@ -349,7 +327,7 @@ internal class BiliAuthManager(
                             }
                             return@runCatching QrPollResult.Failed("扫码已确认，但未收到完整的登录凭据，请刷新二维码或改用官方网页登录。")
                         }
-                        val (saved, account) = completeLogin(extracted, store, rejectIfUnauthenticated = false)
+                        val (saved, account) = completeLogin(extracted, rejectIfUnauthenticated = false)
                         QrPollResult.Authenticated(saved, account)
                     }
                     else -> QrPollResult.Failed(
@@ -364,8 +342,7 @@ internal class BiliAuthManager(
     }
 
     suspend fun completeWebViewLogin(
-        resultData: Intent,
-        store: ReaderStore? = null
+        resultData: Intent
     ): Result<AuthAccountState.Authenticated> = withContext(Dispatchers.IO) {
         runCatching {
             val sessdata = resultData.getStringExtra(EXTRA_RESULT_SESSDATA)?.let(::sanitizeRawCredential).orEmpty()
@@ -387,23 +364,21 @@ internal class BiliAuthManager(
                 buvid4 = resultData.getStringExtra(EXTRA_RESULT_BUVID4)
                     ?.let(::sanitizeRawCredential)?.ifEmpty { null }
             )
-            completeLogin(creds, store, rejectIfUnauthenticated = false).second
+            completeLogin(creds, rejectIfUnauthenticated = false).second
         }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun loginWithManualCookie(
         rawCookie: String,
-        rawRefreshToken: String? = null,
-        store: ReaderStore? = null
+        rawRefreshToken: String? = null
     ): Result<AuthAccountState.Authenticated> = withContext(Dispatchers.IO) {
         parseManualCookieInput(rawCookie, rawRefreshToken).mapCatching { parsed ->
-            completeLogin(parsed, store, rejectIfUnauthenticated = true).second
+            completeLogin(parsed, rejectIfUnauthenticated = true).second
         }.onFailure { if (it is CancellationException) throw it }
     }
 
     private fun completeLogin(
         initial: BiliCredentials,
-        store: ReaderStore?,
         rejectIfUnauthenticated: Boolean
     ): Pair<BiliCredentials, AuthAccountState.Authenticated> {
         val startEpoch = sessionEpoch.get()
@@ -448,7 +423,6 @@ internal class BiliAuthManager(
             _accountState.value = nextAccount
             persisted to nextAccount
         }
-        notifyState(store)
         return saved to account
     }
 
@@ -499,13 +473,12 @@ internal class BiliAuthManager(
         return NavProbeOutcome.NetworkOrUnknown
     }
 
-    suspend fun probeLiveAccount(store: ReaderStore? = null): AuthAccountState = withContext(Dispatchers.IO) {
-        ensureLoadedFromStore(store)
+    suspend fun probeLiveAccount(): AuthAccountState = withContext(Dispatchers.IO) {
+        ensureLoadedFromStore()
         val (epoch, creds) = synchronized(stateLock) {
             sessionEpoch.get() to cachedCredentials.get()
         }
         if (creds == null) {
-            notifyState(store)
             return@withContext _accountState.value
         }
 
@@ -518,16 +491,12 @@ internal class BiliAuthManager(
                     _accountState.value = outcome.account
                     outcome.account
                 }
-                if (updated != null) {
-                    notifyState(store)
-                    return@withContext updated
-                }
-                return@withContext _accountState.value
+                return@withContext updated ?: _accountState.value
             }
 
             NavProbeOutcome.Unauthenticated -> {
                 if (!creds.refreshToken.isNullOrBlank()) {
-                    val refreshed = ensureSessionFresh(force = true, store = store)
+                    val refreshed = ensureSessionFresh(force = true)
                     if (refreshed is SessionRefreshResult.Refreshed) {
                         if (sessionEpoch.get() != epoch) return@withContext _accountState.value
                         when (val retried = probeNavOutcome(refreshed.credentials)) {
@@ -539,20 +508,14 @@ internal class BiliAuthManager(
                                     _accountState.value = retried.account
                                     retried.account
                                 }
-                                if (updated != null) {
-                                    notifyState(store)
-                                    return@withContext updated
-                                }
-                                return@withContext _accountState.value
+                                return@withContext updated ?: _accountState.value
                             }
 
                             NavProbeOutcome.NetworkOrUnknown -> {
-                                val fallback = synchronized(stateLock) {
+                                return@withContext synchronized(stateLock) {
                                     if (sessionEpoch.get() != epoch) return@synchronized _accountState.value
                                     buildInitialAccountState(refreshed.credentials).also { _accountState.value = it }
                                 }
-                                notifyState(store)
-                                return@withContext fallback
                             }
 
                             NavProbeOutcome.Unauthenticated -> Unit
@@ -568,30 +531,23 @@ internal class BiliAuthManager(
                     _accountState.value = AuthAccountState.Anonymous
                     true
                 }
-                if (cleared) {
-                    notifyState(store)
-                    return@withContext AuthAccountState.Anonymous
-                }
-                return@withContext _accountState.value
+                return@withContext if (cleared) AuthAccountState.Anonymous else _accountState.value
             }
 
             NavProbeOutcome.NetworkOrUnknown -> {
-                val fallback = synchronized(stateLock) {
+                return@withContext synchronized(stateLock) {
                     if (sessionEpoch.get() != epoch) return@synchronized _accountState.value
                     buildInitialAccountState(creds).also { _accountState.value = it }
                 }
-                notifyState(store)
-                return@withContext fallback
             }
         }
     }
 
     suspend fun ensureSessionFresh(
-        force: Boolean = false,
-        store: ReaderStore? = null
+        force: Boolean = false
     ): SessionRefreshResult = refreshMutex.withLock {
         withContext(Dispatchers.IO) {
-            ensureLoadedFromStore(store)
+            ensureLoadedFromStore()
             val (epoch, creds) = synchronized(stateLock) {
                 sessionEpoch.get() to cachedCredentials.get()
             }
@@ -713,9 +669,6 @@ internal class BiliAuthManager(
                         credentialStore.save(rotated).also { cachedCredentials.set(it) }
                     }
                 } ?: return@runCatching SessionRefreshResult.NotNeeded
-                if (store != null) {
-                    notifyState(store)
-                }
                 SessionRefreshResult.Refreshed(saved)
             }.getOrElse { error ->
                 if (error is CancellationException) throw error
@@ -725,7 +678,6 @@ internal class BiliAuthManager(
     }
 
     fun logout(
-        store: ReaderStore? = null,
         launchClearAuthProcess: (() -> Unit)? = null
     ) {
         synchronized(stateLock) {
@@ -735,7 +687,6 @@ internal class BiliAuthManager(
             cachedCredentials.set(null)
             _accountState.value = AuthAccountState.Anonymous
         }
-        notifyState(store)
         if (launchClearAuthProcess != null) {
             launchClearAuthProcess()
         } else {

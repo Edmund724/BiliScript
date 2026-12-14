@@ -55,7 +55,6 @@ import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.AppNavHost
-import com.biliscript.android.ui.navigation.FeatureSlots
 import com.biliscript.android.ui.navigation.MainLaunchRequest
 import com.biliscript.android.ui.navigation.MainLaunchTarget
 import com.biliscript.android.ui.navigation.OPEN_MAIN_READER
@@ -81,7 +80,6 @@ import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.WIDE_SPLIT_MAX
 import com.biliscript.android.ui.reader.WIDE_SPLIT_MIN
 import com.biliscript.android.ui.reader.formatNoSubtitleReason
-import com.biliscript.android.ui.reader.registerReaderFeature
 import com.biliscript.android.ui.reader.resolveResponsiveOrientation
 import com.biliscript.android.ui.share.CompanionSheetDetent
 import com.biliscript.android.ui.share.DraggableCompanionSheet
@@ -99,7 +97,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -118,11 +115,6 @@ class ReaderShellAndShareTest {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
-
-    @After
-    fun restoreDefaults() {
-        FeatureSlots.resetDefaults()
-    }
 
     private fun sampleSnapshot(multiPage: Boolean = true): ReaderSnapshotModel {
         val pages = if (multiPage) {
@@ -749,8 +741,6 @@ class ReaderShellAndShareTest {
         assertEquals(READER_TAB_OVERVIEW, withOverviewTask.activeTab)
         assertEquals("conv-old", withOverviewTask.conversationId)
 
-        // Register reader feature wires FeatureSlots.readerScreen
-        registerReaderFeature()
         val database = "reader-reg-${UUID.randomUUID()}.db"
         val prefs = UiBootstrapPrefs(context)
         val host = ReaderHost(context, NativeStorage(context, database))
@@ -758,12 +748,12 @@ class ReaderShellAndShareTest {
         try {
             composeRule.setContent {
                 BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
-                    FeatureSlots.readerScreen(
-                        ReaderRoute(input = "", clipKey = "", initialTab = READER_TAB_SUBTITLES),
-                        store,
-                        {},
-                        {},
-                        {}
+                    ReaderWorkspaceScreen(
+                        route = ReaderRoute(input = "", clipKey = "", initialTab = READER_TAB_SUBTITLES),
+                        store = store,
+                        onBack = {},
+                        onOpenSettings = {},
+                        onOpenAuthLogin = {}
                     )
                 }
             }

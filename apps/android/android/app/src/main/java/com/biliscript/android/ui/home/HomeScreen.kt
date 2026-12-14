@@ -66,7 +66,6 @@ import com.biliscript.android.libraryEntry
 import com.biliscript.android.libraryIntent
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.navigation.FeatureSlots
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -208,11 +207,11 @@ internal fun HomeScreen(
         },
         onOpenSettings = { onOpenSettings("appearance") },
         personalLibrarySlot = {
-            FeatureSlots.homePersonalLibrarySlot(
-                store,
-                { input -> openVideo(input, OpeningSource.EXTERNAL) },
-                ::launchOfficialLibrary,
-                onOpenAuthLogin
+            PersonalLibrarySection(
+                store = store,
+                onOpenVideo = { input -> openVideo(input, OpeningSource.EXTERNAL) },
+                onOpenOfficialLibrary = ::launchOfficialLibrary,
+                onOpenAuthLogin = onOpenAuthLogin
             )
         }
     )

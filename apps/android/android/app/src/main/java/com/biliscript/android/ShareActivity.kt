@@ -99,7 +99,6 @@ class ShareActivity : ComponentActivity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
 
         val app = application as ReaderApplication
-        app.ensureFeaturesRegistered()
         app.windowCoordinator.registerShareWindow(this)
         notificationPermissionLauncher = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
@@ -145,7 +144,7 @@ class ShareActivity : ComponentActivity() {
             LaunchedEffect(store) {
                 store.refreshSettings()
                 launch(Dispatchers.IO) {
-                    app.authManager.initialize(store)
+                    app.authManager.initialize()
                 }
             }
 

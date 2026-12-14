@@ -31,7 +31,6 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.navigation.FeatureSlots
 import com.biliscript.android.ui.navigation.SettingsRoute
 import com.biliscript.android.ui.settings.ProviderEditorDraft
 import com.biliscript.android.ui.settings.ProviderEditorScreenContent
@@ -40,13 +39,11 @@ import com.biliscript.android.ui.settings.buildDraftFromExisting
 import com.biliscript.android.ui.settings.decodeTencentCredentialsJson
 import com.biliscript.android.ui.settings.encodeTencentCredentialsJson
 import com.biliscript.android.ui.settings.formatProviderFailureMessage
-import com.biliscript.android.ui.settings.registerSettingsFeature
 import com.biliscript.android.ui.settings.validateHttpsBaseUrl
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -66,11 +63,6 @@ class SettingsCenterAndBackupTest {
     val composeRule = createComposeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-
-    @After
-    fun tearDown() {
-        FeatureSlots.resetDefaults()
-    }
 
     private inline fun withIsolatedEnvironment(
         block: (NativeStorage, ReaderHost, ReaderStore) -> Unit
@@ -101,7 +93,6 @@ class SettingsCenterAndBackupTest {
 
     @Test
     fun fiveSettingsGroupsMasterDetailRenderAndPersistUpdates() {
-        registerSettingsFeature()
         withIsolatedEnvironment { _, _, store ->
             composeRule.setContent {
                 val settings by store.settings.collectAsState()

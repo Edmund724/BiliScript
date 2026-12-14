@@ -27,7 +27,6 @@ import com.biliscript.android.auth.generateQrBitmap
 import com.biliscript.android.auth.isSafeOfficialHttpsUrl
 import com.biliscript.android.auth.parseEncodedQueryParams
 import com.biliscript.android.auth.parseManualCookieInput
-import com.biliscript.android.auth.registerAuthCommands
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.PersonalFolderItem
 import com.biliscript.android.model.PersonalLibraryItem
@@ -37,8 +36,6 @@ import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.BiliAuthLoginContent
 import com.biliscript.android.ui.auth.QrLoginUiState
-import com.biliscript.android.ui.auth.registerAuthFeature
-import com.biliscript.android.ui.auth.resetAuthFeature
 import com.biliscript.android.ui.home.PersonalLibraryContent
 import com.biliscript.android.ui.home.PersonalLibraryTab
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -88,7 +85,6 @@ class BiliAuthTest {
 
     @After
     fun cleanup() {
-        resetAuthFeature()
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         for (db in databases) {
             context.deleteDatabase(db)
@@ -410,13 +406,18 @@ class BiliAuthTest {
             )
         )
         val manager = BiliAuthManager(context, credStore, client)
-        val host = ReaderHost(context, storage, NativeHttp(client))
-        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
-        registerAuthFeature(manager, host)
-        // Idempotent repeated registration must not throw or create a second runtime.
-        host.registerAuthCommands()
+        val http = NativeHttp(
+            client = client,
+            authCookies = manager::currentAuthCookies,
+            beforeBiliRequest = { manager.ensureSessionFresh() }
+        )
+        val host = ReaderHost(context, storage, http)
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context), authManager = manager)
 
         try {
+            manager.initialize()
+            assertEquals(AuthAccountState.Authenticated(mid = 5566L, uname = "已登录读者"), store.accountState.value)
+
             val event = host.open("BV1mAam6tEL8")
             val clip = JSONObject(event.json).getJSONObject("snapshot").getJSONObject("clip")
             assertEquals("ready", clip.getString("subtitleFetchState"))
@@ -431,20 +432,18 @@ class BiliAuthTest {
             assertEquals(32, wbiQueryWrid!!.length)
             assertNotNull(wbiQueryWts)
 
-            // Verify ReaderHost auth & personal library commands.
+            // Verify ReaderHost auth & ReaderStore typed personal library query.
             val probed = JSONObject(host.dispatch("probeBiliAccount", JSONArray()))
             assertTrue(probed.getBoolean("isLogin"))
             assertEquals(5566L, probed.getLong("mid"))
 
-            val wlJson = JSONObject(
-                host.dispatch("queryPersonalLibrary", JSONArray().put(JSONObject().put("source", "watchlater")))
-            )
-            assertEquals(1, wlJson.getJSONArray("items").length())
-            assertEquals("BV1mAam6tEL8", wlJson.getJSONArray("items").getJSONObject(0).getString("bvid"))
+            val wlPage = store.queryPersonalLibraryPage(source = "watchlater").getOrThrow()
+            assertEquals(1, wlPage.items.size)
+            assertEquals("BV1mAam6tEL8", wlPage.items[0].bvid)
 
-            // Verify logout deletes Keystore credentials, clears auth cookies, and invokes :bili_auth cleanup.
+            // Verify logout deletes Keystore credentials, clears auth cookies, and propagates directly to store.accountState.
             var clearProcessTriggered = false
-            manager.logout(store) { clearProcessTriggered = true }
+            manager.logout { clearProcessTriggered = true }
             assertTrue(clearProcessTriggered)
             assertNull(credStore.read())
             assertTrue(manager.currentAuthCookies().isEmpty())

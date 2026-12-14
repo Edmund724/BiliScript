@@ -19,23 +19,25 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.HistoryItem
+import com.biliscript.android.model.PersonalLibraryPage
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.home.HomeScreenContent
+import com.biliscript.android.ui.home.PersonalLibraryContent
+import com.biliscript.android.ui.home.PersonalLibraryTab
 import com.biliscript.android.ui.navigation.AppNavHost
-import com.biliscript.android.ui.navigation.DefaultHomePersonalLibrarySlot
-import com.biliscript.android.ui.navigation.FeatureSlots
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -52,11 +54,6 @@ class OnboardingHomeAndLibraryTest {
     val composeRule = createComposeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-
-    @After
-    fun restoreSlots() {
-        FeatureSlots.resetDefaults()
-    }
 
     private fun withIsolatedStore(block: (ReaderStore, UiBootstrapPrefs) -> Unit) {
         val database = "ui-test-${UUID.randomUUID()}.db"
@@ -258,8 +255,21 @@ class OnboardingHomeAndLibraryTest {
                         onDeleteHistory = { key -> items = items.filterNot { it.clipKey == key } },
                         onOpenSettings = {},
                         personalLibrarySlot = {
-                            DefaultHomePersonalLibrarySlot(
-                                store = store,
+                            PersonalLibraryContent(
+                                accountState = AuthAccountState.Anonymous,
+                                selectedTab = PersonalLibraryTab.WATCH_LATER,
+                                folders = emptyList(),
+                                selectedFolderId = null,
+                                keyword = "",
+                                pageState = PersonalLibraryPage(items = emptyList(), hasMore = false, page = 1),
+                                loading = false,
+                                loadingMore = false,
+                                errorMessage = null,
+                                onSelectTab = {},
+                                onSelectFolder = {},
+                                onKeywordChange = {},
+                                onRefresh = {},
+                                onLoadMore = {},
                                 onOpenVideo = {},
                                 onOpenOfficialLibrary = { openedLibraryPage = it },
                                 onOpenAuthLogin = {}
@@ -399,8 +409,9 @@ class OnboardingHomeAndLibraryTest {
             composeRule.onNodeWithTag("home_settings_button").performClick()
             composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
 
-            // Navigate to auth login slot from default settings account slot
-            composeRule.onNodeWithText("账号说明").performClick()
+            // Navigate to auth login screen from Storage & About settings group
+            composeRule.onNodeWithTag("settings_group_storage").performClick()
+            composeRule.onNodeWithTag("account_login_button").performScrollTo().performClick()
             composeRule.onNodeWithTag("auth_login_screen").assertIsDisplayed()
 
             // Navigate back to settings then home

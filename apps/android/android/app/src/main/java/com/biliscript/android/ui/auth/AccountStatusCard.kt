@@ -48,18 +48,18 @@ import com.biliscript.android.ui.theme.tabularNumberStyle
 @Composable
 internal fun AccountStatusCard(
     store: ReaderStore,
-    authManager: BiliAuthManager,
     onOpenAuthLogin: () -> Unit,
-    compact: Boolean = false
+    compact: Boolean = false,
+    authManager: BiliAuthManager = store.authManager
 ) {
     val context = LocalContext.current
     val accountState by store.accountState.collectAsState()
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
-    LaunchedEffect(authManager, store) {
-        authManager.initialize(store)
+    LaunchedEffect(authManager) {
+        authManager.initialize()
         if (authManager.hasStoredSession()) {
-            authManager.probeLiveAccount(store)
+            authManager.probeLiveAccount()
         }
     }
 
@@ -81,7 +81,7 @@ internal fun AccountStatusCard(
             confirmLabel = "退出登录",
             onConfirm = {
                 showLogoutConfirm = false
-                authManager.logout(store) {
+                authManager.logout {
                     runCatching { clearWebLauncher.launch(clearAuthWebDataIntent(context)) }
                 }
             },

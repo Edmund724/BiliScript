@@ -49,9 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.auth.BiliAuthManager
-import com.biliscript.android.auth.parsePersonalFolders
-import com.biliscript.android.auth.parsePersonalLibraryPage
-import com.biliscript.android.auth.registerAuthCommands
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.PersonalFolderItem
 import com.biliscript.android.model.PersonalLibraryItem
@@ -74,8 +71,6 @@ import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
 
 internal enum class PersonalLibraryTab(val label: String) {
     WATCH_LATER("稍后再看"),
@@ -92,10 +87,10 @@ private fun folderQueryIdentifier(folder: PersonalFolderItem): String = when (fo
 @Composable
 internal fun PersonalLibrarySection(
     store: ReaderStore,
-    authManager: BiliAuthManager,
     onOpenVideo: (input: String) -> Unit,
     onOpenOfficialLibrary: (page: String) -> Unit,
-    onOpenAuthLogin: () -> Unit
+    onOpenAuthLogin: () -> Unit,
+    authManager: BiliAuthManager = store.authManager
 ) {
     val scope = rememberCoroutineScope()
     val accountState by store.accountState.collectAsState()
@@ -115,11 +110,10 @@ internal fun PersonalLibrarySection(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var reloadTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(store.host) {
-        store.host.registerAuthCommands()
-        authManager.initialize(store)
+    LaunchedEffect(authManager) {
+        authManager.initialize()
         if (authManager.hasStoredSession()) {
-            authManager.probeLiveAccount(store)
+            authManager.probeLiveAccount()
         }
     }
 
@@ -174,11 +168,7 @@ internal fun PersonalLibrarySection(
         runCatching {
             var currentFolders = folders
             if (selectedTab != PersonalLibraryTab.WATCH_LATER && foldersLoadedForMid != mid) {
-                val rawFolders = store.host.dispatch(
-                    "queryPersonalLibrary",
-                    JSONArray().put(JSONObject().put("source", "folders"))
-                )
-                currentFolders = parsePersonalFolders(JSONObject(rawFolders))
+                currentFolders = store.queryPersonalFolders().getOrThrow()
                 folders = currentFolders
                 foldersLoadedForMid = mid
             }
@@ -203,21 +193,13 @@ internal fun PersonalLibrarySection(
                 return@runCatching PersonalLibraryPage(items = emptyList(), hasMore = false, page = 1, totalCount = 0)
             }
 
-            val query = JSONObject()
-                .put("page", targetPage)
-                .put("pageSize", 20)
-            if (debouncedKeyword.isNotEmpty()) {
-                query.put("keyword", debouncedKeyword)
-            }
-            if (selectedTab == PersonalLibraryTab.WATCH_LATER) {
-                query.put("source", "watchlater")
-            } else {
-                query.put("source", "folder")
-                query.put("folder", folderQueryIdentifier(requireNotNull(chosenFolder)))
-            }
-
-            val raw = store.host.dispatch("queryPersonalLibrary", JSONArray().put(query))
-            parsePersonalLibraryPage(JSONObject(raw))
+            store.queryPersonalLibraryPage(
+                source = if (selectedTab == PersonalLibraryTab.WATCH_LATER) "watchlater" else "folder",
+                folderIdentifier = chosenFolder?.let(::folderQueryIdentifier),
+                page = targetPage,
+                pageSize = 20,
+                keyword = debouncedKeyword
+            ).getOrThrow()
         }.onSuccess { fetched ->
             pageState = if (append) {
                 val existingKeys = pageState.items.mapTo(HashSet()) { it.bvid }

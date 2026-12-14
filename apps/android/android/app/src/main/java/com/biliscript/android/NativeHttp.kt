@@ -102,7 +102,11 @@ internal class HttpExchange : Closeable {
 
 @OptIn(ExperimentalUnsignedTypes::class)
 internal class NativeHttp private constructor(private val network: HttpNetwork) : Closeable {
-    constructor(client: OkHttpClient = OkHttpClient()) : this(HttpNetwork(client))
+    constructor(
+        client: OkHttpClient = OkHttpClient(),
+        authCookies: (() -> Map<String, String>)? = null,
+        beforeBiliRequest: (suspend () -> Unit)? = null
+    ) : this(HttpNetwork(client, authCookies = authCookies, beforeBiliRequest = beforeBiliRequest))
 
     private val active = ConcurrentHashMap<String, HttpExchange>()
     private var nextId = 0L

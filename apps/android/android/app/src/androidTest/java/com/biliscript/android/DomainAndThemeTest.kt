@@ -20,6 +20,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.auth.BiliCredentialStore
+import com.biliscript.android.auth.BiliCredentials
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderInput
@@ -442,7 +444,8 @@ class DomainAndThemeTest {
         val database = "store-${UUID.randomUUID()}.db"
         val prefs = UiBootstrapPrefs(context)
         val originalBootstrap = prefs.read()
-        val host = ReaderHost(context, NativeStorage(context, database))
+        val storage = NativeStorage(context, database)
+        val host = ReaderHost(context, storage)
         var store: ReaderStore? = null
         try {
             prefs.syncFromSettings(
@@ -482,8 +485,18 @@ class DomainAndThemeTest {
             assertEquals(0L, clearedBytes)
             assertEquals(0L, store.cacheBytes.value)
 
-            store.updateAccountState(AuthAccountState.Authenticated(mid = 42L, uname = "Tester"))
-            assertTrue(store.accountState.value is AuthAccountState.Authenticated)
+            BiliCredentialStore(storage).save(
+                BiliCredentials(
+                    sessdata = "test%2Csess",
+                    biliJct = "test_jct",
+                    dedeUserId = "42",
+                    uname = "Tester"
+                )
+            )
+            store.authManager.initialize()
+            assertEquals(AuthAccountState.Authenticated(mid = 42L, uname = "Tester"), store.accountState.value)
+            store.authManager.logout(launchClearAuthProcess = {})
+            assertEquals(AuthAccountState.Anonymous, store.accountState.value)
         } finally {
             store?.close()
             host.close()

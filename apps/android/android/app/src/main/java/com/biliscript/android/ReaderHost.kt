@@ -1,8 +1,8 @@
 package com.biliscript.android
 
 import android.content.Context
+import com.biliscript.android.auth.registerAuthCommands
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -82,7 +82,7 @@ private fun JSONArray.taskArgument(): JSONObject {
 
 internal class ReaderHost(
     context: Context,
-    private val storage: NativeStorage = NativeStorage(context),
+    internal val storage: NativeStorage = NativeStorage(context),
     private val http: NativeHttp = NativeHttp(),
     private val keepAlive: KeepAlivePort? = null
 ) {
@@ -97,7 +97,6 @@ internal class ReaderHost(
     private val navigation = Mutex()
     private val runtimeAccess = Mutex()
     private val commands = ConcurrentHashMap<String, ReaderCommand>()
-    private val authCommandsRegistered = AtomicBoolean(false)
     private val current = MutableStateFlow<ReaderEvent?>(null)
     private val updates = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 1)
 
@@ -115,6 +114,7 @@ internal class ReaderHost(
     init {
         registerMobileCommands(application, storage, current, ::evaluate)
         registerHistoryCommands(runtimeAccess, current, ::evaluate)
+        registerAuthCommands()
         register("startTask") { args ->
             val task = args.taskArgument()
             when (task.opt("kind")) {
@@ -147,9 +147,6 @@ internal class ReaderHost(
     fun register(method: String, command: ReaderCommand) {
         check(commands.putIfAbsent(method, command) == null) { "阅读器命令已注册，请检查模块配置。" }
     }
-
-    internal fun markAuthCommandsRegistered(): Boolean =
-        authCommandsRegistered.compareAndSet(false, true)
 
     internal suspend fun evaluateCore(script: String): String = runtimeAccess.withLock {
         check(!closed) { "阅读器已关闭，请重新打开应用。" }

@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -31,12 +32,18 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.biliscript.android.AndroidKeepAlive
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.auth.BiliAuthLoginScreen
 import com.biliscript.android.ui.home.HomeScreen
 import com.biliscript.android.ui.onboarding.OnboardingScreen
 import com.biliscript.android.ui.reader.LocalReaderConversationTextObserver
 import com.biliscript.android.ui.reader.LocalReaderNavigationMutex
+import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.snapshotMatchesTarget
+import com.biliscript.android.ui.settings.ProviderEditorScreen
+import com.biliscript.android.ui.settings.SettingsScreen
 import kotlinx.coroutines.sync.Mutex
+
+internal val LocalRequestNotificationPermission = staticCompositionLocalOf<() -> Unit> { {} }
 
 internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -229,10 +236,10 @@ internal fun AppNavHost(
                 LocalReaderNavigationMutex provides navigationMutex,
                 LocalReaderConversationTextObserver provides { text -> observedConversationText = text }
             ) {
-                FeatureSlots.readerScreen(
-                    route,
-                    store,
-                    {
+                ReaderWorkspaceScreen(
+                    route = route,
+                    store = store,
+                    onBack = {
                         if (!navController.popBackStack()) {
                             navController.navigate(HomeRoute) {
                                 popUpTo(navController.graph.id) { inclusive = true }
@@ -240,12 +247,12 @@ internal fun AppNavHost(
                             }
                         }
                     },
-                    { group ->
+                    onOpenSettings = { group ->
                         navController.navigate(SettingsRoute(initialGroup = group)) {
                             launchSingleTop = true
                         }
                     },
-                    {
+                    onOpenAuthLogin = {
                         navController.navigate(BiliAuthLoginRoute) {
                             launchSingleTop = true
                         }
@@ -256,14 +263,14 @@ internal fun AppNavHost(
 
         composable<SettingsRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<SettingsRoute>()
-            FeatureSlots.settingsScreen(
-                route,
-                store,
-                { navController.popBackStack() },
-                { family, providerId ->
+            SettingsScreen(
+                route = route,
+                store = store,
+                onBack = { navController.popBackStack() },
+                onOpenProviderEditor = { family, providerId ->
                     navController.navigate(ProviderEditorRoute(family = family, providerId = providerId))
                 },
-                {
+                onOpenAuthLogin = {
                     navController.navigate(BiliAuthLoginRoute) {
                         launchSingleTop = true
                     }
@@ -273,17 +280,17 @@ internal fun AppNavHost(
 
         composable<ProviderEditorRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<ProviderEditorRoute>()
-            FeatureSlots.providerEditorScreen(
-                route,
-                store,
-                { navController.popBackStack() }
+            ProviderEditorScreen(
+                route = route,
+                store = store,
+                onBack = { navController.popBackStack() }
             )
         }
 
         composable<BiliAuthLoginRoute> {
-            FeatureSlots.authLoginScreen(
-                store,
-                { navController.popBackStack() }
+            BiliAuthLoginScreen(
+                store = store,
+                onBack = { navController.popBackStack() }
             )
         }
     }
