@@ -7,13 +7,11 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "pnpm typecheck && node scripts/build-core-worker.mjs && node scripts/build-webview.mjs",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.webview.json --noEmit"
+    "build": "pnpm typecheck && node scripts/build-core-worker.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@biliscript/core": "workspace:*",
-    "@biliscript/reader": "workspace:*",
-    "@capacitor/android": "9.2.0",
-    "@capacitor/core": "9.2.0"
+    "@biliscript/reader": "workspace:*"
   }
 }

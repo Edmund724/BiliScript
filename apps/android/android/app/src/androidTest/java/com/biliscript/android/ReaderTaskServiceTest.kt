@@ -176,16 +176,10 @@ class ReaderTaskServiceTest {
         assertEquals("部分回答，已完成", originalChat().getJSONArray("messages").getJSONObject(1).getString("content"))
     }
 
-    private suspend fun verifyWebView(activity: MainActivity) {
+    private suspend fun verifyNativeReader(activity: MainActivity) {
         awaitCondition {
-            val rendered = CompletableDeferred<Boolean>()
-            instrumentation.runOnMainSync {
-                activity.bridge.webView.evaluateJavascript("""
-                    document.querySelector('.mobile-reader h1')?.innerText === '访谈' &&
-                    document.querySelector('[role=tabpanel]:not([hidden]) .chat-messages')?.innerText.includes('部分回答，已完成')
-                """) { rendered.complete(it == "true") }
-            }
-            rendered.await()
+            activity.activeTitle.value == "访谈" &&
+                activity.activeConversationText.value.contains("部分回答，已完成")
         }
     }
 
@@ -203,7 +197,7 @@ class ReaderTaskServiceTest {
                 notification.contentIntent.send(app, 0, null, null, null, null, options.toBundle())
                 val activity = launch.await()
                 try {
-                    verifyWebView(activity)
+                    verifyNativeReader(activity)
                 } finally {
                     instrumentation.runOnMainSync { activity.finish() }
                     awaitCondition { activity.isDestroyed }

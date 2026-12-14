@@ -1,9 +1,14 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { SILICONFLOW_BILLING_CUTOFF_MS } from "@biliscript/core/asr/siliconflow-billing-guard";
+import { buildAiContextRef } from "@biliscript/core/ai/conversation";
+import type { OrdinaryConversation } from "@biliscript/core/ai/conversation-types";
+import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
+import { mustConversationId } from "../helpers/brand-fixtures";
 import { runAndroidAsr } from "../../apps/android/src/core-worker/asr";
+import { createHistory } from "../../apps/android/src/core-worker/history";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
 import { createSettings, generationConfig, translationConfig } from "../../apps/android/src/core-worker/settings";
-import { createStoragePort } from "../../apps/android/src/core-worker/storage";
+import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../apps/android/src/core-worker/storage";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -11,14 +16,68 @@ afterEach(() => {
 });
 
 function worker(...replies: string[]) {
-  const rows = new Map<string, string>();
+  const scopes = new Map<string, Map<string, string>>();
+  const meta = new Map<string, CacheEntryMetadata>();
+  const activeClips: string[] = [];
   const requests: { url: string; headers: Record<string, string> }[] = [];
+
+  function table(scope: string) {
+    let map = scopes.get(scope);
+    if (!map) {
+      map = new Map<string, string>();
+      scopes.set(scope, map);
+    }
+    return map;
+  }
+
   vi.stubGlobal("__bsStorage", {
-    totalBytes: () => 0,
-    read: (scope: string, key: string) => rows.get(scope + key),
-    write(scope: string, json: string) {
-      const entries: { key: string; json: string }[] = JSON.parse(json);
-      entries.forEach(item => rows.set(scope + item.key, item.json));
+    lockCache() {},
+    unlockCache() {},
+    acquireClip(clipKey: string) {
+      activeClips.push(clipKey);
+    },
+    releaseClip(clipKey: string) {
+      const idx = activeClips.indexOf(clipKey);
+      if (idx >= 0) activeClips.splice(idx, 1);
+    },
+    activeClips: () => JSON.stringify(activeClips),
+    totalBytes: () => [...meta.values()].reduce((sum, entry) => sum + entry.bytes, 0),
+    metadata: () => JSON.stringify([...meta.values()]),
+    touch(key: string, nowMs: number) {
+      const entry = meta.get(key);
+      if (entry) meta.set(key, { ...entry, lastUsedAtMs: Math.max(entry.lastUsedAtMs, nowMs) });
+    },
+    keys: (scope: string) => JSON.stringify([...table(scope).keys()].sort()),
+    read: (scope: string, key: string) => table(scope).get(key) ?? null,
+    write(scope: string, json: string, evictedJson = "[]") {
+      const entries: Array<{ key: string; json: string } & Partial<CacheEntryMetadata>> = JSON.parse(json);
+      const map = table(scope);
+      for (const item of entries) {
+        map.set(item.key, item.json);
+        if (scope === "cache") {
+          meta.set(item.key, {
+            key: item.key,
+            family: item.family ?? "default",
+            clipKey: item.clipKey ?? item.key,
+            bytes: item.bytes ?? item.json.length,
+            updatedAtMs: item.updatedAtMs ?? 1,
+            lastUsedAtMs: item.lastUsedAtMs ?? 1
+          });
+        }
+      }
+      const evicted: string[] = JSON.parse(evictedJson);
+      for (const key of evicted) {
+        table("cache").delete(key);
+        meta.delete(key);
+      }
+    },
+    remove(scope: string, keysJson: string) {
+      const keys: string[] = JSON.parse(keysJson);
+      const map = table(scope);
+      for (const key of keys) {
+        map.delete(key);
+        if (scope === "cache") meta.delete(key);
+      }
     }
   });
   vi.stubGlobal("__httpReserve", () => String(requests.length));
@@ -32,7 +91,7 @@ function worker(...replies: string[]) {
   vi.stubGlobal("__httpCancel", () => {});
   const storage = createStoragePort();
   const settings = createSettings(storage, createHttpPort());
-  return { settings, storage, requests, generationConfig };
+  return { settings, storage, scopes, requests, generationConfig };
 }
 
 const task = { kind: "overview" as const, requestId: "request", clipKey: "clip" };
@@ -181,4 +240,231 @@ it("Android 默认关闭桌面稍后再看移除按钮，导入含该字段的�
   const current = await settings.getSettings();
   expect(current.summaryIncludeComments).toBe(true);
   expect(current.enableWatchLaterRemoveButton).toBe(false);
+});
+
+it("统一配置保存在 local:androidConfig，校验外观、字体缩放、导出与笔记全量移动字段", async () => {
+  const { settings, scopes } = worker();
+  const initial = await settings.getSettings();
+  expect(initial).toMatchObject({
+    onboarded: false,
+    readerTheme: "system",
+    readerPalette: "flyme",
+    readerFontSizeScale: 100,
+    defaultSubtitleExportFormat: "srt",
+    notePromptPreset: "general",
+    noteIncludeDateInFilename: true,
+    videoCacheMaxMb: 150,
+    chatHistoryMaxCount: 0,
+    slashSkills: []
+  });
+
+  await settings.saveSettings({
+    onboarded: true,
+    readerTheme: "dark",
+    readerPalette: "editorial",
+    readerFontSizeScale: 160,
+    defaultSubtitleExportFormat: "vtt",
+    notePromptPreset: "course",
+    noteCustomPrompt: "提炼核心公式",
+    noteExportTemplate: "# {{title}}\n{{summary}}",
+    noteIncludeDateInFilename: false,
+    obsidianVaultName: "StudyVault",
+    obsidianFolder: "/Bili/Notes/",
+    videoCacheMaxMb: 300,
+    chatHistoryMaxCount: 50
+  });
+
+  expect(scopes.get("sync")).toBeUndefined();
+  expect(scopes.get("local")?.has(ANDROID_CONFIG_STORAGE_KEY)).toBe(true);
+
+  const saved = await settings.getSettings();
+  expect(saved).toMatchObject({
+    onboarded: true,
+    readerTheme: "dark",
+    readerPalette: "editorial",
+    readerFontSizeScale: 130,
+    defaultSubtitleExportFormat: "vtt",
+    notePromptPreset: "course",
+    noteCustomPrompt: "提炼核心公式",
+    noteExportTemplate: "# {{title}}\n{{summary}}",
+    noteIncludeDateInFilename: false,
+    obsidianVaultName: "StudyVault",
+    obsidianFolder: "Bili/Notes",
+    videoCacheMaxMb: 300,
+    chatHistoryMaxCount: 50
+  });
+
+  await settings.importSettings(JSON.stringify({
+    app: "biliscript",
+    schemaVersion: 1,
+    includesSecrets: false,
+    settings: {
+      readerTheme: "bilibili",
+      readerPalette: "unknown",
+      readerFontSizeScale: 40,
+      downloadFormat: "txt-bilingual"
+    }
+  }));
+
+  const normalized = await settings.getSettings();
+  expect(normalized.readerTheme).toBe("system");
+  expect(normalized.readerPalette).toBe("flyme");
+  expect(normalized.readerFontSizeScale).toBe(70);
+  expect(normalized.defaultSubtitleExportFormat).toBe("txt");
+});
+
+it("slashSkills 支持校验、去重、过滤内置指令，并在导出和导入中按命令合并往返", async () => {
+  const { settings } = worker();
+  await settings.saveSettings({
+    slashSkills: [
+      { id: "s1", command: "/Recap", name: "复盘", description: "总结要点", template: "列出三个核心要点", enabled: true },
+      { id: "s2", command: "note", name: "覆盖内置", description: "", template: "应被过滤", enabled: true },
+      { id: "s3", command: "recap", name: "重复指令", description: "", template: "应被去重", enabled: true }
+    ]
+  });
+
+  expect((await settings.getSettings()).slashSkills).toEqual([
+    { id: "s1", command: "recap", name: "复盘", description: "总结要点", template: "列出三个核心要点", enabled: true }
+  ]);
+
+  await settings.importSettings(JSON.stringify({
+    app: "biliscript",
+    schemaVersion: 1,
+    includesSecrets: false,
+    slashSkills: [
+      { id: "desktop-1", command: "recap", name: "桌面复盘", description: "更新描述", template: "桌面模板" },
+      { id: "desktop-2", trigger: "glossary", name: "术语表", prompt: "提取视频术语", enabled: false }
+    ]
+  }));
+
+  expect((await settings.getSettings()).slashSkills).toEqual([
+    { id: "s1", command: "recap", name: "桌面复盘", description: "更新描述", template: "桌面模板", enabled: true },
+    { id: "desktop-2", command: "glossary", name: "术语表", description: "", template: "提取视频术语", enabled: false }
+  ]);
+});
+
+it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可无损导入恢复非密配置", async () => {
+  const source = worker();
+  const search = { id: "web-a", name: "搜索 A", type: "tavily", baseUrl: "https://search-a.test", apiKey: "secret-search-key" };
+  const searchB = { id: "web-b", name: "搜索 B", type: "tavily", baseUrl: "https://search-b.test", apiKey: "secret-search-b" };
+  const voice = {
+    id: "audio-sf", name: "硅基", type: "openai-transcriptions",
+    baseUrl: "https://api.siliconflow.cn/v1", apiKey: "secret-asr-key"
+  };
+  await source.settings.saveProviders("ai", [ai]);
+  await source.settings.saveProviders("asr", [voice]);
+  await source.settings.saveProviders("search", [searchB, search]);
+  await source.settings.saveSettings({
+    readerTheme: "dark",
+    readerPalette: "editorial",
+    readerFontSizeScale: 115,
+    defaultSubtitleExportFormat: "vtt",
+    obsidianVaultName: "Notes",
+    videoCacheMaxMb: 500,
+    chatHistoryMaxCount: 100,
+    slashSkills: [{ id: "k1", command: "outline", name: "提纲", description: "生成提纲", template: "输出三级提纲", enabled: true }]
+  });
+
+  const exported = await source.settings.exportSettings();
+  expect(exported).not.toContain("fixture");
+  expect(exported).not.toContain("secret-search-key");
+  expect(exported).not.toContain("secret-search-b");
+  expect(exported).not.toContain("secret-asr-key");
+
+  const parsed = JSON.parse(exported);
+  expect(parsed).toMatchObject({
+    app: "biliscript",
+    schemaVersion: 1,
+    includesSecrets: false,
+    providers: {
+      searchOrder: ["web-b", "web-a"],
+      subtitleTranslateSiliconFlowKey: ""
+    }
+  });
+  for (const kind of ["ai", "asr", "search"] as const) {
+    for (const row of parsed.providers[kind]) {
+      expect(row.apiKey).toBe("");
+    }
+  }
+
+  const target = worker();
+  await target.settings.importSettings(exported);
+  expect(await target.settings.getSettings()).toMatchObject({
+    readerTheme: "dark",
+    readerPalette: "editorial",
+    readerFontSizeScale: 115,
+    defaultSubtitleExportFormat: "vtt",
+    obsidianVaultName: "Notes",
+    videoCacheMaxMb: 500,
+    chatHistoryMaxCount: 100,
+    slashSkills: [{ id: "k1", command: "outline", name: "提纲", description: "生成提纲", template: "输出三级提纲", enabled: true }]
+  });
+  expect((await target.settings.listProviders("search")).map(item => item.id)).toEqual(["web-b", "web-a"]);
+  expect((await target.settings.listProviders("ai"))[0]).toMatchObject({ id: "one", hasSavedKey: false });
+  await expect(target.settings.importSettings("x".repeat(1024 * 1024 + 1))).rejects.toThrow("1 MB");
+});
+
+it("修改或导入 videoCacheMaxMb 自动按 LRU 裁剪缓存，保护活动锁并绝不触碰 user-asset", async () => {
+  const { settings, storage } = worker();
+  const mb = 1024 * 1024;
+  await storage.set("user-asset", "androidDraft:clip-a", "重要草稿");
+  const lease = storage.acquireActiveClipLock("clip-active");
+  await storage.writeCacheEntry("cache-active", "a", { family: "sub", clipKey: "clip-active", nowMs: 1, bytes: 30 * mb });
+  await storage.writeCacheEntry("cache-old", "b", { family: "sub", clipKey: "clip-old", nowMs: 2, bytes: 30 * mb });
+  await storage.writeCacheEntry("cache-new", "c", { family: "sub", clipKey: "clip-new", nowMs: 3, bytes: 20 * mb });
+  expect(await storage.getCacheTotalBytes()).toBe(80 * mb);
+
+  await settings.saveSettings({ videoCacheMaxMb: 50 });
+  expect(await storage.listKeys("cache")).toEqual(["cache-active", "cache-new"]);
+  expect(await storage.getCacheTotalBytes()).toBe(50 * mb);
+  expect(await storage.get("user-asset", "androidDraft:clip-a")).toBe("重要草稿");
+  lease.release();
+
+  await settings.saveSettings({ videoCacheMaxMb: 150 });
+  await storage.writeCacheEntry("cache-extra", "d", { family: "sub", clipKey: "clip-extra", nowMs: 4, bytes: 40 * mb });
+  expect(await storage.getCacheTotalBytes()).toBe(90 * mb);
+
+  await settings.importSettings(JSON.stringify({
+    app: "biliscript",
+    schemaVersion: 1,
+    includesSecrets: false,
+    settings: { videoCacheMaxMb: 50 }
+  }));
+  expect(await storage.getCacheTotalBytes()).toBeLessThanOrEqual(50 * mb);
+  expect(await storage.listKeys("cache")).toEqual(["cache-extra"]);
+  expect(await storage.get("user-asset", "androidDraft:clip-a")).toBe("重要草稿");
+});
+
+it("chatHistoryMaxCount 为 0 时不限制对话数，大于 0 时保存对话自动裁剪最旧记录", async () => {
+  const { settings, storage } = worker();
+  const history = createHistory(storage);
+
+  function conversation(index: number): OrdinaryConversation {
+    const contextUrl = "https://www.bilibili.com/video/BV1abcdefghj/";
+    return {
+      id: mustConversationId(`conv-${index}`),
+      kind: "chat",
+      contextKey: "clip-1",
+      isVideoContext: true,
+      contextRef: buildAiContextRef({ site: "bilibili", title: "测试视频", url: contextUrl }),
+      contextTitle: "测试视频",
+      contextUrl,
+      title: `对话 ${index}`,
+      createdAt: index * 10,
+      updatedAt: index * 10,
+      messages: [{ role: "user", content: `问题 ${index}` }]
+    };
+  }
+
+  for (let i = 1; i <= 22; i++) {
+    await history.saveConversation("clip-1", conversation(i));
+  }
+  expect(await history.listConversations("clip-1")).toHaveLength(22);
+
+  await settings.saveSettings({ chatHistoryMaxCount: 20 });
+  await history.saveConversation("clip-1", conversation(23));
+  const remaining = await history.listConversations("clip-1");
+  expect(remaining).toHaveLength(20);
+  expect(remaining[0]?.id).toBe("conv-23");
+  expect(remaining[remaining.length - 1]?.id).toBe("conv-4");
 });

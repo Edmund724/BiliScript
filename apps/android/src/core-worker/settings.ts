@@ -5,59 +5,197 @@ import { normalizeAsrProvider, resolveActiveAsrProviderId } from "@biliscript/co
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
-import { parseAndValidateConfigBackupCore } from "@biliscript/core/settings/config-backup";
+import {
+  CONFIG_BACKUP_APP,
+  CONFIG_BACKUP_SCHEMA_VERSION,
+  mergeSlashSkillsByCommand,
+  parseAndValidateConfigBackupCore,
+  redactConfigBackup,
+  serializeConfigBackup
+} from "@biliscript/core/settings/config-backup";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
-import * as validators from "@biliscript/core/settings/validators";
 import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
+import * as validators from "@biliscript/core/settings/validators";
 import { resolveCatalogModel } from "@biliscript/core/shared/selected-provider";
-import type { ReaderHost, ReaderProviderInput, ReaderProviderKind, ReaderTask } from "@biliscript/reader/host/contracts";
+import type { ReaderProviderInput, ReaderTask } from "@biliscript/reader/host/contracts";
+import type {
+  AndroidReaderPalette,
+  AndroidSettings,
+  AndroidSettingsCommands,
+  AndroidSlashSkill,
+  AndroidSubtitleExportFormat,
+  AndroidThemeMode
+} from "../settings-contract";
 import type { GenerationConfig } from "./ai";
 import { listModels, testProvider } from "./provider-probes";
 import { families, family, keyFor, keys, listPresets, normalize, publicRows, type Family, type Providers } from "./providers";
+import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
 
-const storageKey = "androidProviderSettings";
-type Config = Providers & { settings: Partial<KnownSettings> };
+const MAX_CUSTOM_SLASH_SKILLS = 30;
+const MAX_SLASH_COMMAND_LENGTH = 32;
+const MAX_SLASH_NAME_LENGTH = 32;
+const MAX_SLASH_DESCRIPTION_LENGTH = 80;
+const MAX_SLASH_TEMPLATE_LENGTH = 4000;
+const BUILTIN_SLASH_COMMANDS = new Set([
+  "note", "fact-check", "code", "critique", "quiz", "clips", "generative_ui"
+]);
+const VALID_SLASH_COMMAND_RE = /^[\p{L}\p{N}_-]+$/u;
+
+type StoredSettings = Partial<KnownSettings> & {
+  onboarded?: boolean;
+  readerTheme?: AndroidThemeMode;
+  readerPalette?: AndroidReaderPalette;
+  defaultSubtitleExportFormat?: AndroidSubtitleExportFormat;
+};
+
+type Config = Providers & {
+  settings: StoredSettings;
+  slashSkills: AndroidSlashSkill[];
+};
+
+function normalizeAndroidTheme(value: unknown): AndroidThemeMode {
+  if (value === "light" || value === "dark" || value === "system") return value;
+  return "system";
+}
+
+function normalizeAndroidPalette(value: unknown): AndroidReaderPalette {
+  return value === "editorial" ? "editorial" : "flyme";
+}
+
+function normalizeSubtitleExportFormat(value: unknown): AndroidSubtitleExportFormat {
+  if (value === "vtt" || value === "txt" || value === "srt") return value;
+  if (typeof value === "string") {
+    if (value.startsWith("vtt")) return "vtt";
+    if (value.startsWith("txt")) return "txt";
+  }
+  return "srt";
+}
+
+function normalizeSlashCommand(raw: unknown): string {
+  const cleaned = typeof raw === "string"
+    ? raw.trim().replace(/^\/+/, "").toLowerCase()
+    : "";
+  if (!cleaned || cleaned.length > MAX_SLASH_COMMAND_LENGTH) return "";
+  return VALID_SLASH_COMMAND_RE.test(cleaned) ? cleaned : "";
+}
+
+export function normalizeSlashSkills(raw: unknown): AndroidSlashSkill[] {
+  if (!Array.isArray(raw)) return [];
+  const seenCommands = new Set<string>();
+  const seenIds = new Set<string>();
+  const out: AndroidSlashSkill[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const command = normalizeSlashCommand(obj.command ?? obj.trigger);
+    if (!command || BUILTIN_SLASH_COMMANDS.has(command) || seenCommands.has(command)) continue;
+    const rawTemplate = obj.template ?? obj.prompt;
+    const template = typeof rawTemplate === "string"
+      ? rawTemplate.replace(/\r\n?/g, "\n").trim().slice(0, MAX_SLASH_TEMPLATE_LENGTH)
+      : "";
+    if (!template) continue;
+    const rawId = typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `custom:${command}`;
+    const id = seenIds.has(rawId) ? `${rawId}_${out.length + 1}` : rawId;
+    const rawName = typeof obj.name === "string" ? obj.name.trim().slice(0, MAX_SLASH_NAME_LENGTH) : "";
+    const name = rawName || `/${command}`;
+    const description = typeof obj.description === "string"
+      ? obj.description.replace(/\s+/g, " ").trim().slice(0, MAX_SLASH_DESCRIPTION_LENGTH)
+      : "";
+    const enabled = obj.enabled !== false;
+    seenCommands.add(command);
+    seenIds.add(id);
+    out.push({ id, command, name, description, template, enabled });
+    if (out.length >= MAX_CUSTOM_SLASH_SKILLS) break;
+  }
+  return out;
+}
 
 async function read(storage: StoragePort): Promise<Config> {
-  const stored = await storage.get("local", storageKey) as Config | undefined;
-  return stored ?? { settings: {}, ai: [], asr: [], search: [] };
+  const stored = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as Partial<Config> | undefined;
+  return {
+    settings: stored?.settings && typeof stored.settings === "object" ? { ...stored.settings } : {},
+    slashSkills: normalizeSlashSkills(stored?.slashSkills),
+    ai: Array.isArray(stored?.ai) ? [...stored.ai] : [],
+    asr: Array.isArray(stored?.asr) ? [...stored.asr] : [],
+    search: Array.isArray(stored?.search) ? [...stored.search] : []
+  };
 }
 
 const fields = {
+  onboarded: validators.booleanField(false),
+  readerTheme: normalizeAndroidTheme,
+  readerPalette: normalizeAndroidPalette,
+  readerFontSizeScale: validators.normalizeReaderFontSizeScale,
+  bilingualDisplayOrder: validators.normalizeBilingualDisplayOrder,
+  bilingualSubtitles: validators.normalizeBilingualSubtitles,
   defaultModel: validators.normalizeDefaultModel,
   defaultAiModel: validators.normalizeDefaultAiModel,
-  aiSystemPrompt: validators.normalizeAiSystemPrompt,
   aiThinkingLevel: validators.normalizeAiThinkingLevel,
-  enableCostGuard: validators.booleanField(),
+  autoGenerateOverview: validators.booleanField(true),
   overviewAiSummary: validators.booleanField(true),
   overviewAiChapters: validators.booleanField(true),
   overviewAiQuotes: validators.booleanField(true),
-  autoGenerateOverview: validators.booleanField(true),
   summaryIncludeComments: validators.booleanField(),
   summaryIncludeDanmaku: validators.booleanField(),
-  webSearchEnabled: validators.normalizeWebSearchEnabled,
-  webSearchMaxToolCalls: validators.normalizeWebSearchMaxToolCalls,
-  allowPaidSearchProviders: validators.normalizeAllowPaidSearchProviders,
-  activeSearchProviderId: validators.normalizeDefaultModel,
-  activeAsrProviderId: validators.normalizeDefaultModel,
-  asrAutoFallback: validators.normalizeAsrAutoFallback,
-  asrLanguage: normalizeAsrLanguage,
-  subtitleSegmentationStrategy: validators.normalizeSubtitleSegmentationStrategy,
+  aiSystemPrompt: validators.normalizeAiSystemPrompt,
+  enableCostGuard: validators.booleanField(),
   subtitleTranslateProviderId: validators.normalizeSubtitleTranslateProviderId,
   subtitleTranslateModel: validators.normalizeSubtitleTranslateModel,
   subtitleTranslateGlossary: validators.normalizeSubtitleTranslateGlossary,
   readerBilingualTargetLang: validators.normalizeReaderBilingualTargetLang,
-  bilingualDisplayOrder: validators.normalizeBilingualDisplayOrder,
-  bilingualSubtitles: validators.normalizeBilingualSubtitles
-} satisfies Partial<{ [K in keyof KnownSettings]: (raw: unknown) => KnownSettings[K] }>;
+  subtitleSegmentationStrategy: validators.normalizeSubtitleSegmentationStrategy,
+  activeAsrProviderId: validators.normalizeDefaultModel,
+  asrLanguage: normalizeAsrLanguage,
+  asrAutoFallback: validators.normalizeAsrAutoFallback,
+  defaultSubtitleExportFormat: normalizeSubtitleExportFormat,
+  notePromptPreset: validators.normalizeNotePromptPreset,
+  noteCustomPrompt: validators.normalizeNoteCustomPrompt,
+  noteExportTemplate: validators.normalizeNoteExportTemplate,
+  noteIncludeDateInFilename: validators.normalizeNoteIncludeDateInFilename,
+  obsidianVaultName: validators.normalizeObsidianVaultName,
+  obsidianFolder: validators.normalizeObsidianFolder,
+  webSearchEnabled: validators.normalizeWebSearchEnabled,
+  webSearchMaxToolCalls: validators.normalizeWebSearchMaxToolCalls,
+  allowPaidSearchProviders: validators.normalizeAllowPaidSearchProviders,
+  activeSearchProviderId: validators.normalizeDefaultModel,
+  videoCacheMaxMb: validators.normalizeVideoCacheMaxMb,
+  chatHistoryMaxCount: validators.normalizeChatHistoryMaxCount
+} satisfies { [K in keyof StoredSettings]: (raw: unknown) => NonNullable<StoredSettings[K]> };
 
-function settingsPatch(raw: Record<string, unknown>): Partial<KnownSettings> {
-  return Object.fromEntries(Object.entries(fields)
-    .filter(([key]) => Object.hasOwn(raw, key))
-    .map(([key, validate]) => [key, validate(raw[key])]));
+function settingsPatch(raw: Record<string, unknown>): StoredSettings {
+  const patch: StoredSettings = Object.fromEntries(
+    Object.entries(fields)
+      .filter(([key]) => Object.hasOwn(raw, key))
+      .map(([key, validate]) => [key, validate(raw[key])])
+  );
+  if (!Object.hasOwn(raw, "defaultSubtitleExportFormat") && Object.hasOwn(raw, "downloadFormat")) {
+    patch.defaultSubtitleExportFormat = normalizeSubtitleExportFormat(raw.downloadFormat);
+  }
+  return patch;
 }
 
-function importBackup(text: string, config: Config) {
+function resolveSettings(config: Config): AndroidSettings {
+  const stored = config.settings;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    onboarded: stored.onboarded === true,
+    readerTheme: normalizeAndroidTheme(stored.readerTheme),
+    readerPalette: normalizeAndroidPalette(stored.readerPalette),
+    readerFontSizeScale: validators.normalizeReaderFontSizeScale(stored.readerFontSizeScale),
+    bilingualDisplayOrder: validators.normalizeBilingualDisplayOrder(stored.bilingualDisplayOrder),
+    bilingualSubtitles: validators.normalizeBilingualSubtitles(stored.bilingualSubtitles),
+    asrAutoFallback: validators.normalizeAsrAutoFallback(stored.asrAutoFallback),
+    defaultSubtitleExportFormat: normalizeSubtitleExportFormat(stored.defaultSubtitleExportFormat),
+    notePromptPreset: validators.normalizeNotePromptPreset(stored.notePromptPreset),
+    noteIncludeDateInFilename: validators.normalizeNoteIncludeDateInFilename(stored.noteIncludeDateInFilename),
+    videoCacheMaxMb: validators.normalizeVideoCacheMaxMb(stored.videoCacheMaxMb),
+    chatHistoryMaxCount: validators.normalizeChatHistoryMaxCount(stored.chatHistoryMaxCount),
+    slashSkills: normalizeSlashSkills(config.slashSkills)
+  };
+}
+
+function importBackup(text: string, config: Config): { cacheBudgetUpdated: boolean } {
   function codec(kind: Family) {
     return (item: unknown) => {
       if (!item || typeof item !== "object" || !("id" in item) || !("baseUrl" in item)) return null;
@@ -71,15 +209,20 @@ function importBackup(text: string, config: Config) {
     normalizeAsrProvider: codec("asr"),
     normalizeSearchProvider: codec("search"),
     normalizeLiveProvider: () => null,
-    normalizeSlashSkills: () => []
+    normalizeSlashSkills
   });
   if (!result.ok) throw new Error(result.error);
-  const { settings, providers, includesSecrets } = result.backup;
-  Object.assign(config.settings, settings);
+  const { settings, providers, includesSecrets, slashSkills } = result.backup;
+  const imported = settings as StoredSettings;
+  Object.assign(config.settings, imported);
+  if (slashSkills !== undefined) {
+    config.slashSkills = mergeSlashSkillsByCommand(config.slashSkills, slashSkills, normalizeSlashSkills);
+  }
   if (providers?.asr?.length || settings.activeAsrProviderId !== undefined) {
     config.settings.asrSiliconFlowPaidConfirmed = false;
   }
-  if (!providers) return;
+  const cacheBudgetUpdated = imported.videoCacheMaxMb !== undefined;
+  if (!providers) return { cacheBudgetUpdated };
   const translationKey = providers.subtitleTranslateSiliconFlowKey;
   if ((includesSecrets && translationKey) || settings.subtitleTranslateProviderId === SILICONFLOW_TRANSLATE_PROVIDER_ID) {
     const preset = listPresets("ai").find(item => item.id === SILICONFLOW_TRANSLATE_PROVIDER_ID);
@@ -96,6 +239,7 @@ function importBackup(text: string, config: Config) {
   const order = providers.searchOrder ?? [];
   const rank = (id: string) => order.includes(id) ? order.indexOf(id) : order.length;
   config.search.sort((a, b) => rank(a.id) - rank(b.id));
+  return { cacheBudgetUpdated };
 }
 
 function reconcile({ settings, ai, asr, search }: Config) {
@@ -120,43 +264,36 @@ function reconcile({ settings, ai, asr, search }: Config) {
   }
 }
 
-type Commands = Pick<ReaderHost,
-  "getSettings" | "saveSettings" | "listProviders" | "saveProviders" | "deleteProvider" | "listModels" | "testProvider"
-> & {
-  listPresets(kind: ReaderProviderKind): Promise<ReturnType<typeof listPresets>>;
-  importSettings(text: string): Promise<void>;
-};
-
-export function createSettings(storage: StoragePort, http: HttpStreamPort): Commands {
+export function createSettings(storage: StoragePort, http: HttpStreamPort): AndroidSettingsCommands {
   function save(config: Config) {
     reconcile(config);
-    return storage.set("local", storageKey, config);
+    return storage.set("local", ANDROID_CONFIG_STORAGE_KEY, config);
   }
   return {
     async listPresets(kind) {
       return listPresets(kind);
     },
     async getSettings() {
-      const preferences = await storage.get("sync", "androidPreferences") as { mode?: string; palette?: string } | undefined;
-      const stored = (await read(storage)).settings;
-      return {
-        ...DEFAULT_SETTINGS, ...stored,
-        asrAutoFallback: validators.normalizeAsrAutoFallback(stored.asrAutoFallback),
-        readerTheme: preferences?.mode ?? "system",
-        readerPalette: preferences?.palette ?? DEFAULT_SETTINGS.readerPalette
-      };
+      return resolveSettings(await read(storage));
     },
     async saveSettings(changes) {
       const config = await read(storage);
-      const patch = settingsPatch(changes);
+      const raw = changes as Record<string, unknown>;
+      const patch = settingsPatch(raw);
       if (patch.activeAsrProviderId !== undefined && patch.activeAsrProviderId !== config.settings.activeAsrProviderId) {
         config.settings.asrSiliconFlowPaidConfirmed = false;
       }
       if (typeof changes.asrSiliconFlowPaidConfirmed === "boolean") {
         config.settings.asrSiliconFlowPaidConfirmed = changes.asrSiliconFlowPaidConfirmed;
       }
+      if (Object.hasOwn(raw, "slashSkills")) {
+        config.slashSkills = normalizeSlashSkills(raw.slashSkills);
+      }
       Object.assign(config.settings, patch);
       await save(config);
+      if (patch.videoCacheMaxMb !== undefined) {
+        await storage.evictCacheToBudget(validators.videoCacheMaxMbToBytes(patch.videoCacheMaxMb));
+      }
     },
     async listProviders(kind) {
       return publicRows(family(kind), await read(storage));
@@ -186,8 +323,74 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Comm
     },
     async importSettings(text) {
       const config = await read(storage);
-      importBackup(text, config);
+      const { cacheBudgetUpdated } = importBackup(text, config);
       await save(config);
+      if (cacheBudgetUpdated) {
+        const budget = validators.videoCacheMaxMbToBytes(
+          validators.normalizeVideoCacheMaxMb(config.settings.videoCacheMaxMb)
+        );
+        await storage.evictCacheToBudget(budget);
+      }
+    },
+    async exportSettings() {
+      const config = await read(storage);
+      reconcile(config);
+      const current = resolveSettings(config);
+      const exportedSettings: Partial<KnownSettings> = {
+        downloadFormat: current.defaultSubtitleExportFormat,
+        readerTheme: current.readerTheme,
+        readerPalette: current.readerPalette,
+        readerFontSizeScale: current.readerFontSizeScale,
+        bilingualDisplayOrder: current.bilingualDisplayOrder,
+        bilingualSubtitles: current.bilingualSubtitles,
+        defaultModel: current.defaultModel,
+        defaultAiModel: current.defaultAiModel,
+        aiThinkingLevel: current.aiThinkingLevel,
+        autoGenerateOverview: current.autoGenerateOverview,
+        overviewAiSummary: current.overviewAiSummary,
+        overviewAiChapters: current.overviewAiChapters,
+        overviewAiQuotes: current.overviewAiQuotes,
+        summaryIncludeComments: current.summaryIncludeComments,
+        summaryIncludeDanmaku: current.summaryIncludeDanmaku,
+        aiSystemPrompt: current.aiSystemPrompt,
+        enableCostGuard: current.enableCostGuard,
+        subtitleTranslateProviderId: current.subtitleTranslateProviderId,
+        subtitleTranslateModel: current.subtitleTranslateModel,
+        subtitleTranslateGlossary: current.subtitleTranslateGlossary,
+        readerBilingualTargetLang: current.readerBilingualTargetLang,
+        subtitleSegmentationStrategy: current.subtitleSegmentationStrategy,
+        activeAsrProviderId: current.activeAsrProviderId,
+        asrLanguage: current.asrLanguage,
+        asrAutoFallback: current.asrAutoFallback,
+        notePromptPreset: current.notePromptPreset,
+        noteCustomPrompt: current.noteCustomPrompt,
+        noteExportTemplate: current.noteExportTemplate,
+        noteIncludeDateInFilename: current.noteIncludeDateInFilename,
+        obsidianVaultName: current.obsidianVaultName,
+        obsidianFolder: current.obsidianFolder,
+        webSearchEnabled: current.webSearchEnabled,
+        webSearchMaxToolCalls: current.webSearchMaxToolCalls,
+        allowPaidSearchProviders: current.allowPaidSearchProviders,
+        activeSearchProviderId: current.activeSearchProviderId,
+        videoCacheMaxMb: current.videoCacheMaxMb,
+        chatHistoryMaxCount: current.chatHistoryMaxCount
+      };
+      const backup = redactConfigBackup({
+        app: CONFIG_BACKUP_APP,
+        schemaVersion: CONFIG_BACKUP_SCHEMA_VERSION,
+        exportedAt: new Date().toISOString(),
+        includesSecrets: false,
+        settings: exportedSettings,
+        providers: {
+          ai: config.ai.map(item => ({ ...item, apiKey: "" })),
+          asr: config.asr.map(item => ({ ...item, apiKey: "" })),
+          search: config.search.map(item => ({ ...item, apiKey: "" })),
+          searchOrder: config.search.map(item => item.id),
+          subtitleTranslateSiliconFlowKey: ""
+        },
+        slashSkills: normalizeSlashSkills(config.slashSkills)
+      });
+      return serializeConfigBackup(backup);
     }
   };
 }

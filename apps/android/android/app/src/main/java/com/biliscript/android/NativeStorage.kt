@@ -57,6 +57,10 @@ internal class NativeStorage(
     fun readCredential(key: String): String? =
         readBlob("credentials", key)?.let { keystore.decrypt("credentials:$key", it) }
 
+    fun deleteCredential(key: String) {
+        db.delete("credentials", "name = ?", arrayOf(key))
+    }
+
     fun getCacheTotalBytes(): Long =
         db.compileStatement("SELECT COALESCE(SUM(bytes), 0) FROM cache").use { it.simpleQueryForLong() }
 

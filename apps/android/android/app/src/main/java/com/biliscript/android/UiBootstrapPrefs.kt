@@ -1,0 +1,63 @@
+package com.biliscript.android
+
+import android.content.Context
+import org.json.JSONObject
+
+internal data class UiBootstrapState(
+    val readerTheme: String = "system",
+    val readerPalette: String = "flyme",
+    val onboarded: Boolean = false
+)
+
+internal class UiBootstrapPrefs(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun read(): UiBootstrapState = UiBootstrapState(
+        readerTheme = normalizeTheme(prefs.getString(KEY_THEME, "system")),
+        readerPalette = normalizePalette(prefs.getString(KEY_PALETTE, "flyme")),
+        onboarded = prefs.getBoolean(KEY_ONBOARDED, false)
+    )
+
+    fun syncFromSettingsJson(json: String) {
+        val obj = runCatching { JSONObject(json) }.getOrNull() ?: return
+        syncFromSettings(obj)
+    }
+
+    fun syncFromSettings(settings: JSONObject) {
+        val editor = prefs.edit()
+        var changed = false
+        if (settings.has("readerTheme")) {
+            editor.putString(KEY_THEME, normalizeTheme(settings.optString("readerTheme")))
+            changed = true
+        }
+        if (settings.has("readerPalette")) {
+            editor.putString(KEY_PALETTE, normalizePalette(settings.optString("readerPalette")))
+            changed = true
+        }
+        if (settings.has("onboarded")) {
+            val flag = settings.opt("onboarded")
+            if (flag is Boolean) {
+                editor.putBoolean(KEY_ONBOARDED, flag)
+                changed = true
+            }
+        }
+        if (changed) editor.apply()
+    }
+
+    private fun normalizeTheme(value: String?): String = when (value) {
+        "light", "dark", "system" -> value
+        else -> "system"
+    }
+
+    private fun normalizePalette(value: String?): String = when (value) {
+        "editorial" -> "editorial"
+        else -> "flyme"
+    }
+
+    companion object {
+        const val PREFS_NAME = "biliscript_ui_bootstrap"
+        private const val KEY_THEME = "readerTheme"
+        private const val KEY_PALETTE = "readerPalette"
+        private const val KEY_ONBOARDED = "onboarded"
+    }
+}

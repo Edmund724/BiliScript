@@ -1,9 +1,6 @@
 package com.biliscript.android
 
-import android.os.Handler
-import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.getcapacitor.JSObject
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import java.net.Proxy
@@ -185,13 +182,16 @@ class ReaderHostTest {
         try {
             val first = create()
             try {
-                val preferences = JSONObject("""{"mode":"dark","palette":"editorial","onboarded":true}""")
-                first.dispatch("savePreferences", JSONArray().put(preferences))
-                first.dispatch("saveSettings", JSONArray().put(JSONObject().put("readerBilingualTargetLang", "ja")))
+                val preferences = JSONObject("""{"readerTheme":"dark","readerPalette":"editorial","onboarded":true,"readerBilingualTargetLang":"ja"}""")
+                first.dispatch("saveSettings", JSONArray().put(preferences))
                 val opened = JSONObject(first.dispatch("open", JSONArray().put(VIDEO)))
                 val snapshot = opened.getJSONObject("snapshot")
                 assertEquals("zh-CN", snapshot.getJSONObject("clip").getString("selectedSubtitleLang"))
                 assertEquals("第二段", snapshot.getJSONArray("pages").getJSONObject(1).getString("title"))
+                val highlights = JSONArray().put(
+                    JSONObject().put("id", "hl-1").put("text", "公开字幕").put("from", 0).put("source", "subtitle").put("createdAt", 1)
+                )
+                first.dispatch("saveHighlights", JSONArray().put(PRIMARY_KEY).put(highlights))
                 val task = JSONObject().put("kind", "translation").put("targetLanguage", "ja")
                     .put("clipKey", PRIMARY_KEY).put("trackId", "11").put("requestId", "read-1")
                 val events = async(start = CoroutineStart.UNDISPATCHED) {
@@ -218,8 +218,11 @@ class ReaderHostTest {
                 val settings = JSONObject(next.dispatch("getSettings", JSONArray()))
                 assertEquals("dark", settings.getString("readerTheme"))
                 assertEquals("editorial", settings.getString("readerPalette"))
-                assertTrue(JSONObject(next.dispatch("getPreferences", JSONArray())).getBoolean("onboarded"))
-                assertFalse(next.open(VIDEO).snapshot().has("secondary"))
+                assertTrue(settings.getBoolean("onboarded"))
+                assertEquals(UiBootstrapState("dark", "editorial", true), UiBootstrapPrefs(context).read())
+                val reopenedSnapshot = next.open(VIDEO).snapshot()
+                assertFalse(reopenedSnapshot.has("secondary"))
+                assertEquals("hl-1", reopenedSnapshot.getJSONArray("highlights").getJSONObject(0).getString("id"))
                 assertEquals(2, server.chineseReads.get())
             } finally {
                 next.close()
@@ -231,25 +234,6 @@ class ReaderHostTest {
                 deleteEntry(database)
             }
         }
-    }
-
-    @Test
-    fun framesCombineContiguousCuesBeforeCompletionAndDropDetachedWork() {
-        val sent = mutableListOf<JSObject>()
-        fun delta(index: Int) = JSObject().put("type", "translation-delta").put("clipKey", PRIMARY_KEY)
-            .put("requestId", "translation").put("startIndex", index).put("items", JSONArray().put(index))
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val frames = ReaderFrames(Handler(Looper.getMainLooper())) { sent.add(it) }
-            frames.accept(delta(2))
-            frames.clear()
-            frames.accept(delta(0))
-            frames.accept(delta(1))
-            assertTrue(sent.isEmpty())
-            frames.accept(JSObject().put("type", "translation-ready"))
-        }
-        assertEquals(2, sent.size)
-        assertEquals("[0,1]", sent[0].getJSONArray("items").toString())
-        assertEquals("translation-ready", sent[1].getString("type"))
     }
 
     @Test

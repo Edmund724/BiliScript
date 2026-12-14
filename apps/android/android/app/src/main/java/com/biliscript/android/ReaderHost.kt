@@ -197,7 +197,7 @@ internal class ReaderHost(
             .put("conversationId", result.opt("conversationId"))
             .put("overview", result.get("overview"))
             .put("noteDraft", result.getString("noteDraft"))
-            .put("highlights", JSONArray())
+            .put("highlights", result.optJSONArray("highlights") ?: JSONArray())
         return synchronized(asrTasks) {
             updateActiveAsr(clipKey, snapshot)
             ReaderEvent(JSONObject()

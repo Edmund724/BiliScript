@@ -45,6 +45,8 @@ internal fun ReaderHost.registerMobileCommands(
     current: MutableStateFlow<ReaderEvent?>,
     evaluate: suspend (String, String) -> String
 ) {
+    val bootstrapPrefs = UiBootstrapPrefs(context)
+
     register("open") { args ->
         val input = args.opt(0)
         require(input is String && input.isNotBlank()) { "请输入 B 站视频链接或视频编号。" }
@@ -76,14 +78,25 @@ internal fun ReaderHost.registerMobileCommands(
         "deleteProvider" to "无法删除平台，请检查设备存储空间。",
         "testProvider" to "连接测试失败，请检查接口地址和密钥。",
         "listModels" to "无法获取模型列表，请检查接口地址和密钥，或手动填写模型。",
-        "importSettings" to "导入失败，请使用不超过 1 MB 的 BiliScript 桌面版 JSON 配置备份。"
+        "importSettings" to "导入失败，请使用不超过 1 MB 的 BiliScript JSON 配置备份。"
     )
     for ((method, message) in settingsCommands) {
         register(method) { args ->
             val input = JSONObject.quote(args.toString())
             val call = "biliscriptCore.settings.$method(...JSON.parse($input))"
             if (method != "testProvider" && method != "listModels") {
-                return@register evaluate("$call.then(value => JSON.stringify(value ?? null))", message).also {
+                return@register evaluate("$call.then(value => JSON.stringify(value ?? null))", message).also { result ->
+                    when (method) {
+                        "getSettings" -> bootstrapPrefs.syncFromSettingsJson(result)
+                        "saveSettings" -> args.optJSONObject(0)?.let(bootstrapPrefs::syncFromSettings)
+                        "importSettings" -> {
+                            val refreshed = evaluate(
+                                "biliscriptCore.settings.getSettings().then(JSON.stringify)",
+                                "无法读取阅读设置，请重试。"
+                            )
+                            bootstrapPrefs.syncFromSettingsJson(refreshed)
+                        }
+                    }
                     invalidateSecondaryOnSettingsChange(current, method, args)
                 }
             }
@@ -109,34 +122,8 @@ internal fun ReaderHost.registerMobileCommands(
             JSONObject().put("ok", false).put("error", localNetworkNotice(service)).toString()
         }
     }
-    register("getPreferences") {
-        evaluate(
-            """biliscriptCore.storage.get("sync","androidPreferences").then(value => JSON.stringify(value ?? {}))""",
-            "无法读取阅读偏好，请重试。"
-        )
-    }
-    register("savePreferences") { args ->
-        val input = args.getJSONObject(0)
-        val value = JSONObject()
-        if (input.has("onboarded")) {
-            val flag = input.opt("onboarded")
-            require(flag is Boolean) { "引导状态无效，请重新完成引导。" }
-            value.put("onboarded", flag)
-        }
-        if (input.has("mode")) {
-            val mode = input.optString("mode")
-            require(mode in setOf("system", "light", "dark")) { "显示模式无效，请重新选择。" }
-            value.put("mode", mode)
-        }
-        if (input.has("palette")) {
-            val palette = input.optString("palette")
-            require(palette in setOf("flyme", "editorial")) { "阅读配色无效，请重新选择。" }
-            value.put("palette", palette)
-        }
-        evaluate(
-            """biliscriptCore.storage.set("sync","androidPreferences",$value).then(() => "null")""",
-            "无法保存阅读偏好，请检查设备存储空间后重试。"
-        )
+    register("exportSettings") {
+        evaluate("biliscriptCore.settings.exportSettings()", "无法导出配置备份，请重试。")
     }
     register("cacheBytes") { storage.getCacheTotalBytes().toString() }
     register("clearCache") {

@@ -1,5 +1,4 @@
 import {
-  DEFAULT_CACHE_LRU_MAX_BYTES,
   type CacheEntryMetadata,
   type CacheEvictionReport,
   type CacheWriteOptions,
@@ -16,11 +15,14 @@ import {
   planCacheEviction,
   queryCacheEntriesReadOnly
 } from "@biliscript/core/settings/cache-lru";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { normalizeVideoCacheMaxMb, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isBiliStorageId } from "@biliscript/core/shared/brand";
 import { fromLegacyVideoStoragePair, toLegacyVideoStoragePair } from "@biliscript/core/shared/video-ref";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
 import { parseSubtitleCacheKeyRef, SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
 
+export const ANDROID_CONFIG_STORAGE_KEY = "androidConfig";
 const cacheFamilies = [...CACHE_FAMILIES].sort((a, b) => b.length - a.length);
 
 declare const __bsStorage: {
@@ -108,7 +110,19 @@ export function createStoragePort(): StoragePort {
     for (const listener of [...listeners]) listener({ scope, changedKeys });
   }
 
-  function plan(entries: CacheEntryMetadata[], maxBytes = DEFAULT_CACHE_LRU_MAX_BYTES) {
+  function configuredCacheMaxBytes(): number {
+    const stored = read("local", ANDROID_CONFIG_STORAGE_KEY);
+    if (!stored || typeof stored !== "object" || !("settings" in stored)) {
+      return videoCacheMaxMbToBytes(DEFAULT_SETTINGS.videoCacheMaxMb);
+    }
+    const rawSettings = stored.settings;
+    const rawMb = rawSettings && typeof rawSettings === "object" && "videoCacheMaxMb" in rawSettings
+      ? rawSettings.videoCacheMaxMb
+      : undefined;
+    return videoCacheMaxMbToBytes(normalizeVideoCacheMaxMb(rawMb));
+  }
+
+  function plan(entries: CacheEntryMetadata[], maxBytes = configuredCacheMaxBytes()) {
     const protectedClipKeys = getActiveClipKeys();
     const active = [...protectedClipKeys];
     const candidates = entries.map((entry) => {
@@ -131,7 +145,8 @@ export function createStoragePort(): StoragePort {
   }
 
   function trim(): void {
-    if (__bsStorage.totalBytes() > DEFAULT_CACHE_LRU_MAX_BYTES) evict();
+    const maxBytes = configuredCacheMaxBytes();
+    if (__bsStorage.totalBytes() > maxBytes) evict(maxBytes);
   }
 
   function commit(scope: StorageScope, entries: Record<string, unknown>, options?: CacheWriteOptions) {

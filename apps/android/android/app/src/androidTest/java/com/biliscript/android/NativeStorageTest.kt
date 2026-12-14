@@ -37,6 +37,10 @@ class NativeStorageTest {
         assertFalse(path.readBytes().decodeToString().contains(marker))
         NativeStorage(context, database).use {
             assertTrue(it.readCredential("provider") == marker)
+            it.writeCredential("ephemeral", "temp-secret")
+            assertEquals("temp-secret", it.readCredential("ephemeral"))
+            it.deleteCredential("ephemeral")
+            assertEquals(null, it.readCredential("ephemeral"))
             it.writeCredential("other", UUID.randomUUID().toString())
         }
         SQLiteDatabase.openDatabase(path.path, null, SQLiteDatabase.OPEN_READWRITE).use {
@@ -103,7 +107,7 @@ class NativeStorageTest {
             const second = s.acquireActiveClipLock("busy");
             first.release();
             first.release();
-            const budget = 100 * 1024 * 1024;
+            const budget = 150 * 1024 * 1024;
             const write = (key, value, nowMs, bytes) => s.writeCacheEntry(key, value,
               { family: "sub", clipKey: key, nowMs, bytes });
             await write("busy", "x", 1, budget - 9);
@@ -151,7 +155,7 @@ class NativeStorageTest {
             await s.setMany("cache", { [other]: "o", [final]: "f", [shared]: "v" });
             const [analysis] = await s.listCacheEntries("biliscript_lvs_analysis_final_");
             await s.writeCacheEntry("pressure", "p", {
-              family: "segment", clipKey: clip, bytes: 100 * 1024 * 1024 - 3
+              family: "segment", clipKey: clip, bytes: 150 * 1024 * 1024 - 3
             });
             const automatic = await s.listKeys("cache");
             const report = await s.evictCacheToBudget(0);
@@ -175,12 +179,12 @@ class NativeStorageTest {
             await s.setMany("user-asset", { draft: text, highlights: [4], history: ["chat"] });
             s.acquireActiveClipLock("busy");
             await s.writeCacheEntry("busy", 1, {
-              family: "segment", clipKey: "busy", bytes: 100 * 1024 * 1024 + 1
+              family: "segment", clipKey: "busy", bytes: 150 * 1024 * 1024 + 1
             });
             return "";
             """
         )
-        NativeStorage(context, database).use { assertEquals(100L * 1024 * 1024 + 1, it.getCacheTotalBytes()) }
+        NativeStorage(context, database).use { assertEquals(150L * 1024 * 1024 + 1, it.getCacheTotalBytes()) }
         val result = evaluate(
             """
             const recovered = await s.getCacheTotalBytes();

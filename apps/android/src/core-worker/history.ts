@@ -7,15 +7,19 @@ import {
   type OrdinaryConversation,
   toConversationSummaryItem
 } from "@biliscript/core/ai/conversation-types";
+import type { NoteHighlightItem } from "@biliscript/core/notes/template";
+import type { ActiveClipEvictionLease, StoragePort } from "@biliscript/core/ports/storage";
+import { normalizeChatHistoryMaxCount } from "@biliscript/core/settings/validators";
 import { isConversationId, type ConversationId } from "@biliscript/core/shared/brand";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
-import type { ReaderTask } from "@biliscript/reader/host/contracts";
-import type { ActiveClipEvictionLease, StoragePort } from "@biliscript/core/ports/storage";
 import { decodeBiliEpisodeStorageKey } from "@biliscript/core/shared/site";
+import type { ReaderTask } from "@biliscript/reader/host/contracts";
+import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
 
 const historyFamily = "androidHistory:";
 export const overviewFamily = "androidOverview:";
 export const draftKey = (clipKey: string) => `androidDraft:${clipKey}`;
+export const highlightsKey = (clipKey: string) => `androidHighlights:${clipKey}`;
 const conversationFamily = "androidConversation:";
 export const conversationPrefix = (clipKey: string) => `${conversationFamily}${clipKey}:`;
 
@@ -25,12 +29,74 @@ interface HistoryClip {
   author: string;
 }
 
+function normalizeHighlights(raw: unknown): NoteHighlightItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seenIds = new Set<string>();
+  const out: NoteHighlightItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === "string" ? obj.id.trim() : "";
+    const text = typeof obj.text === "string" ? obj.text.trim() : "";
+    if (!id || !text || seenIds.has(id)) continue;
+    const source = obj.source === "overview" ? "overview" : "subtitle";
+    const from = typeof obj.from === "number" && Number.isFinite(obj.from) ? obj.from : null;
+    const createdAt = typeof obj.createdAt === "number" && Number.isFinite(obj.createdAt)
+      ? Math.max(0, Math.floor(obj.createdAt))
+      : Date.now();
+    const subtitleIndex = typeof obj.subtitleIndex === "number" && Number.isInteger(obj.subtitleIndex) && obj.subtitleIndex >= 0
+      ? obj.subtitleIndex
+      : undefined;
+    seenIds.add(id);
+    out.push({
+      id,
+      text,
+      from,
+      source,
+      createdAt,
+      ...(subtitleIndex !== undefined ? { subtitleIndex } : {})
+    });
+  }
+  return out;
+}
+
+async function readChatHistoryMaxCount(storage: StoragePort): Promise<number> {
+  const stored = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY);
+  if (!stored || typeof stored !== "object" || !("settings" in stored)) return 0;
+  const rawSettings = stored.settings;
+  const rawMax = rawSettings && typeof rawSettings === "object" && "chatHistoryMaxCount" in rawSettings
+    ? rawSettings.chatHistoryMaxCount
+    : undefined;
+  return normalizeChatHistoryMaxCount(rawMax);
+}
+
 export function createHistory(storage: StoragePort) {
   const pending = new Map<string, { lease: ActiveClipEvictionLease; conversation: OrdinaryConversation | undefined }>();
 
   function conversationKey(clipKey: string, id: ConversationId) {
     if (!isConversationId(id)) throw new Error("请选择有效的对话。");
     return conversationPrefix(clipKey) + id;
+  }
+
+  async function pruneConversations(keepKey: string) {
+    const maxCount = await readChatHistoryMaxCount(storage);
+    if (maxCount <= 0) return;
+    const keys = await storage.listKeys("user-asset", conversationFamily);
+    if (keys.length <= maxCount) return;
+    const rows = await storage.getMany("user-asset", keys);
+    const ranked = keys.map((key) => {
+      const value = rows[key];
+      const updatedAt = value && typeof value === "object" && "updatedAt" in value && typeof value.updatedAt === "number"
+        ? value.updatedAt
+        : 0;
+      return { key, updatedAt };
+    }).sort((a, b) => {
+      if (a.key === keepKey && b.key !== keepKey) return -1;
+      if (b.key === keepKey && a.key !== keepKey) return 1;
+      return b.updatedAt - a.updatedAt;
+    });
+    const toRemove = ranked.slice(maxCount).map(item => item.key).filter(key => key !== keepKey);
+    if (toRemove.length) await storage.remove("user-asset", toRemove);
   }
 
   async function loadConversation(clipKey: string, id: ConversationId) {
@@ -56,10 +122,12 @@ export function createHistory(storage: StoragePort) {
     }
     const danmakuDigest = compactDanmakuDigest(value.danmakuDigest);
     const { danmakuDigest: _dropped, ...base } = value;
-    await storage.set("user-asset", conversationKey(clipKey, value.id), {
+    const key = conversationKey(clipKey, value.id);
+    await storage.set("user-asset", key, {
       ...base,
       ...(danmakuDigest ? { danmakuDigest } : {})
     });
+    await pruneConversations(key);
   }
 
   async function deleteConversation(clipKey: string, id: ConversationId) {
@@ -68,6 +136,10 @@ export function createHistory(storage: StoragePort) {
 
   async function saveNoteDraft(clipKey: string, markdown: string) {
     await storage.set("user-asset", draftKey(clipKey), markdown);
+  }
+
+  async function saveHighlights(clipKey: string, highlights: NoteHighlightItem[]) {
+    await storage.set("user-asset", highlightsKey(clipKey), normalizeHighlights(highlights));
   }
 
   async function begin(task: Extract<ReaderTask, { kind: "chat" | "overview" }>, clip: AiContext) {
@@ -127,7 +199,8 @@ export function createHistory(storage: StoragePort) {
   async function restore(clipKey: string) {
     const overview = await storage.get("cache", overviewFamily + clipKey) as OverviewAnalysis | undefined;
     const noteDraft = await storage.get("user-asset", draftKey(clipKey));
-    return { overview: overview ?? null, noteDraft: typeof noteDraft === "string" ? noteDraft : "" };
+    const highlights = normalizeHighlights(await storage.get("user-asset", highlightsKey(clipKey)));
+    return { overview: overview ?? null, noteDraft: typeof noteDraft === "string" ? noteDraft : "", highlights };
   }
 
   async function record(clipKey: string, clip: AiContext) {
@@ -178,7 +251,7 @@ export function createHistory(storage: StoragePort) {
   }
 
   return {
-    record, list, remove, begin, finish, saveNoteDraft,
+    record, list, remove, begin, finish, saveNoteDraft, saveHighlights,
     listConversations, loadConversation, saveConversation, deleteConversation,
     async loadOverview(clipKey: string) {
       return await storage.get("cache", overviewFamily + clipKey) ?? null;

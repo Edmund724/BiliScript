@@ -52,6 +52,15 @@ internal fun ReaderHost.registerHistoryCommands(
             "null"
         }
     }
+    register("saveHighlights") { args ->
+        access.withLock {
+            val key = args.getString(0)
+            val highlights = args.getJSONArray(1)
+            history("saveHighlights", JSONArray().put(key).put(highlights))
+            current.updateSnapshot(key, "highlights", highlights)
+            "null"
+        }
+    }
     register("listConversations") {
         val key = current.value?.clipKey ?: return@register "[]"
         history("listConversations", JSONArray().put(key))
