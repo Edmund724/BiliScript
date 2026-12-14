@@ -3,55 +3,73 @@ package com.biliscript.android
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
-import com.biliscript.android.ui.navigation.FeatureSlots
+import com.biliscript.android.model.ConversationSummaryModel
+import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
-import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.SyncSystemBars
 import com.biliscript.android.ui.navigation.mainReaderIntent
+import com.biliscript.android.ui.reader.LocalReaderSessionObserver
+import com.biliscript.android.ui.reader.READER_TAB_CHAT
+import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.android.ui.reader.ReaderConversationHistoryPanel
+import com.biliscript.android.ui.reader.ReaderNotesPanel
+import com.biliscript.android.ui.reader.ReaderSessionState
+import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
+import com.biliscript.android.ui.reader.applyResponsiveOrientation
+import com.biliscript.android.ui.share.CompanionSheetDetent
+import com.biliscript.android.ui.share.DraggableCompanionSheet
+import com.biliscript.android.ui.share.InSheetNavigatorHost
+import com.biliscript.android.ui.share.InSheetQuickSettingsContent
+import com.biliscript.android.ui.share.InSheetRoute
+import com.biliscript.android.ui.share.InSheetSubpageScaffold
+import com.biliscript.android.ui.share.rememberInSheetNavigator
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliSurfaceCard
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 /**
- * Transitional standalone Compose host for share/process-text handoff in Stage 235-C.
- * Issue #236 upgrades this Activity into the 70% translucent draggable overlay workspace.
+ * Translucent draggable companion overlay for ACTION_SEND / ACTION_PROCESS_TEXT.
+ * Remains alive in Recents when jumping back to Bilibili; explicit user dismissal
+ * or transferring to MainActivity removes this auxiliary task cleanly.
  */
 class ShareActivity : ComponentActivity() {
-    private val sharedInput = MutableStateFlow<String?>(null)
+    private val activeSession = MutableStateFlow<ReaderSessionState?>(null)
+    private val launchGeneration = MutableStateFlow(0L)
     private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
     private var requestedNotifications = false
     private var visible = false
@@ -70,7 +88,11 @@ class ShareActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyResponsiveOrientation()
         enableEdgeToEdge()
+        // Compose renders the animated scrim tied to sheet drag progress; disable static window dim.
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+
         val app = application as ReaderApplication
         app.windowCoordinator.registerShareWindow(this)
         notificationPermissionLauncher = registerForActivityResult(
@@ -78,16 +100,35 @@ class ShareActivity : ComponentActivity() {
         ) { granted ->
             if (granted) app.keepAlive.refreshNotifications()
         }
-        sharedInput.value = sharedVideo(intent)
+
+        val restored = ReaderSessionState.fromBundle(savedInstanceState)
+        activeSession.value = if (restored != null && restored.hasTarget()) {
+            if (restored.clipKey.isNotBlank()) {
+                restored.resolveWithActiveTask(app.reader.activeTask(restored.clipKey))
+            } else {
+                restored
+            }
+        } else {
+            sharedVideo(intent)?.let { ReaderSessionState(input = it) }
+        }
 
         setContent {
             val store = remember(app.reader) { app.store }
             val settings by store.settings.collectAsState()
-            val input by sharedInput.collectAsState()
-            val snapshot by store.snapshot.collectAsState()
+            val session by activeSession.collectAsState()
+            val generation by launchGeneration.collectAsState()
+            var sheetDetent by rememberSaveable { mutableStateOf(CompanionSheetDetent.Half) }
+            val navigator = rememberInSheetNavigator()
 
-            LaunchedEffect(Unit) {
+            LaunchedEffect(store) {
                 store.refreshSettings()
+            }
+
+            LaunchedEffect(generation) {
+                if (generation > 0L) {
+                    navigator.resetToRoot()
+                    sheetDetent = CompanionSheetDetent.Half
+                }
             }
 
             BiliScriptTheme(
@@ -97,72 +138,101 @@ class ShareActivity : ComponentActivity() {
             ) {
                 SyncSystemBars(isDark = BiliScriptTheme.isDark)
                 CompositionLocalProvider(
-                    LocalRequestNotificationPermission provides ::requestNotificationPermissionIfNeeded
+                    LocalRequestNotificationPermission provides ::requestNotificationPermissionIfNeeded,
+                    LocalReaderSessionObserver provides { updated ->
+                        if (updated.hasTarget()) {
+                            activeSession.value = updated
+                        }
+                    }
                 ) {
-                    val activeInput = input
-                    if (activeInput.isNullOrBlank()) {
-                        ShareInvalidInputView(
-                            onClose = { finishAndRemoveTask() }
-                        )
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("share_reader_host")
-                        ) {
-                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                FeatureSlots.readerScreen(
-                                    ReaderRoute(input = activeInput),
-                                    store,
-                                    { finishAndRemoveTask() },
-                                    { group ->
-                                        startActivity(
-                                            Intent(this@ShareActivity, MainActivity::class.java)
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    DraggableCompanionSheet(
+                        detent = sheetDetent,
+                        onDetentChange = { sheetDetent = it },
+                        onDismiss = ::dismissOverlay,
+                        modifier = Modifier.testTag("share_reader_host")
+                    ) { requestFullSheet ->
+                        val currentSession = session
+                        if (currentSession == null || !currentSession.hasTarget()) {
+                            BackHandler { dismissOverlay() }
+                            ShareInvalidInputContent(onClose = ::dismissOverlay)
+                        } else {
+                            InSheetNavigatorHost(
+                                navigator = navigator,
+                                onDismissRoot = ::dismissOverlay
+                            ) { sheetRoute ->
+                                when (sheetRoute) {
+                                    InSheetRoute.ReaderRoot -> {
+                                        ReaderWorkspaceScreen(
+                                            route = currentSession.toRoute(),
+                                            store = store,
+                                            onBack = ::dismissOverlay,
+                                            onOpenSettings = { group ->
+                                                navigator.push(InSheetRoute.QuickSettings(group))
+                                            },
+                                            onOpenAuthLogin = ::transferToMainApp,
+                                            applySystemInsets = false,
+                                            onTransferToMain = ::transferToMainApp,
+                                            onOpenNotesExternal = {
+                                                navigator.push(InSheetRoute.Notes)
+                                            },
+                                            onOpenConversationHistoryExternal = {
+                                                navigator.push(InSheetRoute.ConversationHistory)
+                                            },
+                                            onRequestFullSheet = requestFullSheet
                                         )
-                                        finishAndRemoveTask()
-                                    },
-                                    {
-                                        startActivity(
-                                            Intent(this@ShareActivity, MainActivity::class.java)
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                        finishAndRemoveTask()
                                     }
-                                )
-                            }
-                            HorizontalDivider(color = BiliScriptTheme.colors.border, thickness = 1.dp)
-                            Surface(
-                                color = BiliScriptTheme.colors.card,
-                                tonalElevation = 0.dp,
-                                shadowElevation = 0.dp
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .navigationBarsPadding()
-                                        .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.sm),
-                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-                                ) {
-                                    BiliSecondaryButton(
-                                        text = "关闭",
-                                        onClick = { finishAndRemoveTask() },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    BiliPrimaryButton(
-                                        text = "转入主应用",
-                                        onClick = {
-                                            startActivity(
-                                                mainReaderIntent(
-                                                    context = this@ShareActivity,
-                                                    input = activeInput,
-                                                    clipKey = snapshot?.clipKey.orEmpty()
-                                                )
+                                    InSheetRoute.Notes -> {
+                                        InSheetSubpageScaffold(
+                                            title = "笔记与摘录",
+                                            onBack = { navigator.pop() },
+                                            pageTag = "in_sheet_notes_page"
+                                        ) {
+                                            ShareInSheetNotesPage(
+                                                store = store,
+                                                onJumpToBilibili = ::jumpCurrentClipToBilibili,
+                                                onRequestFullSheet = requestFullSheet
                                             )
-                                            finishAndRemoveTask()
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                        }
+                                    }
+                                    InSheetRoute.ConversationHistory -> {
+                                        InSheetSubpageScaffold(
+                                            title = "对话历史",
+                                            onBack = { navigator.pop() },
+                                            pageTag = "in_sheet_history_page"
+                                        ) {
+                                            ShareInSheetHistoryPage(
+                                                store = store,
+                                                activeConversationId = currentSession.conversationId,
+                                                onSelectConversation = { id ->
+                                                    activeSession.value = currentSession.copy(
+                                                        activeTab = READER_TAB_CHAT,
+                                                        conversationId = id
+                                                    )
+                                                    navigator.pop()
+                                                },
+                                                onNewConversation = {
+                                                    activeSession.value = currentSession.copy(
+                                                        activeTab = READER_TAB_CHAT,
+                                                        conversationId = ""
+                                                    )
+                                                    navigator.pop()
+                                                }
+                                            )
+                                        }
+                                    }
+                                    is InSheetRoute.QuickSettings -> {
+                                        InSheetSubpageScaffold(
+                                            title = "快捷设置",
+                                            onBack = { navigator.pop() },
+                                            pageTag = "in_sheet_settings_page"
+                                        ) {
+                                            InSheetQuickSettingsContent(
+                                                settings = settings,
+                                                onUpdateSettings = { patch -> store.updateSettings(patch) },
+                                                onOpenFullSettingsInMain = ::transferToMainApp
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -172,15 +242,71 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        activeSession.value?.takeIf { it.hasTarget() }?.writeToBundle(outState)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyResponsiveOrientation(newConfig)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        sharedInput.value = sharedVideo(intent)
+        activeSession.value = sharedVideo(intent)?.let { ReaderSessionState(input = it) }
+        launchGeneration.value += 1L
     }
 
     override fun onDestroy() {
         (application as ReaderApplication).windowCoordinator.unregisterShareWindow(this)
         super.onDestroy()
+    }
+
+    private fun dismissOverlay() {
+        if (!isFinishing) {
+            finishAndRemoveTask()
+        }
+    }
+
+    private fun jumpCurrentClipToBilibili(seconds: Double?) {
+        val clip = (application as ReaderApplication).store.snapshot.value?.clip ?: return
+        val uri = playbackUri(clip.rawClipJson, seconds) ?: return
+        openPlayer(uri)
+    }
+
+    private fun transferToMainApp() {
+        val app = application as ReaderApplication
+        val session = activeSession.value
+        val snapshot = app.store.snapshot.value
+        val targetInput = session?.input?.takeIf { it.isNotBlank() }
+            ?: snapshot?.clip?.url?.takeIf { it.isNotBlank() }
+            ?: snapshot?.clip?.bvid.orEmpty()
+        val targetClipKey = session?.clipKey?.takeIf { it.isNotBlank() }
+            ?: snapshot?.clipKey.orEmpty()
+        val targetTab = session?.activeTab ?: READER_TAB_SUBTITLES
+        val targetConversationId = session?.conversationId?.takeIf { it.isNotBlank() }
+            ?: snapshot?.conversationId.orEmpty()
+
+        val targetIntent = if (targetInput.isNotBlank() || targetClipKey.isNotBlank()) {
+            mainReaderIntent(
+                context = this,
+                input = targetInput,
+                clipKey = targetClipKey,
+                initialTab = targetTab,
+                conversationId = targetConversationId
+            )
+        } else {
+            Intent(this, MainActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        }
+        startActivity(targetIntent)
+        app.windowCoordinator.closeActiveShareWindow()
+        if (!isFinishing) {
+            finishAndRemoveTask()
+        }
     }
 
     internal fun requestNotificationPermissionIfNeeded() {
@@ -194,40 +320,133 @@ class ShareActivity : ComponentActivity() {
     }
 }
 
-@androidx.compose.runtime.Composable
-private fun ShareInvalidInputView(onClose: () -> Unit) {
-    val colors = BiliScriptTheme.colors
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = colors.canvas
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(BiliScriptSpacing.lg),
-            contentAlignment = Alignment.Center
-        ) {
-            BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "未识别到 B 站视频",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary
-                )
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
-                Text(
-                    text = "分享文本中未包含有效的 B 站视频链接或 BV/av 编号，请在 B 站视频页重新分享。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary
-                )
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.lg))
-                BiliPrimaryButton(
-                    text = "关闭",
-                    onClick = onClose,
-                    modifier = Modifier.fillMaxWidth()
-                )
+@Composable
+private fun ShareInSheetNotesPage(
+    store: ReaderStore,
+    onJumpToBilibili: (Double) -> Unit,
+    onRequestFullSheet: () -> Unit
+) {
+    val snapshot by store.snapshot.collectAsState()
+    val scope = rememberCoroutineScope()
+    val clipKey = snapshot?.clipKey.orEmpty()
+
+    var draft by remember(clipKey) { mutableStateOf(snapshot?.noteDraft.orEmpty()) }
+    var dirty by remember(clipKey) { mutableStateOf(false) }
+    var saving by remember(clipKey) { mutableStateOf(false) }
+    var savedNotice by remember(clipKey) { mutableStateOf<String?>(null) }
+    var highlights by remember(clipKey) { mutableStateOf(snapshot?.highlights.orEmpty()) }
+
+    LaunchedEffect(snapshot?.noteDraft, snapshot?.highlights) {
+        val current = snapshot ?: return@LaunchedEffect
+        if (!dirty) draft = current.noteDraft
+        highlights = current.highlights
+    }
+
+    LaunchedEffect(clipKey, draft, dirty) {
+        if (!dirty || clipKey.isBlank()) return@LaunchedEffect
+        delay(600L)
+        saving = true
+        store.saveNoteDraft(clipKey, draft).onSuccess {
+            dirty = false
+            savedNotice = "已保存"
+        }
+        saving = false
+    }
+
+    ReaderNotesPanel(
+        noteDraft = draft,
+        onNoteDraftChange = {
+            draft = it
+            dirty = true
+            savedNotice = null
+        },
+        saving = saving,
+        savedNotice = savedNotice,
+        highlights = highlights,
+        onSaveNow = {
+            if (clipKey.isBlank()) return@ReaderNotesPanel
+            scope.launch {
+                saving = true
+                store.saveNoteDraft(clipKey, draft).onSuccess {
+                    dirty = false
+                    savedNotice = "已保存"
+                }
+                saving = false
             }
+        },
+        onDeleteHighlight = { id ->
+            if (clipKey.isBlank()) return@ReaderNotesPanel
+            val updated = highlights.filterNot { it.id == id }
+            highlights = updated
+            scope.launch {
+                store.saveHighlights(clipKey, updated)
+            }
+        },
+        onJumpToBilibili = onJumpToBilibili,
+        onRequestFullSheet = onRequestFullSheet
+    )
+}
+
+@Composable
+private fun ShareInSheetHistoryPage(
+    store: ReaderStore,
+    activeConversationId: String,
+    onSelectConversation: (String) -> Unit,
+    onNewConversation: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var conversations by remember { mutableStateOf<List<ConversationSummaryModel>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(store) {
+        loading = true
+        store.listConversations().onSuccess { conversations = it }
+        loading = false
+    }
+
+    ReaderConversationHistoryPanel(
+        conversations = conversations,
+        activeConversationId = activeConversationId,
+        loading = loading,
+        onSelectConversation = { item -> onSelectConversation(item.id) },
+        onNewConversation = onNewConversation,
+        onDeleteConversation = { id ->
+            scope.launch {
+                store.deleteConversation(id)
+                conversations = conversations.filterNot { it.id == id }
+            }
+        }
+    )
+}
+
+@Composable
+private fun ShareInvalidInputContent(onClose: () -> Unit) {
+    val colors = BiliScriptTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(BiliScriptSpacing.lg)
+            .testTag("share_invalid_input"),
+        contentAlignment = Alignment.Center
+    ) {
+        BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "未识别到 B 站视频",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.textPrimary
+            )
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+            Text(
+                text = "分享文本中未包含有效的 B 站视频链接或 BV/av 编号，请在 B 站视频页重新分享。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary
+            )
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.lg))
+            BiliPrimaryButton(
+                text = "关闭",
+                onClick = onClose,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

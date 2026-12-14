@@ -1,6 +1,7 @@
 package com.biliscript.android
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.text.SpannableString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,8 +32,14 @@ class BiliActionsTest {
         assertEquals(ShareActivity::class.java.name, shared!!.className)
         assertEquals(shared, selected)
         assertEquals(MainActivity::class.java.name, desktop.className)
-        assertEquals(context.packageName + ".share", packages.getActivityInfo(shared, 0).taskAffinity)
-        assertEquals(context.packageName, packages.getActivityInfo(desktop, 0).taskAffinity)
+        val shareInfo = packages.getActivityInfo(shared, 0)
+        val mainInfo = packages.getActivityInfo(desktop, 0)
+        assertEquals(context.packageName + ".share", shareInfo.taskAffinity)
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TASK, shareInfo.launchMode)
+        assertEquals(0, shareInfo.flags and ActivityInfo.FLAG_EXCLUDE_FROM_RECENTS)
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, shareInfo.screenOrientation)
+        assertEquals(context.packageName, mainInfo.taskAffinity)
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, mainInfo.screenOrientation)
     }
 
     @Test

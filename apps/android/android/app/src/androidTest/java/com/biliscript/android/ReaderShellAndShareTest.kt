@@ -1,0 +1,780 @@
+package com.biliscript.android
+
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.os.Bundle
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.model.MobileSettings
+import com.biliscript.android.model.OverviewAnalysisModel
+import com.biliscript.android.model.OverviewChapter
+import com.biliscript.android.model.OverviewQuote
+import com.biliscript.android.model.ReaderPalette
+import com.biliscript.android.model.ReaderSnapshotModel
+import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.model.SubtitleCue
+import com.biliscript.android.model.VideoClip
+import com.biliscript.android.model.VideoPageItem
+import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.navigation.FeatureSlots
+import com.biliscript.android.ui.navigation.ReaderRoute
+import com.biliscript.android.ui.reader.ChatMessageItem
+import com.biliscript.android.ui.reader.MultiPagePickerDialog
+import com.biliscript.android.ui.reader.READER_TAB_CHAT
+import com.biliscript.android.ui.reader.READER_TAB_NOTES
+import com.biliscript.android.ui.reader.READER_TAB_OVERVIEW
+import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.android.ui.reader.ReaderChatPanel
+import com.biliscript.android.ui.reader.ReaderNotesPanel
+import com.biliscript.android.ui.reader.ReaderOverviewPanel
+import com.biliscript.android.ui.reader.ReaderSessionState
+import com.biliscript.android.ui.reader.ReaderSubtitlesPanel
+import com.biliscript.android.ui.reader.ReaderWorkspaceContent
+import com.biliscript.android.ui.reader.WIDE_SPLIT_MAX
+import com.biliscript.android.ui.reader.WIDE_SPLIT_MIN
+import com.biliscript.android.ui.reader.registerReaderFeature
+import com.biliscript.android.ui.reader.resolveResponsiveOrientation
+import com.biliscript.android.ui.share.CompanionSheetDetent
+import com.biliscript.android.ui.share.DraggableCompanionSheet
+import com.biliscript.android.ui.share.InSheetNavigatorHost
+import com.biliscript.android.ui.share.InSheetNavigatorState
+import com.biliscript.android.ui.share.InSheetQuickSettingsContent
+import com.biliscript.android.ui.share.InSheetRoute
+import com.biliscript.android.ui.share.InSheetSubpageScaffold
+import com.biliscript.android.ui.share.rememberInSheetNavigator
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.security.KeyStore
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class ReaderShellAndShareTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+
+    @After
+    fun restoreDefaults() {
+        FeatureSlots.resetDefaults()
+    }
+
+    private fun sampleSnapshot(multiPage: Boolean = true): ReaderSnapshotModel {
+        val pages = if (multiPage) {
+            listOf(
+                VideoPageItem(title = "第一讲 导论", input = "https://www.bilibili.com/video/BV1test00001?p=1", pageIndex = 1, cid = 101L),
+                VideoPageItem(title = "第二讲 进阶实践", input = "https://www.bilibili.com/video/BV1test00001?p=2", pageIndex = 2, cid = 102L),
+                VideoPageItem(title = "第三讲 性能分析", input = "https://www.bilibili.com/video/BV1test00001?p=3", pageIndex = 3, cid = 103L)
+            )
+        } else {
+            listOf(
+                VideoPageItem(title = "单集视频", input = "https://www.bilibili.com/video/BV1test00001", pageIndex = 1, cid = 101L)
+            )
+        }
+        val cues = listOf(
+            SubtitleCue(from = 0.0, to = 4.0, content = "欢迎来到本节视频"),
+            SubtitleCue(from = 12.5, to = 18.0, content = "下面介绍架构设计要点"),
+            SubtitleCue(from = 65.0, to = 72.0, content = "最后总结测试方法")
+        )
+        val rawClip = JSONObject()
+            .put("aid", 123456L)
+            .put("bvid", "BV1test00001")
+            .put("cid", 101L)
+            .put("pageIndex", 1)
+            .put("url", "https://www.bilibili.com/video/BV1test00001?p=1")
+            .put("title", "深入架构实战")
+        return ReaderSnapshotModel(
+            clipKey = "bilibili|BV1test00001|101",
+            clip = VideoClip(
+                clipKey = "bilibili|BV1test00001|101",
+                bvid = "BV1test00001",
+                aid = 123456L,
+                cid = 101L,
+                pageIndex = 1,
+                totalPages = pages.size,
+                title = "深入架构实战",
+                author = "架构频道",
+                url = "https://www.bilibili.com/video/BV1test00001?p=1",
+                durationSec = 180.0,
+                subtitleFetchState = "ready",
+                subtitleBody = cues,
+                rawClipJson = rawClip
+            ),
+            pages = pages,
+            overview = OverviewAnalysisModel(
+                summary = "系统拆解分层架构与自动化测试。",
+                chapters = listOf(
+                    OverviewChapter(title = "架构原则", timeSec = 12.0, summary = "保持清晰边界")
+                ),
+                quotes = listOf(
+                    OverviewQuote(content = "清晰的边界降低维护成本。", timeSec = 65.0)
+                )
+            ),
+            noteDraft = "初始笔记草稿"
+        )
+    }
+
+    @Test
+    fun multiPagePickerRendersForMultiPageVideoAndInvokesInPlaceSwitch() {
+        var selectedPage: VideoPageItem? = null
+        val initial = sampleSnapshot(multiPage = true)
+
+        composeRule.setContent {
+            var snapshot by remember { mutableStateOf(initial) }
+            var showPicker by remember { mutableStateOf(false) }
+
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                Box(modifier = Modifier.size(width = 390.dp, height = 720.dp)) {
+                    ReaderWorkspaceContent(
+                        snapshot = snapshot,
+                        loadingVideo = false,
+                        loadError = null,
+                        playerError = null,
+                        activeTab = READER_TAB_SUBTITLES,
+                        onSelectTab = {},
+                        onRetryLoad = {},
+                        onBack = {},
+                        onOpenMultiPagePicker = { showPicker = true },
+                        onJumpToBilibili = {},
+                        onOpenNotes = {},
+                        onOpenSettings = {},
+                        applySystemInsets = false,
+                        subtitlesContent = { Text("subtitles") },
+                        overviewContent = { Text("overview") },
+                        chatContent = { Text("chat") },
+                        notesContent = { Text("notes") }
+                    )
+                    if (showPicker) {
+                        MultiPagePickerDialog(
+                            pages = snapshot.pages,
+                            currentPageIndex = snapshot.clip.pageIndex,
+                            currentCid = snapshot.clip.cid,
+                            onSelectPage = { page ->
+                                selectedPage = page
+                                showPicker = false
+                                snapshot = snapshot.copy(
+                                    clipKey = "bilibili|BV1test00001|${page.cid}",
+                                    clip = snapshot.clip.copy(
+                                        cid = page.cid,
+                                        pageIndex = page.pageIndex,
+                                        title = page.title
+                                    )
+                                )
+                            },
+                            onDismiss = { showPicker = false }
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("reader_multip_button")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+
+        composeRule.onNodeWithTag("reader_multip_picker").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_multip_item_2").assertIsDisplayed().performClick()
+
+        composeRule.waitForIdle()
+        assertNotNull(selectedPage)
+        assertEquals(2, selectedPage!!.pageIndex)
+        assertEquals("https://www.bilibili.com/video/BV1test00001?p=2", selectedPage!!.input)
+        composeRule.onNodeWithText("P2/3").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_multip_picker").assertDoesNotExist()
+    }
+
+    @Test
+    fun singlePageVideoHidesMultiPageSelector() {
+        val single = sampleSnapshot(multiPage = false)
+
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                Box(modifier = Modifier.size(width = 390.dp, height = 720.dp)) {
+                    ReaderWorkspaceContent(
+                        snapshot = single,
+                        loadingVideo = false,
+                        loadError = null,
+                        playerError = null,
+                        activeTab = READER_TAB_SUBTITLES,
+                        onSelectTab = {},
+                        onRetryLoad = {},
+                        onBack = {},
+                        onOpenMultiPagePicker = {},
+                        onJumpToBilibili = {},
+                        onOpenNotes = {},
+                        onOpenSettings = {},
+                        applySystemInsets = false,
+                        subtitlesContent = { Text("subtitles") },
+                        overviewContent = { Text("overview") },
+                        chatContent = { Text("chat") },
+                        notesContent = { Text("notes") }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("reader_multip_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun ultraShortSplitScreenMergesTopBarAndTabsIntoSingleCompactRow() {
+        val snapshot = sampleSnapshot(multiPage = true)
+
+        composeRule.setContent {
+            var activeTab by remember { mutableStateOf(READER_TAB_SUBTITLES) }
+            BiliScriptTheme(mode = ReaderThemeMode.DARK, palette = ReaderPalette.FLYME) {
+                Box(modifier = Modifier.size(width = 380.dp, height = 380.dp)) {
+                    ReaderWorkspaceContent(
+                        snapshot = snapshot,
+                        loadingVideo = false,
+                        loadError = null,
+                        playerError = null,
+                        activeTab = activeTab,
+                        onSelectTab = { activeTab = it },
+                        onRetryLoad = {},
+                        onBack = {},
+                        onOpenMultiPagePicker = {},
+                        onJumpToBilibili = {},
+                        onOpenNotes = {},
+                        onOpenSettings = {},
+                        applySystemInsets = false,
+                        subtitlesContent = { Text("字幕正文", modifier = Modifier.testTag("slot_subtitles")) },
+                        overviewContent = { Text("概览正文", modifier = Modifier.testTag("slot_overview")) },
+                        chatContent = { Text("对话正文", modifier = Modifier.testTag("slot_chat")) },
+                        notesContent = { Text("笔记正文", modifier = Modifier.testTag("slot_notes")) }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("reader_compact_merged_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_stacked_tab_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_wide_layout").assertDoesNotExist()
+
+        val barBounds = composeRule.onNodeWithTag("reader_compact_merged_bar").getUnclippedBoundsInRoot()
+        assertTrue("Expected compact merged bar height <= 50dp, got ${barBounds.height}", barBounds.height <= 50.dp)
+        assertTrue("Expected compact merged bar height >= 44dp, got ${barBounds.height}", barBounds.height >= 44.dp)
+
+        composeRule.onNodeWithTag("slot_subtitles").assertIsDisplayed()
+        composeRule.onNodeWithText("概览").performClick()
+        composeRule.onNodeWithTag("slot_overview").assertIsDisplayed()
+        composeRule.onNodeWithText("对话").performClick()
+        composeRule.onNodeWithTag("slot_chat").assertIsDisplayed()
+    }
+
+    @Test
+    fun wideScreenRendersDualPaneWithDraggableDividerRatioAndOrientationRule() {
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, resolveResponsiveOrientation(360))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, resolveResponsiveOrientation(599))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, resolveResponsiveOrientation(600))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, resolveResponsiveOrientation(840))
+
+        val snapshot = sampleSnapshot(multiPage = true)
+        var latestFraction = 0.5f
+
+        composeRule.setContent {
+            var activeTab by remember { mutableStateOf(READER_TAB_SUBTITLES) }
+            var fraction by remember { mutableFloatStateOf(0.5f) }
+
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                Box(modifier = Modifier.size(width = 720.dp, height = 600.dp)) {
+                    ReaderWorkspaceContent(
+                        snapshot = snapshot,
+                        loadingVideo = false,
+                        loadError = null,
+                        playerError = null,
+                        activeTab = activeTab,
+                        onSelectTab = { activeTab = it },
+                        onRetryLoad = {},
+                        onBack = {},
+                        onOpenMultiPagePicker = {},
+                        onJumpToBilibili = {},
+                        onOpenNotes = {},
+                        onOpenSettings = {},
+                        applySystemInsets = false,
+                        initialSplitFraction = fraction,
+                        onSplitFractionChange = {
+                            fraction = it
+                            latestFraction = it
+                        },
+                        subtitlesContent = {
+                            ReaderSubtitlesPanel(
+                                clip = snapshot.clip,
+                                cues = snapshot.clip.subtitleBody,
+                                secondaryCues = emptyList(),
+                                subtitleLoading = false,
+                                activeAsrTask = null,
+                                asrProgress = "",
+                                searchQuery = "",
+                                onSearchQueryChange = {},
+                                onSelectTrack = {},
+                                onCancelTask = {},
+                                onJumpToBilibili = {},
+                                onOpenAuthLogin = {},
+                                onRequestFullSheet = {}
+                            )
+                        },
+                        overviewContent = {
+                            ReaderOverviewPanel(
+                                overview = snapshot.overview,
+                                activeOverviewTask = null,
+                                streamingOverviewText = "",
+                                streamingProgress = "",
+                                errorMessage = null,
+                                onGenerateOverview = {},
+                                onCancelTask = {},
+                                onJumpToBilibili = {}
+                            )
+                        },
+                        chatContent = {
+                            ReaderChatPanel(
+                                messages = listOf(ChatMessageItem("assistant", "双栏对话内容")),
+                                activeConversationTitle = "对话 1",
+                                activeChatTask = null,
+                                streamingText = "",
+                                streamingThinking = "",
+                                streamingProgress = "",
+                                draftInput = "",
+                                onDraftInputChange = {},
+                                errorMessage = null,
+                                onSendMessage = {},
+                                onCancelTask = {},
+                                onOpenConversationHistory = {},
+                                onNewConversation = {},
+                                onRequestFullSheet = {}
+                            )
+                        },
+                        notesContent = {
+                            ReaderNotesPanel(
+                                noteDraft = snapshot.noteDraft,
+                                onNoteDraftChange = {},
+                                saving = false,
+                                savedNotice = null,
+                                highlights = emptyList(),
+                                onSaveNow = {},
+                                onDeleteHighlight = {},
+                                onJumpToBilibili = {},
+                                onRequestFullSheet = {}
+                            )
+                        }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("reader_wide_layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_wide_left_pane").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_wide_right_pane").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_pane_divider").assertIsDisplayed()
+
+        // Default 50:50 split
+        val leftBefore = composeRule.onNodeWithTag("reader_wide_left_pane").getUnclippedBoundsInRoot()
+        val rightBefore = composeRule.onNodeWithTag("reader_wide_right_pane").getUnclippedBoundsInRoot()
+        val ratioBefore = leftBefore.width.value / (leftBefore.width.value + rightBefore.width.value)
+        assertEquals(0.5f, ratioBefore, 0.04f)
+
+        // Independent left (Subtitles/Overview) & right (Chat/Notes) switching
+        composeRule.onNodeWithTag("reader_subtitles_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_chat_messages").assertIsDisplayed()
+        composeRule.onNodeWithText("概览").performClick()
+        composeRule.onNodeWithTag("reader_overview_panel").assertIsDisplayed()
+        composeRule.onNodeWithText("笔记").performClick()
+        composeRule.onNodeWithTag("reader_notes_panel").assertIsDisplayed()
+
+        // Drag divider to the right to widen left pane, respecting 0.30..0.70 clamp
+        composeRule.onNodeWithTag("reader_pane_divider").performTouchInput {
+            down(center)
+            moveBy(Offset(200f, 0f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertTrue("Expected splitFraction > 0.55 after right drag, got $latestFraction", latestFraction > 0.55f)
+        assertTrue("Expected splitFraction <= $WIDE_SPLIT_MAX, got $latestFraction", latestFraction <= WIDE_SPLIT_MAX)
+
+        // Drag far left to test lower clamp >= 0.30
+        composeRule.onNodeWithTag("reader_pane_divider").performTouchInput {
+            down(center)
+            moveBy(Offset(-1200f, 0f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(WIDE_SPLIT_MIN, latestFraction, 0.01f)
+    }
+
+    @Test
+    fun companionSheetDefaultHalfImeExpandScrimDismissAndNestedScrollProtection() {
+        var dismissed = false
+        var imeVisible by mutableStateOf(false)
+        var detent by mutableStateOf(CompanionSheetDetent.Half)
+
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                Box(modifier = Modifier.size(width = 400.dp, height = 800.dp)) {
+                    DraggableCompanionSheet(
+                        detent = detent,
+                        onDetentChange = { detent = it },
+                        onDismiss = { dismissed = true },
+                        imeVisibleOverride = imeVisible
+                    ) { _ ->
+                        val listState = rememberLazyListState()
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("sheet_inner_list")
+                        ) {
+                            items(40) { idx ->
+                                Text(
+                                    text = "字幕行 #$idx",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Default resting height is 70% of 800dp = 560dp
+        composeRule.onNodeWithTag("companion_sheet_handle").assertHeightIsAtLeast(44.dp)
+        val halfBounds = composeRule.onNodeWithTag("companion_sheet_surface").getUnclippedBoundsInRoot()
+        assertEquals(560f, halfBounds.height.value, 24f)
+
+        // Scroll inner list down, then swipe down inside scrolled list -> must NOT accidentally dismiss sheet
+        composeRule.onNodeWithTag("sheet_inner_list").performTouchInput {
+            swipeUp(startY = bottom * 0.8f, endY = top + 40f)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sheet_inner_list").performTouchInput {
+            swipeDown(startY = top + 60f, endY = bottom * 0.85f)
+        }
+        composeRule.waitForIdle()
+        assertFalse("Scrolling inside a long list must not dismiss the companion sheet", dismissed)
+        assertEquals(CompanionSheetDetent.Half, detent)
+
+        // Opening IME auto-expands sheet from 70% Half to 100% Full
+        imeVisible = true
+        composeRule.waitUntil(3_000) { detent == CompanionSheetDetent.Full }
+        composeRule.waitForIdle()
+        val fullBounds = composeRule.onNodeWithTag("companion_sheet_surface").getUnclippedBoundsInRoot()
+        assertEquals(800f, fullBounds.height.value, 24f)
+
+        // Tap top handle to return to Half, then tap top scrim to dismiss
+        imeVisible = false
+        composeRule.onNodeWithTag("companion_sheet_handle").performClick()
+        composeRule.waitUntil(3_000) { detent == CompanionSheetDetent.Half }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("companion_sheet_scrim").performTouchInput {
+            click(Offset(centerX, 40f))
+        }
+        composeRule.waitUntil(3_000) { dismissed }
+        assertTrue(dismissed)
+    }
+
+    @Test
+    fun focusingSubtitleSearchOrChatInputAutoExpandsCompanionSheetToFull() {
+        val snapshot = sampleSnapshot(multiPage = false)
+        var detent by mutableStateOf(CompanionSheetDetent.Half)
+
+        composeRule.setContent {
+            var activeTab by remember { mutableStateOf(READER_TAB_SUBTITLES) }
+            var query by remember { mutableStateOf("") }
+            var draft by remember { mutableStateOf("") }
+
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                Box(modifier = Modifier.size(width = 400.dp, height = 800.dp)) {
+                    DraggableCompanionSheet(
+                        detent = detent,
+                        onDetentChange = { detent = it },
+                        onDismiss = {}
+                    ) { requestFullSheet ->
+                        ReaderWorkspaceContent(
+                            snapshot = snapshot,
+                            loadingVideo = false,
+                            loadError = null,
+                            playerError = null,
+                            activeTab = activeTab,
+                            onSelectTab = { activeTab = it },
+                            onRetryLoad = {},
+                            onBack = {},
+                            onOpenMultiPagePicker = {},
+                            onJumpToBilibili = {},
+                            onOpenNotes = {},
+                            onOpenSettings = {},
+                            applySystemInsets = false,
+                            subtitlesContent = {
+                                ReaderSubtitlesPanel(
+                                    clip = snapshot.clip,
+                                    cues = snapshot.clip.subtitleBody,
+                                    secondaryCues = emptyList(),
+                                    subtitleLoading = false,
+                                    activeAsrTask = null,
+                                    asrProgress = "",
+                                    searchQuery = query,
+                                    onSearchQueryChange = { query = it },
+                                    onSelectTrack = {},
+                                    onCancelTask = {},
+                                    onJumpToBilibili = {},
+                                    onOpenAuthLogin = {},
+                                    onRequestFullSheet = requestFullSheet
+                                )
+                            },
+                            overviewContent = { Text("overview") },
+                            chatContent = {
+                                ReaderChatPanel(
+                                    messages = emptyList(),
+                                    activeConversationTitle = "",
+                                    activeChatTask = null,
+                                    streamingText = "",
+                                    streamingThinking = "",
+                                    streamingProgress = "",
+                                    draftInput = draft,
+                                    onDraftInputChange = { draft = it },
+                                    errorMessage = null,
+                                    onSendMessage = {},
+                                    onCancelTask = {},
+                                    onOpenConversationHistory = {},
+                                    onNewConversation = {},
+                                    onRequestFullSheet = requestFullSheet
+                                )
+                            },
+                            notesContent = { Text("notes") }
+                        )
+                    }
+                }
+            }
+        }
+
+        assertEquals(CompanionSheetDetent.Half, detent)
+        composeRule.onNodeWithTag("reader_subtitle_search").performClick()
+        composeRule.waitUntil(3_000) { detent == CompanionSheetDetent.Full }
+        assertEquals(CompanionSheetDetent.Full, detent)
+
+        // Return to Half, switch to Chat tab, focus chat input -> expands back to Full
+        composeRule.runOnUiThread { detent = CompanionSheetDetent.Half }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("对话").performClick()
+        composeRule.onNodeWithTag("reader_chat_input").performClick()
+        composeRule.waitUntil(3_000) { detent == CompanionSheetDetent.Full }
+        assertEquals(CompanionSheetDetent.Full, detent)
+    }
+
+    @Test
+    fun inSheetNavigatorPushesAndPopsWithoutNestedBottomSheets() {
+        var rootDismissCount = 0
+        var lastSettingsPatch: JSONObject? = null
+        lateinit var navigatorRef: InSheetNavigatorState
+
+        composeRule.setContent {
+            val navigator = rememberInSheetNavigator()
+            navigatorRef = navigator
+            var settings by remember { mutableStateOf(MobileSettings()) }
+
+            BiliScriptTheme(
+                mode = settings.readerTheme,
+                palette = settings.readerPalette,
+                fontSizeScale = settings.readerFontSizeScale
+            ) {
+                Box(modifier = Modifier.size(width = 400.dp, height = 760.dp)) {
+                    DraggableCompanionSheet(
+                        detent = CompanionSheetDetent.Half,
+                        onDetentChange = {},
+                        onDismiss = { rootDismissCount++ }
+                    ) { _ ->
+                        InSheetNavigatorHost(
+                            navigator = navigator,
+                            onDismissRoot = { rootDismissCount++ }
+                        ) { route ->
+                            when (route) {
+                                InSheetRoute.ReaderRoot -> Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("in_sheet_root_view")
+                                ) {
+                                    Text("主阅读视图")
+                                }
+                                InSheetRoute.Notes -> InSheetSubpageScaffold(
+                                    title = "笔记与摘录",
+                                    onBack = { navigator.pop() },
+                                    pageTag = "in_sheet_notes_page"
+                                ) {
+                                    Text("笔记子页内容")
+                                }
+                                InSheetRoute.ConversationHistory -> InSheetSubpageScaffold(
+                                    title = "对话历史",
+                                    onBack = { navigator.pop() },
+                                    pageTag = "in_sheet_history_page"
+                                ) {
+                                    Text("历史对话子页内容")
+                                }
+                                is InSheetRoute.QuickSettings -> InSheetSubpageScaffold(
+                                    title = "快捷设置",
+                                    onBack = { navigator.pop() },
+                                    pageTag = "in_sheet_settings_page"
+                                ) {
+                                    InSheetQuickSettingsContent(
+                                        settings = settings,
+                                        onUpdateSettings = { patch ->
+                                            lastSettingsPatch = patch
+                                            settings = settings.applyPatch(patch)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("in_sheet_root_view").assertIsDisplayed()
+
+        // Push Notes -> verify rendered in-sheet -> back button pops to root
+        composeRule.runOnUiThread { navigatorRef.push(InSheetRoute.Notes) }
+        composeRule.onNodeWithTag("in_sheet_notes_page").assertIsDisplayed()
+        composeRule.onNodeWithTag("in_sheet_back_button").assertHeightIsAtLeast(44.dp).performClick()
+        composeRule.onNodeWithTag("in_sheet_root_view").assertIsDisplayed()
+
+        // Push ConversationHistory -> pop
+        composeRule.runOnUiThread { navigatorRef.push(InSheetRoute.ConversationHistory) }
+        composeRule.onNodeWithTag("in_sheet_history_page").assertIsDisplayed()
+        composeRule.onNodeWithTag("in_sheet_back_button").performClick()
+        composeRule.onNodeWithTag("in_sheet_root_view").assertIsDisplayed()
+
+        // Push QuickSettings -> toggle Editorial -> pop
+        composeRule.runOnUiThread { navigatorRef.push(InSheetRoute.QuickSettings("appearance")) }
+        composeRule.onNodeWithTag("in_sheet_settings_page").assertIsDisplayed()
+        composeRule.onNodeWithText("Editorial").performClick()
+        composeRule.waitUntil(3_000) { lastSettingsPatch?.optString("readerPalette") == "editorial" }
+        composeRule.onNodeWithTag("in_sheet_back_button").performClick()
+        composeRule.onNodeWithTag("in_sheet_root_view").assertIsDisplayed()
+        assertEquals(0, rootDismissCount)
+    }
+
+    @Test
+    fun processDeathSessionStateRoundTripsAndResolvesActiveTask() {
+        val original = ReaderSessionState(
+            input = "https://www.bilibili.com/video/BV1test00001?p=2",
+            clipKey = "bilibili|BV1test00001|102",
+            activeTab = READER_TAB_SUBTITLES,
+            conversationId = "conv-old"
+        )
+        val bundle = Bundle()
+        original.writeToBundle(bundle)
+
+        val restored = ReaderSessionState.fromBundle(bundle)
+        assertEquals(original, restored)
+        assertNull(ReaderSessionState.fromBundle(Bundle()))
+
+        // Active chat task switches restored tab to chat and restores task's conversationId
+        val withChatTask = restored!!.resolveWithActiveTask("chat" to "conv-active")
+        assertEquals(READER_TAB_CHAT, withChatTask.activeTab)
+        assertEquals("conv-active", withChatTask.conversationId)
+
+        // Active overview task switches tab to overview while preserving conversationId
+        val withOverviewTask = restored.resolveWithActiveTask("overview" to null)
+        assertEquals(READER_TAB_OVERVIEW, withOverviewTask.activeTab)
+        assertEquals("conv-old", withOverviewTask.conversationId)
+
+        // Register reader feature wires FeatureSlots.readerScreen
+        registerReaderFeature()
+        val database = "reader-reg-${UUID.randomUUID()}.db"
+        val prefs = UiBootstrapPrefs(context)
+        val host = ReaderHost(context, NativeStorage(context, database))
+        val store = ReaderStore(context, host, prefs)
+        try {
+            composeRule.setContent {
+                BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                    FeatureSlots.readerScreen(
+                        ReaderRoute(input = "", clipKey = "", initialTab = READER_TAB_SUBTITLES),
+                        store,
+                        {},
+                        {},
+                        {}
+                    )
+                }
+            }
+            composeRule.onNodeWithTag("reader_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_top_bar").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_stacked_tab_bar").assertIsDisplayed()
+        } finally {
+            store.close()
+            runBlocking { host.close() }
+            context.deleteDatabase(database)
+            KeyStore.getInstance("AndroidKeyStore").apply {
+                load(null)
+                if (containsAlias(database)) deleteEntry(database)
+            }
+        }
+    }
+
+    @Test
+    fun windowCoordinatorClosesActiveShareWindowForSingleWindowDedup() {
+        val app = context.applicationContext as ReaderApplication
+        val launchIntent = Intent(context, ShareActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val activity = instrumentation.startActivitySync(launchIntent) as ShareActivity
+        try {
+            assertTrue(app.windowCoordinator.hasActiveShareWindow())
+            assertTrue(app.windowCoordinator.closeActiveShareWindow())
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (!activity.isFinishing && !activity.isDestroyed && System.currentTimeMillis() < deadline) {
+                instrumentation.waitForIdleSync()
+                Thread.sleep(25L)
+            }
+            assertTrue("Expected ShareActivity to finish after single-window dedup", activity.isFinishing || activity.isDestroyed)
+            assertFalse(app.windowCoordinator.hasActiveShareWindow())
+        } finally {
+            if (!activity.isDestroyed) {
+                instrumentation.runOnMainSync { activity.finishAndRemoveTask() }
+            }
+        }
+    }
+}

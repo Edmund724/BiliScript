@@ -40,7 +40,6 @@
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".MainActivity"
-            android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden|keyboard|density"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
@@ -55,10 +54,9 @@
             android:targetActivity=".MainActivity" />
         <activity
             android:name=".ShareActivity"
-            android:screenOrientation="portrait"
+            android:theme="@style/Theme.BiliScript.Overlay"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden|keyboard|density"
             android:exported="true"
-            android:excludeFromRecents="true"
             android:label="BiliScript 伴读"
             android:launchMode="singleTask"
             android:taskAffinity="com.biliscript.android.share"
