@@ -1,59 +1,87 @@
 package com.biliscript.android
 
+import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.lifecycleScope
-import com.biliscript.android.model.ReaderPalette
-import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.store.WindowCoordinator
+import com.biliscript.android.ui.navigation.ActiveReaderObserverState
+import com.biliscript.android.ui.navigation.AppNavHost
+import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
+import com.biliscript.android.ui.navigation.MainLaunchRequest
+import com.biliscript.android.ui.navigation.OPEN_MAIN_READER
+import com.biliscript.android.ui.navigation.ReaderRoute
+import com.biliscript.android.ui.navigation.SyncSystemBars
+import com.biliscript.android.ui.navigation.taskKindToInitialTab
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
-import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicLong
 
 class ReaderApplication : Application() {
     internal val keepAlive by lazy { AndroidKeepAlive(this) }
     internal val reader by lazy { ReaderHost(this, keepAlive = keepAlive) }
     internal val bootstrapPrefs by lazy { UiBootstrapPrefs(this) }
-    internal val store by lazy { ReaderStore(this, reader, bootstrapPrefs) }
+    private val storeLock = Any()
+    private var cachedStoreHost: ReaderHost? = null
+    private var cachedStore: ReaderStore? = null
+    internal val store: ReaderStore
+        get() = synchronized(storeLock) {
+            val currentHost = reader
+            val existing = cachedStore
+            if (existing != null && cachedStoreHost === currentHost) {
+                existing
+            } else {
+                existing?.close()
+                ReaderStore(this, currentHost, bootstrapPrefs).also {
+                    cachedStoreHost = currentHost
+                    cachedStore = it
+                }
+            }
+        }
     internal val windowCoordinator by lazy { WindowCoordinator() }
     internal val navigation = Mutex()
 }
 
-class ShareActivity : MainActivity()
-
 open class MainActivity : ComponentActivity() {
+    private val nextLaunchId = AtomicLong(0L)
+    private val pendingLaunchRequest = MutableStateFlow<MainLaunchRequest?>(null)
+    private val activeReaderState = MutableStateFlow(ActiveReaderObserverState())
     private val renderedTitle = MutableStateFlow("")
     private val renderedConversationText = MutableStateFlow("")
 
+    private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
+    private var requestedNotifications = false
+    private var visible = false
+
     internal val activeTitle = renderedTitle.asStateFlow()
     internal val activeConversationText = renderedConversationText.asStateFlow()
+    internal val activeReaderRoute = MutableStateFlow<ReaderRoute?>(null)
 
     override fun onStart() {
         super.onStart()
+        visible = true
         (application as ReaderApplication).keepAlive.started()
     }
 
     override fun onStop() {
+        visible = false
         (application as ReaderApplication).keepAlive.stopped()
         super.onStop()
     }
@@ -61,28 +89,52 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleLaunchIntent(intent)
         val app = application as ReaderApplication
+        notificationPermissionLauncher = registerForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) app.keepAlive.refreshNotifications()
+        }
+        handleLaunchIntent(intent)
+
         setContent {
-            val title by activeTitle.collectAsState()
             val bootstrap = remember { app.bootstrapPrefs.read() }
+            val store = remember(app.reader) { app.store }
+            val settings by store.settings.collectAsState()
+            val launchRequest by pendingLaunchRequest.collectAsState()
+
+            LaunchedEffect(store) {
+                store.refreshSettings()
+            }
+
             BiliScriptTheme(
-                mode = ReaderThemeMode.fromWire(bootstrap.readerTheme),
-                palette = ReaderPalette.fromWire(bootstrap.readerPalette)
+                mode = settings.readerTheme,
+                palette = settings.readerPalette,
+                fontSizeScale = settings.readerFontSizeScale
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = BiliScriptTheme.colors.canvas
+                SyncSystemBars(isDark = BiliScriptTheme.isDark)
+                CompositionLocalProvider(
+                    LocalRequestNotificationPermission provides ::requestNotificationPermissionIfNeeded
                 ) {
-                    Box(
+                    AppNavHost(
+                        store = store,
+                        initialOnboarded = bootstrap.onboarded,
+                        launchRequest = launchRequest,
+                        onLaunchRequestConsumed = { consumedId ->
+                            if (pendingLaunchRequest.value?.requestId == consumedId) {
+                                pendingLaunchRequest.value = null
+                            }
+                        },
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = title.ifEmpty { "BiliScript" },
-                            color = BiliScriptTheme.colors.textPrimary
-                        )
-                    }
+                        navigationMutex = app.navigation,
+                        keepAlive = app.keepAlive,
+                        onActiveReaderChange = { state ->
+                            activeReaderState.value = state
+                            activeReaderRoute.value = state.route
+                            renderedTitle.value = state.title
+                            renderedConversationText.value = state.conversationText
+                        }
+                    )
                 }
             }
         }
@@ -94,34 +146,50 @@ open class MainActivity : ComponentActivity() {
         handleLaunchIntent(intent)
     }
 
-    private fun handleLaunchIntent(intent: Intent?) {
-        if (intent == null || this is ShareActivity) return
-        if (intent.action != OPEN_READER_TASK ||
-            intent.component?.className != READER_TASK_ACTIVITY ||
-            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+    internal fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < 33 || !visible || requestedNotifications) return
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED ||
+            shouldShowRequestPermissionRationale(permission)
         ) return
-        val input = intent.getStringExtra("input")?.takeIf { it.isNotBlank() } ?: return
-        val kind = intent.getStringExtra("kind")
-        val conversationId = intent.getStringExtra("conversationId")
-        setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
-        val app = application as ReaderApplication
-        lifecycleScope.launch(Dispatchers.Default) {
-            runCatching {
-                app.navigation.withLock {
-                    val event = app.reader.open(input)
-                    val title = JSONObject(event.json)
-                        .getJSONObject("snapshot")
-                        .getJSONObject("clip")
-                        .optString("title")
-                    renderedTitle.value = title
-                    if (kind == "chat" && !conversationId.isNullOrBlank()) {
-                        renderedConversationText.value = app.reader.dispatch(
-                            "loadConversation",
-                            JSONArray().put(conversationId)
-                        )
-                    }
-                }
+        requestedNotifications = true
+        notificationPermissionLauncher.launch(permission)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+
+        val request = when {
+            intent.action == OPEN_READER_TASK &&
+                intent.component?.className == READER_TASK_ACTIVITY -> {
+                val input = intent.getStringExtra("input")?.takeIf { it.isNotBlank() } ?: return
+                MainLaunchRequest(
+                    requestId = nextLaunchId.incrementAndGet(),
+                    input = input,
+                    clipKey = intent.getStringExtra("clipKey").orEmpty(),
+                    initialTab = taskKindToInitialTab(intent.getStringExtra("kind")),
+                    conversationId = intent.getStringExtra("conversationId").orEmpty()
+                )
             }
+            intent.action == OPEN_MAIN_READER -> {
+                val input = intent.getStringExtra("input").orEmpty().trim()
+                val clipKey = intent.getStringExtra("clipKey").orEmpty().trim()
+                if (input.isEmpty() && clipKey.isEmpty()) return
+                val explicitTab = intent.getStringExtra("initialTab")?.takeIf { it.isNotBlank() }
+                MainLaunchRequest(
+                    requestId = nextLaunchId.incrementAndGet(),
+                    input = input,
+                    clipKey = clipKey,
+                    initialTab = explicitTab ?: taskKindToInitialTab(intent.getStringExtra("kind")),
+                    conversationId = intent.getStringExtra("conversationId").orEmpty()
+                )
+            }
+            else -> return
         }
+
+        setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+        (application as ReaderApplication).windowCoordinator.closeActiveShareWindow()
+        pendingLaunchRequest.value = request
     }
 }

@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import android.provider.Settings
+import androidx.activity.ComponentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -92,7 +93,7 @@ class ReaderTaskServiceTest {
         }
     }
 
-    private suspend fun <T> inActivity(type: Class<out MainActivity>, run: suspend () -> T): T {
+    private suspend fun <T> inActivity(type: Class<out ComponentActivity>, run: suspend () -> T): T {
         val activity = instrumentation.startActivitySync(Intent(app, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         try {
             return run()
@@ -187,7 +188,7 @@ class ReaderTaskServiceTest {
         val launch = CompletableDeferred<MainActivity>()
         val monitor = ActivityLifecycleMonitorRegistry.getInstance()
         val callback = ActivityLifecycleCallback { activity, stage ->
-            if (activity is MainActivity && activity !is ShareActivity && stage == Stage.RESUMED) launch.complete(activity)
+            if (activity is MainActivity && stage == Stage.RESUMED) launch.complete(activity)
         }
         inActivity(ShareActivity::class.java) {
             monitor.addLifecycleCallback(callback)
