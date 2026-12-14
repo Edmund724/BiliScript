@@ -39,10 +39,10 @@ async function mountPanel(overrides: Record<string, BusResponder> = {}): Promise
 const ROOT_SUBPAGE_CASES = [
   { entryId: "openAiProvidersBtn", subpageId: "biliscriptSettingsSubpageAiProviders", title: "AI 模型平台" },
   { entryId: "openVoiceSearchLiveBtn", subpageId: "biliscriptSettingsSubpageVoiceSearchLive", title: "语音、搜索与伴看" },
+  { entryId: "openAppearanceBtn", subpageId: "biliscriptSettingsSubpageAppearance", title: "外观、朗读与播放器" },
   { entryId: "openAiPromptBtn", subpageId: "biliscriptSettingsSubpageAiPrompt", title: "概览、对话与快捷指令" },
   { entryId: "openSubtitleSettingsBtn", subpageId: "biliscriptSettingsSubpageSubtitle", title: "字幕翻译与导出" },
   { entryId: "openNotesSettingsBtn", subpageId: "biliscriptSettingsSubpageNotes", title: "视频笔记" },
-  { entryId: "openAppearanceBtn", subpageId: "biliscriptSettingsSubpageAppearance", title: "外观、朗读与播放器" },
   { entryId: "openSystemHubBtn", subpageId: "biliscriptSettingsSubpageSystemHub", title: "快捷键、数据与外部连接" }
 ] as const;
 
@@ -69,10 +69,10 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(allRootLabels).toEqual([
       "AI 模型平台",
       "语音、搜索与伴看",
+      "外观、朗读与播放器",
       "概览、对话与快捷指令",
       "字幕翻译与导出",
       "视频笔记",
-      "外观、朗读与播放器",
       "快捷键、数据与外部连接",
       "新手引导 / 快速上手"
     ]);

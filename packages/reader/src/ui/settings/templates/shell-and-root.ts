@@ -42,6 +42,13 @@ export function buildSettingsRootViewHtml(): string {
       <section class="biliscript-set-group" data-settings-root-card="content">
         <div class="biliscript-set-h">内容与阅读体验</div>
         <div class="biliscript-set-card">
+          <button id="${ids.openAppearanceBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
+            <span class="biliscript-set-label">外观、朗读与播放器</span>
+            <span class="biliscript-entry-summary">
+              <span id="${ids.appearanceSettingsSummary}" class="biliscript-entry-summary-text">跟随当前站点</span>
+              ${CHEVRON_RIGHT_SVG}
+            </span>
+          </button>
           <button id="${ids.openAiPromptBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
             <span class="biliscript-set-label">概览、对话与快捷指令</span>
             <span class="biliscript-entry-summary">
@@ -60,13 +67,6 @@ export function buildSettingsRootViewHtml(): string {
             <span class="biliscript-set-label">视频笔记</span>
             <span class="biliscript-entry-summary">
               <span id="${ids.notesSettingsSummary}" class="biliscript-entry-summary-text">通用结构化 · 本地 .md</span>
-              ${CHEVRON_RIGHT_SVG}
-            </span>
-          </button>
-          <button id="${ids.openAppearanceBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">外观、朗读与播放器</span>
-            <span class="biliscript-entry-summary">
-              <span id="${ids.appearanceSettingsSummary}" class="biliscript-entry-summary-text">跟随当前站点</span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
