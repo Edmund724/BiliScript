@@ -20,8 +20,9 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.export.CONFIG_BACKUP_MAX_BYTES
-import com.biliscript.android.export.CONFIG_EXPORTS_DIR_NAME
+import com.biliscript.android.export.CONFIG_BACKUP_MIME_TYPE
 import com.biliscript.android.export.ConfigBackupExporter
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderInput
@@ -359,7 +360,7 @@ class SettingsCenterAndBackupTest {
             assertTrue("Expected some cache retained within 50 MiB, got $trimmedBytes", trimmedBytes > 0L)
 
             // Seed an expired temporary backup file to verify clearDerivedCache cleans exports too
-            val exportsDir = File(context.cacheDir, CONFIG_EXPORTS_DIR_NAME).apply { mkdirs() }
+            val exportsDir = File(context.cacheDir, ArtifactExporter.EXPORTS_DIR_NAME).apply { mkdirs() }
             val expiredExport = File(exportsDir, "stale-clear-${UUID.randomUUID()}.json").apply {
                 writeText("{}", Charsets.UTF_8)
                 setLastModified(System.currentTimeMillis() - 48L * 60L * 60L * 1000L)
@@ -471,32 +472,55 @@ class SettingsCenterAndBackupTest {
                 ConfigBackupExporter.readUtf8WithinLimit(ByteArrayInputStream(oversized)).isFailure
             )
 
-            // Temp export file creation, expired cleanup (> 24h), and FileProvider share intent
-            val exportsDir = File(context.cacheDir, CONFIG_EXPORTS_DIR_NAME).apply { mkdirs() }
+            // Temp export file creation, expired cleanup (> 24h), and FileProvider share intent via unified ArtifactExporter seam
+            val exportsDir = File(context.cacheDir, ArtifactExporter.EXPORTS_DIR_NAME).apply { mkdirs() }
+            val leakedGuardTarget = File(exportsDir, "leaked-should-not-write.json").apply { delete() }
+            val leakedShareResult = runBlocking {
+                ConfigBackupExporter.shareRedactedBackup(
+                    context = context,
+                    redactedJson = leakedKey.toString(),
+                    fileName = leakedGuardTarget.name,
+                    onDispatchIntent = { _, _ -> error("Unredacted backup must never dispatch share intent") }
+                )
+            }
+            assertTrue(leakedShareResult.isFailure)
+            assertFalse("Unredacted backup must never write to disk", leakedGuardTarget.exists())
+
             val expiredFile = File(exportsDir, "expired-old.json").apply {
                 writeText("{}", Charsets.UTF_8)
                 setLastModified(System.currentTimeMillis() - 48L * 60L * 60L * 1000L)
             }
-            val written = ConfigBackupExporter.writeRedactedExportTempFile(
-                context = context,
-                redactedJson = exportedJson,
-                fileName = ConfigBackupExporter.formatBackupFileName()
-            ).getOrThrow()
+            var dispatchedFile: File? = null
+            var shareIntent: Intent? = null
+            val written = runBlocking {
+                ConfigBackupExporter.shareRedactedBackup(
+                    context = context,
+                    redactedJson = exportedJson,
+                    fileName = ConfigBackupExporter.formatBackupFileName(),
+                    onDispatchIntent = { file, intent ->
+                        dispatchedFile = file
+                        shareIntent = intent
+                    }
+                )
+            }.getOrThrow()
             try {
                 assertTrue(written.exists())
+                assertEquals(written, dispatchedFile)
                 assertTrue(written.name.matches(Regex("""biliscript-config-\d{4}-\d{2}-\d{2}\.json""")))
                 assertFalse("Expired export file must be auto-cleaned", expiredFile.exists())
 
-                val shareIntent = ConfigBackupExporter.createShareExportIntent(context, written)
-                assertEquals(Intent.ACTION_CHOOSER, shareIntent.action)
-                val target = IntentCompat.getParcelableExtra(shareIntent, Intent.EXTRA_INTENT, Intent::class.java)
+                val chooser = shareIntent
+                assertNotNull(chooser)
+                assertEquals(Intent.ACTION_CHOOSER, chooser!!.action)
+                val target = IntentCompat.getParcelableExtra(chooser, Intent.EXTRA_INTENT, Intent::class.java)
                 assertNotNull(target)
                 assertEquals(Intent.ACTION_SEND, target!!.action)
-                assertEquals("application/json", target.type)
+                assertEquals(CONFIG_BACKUP_MIME_TYPE, target.type)
                 assertTrue((target.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
             } finally {
                 written.delete()
                 expiredFile.delete()
+                leakedGuardTarget.delete()
             }
         }
 

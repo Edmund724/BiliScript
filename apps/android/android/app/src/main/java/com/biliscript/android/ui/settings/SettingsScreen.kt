@@ -1,6 +1,5 @@
 package com.biliscript.android.ui.settings
 
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -59,13 +58,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.export.BackupInspection
+import com.biliscript.android.export.CONFIG_BACKUP_MIME_TYPE
 import com.biliscript.android.export.ConfigBackupExporter
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.SettingsRoute
-import com.biliscript.android.ui.navigation.findActivity
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -166,7 +166,7 @@ internal fun SettingsScreen(
     }
 
     val exportDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
+        contract = ArtifactExporter.CreateDocumentWithMimeContract
     ) { uri ->
         val payload = pendingSafExportJson
         pendingSafExportJson = null
@@ -174,9 +174,7 @@ internal fun SettingsScreen(
         backupBusy = true
         backupFeedback = null
         scope.launch {
-            val writeResult = withContext(Dispatchers.IO) {
-                ConfigBackupExporter.writeRedactedExportToUri(context, uri, payload)
-            }
+            val writeResult = ConfigBackupExporter.writeRedactedExportToUri(context, uri, payload)
             backupBusy = false
             writeResult.onSuccess {
                 backupFeedback = "已保存脱敏配置备份到本地。" to false
@@ -258,27 +256,12 @@ internal fun SettingsScreen(
                 backupBusy = false
                 backupFeedback = (error.message ?: "无法导出配置备份，请重试。") to true
             }.onSuccess { redactedJson ->
-                val fileResult = withContext(Dispatchers.IO) {
-                    ConfigBackupExporter.writeRedactedExportTempFile(context, redactedJson)
-                }
+                val shareResult = ConfigBackupExporter.shareRedactedBackup(context, redactedJson)
                 backupBusy = false
-                fileResult.onFailure { error ->
+                shareResult.onSuccess { file ->
+                    backupFeedback = "已生成脱敏备份 ${file.name} 并打开系统分享面板。" to false
+                }.onFailure { error ->
                     backupFeedback = (error.message ?: "脱敏导出失败，请重试。") to true
-                }.onSuccess { file ->
-                    runCatching {
-                        val intent = ConfigBackupExporter.createShareExportIntent(context, file)
-                        val hostActivity = context.findActivity()
-                        if (hostActivity != null) {
-                            hostActivity.startActivity(intent)
-                        } else {
-                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(intent)
-                        }
-                    }.onSuccess {
-                        backupFeedback = "已生成脱敏备份 ${file.name} 并打开系统分享面板。" to false
-                    }.onFailure { error ->
-                        backupFeedback = (error.message ?: "无法打开系统分享面板。") to true
-                    }
                 }
             }
         }
@@ -299,7 +282,14 @@ internal fun SettingsScreen(
                     backupFeedback = "脱敏校验未通过，已中止导出：${check.violations.joinToString("；")}" to true
                 } else {
                     pendingSafExportJson = redactedJson
-                    exportDocumentLauncher.launch(ConfigBackupExporter.formatBackupFileName())
+                    ArtifactExporter.launchSafCreateDocument(
+                        launcher = exportDocumentLauncher,
+                        fileName = ConfigBackupExporter.formatBackupFileName(),
+                        mimeType = CONFIG_BACKUP_MIME_TYPE
+                    ).onFailure { error ->
+                        pendingSafExportJson = null
+                        backupFeedback = (error.message ?: "当前环境无法打开系统文件选择器，请稍后重试。") to true
+                    }
                 }
             }
         }

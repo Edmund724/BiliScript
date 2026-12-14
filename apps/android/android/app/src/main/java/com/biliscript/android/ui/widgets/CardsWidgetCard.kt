@@ -1,9 +1,7 @@
 package com.biliscript.android.ui.widgets
 
-import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -60,9 +58,7 @@ import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.tabularNumberStyle
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 internal const val TAG_WIDGET_CARDS_CARD = "widget_cards_card"
@@ -149,13 +145,13 @@ internal fun CardsWidgetCard(
     }
 
     val safLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument(ANKI_TSV_MIME_TYPE)
+        contract = ArtifactExporter.CreateDocumentWithMimeContract
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             exportingAction = "save"
-            val result = withContext(Dispatchers.IO) {
-                ArtifactExporter.writeToSafUri(context, uri, tsvContent)
+            val result = ArtifactExporter.writeToSafUri(context, uri) {
+                tsvContent.toByteArray(Charsets.UTF_8)
             }
             exportingAction = null
             result
@@ -439,32 +435,14 @@ internal fun CardsWidgetCard(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             scope.launch {
                                 exportingAction = "share"
-                                val writeResult = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        ArtifactExporter.writeTempExportFile(
-                                            context = context,
-                                            fileName = tsvFileName,
-                                            text = tsvContent
-                                        )
-                                    }
-                                }
-                                val finalResult = writeResult.mapCatching { tempFile ->
-                                    val shareIntent = ArtifactExporter.createShareIntent(
-                                        context = context,
-                                        file = tempFile,
-                                        mimeType = ANKI_TSV_MIME_TYPE,
-                                        chooserTitle = "分享 Anki 闪卡"
-                                    )
-                                    if (onShareTsvFile != null) {
-                                        onShareTsvFile(tempFile, shareIntent)
-                                    } else {
-                                        if (context !is Activity) {
-                                            shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        context.startActivity(shareIntent)
-                                    }
-                                    tempFile
-                                }
+                                val finalResult = ArtifactExporter.shareTempFile(
+                                    context = context,
+                                    fileName = tsvFileName,
+                                    mimeType = ANKI_TSV_MIME_TYPE,
+                                    chooserTitle = "分享 Anki 闪卡",
+                                    bytesProvider = { tsvContent.toByteArray(Charsets.UTF_8) },
+                                    onDispatchIntent = onShareTsvFile
+                                )
                                 exportingAction = null
                                 finalResult
                                     .onSuccess {
@@ -493,9 +471,11 @@ internal fun CardsWidgetCard(
                         onClick = {
                             if (exportingAction != null) return@BiliSecondaryButton
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            runCatching {
-                                safLauncher.launch(tsvFileName)
-                            }.onFailure { err ->
+                            ArtifactExporter.launchSafCreateDocument(
+                                launcher = safLauncher,
+                                fileName = tsvFileName,
+                                mimeType = ANKI_TSV_MIME_TYPE
+                            ).onFailure { err ->
                                 exportError = true
                                 exportNotice = err.message ?: "无法打开文件保存器"
                             }

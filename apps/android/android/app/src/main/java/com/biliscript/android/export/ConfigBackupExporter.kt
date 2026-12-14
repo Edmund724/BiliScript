@@ -1,10 +1,8 @@
 package com.biliscript.android.export
 
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -16,8 +14,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 internal const val CONFIG_BACKUP_MAX_BYTES: Int = 1_048_576
-internal const val CONFIG_EXPORTS_DIR_NAME: String = "exports"
-internal const val CONFIG_EXPORT_FILE_TTL_MS: Long = 24L * 60L * 60L * 1000L
+internal const val CONFIG_BACKUP_MIME_TYPE: String = "application/json"
 
 internal data class BackupInspection(
     val app: String,
@@ -217,82 +214,43 @@ internal object ConfigBackupExporter {
         return count
     }
 
-    fun cleanupExpiredExports(
-        context: Context,
-        nowMillis: Long = System.currentTimeMillis(),
-        maxAgeMs: Long = CONFIG_EXPORT_FILE_TTL_MS
-    ): Int {
-        val exportsDir = File(context.cacheDir, CONFIG_EXPORTS_DIR_NAME)
-        return cleanExpiredExports(exportsDir, nowMillis, maxAgeMs)
-    }
-
-    fun cleanExpiredExports(
-        exportsDir: File,
-        nowMillis: Long = System.currentTimeMillis(),
-        maxAgeMs: Long = CONFIG_EXPORT_FILE_TTL_MS
-    ): Int {
-        if (!exportsDir.exists() || !exportsDir.isDirectory) return 0
-        var deleted = 0
-        val children = exportsDir.listFiles() ?: return 0
-        for (file in children) {
-            if (!file.isFile) continue
-            val modified = file.lastModified()
-            if (modified > 0L && nowMillis - modified > maxAgeMs) {
-                if (file.delete()) deleted += 1
-            }
-        }
-        return deleted
-    }
-
-    fun writeRedactedExportTempFile(
+    suspend fun shareRedactedBackup(
         context: Context,
         redactedJson: String,
         fileName: String = formatBackupFileName(),
-        nowMillis: Long = System.currentTimeMillis()
-    ): Result<File> = runCatching {
+        nowMillis: Long = System.currentTimeMillis(),
+        onDispatchIntent: ((File, Intent) -> Unit)? = null
+    ): Result<File> {
         val check = verifyRedactedBackupJson(redactedJson)
-        require(check.ok) {
-            "脱敏校验未通过，已中止导出：${check.violations.joinToString("；")}"
+        if (!check.ok) {
+            return Result.failure(
+                IllegalArgumentException("脱敏校验未通过，已中止导出：${check.violations.joinToString("；")}")
+            )
         }
-        val exportsDir = File(context.cacheDir, CONFIG_EXPORTS_DIR_NAME)
-        if (!exportsDir.exists() && !exportsDir.mkdirs()) {
-            error("无法创建临时导出目录。")
-        }
-        cleanExpiredExports(exportsDir, nowMillis)
-        val safeName = File(fileName).name.ifBlank { formatBackupFileName(nowMillis) }
-        val target = File(exportsDir, safeName)
-        target.writeText(redactedJson, Charsets.UTF_8)
-        target
+        return ArtifactExporter.shareTempFile(
+            context = context,
+            fileName = fileName,
+            mimeType = CONFIG_BACKUP_MIME_TYPE,
+            chooserTitle = "导出脱敏配置",
+            bytesProvider = { redactedJson.toByteArray(Charsets.UTF_8) },
+            nowMillis = nowMillis,
+            onDispatchIntent = onDispatchIntent
+        )
     }
 
-    fun createShareExportIntent(context: Context, file: File): Intent {
-        val authority = "${context.packageName}.fileprovider"
-        val uri = FileProvider.getUriForFile(context, authority, file)
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, file.name)
-            clipData = ClipData.newRawUri(file.name, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        return Intent.createChooser(sendIntent, "导出脱敏配置")
-    }
-
-    fun writeRedactedExportToUri(
+    suspend fun writeRedactedExportToUri(
         context: Context,
         uri: Uri,
         redactedJson: String
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> {
         val check = verifyRedactedBackupJson(redactedJson)
-        require(check.ok) {
-            "脱敏校验未通过，已中止导出：${check.violations.joinToString("；")}"
+        if (!check.ok) {
+            return Result.failure(
+                IllegalArgumentException("脱敏校验未通过，已中止导出：${check.violations.joinToString("；")}")
+            )
         }
-        val stream = context.contentResolver.openOutputStream(uri, "wt")
-            ?: context.contentResolver.openOutputStream(uri)
-            ?: error("无法写入所选导出位置，请检查存储权限。")
-        stream.use { output ->
-            output.write(redactedJson.toByteArray(Charsets.UTF_8))
-            output.flush()
+        return ArtifactExporter.writeToSafUri(context, uri) {
+            redactedJson.toByteArray(Charsets.UTF_8)
         }
     }
 }

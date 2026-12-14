@@ -21,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
-import com.biliscript.android.export.ConfigBackupExporter
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.store.WindowCoordinator
 import com.biliscript.android.ui.navigation.ActiveReaderObserverState
@@ -160,7 +159,6 @@ open class MainActivity : ComponentActivity() {
             LaunchedEffect(store) {
                 store.refreshSettings()
                 launch(Dispatchers.IO) {
-                    runCatching { ConfigBackupExporter.cleanupExpiredExports(applicationContext) }
                     app.authManager.initialize()
                     if (app.authManager.hasStoredSession()) {
                         runCatching { app.authManager.ensureSessionFresh() }

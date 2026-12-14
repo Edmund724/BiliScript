@@ -1,9 +1,13 @@
 package com.biliscript.android
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -322,24 +326,30 @@ class SubtitleAndQuoteExportTest {
             setLastModified(now - 60_000L)
         }
 
-        val exportedFile = ArtifactExporter.writeTempExportFile(
-            context = context,
-            fileName = payload.fileName,
-            text = payload.text,
-            nowMillis = now
-        )
+        var dispatchedFile: File? = null
+        var dispatchedIntent: Intent? = null
+        val exportedFile = runBlocking {
+            ArtifactExporter.shareTempFile(
+                context = context,
+                fileName = payload.fileName,
+                mimeType = payload.mimeType,
+                chooserTitle = "分享字幕文件",
+                bytesProvider = { payload.text.toByteArray(Charsets.UTF_8) },
+                nowMillis = now,
+                onDispatchIntent = { file, intent ->
+                    dispatchedFile = file
+                    dispatchedIntent = intent
+                }
+            )
+        }.getOrThrow()
         try {
             assertFalse("Stale file should be cleaned on export", staleFile.exists())
             assertTrue("Fresh file should remain intact", freshFile.exists())
             assertTrue(exportedFile.exists())
+            assertEquals(exportedFile, dispatchedFile)
             assertEquals(payload.text, exportedFile.readText(Charsets.UTF_8))
 
-            val chooserIntent = ArtifactExporter.createShareIntent(
-                context = context,
-                file = exportedFile,
-                mimeType = payload.mimeType,
-                chooserTitle = "分享字幕文件"
-            )
+            val chooserIntent = dispatchedIntent!!
             assertEquals(Intent.ACTION_CHOOSER, chooserIntent.action)
             val targetIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 chooserIntent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
@@ -366,6 +376,33 @@ class SubtitleAndQuoteExportTest {
             freshFile.delete()
             staleFile.delete()
         }
+
+        val safIntent = ArtifactExporter.CreateDocumentWithMimeContract.createIntent(
+            context,
+            payload.fileName to payload.mimeType
+        )
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, safIntent.action)
+        assertTrue(safIntent.categories?.contains(Intent.CATEGORY_OPENABLE) == true)
+        assertEquals(payload.mimeType, safIntent.type)
+        assertEquals(payload.fileName, safIntent.getStringExtra(Intent.EXTRA_TITLE))
+
+        val failingLauncher = object : ActivityResultLauncher<Pair<String, String>>() {
+            override fun launch(input: Pair<String, String>, options: ActivityOptionsCompat?) {
+                throw ActivityNotFoundException("No document picker")
+            }
+
+            override fun unregister() = Unit
+
+            override val contract: ActivityResultContract<Pair<String, String>, *>
+                get() = ArtifactExporter.CreateDocumentWithMimeContract
+        }
+        val safFailure = ArtifactExporter.launchSafCreateDocument(
+            launcher = failingLauncher,
+            fileName = payload.fileName,
+            mimeType = payload.mimeType
+        )
+        assertTrue(safFailure.isFailure)
+        assertTrue(safFailure.exceptionOrNull() is IllegalStateException)
     }
 
     @Test

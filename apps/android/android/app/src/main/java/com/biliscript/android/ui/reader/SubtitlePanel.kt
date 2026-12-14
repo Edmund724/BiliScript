@@ -1,14 +1,10 @@
 package com.biliscript.android.ui.reader
 
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -108,7 +104,6 @@ import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
-import com.biliscript.android.ui.navigation.findActivity
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.settings.SEGMENTATION_STRATEGY_OPTIONS
 import com.biliscript.android.ui.settings.SettingsOption
@@ -133,19 +128,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
-
-private object CreateDocumentWithMimeContract : ActivityResultContract<Pair<String, String>, Uri?>() {
-    override fun createIntent(context: Context, input: Pair<String, String>): Intent {
-        val (fileName, mimeType) = input
-        return Intent(Intent.ACTION_CREATE_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType(mimeType)
-            .putExtra(Intent.EXTRA_TITLE, fileName)
-    }
-
-    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
-        if (resultCode == Activity.RESULT_OK) intent?.data else null
-}
 
 internal fun subtitleLangFamily(raw: String?): String {
     val trimmed = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
@@ -1644,13 +1626,13 @@ private fun SubtitleExportDialog(
         )
     }
 
-    val safLauncher = rememberLauncherForActivityResult(CreateDocumentWithMimeContract) { uri ->
+    val safLauncher = rememberLauncherForActivityResult(ArtifactExporter.CreateDocumentWithMimeContract) { uri ->
         val currentPayload = payload ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             busy = true
-            val result = withContext(Dispatchers.IO) {
-                ArtifactExporter.writeToSafUri(context, uri, currentPayload.text)
+            val result = ArtifactExporter.writeToSafUri(context, uri) {
+                currentPayload.text.toByteArray(Charsets.UTF_8)
             }
             busy = false
             result
@@ -1747,33 +1729,18 @@ private fun SubtitleExportDialog(
                             val currentPayload = payload ?: return@BiliPrimaryButton
                             scope.launch {
                                 busy = true
-                                val fileResult = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        ArtifactExporter.writeTempExportFile(
-                                            context = context,
-                                            fileName = currentPayload.fileName,
-                                            text = currentPayload.text
-                                        )
-                                    }
-                                }
+                                val result = ArtifactExporter.shareTempFile(
+                                    context = context,
+                                    fileName = currentPayload.fileName,
+                                    mimeType = currentPayload.mimeType,
+                                    chooserTitle = "分享字幕文件",
+                                    bytesProvider = { currentPayload.text.toByteArray(Charsets.UTF_8) }
+                                )
                                 busy = false
-                                fileResult
-                                    .onSuccess { file ->
-                                        runCatching {
-                                            val intent = ArtifactExporter.createShareIntent(
-                                                context = context,
-                                                file = file,
-                                                mimeType = currentPayload.mimeType,
-                                                chooserTitle = "分享字幕文件"
-                                            )
-                                            launchChooserIntent(context, intent)
-                                            onDismiss()
-                                        }.onFailure { error ->
-                                            dialogNotice = error.message ?: "无法调起系统分享。"
-                                        }
-                                    }
+                                result
+                                    .onSuccess { onDismiss() }
                                     .onFailure { error ->
-                                        dialogNotice = error.message ?: "无法写入临时分享文件。"
+                                        dialogNotice = error.message?.takeIf { it.isNotBlank() } ?: "无法调起系统分享。"
                                     }
                             }
                         },
@@ -1793,14 +1760,12 @@ private fun SubtitleExportDialog(
                                 val currentPayload = payload ?: return@BiliSecondaryButton
                                 scope.launch {
                                     busy = true
-                                    val result = withContext(Dispatchers.IO) {
-                                        ArtifactExporter.saveToDownloads(
-                                            context = context,
-                                            fileName = currentPayload.fileName,
-                                            mimeType = currentPayload.mimeType,
-                                            bytes = currentPayload.text.toByteArray(Charsets.UTF_8)
-                                        )
-                                    }
+                                    val result = ArtifactExporter.saveToDownloads(
+                                        context = context,
+                                        fileName = currentPayload.fileName,
+                                        mimeType = currentPayload.mimeType,
+                                        bytesProvider = { currentPayload.text.toByteArray(Charsets.UTF_8) }
+                                    )
                                     busy = false
                                     result
                                         .onSuccess {
@@ -1822,9 +1787,11 @@ private fun SubtitleExportDialog(
                             enabled = payload != null && !busy,
                             onClick = {
                                 val currentPayload = payload ?: return@BiliSecondaryButton
-                                runCatching {
-                                    safLauncher.launch(currentPayload.fileName to currentPayload.mimeType)
-                                }.onFailure { error ->
+                                ArtifactExporter.launchSafCreateDocument(
+                                    launcher = safLauncher,
+                                    fileName = currentPayload.fileName,
+                                    mimeType = currentPayload.mimeType
+                                ).onFailure { error ->
                                     dialogNotice = error.message?.takeIf { it.isNotBlank() }
                                         ?: "当前环境无法打开系统文件选择器，请稍后重试。"
                                 }
@@ -1879,13 +1846,12 @@ private fun QuoteCardPreviewDialog(
         previewBitmap = rendered
     }
 
-    val safLauncher = rememberLauncherForActivityResult(CreateDocumentWithMimeContract) { uri ->
+    val safLauncher = rememberLauncherForActivityResult(ArtifactExporter.CreateDocumentWithMimeContract) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             busy = true
-            val result = withContext(Dispatchers.IO) {
-                val bytes = QuoteCardRenderer.renderPngBytes(spec)
-                ArtifactExporter.writeToSafUri(context, uri, bytes)
+            val result = ArtifactExporter.writeToSafUri(context, uri) {
+                QuoteCardRenderer.renderPngBytes(spec)
             }
             busy = false
             result
@@ -1977,34 +1943,18 @@ private fun QuoteCardPreviewDialog(
                         onClick = {
                             scope.launch {
                                 busy = true
-                                val fileResult = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val bytes = QuoteCardRenderer.renderPngBytes(spec)
-                                        ArtifactExporter.writeTempExportFile(
-                                            context = context,
-                                            fileName = fileName,
-                                            bytes = bytes
-                                        )
-                                    }
-                                }
+                                val result = ArtifactExporter.shareTempFile(
+                                    context = context,
+                                    fileName = fileName,
+                                    mimeType = "image/png",
+                                    chooserTitle = "分享金句卡",
+                                    bytesProvider = { QuoteCardRenderer.renderPngBytes(spec) }
+                                )
                                 busy = false
-                                fileResult
-                                    .onSuccess { file ->
-                                        runCatching {
-                                            val intent = ArtifactExporter.createShareIntent(
-                                                context = context,
-                                                file = file,
-                                                mimeType = "image/png",
-                                                chooserTitle = "分享金句卡"
-                                            )
-                                            launchChooserIntent(context, intent)
-                                            onDismiss()
-                                        }.onFailure { error ->
-                                            dialogError = error.message ?: "无法调起系统分享。"
-                                        }
-                                    }
+                                result
+                                    .onSuccess { onDismiss() }
                                     .onFailure { error ->
-                                        dialogError = error.message ?: "生成金句卡文件失败。"
+                                        dialogError = error.message?.takeIf { it.isNotBlank() } ?: "无法调起系统分享。"
                                     }
                             }
                         },
@@ -2023,15 +1973,12 @@ private fun QuoteCardPreviewDialog(
                             onClick = {
                                 scope.launch {
                                     busy = true
-                                    val result = withContext(Dispatchers.IO) {
-                                        val bytes = QuoteCardRenderer.renderPngBytes(spec)
-                                        ArtifactExporter.saveToPictures(
-                                            context = context,
-                                            fileName = fileName,
-                                            mimeType = "image/png",
-                                            bytes = bytes
-                                        )
-                                    }
+                                    val result = ArtifactExporter.saveToPictures(
+                                        context = context,
+                                        fileName = fileName,
+                                        mimeType = "image/png",
+                                        bytesProvider = { QuoteCardRenderer.renderPngBytes(spec) }
+                                    )
                                     busy = false
                                     result
                                         .onSuccess {
@@ -2052,9 +1999,11 @@ private fun QuoteCardPreviewDialog(
                             text = "另存为",
                             enabled = previewBitmap != null && !busy,
                             onClick = {
-                                runCatching {
-                                    safLauncher.launch(fileName to "image/png")
-                                }.onFailure { error ->
+                                ArtifactExporter.launchSafCreateDocument(
+                                    launcher = safLauncher,
+                                    fileName = fileName,
+                                    mimeType = "image/png"
+                                ).onFailure { error ->
                                     dialogError = error.message?.takeIf { it.isNotBlank() }
                                         ?: "当前环境无法打开系统文件选择器，请稍后重试。"
                                 }
@@ -2075,14 +2024,4 @@ private fun QuoteCardPreviewDialog(
             )
         }
     )
-}
-
-private fun launchChooserIntent(context: Context, intent: Intent) {
-    val activity = context.findActivity()
-    if (activity != null) {
-        activity.startActivity(intent)
-    } else {
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-    }
 }

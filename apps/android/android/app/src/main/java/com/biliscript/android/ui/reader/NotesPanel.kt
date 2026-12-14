@@ -1,14 +1,11 @@
 package com.biliscript.android.ui.reader
 
-import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -93,10 +90,8 @@ import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.editorialQuoteStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -187,15 +182,15 @@ internal fun NotesPanel(
     }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument(MARKDOWN_MIME_TYPE)
+        contract = ArtifactExporter.CreateDocumentWithMimeContract
     ) { uri: Uri? ->
         val markdown = pendingSafMarkdown
         pendingSafMarkdown = null
         if (uri == null || markdown == null) return@rememberLauncherForActivityResult
         scope.launch {
             exportingAction = "save_as"
-            val result = withContext(Dispatchers.IO) {
-                ArtifactExporter.writeToSafUri(context, uri, markdown)
+            val result = ArtifactExporter.writeToSafUri(context, uri) {
+                markdown.toByteArray(Charsets.UTF_8)
             }
             exportFeedback = result.fold(
                 onSuccess = { "已另存为 Markdown 文件" to BiliStatusTone.SUCCESS },
@@ -330,7 +325,7 @@ internal fun NotesPanel(
                                 val trimmed = url.trim()
                                 if (isSafeMarkdownUrl(trimmed)) {
                                     runCatching {
-                                        launchIntentSafely(context, Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)))
+                                        ArtifactExporter.launchIntentSafely(context, Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)))
                                     }
                                 }
                             },
@@ -377,26 +372,16 @@ internal fun NotesPanel(
                             val rendered = buildRenderedExport()
                             scope.launch {
                                 exportingAction = "share"
-                                val result = runCatching {
-                                    val tempFile = withContext(Dispatchers.IO) {
-                                        ArtifactExporter.writeTempExportFile(
-                                            context = context,
-                                            fileName = rendered.fileName,
-                                            text = rendered.markdown
-                                        )
+                                val result = ArtifactExporter.shareTempFile(
+                                    context = context,
+                                    fileName = rendered.fileName,
+                                    mimeType = MARKDOWN_MIME_TYPE,
+                                    chooserTitle = "分享 Markdown 笔记",
+                                    bytesProvider = { rendered.markdown.toByteArray(Charsets.UTF_8) },
+                                    onDispatchIntent = onShareExportOverride?.let { override ->
+                                        { file, intent -> override(intent, file, rendered.markdown) }
                                     }
-                                    val shareIntent = ArtifactExporter.createShareIntent(
-                                        context = context,
-                                        file = tempFile,
-                                        mimeType = MARKDOWN_MIME_TYPE,
-                                        chooserTitle = "分享 Markdown 笔记"
-                                    )
-                                    if (onShareExportOverride != null) {
-                                        onShareExportOverride(shareIntent, tempFile, rendered.markdown)
-                                    } else {
-                                        launchIntentSafely(context, shareIntent)
-                                    }
-                                }
+                                )
                                 exportFeedback = result.fold(
                                     onSuccess = { "已打开系统分享" to BiliStatusTone.SUCCESS },
                                     onFailure = { err ->
@@ -421,14 +406,12 @@ internal fun NotesPanel(
                                 val result = if (onSaveToDownloadsOverride != null) {
                                     onSaveToDownloadsOverride(rendered.fileName, rendered.markdown)
                                 } else {
-                                    withContext(Dispatchers.IO) {
-                                        ArtifactExporter.saveToDownloads(
-                                            context = context,
-                                            fileName = rendered.fileName,
-                                            mimeType = MARKDOWN_MIME_TYPE,
-                                            bytes = rendered.markdown.toByteArray(Charsets.UTF_8)
-                                        ).map { "已存入 下载/BiliScript/${rendered.fileName}" }
-                                    }
+                                    ArtifactExporter.saveToDownloads(
+                                        context = context,
+                                        fileName = rendered.fileName,
+                                        mimeType = MARKDOWN_MIME_TYPE,
+                                        bytesProvider = { rendered.markdown.toByteArray(Charsets.UTF_8) }
+                                    ).map { "已存入 下载/BiliScript/${rendered.fileName}" }
                                 }
                                 exportFeedback = result.fold(
                                     onSuccess = { msg -> msg to BiliStatusTone.SUCCESS },
@@ -450,11 +433,13 @@ internal fun NotesPanel(
                             onSaveNow()
                             val rendered = buildRenderedExport()
                             pendingSafMarkdown = rendered.markdown
-                            runCatching {
-                                createDocumentLauncher.launch(rendered.fileName)
-                            }.onFailure {
+                            ArtifactExporter.launchSafCreateDocument(
+                                launcher = createDocumentLauncher,
+                                fileName = rendered.fileName,
+                                mimeType = MARKDOWN_MIME_TYPE
+                            ).onFailure { err ->
                                 pendingSafMarkdown = null
-                                exportFeedback = "当前环境无法打开系统文件选择器" to BiliStatusTone.DANGER
+                                exportFeedback = (err.message ?: "当前环境无法打开系统文件选择器") to BiliStatusTone.DANGER
                             }
                         },
                         modifier = Modifier.testTag("reader_notes_export_save_as")
@@ -487,7 +472,7 @@ internal fun NotesPanel(
                                 } else {
                                     val launchResult = runCatching {
                                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriResult.uri))
-                                        launchIntentSafely(context, intent)
+                                        ArtifactExporter.launchIntentSafely(context, intent)
                                     }
                                     exportFeedback = launchResult.fold(
                                         onSuccess = {
@@ -678,18 +663,5 @@ private fun NotesExportActionChip(
                 maxLines = 1
             )
         }
-    }
-}
-
-private fun launchIntentSafely(context: Context, intent: Intent) {
-    val prepared = if (context !is Activity) {
-        Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    } else {
-        intent
-    }
-    try {
-        context.startActivity(prepared)
-    } catch (error: ActivityNotFoundException) {
-        throw IllegalStateException("未找到可处理该操作的应用。", error)
     }
 }

@@ -1,5 +1,7 @@
 package com.biliscript.android.export
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
@@ -7,10 +9,29 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.content.FileProvider
+import com.biliscript.android.ui.navigation.findActivity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 internal object ArtifactExporter {
+    object CreateDocumentWithMimeContract : ActivityResultContract<Pair<String, String>, Uri?>() {
+        override fun createIntent(context: Context, input: Pair<String, String>): Intent {
+            val (fileName, mimeType) = input
+            return Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mimeType)
+                .putExtra(Intent.EXTRA_TITLE, fileName)
+        }
+
+        override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+            if (resultCode == Activity.RESULT_OK) intent?.data else null
+    }
+
     const val EXPORTS_DIR_NAME: String = "exports"
     const val DEFAULT_EXPORT_TTL_MS: Long = 24L * 60L * 60L * 1000L
     private const val MEDIA_SUBDIR_NAME: String = "BiliScript"
@@ -103,57 +124,121 @@ internal object ArtifactExporter {
         }
     }
 
-    fun saveToDownloads(
-        context: Context,
-        fileName: String,
-        mimeType: String,
-        bytes: ByteArray
-    ): Result<Uri> = saveToMediaStore(
-        context = context,
-        collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-        relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$MEDIA_SUBDIR_NAME",
-        fileName = fileName,
-        mimeType = mimeType,
-        bytes = bytes,
-        fallbackName = "biliscript-export",
-        failurePrefix = "无法保存到下载目录"
-    )
-
-    fun saveToPictures(
-        context: Context,
-        fileName: String,
-        mimeType: String = "image/png",
-        bytes: ByteArray
-    ): Result<Uri> = saveToMediaStore(
-        context = context,
-        collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-        relativePath = "${Environment.DIRECTORY_PICTURES}/$MEDIA_SUBDIR_NAME",
-        fileName = fileName,
-        mimeType = mimeType,
-        bytes = bytes,
-        fallbackName = "biliscript-quote.png",
-        failurePrefix = "无法保存到系统相册"
-    )
-
-    fun writeToSafUri(
-        context: Context,
-        uri: Uri,
-        bytes: ByteArray
-    ): Result<Unit> = runCatching {
-        val stream = context.contentResolver.openOutputStream(uri, "wt")
-            ?: context.contentResolver.openOutputStream(uri)
-            ?: error("无法写入所选导出位置，请检查存储权限。")
-        stream.use { output ->
-            output.write(bytes)
-            output.flush()
+    fun launchIntentSafely(context: Context, intent: Intent) {
+        val activity = context.findActivity()
+        try {
+            if (activity != null) {
+                activity.startActivity(intent)
+            } else {
+                val prepared = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(prepared)
+            }
+        } catch (error: ActivityNotFoundException) {
+            throw IllegalStateException("未找到可处理该操作的应用。", error)
         }
     }
 
-    fun writeToSafUri(
+    fun launchSafCreateDocument(
+        launcher: ActivityResultLauncher<Pair<String, String>>,
+        fileName: String,
+        mimeType: String
+    ): Result<Unit> = runCatching {
+        launcher.launch(fileName to mimeType)
+    }.recoverCatching { error ->
+        if (error is CancellationException) throw error
+        throw IllegalStateException(
+            error.message?.takeIf { it.isNotBlank() } ?: "当前环境无法打开系统文件选择器，请稍后重试。",
+            error
+        )
+    }
+
+    suspend fun shareTempFile(
+        context: Context,
+        fileName: String,
+        mimeType: String,
+        chooserTitle: String,
+        bytesProvider: suspend () -> ByteArray,
+        nowMillis: Long = System.currentTimeMillis(),
+        onDispatchIntent: ((File, Intent) -> Unit)? = null
+    ): Result<File> = runCatching {
+        val file = withContext(Dispatchers.IO) {
+            writeTempExportFile(
+                context = context,
+                fileName = fileName,
+                bytes = bytesProvider(),
+                nowMillis = nowMillis
+            )
+        }
+        val intent = createShareIntent(
+            context = context,
+            file = file,
+            mimeType = mimeType,
+            chooserTitle = chooserTitle
+        )
+        if (onDispatchIntent != null) {
+            onDispatchIntent(file, intent)
+        } else {
+            launchIntentSafely(context, intent)
+        }
+        file
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun saveToDownloads(
+        context: Context,
+        fileName: String,
+        mimeType: String,
+        bytesProvider: suspend () -> ByteArray
+    ): Result<Uri> = runCatching {
+        withContext(Dispatchers.IO) {
+            saveToMediaStore(
+                context = context,
+                collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$MEDIA_SUBDIR_NAME",
+                fileName = fileName,
+                mimeType = mimeType,
+                bytes = bytesProvider(),
+                fallbackName = "biliscript-export",
+                failurePrefix = "无法保存到下载目录"
+            ).getOrThrow()
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun saveToPictures(
+        context: Context,
+        fileName: String,
+        mimeType: String = "image/png",
+        bytesProvider: suspend () -> ByteArray
+    ): Result<Uri> = runCatching {
+        withContext(Dispatchers.IO) {
+            saveToMediaStore(
+                context = context,
+                collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                relativePath = "${Environment.DIRECTORY_PICTURES}/$MEDIA_SUBDIR_NAME",
+                fileName = fileName,
+                mimeType = mimeType,
+                bytes = bytesProvider(),
+                fallbackName = "biliscript-quote.png",
+                failurePrefix = "无法保存到系统相册"
+            ).getOrThrow()
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun writeToSafUri(
         context: Context,
         uri: Uri,
-        text: String
-    ): Result<Unit> = writeToSafUri(context, uri, text.toByteArray(Charsets.UTF_8))
+        bytesProvider: suspend () -> ByteArray
+    ): Result<Unit> = runCatching {
+        withContext(Dispatchers.IO) {
+            val bytes = bytesProvider()
+            val stream = context.contentResolver.openOutputStream(uri, "wt")
+                ?: context.contentResolver.openOutputStream(uri)
+                ?: error("无法写入所选导出位置，请检查存储权限。")
+            stream.use { output ->
+                output.write(bytes)
+                output.flush()
+            }
+        }
+    }.onFailure { if (it is CancellationException) throw it }
 
     fun sanitizeExportFileName(raw: String, fallback: String): String {
         val cleaned = normalizeFileNameSegment(raw)
