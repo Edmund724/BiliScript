@@ -198,7 +198,11 @@ function videoTransport(http: AndroidHttpPort, referrer: string): JsonTransport 
   };
 }
 
-export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) {
+export function createPublicReader(
+  http: AndroidHttpPort,
+  storage: StoragePort,
+  signWbiUrl?: (url: string) => Promise<string>
+) {
   let active: ActiveClip | undefined;
   const translations = createTranslationStore(storage, http);
   const history = createHistory(storage);
@@ -243,7 +247,11 @@ export function createPublicReader(http: AndroidHttpPort, storage: StoragePort) 
     const clipKey = buildBilingualVideoKey("bilibili", storageBvid, cid);
     let emptyTracks = false;
     const bundle = await fetchSubtitleBundle(async request => {
-      const payload = await transport(request);
+      const targetUrl =
+        signWbiUrl && request.includes("/x/player/wbi/")
+          ? await signWbiUrl(request).catch(() => request)
+          : request;
+      const payload = await transport(targetUrl);
       emptyTracks = confirmsEmptyTracks(payload);
       return payload;
     }, unit.subtitleBundleParams).catch(() => null);

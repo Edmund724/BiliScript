@@ -1,6 +1,7 @@
 package com.biliscript.android
 
 import android.os.Build
+import kotlinx.coroutines.runBlocking
 import okhttp3.Call
 import okhttp3.CookieJar
 import okhttp3.Dns
@@ -116,7 +117,19 @@ private fun safeReferrer(value: String): String {
     return source.newBuilder().query(null).fragment(null).build().toString()
 }
 
-internal class HttpNetwork(base: OkHttpClient) {
+internal class HttpNetwork(
+    base: OkHttpClient,
+    private val authCookies: (() -> Map<String, String>)? = null,
+    private val beforeBiliRequest: (suspend () -> Unit)? = null
+) {
+    companion object {
+        @Volatile
+        var defaultAuthCookies: (() -> Map<String, String>)? = null
+
+        @Volatile
+        var defaultBeforeBiliRequest: (suspend () -> Unit)? = null
+    }
+
     private val client = base.newBuilder()
         .eventListenerFactory { call ->
             base.eventListenerFactory.create(call).takeUnless { it === EventListener.NONE }
@@ -128,7 +141,7 @@ internal class HttpNetwork(base: OkHttpClient) {
         .followSslRedirects(false)
         .build()
     private val direct = client.newBuilder().proxy(Proxy.NO_PROXY).build()
-    private val cookies = AnonymousCookies()
+    private val cookies = AnonymousCookies { (authCookies ?: defaultAuthCookies)?.invoke().orEmpty() }
 
     fun open(exchange: HttpExchange, options: JSONObject, body: ByteArray?, audio: Boolean = false): Response {
         var request = initialRequest(options, body)
@@ -136,11 +149,19 @@ internal class HttpNetwork(base: OkHttpClient) {
         if (shortLinksOnly) require(request.url.isShortLink())
         val referrer = safeReferrer(options.optString("referrer"))
         var include = options.optString("credentials") == "include" && request.url.isBiliRoute()
+        var refreshed = false
         var hops = 0
         while (true) {
             val url = request.url
             if (audio) require(url.isMediaCdn())
             if (include && url.belongsTo("bilibili.com")) {
+                if (!refreshed) {
+                    refreshed = true
+                    val hook = beforeBiliRequest ?: defaultBeforeBiliRequest
+                    if (hook != null) {
+                        runCatching { runBlocking { hook() } }
+                    }
+                }
                 cookies.initialize { send(exchange, it) }
             }
             val outgoing = request.newBuilder().apply {
