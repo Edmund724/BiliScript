@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -21,8 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -32,6 +37,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -48,9 +54,18 @@ import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.navigation.FeatureSlots
+import com.biliscript.android.ui.navigation.MainLaunchRequest
+import com.biliscript.android.ui.navigation.MainLaunchTarget
+import com.biliscript.android.ui.navigation.OPEN_MAIN_READER
 import com.biliscript.android.ui.navigation.ReaderRoute
+import com.biliscript.android.ui.navigation.mainAuthLoginIntent
+import com.biliscript.android.ui.navigation.mainReaderIntent
+import com.biliscript.android.ui.navigation.mainSettingsIntent
+import com.biliscript.android.ui.navigation.parseMainLaunchIntent
 import com.biliscript.android.ui.reader.ChatMessageItem
+import com.biliscript.android.ui.reader.LocalReaderSessionObserver
 import com.biliscript.android.ui.reader.MultiPagePickerDialog
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.READER_TAB_NOTES
@@ -62,8 +77,10 @@ import com.biliscript.android.ui.reader.ReaderOverviewPanel
 import com.biliscript.android.ui.reader.ReaderSessionState
 import com.biliscript.android.ui.reader.ReaderSubtitlesPanel
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
+import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.WIDE_SPLIT_MAX
 import com.biliscript.android.ui.reader.WIDE_SPLIT_MIN
+import com.biliscript.android.ui.reader.formatNoSubtitleReason
 import com.biliscript.android.ui.reader.registerReaderFeature
 import com.biliscript.android.ui.reader.resolveResponsiveOrientation
 import com.biliscript.android.ui.share.CompanionSheetDetent
@@ -75,7 +92,12 @@ import com.biliscript.android.ui.share.InSheetRoute
 import com.biliscript.android.ui.share.InSheetSubpageScaffold
 import com.biliscript.android.ui.share.rememberInSheetNavigator
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -320,8 +342,10 @@ class ReaderShellAndShareTest {
             var activeTab by remember { mutableStateOf(READER_TAB_SUBTITLES) }
             var fraction by remember { mutableFloatStateOf(0.5f) }
 
-            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
-                Box(modifier = Modifier.size(width = 720.dp, height = 600.dp)) {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(720.dp, 900.dp))
+            ) {
+                BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
                     ReaderWorkspaceContent(
                         snapshot = snapshot,
                         loadingVideo = false,
@@ -409,7 +433,9 @@ class ReaderShellAndShareTest {
         composeRule.onNodeWithTag("reader_wide_layout").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_wide_left_pane").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_wide_right_pane").assertIsDisplayed()
-        composeRule.onNodeWithTag("reader_pane_divider").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_pane_divider")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(44.dp)
 
         // Default 50:50 split
         val leftBefore = composeRule.onNodeWithTag("reader_wide_left_pane").getUnclippedBoundsInRoot()
@@ -745,6 +771,282 @@ class ReaderShellAndShareTest {
             composeRule.onNodeWithTag("reader_top_bar").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_stacked_tab_bar").assertIsDisplayed()
         } finally {
+            runCatching { composeRule.waitForIdle() }
+            store.close()
+            runBlocking { host.close() }
+            context.deleteDatabase(database)
+            KeyStore.getInstance("AndroidKeyStore").apply {
+                load(null)
+                if (containsAlias(database)) deleteEntry(database)
+            }
+        }
+    }
+
+    @Test
+    fun subtitleBlockerSentinelsRenderChineseWithoutRawEnumLeakAndExposeLoginAction() {
+        assertEquals("需登录 B 站账号后读取该视频字幕", formatNoSubtitleReason("bili-login-required"))
+        assertEquals("该视频为充电专属内容，无法公开读取字幕", formatNoSubtitleReason("upower-exclusive"))
+        assertEquals("当前视频暂无可用字幕", formatNoSubtitleReason("no-subtitles"))
+        assertEquals("当前视频暂无可用字幕", formatNoSubtitleReason("empty"))
+        assertEquals("当前视频暂无可用字幕", formatNoSubtitleReason(null))
+        assertEquals("当前视频暂不可读取字幕", formatNoSubtitleReason("asr-network"))
+
+        var loginClicks = 0
+        var activeClip by mutableStateOf(
+            sampleSnapshot(multiPage = false).clip.copy(
+                subtitleFetchState = "empty",
+                noSubtitleReason = "bili-login-required",
+                subtitleBody = emptyList()
+            )
+        )
+        var activeCues by mutableStateOf<List<SubtitleCue>>(emptyList())
+
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                ReaderSubtitlesPanel(
+                    clip = activeClip,
+                    cues = activeCues,
+                    secondaryCues = emptyList(),
+                    subtitleLoading = false,
+                    activeAsrTask = null,
+                    asrProgress = "",
+                    searchQuery = "",
+                    onSearchQueryChange = {},
+                    onSelectTrack = {},
+                    onCancelTask = {},
+                    onJumpToBilibili = {},
+                    onOpenAuthLogin = { loginClicks++ },
+                    onRequestFullSheet = {}
+                )
+            }
+        }
+
+        // Login-required blocker renders Chinese explanation, hides raw sentinel, and exposes login CTA
+        composeRule.onNodeWithText("需登录 B 站账号后读取该视频字幕").assertIsDisplayed()
+        composeRule.onNodeWithText("bili-login-required", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_subtitle_login_button")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+        assertEquals(1, loginClicks)
+
+        // Upower-exclusive blocker renders Chinese explanation, hides raw sentinel and login CTA
+        composeRule.runOnUiThread {
+            activeClip = activeClip.copy(noSubtitleReason = "upower-exclusive")
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("该视频为充电专属内容，无法公开读取字幕").assertIsDisplayed()
+        composeRule.onNodeWithText("upower-exclusive", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_subtitle_login_button").assertDoesNotExist()
+
+        // Clickable subtitle cue rows enforce 44dp+ touch height (B-L1)
+        composeRule.runOnUiThread {
+            activeClip = sampleSnapshot(multiPage = false).clip
+            activeCues = activeClip.subtitleBody
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reader_subtitle_cue_0")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(44.dp)
+    }
+
+    @Test
+    fun startingNewConversationClearsMessagesAndDoesNotRefillOldSnapshotConversationId() {
+        val server = PublicVideoServer()
+        val database = "new-conv-${UUID.randomUUID()}.db"
+        val prefs = UiBootstrapPrefs(context)
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(server.client))
+        val store = ReaderStore(context, host, prefs)
+        try {
+            val opened = runBlocking {
+                val snap = store.openVideo("BV1mAam6tEL8").getOrThrow()
+                store.saveConversation(
+                    JSONObject()
+                        .put("id", "conv-existing")
+                        .put("kind", "chat")
+                        .put("contextKey", snap.clipKey)
+                        .put("isVideoContext", true)
+                        .put("title", "历史对话")
+                        .put("createdAt", 1700000000000L)
+                        .put("updatedAt", 1700000000000L)
+                        .put(
+                            "messages",
+                            JSONArray().put(JSONObject().put("role", "user").put("content", "旧对话内容"))
+                        )
+                ).getOrThrow()
+                snap
+            }
+
+            var latestSession: ReaderSessionState? = null
+            composeRule.setContent {
+                BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                    CompositionLocalProvider(
+                        LocalReaderSessionObserver provides { latestSession = it }
+                    ) {
+                        ReaderWorkspaceScreen(
+                            route = ReaderRoute(
+                                input = opened.clip.url,
+                                clipKey = opened.clipKey,
+                                initialTab = READER_TAB_CHAT
+                            ),
+                            store = store,
+                            onBack = {},
+                            onOpenSettings = {},
+                            onOpenAuthLogin = {}
+                        )
+                    }
+                }
+            }
+
+            composeRule.waitUntil(5_000) { latestSession?.conversationId == "conv-existing" }
+            composeRule.onNodeWithText("旧对话内容").assertIsDisplayed()
+
+            // Tap "开启新对话" -> clears messages and stays blank despite snapshot.conversationId == "conv-existing"
+            composeRule.onNodeWithTag("reader_chat_new_button").performClick()
+            composeRule.waitUntil(5_000) {
+                latestSession?.conversationId == "" && latestSession?.isNewConversation == true
+            }
+            composeRule.onNodeWithText("旧对话内容").assertDoesNotExist()
+            composeRule.onNodeWithText("围绕视频内容提问").assertIsDisplayed()
+
+            // Even after a subsequent snapshot update on the same clip, old conversation must NOT be refilled
+            runBlocking { store.saveNoteDraft(opened.clipKey, "触发快照更新").getOrThrow() }
+            composeRule.waitForIdle()
+            assertEquals("", latestSession?.conversationId)
+            assertTrue(latestSession?.isNewConversation == true)
+            composeRule.onNodeWithText("旧对话内容").assertDoesNotExist()
+        } finally {
+            runCatching { composeRule.waitForIdle() }
+            store.close()
+            runBlocking { host.close() }
+            context.deleteDatabase(database)
+            KeyStore.getInstance("AndroidKeyStore").apply {
+                load(null)
+                if (containsAlias(database)) deleteEntry(database)
+            }
+        }
+    }
+
+    @Test
+    fun crossWindowHandoffIntentsTargetNonExportedAliasAndResolveRoutes() {
+        val readerIntent = mainReaderIntent(context, input = "BV1mAam6tEL8", clipKey = "bilibili|BV1mAam6tEL8|101", initialTab = READER_TAB_CHAT)
+        val settingsIntent = mainSettingsIntent(context, initialGroup = "storage")
+        val authIntent = mainAuthLoginIntent(context)
+
+        assertEquals(READER_TASK_ACTIVITY, readerIntent.component?.className)
+        assertEquals(READER_TASK_ACTIVITY, settingsIntent.component?.className)
+        assertEquals(READER_TASK_ACTIVITY, authIntent.component?.className)
+        assertEquals(OPEN_MAIN_READER, settingsIntent.action)
+        assertEquals(OPEN_MAIN_READER, authIntent.action)
+
+        val parsedSettings = parseMainLaunchIntent(settingsIntent, 1L)
+        assertNotNull(parsedSettings)
+        assertEquals(MainLaunchTarget.SETTINGS, parsedSettings!!.target)
+        assertEquals("storage", parsedSettings.settingsGroup)
+
+        val parsedAuth = parseMainLaunchIntent(authIntent, 2L)
+        assertNotNull(parsedAuth)
+        assertEquals(MainLaunchTarget.AUTH_LOGIN, parsedAuth!!.target)
+
+        // Spoofed intent targeting exported MainActivity directly must be rejected (B-L3)
+        val spoofed = Intent(context, MainActivity::class.java)
+            .setAction(OPEN_MAIN_READER)
+            .putExtra("target", "settings")
+            .putExtra("initialGroup", "storage")
+        assertNull(parseMainLaunchIntent(spoofed, 3L))
+
+        val database = "handoff-nav-${UUID.randomUUID()}.db"
+        val prefs = UiBootstrapPrefs(context)
+        val host = ReaderHost(context, NativeStorage(context, database))
+        val store = ReaderStore(context, host, prefs)
+        try {
+            var launchRequest by mutableStateOf<MainLaunchRequest?>(parsedSettings)
+            composeRule.setContent {
+                val settings by store.settings.collectAsState()
+                BiliScriptTheme(mode = settings.readerTheme, palette = settings.readerPalette) {
+                    AppNavHost(
+                        store = store,
+                        initialOnboarded = true,
+                        launchRequest = launchRequest,
+                        onLaunchRequestConsumed = { consumed ->
+                            if (launchRequest?.requestId == consumed) launchRequest = null
+                        }
+                    )
+                }
+            }
+
+            composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+
+            composeRule.runOnUiThread { launchRequest = parsedAuth }
+            composeRule.onNodeWithTag("auth_login_screen").assertIsDisplayed()
+        } finally {
+            runCatching { composeRule.waitForIdle() }
+            store.close()
+            runBlocking { host.close() }
+            context.deleteDatabase(database)
+            KeyStore.getInstance("AndroidKeyStore").apply {
+                load(null)
+                if (containsAlias(database)) deleteEntry(database)
+            }
+        }
+    }
+
+    @Test
+    fun clearingSecondaryBodyInSnapshotImmediatelyDropsRenderedTranslatedCues() {
+        val server = PublicVideoServer()
+        val database = "secondary-clear-${UUID.randomUUID()}.db"
+        val prefs = UiBootstrapPrefs(context)
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(server.client))
+        val store = ReaderStore(context, host, prefs)
+        try {
+            val opened = runBlocking {
+                val snap = store.openVideo("BV1mAam6tEL8").getOrThrow()
+                val readyDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeout(10_000) { host.events.first { it.type == "translation-ready" } }
+                }
+                store.startTask(
+                    JSONObject()
+                        .put("kind", "translation")
+                        .put("targetLanguage", "ja")
+                        .put("clipKey", snap.clipKey)
+                        .put("trackId", "11")
+                        .put("requestId", "tr-reg-1")
+                ).getOrThrow()
+                readyDeferred.await()
+                snap
+            }
+
+            composeRule.setContent {
+                BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                    ReaderWorkspaceScreen(
+                        route = ReaderRoute(
+                            input = opened.clip.url,
+                            clipKey = opened.clipKey,
+                            initialTab = READER_TAB_SUBTITLES
+                        ),
+                        store = store,
+                        onBack = {},
+                        onOpenSettings = {},
+                        onOpenAuthLogin = {}
+                    )
+                }
+            }
+
+            // Translated secondary cue is rendered alongside original cue
+            composeRule.waitUntil(5_000) { store.snapshot.value?.secondaryBody?.isNotEmpty() == true }
+            composeRule.onNodeWithText("公开字幕").assertIsDisplayed()
+            composeRule.onNodeWithText("公開字幕").assertIsDisplayed()
+
+            // Changing segmentation strategy invalidates snapshot.secondary in MobileReaderCommands -> UI immediately drops stale cue
+            runBlocking {
+                store.updateSettings(JSONObject().put("subtitleSegmentationStrategy", "none")).getOrThrow()
+            }
+            composeRule.waitUntil(5_000) { store.snapshot.value?.secondaryBody?.isEmpty() == true }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("公开字幕").assertIsDisplayed()
+            composeRule.onNodeWithText("公開字幕").assertDoesNotExist()
+        } finally {
+            runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
             context.deleteDatabase(database)

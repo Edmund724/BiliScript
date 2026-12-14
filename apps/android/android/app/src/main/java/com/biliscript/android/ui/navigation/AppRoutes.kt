@@ -1,8 +1,10 @@
 package com.biliscript.android.ui.navigation
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import com.biliscript.android.MainActivity
+import com.biliscript.android.OPEN_READER_TASK
+import com.biliscript.android.READER_TASK_ACTIVITY
 import kotlinx.serialization.Serializable
 
 internal const val OPEN_MAIN_READER = "com.biliscript.android.OPEN_MAIN_READER"
@@ -18,7 +20,8 @@ internal data class ReaderRoute(
     val input: String = "",
     val clipKey: String = "",
     val initialTab: String = "subtitles",
-    val conversationId: String = ""
+    val conversationId: String = "",
+    val isNewConversation: Boolean = false
 )
 
 @Serializable
@@ -35,12 +38,28 @@ internal data class ProviderEditorRoute(
 @Serializable
 internal data object BiliAuthLoginRoute
 
+internal enum class MainLaunchTarget(val wireValue: String) {
+    READER("reader"),
+    SETTINGS("settings"),
+    AUTH_LOGIN("auth_login");
+
+    companion object {
+        fun fromWire(raw: String?): MainLaunchTarget = when (raw?.trim()?.lowercase()) {
+            "settings" -> SETTINGS
+            "auth_login" -> AUTH_LOGIN
+            else -> READER
+        }
+    }
+}
+
 internal data class MainLaunchRequest(
     val requestId: Long,
-    val input: String,
+    val target: MainLaunchTarget = MainLaunchTarget.READER,
+    val input: String = "",
     val clipKey: String = "",
     val initialTab: String = "subtitles",
-    val conversationId: String = ""
+    val conversationId: String = "",
+    val settingsGroup: String = "appearance"
 )
 
 internal fun taskKindToInitialTab(kind: String?): String = when (kind) {
@@ -50,18 +69,81 @@ internal fun taskKindToInitialTab(kind: String?): String = when (kind) {
     else -> "subtitles"
 }
 
+private fun internalMainHandoffIntent(context: Context, target: MainLaunchTarget): Intent =
+    Intent(OPEN_MAIN_READER)
+        .setComponent(ComponentName(context, READER_TASK_ACTIVITY))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra("target", target.wireValue)
+
 internal fun mainReaderIntent(
     context: Context,
     input: String,
     clipKey: String = "",
     initialTab: String = "subtitles",
     conversationId: String = ""
-): Intent = Intent(context, MainActivity::class.java)
-    .setAction(OPEN_MAIN_READER)
-    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+): Intent = internalMainHandoffIntent(context, MainLaunchTarget.READER)
     .putExtra("input", input)
     .putExtra("clipKey", clipKey)
     .putExtra("initialTab", initialTab)
     .apply {
         if (conversationId.isNotBlank()) putExtra("conversationId", conversationId)
     }
+
+internal fun mainSettingsIntent(
+    context: Context,
+    initialGroup: String = "appearance"
+): Intent = internalMainHandoffIntent(context, MainLaunchTarget.SETTINGS)
+    .putExtra("initialGroup", initialGroup)
+
+internal fun mainAuthLoginIntent(
+    context: Context
+): Intent = internalMainHandoffIntent(context, MainLaunchTarget.AUTH_LOGIN)
+
+internal fun parseMainLaunchIntent(intent: Intent?, requestId: Long): MainLaunchRequest? {
+    if (intent == null) return null
+    if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+    // Restrict internal handoff intents to the non-exported activity-alias so third-party apps cannot spoof them.
+    if (intent.component?.className != READER_TASK_ACTIVITY) return null
+
+    return when (intent.action) {
+        OPEN_READER_TASK -> {
+            val input = intent.getStringExtra("input")?.takeIf { it.isNotBlank() } ?: return null
+            MainLaunchRequest(
+                requestId = requestId,
+                target = MainLaunchTarget.READER,
+                input = input,
+                clipKey = intent.getStringExtra("clipKey").orEmpty(),
+                initialTab = taskKindToInitialTab(intent.getStringExtra("kind")),
+                conversationId = intent.getStringExtra("conversationId").orEmpty()
+            )
+        }
+        OPEN_MAIN_READER -> {
+            when (MainLaunchTarget.fromWire(intent.getStringExtra("target"))) {
+                MainLaunchTarget.SETTINGS -> MainLaunchRequest(
+                    requestId = requestId,
+                    target = MainLaunchTarget.SETTINGS,
+                    settingsGroup = intent.getStringExtra("initialGroup")?.takeIf { it.isNotBlank() } ?: "appearance"
+                )
+                MainLaunchTarget.AUTH_LOGIN -> MainLaunchRequest(
+                    requestId = requestId,
+                    target = MainLaunchTarget.AUTH_LOGIN
+                )
+                MainLaunchTarget.READER -> {
+                    val input = intent.getStringExtra("input").orEmpty().trim()
+                    val clipKey = intent.getStringExtra("clipKey").orEmpty().trim()
+                    if (input.isEmpty() && clipKey.isEmpty()) return null
+                    val explicitTab = intent.getStringExtra("initialTab")?.takeIf { it.isNotBlank() }
+                    MainLaunchRequest(
+                        requestId = requestId,
+                        target = MainLaunchTarget.READER,
+                        input = input,
+                        clipKey = clipKey,
+                        initialTab = explicitTab ?: taskKindToInitialTab(intent.getStringExtra("kind")),
+                        conversationId = intent.getStringExtra("conversationId").orEmpty()
+                    )
+                }
+            }
+        }
+        else -> null
+    }
+}

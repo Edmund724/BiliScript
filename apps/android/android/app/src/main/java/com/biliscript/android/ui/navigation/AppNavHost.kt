@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -32,8 +33,10 @@ import com.biliscript.android.AndroidKeepAlive
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.home.HomeScreen
 import com.biliscript.android.ui.onboarding.OnboardingScreen
+import com.biliscript.android.ui.reader.LocalReaderConversationTextObserver
+import com.biliscript.android.ui.reader.LocalReaderNavigationMutex
+import com.biliscript.android.ui.reader.snapshotMatchesTarget
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -89,18 +92,32 @@ internal fun AppNavHost(
 
     LaunchedEffect(launchRequest) {
         val request = launchRequest ?: return@LaunchedEffect
-        val target = ReaderRoute(
-            input = request.input,
-            clipKey = request.clipKey,
-            initialTab = request.initialTab,
-            conversationId = request.conversationId
-        )
-        val currentIsReader = navController.currentBackStackEntry?.destination?.hasRoute<ReaderRoute>() == true
-        navController.navigate(target) {
-            if (currentIsReader) {
-                popUpTo<ReaderRoute> { inclusive = true }
+        when (request.target) {
+            MainLaunchTarget.READER -> {
+                val target = ReaderRoute(
+                    input = request.input,
+                    clipKey = request.clipKey,
+                    initialTab = request.initialTab,
+                    conversationId = request.conversationId
+                )
+                val currentIsReader = navController.currentBackStackEntry?.destination?.hasRoute<ReaderRoute>() == true
+                navController.navigate(target) {
+                    if (currentIsReader) {
+                        popUpTo<ReaderRoute> { inclusive = true }
+                    }
+                    launchSingleTop = true
+                }
             }
-            launchSingleTop = true
+            MainLaunchTarget.SETTINGS -> {
+                navController.navigate(SettingsRoute(initialGroup = request.settingsGroup)) {
+                    launchSingleTop = true
+                }
+            }
+            MainLaunchTarget.AUTH_LOGIN -> {
+                navController.navigate(BiliAuthLoginRoute) {
+                    launchSingleTop = true
+                }
+            }
         }
         onLaunchRequestConsumed(request.requestId)
     }
@@ -172,58 +189,30 @@ internal fun AppNavHost(
             val route = backStackEntry.toRoute<ReaderRoute>()
             val snapshot by store.snapshot.collectAsState()
             val watchOwner = remember { Any() }
-            var restoredConversation by remember(route.input, route.clipKey, route.conversationId) {
+            var observedConversationText by remember(route.input, route.clipKey, route.conversationId) {
                 mutableStateOf("")
             }
-
-            LaunchedEffect(route.input, route.clipKey, route.conversationId) {
-                var activeTitle = snapshot?.takeIf {
-                    route.clipKey.isBlank() || it.clipKey == route.clipKey
-                }?.clip?.title.orEmpty()
-                var loadedConversation = ""
-
-                navigationMutex.withLock {
-                    val current = store.snapshot.value
-                    val needsOpen = route.input.isNotBlank() && (
-                        current == null ||
-                            (route.clipKey.isNotBlank() && current.clipKey != route.clipKey) ||
-                            (route.clipKey.isBlank() &&
-                                current.clip.url != route.input &&
-                                current.clip.bvid != route.input)
-                        )
-                    if (needsOpen) {
-                        store.openVideo(route.input).onSuccess { opened ->
-                            activeTitle = opened.clip.title
-                        }
-                    } else if (current != null) {
-                        activeTitle = current.clip.title
-                    }
-                    if (route.conversationId.isNotBlank()) {
-                        store.loadConversation(route.conversationId).onSuccess { json ->
-                            loadedConversation = json?.toString().orEmpty()
-                        }
-                    }
-                }
-
-                restoredConversation = loadedConversation
-                onActiveReaderChange(
-                    ActiveReaderObserverState(
-                        route = route,
-                        title = activeTitle,
-                        conversationText = loadedConversation
-                    )
-                )
+            var hasMatchedRouteTarget by remember(route.input, route.clipKey) {
+                mutableStateOf(false)
             }
 
-            LaunchedEffect(snapshot?.clipKey, snapshot?.clip?.title, restoredConversation) {
+            // ReaderWorkspaceScreen owns openVideo & loadConversation; AppNavHost observes live snapshot
+            // once the route target matches, and keeps tracking across in-place multi-P clip switches.
+            LaunchedEffect(snapshot?.clipKey, snapshot?.clip?.title, observedConversationText) {
                 val current = snapshot ?: return@LaunchedEffect
-                if (route.clipKey.isNotBlank() && current.clipKey != route.clipKey) return@LaunchedEffect
+                if (!hasMatchedRouteTarget) {
+                    if (!snapshotMatchesTarget(current, route.input, route.clipKey)) return@LaunchedEffect
+                    hasMatchedRouteTarget = true
+                }
                 keepAlive?.watch(watchOwner, current.clipKey)
                 onActiveReaderChange(
                     ActiveReaderObserverState(
-                        route = route,
+                        route = route.copy(
+                            input = current.clip.url.ifBlank { route.input },
+                            clipKey = current.clipKey
+                        ),
                         title = current.clip.title,
-                        conversationText = restoredConversation
+                        conversationText = observedConversationText
                     )
                 )
             }
@@ -235,28 +224,33 @@ internal fun AppNavHost(
                 }
             }
 
-            FeatureSlots.readerScreen(
-                route,
-                store,
-                {
-                    if (!navController.popBackStack()) {
-                        navController.navigate(HomeRoute) {
-                            popUpTo(navController.graph.id) { inclusive = true }
+            CompositionLocalProvider(
+                LocalReaderNavigationMutex provides navigationMutex,
+                LocalReaderConversationTextObserver provides { text -> observedConversationText = text }
+            ) {
+                FeatureSlots.readerScreen(
+                    route,
+                    store,
+                    {
+                        if (!navController.popBackStack()) {
+                            navController.navigate(HomeRoute) {
+                                popUpTo(navController.graph.id) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        }
+                    },
+                    { group ->
+                        navController.navigate(SettingsRoute(initialGroup = group)) {
+                            launchSingleTop = true
+                        }
+                    },
+                    {
+                        navController.navigate(BiliAuthLoginRoute) {
                             launchSingleTop = true
                         }
                     }
-                },
-                { group ->
-                    navController.navigate(SettingsRoute(initialGroup = group)) {
-                        launchSingleTop = true
-                    }
-                },
-                {
-                    navController.navigate(BiliAuthLoginRoute) {
-                        launchSingleTop = true
-                    }
-                }
-            )
+                )
+            }
         }
 
         composable<SettingsRoute> { backStackEntry ->

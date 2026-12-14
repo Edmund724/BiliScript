@@ -4,6 +4,7 @@ import android.content.Context
 import com.biliscript.android.LocalNetworkFailure
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.UiBootstrapPrefs
+import com.biliscript.android.export.ConfigBackupExporter
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HighlightItem
@@ -34,11 +35,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal class ReaderStore(
-    @Suppress("unused")
     private val context: Context,
     val host: ReaderHost,
     private val bootstrapPrefs: UiBootstrapPrefs
@@ -217,6 +218,9 @@ internal class ReaderStore(
 
     suspend fun clearDerivedCache(): Result<Long> = safeCall {
         host.dispatch("clearCache", JSONArray())
+        withContext(Dispatchers.IO) {
+            runCatching { ConfigBackupExporter.cleanupExpiredExports(context) }
+        }
         val bytes = host.dispatch("cacheBytes", JSONArray()).trim().toLong()
         _cacheBytes.value = bytes
         bytes
@@ -293,8 +297,8 @@ internal class ReaderStore(
         )
     }
 
-    private suspend inline fun <T> safeCall(block: suspend () -> T): Result<T> = try {
-        Result.success(block())
+    private suspend inline fun <T> safeCall(crossinline block: suspend () -> T): Result<T> = try {
+        Result.success(withContext(Dispatchers.Default) { block() })
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Throwable) {

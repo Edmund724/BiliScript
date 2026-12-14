@@ -2,15 +2,13 @@ package com.biliscript.android
 
 import android.content.Intent
 import androidx.core.content.IntentCompat
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -89,6 +88,7 @@ class SettingsCenterAndBackupTest {
         try {
             block(storage, host, store)
         } finally {
+            runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
             context.deleteDatabase(database)
@@ -105,15 +105,13 @@ class SettingsCenterAndBackupTest {
         withIsolatedEnvironment { _, _, store ->
             composeRule.setContent {
                 val settings by store.settings.collectAsState()
-                BiliScriptTheme(
-                    mode = settings.readerTheme,
-                    palette = settings.readerPalette,
-                    fontSizeScale = settings.readerFontSizeScale
+                DeviceConfigurationOverride(
+                    DeviceConfigurationOverride.ForcedSize(DpSize(720.dp, 900.dp))
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(720.dp)
-                            .fillMaxHeight()
+                    BiliScriptTheme(
+                        mode = settings.readerTheme,
+                        palette = settings.readerPalette,
+                        fontSizeScale = settings.readerFontSizeScale
                     ) {
                         SettingsScreen(
                             route = SettingsRoute(initialGroup = "appearance"),
@@ -333,6 +331,7 @@ class SettingsCenterAndBackupTest {
                         await s.writeCacheEntry("cache_b", "b", { family: "sub", clipKey: "clipB", nowMs: 2, bytes: chunk });
                         await s.writeCacheEntry("cache_c", "c", { family: "sub", clipKey: "clipC", nowMs: 3, bytes: chunk });
                         await s.writeCacheEntry("cache_d", "d", { family: "sub", clipKey: "clipD", nowMs: 4, bytes: chunk });
+                        return "ok";
                     })()
                     """.trimIndent()
                 )
@@ -347,8 +346,12 @@ class SettingsCenterAndBackupTest {
             store.saveConversation(
                 JSONObject()
                     .put("id", conversationId)
-                    .put("clipKey", clipKey)
+                    .put("kind", "chat")
+                    .put("contextKey", clipKey)
+                    .put("isVideoContext", true)
                     .put("title", "重要对话")
+                    .put("createdAt", 1700000000000L)
+                    .put("updatedAt", 1700000000000L)
                     .put(
                         "messages",
                         JSONArray().put(JSONObject().put("role", "user").put("content", "请保留这条对话"))
@@ -364,20 +367,38 @@ class SettingsCenterAndBackupTest {
             assertTrue("Expected trimmedBytes <= 50 MiB, got $trimmedBytes", trimmedBytes <= 50L * 1024L * 1024L)
             assertTrue("Expected some cache retained within 50 MiB, got $trimmedBytes", trimmedBytes > 0L)
 
-            // Clear derived cache zeroes cache bytes while preserving notes & conversations
-            val afterClear = store.clearDerivedCache().getOrThrow()
-            assertEquals(0L, afterClear)
-            assertEquals(0L, store.cacheBytes.value)
-
-            val restoredConv = store.loadConversation(conversationId).getOrThrow()
-            assertNotNull(restoredConv)
-            assertEquals("重要对话", restoredConv!!.getString("title"))
+            // Seed an expired temporary backup file to verify clearDerivedCache cleans exports too
+            val exportsDir = File(context.cacheDir, CONFIG_EXPORTS_DIR_NAME).apply { mkdirs() }
+            val expiredExport = File(exportsDir, "stale-clear-${UUID.randomUUID()}.json").apply {
+                writeText("{}", Charsets.UTF_8)
+                setLastModified(System.currentTimeMillis() - 48L * 60L * 60L * 1000L)
+            }
+            try {
+                // Clear derived cache zeroes cache bytes while preserving notes & conversations
+                val afterClear = store.clearDerivedCache().getOrThrow()
+                assertEquals(0L, afterClear)
+                assertEquals(0L, store.cacheBytes.value)
+                assertFalse("Expired backup temp file should be cleaned on clearDerivedCache", expiredExport.exists())
+            } finally {
+                expiredExport.delete()
+            }
 
             val verifyRuntime = CoreRuntime(context) { storage.bind(this) }
             try {
                 val keysRaw = verifyRuntime.evaluate("biliscriptCore.storage.listKeys('user-asset').then(JSON.stringify)")
                 val assetKeys = JSONArray(keysRaw)
                 assertTrue("User assets must survive clearDerivedCache", assetKeys.length() >= 2)
+
+                val convRaw = verifyRuntime.evaluate(
+                    "biliscriptCore.reader.history.loadConversation(${JSONObject.quote(clipKey)}, ${JSONObject.quote(conversationId)}).then(v => JSON.stringify(v ?? null))"
+                )
+                assertFalse("Saved conversation must survive clearDerivedCache", convRaw == "null")
+                val restoredConv = JSONObject(convRaw)
+                assertEquals("重要对话", restoredConv.getString("title"))
+                assertEquals(
+                    "请保留这条对话",
+                    restoredConv.getJSONArray("messages").getJSONObject(0).getString("content")
+                )
             } finally {
                 verifyRuntime.close()
             }

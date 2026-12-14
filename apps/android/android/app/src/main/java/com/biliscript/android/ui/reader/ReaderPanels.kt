@@ -108,6 +108,17 @@ internal fun parseChatMessages(json: JSONObject?): List<ChatMessageItem> {
     }
 }
 
+internal fun formatNoSubtitleReason(reason: String?): String = when (reason?.trim()) {
+    "bili-login-required" -> "需登录 B 站账号后读取该视频字幕"
+    "upower-exclusive" -> "该视频为充电专属内容，无法公开读取字幕"
+    null, "", "no-subtitles", "empty" -> "当前视频暂无可用字幕"
+    else -> "当前视频暂不可读取字幕"
+}
+
+internal fun isBiliLoginRequiredForSubtitles(clip: VideoClip): Boolean =
+    clip.noSubtitleReason?.trim() == "bili-login-required" ||
+        clip.subtitleFetchState == "bili-login-required"
+
 internal data class ReaderPanelSlots(
     val subtitles: @Composable (
         clip: VideoClip,
@@ -268,14 +279,20 @@ internal fun ReaderSubtitlesPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                val loginRequired = isBiliLoginRequiredForSubtitles(clip)
+                val isUpowerExclusive = clip.noSubtitleReason?.trim() == "upower-exclusive"
                 val (statusLabel, statusTone) = when {
                     activeAsrTask != null -> {
                         val label = asrProgress.ifBlank { activeAsrTask.progress.ifBlank { "语音转写中" } }
                         label to BiliStatusTone.ACCENT
                     }
                     subtitleLoading -> "正在获取字幕" to BiliStatusTone.ACCENT
-                    clip.subtitleFetchState == "bili-login-required" -> "需要登录 B 站获取字幕" to BiliStatusTone.WARN
-                    clip.subtitleFetchState == "error" -> (clip.noSubtitleReason ?: "字幕加载失败") to BiliStatusTone.DANGER
+                    loginRequired -> formatNoSubtitleReason("bili-login-required") to BiliStatusTone.WARN
+                    isUpowerExclusive -> formatNoSubtitleReason("upower-exclusive") to BiliStatusTone.WARN
+                    clip.subtitleFetchState == "error" -> (
+                        if (clip.noSubtitleReason.isNullOrBlank()) "字幕加载失败"
+                        else formatNoSubtitleReason(clip.noSubtitleReason)
+                    ) to BiliStatusTone.DANGER
                     cues.isNotEmpty() -> {
                         val countText = if (searchQuery.isNotBlank()) {
                             "${filteredEntries.size}/${cues.size} 条匹配"
@@ -284,9 +301,9 @@ internal fun ReaderSubtitlesPanel(
                         }
                         countText to BiliStatusTone.SUCCESS
                     }
-                    clip.subtitleFetchState == "empty" -> (clip.noSubtitleReason ?: "当前视频无字幕") to BiliStatusTone.NEUTRAL
+                    clip.subtitleFetchState == "empty" -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.NEUTRAL
                     clip.subtitleTracks.isNotEmpty() -> "检测到 ${clip.subtitleTracks.size} 条字幕轨" to BiliStatusTone.ACCENT
-                    else -> (clip.noSubtitleReason ?: "暂无字幕") to BiliStatusTone.NEUTRAL
+                    else -> formatNoSubtitleReason(clip.noSubtitleReason) to BiliStatusTone.NEUTRAL
                 }
                 BiliStatusDot(
                     label = statusLabel,
@@ -299,11 +316,12 @@ internal fun ReaderSubtitlesPanel(
                         text = "取消",
                         onClick = { onCancelTask(activeAsrTask.requestId) }
                     )
-                } else if (clip.subtitleFetchState == "bili-login-required") {
+                } else if (loginRequired) {
                     Spacer(modifier = Modifier.width(BiliScriptSpacing.sm))
                     BiliSecondaryButton(
                         text = "去登录",
-                        onClick = onOpenAuthLogin
+                        onClick = onOpenAuthLogin,
+                        modifier = Modifier.testTag("reader_subtitle_login_button")
                     )
                 }
             }
@@ -419,14 +437,18 @@ internal fun ReaderSubtitlesPanel(
             if (filteredEntries.isEmpty()) {
                 item(key = "subtitle_empty_state") {
                     BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                        val loginRequired = isBiliLoginRequiredForSubtitles(clip)
+                        val isUpowerExclusive = clip.noSubtitleReason?.trim() == "upower-exclusive"
                         val emptyText = when {
                             subtitleLoading -> "正在加载字幕内容..."
                             searchQuery.isNotBlank() -> "未找到包含“$searchQuery”的字幕片段。"
-                            clip.subtitleFetchState == "bili-login-required" ->
+                            loginRequired ->
                                 "该视频字幕需登录 B 站账号后读取，请前往登录后重试。"
+                            isUpowerExclusive ->
+                                "该视频为充电专属内容，请在 B 站确认观看权限后重试。"
                             clip.subtitleFetchState == "error" ->
-                                clip.noSubtitleReason ?: "字幕请求失败，请检查网络连接后重试。"
-                            else -> clip.noSubtitleReason ?: "该视频暂未提供字幕内容。"
+                                "字幕请求失败，请检查网络连接后重试。"
+                            else -> "该视频暂未提供字幕内容。"
                         }
                         Text(
                             text = emptyText,
@@ -443,10 +465,11 @@ internal fun ReaderSubtitlesPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = BiliScriptTouchMin)
                             .clip(RoundedCornerShape(BiliScriptRadius.md))
                             .background(colors.card)
                             .clickable { onJumpToBilibili(cue.from) }
-                            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                            .padding(horizontal = BiliScriptSpacing.md, vertical = 10.dp)
                             .testTag("reader_subtitle_cue_$index"),
                         verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)

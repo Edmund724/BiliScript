@@ -129,9 +129,9 @@ internal fun SettingsScreen(
         store.listPresets(ProviderFamily.AI).onSuccess { aiPresets = it }
         store.listPresets(ProviderFamily.ASR).onSuccess { asrPresets = it }
         store.listPresets(ProviderFamily.SEARCH).onSuccess { searchPresets = it }
-        refreshAllState()
     }
 
+    // ON_RESUME fires once on initial composition and again when returning from ProviderEditorScreen.
     DisposableEffect(lifecycleOwner, store) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {

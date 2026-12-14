@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,7 +39,9 @@ import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.SyncSystemBars
+import com.biliscript.android.ui.navigation.mainAuthLoginIntent
 import com.biliscript.android.ui.navigation.mainReaderIntent
+import com.biliscript.android.ui.navigation.mainSettingsIntent
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
@@ -47,6 +50,7 @@ import com.biliscript.android.ui.reader.ReaderNotesPanel
 import com.biliscript.android.ui.reader.ReaderSessionState
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.applyResponsiveOrientation
+import com.biliscript.android.ui.reader.snapshotMatchesTarget
 import com.biliscript.android.ui.share.CompanionSheetDetent
 import com.biliscript.android.ui.share.DraggableCompanionSheet
 import com.biliscript.android.ui.share.InSheetNavigatorHost
@@ -117,10 +121,26 @@ class ShareActivity : ComponentActivity() {
         setContent {
             val store = remember(app.reader) { app.store }
             val settings by store.settings.collectAsState()
+            val snapshot by store.snapshot.collectAsState()
             val session by activeSession.collectAsState()
             val generation by launchGeneration.collectAsState()
             var sheetDetent by rememberSaveable { mutableStateOf(CompanionSheetDetent.Half) }
             val navigator = rememberInSheetNavigator()
+            val watchOwner = remember { Any() }
+
+            val activeClipKey = if (session?.hasTarget() == true) {
+                session?.clipKey?.takeIf { it.isNotBlank() }
+                    ?: snapshot?.takeIf { snapshotMatchesTarget(it, session?.input.orEmpty(), "") }?.clipKey.orEmpty()
+            } else {
+                ""
+            }
+
+            DisposableEffect(watchOwner, activeClipKey) {
+                app.keepAlive.watch(watchOwner, activeClipKey.ifBlank { null })
+                onDispose {
+                    app.keepAlive.watch(watchOwner, null)
+                }
+            }
 
             LaunchedEffect(store) {
                 store.refreshSettings()
@@ -174,7 +194,7 @@ class ShareActivity : ComponentActivity() {
                                             onOpenSettings = { group ->
                                                 navigator.push(InSheetRoute.QuickSettings(group))
                                             },
-                                            onOpenAuthLogin = ::transferToMainApp,
+                                            onOpenAuthLogin = ::openAuthLoginInMainApp,
                                             applySystemInsets = false,
                                             onTransferToMain = ::transferToMainApp,
                                             onOpenNotesExternal = {
@@ -211,14 +231,16 @@ class ShareActivity : ComponentActivity() {
                                                 onSelectConversation = { id ->
                                                     activeSession.value = currentSession.copy(
                                                         activeTab = READER_TAB_CHAT,
-                                                        conversationId = id
+                                                        conversationId = id,
+                                                        isNewConversation = false
                                                     )
                                                     navigator.pop()
                                                 },
                                                 onNewConversation = {
                                                     activeSession.value = currentSession.copy(
                                                         activeTab = READER_TAB_CHAT,
-                                                        conversationId = ""
+                                                        conversationId = "",
+                                                        isNewConversation = true
                                                     )
                                                     navigator.pop()
                                                 }
@@ -234,7 +256,7 @@ class ShareActivity : ComponentActivity() {
                                             InSheetQuickSettingsContent(
                                                 settings = settings,
                                                 onUpdateSettings = { patch -> store.updateSettings(patch) },
-                                                onOpenFullSettingsInMain = ::transferToMainApp
+                                                onOpenFullSettingsInMain = { openSettingsInMainApp(sheetRoute.initialGroup) }
                                             )
                                         }
                                     }
@@ -291,8 +313,12 @@ class ShareActivity : ComponentActivity() {
         val targetClipKey = session?.clipKey?.takeIf { it.isNotBlank() }
             ?: snapshot?.clipKey.orEmpty()
         val targetTab = session?.activeTab ?: READER_TAB_SUBTITLES
-        val targetConversationId = session?.conversationId?.takeIf { it.isNotBlank() }
-            ?: snapshot?.conversationId.orEmpty()
+        val targetConversationId = if (session?.isNewConversation == true) {
+            ""
+        } else {
+            session?.conversationId?.takeIf { it.isNotBlank() }
+                ?: snapshot?.conversationId.orEmpty()
+        }
 
         val targetIntent = if (targetInput.isNotBlank() || targetClipKey.isNotBlank()) {
             mainReaderIntent(
@@ -308,6 +334,24 @@ class ShareActivity : ComponentActivity() {
             )
         }
         startActivity(targetIntent)
+        app.windowCoordinator.closeActiveShareWindow()
+        if (!isFinishing) {
+            finishAndRemoveTask()
+        }
+    }
+
+    private fun openSettingsInMainApp(initialGroup: String = "appearance") {
+        val app = application as ReaderApplication
+        startActivity(mainSettingsIntent(this, initialGroup))
+        app.windowCoordinator.closeActiveShareWindow()
+        if (!isFinishing) {
+            finishAndRemoveTask()
+        }
+    }
+
+    private fun openAuthLoginInMainApp() {
+        val app = application as ReaderApplication
+        startActivity(mainAuthLoginIntent(this))
         app.windowCoordinator.closeActiveShareWindow()
         if (!isFinishing) {
             finishAndRemoveTask()

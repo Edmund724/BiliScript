@@ -533,6 +533,8 @@ class DomainAndThemeTest {
         assertNotEquals(Color.White, EditorialDarkColors.onAccent)
         assertEquals(Color(0xFF0F1215), FlymeDarkColors.onAccent)
         assertEquals(Color(0xFF171412), EditorialDarkColors.onAccent)
+        // Flyme Light warn token matches amber-600 for WCAG AA contrast on white surfaces
+        assertEquals(Color(0xFF945D10), FlymeLightColors.warn)
 
         // Theme mode resolution orthogonality
         assertFalse(resolveDarkTheme(ReaderThemeMode.LIGHT, systemDark = true))

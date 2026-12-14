@@ -32,25 +32,29 @@ internal class CoreRuntime(
     private val mutex = Mutex()
     private var engine: QuickJs? = null
     private var result: String? = null
+    @Volatile
     private var closed = false
     private var wake: Job? = null
     private var generation = 0
 
-    suspend fun evaluate(script: String): String = mutex.withLock {
+    suspend fun evaluate(script: String): String {
         check(!closed) { "QuickJS 运行时已关闭" }
-        withContext(dispatcher) {
-            val js = engine ?: start().also { engine = it }
-            try {
-                // quickjs-kt drains jobs but converts the Promise itself to a diagnostic string.
-                js.evaluate<Any?>("void __winterEvaluate(() => (\n$script\n)).then(__winterResolve)")
-                checkNotNull(result) { "QuickJS 表达式未返回字符串" }
-            } catch (error: CancellationException) {
-                wake?.cancel()
-                engine = null
-                dispose(js)
-                throw error
-            } finally {
-                result = null
+        return withContext(dispatcher) {
+            mutex.withLock {
+                check(!closed) { "QuickJS 运行时已关闭" }
+                val js = engine ?: start().also { engine = it }
+                try {
+                    // quickjs-kt drains jobs but converts the Promise itself to a diagnostic string.
+                    js.evaluate<Any?>("void __winterEvaluate(() => (\n$script\n)).then(__winterResolve)")
+                    checkNotNull(result) { "QuickJS 表达式未返回字符串" }
+                } catch (error: CancellationException) {
+                    wake?.cancel()
+                    engine = null
+                    dispose(js)
+                    throw error
+                } finally {
+                    result = null
+                }
             }
         }
     }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.taskKindToInitialTab
+import kotlinx.coroutines.sync.Mutex
 
 internal const val READER_TAB_SUBTITLES = "subtitles"
 internal const val READER_TAB_OVERVIEW = "overview"
@@ -25,7 +26,8 @@ internal data class ReaderSessionState(
     val input: String = "",
     val clipKey: String = "",
     val activeTab: String = READER_TAB_SUBTITLES,
-    val conversationId: String = ""
+    val conversationId: String = "",
+    val isNewConversation: Boolean = false
 ) {
     fun hasTarget(): Boolean = input.isNotBlank() || clipKey.isNotBlank()
 
@@ -33,15 +35,18 @@ internal data class ReaderSessionState(
         input = input,
         clipKey = clipKey,
         initialTab = normalizeReaderTab(activeTab),
-        conversationId = conversationId
+        conversationId = conversationId,
+        isNewConversation = isNewConversation
     )
 
     fun resolveWithActiveTask(activeTask: Pair<String, String?>?): ReaderSessionState {
         if (activeTask == null) return this
         val (kind, taskConversationId) = activeTask
+        val hasTaskConv = !taskConversationId.isNullOrBlank()
         return copy(
             activeTab = normalizeReaderTab(taskKindToInitialTab(kind)),
-            conversationId = taskConversationId?.takeIf { it.isNotBlank() } ?: conversationId
+            conversationId = if (hasTaskConv) taskConversationId!! else conversationId,
+            isNewConversation = if (hasTaskConv) false else isNewConversation
         )
     }
 
@@ -50,6 +55,7 @@ internal data class ReaderSessionState(
         outState.putString(prefix + KEY_CLIP_KEY, clipKey)
         outState.putString(prefix + KEY_ACTIVE_TAB, normalizeReaderTab(activeTab))
         outState.putString(prefix + KEY_CONVERSATION_ID, conversationId)
+        outState.putBoolean(prefix + KEY_IS_NEW_CONVERSATION, isNewConversation)
     }
 
     companion object {
@@ -58,13 +64,18 @@ internal data class ReaderSessionState(
         private const val KEY_CLIP_KEY = "clip_key"
         private const val KEY_ACTIVE_TAB = "active_tab"
         private const val KEY_CONVERSATION_ID = "conversation_id"
+        private const val KEY_IS_NEW_CONVERSATION = "is_new_conversation"
 
-        fun fromRoute(route: ReaderRoute): ReaderSessionState = ReaderSessionState(
-            input = route.input.trim(),
-            clipKey = route.clipKey.trim(),
-            activeTab = normalizeReaderTab(route.initialTab),
-            conversationId = route.conversationId.trim()
-        )
+        fun fromRoute(route: ReaderRoute): ReaderSessionState {
+            val trimmedConvId = route.conversationId.trim()
+            return ReaderSessionState(
+                input = route.input.trim(),
+                clipKey = route.clipKey.trim(),
+                activeTab = normalizeReaderTab(route.initialTab),
+                conversationId = if (route.isNewConversation) "" else trimmedConvId,
+                isNewConversation = route.isNewConversation && trimmedConvId.isEmpty()
+            )
+        }
 
         fun fromBundle(
             bundle: Bundle?,
@@ -76,22 +87,35 @@ internal data class ReaderSessionState(
             if (input.isEmpty() && clipKey.isEmpty()) return null
             val activeTab = normalizeReaderTab(bundle.getString(prefix + KEY_ACTIVE_TAB))
             val conversationId = bundle.getString(prefix + KEY_CONVERSATION_ID).orEmpty().trim()
+            val isNewConversation = bundle.getBoolean(prefix + KEY_IS_NEW_CONVERSATION, false) && conversationId.isEmpty()
             return ReaderSessionState(
                 input = input,
                 clipKey = clipKey,
                 activeTab = activeTab,
-                conversationId = conversationId
+                conversationId = conversationId,
+                isNewConversation = isNewConversation
             )
         }
 
         val Saver: Saver<ReaderSessionState, Any> = listSaver<ReaderSessionState, String>(
-            save = { listOf(it.input, it.clipKey, normalizeReaderTab(it.activeTab), it.conversationId) },
+            save = {
+                listOf(
+                    it.input,
+                    it.clipKey,
+                    normalizeReaderTab(it.activeTab),
+                    it.conversationId,
+                    it.isNewConversation.toString()
+                )
+            },
             restore = { values ->
+                val convId = values.getOrElse(3) { "" }
+                val isNew = values.getOrNull(4)?.toBooleanStrictOrNull() == true && convId.isEmpty()
                 ReaderSessionState(
                     input = values.getOrElse(0) { "" },
                     clipKey = values.getOrElse(1) { "" },
                     activeTab = normalizeReaderTab(values.getOrNull(2)),
-                    conversationId = values.getOrElse(3) { "" }
+                    conversationId = convId,
+                    isNewConversation = isNew
                 )
             }
         )
@@ -99,3 +123,5 @@ internal data class ReaderSessionState(
 }
 
 internal val LocalReaderSessionObserver = staticCompositionLocalOf<(ReaderSessionState) -> Unit> { {} }
+internal val LocalReaderConversationTextObserver = staticCompositionLocalOf<(String) -> Unit> { {} }
+internal val LocalReaderNavigationMutex = staticCompositionLocalOf<Mutex?> { null }

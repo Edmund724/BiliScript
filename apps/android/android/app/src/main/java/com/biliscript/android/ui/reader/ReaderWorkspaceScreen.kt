@@ -93,6 +93,7 @@ import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -148,6 +149,8 @@ internal fun ReaderWorkspaceScreen(
     val scope = rememberCoroutineScope()
     val requestNotificationPermission = LocalRequestNotificationPermission.current
     val sessionObserver = LocalReaderSessionObserver.current
+    val conversationTextObserver = LocalReaderConversationTextObserver.current
+    val navigationMutex = LocalReaderNavigationMutex.current
     val snapshot by store.snapshot.collectAsState()
 
     var session by rememberSaveable(stateSaver = ReaderSessionState.Saver) {
@@ -155,16 +158,27 @@ internal fun ReaderWorkspaceScreen(
     }
 
     // Keep session synchronized when caller routes a different video, tab, or conversation.
-    LaunchedEffect(route.input, route.clipKey, route.initialTab, route.conversationId) {
+    LaunchedEffect(route.input, route.clipKey, route.initialTab, route.conversationId, route.isNewConversation) {
         val incoming = ReaderSessionState.fromRoute(route)
         val sameVideo = (incoming.clipKey.isNotBlank() && incoming.clipKey == session.clipKey) ||
             (incoming.clipKey.isBlank() && incoming.input.isNotBlank() && incoming.input == session.input)
         session = if (!sameVideo && incoming.hasTarget()) {
             incoming
         } else {
+            val nextConvId = when {
+                route.isNewConversation -> ""
+                route.conversationId.isNotBlank() -> route.conversationId
+                else -> session.conversationId
+            }
+            val nextIsNew = when {
+                route.isNewConversation -> true
+                route.conversationId.isNotBlank() -> false
+                else -> session.isNewConversation
+            }
             session.copy(
                 activeTab = if (route.initialTab.isNotBlank()) normalizeReaderTab(route.initialTab) else session.activeTab,
-                conversationId = if (route.conversationId.isNotBlank()) route.conversationId else session.conversationId
+                conversationId = nextConvId,
+                isNewConversation = nextIsNew
             )
         }
     }
@@ -219,36 +233,49 @@ internal fun ReaderWorkspaceScreen(
     LaunchedEffect(session.input, session.clipKey) {
         val targetInput = session.input
         val targetClipKey = session.clipKey
-        if (snapshotMatchesTarget(store.snapshot.value, targetInput, targetClipKey)) {
-            val existing = store.snapshot.value
-            if (existing != null) {
-                val updated = session.copy(
-                    input = existing.clip.url.ifBlank { session.input.ifBlank { existing.clip.bvid } },
-                    clipKey = existing.clipKey,
-                    conversationId = session.conversationId.ifBlank { existing.conversationId.orEmpty() }
-                )
-                val resolved = updated.resolveWithActiveTask(store.host.activeTask(existing.clipKey))
-                if (resolved != session) session = resolved
+        suspend fun openIfNeeded() {
+            if (snapshotMatchesTarget(store.snapshot.value, targetInput, targetClipKey)) {
+                val existing = store.snapshot.value
+                if (existing != null) {
+                    val switchedClip = session.clipKey.isNotBlank() && session.clipKey != existing.clipKey
+                    val keepNew = session.isNewConversation && !switchedClip
+                    val updated = session.copy(
+                        input = existing.clip.url.ifBlank { session.input.ifBlank { existing.clip.bvid } },
+                        clipKey = existing.clipKey,
+                        conversationId = if (keepNew) "" else session.conversationId.ifBlank { existing.conversationId.orEmpty() },
+                        isNewConversation = keepNew
+                    )
+                    val resolved = updated.resolveWithActiveTask(store.host.activeTask(existing.clipKey))
+                    if (resolved != session) session = resolved
+                }
+                return
             }
-            return@LaunchedEffect
+            if (targetInput.isBlank()) return
+            loadingVideo = true
+            loadError = null
+            store.openVideo(targetInput)
+                .onSuccess { opened ->
+                    val switchedClip = session.clipKey.isNotBlank() && session.clipKey != opened.clipKey
+                    val keepNew = session.isNewConversation && !switchedClip
+                    val resolved = session.copy(
+                        input = opened.clip.url.ifBlank { targetInput },
+                        clipKey = opened.clipKey,
+                        conversationId = if (keepNew) "" else session.conversationId.ifBlank { opened.conversationId.orEmpty() },
+                        isNewConversation = keepNew
+                    ).resolveWithActiveTask(store.host.activeTask(opened.clipKey))
+                    session = resolved
+                }
+                .onFailure { error ->
+                    loadError = error.message?.takeIf { it.isNotBlank() }
+                        ?: "视频信息加载失败，请检查网络或链接后重试。"
+                }
+            loadingVideo = false
         }
-        if (targetInput.isBlank()) return@LaunchedEffect
-        loadingVideo = true
-        loadError = null
-        store.openVideo(targetInput)
-            .onSuccess { opened ->
-                val resolved = session.copy(
-                    input = opened.clip.url.ifBlank { targetInput },
-                    clipKey = opened.clipKey,
-                    conversationId = session.conversationId.ifBlank { opened.conversationId.orEmpty() }
-                ).resolveWithActiveTask(store.host.activeTask(opened.clipKey))
-                session = resolved
-            }
-            .onFailure { error ->
-                loadError = error.message?.takeIf { it.isNotBlank() }
-                    ?: "视频信息加载失败，请检查网络或链接后重试。"
-            }
-        loadingVideo = false
+        if (navigationMutex != null) {
+            navigationMutex.withLock { openIfNeeded() }
+        } else {
+            openIfNeeded()
+        }
     }
 
     // Report session changes upstream for Activity onSaveInstanceState & ShareActivity handoff.
@@ -261,19 +288,20 @@ internal fun ReaderWorkspaceScreen(
     // Sync local derived state from matchedSnapshot.
     LaunchedEffect(matchedSnapshot) {
         val current = matchedSnapshot ?: return@LaunchedEffect
+        val switchedClip = session.clipKey.isNotBlank() && session.clipKey != current.clipKey
         if (session.clipKey != current.clipKey || session.input.isBlank()) {
+            val keepNew = session.isNewConversation && !switchedClip
             session = session.copy(
                 input = current.clip.url.ifBlank { session.input.ifBlank { current.clip.bvid } },
                 clipKey = current.clipKey,
-                conversationId = session.conversationId.ifBlank { current.conversationId.orEmpty() }
+                conversationId = if (keepNew) "" else session.conversationId.ifBlank { current.conversationId.orEmpty() },
+                isNewConversation = keepNew
             )
         }
         if (current.clip.subtitleBody.isNotEmpty()) {
             loadedSubtitles = current.clip.subtitleBody
         }
-        if (current.secondaryBody.isNotEmpty()) {
-            secondarySubtitles = current.secondaryBody
-        }
+        secondarySubtitles = current.secondaryBody
         if (current.overview != null) {
             liveOverview = current.overview
         }
@@ -281,9 +309,7 @@ internal fun ReaderWorkspaceScreen(
             noteDraft = current.noteDraft
         }
         highlights = current.highlights
-        if (current.activeTasks.isNotEmpty()) {
-            activeTasks = current.activeTasks
-        }
+        activeTasks = current.activeTasks
     }
 
     // Fetch subtitles automatically when tracks exist and subtitleBody is not yet loaded.
@@ -300,25 +326,29 @@ internal fun ReaderWorkspaceScreen(
                 val track = runCatching { JSONObject(raw) }.getOrNull()
                 loadedSubtitles = SubtitleCue.listFromJsonArray(track?.optJSONArray("body"))
                 val secondary = track?.optJSONObject("secondary")
-                if (secondary != null) {
-                    secondarySubtitles = SubtitleCue.listFromJsonArray(secondary.optJSONArray("body"))
-                }
+                secondarySubtitles = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body"))
             }
         subtitleLoading = false
     }
 
     // Load active conversation & list of conversations for this clip.
-    LaunchedEffect(matchedSnapshot?.clipKey, session.conversationId) {
+    LaunchedEffect(matchedSnapshot?.clipKey, session.conversationId, session.isNewConversation) {
         val current = matchedSnapshot ?: return@LaunchedEffect
-        val targetConvId = session.conversationId.ifBlank { current.conversationId.orEmpty() }
-        if (targetConvId.isNotBlank() && session.conversationId != targetConvId) {
+        val targetConvId = if (session.isNewConversation) {
+            ""
+        } else {
+            session.conversationId.ifBlank { current.conversationId.orEmpty() }
+        }
+        if (!session.isNewConversation && targetConvId.isNotBlank() && session.conversationId != targetConvId) {
             session = session.copy(conversationId = targetConvId)
         }
         if (targetConvId.isBlank()) {
             chatMessages = emptyList()
+            conversationTextObserver("")
         } else {
             store.loadConversation(targetConvId).onSuccess { json ->
                 chatMessages = parseChatMessages(json)
+                conversationTextObserver(json?.toString().orEmpty())
             }
         }
         store.listConversations().onSuccess { list ->
@@ -337,9 +367,7 @@ internal fun ReaderWorkspaceScreen(
                     if (event.snapshot.clip.subtitleBody.isNotEmpty()) {
                         loadedSubtitles = event.snapshot.clip.subtitleBody
                     }
-                    if (event.snapshot.secondaryBody.isNotEmpty()) {
-                        secondarySubtitles = event.snapshot.secondaryBody
-                    }
+                    secondarySubtitles = event.snapshot.secondaryBody
                     val chatTask = event.snapshot.activeTasks.firstOrNull { it.kind == "chat" }
                     if (chatTask != null) {
                         chatStreamingText = chatTask.partialText
@@ -417,9 +445,10 @@ internal fun ReaderWorkspaceScreen(
                             activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
                             val convId = event.conversationId.ifBlank { session.conversationId }
                             if (convId.isNotBlank()) {
-                                session = session.copy(conversationId = convId)
+                                session = session.copy(conversationId = convId, isNewConversation = false)
                                 store.loadConversation(convId).onSuccess { json ->
                                     chatMessages = parseChatMessages(json)
+                                    conversationTextObserver(json?.toString().orEmpty())
                                 }
                                 store.listConversations().onSuccess { list ->
                                     conversations = list
@@ -444,6 +473,7 @@ internal fun ReaderWorkspaceScreen(
                             if (convId.isNotBlank()) {
                                 store.loadConversation(convId).onSuccess { json ->
                                     chatMessages = parseChatMessages(json)
+                                    conversationTextObserver(json?.toString().orEmpty())
                                 }
                             }
                         }
@@ -523,7 +553,8 @@ internal fun ReaderWorkspaceScreen(
                     session = session.copy(
                         input = page.input,
                         clipKey = opened.clipKey,
-                        conversationId = opened.conversationId.orEmpty()
+                        conversationId = opened.conversationId.orEmpty(),
+                        isNewConversation = false
                     ).resolveWithActiveTask(store.host.activeTask(opened.clipKey))
                 }
                 .onFailure { error ->
@@ -577,7 +608,7 @@ internal fun ReaderWorkspaceScreen(
         chatStreamingText = ""
         chatStreamingThinking = ""
         chatStreamingProgress = "正在思考"
-        session = session.copy(conversationId = convId)
+        session = session.copy(conversationId = convId, isNewConversation = false)
         val task = ActiveTaskItem(
             requestId = requestId,
             kind = "chat",
@@ -725,16 +756,20 @@ internal fun ReaderWorkspaceScreen(
                                 onSelectConversation = { item ->
                                     session = session.copy(
                                         activeTab = READER_TAB_CHAT,
-                                        conversationId = item.id
+                                        conversationId = item.id,
+                                        isNewConversation = false
                                     )
                                     inlineSubpage = InlineSubpage.NONE
                                 },
                                 onNewConversation = {
                                     session = session.copy(
                                         activeTab = READER_TAB_CHAT,
-                                        conversationId = ""
+                                        conversationId = "",
+                                        isNewConversation = true
                                     )
                                     chatMessages = emptyList()
+                                    chatError = null
+                                    conversationTextObserver("")
                                     inlineSubpage = InlineSubpage.NONE
                                 },
                                 onDeleteConversation = { id ->
@@ -742,8 +777,9 @@ internal fun ReaderWorkspaceScreen(
                                         store.deleteConversation(id)
                                         conversations = conversations.filterNot { it.id == id }
                                         if (session.conversationId == id) {
-                                            session = session.copy(conversationId = "")
+                                            session = session.copy(conversationId = "", isNewConversation = true)
                                             chatMessages = emptyList()
+                                            conversationTextObserver("")
                                         }
                                     }
                                 }
@@ -859,9 +895,10 @@ internal fun ReaderWorkspaceScreen(
                     }
                 },
                 {
-                    session = session.copy(conversationId = "")
+                    session = session.copy(conversationId = "", isNewConversation = true)
                     chatMessages = emptyList()
                     chatError = null
+                    conversationTextObserver("")
                 },
                 onRequestFullSheet
             )
@@ -1497,7 +1534,7 @@ private fun WideDualPaneBody(
 
             Box(
                 modifier = Modifier
-                    .width(20.dp)
+                    .width(BiliScriptTouchMin)
                     .fillMaxHeight()
                     .background(colors.canvas)
                     .pointerInput(totalWidthPx) {

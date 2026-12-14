@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
 import com.biliscript.android.auth.registerAuthCommands
+import com.biliscript.android.export.ConfigBackupExporter
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.store.WindowCoordinator
 import com.biliscript.android.ui.auth.registerAuthFeature
@@ -29,10 +30,9 @@ import com.biliscript.android.ui.navigation.ActiveReaderObserverState
 import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.MainLaunchRequest
-import com.biliscript.android.ui.navigation.OPEN_MAIN_READER
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.SyncSystemBars
-import com.biliscript.android.ui.navigation.taskKindToInitialTab
+import com.biliscript.android.ui.navigation.parseMainLaunchIntent
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
 import com.biliscript.android.ui.reader.ReaderSessionState
 import com.biliscript.android.ui.reader.applyResponsiveOrientation
@@ -171,6 +171,7 @@ open class MainActivity : ComponentActivity() {
             LaunchedEffect(store) {
                 store.refreshSettings()
                 launch(Dispatchers.IO) {
+                    runCatching { ConfigBackupExporter.cleanupExpiredExports(applicationContext) }
                     app.authManager.initialize(store)
                     if (app.authManager.hasStoredSession()) {
                         runCatching { app.authManager.ensureSessionFresh(store = store) }
@@ -249,36 +250,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun handleLaunchIntent(intent: Intent?) {
-        if (intent == null) return
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-
-        val request = when {
-            intent.action == OPEN_READER_TASK &&
-                intent.component?.className == READER_TASK_ACTIVITY -> {
-                val input = intent.getStringExtra("input")?.takeIf { it.isNotBlank() } ?: return
-                MainLaunchRequest(
-                    requestId = nextLaunchId.incrementAndGet(),
-                    input = input,
-                    clipKey = intent.getStringExtra("clipKey").orEmpty(),
-                    initialTab = taskKindToInitialTab(intent.getStringExtra("kind")),
-                    conversationId = intent.getStringExtra("conversationId").orEmpty()
-                )
-            }
-            intent.action == OPEN_MAIN_READER -> {
-                val input = intent.getStringExtra("input").orEmpty().trim()
-                val clipKey = intent.getStringExtra("clipKey").orEmpty().trim()
-                if (input.isEmpty() && clipKey.isEmpty()) return
-                val explicitTab = intent.getStringExtra("initialTab")?.takeIf { it.isNotBlank() }
-                MainLaunchRequest(
-                    requestId = nextLaunchId.incrementAndGet(),
-                    input = input,
-                    clipKey = clipKey,
-                    initialTab = explicitTab ?: taskKindToInitialTab(intent.getStringExtra("kind")),
-                    conversationId = intent.getStringExtra("conversationId").orEmpty()
-                )
-            }
-            else -> return
-        }
+        val request = parseMainLaunchIntent(intent, nextLaunchId.incrementAndGet()) ?: return
 
         setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
         (application as ReaderApplication).windowCoordinator.closeActiveShareWindow()

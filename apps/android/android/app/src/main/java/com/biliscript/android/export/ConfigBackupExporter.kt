@@ -217,6 +217,15 @@ internal object ConfigBackupExporter {
         return count
     }
 
+    fun cleanupExpiredExports(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = CONFIG_EXPORT_FILE_TTL_MS
+    ): Int {
+        val exportsDir = File(context.cacheDir, CONFIG_EXPORTS_DIR_NAME)
+        return cleanExpiredExports(exportsDir, nowMillis, maxAgeMs)
+    }
+
     fun cleanExpiredExports(
         exportsDir: File,
         nowMillis: Long = System.currentTimeMillis(),

@@ -2,25 +2,26 @@ package com.biliscript.android
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -70,6 +71,7 @@ class OnboardingHomeAndLibraryTest {
         try {
             block(store, prefs)
         } finally {
+            runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
             context.deleteDatabase(database)
@@ -148,7 +150,11 @@ class OnboardingHomeAndLibraryTest {
             composeRule.onNodeWithText("伴读方式").assertIsDisplayed()
 
             composeRule.onNodeWithTag("onboarding_finish_button").performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.onboarded }
+            composeRule.waitUntil(10_000) {
+                store.settingsLoaded.value &&
+                    store.settings.value.onboarded &&
+                    composeRule.onAllNodesWithTag("home_screen").fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
 
             assertTrue(prefs.read().onboarded)
@@ -186,7 +192,11 @@ class OnboardingHomeAndLibraryTest {
                 .assertHeightIsAtLeast(44.dp)
                 .performClick()
 
-            composeRule.waitUntil(5_000) { store.settings.value.onboarded }
+            composeRule.waitUntil(10_000) {
+                store.settingsLoaded.value &&
+                    store.settings.value.onboarded &&
+                    composeRule.onAllNodesWithTag("home_screen").fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
             assertTrue(prefs.read().onboarded)
         }
@@ -304,8 +314,10 @@ class OnboardingHomeAndLibraryTest {
     @Test
     fun homeSwitchesToTwoColumnLayoutAtWideWidth() {
         composeRule.setContent {
-            BiliScriptTheme(mode = ReaderThemeMode.DARK, palette = ReaderPalette.FLYME) {
-                Box(modifier = Modifier.width(640.dp)) {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(720.dp, 900.dp))
+            ) {
+                BiliScriptTheme(mode = ReaderThemeMode.DARK, palette = ReaderPalette.FLYME) {
                     HomeScreenContent(
                         videoInput = "",
                         onVideoInputChange = {},
