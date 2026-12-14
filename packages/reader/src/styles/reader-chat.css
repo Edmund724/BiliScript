@@ -9,6 +9,9 @@
 #biliscript-reading-view .markdown-body pre::-webkit-scrollbar,
 #biliscript-reading-view .markdown-body .biliscript-md-table-scroll::-webkit-scrollbar,
 #biliscript-reading-view .biliscript-reading-chat #biliscript-reading-chat-input::-webkit-scrollbar,
+#biliscript-reading-view .biliscript-reading-chat-batch-popover::-webkit-scrollbar,
+#biliscript-reading-view .biliscript-reading-chat-batch-popover .chat-batch-textarea::-webkit-scrollbar,
+#biliscript-reading-view .biliscript-reading-chat .chat-batch-summary-list::-webkit-scrollbar,
 .chat-text-viewer-body::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -25,6 +28,9 @@
 #biliscript-reading-view .markdown-body pre::-webkit-scrollbar-track,
 #biliscript-reading-view .markdown-body .biliscript-md-table-scroll::-webkit-scrollbar-track,
 #biliscript-reading-view .biliscript-reading-chat #biliscript-reading-chat-input::-webkit-scrollbar-track,
+#biliscript-reading-view .biliscript-reading-chat-batch-popover::-webkit-scrollbar-track,
+#biliscript-reading-view .biliscript-reading-chat-batch-popover .chat-batch-textarea::-webkit-scrollbar-track,
+#biliscript-reading-view .biliscript-reading-chat .chat-batch-summary-list::-webkit-scrollbar-track,
 .chat-text-viewer-body::-webkit-scrollbar-track {
   background: transparent;
 }
@@ -40,6 +46,9 @@
 #biliscript-reading-view .markdown-body pre::-webkit-scrollbar-thumb,
 #biliscript-reading-view .markdown-body .biliscript-md-table-scroll::-webkit-scrollbar-thumb,
 #biliscript-reading-view .biliscript-reading-chat #biliscript-reading-chat-input::-webkit-scrollbar-thumb,
+#biliscript-reading-view .biliscript-reading-chat-batch-popover::-webkit-scrollbar-thumb,
+#biliscript-reading-view .biliscript-reading-chat-batch-popover .chat-batch-textarea::-webkit-scrollbar-thumb,
+#biliscript-reading-view .biliscript-reading-chat .chat-batch-summary-list::-webkit-scrollbar-thumb,
 .chat-text-viewer-body::-webkit-scrollbar-thumb {
   background: var(--biliscript-reader-faint);
   border: 2px solid transparent;
@@ -58,6 +67,9 @@
 #biliscript-reading-view .markdown-body pre::-webkit-scrollbar-thumb:hover,
 #biliscript-reading-view .markdown-body .biliscript-md-table-scroll::-webkit-scrollbar-thumb:hover,
 #biliscript-reading-view .biliscript-reading-chat #biliscript-reading-chat-input::-webkit-scrollbar-thumb:hover,
+#biliscript-reading-view .biliscript-reading-chat-batch-popover::-webkit-scrollbar-thumb:hover,
+#biliscript-reading-view .biliscript-reading-chat-batch-popover .chat-batch-textarea::-webkit-scrollbar-thumb:hover,
+#biliscript-reading-view .biliscript-reading-chat .chat-batch-summary-list::-webkit-scrollbar-thumb:hover,
 .chat-text-viewer-body::-webkit-scrollbar-thumb:hover {
   background: var(--biliscript-reader-muted);
   border: 2px solid transparent;
@@ -75,6 +87,9 @@
 #biliscript-reading-view .markdown-body pre::-webkit-scrollbar-button,
 #biliscript-reading-view .markdown-body .biliscript-md-table-scroll::-webkit-scrollbar-button,
 #biliscript-reading-view .biliscript-reading-chat #biliscript-reading-chat-input::-webkit-scrollbar-button,
+#biliscript-reading-view .biliscript-reading-chat-batch-popover::-webkit-scrollbar-button,
+#biliscript-reading-view .biliscript-reading-chat-batch-popover .chat-batch-textarea::-webkit-scrollbar-button,
+#biliscript-reading-view .biliscript-reading-chat .chat-batch-summary-list::-webkit-scrollbar-button,
 .chat-text-viewer-body::-webkit-scrollbar-button {
   display: none;
   width: 0;
@@ -1016,7 +1031,9 @@
     .biliscript-reading-chat .chat-model-list,
     .markdown-body pre,
     .markdown-body .biliscript-md-table-scroll,
-    .biliscript-reading-chat #biliscript-reading-chat-input {
+    .biliscript-reading-chat #biliscript-reading-chat-input,
+    .biliscript-reading-chat-batch-popover,
+    .biliscript-reading-chat-batch-popover .chat-batch-textarea {
       scrollbar-width: thin;
       scrollbar-color: var(--biliscript-reader-faint) transparent;
     }
