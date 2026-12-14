@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -28,6 +29,10 @@ import com.biliscript.android.ui.navigation.OPEN_MAIN_READER
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.SyncSystemBars
 import com.biliscript.android.ui.navigation.taskKindToInitialTab
+import com.biliscript.android.ui.reader.LocalReaderSessionObserver
+import com.biliscript.android.ui.reader.ReaderSessionState
+import com.biliscript.android.ui.reader.applyResponsiveOrientation
+import com.biliscript.android.ui.reader.registerReaderFeature
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,6 +40,11 @@ import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.atomic.AtomicLong
 
 class ReaderApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        registerReaderFeature()
+    }
+
     internal val keepAlive by lazy { AndroidKeepAlive(this) }
     internal val reader by lazy { ReaderHost(this, keepAlive = keepAlive) }
     internal val bootstrapPrefs by lazy { UiBootstrapPrefs(this) }
@@ -69,6 +79,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
     private var requestedNotifications = false
     private var visible = false
+    private var lastSavedSession: ReaderSessionState? = null
 
     internal val activeTitle = renderedTitle.asStateFlow()
     internal val activeConversationText = renderedConversationText.asStateFlow()
@@ -88,6 +99,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyResponsiveOrientation()
         enableEdgeToEdge()
         val app = application as ReaderApplication
         notificationPermissionLauncher = registerForActivityResult(
@@ -96,6 +108,24 @@ open class MainActivity : ComponentActivity() {
             if (granted) app.keepAlive.refreshNotifications()
         }
         handleLaunchIntent(intent)
+        if (savedInstanceState != null && pendingLaunchRequest.value == null) {
+            val saved = ReaderSessionState.fromBundle(savedInstanceState)
+            if (saved != null && saved.hasTarget()) {
+                val resolved = if (saved.clipKey.isNotBlank()) {
+                    saved.resolveWithActiveTask(app.reader.activeTask(saved.clipKey))
+                } else {
+                    saved
+                }
+                lastSavedSession = resolved
+                pendingLaunchRequest.value = MainLaunchRequest(
+                    requestId = nextLaunchId.incrementAndGet(),
+                    input = resolved.input,
+                    clipKey = resolved.clipKey,
+                    initialTab = resolved.activeTab,
+                    conversationId = resolved.conversationId
+                )
+            }
+        }
 
         setContent {
             val bootstrap = remember { app.bootstrapPrefs.read() }
@@ -114,7 +144,10 @@ open class MainActivity : ComponentActivity() {
             ) {
                 SyncSystemBars(isDark = BiliScriptTheme.isDark)
                 CompositionLocalProvider(
-                    LocalRequestNotificationPermission provides ::requestNotificationPermissionIfNeeded
+                    LocalRequestNotificationPermission provides ::requestNotificationPermissionIfNeeded,
+                    LocalReaderSessionObserver provides { session ->
+                        lastSavedSession = session.takeIf { it.hasTarget() }
+                    }
                 ) {
                     AppNavHost(
                         store = store,
@@ -133,11 +166,29 @@ open class MainActivity : ComponentActivity() {
                             activeReaderRoute.value = state.route
                             renderedTitle.value = state.title
                             renderedConversationText.value = state.conversationText
+                            val currentRoute = state.route
+                            if (currentRoute == null) {
+                                lastSavedSession = null
+                            } else if (lastSavedSession == null) {
+                                lastSavedSession = ReaderSessionState.fromRoute(currentRoute)
+                            }
                         }
                     )
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (activeReaderRoute.value != null) {
+            lastSavedSession?.takeIf { it.hasTarget() }?.writeToBundle(outState)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyResponsiveOrientation(newConfig)
     }
 
     override fun onNewIntent(intent: Intent) {

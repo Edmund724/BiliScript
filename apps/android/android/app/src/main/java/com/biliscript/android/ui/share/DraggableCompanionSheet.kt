@@ -1,0 +1,364 @@
+package com.biliscript.android.ui.share
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import com.biliscript.android.ui.theme.BiliScriptRadius
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+internal enum class CompanionSheetDetent {
+    Half,
+    Full
+}
+
+internal const val COMPANION_SHEET_HALF_HEIGHT_FRACTION = 0.70f
+private const val COMPANION_SHEET_HALF_TOP_FRACTION = 1f - COMPANION_SHEET_HALF_HEIGHT_FRACTION
+private const val DISMISS_REMAINING_FRACTION = 0.28f
+private const val FLING_VELOCITY_THRESHOLD_PX = 1200f
+
+@Composable
+internal fun DraggableCompanionSheet(
+    detent: CompanionSheetDetent,
+    onDetentChange: (CompanionSheetDetent) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    imeVisibleOverride: Boolean? = null,
+    content: @Composable (requestFullSheet: () -> Unit) -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
+    val currentDetent by rememberUpdatedState(detent)
+    val currentOnDetentChange by rememberUpdatedState(onDetentChange)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val imeVisible = imeVisibleOverride ?: (imeBottomPx > 0)
+
+    LaunchedEffect(imeVisible) {
+        if (imeVisible && currentDetent != CompanionSheetDetent.Full) {
+            currentOnDetentChange(CompanionSheetDetent.Full)
+        }
+    }
+
+    val requestFullSheet = remember {
+        {
+            if (currentDetent != CompanionSheetDetent.Full) {
+                currentOnDetentChange(CompanionSheetDetent.Full)
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("companion_sheet_root")
+    ) {
+        val viewportHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val fullOffsetPx = 0f
+        val halfOffsetPx = viewportHeightPx * COMPANION_SHEET_HALF_TOP_FRACTION
+        val dismissThresholdPx = halfOffsetPx + (viewportHeightPx - halfOffsetPx) * DISMISS_REMAINING_FRACTION
+
+        val offsetY = remember {
+            Animatable(if (detent == CompanionSheetDetent.Full) fullOffsetPx else halfOffsetPx)
+        }
+        var dragging by remember { mutableStateOf(false) }
+        var dismissed by remember { mutableStateOf(false) }
+
+        val settleSpec = remember {
+            spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        }
+
+        suspend fun dismissWithAnimation() {
+            if (dismissed) return
+            dismissed = true
+            offsetY.animateTo(viewportHeightPx, settleSpec)
+            currentOnDismiss()
+        }
+
+        suspend fun settleSheet(velocityY: Float) {
+            if (dismissed) return
+            val current = offsetY.value
+            val nextTarget = when {
+                velocityY < -FLING_VELOCITY_THRESHOLD_PX -> CompanionSheetDetent.Full
+                velocityY > FLING_VELOCITY_THRESHOLD_PX -> {
+                    if (currentDetent == CompanionSheetDetent.Full && current < dismissThresholdPx) {
+                        CompanionSheetDetent.Half
+                    } else {
+                        null
+                    }
+                }
+                current < halfOffsetPx * 0.5f -> CompanionSheetDetent.Full
+                current > dismissThresholdPx -> null
+                else -> CompanionSheetDetent.Half
+            }
+            if (nextTarget == null) {
+                dismissWithAnimation()
+            } else {
+                currentOnDetentChange(nextTarget)
+                val targetPx = if (nextTarget == CompanionSheetDetent.Full) fullOffsetPx else halfOffsetPx
+                offsetY.animateTo(targetPx, settleSpec)
+            }
+        }
+
+        LaunchedEffect(detent, viewportHeightPx) {
+            if (dragging || dismissed) return@LaunchedEffect
+            val targetPx = if (detent == CompanionSheetDetent.Full) fullOffsetPx else halfOffsetPx
+            if (abs(offsetY.value - targetPx) > 0.5f) {
+                offsetY.animateTo(targetPx, settleSpec)
+            }
+        }
+
+        var childConsumedScrollInGesture by remember { mutableStateOf(false) }
+        var nestedSheetDragActive by remember { mutableStateOf(false) }
+
+        val nestedScrollConnection = remember(viewportHeightPx, halfOffsetPx, dismissThresholdPx) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput || dismissed) return Offset.Zero
+                    if (nestedSheetDragActive && available.y < 0f) {
+                        val restingOffset = if (currentDetent == CompanionSheetDetent.Full) fullOffsetPx else halfOffsetPx
+                        if (offsetY.value > restingOffset) {
+                            val next = (offsetY.value + available.y).coerceAtLeast(restingOffset)
+                            val delta = next - offsetY.value
+                            scope.launch { offsetY.snapTo(next) }
+                            return Offset(0f, delta)
+                        }
+                    }
+                    return Offset.Zero
+                }
+
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource
+                ): Offset {
+                    if (source != NestedScrollSource.UserInput || dismissed) return Offset.Zero
+                    if (abs(consumed.y) > 0.5f) {
+                        childConsumedScrollInGesture = true
+                        return Offset.Zero
+                    }
+                    if (!childConsumedScrollInGesture && available.y > 0f) {
+                        nestedSheetDragActive = true
+                        dragging = true
+                        val next = (offsetY.value + available.y).coerceIn(fullOffsetPx, viewportHeightPx)
+                        val delta = next - offsetY.value
+                        scope.launch { offsetY.snapTo(next) }
+                        return Offset(0f, delta)
+                    }
+                    return Offset.Zero
+                }
+
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    val wasSheetDrag = nestedSheetDragActive
+                    nestedSheetDragActive = false
+                    childConsumedScrollInGesture = false
+                    if (wasSheetDrag) {
+                        dragging = false
+                        settleSheet(available.y)
+                        return available
+                    }
+                    return Velocity.Zero
+                }
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                    childConsumedScrollInGesture = false
+                    if (nestedSheetDragActive) {
+                        nestedSheetDragActive = false
+                        dragging = false
+                        settleSheet(available.y)
+                    }
+                    return Velocity.Zero
+                }
+            }
+        }
+
+        val clampedOffset = offsetY.value.coerceIn(0f, viewportHeightPx)
+        val visibleProgress = ((viewportHeightPx - clampedOffset) / (viewportHeightPx - halfOffsetPx).coerceAtLeast(1f))
+            .coerceIn(0f, 1f)
+        val expandFraction = (1f - (clampedOffset / halfOffsetPx.coerceAtLeast(1f))).coerceIn(0f, 1f)
+        val dismissTranslationPx = (clampedOffset - halfOffsetPx).coerceAtLeast(0f)
+        val sheetHeightPx = (viewportHeightPx - clampedOffset.coerceAtMost(halfOffsetPx)).coerceAtLeast(1f)
+        val sheetHeightDp = with(density) { sheetHeightPx.toDp() }
+        val topCornerDp = BiliScriptRadius.panel * (1f - expandFraction)
+        val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+        val topSafeInsetDp = with(density) { (statusBarTopPx * expandFraction).toDp() }
+
+        // Scrim behind the companion overlay: tapping dismisses overlay & removes task.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.scrim.copy(alpha = colors.scrim.alpha * visibleProgress))
+                .semantics {
+                    contentDescription = "关闭伴读浮层"
+                    role = Role.Button
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = "关闭伴读浮层"
+                ) {
+                    scope.launch { dismissWithAnimation() }
+                }
+                .testTag("companion_sheet_scrim")
+        )
+
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(sheetHeightDp)
+                .offset { IntOffset(0, dismissTranslationPx.roundToInt()) }
+                .nestedScroll(nestedScrollConnection)
+                .semantics {
+                    stateDescription = if (detent == CompanionSheetDetent.Full) "full" else "half"
+                }
+                .testTag("companion_sheet_surface"),
+            shape = RoundedCornerShape(topStart = topCornerDp, topEnd = topCornerDp),
+            color = colors.canvas,
+            contentColor = colors.textPrimary,
+            tonalElevation = 0.dp,
+            shadowElevation = if (colors.isEditorial) 4.dp else 8.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = topSafeInsetDp)
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
+                // 44dp+ draggable header area with centered 36dp×4dp handle pill.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = BiliScriptTouchMin)
+                        .background(colors.card)
+                        .pointerInput(viewportHeightPx, halfOffsetPx, dismissThresholdPx) {
+                            val tracker = VelocityTracker()
+                            var trackedY = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    dragging = true
+                                    trackedY = offsetY.value
+                                    tracker.resetTracking()
+                                },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    trackedY = (trackedY + dragAmount).coerceIn(fullOffsetPx, viewportHeightPx)
+                                    tracker.addPosition(change.uptimeMillis, Offset(0f, trackedY))
+                                    val targetY = trackedY
+                                    scope.launch {
+                                        offsetY.snapTo(targetY)
+                                    }
+                                },
+                                onDragCancel = {
+                                    dragging = false
+                                    scope.launch { settleSheet(0f) }
+                                },
+                                onDragEnd = {
+                                    dragging = false
+                                    val velocityY = runCatching { tracker.calculateVelocity().y }.getOrDefault(0f)
+                                    scope.launch { settleSheet(velocityY) }
+                                }
+                            )
+                        }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel = if (detent == CompanionSheetDetent.Full) "收起到 70%" else "展开全屏"
+                        ) {
+                            val next = if (currentDetent == CompanionSheetDetent.Full) {
+                                CompanionSheetDetent.Half
+                            } else {
+                                CompanionSheetDetent.Full
+                            }
+                            currentOnDetentChange(next)
+                        }
+                        .semantics {
+                            contentDescription = if (detent == CompanionSheetDetent.Full) {
+                                "拖拽或点击收起伴读浮层"
+                            } else {
+                                "拖拽或点击展开全屏伴读"
+                            }
+                        }
+                        .testTag("companion_sheet_handle"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(colors.textFaint.copy(alpha = 0.45f))
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    content(requestFullSheet)
+                }
+            }
+        }
+    }
+}

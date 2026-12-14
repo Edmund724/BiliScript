@@ -1,0 +1,1567 @@
+package com.biliscript.android.ui.reader
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.biliscript.android.model.ActiveTaskItem
+import com.biliscript.android.model.ConversationSummaryModel
+import com.biliscript.android.model.HighlightItem
+import com.biliscript.android.model.OverviewAnalysisModel
+import com.biliscript.android.model.ReaderSnapshotModel
+import com.biliscript.android.model.ReaderUiEvent
+import com.biliscript.android.model.SubtitleCue
+import com.biliscript.android.model.VideoPageItem
+import com.biliscript.android.openPlayer
+import com.biliscript.android.playbackUri
+import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
+import com.biliscript.android.ui.navigation.ReaderRoute
+import com.biliscript.android.ui.navigation.findActivity
+import com.biliscript.android.ui.navigation.taskKindToInitialTab
+import com.biliscript.android.ui.theme.BiliPrimaryButton
+import com.biliscript.android.ui.theme.BiliScriptRadius
+import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.android.ui.theme.BiliSegmentOption
+import com.biliscript.android.ui.theme.BiliSegmentedControl
+import com.biliscript.android.ui.theme.BiliSurfaceCard
+import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.tabularNumberStyle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+internal const val WIDE_SPLIT_DEFAULT = 0.5f
+internal const val WIDE_SPLIT_MIN = 0.30f
+internal const val WIDE_SPLIT_MAX = 0.70f
+
+private enum class InlineSubpage {
+    NONE,
+    NOTES,
+    CONVERSATION_HISTORY
+}
+
+internal fun snapshotMatchesTarget(
+    snapshot: ReaderSnapshotModel?,
+    targetInput: String,
+    targetClipKey: String
+): Boolean {
+    if (snapshot == null) return false
+    if (targetClipKey.isNotBlank()) return snapshot.clipKey == targetClipKey
+    if (targetInput.isBlank()) return true
+    val normalized = targetInput.trim()
+    if (snapshot.clip.url == normalized || snapshot.clip.bvid.equals(normalized, ignoreCase = true)) {
+        return true
+    }
+    if (snapshot.clip.aid > 0L && normalized.equals("av${snapshot.clip.aid}", ignoreCase = true)) {
+        return true
+    }
+    if (snapshot.clip.bvid.isNotBlank() && normalized.contains(snapshot.clip.bvid, ignoreCase = true)) {
+        val pageMatch = Regex("""[?&]p=(\d+)""").find(normalized)?.groupValues?.get(1)?.toIntOrNull()
+        if (pageMatch == null || pageMatch == snapshot.clip.pageIndex) return true
+    }
+    return false
+}
+
+@Composable
+internal fun ReaderWorkspaceScreen(
+    route: ReaderRoute,
+    store: ReaderStore,
+    onBack: () -> Unit,
+    onOpenSettings: (initialGroup: String) -> Unit,
+    onOpenAuthLogin: () -> Unit,
+    modifier: Modifier = Modifier,
+    applySystemInsets: Boolean = true,
+    onTransferToMain: (() -> Unit)? = null,
+    onOpenNotesExternal: (() -> Unit)? = null,
+    onOpenConversationHistoryExternal: (() -> Unit)? = null,
+    onRequestFullSheet: () -> Unit = {},
+    panelSlots: ReaderPanelSlots = remember { ReaderPanelSlots() }
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val requestNotificationPermission = LocalRequestNotificationPermission.current
+    val sessionObserver = LocalReaderSessionObserver.current
+    val snapshot by store.snapshot.collectAsState()
+
+    var session by rememberSaveable(stateSaver = ReaderSessionState.Saver) {
+        mutableStateOf(ReaderSessionState.fromRoute(route))
+    }
+
+    // Keep session synchronized when caller routes a different video, tab, or conversation.
+    LaunchedEffect(route.input, route.clipKey, route.initialTab, route.conversationId) {
+        val incoming = ReaderSessionState.fromRoute(route)
+        val sameVideo = (incoming.clipKey.isNotBlank() && incoming.clipKey == session.clipKey) ||
+            (incoming.clipKey.isBlank() && incoming.input.isNotBlank() && incoming.input == session.input)
+        session = if (!sameVideo && incoming.hasTarget()) {
+            incoming
+        } else {
+            session.copy(
+                activeTab = if (route.initialTab.isNotBlank()) normalizeReaderTab(route.initialTab) else session.activeTab,
+                conversationId = if (route.conversationId.isNotBlank()) route.conversationId else session.conversationId
+            )
+        }
+    }
+
+    // On initial mount or recreation, inspect active background tasks for this clipKey.
+    LaunchedEffect(session.clipKey) {
+        val key = session.clipKey
+        if (key.isBlank()) return@LaunchedEffect
+        val activeTask = store.host.activeTask(key)
+        if (activeTask != null) {
+            session = session.resolveWithActiveTask(activeTask)
+        }
+    }
+
+    var loadingVideo by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var playerError by remember { mutableStateOf<String?>(null) }
+    var subtitleLoading by remember { mutableStateOf(false) }
+    var subtitleSearchQuery by rememberSaveable { mutableStateOf("") }
+    var loadedSubtitles by remember(session.clipKey) { mutableStateOf<List<SubtitleCue>>(emptyList()) }
+    var secondarySubtitles by remember(session.clipKey) { mutableStateOf<List<SubtitleCue>>(emptyList()) }
+    var liveOverview by remember(session.clipKey) { mutableStateOf<OverviewAnalysisModel?>(null) }
+    var activeTasks by remember(session.clipKey) { mutableStateOf<List<ActiveTaskItem>>(emptyList()) }
+    var asrProgress by remember(session.clipKey) { mutableStateOf("") }
+    var overviewStreamingText by remember(session.clipKey) { mutableStateOf("") }
+    var overviewStreamingProgress by remember(session.clipKey) { mutableStateOf("") }
+    var overviewError by remember(session.clipKey) { mutableStateOf<String?>(null) }
+
+    var chatMessages by remember(session.clipKey) { mutableStateOf<List<ChatMessageItem>>(emptyList()) }
+    var conversations by remember(session.clipKey) { mutableStateOf<List<ConversationSummaryModel>>(emptyList()) }
+    var conversationsLoading by remember(session.clipKey) { mutableStateOf(false) }
+    var chatDraftInput by rememberSaveable { mutableStateOf("") }
+    var chatStreamingText by remember(session.clipKey) { mutableStateOf("") }
+    var chatStreamingThinking by remember(session.clipKey) { mutableStateOf("") }
+    var chatStreamingProgress by remember(session.clipKey) { mutableStateOf("") }
+    var chatError by remember(session.clipKey) { mutableStateOf<String?>(null) }
+
+    var noteDraft by remember(session.clipKey) { mutableStateOf("") }
+    var noteDraftDirty by remember(session.clipKey) { mutableStateOf(false) }
+    var noteSaving by remember(session.clipKey) { mutableStateOf(false) }
+    var noteSavedNotice by remember(session.clipKey) { mutableStateOf<String?>(null) }
+    var highlights by remember(session.clipKey) { mutableStateOf<List<HighlightItem>>(emptyList()) }
+
+    var inlineSubpage by remember { mutableStateOf(InlineSubpage.NONE) }
+    var showMultiPagePicker by remember { mutableStateOf(false) }
+
+    val matchedSnapshot = snapshot?.takeIf { current ->
+        snapshotMatchesTarget(current, session.input, session.clipKey)
+    }
+
+    // Open target video automatically on cold launch or process-death restore when store.snapshot is missing or different.
+    LaunchedEffect(session.input, session.clipKey) {
+        val targetInput = session.input
+        val targetClipKey = session.clipKey
+        if (snapshotMatchesTarget(store.snapshot.value, targetInput, targetClipKey)) {
+            val existing = store.snapshot.value
+            if (existing != null) {
+                val updated = session.copy(
+                    input = existing.clip.url.ifBlank { session.input.ifBlank { existing.clip.bvid } },
+                    clipKey = existing.clipKey,
+                    conversationId = session.conversationId.ifBlank { existing.conversationId.orEmpty() }
+                )
+                val resolved = updated.resolveWithActiveTask(store.host.activeTask(existing.clipKey))
+                if (resolved != session) session = resolved
+            }
+            return@LaunchedEffect
+        }
+        if (targetInput.isBlank()) return@LaunchedEffect
+        loadingVideo = true
+        loadError = null
+        store.openVideo(targetInput)
+            .onSuccess { opened ->
+                val resolved = session.copy(
+                    input = opened.clip.url.ifBlank { targetInput },
+                    clipKey = opened.clipKey,
+                    conversationId = session.conversationId.ifBlank { opened.conversationId.orEmpty() }
+                ).resolveWithActiveTask(store.host.activeTask(opened.clipKey))
+                session = resolved
+            }
+            .onFailure { error ->
+                loadError = error.message?.takeIf { it.isNotBlank() }
+                    ?: "视频信息加载失败，请检查网络或链接后重试。"
+            }
+        loadingVideo = false
+    }
+
+    // Report session changes upstream for Activity onSaveInstanceState & ShareActivity handoff.
+    LaunchedEffect(session) {
+        if (session.hasTarget()) {
+            sessionObserver(session)
+        }
+    }
+
+    // Sync local derived state from matchedSnapshot.
+    LaunchedEffect(matchedSnapshot) {
+        val current = matchedSnapshot ?: return@LaunchedEffect
+        if (session.clipKey != current.clipKey || session.input.isBlank()) {
+            session = session.copy(
+                input = current.clip.url.ifBlank { session.input.ifBlank { current.clip.bvid } },
+                clipKey = current.clipKey,
+                conversationId = session.conversationId.ifBlank { current.conversationId.orEmpty() }
+            )
+        }
+        if (current.clip.subtitleBody.isNotEmpty()) {
+            loadedSubtitles = current.clip.subtitleBody
+        }
+        if (current.secondaryBody.isNotEmpty()) {
+            secondarySubtitles = current.secondaryBody
+        }
+        if (current.overview != null) {
+            liveOverview = current.overview
+        }
+        if (!noteDraftDirty) {
+            noteDraft = current.noteDraft
+        }
+        highlights = current.highlights
+        if (current.activeTasks.isNotEmpty()) {
+            activeTasks = current.activeTasks
+        }
+    }
+
+    // Fetch subtitles automatically when tracks exist and subtitleBody is not yet loaded.
+    LaunchedEffect(matchedSnapshot?.clipKey, matchedSnapshot?.clip?.selectedSubtitleId) {
+        val current = matchedSnapshot ?: return@LaunchedEffect
+        if (current.clip.subtitleBody.isNotEmpty()) {
+            loadedSubtitles = current.clip.subtitleBody
+            return@LaunchedEffect
+        }
+        if (current.clip.subtitleTracks.isEmpty()) return@LaunchedEffect
+        subtitleLoading = true
+        store.loadSubtitles(current.clipKey, current.clip.selectedSubtitleId)
+            .onSuccess { raw ->
+                val track = runCatching { JSONObject(raw) }.getOrNull()
+                loadedSubtitles = SubtitleCue.listFromJsonArray(track?.optJSONArray("body"))
+                val secondary = track?.optJSONObject("secondary")
+                if (secondary != null) {
+                    secondarySubtitles = SubtitleCue.listFromJsonArray(secondary.optJSONArray("body"))
+                }
+            }
+        subtitleLoading = false
+    }
+
+    // Load active conversation & list of conversations for this clip.
+    LaunchedEffect(matchedSnapshot?.clipKey, session.conversationId) {
+        val current = matchedSnapshot ?: return@LaunchedEffect
+        val targetConvId = session.conversationId.ifBlank { current.conversationId.orEmpty() }
+        if (targetConvId.isNotBlank() && session.conversationId != targetConvId) {
+            session = session.copy(conversationId = targetConvId)
+        }
+        if (targetConvId.isBlank()) {
+            chatMessages = emptyList()
+        } else {
+            store.loadConversation(targetConvId).onSuccess { json ->
+                chatMessages = parseChatMessages(json)
+            }
+        }
+        store.listConversations().onSuccess { list ->
+            conversations = list
+        }
+    }
+
+    // Subscribe to live clip events from ReaderHost (ASR, translations, overview streaming, chat streaming).
+    LaunchedEffect(matchedSnapshot?.clipKey) {
+        val clipKey = matchedSnapshot?.clipKey ?: return@LaunchedEffect
+        store.subscribeClip(clipKey).collect { event ->
+            when (event) {
+                is ReaderUiEvent.Snapshot -> {
+                    activeTasks = event.snapshot.activeTasks
+                    event.snapshot.overview?.let { liveOverview = it }
+                    if (event.snapshot.clip.subtitleBody.isNotEmpty()) {
+                        loadedSubtitles = event.snapshot.clip.subtitleBody
+                    }
+                    if (event.snapshot.secondaryBody.isNotEmpty()) {
+                        secondarySubtitles = event.snapshot.secondaryBody
+                    }
+                    val chatTask = event.snapshot.activeTasks.firstOrNull { it.kind == "chat" }
+                    if (chatTask != null) {
+                        chatStreamingText = chatTask.partialText
+                        chatStreamingThinking = chatTask.partialThinking
+                        chatStreamingProgress = chatTask.progress
+                    }
+                    val ovTask = event.snapshot.activeTasks.firstOrNull { it.kind == "overview" }
+                    if (ovTask != null) {
+                        overviewStreamingText = ovTask.partialText
+                        overviewStreamingProgress = ovTask.progress
+                    }
+                }
+                is ReaderUiEvent.Progress -> {
+                    val task = activeTasks.firstOrNull { it.requestId == event.requestId }
+                    when (task?.kind) {
+                        "overview" -> overviewStreamingProgress = event.message
+                        "chat" -> chatStreamingProgress = event.message
+                        else -> asrProgress = event.message
+                    }
+                }
+                is ReaderUiEvent.AsrReady -> {
+                    loadedSubtitles = event.body
+                    asrProgress = ""
+                    activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
+                }
+                is ReaderUiEvent.TranslationDelta -> {
+                    val updated = secondarySubtitles.toMutableList()
+                    event.items.forEachIndexed { offset, cue ->
+                        val targetIndex = event.startIndex + offset
+                        while (updated.size <= targetIndex) {
+                            updated.add(SubtitleCue(0.0, 0.0, ""))
+                        }
+                        updated[targetIndex] = cue
+                    }
+                    secondarySubtitles = updated
+                }
+                is ReaderUiEvent.TranslationReady -> {
+                    secondarySubtitles = event.body
+                    activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
+                }
+                is ReaderUiEvent.OverviewDelta -> {
+                    overviewStreamingText += event.text
+                }
+                is ReaderUiEvent.OverviewReady -> {
+                    liveOverview = event.analysis
+                    overviewStreamingText = ""
+                    overviewStreamingProgress = ""
+                    overviewError = null
+                    activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
+                }
+                is ReaderUiEvent.ChatStream -> {
+                    when (event.eventType) {
+                        "reasoning" -> {
+                            chatStreamingProgress = "正在思考"
+                            chatStreamingThinking += event.data
+                        }
+                        "token" -> {
+                            chatStreamingProgress = "正在生成内容"
+                            chatStreamingText += event.data
+                        }
+                        "tool-call" -> {
+                            val label = event.toolQuery?.takeIf { it.isNotBlank() }?.let { "正在检索：$it" }
+                                ?: "正在查询资料"
+                            chatStreamingProgress = label
+                        }
+                        "stream-reset" -> {
+                            chatStreamingThinking = ""
+                            chatStreamingText = ""
+                        }
+                        "done" -> {
+                            chatStreamingText = ""
+                            chatStreamingThinking = ""
+                            chatStreamingProgress = ""
+                            chatError = null
+                            activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
+                            val convId = event.conversationId.ifBlank { session.conversationId }
+                            if (convId.isNotBlank()) {
+                                session = session.copy(conversationId = convId)
+                                store.loadConversation(convId).onSuccess { json ->
+                                    chatMessages = parseChatMessages(json)
+                                }
+                                store.listConversations().onSuccess { list ->
+                                    conversations = list
+                                }
+                            }
+                        }
+                    }
+                }
+                is ReaderUiEvent.Cancelled -> {
+                    val cancelledTask = activeTasks.firstOrNull { it.requestId == event.requestId }
+                    activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
+                    when (cancelledTask?.kind) {
+                        "overview" -> {
+                            overviewStreamingText = ""
+                            overviewStreamingProgress = ""
+                        }
+                        "chat" -> {
+                            chatStreamingText = ""
+                            chatStreamingThinking = ""
+                            chatStreamingProgress = ""
+                            val convId = cancelledTask.conversationId ?: session.conversationId
+                            if (convId.isNotBlank()) {
+                                store.loadConversation(convId).onSuccess { json ->
+                                    chatMessages = parseChatMessages(json)
+                                }
+                            }
+                        }
+                        else -> asrProgress = ""
+                    }
+                }
+                is ReaderUiEvent.Failed -> {
+                    val failedTask = activeTasks.firstOrNull { it.requestId == event.requestId }
+                    activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
+                    when (failedTask?.kind) {
+                        "overview" -> {
+                            overviewError = event.error
+                            overviewStreamingText = ""
+                            overviewStreamingProgress = ""
+                        }
+                        "chat" -> {
+                            chatError = event.error
+                            chatStreamingText = ""
+                            chatStreamingThinking = ""
+                            chatStreamingProgress = ""
+                        }
+                        else -> {
+                            asrProgress = ""
+                            playerError = event.error
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Debounced auto-save for noteDraft edits.
+    LaunchedEffect(matchedSnapshot?.clipKey, noteDraft, noteDraftDirty) {
+        val clipKey = matchedSnapshot?.clipKey ?: return@LaunchedEffect
+        if (!noteDraftDirty) return@LaunchedEffect
+        delay(700L)
+        noteSaving = true
+        store.saveNoteDraft(clipKey, noteDraft)
+            .onSuccess {
+                noteDraftDirty = false
+                noteSavedNotice = "已保存"
+            }
+        noteSaving = false
+    }
+
+    fun jumpToBilibili(seconds: Double?) {
+        playerError = null
+        val clip = matchedSnapshot?.clip ?: return
+        val uri = playbackUri(clip.rawClipJson, seconds)
+        if (uri == null) {
+            playerError = "当前视频缺少有效播放定位信息，无法跳转 B 站客户端。"
+            return
+        }
+        val activity = context.findActivity()
+        if (activity == null || !activity.openPlayer(uri)) {
+            playerError = "未检测到可用的 B 站客户端，请安装或更新后重试。"
+        }
+    }
+
+    fun selectVideoPage(page: VideoPageItem) {
+        showMultiPagePicker = false
+        if (page.input.isBlank()) return
+        scope.launch {
+            loadingVideo = true
+            loadError = null
+            playerError = null
+            store.openVideo(page.input)
+                .onSuccess { opened ->
+                    loadedSubtitles = opened.clip.subtitleBody
+                    secondarySubtitles = opened.secondaryBody
+                    liveOverview = opened.overview
+                    noteDraft = opened.noteDraft
+                    noteDraftDirty = false
+                    highlights = opened.highlights
+                    activeTasks = opened.activeTasks
+                    chatMessages = emptyList()
+                    session = session.copy(
+                        input = page.input,
+                        clipKey = opened.clipKey,
+                        conversationId = opened.conversationId.orEmpty()
+                    ).resolveWithActiveTask(store.host.activeTask(opened.clipKey))
+                }
+                .onFailure { error ->
+                    loadError = error.message?.takeIf { it.isNotBlank() }
+                        ?: "切换分 P 失败，请检查网络连接后重试。"
+                }
+            loadingVideo = false
+        }
+    }
+
+    fun generateOverview() {
+        val clipKey = matchedSnapshot?.clipKey ?: return
+        requestNotificationPermission()
+        overviewError = null
+        overviewStreamingText = ""
+        overviewStreamingProgress = "正在启动概览生成..."
+        val requestId = "overview-${UUID.randomUUID()}"
+        val task = ActiveTaskItem(requestId = requestId, kind = "overview", progress = overviewStreamingProgress)
+        activeTasks = activeTasks.filterNot { it.kind == "overview" } + task
+        scope.launch {
+            store.startTask(
+                JSONObject()
+                    .put("clipKey", clipKey)
+                    .put("kind", "overview")
+                    .put("requestId", requestId)
+            ).onFailure { error ->
+                activeTasks = activeTasks.filterNot { it.requestId == requestId }
+                overviewStreamingProgress = ""
+                overviewError = error.message?.takeIf { it.isNotBlank() }
+                    ?: "无法启动章节概览生成，请在设置中检查 AI 平台配置。"
+            }
+        }
+    }
+
+    fun sendChatMessage() {
+        val clipKey = matchedSnapshot?.clipKey ?: return
+        val prompt = chatDraftInput.trim()
+        if (prompt.isEmpty()) return
+        requestNotificationPermission()
+        chatError = null
+        val convId = session.conversationId.ifBlank { "conv-${UUID.randomUUID()}" }
+        val requestId = "chat-${UUID.randomUUID()}"
+        val nextMessages = chatMessages + ChatMessageItem(role = "user", content = prompt)
+        val payloadMessages = JSONArray().apply {
+            nextMessages.forEach { msg ->
+                put(JSONObject().put("role", msg.role).put("content", msg.content))
+            }
+        }
+        chatMessages = nextMessages
+        chatDraftInput = ""
+        chatStreamingText = ""
+        chatStreamingThinking = ""
+        chatStreamingProgress = "正在思考"
+        session = session.copy(conversationId = convId)
+        val task = ActiveTaskItem(
+            requestId = requestId,
+            kind = "chat",
+            progress = chatStreamingProgress,
+            conversationId = convId
+        )
+        activeTasks = activeTasks.filterNot { it.kind == "chat" } + task
+        scope.launch {
+            store.startTask(
+                JSONObject()
+                    .put("clipKey", clipKey)
+                    .put("kind", "chat")
+                    .put("requestId", requestId)
+                    .put("conversationId", convId)
+                    .put("messages", payloadMessages)
+            ).onFailure { error ->
+                activeTasks = activeTasks.filterNot { it.requestId == requestId }
+                chatStreamingProgress = ""
+                chatError = error.message?.takeIf { it.isNotBlank() }
+                    ?: "无法发送对话请求，请在设置中检查 AI 平台配置。"
+            }
+        }
+    }
+
+    fun cancelTask(requestId: String) {
+        val clipKey = matchedSnapshot?.clipKey ?: return
+        scope.launch {
+            store.cancelTask(clipKey, requestId)
+        }
+    }
+
+    fun saveNoteNow() {
+        val clipKey = matchedSnapshot?.clipKey ?: return
+        scope.launch {
+            noteSaving = true
+            store.saveNoteDraft(clipKey, noteDraft)
+                .onSuccess {
+                    noteDraftDirty = false
+                    noteSavedNotice = "已保存"
+                }
+            noteSaving = false
+        }
+    }
+
+    fun deleteHighlight(id: String) {
+        val clipKey = matchedSnapshot?.clipKey ?: return
+        val updated = highlights.filterNot { it.id == id }
+        highlights = updated
+        scope.launch {
+            store.saveHighlights(clipKey, updated)
+        }
+    }
+
+    val effectiveSubtitles = matchedSnapshot?.clip?.subtitleBody?.takeIf { it.isNotEmpty() } ?: loadedSubtitles
+    val effectiveSecondary = matchedSnapshot?.secondaryBody?.takeIf { it.isNotEmpty() } ?: secondarySubtitles
+    val effectiveOverview = liveOverview ?: matchedSnapshot?.overview
+    val activeConversationTitle = conversations.firstOrNull { it.id == session.conversationId }?.title.orEmpty()
+
+    if (inlineSubpage != InlineSubpage.NONE) {
+        BackHandler {
+            inlineSubpage = InlineSubpage.NONE
+        }
+    }
+
+    if (showMultiPagePicker && matchedSnapshot != null && matchedSnapshot.pages.size > 1) {
+        MultiPagePickerDialog(
+            pages = matchedSnapshot.pages,
+            currentPageIndex = matchedSnapshot.clip.pageIndex,
+            currentCid = matchedSnapshot.clip.cid,
+            onSelectPage = ::selectVideoPage,
+            onDismiss = { showMultiPagePicker = false }
+        )
+    }
+
+    if (inlineSubpage != InlineSubpage.NONE) {
+        val colors = BiliScriptTheme.colors
+        Surface(
+            modifier = modifier
+                .fillMaxSize()
+                .testTag(
+                    if (inlineSubpage == InlineSubpage.NOTES) "reader_inline_notes_page"
+                    else "reader_inline_history_page"
+                ),
+            color = colors.canvas
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Surface(color = colors.card, tonalElevation = 0.dp, shadowElevation = 0.dp) {
+                    Column(
+                        modifier = if (applySystemInsets) Modifier.statusBarsPadding() else Modifier
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = BiliScriptSpacing.sm, vertical = BiliScriptSpacing.xs),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BiliTouchIconButton(
+                                onClick = { inlineSubpage = InlineSubpage.NONE },
+                                contentDescription = "返回阅读"
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = null
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
+                            Text(
+                                text = if (inlineSubpage == InlineSubpage.NOTES) "笔记与摘录" else "对话历史",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = colors.textPrimary
+                            )
+                        }
+                        HorizontalDivider(color = colors.border, thickness = 1.dp)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .let { if (applySystemInsets) it.navigationBarsPadding().imePadding() else it }
+                ) {
+                    when (inlineSubpage) {
+                        InlineSubpage.NOTES -> {
+                            panelSlots.notes(
+                                noteDraft,
+                                {
+                                    noteDraft = it
+                                    noteDraftDirty = true
+                                    noteSavedNotice = null
+                                },
+                                noteSaving,
+                                noteSavedNotice,
+                                highlights,
+                                ::saveNoteNow,
+                                ::deleteHighlight,
+                                { sec -> jumpToBilibili(sec) },
+                                onRequestFullSheet
+                            )
+                        }
+                        InlineSubpage.CONVERSATION_HISTORY -> {
+                            ReaderConversationHistoryPanel(
+                                conversations = conversations,
+                                activeConversationId = session.conversationId,
+                                loading = conversationsLoading,
+                                onSelectConversation = { item ->
+                                    session = session.copy(
+                                        activeTab = READER_TAB_CHAT,
+                                        conversationId = item.id
+                                    )
+                                    inlineSubpage = InlineSubpage.NONE
+                                },
+                                onNewConversation = {
+                                    session = session.copy(
+                                        activeTab = READER_TAB_CHAT,
+                                        conversationId = ""
+                                    )
+                                    chatMessages = emptyList()
+                                    inlineSubpage = InlineSubpage.NONE
+                                },
+                                onDeleteConversation = { id ->
+                                    scope.launch {
+                                        store.deleteConversation(id)
+                                        conversations = conversations.filterNot { it.id == id }
+                                        if (session.conversationId == id) {
+                                            session = session.copy(conversationId = "")
+                                            chatMessages = emptyList()
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        InlineSubpage.NONE -> Unit
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    ReaderWorkspaceContent(
+        snapshot = matchedSnapshot,
+        loadingVideo = loadingVideo,
+        loadError = loadError,
+        playerError = playerError,
+        activeTab = session.activeTab,
+        onSelectTab = { next ->
+            session = session.copy(activeTab = normalizeReaderTab(next))
+        },
+        onRetryLoad = {
+            if (session.input.isNotBlank()) {
+                scope.launch {
+                    loadingVideo = true
+                    loadError = null
+                    store.openVideo(session.input).onFailure { error ->
+                        loadError = error.message ?: "视频加载失败，请重试。"
+                    }
+                    loadingVideo = false
+                }
+            }
+        },
+        onBack = onBack,
+        onOpenMultiPagePicker = { showMultiPagePicker = true },
+        onJumpToBilibili = ::jumpToBilibili,
+        onOpenNotes = {
+            if (onOpenNotesExternal != null) {
+                onOpenNotesExternal()
+            } else {
+                inlineSubpage = InlineSubpage.NOTES
+            }
+        },
+        onOpenSettings = { onOpenSettings("appearance") },
+        onTransferToMain = onTransferToMain,
+        applySystemInsets = applySystemInsets,
+        subtitlesContent = {
+            val clip = matchedSnapshot?.clip ?: return@ReaderWorkspaceContent
+            panelSlots.subtitles(
+                clip,
+                effectiveSubtitles,
+                effectiveSecondary,
+                subtitleLoading,
+                activeTasks.firstOrNull { it.kind == "asr" },
+                asrProgress,
+                subtitleSearchQuery,
+                { subtitleSearchQuery = it },
+                { trackId ->
+                    scope.launch {
+                        subtitleLoading = true
+                        store.loadSubtitles(clip.clipKey, trackId).onSuccess { raw ->
+                            val track = runCatching { JSONObject(raw) }.getOrNull()
+                            loadedSubtitles = SubtitleCue.listFromJsonArray(track?.optJSONArray("body"))
+                            secondarySubtitles = SubtitleCue.listFromJsonArray(
+                                track?.optJSONObject("secondary")?.optJSONArray("body")
+                            )
+                        }
+                        subtitleLoading = false
+                    }
+                },
+                ::cancelTask,
+                { sec -> jumpToBilibili(sec) },
+                onOpenAuthLogin,
+                onRequestFullSheet
+            )
+        },
+        overviewContent = {
+            panelSlots.overview(
+                effectiveOverview,
+                activeTasks.firstOrNull { it.kind == "overview" },
+                overviewStreamingText,
+                overviewStreamingProgress,
+                overviewError,
+                ::generateOverview,
+                ::cancelTask,
+                { sec -> jumpToBilibili(sec) }
+            )
+        },
+        chatContent = {
+            panelSlots.chat(
+                chatMessages,
+                activeConversationTitle,
+                activeTasks.firstOrNull { it.kind == "chat" },
+                chatStreamingText,
+                chatStreamingThinking,
+                chatStreamingProgress,
+                chatDraftInput,
+                { chatDraftInput = it },
+                chatError,
+                ::sendChatMessage,
+                ::cancelTask,
+                {
+                    if (onOpenConversationHistoryExternal != null) {
+                        onOpenConversationHistoryExternal()
+                    } else {
+                        inlineSubpage = InlineSubpage.CONVERSATION_HISTORY
+                        scope.launch {
+                            conversationsLoading = true
+                            store.listConversations().onSuccess { conversations = it }
+                            conversationsLoading = false
+                        }
+                    }
+                },
+                {
+                    session = session.copy(conversationId = "")
+                    chatMessages = emptyList()
+                    chatError = null
+                },
+                onRequestFullSheet
+            )
+        },
+        notesContent = {
+            panelSlots.notes(
+                noteDraft,
+                {
+                    noteDraft = it
+                    noteDraftDirty = true
+                    noteSavedNotice = null
+                },
+                noteSaving,
+                noteSavedNotice,
+                highlights,
+                ::saveNoteNow,
+                ::deleteHighlight,
+                { sec -> jumpToBilibili(sec) },
+                onRequestFullSheet
+            )
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+internal fun ReaderWorkspaceContent(
+    snapshot: ReaderSnapshotModel?,
+    loadingVideo: Boolean,
+    loadError: String?,
+    playerError: String?,
+    activeTab: String,
+    onSelectTab: (String) -> Unit,
+    onRetryLoad: () -> Unit,
+    onBack: () -> Unit,
+    onOpenMultiPagePicker: () -> Unit,
+    onJumpToBilibili: (Double?) -> Unit,
+    onOpenNotes: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onTransferToMain: (() -> Unit)? = null,
+    applySystemInsets: Boolean = true,
+    initialSplitFraction: Float = WIDE_SPLIT_DEFAULT,
+    onSplitFractionChange: (Float) -> Unit = {},
+    subtitlesContent: @Composable () -> Unit,
+    overviewContent: @Composable () -> Unit,
+    chatContent: @Composable () -> Unit,
+    notesContent: @Composable () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = BiliScriptTheme.colors
+    val activeClip = snapshot?.clip
+    val hasMultiPages = (snapshot?.pages?.size ?: 0) > 1
+    val multiPageLabel = if (hasMultiPages) {
+        "P${activeClip?.pageIndex ?: 1}/${snapshot?.pages?.size ?: 1}"
+    } else {
+        ""
+    }
+
+    var wideLeftTab by rememberSaveable {
+        mutableStateOf(
+            if (activeTab == READER_TAB_OVERVIEW) READER_TAB_OVERVIEW else READER_TAB_SUBTITLES
+        )
+    }
+    var wideRightTab by rememberSaveable {
+        mutableStateOf(
+            if (activeTab == READER_TAB_NOTES) READER_TAB_NOTES else READER_TAB_CHAT
+        )
+    }
+    var splitFraction by rememberSaveable {
+        mutableFloatStateOf(initialSplitFraction.coerceIn(WIDE_SPLIT_MIN, WIDE_SPLIT_MAX))
+    }
+
+    LaunchedEffect(activeTab) {
+        when (activeTab) {
+            READER_TAB_SUBTITLES, READER_TAB_OVERVIEW -> wideLeftTab = activeTab
+            READER_TAB_CHAT, READER_TAB_NOTES -> wideRightTab = activeTab
+        }
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("reader_screen"),
+        color = colors.canvas
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val availableWidth = maxWidth
+            val availableHeight = maxHeight
+            val isWide = availableWidth >= WIDE_SCREEN_MIN_WIDTH_DP.dp
+            val isUltraShort = !isWide && availableHeight < ULTRA_SHORT_MAX_HEIGHT_DP.dp
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (isUltraShort) {
+                    UltraShortMergedHeaderBar(
+                        title = activeClip?.title?.ifBlank { "阅读器" }
+                            ?: if (loadingVideo) "加载中..." else "阅读器",
+                        showTitle = availableWidth >= 460.dp,
+                        activeTab = if (activeTab == READER_TAB_NOTES) READER_TAB_SUBTITLES else activeTab,
+                        onSelectTab = onSelectTab,
+                        hasMultiPages = hasMultiPages,
+                        multiPageLabel = multiPageLabel,
+                        canOpenBilibili = activeClip != null,
+                        onBack = onBack,
+                        onOpenMultiPagePicker = onOpenMultiPagePicker,
+                        onOpenBilibili = { onJumpToBilibili(null) },
+                        onOpenNotes = onOpenNotes,
+                        onOpenSettings = onOpenSettings,
+                        onTransferToMain = onTransferToMain,
+                        applyStatusBarPadding = applySystemInsets
+                    )
+                } else {
+                    ReaderTopHeaderBar(
+                        title = activeClip?.title?.ifBlank { "加载中..." }
+                            ?: if (loadingVideo) "加载中..." else "阅读器",
+                        hasMultiPages = hasMultiPages,
+                        multiPageLabel = multiPageLabel,
+                        canOpenBilibili = activeClip != null,
+                        showNotesAction = !isWide,
+                        onBack = onBack,
+                        onOpenMultiPagePicker = onOpenMultiPagePicker,
+                        onOpenBilibili = { onJumpToBilibili(null) },
+                        onOpenNotes = onOpenNotes,
+                        onOpenSettings = onOpenSettings,
+                        onTransferToMain = onTransferToMain,
+                        applyStatusBarPadding = applySystemInsets
+                    )
+                    if (!isWide) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(colors.card)
+                                .padding(
+                                    horizontal = BiliScriptSpacing.lg,
+                                    vertical = BiliScriptSpacing.xs
+                                )
+                                .testTag("reader_stacked_tab_bar")
+                        ) {
+                            BiliSegmentedControl(
+                                options = listOf(
+                                    BiliSegmentOption(READER_TAB_SUBTITLES, "字幕"),
+                                    BiliSegmentOption(READER_TAB_OVERVIEW, "概览"),
+                                    BiliSegmentOption(READER_TAB_CHAT, "对话")
+                                ),
+                                selected = if (activeTab == READER_TAB_NOTES) READER_TAB_SUBTITLES else activeTab,
+                                onSelect = onSelectTab
+                            )
+                        }
+                        HorizontalDivider(color = colors.border, thickness = 1.dp)
+                    }
+                }
+
+                if (!playerError.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.dangerSoft)
+                            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.xs)
+                            .testTag("reader_player_error")
+                    ) {
+                        Text(
+                            text = playerError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.danger
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .let { if (applySystemInsets) it.navigationBarsPadding().imePadding() else it }
+                ) {
+                    when {
+                        loadingVideo && activeClip == null -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(24.dp),
+                                        strokeWidth = 2.dp,
+                                        color = colors.accent
+                                    )
+                                    Text(
+                                        text = "正在加载视频信息...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                            }
+                        }
+                        loadError != null && activeClip == null -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(BiliScriptSpacing.lg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = loadError,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.danger
+                                    )
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    BiliPrimaryButton(
+                                        text = "重新加载",
+                                        onClick = onRetryLoad
+                                    )
+                                }
+                            }
+                        }
+                        activeClip != null && isWide -> {
+                            WideDualPaneBody(
+                                leftTab = wideLeftTab,
+                                rightTab = wideRightTab,
+                                splitFraction = splitFraction,
+                                onSelectLeftTab = { tab ->
+                                    wideLeftTab = tab
+                                    onSelectTab(tab)
+                                },
+                                onSelectRightTab = { tab ->
+                                    wideRightTab = tab
+                                    onSelectTab(tab)
+                                },
+                                onSplitFractionChange = { next ->
+                                    val clamped = next.coerceIn(WIDE_SPLIT_MIN, WIDE_SPLIT_MAX)
+                                    splitFraction = clamped
+                                    onSplitFractionChange(clamped)
+                                },
+                                subtitlesContent = subtitlesContent,
+                                overviewContent = overviewContent,
+                                chatContent = chatContent,
+                                notesContent = notesContent
+                            )
+                        }
+                        activeClip != null -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag(
+                                        if (isUltraShort) "reader_compact_content" else "reader_standard_layout"
+                                    )
+                            ) {
+                                when (activeTab) {
+                                    READER_TAB_OVERVIEW -> overviewContent()
+                                    READER_TAB_CHAT -> chatContent()
+                                    READER_TAB_NOTES -> notesContent()
+                                    else -> subtitlesContent()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderTopHeaderBar(
+    title: String,
+    hasMultiPages: Boolean,
+    multiPageLabel: String,
+    canOpenBilibili: Boolean,
+    showNotesAction: Boolean,
+    onBack: () -> Unit,
+    onOpenMultiPagePicker: () -> Unit,
+    onOpenBilibili: () -> Unit,
+    onOpenNotes: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onTransferToMain: (() -> Unit)?,
+    applyStatusBarPadding: Boolean
+) {
+    val colors = BiliScriptTheme.colors
+    Surface(
+        color = colors.card,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = Modifier.testTag("reader_top_bar")
+    ) {
+        Column(modifier = if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BiliScriptSpacing.xs, vertical = BiliScriptSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BiliTouchIconButton(
+                    onClick = onBack,
+                    contentDescription = "返回",
+                    modifier = Modifier.testTag("reader_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = BiliScriptSpacing.xs)
+                        .testTag("reader_title")
+                )
+                if (hasMultiPages) {
+                    MultiPageChip(
+                        label = multiPageLabel,
+                        onClick = onOpenMultiPagePicker
+                    )
+                }
+                BiliTouchIconButton(
+                    onClick = onOpenBilibili,
+                    contentDescription = "在 B 站打开",
+                    enabled = canOpenBilibili,
+                    tint = colors.accent,
+                    modifier = Modifier.testTag("reader_open_bilibili_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null
+                    )
+                }
+                if (showNotesAction) {
+                    BiliTouchIconButton(
+                        onClick = onOpenNotes,
+                        contentDescription = "笔记",
+                        enabled = canOpenBilibili,
+                        modifier = Modifier.testTag("reader_notes_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EditNote,
+                            contentDescription = null
+                        )
+                    }
+                }
+                if (onTransferToMain != null) {
+                    BiliTouchIconButton(
+                        onClick = onTransferToMain,
+                        contentDescription = "转入主应用",
+                        modifier = Modifier.testTag("reader_transfer_main_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInFull,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                BiliTouchIconButton(
+                    onClick = onOpenSettings,
+                    contentDescription = "设置",
+                    modifier = Modifier.testTag("reader_settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null
+                    )
+                }
+            }
+            HorizontalDivider(color = colors.border, thickness = 1.dp)
+        }
+    }
+}
+
+@Composable
+private fun UltraShortMergedHeaderBar(
+    title: String,
+    showTitle: Boolean,
+    activeTab: String,
+    onSelectTab: (String) -> Unit,
+    hasMultiPages: Boolean,
+    multiPageLabel: String,
+    canOpenBilibili: Boolean,
+    onBack: () -> Unit,
+    onOpenMultiPagePicker: () -> Unit,
+    onOpenBilibili: () -> Unit,
+    onOpenNotes: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onTransferToMain: (() -> Unit)?,
+    applyStatusBarPadding: Boolean
+) {
+    val colors = BiliScriptTheme.colors
+    val tabs = listOf(
+        READER_TAB_SUBTITLES to "字幕",
+        READER_TAB_OVERVIEW to "概览",
+        READER_TAB_CHAT to "对话"
+    )
+    Surface(
+        color = colors.card,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = Modifier.testTag("reader_compact_merged_bar")
+    ) {
+        Column(modifier = if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .padding(horizontal = BiliScriptSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BiliTouchIconButton(
+                    onClick = onBack,
+                    contentDescription = "返回",
+                    modifier = Modifier.testTag("reader_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(BiliScriptRadius.md))
+                            .background(colors.surface2)
+                            .padding(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        tabs.forEach { (value, label) ->
+                            val selected = value == activeTab
+                            val itemShape = RoundedCornerShape(BiliScriptRadius.sm)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .heightIn(min = BiliScriptTouchMin)
+                                    .clip(itemShape)
+                                    .background(if (selected) colors.accentSoft else Color.Transparent, itemShape)
+                                    .selectable(
+                                        selected = selected,
+                                        role = Role.Tab,
+                                        onClick = { if (!selected) onSelectTab(value) }
+                                    )
+                                    .padding(horizontal = BiliScriptSpacing.sm)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = if (selected) colors.accent else colors.textSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    if (showTitle) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .padding(horizontal = BiliScriptSpacing.xs)
+                                .testTag("reader_title")
+                        )
+                    }
+                    if (hasMultiPages) {
+                        MultiPageChip(
+                            label = multiPageLabel,
+                            onClick = onOpenMultiPagePicker
+                        )
+                    }
+                }
+                BiliTouchIconButton(
+                    onClick = onOpenBilibili,
+                    contentDescription = "在 B 站打开",
+                    enabled = canOpenBilibili,
+                    tint = colors.accent,
+                    modifier = Modifier.testTag("reader_open_bilibili_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                BiliTouchIconButton(
+                    onClick = onOpenNotes,
+                    contentDescription = "笔记",
+                    enabled = canOpenBilibili,
+                    modifier = Modifier.testTag("reader_notes_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.EditNote,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                if (onTransferToMain != null) {
+                    BiliTouchIconButton(
+                        onClick = onTransferToMain,
+                        contentDescription = "转入主应用",
+                        modifier = Modifier.testTag("reader_transfer_main_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInFull,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                BiliTouchIconButton(
+                    onClick = onOpenSettings,
+                    contentDescription = "设置",
+                    modifier = Modifier.testTag("reader_settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            HorizontalDivider(color = colors.border, thickness = 1.dp)
+        }
+    }
+}
+
+@Composable
+private fun MultiPageChip(
+    label: String,
+    onClick: () -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    val shape = RoundedCornerShape(BiliScriptRadius.pill)
+    Surface(
+        modifier = Modifier
+            .heightIn(min = BiliScriptTouchMin)
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "选择分 P：$label" }
+            .testTag("reader_multip_button"),
+        shape = shape,
+        color = colors.accentSoft,
+        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.24f)),
+        tonalElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = BiliScriptSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
+                color = colors.accent,
+                maxLines = 1
+            )
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun WideDualPaneBody(
+    leftTab: String,
+    rightTab: String,
+    splitFraction: Float,
+    onSelectLeftTab: (String) -> Unit,
+    onSelectRightTab: (String) -> Unit,
+    onSplitFractionChange: (Float) -> Unit,
+    subtitlesContent: @Composable () -> Unit,
+    overviewContent: @Composable () -> Unit,
+    chatContent: @Composable () -> Unit,
+    notesContent: @Composable () -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    val density = LocalDensity.current
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("reader_wide_layout")
+    ) {
+        val containerWidth = maxWidth
+        val totalWidthPx = with(density) { containerWidth.toPx() }.coerceAtLeast(1f)
+        val clampedFraction = splitFraction.coerceIn(WIDE_SPLIT_MIN, WIDE_SPLIT_MAX)
+        val currentFraction by rememberUpdatedState(clampedFraction)
+        val currentOnSplitChange by rememberUpdatedState(onSplitFractionChange)
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .weight(clampedFraction)
+                    .fillMaxHeight()
+                    .testTag("reader_wide_left_pane")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.card)
+                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+                ) {
+                    BiliSegmentedControl(
+                        options = listOf(
+                            BiliSegmentOption(READER_TAB_SUBTITLES, "字幕"),
+                            BiliSegmentOption(READER_TAB_OVERVIEW, "概览")
+                        ),
+                        selected = leftTab,
+                        onSelect = onSelectLeftTab
+                    )
+                }
+                HorizontalDivider(color = colors.border, thickness = 1.dp)
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (leftTab == READER_TAB_OVERVIEW) overviewContent() else subtitlesContent()
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(20.dp)
+                    .fillMaxHeight()
+                    .background(colors.canvas)
+                    .pointerInput(totalWidthPx) {
+                        var liveFraction = currentFraction
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                liveFraction = currentFraction
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                liveFraction = (liveFraction + dragAmount / totalWidthPx)
+                                    .coerceIn(WIDE_SPLIT_MIN, WIDE_SPLIT_MAX)
+                                currentOnSplitChange(liveFraction)
+                            }
+                        )
+                    }
+                    .semantics {
+                        contentDescription = "调整左右分栏比例"
+                        stateDescription = "${(clampedFraction * 100).toInt()}%"
+                    }
+                    .testTag("reader_pane_divider"),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(colors.border)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(32.dp)
+                        .clip(CircleShape)
+                        .background(colors.textFaint.copy(alpha = 0.45f))
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f - clampedFraction)
+                    .fillMaxHeight()
+                    .testTag("reader_wide_right_pane")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.card)
+                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+                ) {
+                    BiliSegmentedControl(
+                        options = listOf(
+                            BiliSegmentOption(READER_TAB_CHAT, "AI 对话"),
+                            BiliSegmentOption(READER_TAB_NOTES, "笔记")
+                        ),
+                        selected = rightTab,
+                        onSelect = onSelectRightTab
+                    )
+                }
+                HorizontalDivider(color = colors.border, thickness = 1.dp)
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (rightTab == READER_TAB_NOTES) notesContent() else chatContent()
+                }
+            }
+        }
+    }
+}
