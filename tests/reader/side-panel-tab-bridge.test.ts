@@ -402,4 +402,103 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
     expect(port101.posted).toContainEqual({ type: "side-panel-close", reason: "toggle" });
     expect(port202.posted).toHaveLength(0);
   });
+
+  it("播放器命令桥接支持 B 站与 YouTube 切集探测与触发（不依赖 video 元素），无下一集按钮返回结构化原因", async () => {
+    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { handleSidePanelBridgePlayerCommand } = await import(
+      "../../apps/extension/src/reader/side-panel-tab-bridge.js"
+    );
+
+    clipState.setSite("bilibili");
+    document.body.innerHTML = `
+      <div class="bpx-player-container">
+        <button type="button" class="bpx-player-ctrl-next" aria-label="下一个"></button>
+      </div>
+    `;
+    const biliNext = document.querySelector<HTMLButtonElement>(".bpx-player-ctrl-next")!;
+    const biliClick = vi.fn();
+    biliNext.addEventListener("click", biliClick);
+
+    const canBili = await handleSidePanelBridgePlayerCommand({
+      type: "side-panel-bridge-player-command",
+      payload: { command: "canAdvanceToNextVideo" }
+    });
+    expect(canBili).toMatchObject({ ok: true, canAdvance: true });
+
+    const advBili = await handleSidePanelBridgePlayerCommand({
+      type: "side-panel-bridge-player-command",
+      payload: { command: "advanceToNextVideo" }
+    });
+    expect(advBili).toMatchObject({ ok: true, advanceResult: { triggered: true } });
+    expect(biliClick).toHaveBeenCalledTimes(1);
+
+    clipState.setSite("youtube");
+    document.body.innerHTML = `
+      <div id="movie_player">
+        <a class="ytp-next-button" href="/watch?v=nextYt12345"></a>
+      </div>
+    `;
+    const ytNext = document.querySelector<HTMLAnchorElement>(".ytp-next-button")!;
+    const ytClick = vi.fn((event: Event) => event.preventDefault());
+    ytNext.addEventListener("click", ytClick);
+
+    const canYt = await handleSidePanelBridgePlayerCommand({
+      type: "side-panel-bridge-player-command",
+      payload: { command: "canAdvanceToNextVideo" }
+    });
+    expect(canYt).toMatchObject({ ok: true, canAdvance: true });
+
+    const advYt = await handleSidePanelBridgePlayerCommand({
+      type: "side-panel-bridge-player-command",
+      payload: { command: "advanceToNextVideo" }
+    });
+    expect(advYt).toMatchObject({ ok: true, advanceResult: { triggered: true } });
+    expect(ytClick).toHaveBeenCalledTimes(1);
+
+    ytNext.setAttribute("href", "");
+    const noNextYt = await handleSidePanelBridgePlayerCommand({
+      type: "side-panel-bridge-player-command",
+      payload: { command: "advanceToNextVideo" }
+    });
+    expect(noNextYt).toMatchObject({
+      ok: true,
+      advanceResult: { triggered: false, reason: "no-next-button" }
+    });
+  });
+
+  it("自动 ASR 抑制状态同步支持开启与关闭，侧栏关闭状态变更自动兜底复位防止锁死页面自动转写", async () => {
+    const { isAutoAsrOnOpenSuppressed } = await import(
+      "../../apps/extension/src/reader/reader-bus.js"
+    );
+    const {
+      handleSidePanelBridgeSetAutoAsrSuppressed,
+      syncSidePanelTabBridgeOpenState
+    } = await import("../../apps/extension/src/reader/side-panel-tab-bridge.js");
+    const { dispatchContentScriptMessage } = await import(
+      "../../apps/extension/src/entry/message-handler.js"
+    );
+
+    expect(isAutoAsrOnOpenSuppressed()).toBe(false);
+    expect(
+      handleSidePanelBridgeSetAutoAsrSuppressed({
+        type: "side-panel-bridge-set-auto-asr-suppressed",
+        suppressed: true
+      })
+    ).toEqual({ ok: true, suppressed: true });
+    expect(isAutoAsrOnOpenSuppressed()).toBe(true);
+
+    syncSidePanelTabBridgeOpenState(false);
+    expect(isAutoAsrOnOpenSuppressed()).toBe(false);
+
+    handleSidePanelBridgeSetAutoAsrSuppressed({
+      type: "side-panel-bridge-set-auto-asr-suppressed",
+      suppressed: true
+    });
+    expect(isAutoAsrOnOpenSuppressed()).toBe(true);
+
+    const reply = vi.fn();
+    dispatchContentScriptMessage({ type: "side-panel-state-changed", open: false }, reply);
+    expect(reply).toHaveBeenCalledWith({ ok: true });
+    expect(isAutoAsrOnOpenSuppressed()).toBe(false);
+  });
 });

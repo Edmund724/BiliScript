@@ -23,7 +23,11 @@ import {
   isAutoOpenSuppressedForUrl,
   reconcileAutoOpenSuppressionForUrl
 } from "../reader/auto-open-suppression.js";
-import { requestLiveCompanionStop, requestSubtitleRefresh } from "../reader/reader-bus.js";
+import {
+  requestLiveCompanionStop,
+  requestSubtitleRefresh,
+  setAutoAsrOnOpenSuppressed
+} from "../reader/reader-bus.js";
 import { syncPlayerAiQuickAction } from "../reader/init-essentials.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { logWarn } from "@biliscript/core/shared/logging";
@@ -89,6 +93,9 @@ export function bindRuntimeEvents() {
   uiState.setRuntimeEventsBound(true);
 
   contentEventBus.on("side-panel:state-changed", ({ open }) => {
+    if (!open) {
+      setAutoAsrOnOpenSuppressed(false);
+    }
     syncSidePanelBridgeForOpenState(Boolean(open));
   });
   if (isSidePanelOpenForTab()) {
@@ -234,6 +241,9 @@ const contentMessageHandlerTable = {
   "side-panel-state-changed": (message, sendResponse) => {
     const open = Boolean(message.open);
     setSidePanelOpenForTab(open);
+    if (!open) {
+      setAutoAsrOnOpenSuppressed(false);
+    }
     contentEventBus.emit("side-panel:state-changed", { open });
     if (
       open &&
@@ -287,6 +297,10 @@ const contentMessageHandlerTable = {
   "side-panel-bridge-live-action": (m, sendResponse) =>
     handleSidePanelBridgeMessage(sendResponse, (mod) =>
       mod.handleSidePanelBridgeLiveAction(m)
+    ),
+  "side-panel-bridge-set-auto-asr-suppressed": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeSetAutoAsrSuppressed(m)
     ),
   "agent-bridge-snapshot": (_m, sendResponse) =>
     handleAgentBridgeMessage(sendResponse, async (mod) => ({

@@ -78,7 +78,7 @@ export function getRuntimeCapabilities(): RuntimeCapabilities {
     supportsMcp: true,
     supportsScreenshot: true,
     supportsVideoFrames: true,
-    supportsBatchSummary: !nativeSidePanel,
+    supportsBatchSummary: true,
     supportsTts: supportsTtsSpeech(),
     supportsLiveCompanion: !isFirefox,
     supportsBuiltinOfflineAsr: supportsBuiltinOfflineAsr()

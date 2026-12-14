@@ -527,6 +527,10 @@
     top: calc(100% + 6px);
     right: 0;
     width: min(312px, calc(100cqi - 24px));
+    max-width: calc(100cqi - 16px);
+    max-height: min(72vh, 520px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     box-sizing: border-box;
     padding: var(--biliscript-space-md);
     border-radius: var(--biliscript-radius-lg);
@@ -652,6 +656,7 @@
 
   .chat-batch-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: var(--biliscript-space-sm);
@@ -666,6 +671,7 @@
     font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-sm);
     font-weight: 500;
+    white-space: nowrap;
     cursor: pointer;
     transition: background 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out;
   }
@@ -2835,6 +2841,9 @@
 
   .chat-batch-bar {
     flex: 0 0 auto;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: var(--biliscript-space-sm);
@@ -2886,6 +2895,8 @@
   }
 
   .chat-batch-bar-count {
+    min-width: 0;
+    overflow-wrap: break-word;
     color: var(--biliscript-reader-text);
     font-size: var(--biliscript-font-size-sm);
     font-weight: 600;
@@ -2917,6 +2928,7 @@
     color: var(--biliscript-reader-muted);
     font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-sm);
+    white-space: nowrap;
     cursor: pointer;
     transition: background 0.15s ease-out, color 0.15s ease-out;
   }
@@ -2947,6 +2959,7 @@
     align-items: flex-start;
     gap: var(--biliscript-space-sm);
     width: 100%;
+    min-width: 0;
     box-sizing: border-box;
     padding: 6px 8px;
     border: 0;
@@ -2973,6 +2986,7 @@
     flex: 0 0 auto;
     color: var(--biliscript-reader-muted);
     font-weight: 500;
+    white-space: nowrap;
   }
 
   .chat-batch-summary-badge.is-success {
@@ -3008,6 +3022,30 @@
     color: var(--biliscript-reader-muted);
     font-size: var(--biliscript-font-size-sm);
     padding: var(--biliscript-space-xs) 0;
+  }
+
+  @container (max-width: 380px) {
+    .biliscript-reading-chat-batch-popover {
+      width: min(312px, calc(100cqi - 16px));
+      padding: var(--biliscript-space-sm);
+    }
+
+    .chat-batch-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .chat-batch-bar {
+      padding: var(--biliscript-space-sm);
+    }
+
+    .chat-batch-bar-row {
+      flex-wrap: wrap;
+      row-gap: var(--biliscript-space-xs);
+    }
+
+    .chat-batch-bar-actions {
+      margin-inline-start: auto;
+    }
   }
 
   .chat-live-tool-record {

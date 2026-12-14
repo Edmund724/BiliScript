@@ -1,4 +1,5 @@
 import type { CapturedVideoFrame } from "@biliscript/core/ai/types";
+import type { PlayerAdvanceResult } from "@biliscript/reader";
 import { state } from "@biliscript/reader/core/state";
 import type {
   SidePanelBridgeCaptureScreenshotResponse,
@@ -20,6 +21,9 @@ export interface SidePanelBridgeRuntime {
   getPlaybackState(): SidePanelPlaybackState;
   subscribePlayback(listener: (playback: SidePanelPlaybackState) => void): () => void;
   sendPlayerCommand(payload: SidePanelPlayerCommand): Promise<SidePanelPlaybackState | null>;
+  canAdvanceToNextVideo(): Promise<boolean>;
+  advanceToNextVideo(): Promise<PlayerAdvanceResult>;
+  setAutoAsrSuppressed(suppressed: boolean): Promise<void>;
   fetchSubtitles(options?: {
     forceRefresh?: boolean;
     manualAsr?: boolean;

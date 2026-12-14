@@ -43,6 +43,7 @@ import {
   resolveReaderThemeMode,
   writeThemeSnapshot
 } from "../../shared/host-theme.js";
+import { contentEventBus } from "../../shared/content-event-bus.js";
 import { isNativeSidePanelHost, supportsBrowserSidePanel } from "../../shared/runtime-capabilities.js";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import type { SaveSettingsResponse } from "../../shared/messaging-protocol.js";
@@ -290,6 +291,7 @@ const persistReaderSplitLayoutField: ScalarFieldPersist = (patch) => {
         if (!resp?.ok) {
           return { ok: false, error: resp?.error || "切换页内覆盖模式失败，请重试。" };
         }
+        contentEventBus.emit("side-panel:state-changed", { open: false });
         try {
           window.close();
         } catch {

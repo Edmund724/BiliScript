@@ -69,7 +69,10 @@ import type {
   SidePanelBridgeLiveActionMessage,
   SidePanelBridgeLiveActionResponse,
   SidePanelBridgePlayerCommandMessage,
+  SidePanelBridgePlayerCommandResponse,
   SidePanelBridgeResolveAudioSourceMessage,
+  SidePanelBridgeSetAutoAsrSuppressedMessage,
+  SidePanelBridgeSetAutoAsrSuppressedResponse,
   SidePanelBridgeSubtitlesResult,
   SidePanelBridgeSyncPlayerSubtitlesMessage,
   SidePanelLiveStatusSnapshot,
@@ -85,7 +88,8 @@ import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { readSitePageMetadata } from "../subtitle/site-page-metadata.js";
 import { slot } from "../subtitle/slot.js";
 import { isYoutubeBroadcastRestricted } from "../youtube/broadcast-phase.js";
-import { notifyReaderPresenter } from "./reader-bus.js";
+import { advanceToNextVideo, canAdvanceToNextVideo } from "./player-next-video.js";
+import { notifyReaderPresenter, setAutoAsrOnOpenSuppressed } from "./reader-bus.js";
 
 const PLAYBACK_UPDATE_THROTTLE_MS = 200;
 const LOOP_END_EPSILON_SEC = 0.05;
@@ -538,6 +542,7 @@ function pushLiveStatusUpdate(): void {
 
 export function syncSidePanelTabBridgeOpenState(open: boolean): void {
   if (!open) {
+    setAutoAsrOnOpenSuppressed(false);
     cancelActiveSidePanelScreenshot();
     clearPendingPlaybackTimer();
     clearLoopRangeState();
@@ -587,6 +592,15 @@ export function syncSidePanelTabBridgeOpenState(open: boolean): void {
     },
     { signal: scope.signal }
   );
+  contentEventBus.on(
+    "side-panel:state-changed",
+    (event) => {
+      if (!event.open) {
+        setAutoAsrOnOpenSuppressed(false);
+      }
+    },
+    { signal: scope.signal }
+  );
 
   unsubscribeLiveStatus?.();
   unsubscribeLiveStatus = subscribeLiveSessionStatus(() => {
@@ -604,12 +618,29 @@ export function syncSidePanelTabBridgeOpenState(open: boolean): void {
 
 export async function handleSidePanelBridgePlayerCommand(
   message: SidePanelBridgePlayerCommandMessage
-): Promise<{ ok: true; playback: SidePanelPlaybackState } | { ok: false; error: string }> {
+): Promise<SidePanelBridgePlayerCommandResponse> {
   const payload = message.payload;
   const video = getActiveVideoElement();
 
   if (payload.command === "getPlaybackState") {
     return { ok: true, playback: readSidePanelPlaybackState(video) };
+  }
+  if (payload.command === "canAdvanceToNextVideo") {
+    const doc = typeof document !== "undefined" ? document : null;
+    return {
+      ok: true,
+      playback: readSidePanelPlaybackState(video),
+      canAdvance: canAdvanceToNextVideo(doc, resolveActiveSite())
+    };
+  }
+  if (payload.command === "advanceToNextVideo") {
+    const doc = typeof document !== "undefined" ? document : null;
+    const advanceResult = advanceToNextVideo(doc, resolveActiveSite());
+    return {
+      ok: true,
+      playback: readSidePanelPlaybackState(video),
+      advanceResult
+    };
   }
 
   if (!video) {
@@ -677,6 +708,14 @@ export async function handleSidePanelBridgePlayerCommand(
     pushPlaybackUpdate(true);
   }
   return { ok: true, playback };
+}
+
+export function handleSidePanelBridgeSetAutoAsrSuppressed(
+  message: SidePanelBridgeSetAutoAsrSuppressedMessage
+): SidePanelBridgeSetAutoAsrSuppressedResponse {
+  const suppressed = Boolean(message.suppressed);
+  setAutoAsrOnOpenSuppressed(suppressed);
+  return { ok: true, suppressed };
 }
 
 export function handleSidePanelBridgeSyncPlayerSubtitles(

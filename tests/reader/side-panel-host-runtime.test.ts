@@ -191,11 +191,14 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     expect(panelCaps.supportsBuiltinOfflineAsr).toBe(true);
     expect(panelCaps.supportsHoverExplain).toBe(true);
     expect(panelCaps.supportsMcp).toBe(true);
+    expect(panelCaps.supportsBatchSummary).toBe(true);
 
     document.body.innerHTML = uiRenderer.buildUiHtml();
     expect(document.getElementById("biliscript-reading-resize-handle")).toBeNull();
     expect(document.getElementById("biliscript-reading-detach-btn")).toBeNull();
     expect(document.getElementById("biliscript-reading-close-btn")).toBeNull();
+    expect(document.getElementById("biliscript-reading-chat-batch-btn")).not.toBeNull();
+    expect(document.getElementById("biliscript-reading-chat-batch-popover")).not.toBeNull();
   });
 
   it("侧栏绑定 tabId 上下文（含有限重试）、消费 playback-update 跟随、发 seek/setLoopRange/sync-player-subtitles", async () => {
@@ -750,5 +753,96 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
 
     controller.dispose();
     runtime.dispose();
+  });
+
+  it("desktopPlayer 切集方法在原生侧边栏下经桥接透传，ASR 抑制与切集保序并在侧栏关闭时自动复位", async () => {
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    const mockHost = createMockHost(91, VIDEO_A_URL);
+    const contextA = makeContext();
+    const callOrder: string[] = [];
+    let releaseSuppress!: () => void;
+
+    const sendTabMessage = vi.fn(
+      async <M extends SidePanelBridgeContentMessage>(
+        _tabId: number,
+        message: M
+      ): Promise<ResponseOf<M>> => {
+        if (message.type === "side-panel-bridge-get-context") {
+          return { ok: true, context: contextA } as ResponseOf<M>;
+        }
+        if (message.type === "side-panel-bridge-set-auto-asr-suppressed") {
+          callOrder.push(`suppress:${message.suppressed}`);
+          if (message.suppressed) {
+            await new Promise<void>((resolve) => {
+              releaseSuppress = resolve;
+            });
+          }
+          return { ok: true, suppressed: message.suppressed } as ResponseOf<M>;
+        }
+        if (message.type === "side-panel-bridge-player-command") {
+          callOrder.push(`player:${message.payload.command}`);
+          if (message.payload.command === "canAdvanceToNextVideo") {
+            return { ok: true, playback: contextA.playback, canAdvance: true } as ResponseOf<M>;
+          }
+          if (message.payload.command === "advanceToNextVideo") {
+            return {
+              ok: true,
+              playback: contextA.playback,
+              advanceResult: { triggered: true }
+            } as ResponseOf<M>;
+          }
+          return { ok: true, playback: contextA.playback } as ResponseOf<M>;
+        }
+        return { ok: true } as ResponseOf<M>;
+      }
+    );
+
+    const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { contentEventBus } = await import("../../apps/extension/src/shared/content-event-bus.js");
+    const { desktopPlayer } = await import("../../apps/extension/src/reader/sync.js");
+    const { startSidePanelRuntime } = await import(
+      "../../apps/extension/src/side-panel/side-panel-runtime.js"
+    );
+
+    const closedEvents: boolean[] = [];
+    const unsubState = contentEventBus.on("side-panel:state-changed", ({ open }) => {
+      closedEvents.push(open);
+    });
+
+    const runtime = await startSidePanelRuntime({
+      host: mockHost.host,
+      sendTabMessage,
+      loadSettings: async () => ({ ...DEFAULT_SETTINGS }),
+      saveSettings: async () => {},
+      retryDelaysMs: [0],
+      bindSettingsWatcher: () => {},
+      applyPrePaintTheme: async () => {},
+      enterReaderShell: async () => {
+        transitionReaderShell("open");
+      },
+      ensureReaderDomain: async () => ({ focusReadingView: vi.fn() })
+    });
+
+    expect(await desktopPlayer.canAdvanceToNextVideo!()).toBe(true);
+
+    const suppressPromise = runtime.bridge!.setAutoAsrSuppressed(true);
+    const advancePromise = desktopPlayer.advanceToNextVideo!();
+    await flushMicrotasks();
+    expect(callOrder).toEqual(["player:canAdvanceToNextVideo", "suppress:true"]);
+
+    releaseSuppress();
+    await suppressPromise;
+    expect(await advancePromise).toEqual({ triggered: true });
+    expect(callOrder).toEqual([
+      "player:canAdvanceToNextVideo",
+      "suppress:true",
+      "player:advanceToNextVideo"
+    ]);
+
+    mockHost.emitClose("toggle");
+    await flushMicrotasks();
+    expect(closedEvents).toContain(false);
+    expect(callOrder).toContain("suppress:false");
+    unsubState();
   });
 });

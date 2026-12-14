@@ -5,7 +5,7 @@ import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators"
 import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
 import { computeCurrentClipSignature, extractPageIndex, extractVideoId } from "../bilibili/video-id-shared.js";
-import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
+import { isNativeSidePanelHost, supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { readLiveCredentialReady, watchLiveCredentialReady } from "../shared/live-credential-ready.js";
 import {
   detectSiteFromUrl,
@@ -109,6 +109,7 @@ import { createScreenshotCaptureSession } from "../screenshot/capture-session.js
 
 import {
   requestSubtitleRefresh,
+  isAutoAsrOnOpenSuppressed,
   setAutoAsrOnOpenSuppressed,
   setChatTabOutsideClickHandler,
   subscribeReaderPresenter
@@ -1017,8 +1018,30 @@ function resolvePendingBatchTurnFromFailure(error: string): void {
 }
 
 function readBatchHostUrl(): string {
+  if (getSidePanelBridgeRuntime()) {
+    return resolveActiveVideoUrl();
+  }
   const openerWin = getOpenerWindow();
   return openerWin?.location?.href || location.href;
+}
+
+function resolveBatchClipSignature(url: string): string {
+  if (getSidePanelBridgeRuntime()) {
+    const clipUrl = String(state.clip.currentUrl || "").trim();
+    const clipSig = String(state.clip.currentClipSignature || "").trim();
+    if (clipSig && (!url || clipUrl === url)) {
+      return clipSig;
+    }
+  }
+  return computeCurrentClipSignature(url);
+}
+
+function syncBatchAutoAsrSuppression(suppressed: boolean): void {
+  setAutoAsrOnOpenSuppressed(suppressed);
+  const bridge = getSidePanelBridgeRuntime();
+  if (bridge) {
+    void bridge.setAutoAsrSuppressed(suppressed).catch(() => {});
+  }
 }
 
 function waitForBatchContextReady(opts: {
@@ -1061,7 +1084,7 @@ function waitForBatchContextReady(opts: {
       }
       const hostUrl = readBatchHostUrl();
       const site = detectSiteFromUrl(hostUrl);
-      const expectedSig = computeCurrentClipSignature(hostUrl);
+      const expectedSig = resolveBatchClipSignature(hostUrl);
       if (pendingClipSwitchSignature && expectedSig && pendingClipSwitchSignature === expectedSig) {
         return;
       }
@@ -1166,7 +1189,7 @@ function waitForBatchVideoSwitch(opts: {
         finish(false);
         return;
       }
-      const nextSig = computeCurrentClipSignature(readBatchHostUrl());
+      const nextSig = resolveBatchClipSignature(readBatchHostUrl());
       if (nextSig && nextSig !== opts.previousSignature) {
         finish(true);
       }
@@ -1186,7 +1209,7 @@ const batchController = createBatchSummaryController({
   getCurrentVideo: () => {
     const url = readBatchHostUrl();
     const site = detectSiteFromUrl(url);
-    const signature = computeCurrentClipSignature(url);
+    const signature = resolveBatchClipSignature(url);
     const urlBvid = extractVideoId(url);
     const urlPageIndex = site === "bilibili" ? extractPageIndex(url) : 1;
     const clipBvid = String(state.clip.bvid || "").trim();
@@ -1269,7 +1292,7 @@ const batchController = createBatchSummaryController({
     batchUi.render(next);
   },
   onSuppressAutoAsrChange: (suppressed) => {
-    setAutoAsrOnOpenSuppressed(suppressed);
+    syncBatchAutoAsrSuppression(suppressed);
   }
 });
 
@@ -1528,12 +1551,17 @@ function activateSessionTriggers(): void {
   }));
 
   scope.track(contentEventBus.on("clip:switch-start", (event) => {
-    pendingClipSwitchSignature = String(event?.signature || computeCurrentClipSignature(readBatchHostUrl()) || "");
+    pendingClipSwitchSignature = String(event?.signature || resolveBatchClipSignature(readBatchHostUrl()) || "");
   }));
   scope.track(contentEventBus.on("clip:switch-settled", (event) => {
     const settledSig = String(event?.signature || "");
     if (!settledSig || !pendingClipSwitchSignature || settledSig === pendingClipSwitchSignature) {
       pendingClipSwitchSignature = "";
+    }
+  }));
+  scope.track(contentEventBus.on("side-panel:state-changed", ({ open }) => {
+    if (!open && isNativeSidePanelHost()) {
+      closeChatSession();
     }
   }));
 
@@ -1711,6 +1739,10 @@ function activateSessionTriggers(): void {
   let boundWin: Window | null = getActiveReaderWindow();
   const onWindowUnload = (): void => {
     void batchController.stop();
+    batchController.dismiss();
+    if (isAutoAsrOnOpenSuppressed()) {
+      syncBatchAutoAsrSuppression(false);
+    }
     clearPendingQuickActionRetry();
     chatDomain.cancelScrollFollow();
     scrollFollow.reset();
@@ -1891,8 +1923,11 @@ export function deactivateChatTabOverlays(): void {
 export function closeChatSession(): void {
   sessionGeneration += 1;
   sessionClosed = true;
-  setAutoAsrOnOpenSuppressed(false);
   void batchController.stop();
+  batchController.dismiss();
+  if (isAutoAsrOnOpenSuppressed()) {
+    syncBatchAutoAsrSuppression(false);
+  }
   liveCredentialReady = false;
   initInFlight = null;
   quickActionGeneration += 1;

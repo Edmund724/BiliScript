@@ -55,6 +55,7 @@ import type {
   VideoFrameQualityWarning,
   VideoFrameResolution
 } from "@biliscript/core/shared/video-frame-detail";
+import type { PlayerAdvanceResult } from "@biliscript/reader";
 import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 import type { VideoPlayerControlResult } from "@biliscript/core/shared/video-player-control";
 import {
@@ -257,7 +258,12 @@ export type SidePanelBridgePlayerCommandMessage = {
 };
 
 export type SidePanelBridgePlayerCommandResponse =
-  | { ok: true; playback: SidePanelPlaybackState }
+  | {
+      ok: true;
+      playback: SidePanelPlaybackState;
+      canAdvance?: boolean;
+      advanceResult?: PlayerAdvanceResult;
+    }
   | { ok: false; error?: string };
 
 export type SidePanelBridgeSyncPlayerSubtitlesMessage = {
@@ -337,6 +343,15 @@ export type SidePanelBridgeLiveActionResponse =
   | { ok: true; status: SidePanelLiveStatusSnapshot }
   | { ok: false; error?: string };
 
+export type SidePanelBridgeSetAutoAsrSuppressedMessage = {
+  type: "side-panel-bridge-set-auto-asr-suppressed";
+  suppressed: boolean;
+};
+
+export type SidePanelBridgeSetAutoAsrSuppressedResponse =
+  | { ok: true; suppressed: boolean }
+  | { ok: false; error?: string };
+
 export type SidePanelBridgeContentMessage =
   | SidePanelBridgeGetContextMessage
   | SidePanelBridgeFetchSubtitlesMessage
@@ -347,7 +362,8 @@ export type SidePanelBridgeContentMessage =
   | SidePanelBridgeCaptureScreenshotMessage
   | SidePanelBridgeCancelScreenshotMessage
   | SidePanelBridgeCaptureVideoFramesMessage
-  | SidePanelBridgeLiveActionMessage;
+  | SidePanelBridgeLiveActionMessage
+  | SidePanelBridgeSetAutoAsrSuppressedMessage;
 
 export type ContentScriptMessage =
   | ReaderEnterMessage
@@ -365,6 +381,7 @@ export type ContentScriptMessage =
   | SidePanelBridgeCancelScreenshotMessage
   | SidePanelBridgeCaptureVideoFramesMessage
   | SidePanelBridgeLiveActionMessage
+  | SidePanelBridgeSetAutoAsrSuppressedMessage
   | LiveSessionTakeoverMessage
   | AgentBridgeSnapshotMessage
   | AgentBridgeSubtitlesMessage
@@ -2027,6 +2044,7 @@ export type ResponseOf<M> = M extends ReaderEnterMessage ? ReaderEnterResponse
   : M extends SidePanelBridgeCancelScreenshotMessage ? SidePanelBridgeCancelScreenshotResponse
   : M extends SidePanelBridgeCaptureVideoFramesMessage ? SidePanelBridgeCaptureVideoFramesResponse
   : M extends SidePanelBridgeLiveActionMessage ? SidePanelBridgeLiveActionResponse
+  : M extends SidePanelBridgeSetAutoAsrSuppressedMessage ? SidePanelBridgeSetAutoAsrSuppressedResponse
   : M extends LiveSessionTakeoverMessage ? LiveSessionTakeoverResponse
   : M extends AgentBridgeSnapshotMessage ? AgentBridgeSnapshotResponse
   : M extends AgentBridgeSubtitlesMessage ? AgentBridgeSubtitlesResponse

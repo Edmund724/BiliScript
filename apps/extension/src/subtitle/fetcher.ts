@@ -1342,6 +1342,29 @@ export async function runOnDemandAsr({
     return "skip";
   }
   ensureRunActive(runId, state.clip.fetchRunId);
+  const sidePanelBridge = getSidePanelBridgeRuntime();
+  if (sidePanelBridge && state.clip.site === "youtube") {
+    const bridged = await sidePanelBridge.fetchSubtitles({ manualAsr: true });
+    ensureRunActive(runId, state.clip.fetchRunId);
+    if (signal?.aborted) {
+      return "skip";
+    }
+    if (bridged && bridged.subtitleBody.length > 0) {
+      return "done";
+    }
+    if (
+      bridged?.noSubtitleReason === "asr-offline-model-required" ||
+      bridged?.noSubtitleReason === "asr-siliconflow-paid-blocked" ||
+      bridged?.noSubtitleReason === "asr-disabled" ||
+      bridged?.noSubtitleReason === "no-asr-config"
+    ) {
+      return "skip";
+    }
+    if (bridged?.noSubtitleReason === "asr-empty") {
+      return "empty";
+    }
+    return "error";
+  }
   const { loadActiveAsrFallback } = await import("../asr/active-fallback.js");
   const asrFallback = await loadActiveAsrFallback();
   ensureRunActive(runId, state.clip.fetchRunId);

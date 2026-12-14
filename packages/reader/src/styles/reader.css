@@ -339,6 +339,21 @@
     z-index: 20;
   }
 
+  @container (max-width: 380px) {
+    .biliscript-reading-tabs-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .biliscript-reading-tabs-row > .biliscript-reading-tabs {
+      grid-column: 1;
+      justify-self: start;
+    }
+
+    .biliscript-reading-tabs-tools {
+      grid-column: 2;
+    }
+  }
+
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-more-btn,
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-more-menu,
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-batch-btn,

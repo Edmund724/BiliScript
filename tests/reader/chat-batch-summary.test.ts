@@ -470,22 +470,312 @@ describe("桌面端 AI 对话顶栏批量总结端到端集成（#230）", () =>
     expect(bar.textContent).toContain("成功 1 · 跳过 1 · 失败 0");
   });
 
-  it("原生侧栏无法控制网页切集时不挂载批量总结入口与配置浮层", () => {
+  it("原生侧边栏宿主下挂载入口、经桥接获取真实视频 URL/切集/跨上下文 ASR 抑制并在切走标签页时后台静默连跑", async () => {
+    const { registerSidePanelBridgeRuntime } = await import(
+      "../../apps/extension/src/shared/side-panel-runtime-hooks.js"
+    );
     document.documentElement.dataset.biliscriptSidePanel = "1";
+    const originalHiddenDesc = Object.getOwnPropertyDescriptor(document, "hidden");
+    const focusSpy = vi.spyOn(window, "focus").mockImplementation(() => {});
+
+    let activeVideoUrl = "https://www.bilibili.com/video/BV1sp0000001/?p=1";
+    const remoteSuppressedCalls: boolean[] = [];
+    let advanceCalls = 0;
+
+    const unregisterBridge = registerSidePanelBridgeRuntime({
+      tabId: 501,
+      getVideoUrl: () => activeVideoUrl,
+      getPlaybackState: () => ({
+        currentTime: 0,
+        duration: 120,
+        paused: false,
+        playbackRate: 1,
+        loopRange: null
+      }),
+      subscribePlayback: () => () => {},
+      sendPlayerCommand: async () => null,
+      canAdvanceToNextVideo: async () => advanceCalls === 0,
+      advanceToNextVideo: async () => {
+        if (advanceCalls > 0) {
+          return { triggered: false, reason: "no-next-button" };
+        }
+        advanceCalls += 1;
+        activeVideoUrl = "https://www.bilibili.com/video/BV1sp0000002/?p=1";
+        state.clip.currentUrl = activeVideoUrl;
+        state.clip.currentClipSignature = "BV1sp0000002|1";
+        state.clip.bvid = "BV1sp0000002";
+        state.clip.cid = "502";
+        state.clip.pageIndex = 1;
+        state.clip.title = "侧栏第二集";
+        state.clip.subtitleFetchState = "ready";
+        state.clip.noSubtitleReason = null;
+        state.clip.subtitleBody = [{ from: 0, to: 18, content: "侧栏第二集字幕内容" }];
+        contentEventBus.emit("clip:switch-start", {
+          url: activeVideoUrl,
+          signature: "BV1sp0000002|1",
+          runId: 2
+        });
+        contentEventBus.emit("host:url-change", { url: activeVideoUrl });
+        contentEventBus.emit("clip:switch-settled", {
+          url: activeVideoUrl,
+          signature: "BV1sp0000002|1"
+        });
+        return { triggered: true };
+      },
+      setAutoAsrSuppressed: async (suppressed: boolean) => {
+        remoteSuppressedCalls.push(suppressed);
+      },
+      fetchSubtitles: async () => null,
+      fetchComments: async () => null,
+      syncPlayerSubtitles: async () => {},
+      resolveAudioSource: async () => null,
+      captureScreenshot: async () => ({ ok: true, result: { kind: "cancel", reason: "user" } }),
+      cancelScreenshot: async () => {},
+      captureVideoFrames: async () => [],
+      getLiveStatus: () => ({
+        state: "idle",
+        reconnecting: false,
+        muted: false,
+        outputMuted: false,
+        textToolRecords: []
+      }),
+      subscribeLiveStatus: () => () => {},
+      sendLiveAction: async () => null
+    });
+
     try {
+      setLocationUrl("https://www.bilibili.com/side-panel.html");
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+
+      state.settings.asrAutoFallback = "always";
+      state.clip.site = "bilibili";
+      state.clip.currentUrl = activeVideoUrl;
+      state.clip.bvid = "BV1sp0000001";
+      state.clip.cid = "501";
+      state.clip.pageIndex = 1;
+      state.clip.title = "侧栏无字幕第一集";
+      state.clip.currentClipSignature = "BV1sp0000001|1";
+      state.clip.subtitleFetchState = "empty";
+      state.clip.noSubtitleReason = null;
+      state.clip.subtitleBody = [];
+
       uiRenderer.ensureUiReady({ forceRecreate: true });
-      expect(document.getElementById(ids.readingChatBatchBtn)).toBeNull();
-      expect(document.getElementById(ids.readingChatBatchPopover)).toBeNull();
+      const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
+      const popover = document.getElementById(ids.readingChatBatchPopover) as HTMLElement;
+      expect(batchBtn).not.toBeNull();
+      expect(popover).not.toBeNull();
+
+      const chat = await lazyChat.ensureReaderChatTab();
+      await chat.ensureChatTabActivated();
+      const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
+
+      batchBtn.click();
+      popover.querySelector<HTMLInputElement>('[data-batch-field="skipNoSubtitle"]')!.checked = true;
+      popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
+        new Event("submit", { cancelable: true, bubbles: true })
+      );
+
+      await vi.waitFor(() => {
+        expect(bar.dataset.state).toBe("completed");
+      });
+
+      expect(advanceCalls).toBe(1);
+      expect(remoteSuppressedCalls).toEqual([true, false]);
+      expect(readerBus.isAutoAsrOnOpenSuppressed()).toBe(false);
+      expect(sentTurns.map((turn) => turn.bvid)).toEqual(["BV1sp0000002"]);
+      expect(bar.textContent).toContain("成功 1 · 跳过 1 · 失败 0");
+      expect(focusSpy).not.toHaveBeenCalled();
     } finally {
+      if (originalHiddenDesc) {
+        Object.defineProperty(document, "hidden", originalHiddenDesc);
+      } else {
+        delete (document as unknown as Record<string, unknown>).hidden;
+      }
+      unregisterBridge();
       delete document.documentElement.dataset.biliscriptSidePanel;
     }
   });
 
-  it("YouTube 页面因站点能力门控不挂载批量总结顶栏入口与配置浮层", () => {
-    state.clip.site = "youtube";
-    uiRenderer.ensureUiReady({ forceRecreate: true });
+  it("YouTube 与 Shorts 原生侧边栏开放批量总结入口，无下一集按钮自然终止且热切迁移快照不含批量态", async () => {
+    const { registerSidePanelBridgeRuntime } = await import(
+      "../../apps/extension/src/shared/side-panel-runtime-hooks.js"
+    );
+    const { captureReaderMigrationSnapshot } = await import(
+      "../../apps/extension/src/reader/side-panel-migration.js"
+    );
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    const shortsUrl = "https://www.youtube.com/shorts/dQw4w9WgXcQ";
+    const remoteSuppressedCalls: boolean[] = [];
 
-    expect(document.getElementById(ids.readingChatBatchBtn)).toBeNull();
-    expect(document.getElementById(ids.readingChatBatchPopover)).toBeNull();
+    const unregisterBridge = registerSidePanelBridgeRuntime({
+      tabId: 502,
+      getVideoUrl: () => shortsUrl,
+      getPlaybackState: () => ({
+        currentTime: 0,
+        duration: 45,
+        paused: false,
+        playbackRate: 1,
+        loopRange: null
+      }),
+      subscribePlayback: () => () => {},
+      sendPlayerCommand: async () => null,
+      canAdvanceToNextVideo: async () => false,
+      advanceToNextVideo: async () => ({ triggered: false, reason: "no-next-button" }),
+      setAutoAsrSuppressed: async (suppressed: boolean) => {
+        remoteSuppressedCalls.push(suppressed);
+      },
+      fetchSubtitles: async () => null,
+      fetchComments: async () => null,
+      syncPlayerSubtitles: async () => {},
+      resolveAudioSource: async () => null,
+      captureScreenshot: async () => ({ ok: true, result: { kind: "cancel", reason: "user" } }),
+      cancelScreenshot: async () => {},
+      captureVideoFrames: async () => [],
+      getLiveStatus: () => ({
+        state: "idle",
+        reconnecting: false,
+        muted: false,
+        outputMuted: false,
+        textToolRecords: []
+      }),
+      subscribeLiveStatus: () => () => {},
+      sendLiveAction: async () => null
+    });
+
+    try {
+      state.clip.site = "youtube";
+      state.clip.currentUrl = shortsUrl;
+      state.clip.bvid = "dQw4w9WgXcQ";
+      state.clip.cid = "yt";
+      state.clip.pageIndex = 1;
+      state.clip.title = "YouTube Shorts 测试";
+      state.clip.currentClipSignature = "youtube|dQw4w9WgXcQ|yt";
+      state.clip.subtitleFetchState = "ready";
+      state.clip.subtitleBody = [{ from: 0, to: 10, content: "Shorts 字幕正文" }];
+
+      uiRenderer.ensureUiReady({ forceRecreate: true });
+      const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
+      const popover = document.getElementById(ids.readingChatBatchPopover) as HTMLElement;
+      expect(batchBtn).not.toBeNull();
+      expect(popover).not.toBeNull();
+
+      const chat = await lazyChat.ensureReaderChatTab();
+      await chat.ensureChatTabActivated();
+      const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
+
+      batchBtn.click();
+      popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
+        new Event("submit", { cancelable: true, bubbles: true })
+      );
+
+      await vi.waitFor(() => {
+        expect(bar.dataset.state).toBe("completed");
+      });
+
+      expect(bar.textContent).toContain("已到列表末尾（无下一集）");
+      expect(bar.textContent).toContain("成功 1 · 跳过 0 · 失败 0");
+
+      const migration = captureReaderMigrationSnapshot() as unknown as Record<string, unknown>;
+      expect(Object.keys(migration).sort()).toEqual(
+        expect.arrayContaining(["activeTab", "settings"])
+      );
+      expect(migration).not.toHaveProperty("batch");
+      expect(migration).not.toHaveProperty("batchSummary");
+      expect(migration).not.toHaveProperty("items");
+
+      contentEventBus.emit("side-panel:state-changed", { open: false });
+      expect(bar.hidden).toBe(true);
+      expect(bar.dataset.state).toBe("idle");
+      expect(remoteSuppressedCalls).toEqual([]);
+    } finally {
+      unregisterBridge();
+      delete document.documentElement.dataset.biliscriptSidePanel;
+    }
+  });
+
+  it("原生侧边栏运行中触发关闭或热切事件时立即中止批量任务、复位自动 ASR 抑制并隐藏进度条", async () => {
+    const { registerSidePanelBridgeRuntime } = await import(
+      "../../apps/extension/src/shared/side-panel-runtime-hooks.js"
+    );
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    const videoUrl = "https://www.bilibili.com/video/BV1abort00001/?p=1";
+    const remoteSuppressedCalls: boolean[] = [];
+    const advanceSpy = vi.fn(async () => ({ triggered: true }));
+
+    const unregisterBridge = registerSidePanelBridgeRuntime({
+      tabId: 503,
+      getVideoUrl: () => videoUrl,
+      getPlaybackState: () => ({
+        currentTime: 0,
+        duration: 120,
+        paused: false,
+        playbackRate: 1,
+        loopRange: null
+      }),
+      subscribePlayback: () => () => {},
+      sendPlayerCommand: async () => null,
+      canAdvanceToNextVideo: async () => true,
+      advanceToNextVideo: advanceSpy,
+      setAutoAsrSuppressed: async (suppressed: boolean) => {
+        remoteSuppressedCalls.push(suppressed);
+      },
+      fetchSubtitles: async () => null,
+      fetchComments: async () => null,
+      syncPlayerSubtitles: async () => {},
+      resolveAudioSource: async () => null,
+      captureScreenshot: async () => ({ ok: true, result: { kind: "cancel", reason: "user" } }),
+      cancelScreenshot: async () => {},
+      captureVideoFrames: async () => [],
+      getLiveStatus: () => ({
+        state: "idle",
+        reconnecting: false,
+        muted: false,
+        outputMuted: false,
+        textToolRecords: []
+      }),
+      subscribeLiveStatus: () => () => {},
+      sendLiveAction: async () => null
+    });
+
+    try {
+      state.clip.site = "bilibili";
+      state.clip.currentUrl = videoUrl;
+      state.clip.bvid = "BV1abort00001";
+      state.clip.cid = "503";
+      state.clip.pageIndex = 1;
+      state.clip.title = "运行中待中止视频";
+      state.clip.currentClipSignature = "BV1abort00001|1";
+      state.clip.subtitleFetchState = "loading";
+      state.clip.subtitleBody = [];
+
+      uiRenderer.ensureUiReady({ forceRecreate: true });
+      const chat = await lazyChat.ensureReaderChatTab();
+      await chat.ensureChatTabActivated();
+
+      const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
+      const popover = document.getElementById(ids.readingChatBatchPopover) as HTMLElement;
+      const bar = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
+
+      batchBtn.click();
+      popover.querySelector<HTMLInputElement>('[data-batch-field="skipNoSubtitle"]')!.checked = true;
+      popover.querySelector<HTMLFormElement>(".chat-batch-form")!.dispatchEvent(
+        new Event("submit", { cancelable: true, bubbles: true })
+      );
+
+      expect(bar.hidden).toBe(false);
+      expect(bar.dataset.state).toBe("running");
+      expect(remoteSuppressedCalls).toEqual([true]);
+
+      contentEventBus.emit("side-panel:state-changed", { open: false });
+
+      expect(bar.hidden).toBe(true);
+      expect(bar.dataset.state).toBe("idle");
+      expect(readerBus.isAutoAsrOnOpenSuppressed()).toBe(false);
+      expect(remoteSuppressedCalls).toEqual([true, false]);
+      expect(advanceSpy).not.toHaveBeenCalled();
+    } finally {
+      unregisterBridge();
+      delete document.documentElement.dataset.biliscriptSidePanel;
+    }
   });
 });

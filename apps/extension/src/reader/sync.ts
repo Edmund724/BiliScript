@@ -355,9 +355,17 @@ export const desktopPlayer: PlayerBridge = {
     if (time === null) throw new Error(PLAYER_MISSING);
   },
   async canAdvanceToNextVideo() {
+    const bridge = getSidePanelBridgeRuntime();
+    if (bridge) {
+      return bridge.canAdvanceToNextVideo();
+    }
     return canAdvanceToNextVideo(getOpenerDocument(), state.clip.site);
   },
   async advanceToNextVideo() {
+    const bridge = getSidePanelBridgeRuntime();
+    if (bridge) {
+      return bridge.advanceToNextVideo();
+    }
     return advanceToNextVideo(getOpenerDocument(), state.clip.site);
   }
 };
