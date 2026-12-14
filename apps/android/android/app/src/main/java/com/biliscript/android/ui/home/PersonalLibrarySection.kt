@@ -43,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -98,7 +97,6 @@ internal fun PersonalLibrarySection(
     onOpenOfficialLibrary: (page: String) -> Unit,
     onOpenAuthLogin: () -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val accountState by store.accountState.collectAsState()
 
@@ -118,8 +116,8 @@ internal fun PersonalLibrarySection(
     var reloadTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(store.host) {
-        store.host.registerAuthCommands(context)
-        authManager.syncCachedStateToStore(store)
+        store.host.registerAuthCommands()
+        authManager.initialize(store)
         if (authManager.hasStoredSession()) {
             authManager.probeLiveAccount(store)
         }

@@ -2,6 +2,7 @@ package com.biliscript.android
 
 import android.content.Context
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -96,6 +97,7 @@ internal class ReaderHost(
     private val navigation = Mutex()
     private val runtimeAccess = Mutex()
     private val commands = ConcurrentHashMap<String, ReaderCommand>()
+    private val authCommandsRegistered = AtomicBoolean(false)
     private val current = MutableStateFlow<ReaderEvent?>(null)
     private val updates = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 1)
 
@@ -144,6 +146,19 @@ internal class ReaderHost(
 
     fun register(method: String, command: ReaderCommand) {
         check(commands.putIfAbsent(method, command) == null) { "阅读器命令已注册，请检查模块配置。" }
+    }
+
+    internal fun markAuthCommandsRegistered(): Boolean =
+        authCommandsRegistered.compareAndSet(false, true)
+
+    internal suspend fun evaluateCore(script: String): String = runtimeAccess.withLock {
+        check(!closed) { "阅读器已关闭，请重新打开应用。" }
+        try {
+            runtime.evaluate(script)
+        } catch (cancelled: CancellationException) {
+            current.value = null
+            throw cancelled
+        }
     }
 
     suspend fun dispatch(method: String, args: JSONArray): String {

@@ -1,6 +1,8 @@
 package com.biliscript.android
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import okhttp3.Dns
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
@@ -141,5 +143,31 @@ class HttpNetworkTest {
         val server = ScriptedServer({ reply(307, headers = arrayOf("Location", "http://api.bilibili.com/")) })
         assertTrue(runCatching { server.request("https://b23.tv/link") }.isFailure)
         assertEquals(1, server.requests.size)
+    }
+
+    @Test
+    fun prepareRequestRunsBeforeBiliHookOnlyForIncludedBiliUrlsAndHonorsTimeout() = runBlocking {
+        var hookCalls = 0
+        val neverCompletes = CompletableDeferred<Unit>()
+        val network = HttpNetwork(
+            base = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).build(),
+            beforeBiliRequest = {
+                hookCalls++
+                neverCompletes.await()
+            }
+        )
+        // Non-bilibili or credentials=omit must not invoke hook.
+        network.prepareRequest(JSONObject().put("url", "https://api.bilibili.com/x/web-interface/nav").put("credentials", "omit"))
+        network.prepareRequest(JSONObject().put("url", "https://example.org/data").put("credentials", "include"))
+        assertEquals(0, hookCalls)
+
+        // Included bilibili.com URL invokes hook and aborts cleanly on timeoutMs cap.
+        network.prepareRequest(
+            JSONObject()
+                .put("url", "https://api.bilibili.com/x/web-interface/nav")
+                .put("credentials", "include")
+                .put("timeoutMs", 50L)
+        )
+        assertEquals(1, hookCalls)
     }
 }

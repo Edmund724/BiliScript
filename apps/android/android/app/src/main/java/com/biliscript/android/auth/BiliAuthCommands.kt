@@ -1,64 +1,31 @@
 package com.biliscript.android.auth
 
-import android.content.Context
-import com.biliscript.android.CoreRuntime
-import com.biliscript.android.NativeHttp
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.model.PersonalFolderItem
 import com.biliscript.android.model.PersonalLibraryItem
 import com.biliscript.android.model.PersonalLibraryPage
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.Closeable
-import java.util.WeakHashMap
 
-internal class BiliAuthRuntime(
-    context: Context,
-    private val http: NativeHttp = NativeHttp()
-) : Closeable {
-    private val runtime = CoreRuntime(context.applicationContext) {
-        http.bind(this)
+private suspend fun ReaderHost.evaluateAuthCore(expression: String, fallbackMessage: String): String = try {
+    evaluateCore(expression)
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (error: Exception) {
+    val detail = error.message?.takeIf {
+        it.isNotBlank() && (it.contains("未登录") || it.contains("片单") || it.contains("目录") || it.contains("已关闭"))
     }
-
-    suspend fun probeBiliAccount(): String = evaluate(
-        "biliscriptCore.auth.probeAccount().then(JSON.stringify)",
-        "无法获取 B 站账号状态，请检查网络连接后重试。"
-    )
-
-    suspend fun queryPersonalLibrary(query: JSONObject): String = evaluate(
-        "biliscriptCore.collections.query($query).then(JSON.stringify)",
-        "无法读取 B 站个人片单，请检查登录状态和网络连接后重试。"
-    )
-
-    private suspend fun evaluate(expression: String, fallbackMessage: String): String = try {
-        runtime.evaluate(expression)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (error: Exception) {
-        val detail = error.message?.takeIf {
-            it.isNotBlank() && (it.contains("未登录") || it.contains("片单") || it.contains("目录"))
-        }
-        error(detail ?: fallbackMessage)
-    }
-
-    override fun close() {
-        http.close()
-        runBlocking { runtime.close() }
-    }
+    error(detail ?: fallbackMessage)
 }
 
-private val authRuntimes = WeakHashMap<ReaderHost, BiliAuthRuntime>()
-
-internal fun ReaderHost.registerAuthCommands(
-    context: Context,
-    http: NativeHttp = NativeHttp()
-): BiliAuthRuntime = synchronized(authRuntimes) {
-    authRuntimes[this]?.let { return it }
-    val authRuntime = BiliAuthRuntime(context, http)
+internal fun ReaderHost.registerAuthCommands() {
+    if (!markAuthCommandsRegistered()) return
     register("probeBiliAccount") {
-        authRuntime.probeBiliAccount()
+        evaluateAuthCore(
+            "biliscriptCore.auth.probeAccount().then(JSON.stringify)",
+            "无法获取 B 站账号状态，请检查网络连接后重试。"
+        )
     }
     register("queryPersonalLibrary") { args ->
         val query = when {
@@ -66,15 +33,11 @@ internal fun ReaderHost.registerAuthCommands(
             args.opt(0) is JSONObject -> args.getJSONObject(0)
             else -> throw IllegalArgumentException("个人片单查询参数必须是 JSON 对象。")
         }
-        authRuntime.queryPersonalLibrary(query)
+        evaluateAuthCore(
+            "biliscriptCore.collections.query($query).then(JSON.stringify)",
+            "无法读取 B 站个人片单，请检查登录状态和网络连接后重试。"
+        )
     }
-    authRuntimes[this] = authRuntime
-    authRuntime
-}
-
-internal fun ReaderHost.closeAuthCommands() {
-    val runtime = synchronized(authRuntimes) { authRuntimes.remove(this) }
-    runtime?.close()
 }
 
 internal fun parsePersonalFolders(payload: JSONObject): List<PersonalFolderItem> {

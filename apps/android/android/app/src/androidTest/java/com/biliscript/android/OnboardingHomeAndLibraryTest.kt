@@ -341,22 +341,16 @@ class OnboardingHomeAndLibraryTest {
         assertEquals("dark", watchlater.getStringExtra(EXTRA_THEME_MODE))
         assertEquals("editorial", watchlater.getStringExtra(EXTRA_PALETTE))
 
-        val (resolvedMode, resolvedPalette) = resolveLibraryTheme(
-            watchlater,
-            UiBootstrapState(readerTheme = "light", readerPalette = "flyme")
-        )
+        val (resolvedMode, resolvedPalette) = resolveLibraryTheme(watchlater)
         assertEquals(ReaderThemeMode.DARK, resolvedMode)
         assertEquals(ReaderPalette.EDITORIAL, resolvedPalette)
 
-        // Fallback to bootstrap prefs when extras are absent
+        // Default to system / flyme when extras are absent (never read main-process prefs across processes)
         val directIntent = Intent(context, BiliLibraryActivity::class.java)
             .setData(libraryEntry("space"))
-        val (fallbackMode, fallbackPalette) = resolveLibraryTheme(
-            directIntent,
-            UiBootstrapState(readerTheme = "light", readerPalette = "editorial")
-        )
-        assertEquals(ReaderThemeMode.LIGHT, fallbackMode)
-        assertEquals(ReaderPalette.EDITORIAL, fallbackPalette)
+        val (fallbackMode, fallbackPalette) = resolveLibraryTheme(directIntent)
+        assertEquals(ReaderThemeMode.SYSTEM, fallbackMode)
+        assertEquals(ReaderPalette.FLYME, fallbackPalette)
 
         // URL isolation & selection sanity
         assertTrue(libraryPage(libraryEntry("watchlater")!!))

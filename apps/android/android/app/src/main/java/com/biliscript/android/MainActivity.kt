@@ -88,7 +88,7 @@ class ReaderApplication : Application() {
             } else {
                 existing?.close()
                 if (isMainProcess()) {
-                    currentHost.registerAuthCommands(this)
+                    currentHost.registerAuthCommands()
                 }
                 ReaderStore(this, currentHost, bootstrapPrefs).also {
                     if (isMainProcess()) {
@@ -170,8 +170,9 @@ open class MainActivity : ComponentActivity() {
 
             LaunchedEffect(store) {
                 store.refreshSettings()
-                if (app.authManager.hasStoredSession()) {
-                    launch(Dispatchers.IO) {
+                launch(Dispatchers.IO) {
+                    app.authManager.initialize(store)
+                    if (app.authManager.hasStoredSession()) {
                         runCatching { app.authManager.ensureSessionFresh(store = store) }
                     }
                 }

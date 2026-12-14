@@ -58,6 +58,7 @@ import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSurfaceCard
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -123,6 +124,9 @@ class ShareActivity : ComponentActivity() {
 
             LaunchedEffect(store) {
                 store.refreshSettings()
+                launch(Dispatchers.IO) {
+                    app.authManager.initialize(store)
+                }
             }
 
             LaunchedEffect(generation) {

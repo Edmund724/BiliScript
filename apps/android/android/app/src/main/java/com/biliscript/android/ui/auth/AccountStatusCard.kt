@@ -57,7 +57,7 @@ internal fun AccountStatusCard(
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(authManager, store) {
-        authManager.syncCachedStateToStore(store)
+        authManager.initialize(store)
         if (authManager.hasStoredSession()) {
             authManager.probeLiveAccount(store)
         }

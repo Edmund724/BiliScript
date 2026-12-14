@@ -134,8 +134,8 @@ internal fun BiliAuthLoginScreen(
     var savingQr by remember { mutableStateOf(false) }
     var webLoginBusy by remember { mutableStateOf(false) }
     var showManualDialog by rememberSaveable { mutableStateOf(false) }
-    var manualCookie by rememberSaveable { mutableStateOf("") }
-    var manualRefreshToken by rememberSaveable { mutableStateOf("") }
+    var manualCookie by remember { mutableStateOf("") }
+    var manualRefreshToken by remember { mutableStateOf("") }
     var manualSubmitting by remember { mutableStateOf(false) }
     var manualError by remember { mutableStateOf<String?>(null) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
@@ -143,7 +143,7 @@ internal fun BiliAuthLoginScreen(
     var resumePollTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(authManager, store) {
-        authManager.syncCachedStateToStore(store)
+        authManager.initialize(store)
     }
 
     val clearWebLauncher = rememberLauncherForActivityResult(
@@ -316,6 +316,8 @@ internal fun BiliAuthLoginScreen(
             }
         },
         onOpenManualCookie = {
+            manualCookie = ""
+            manualRefreshToken = ""
             manualError = null
             showManualDialog = true
         },
@@ -355,7 +357,12 @@ internal fun BiliAuthLoginScreen(
                 }
             },
             onDismiss = {
-                if (!manualSubmitting) showManualDialog = false
+                if (!manualSubmitting) {
+                    showManualDialog = false
+                    manualCookie = ""
+                    manualRefreshToken = ""
+                    manualError = null
+                }
             }
         )
     }

@@ -1,7 +1,6 @@
 package com.biliscript.android.ui.auth
 
 import com.biliscript.android.HttpNetwork
-import com.biliscript.android.NativeHttp
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.registerAuthCommands
@@ -10,15 +9,12 @@ import com.biliscript.android.ui.navigation.FeatureSlots
 
 internal fun registerAuthFeature(
     authManager: BiliAuthManager,
-    host: ReaderHost? = null,
-    authHttp: NativeHttp? = null
+    host: ReaderHost? = null
 ) {
     HttpNetwork.defaultAuthCookies = { authManager.currentAuthCookies() }
     HttpNetwork.defaultBeforeBiliRequest = { authManager.ensureSessionFresh() }
 
-    if (host != null) {
-        host.registerAuthCommands(authManager.appContext, authHttp ?: NativeHttp())
-    }
+    host?.registerAuthCommands()
 
     FeatureSlots.authLoginScreen = { store, onBack ->
         BiliAuthLoginScreen(

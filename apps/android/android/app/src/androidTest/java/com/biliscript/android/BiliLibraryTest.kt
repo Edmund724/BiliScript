@@ -1,6 +1,7 @@
 package com.biliscript.android
 
 import android.content.ComponentName
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,6 +21,7 @@ class BiliLibraryTest {
         val info = context.packageManager.getActivityInfo(picker, 0)
         assertFalse(info.exported)
         assertEquals(context.packageName + ":bili_auth", info.processName)
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, info.screenOrientation)
     }
 
     @Test

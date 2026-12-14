@@ -3,6 +3,7 @@ package com.biliscript.android
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -122,14 +123,17 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
         js.function("__httpReserve") { reserve() }
         js.asyncFunction("__httpOpen") { args ->
             withExchange(args[0] as String) { exchange ->
+                val options = JSONObject(args[1] as String)
                 val bytes = when (val body = args[2]) {
                     null -> null
                     is UByteArray -> body.asByteArray()
                     is ByteArray -> body
                     else -> throw IllegalArgumentException()
                 }
+                network.prepareRequest(options)
+                if (exchange.cancelled) throw IOException()
                 try {
-                    exchange.open(network, JSONObject(args[1] as String), bytes)
+                    exchange.open(network, options, bytes)
                 } catch (error: IOException) {
                     if (!exchange.localConnectionFailed) throw error
                     null
@@ -155,10 +159,12 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
         return id
     }
 
-    private suspend fun <T> withExchange(id: String, block: (HttpExchange) -> T): T =
+    private suspend fun <T> withExchange(id: String, block: suspend (HttpExchange) -> T): T =
         withContext(Dispatchers.IO) {
             try {
                 block(checkNotNull(active[id]))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: HttpFailure) {
                 throw e
             } catch (_: InterruptedIOException) {

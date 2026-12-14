@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
@@ -63,6 +64,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.navigation.SyncSystemBars
+import com.biliscript.android.ui.reader.applyResponsiveOrientation
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -124,12 +126,13 @@ internal fun clearAuthWebDataIntent(context: Context): Intent =
         .putExtra(EXTRA_MODE, MODE_CLEAR_ONLY)
 
 internal fun resolveLibraryTheme(
-    intent: Intent,
-    fallback: UiBootstrapState
+    intent: Intent
 ): Pair<ReaderThemeMode, ReaderPalette> {
-    val rawTheme = intent.getStringExtra(EXTRA_THEME_MODE) ?: fallback.readerTheme
-    val rawPalette = intent.getStringExtra(EXTRA_PALETTE) ?: fallback.readerPalette
-    return ReaderThemeMode.fromWire(rawTheme) to ReaderPalette.fromWire(rawPalette)
+    val rawTheme = intent.getStringExtra(EXTRA_THEME_MODE)
+    val rawPalette = intent.getStringExtra(EXTRA_PALETTE)
+    val mode = if (rawTheme.isNullOrBlank()) ReaderThemeMode.SYSTEM else ReaderThemeMode.fromWire(rawTheme)
+    val palette = if (rawPalette.isNullOrBlank()) ReaderPalette.FLYME else ReaderPalette.fromWire(rawPalette)
+    return mode to palette
 }
 
 internal val libraryVideoId = Regex("""BV[A-Za-z0-9]{10}|av[1-9]\d{0,17}""")
@@ -244,7 +247,8 @@ class BiliLibraryActivity : ComponentActivity() {
         } else {
             intent.data?.takeIf(::libraryPage) ?: return finish()
         }
-        val (themeMode, palette) = resolveLibraryTheme(intent, UiBootstrapPrefs(this).read())
+        applyResponsiveOrientation()
+        val (themeMode, palette) = resolveLibraryTheme(intent)
         val pageTitle = when {
             isLoginMode -> "B 站官方网页登录"
             entry == libraryEntry("space") -> "个人空间 · 收藏与订阅"
@@ -482,6 +486,11 @@ class BiliLibraryActivity : ComponentActivity() {
     }
 
     private fun notice(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyResponsiveOrientation(newConfig)
+    }
 
     override fun onDestroy() {
         destroyBrowser()

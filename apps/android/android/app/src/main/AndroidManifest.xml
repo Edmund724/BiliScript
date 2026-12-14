@@ -33,7 +33,6 @@
         <receiver android:name=".CancelReaderTask" android:exported="false" />
         <activity
             android:name=".BiliLibraryActivity"
-            android:screenOrientation="portrait"
             android:exported="false"
             android:process=":bili_auth"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden|keyboard|density"

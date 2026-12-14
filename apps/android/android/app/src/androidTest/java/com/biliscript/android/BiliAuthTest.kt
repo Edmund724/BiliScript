@@ -21,12 +21,13 @@ import com.biliscript.android.auth.BiliCredentials
 import com.biliscript.android.auth.QrPollResult
 import com.biliscript.android.auth.SessionRefreshResult
 import com.biliscript.android.auth.buildBiliQrDeepLink
-import com.biliscript.android.auth.closeAuthCommands
 import com.biliscript.android.auth.computeCorrespondPath
 import com.biliscript.android.auth.extractCredentialsFromResponse
 import com.biliscript.android.auth.generateQrBitmap
+import com.biliscript.android.auth.isSafeOfficialHttpsUrl
 import com.biliscript.android.auth.parseEncodedQueryParams
 import com.biliscript.android.auth.parseManualCookieInput
+import com.biliscript.android.auth.registerAuthCommands
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.PersonalFolderItem
 import com.biliscript.android.model.PersonalLibraryItem
@@ -41,7 +42,12 @@ import com.biliscript.android.ui.auth.resetAuthFeature
 import com.biliscript.android.ui.home.PersonalLibraryContent
 import com.biliscript.android.ui.home.PersonalLibraryTab
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -64,6 +70,8 @@ import java.security.spec.MGF1ParameterSpec
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PSource
@@ -404,7 +412,9 @@ class BiliAuthTest {
         val manager = BiliAuthManager(context, credStore, client)
         val host = ReaderHost(context, storage, NativeHttp(client))
         val store = ReaderStore(context, host, UiBootstrapPrefs(context))
-        registerAuthFeature(manager, host, NativeHttp(client))
+        registerAuthFeature(manager, host)
+        // Idempotent repeated registration must not throw or create a second runtime.
+        host.registerAuthCommands()
 
         try {
             val event = host.open("BV1mAam6tEL8")
@@ -440,7 +450,6 @@ class BiliAuthTest {
             assertTrue(manager.currentAuthCookies().isEmpty())
             assertEquals(AuthAccountState.Anonymous, store.accountState.value)
         } finally {
-            host.closeAuthCommands()
             store.close()
             host.close()
         }
@@ -471,6 +480,152 @@ class BiliAuthTest {
 
         val parsedCookies = parseWebViewCookieString("SESSDATA=keep%2Cencoded; bili_jct=abc; DedeUserID=101")
         assertEquals("keep%2Cencoded", parsedCookies["SESSDATA"])
+
+        // B-H1: Strict validation of official HTTPS URLs (reject backslash, userinfo, non-443 port, http, control chars).
+        assertTrue(isSafeOfficialHttpsUrl("https://passport.bilibili.com/h5-app/passport/risk?token=abc"))
+        assertTrue(isSafeOfficialHttpsUrl("https://bilibili.com/"))
+        assertTrue(isSafeOfficialHttpsUrl("https://passport.biligame.com/x/passport-login/web/crossDomain"))
+        assertFalse(isSafeOfficialHttpsUrl("""https://evil.com\@bilibili.com"""))
+        assertFalse(isSafeOfficialHttpsUrl("https://user:pass@bilibili.com/"))
+        assertFalse(isSafeOfficialHttpsUrl("https://bilibili.com:8443/"))
+        assertFalse(isSafeOfficialHttpsUrl("http://bilibili.com/"))
+        assertFalse(isSafeOfficialHttpsUrl("https://bilibili.com.evil.com/"))
+        assertFalse(isSafeOfficialHttpsUrl("https://passport.bilibili.com/\r\nfoo"))
+        assertFalse(isSafeOfficialHttpsUrl(null))
+        assertFalse(isSafeOfficialHttpsUrl("   "))
+    }
+
+    @Test
+    fun authManagerDisablesRedirectsRejectsInvalidManualCookieAndPreventsLogoutRefreshRace() = runBlocking {
+        // 1. Redirects and automatic CookieJar must be forcibly disabled on BiliAuthManager.secureClient.
+        val redirectDb = newDatabase()
+        val visitedHosts = CopyOnWriteArrayList<String>()
+        val customJar = object : CookieJar {
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = Unit
+            override fun loadForRequest(url: HttpUrl): List<Cookie> = emptyList()
+        }
+        val redirectClient = OkHttpClient.Builder()
+            .proxy(Proxy.NO_PROXY)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .cookieJar(customJar)
+            .addInterceptor { chain ->
+                val req = chain.request()
+                visitedHosts += req.url.host
+                req.reply(302, headers = arrayOf("Location", "https://evil.example.org/steal"))
+            }
+            .build()
+        NativeStorage(context, redirectDb).use { storage ->
+            val credStore = BiliCredentialStore(storage)
+            credStore.save(
+                BiliCredentials(
+                    sessdata = "secret%2Csess",
+                    biliJct = "jct_1",
+                    dedeUserId = "42001",
+                    refreshToken = "rt_1",
+                    buvid3 = "b3",
+                    buvid4 = "b4"
+                )
+            )
+            val manager = BiliAuthManager(context, credStore, redirectClient)
+            assertFalse(manager.secureClient.followRedirects)
+            assertFalse(manager.secureClient.followSslRedirects)
+            assertEquals(CookieJar.NO_COOKIES, manager.secureClient.cookieJar)
+
+            // B-M4: constructor must not synchronously hydrate credentials from Keystore/SQLite.
+            assertEquals(AuthAccountState.Anonymous, manager.accountState.value)
+            assertFalse(manager.hasStoredSession())
+
+            val loadedState = manager.initialize()
+            assertTrue(loadedState is AuthAccountState.Authenticated)
+            assertTrue(manager.hasStoredSession())
+
+            val refreshResult = manager.ensureSessionFresh(force = true)
+            assertTrue(refreshResult is SessionRefreshResult.Failed)
+            assertEquals(listOf("passport.bilibili.com"), visitedHosts)
+        }
+
+        // 2. A-L7: loginWithManualCookie rejects invalid/expired credentials before committing to Keystore.
+        val manualDb = newDatabase()
+        var navResponse = """{"code":-101,"message":"账号未登录","data":{"isLogin":false}}"""
+        val manualClient = scriptedClient { req ->
+            when (req.url.encodedPath) {
+                "/x/frontend/finger/spi" -> req.reply(200, """{"code":0,"data":{"b_3":"mb3","b_4":"mb4"}}""".toByteArray())
+                "/x/web-interface/nav" -> req.reply(200, navResponse.toByteArray())
+                else -> req.reply(404)
+            }
+        }
+        NativeStorage(context, manualDb).use { storage ->
+            val credStore = BiliCredentialStore(storage)
+            val manager = BiliAuthManager(context, credStore, manualClient)
+            val rejected = manager.loginWithManualCookie("SESSDATA=bad%2Cval; bili_jct=bad_jct; DedeUserID=999")
+            assertTrue(rejected.isFailure)
+            assertTrue(rejected.exceptionOrNull() is IllegalArgumentException)
+            assertNull(credStore.read())
+            assertEquals(AuthAccountState.Anonymous, manager.accountState.value)
+
+            navResponse = """{"code":0,"data":{"isLogin":true,"mid":999,"uname":"手动登录用户","face":"https://i0.hdslb.com/f.png"}}"""
+            val accepted = manager.loginWithManualCookie("SESSDATA=good%2Cval; bili_jct=good_jct; DedeUserID=999")
+            assertTrue(accepted.isSuccess)
+            assertEquals("手动登录用户", accepted.getOrThrow().uname)
+            assertEquals("good%2Cval", credStore.read()?.sessdata)
+        }
+
+        // 3. B-H4: logout during an in-flight ensureSessionFresh must never be overwritten by the stale refresh.
+        val raceDb = newDatabase()
+        val enteredConfirm = CountDownLatch(1)
+        val allowConfirmFinish = CountDownLatch(1)
+        val raceClient = scriptedClient { req ->
+            when {
+                req.url.encodedPath == "/x/passport-login/web/cookie/info" ->
+                    req.reply(200, """{"code":0,"data":{"refresh":true,"timestamp":1700000000000}}""".toByteArray())
+                req.url.encodedPath.startsWith("/correspond/1/") ->
+                    req.reply(200, """<div id="1-name">csrf_race</div>""".toByteArray())
+                req.url.encodedPath == "/x/passport-login/web/cookie/refresh" ->
+                    req.reply(
+                        200,
+                        """{"code":0,"data":{"status":0,"refresh_token":"new_rt"}}""".toByteArray(),
+                        "Set-Cookie", "SESSDATA=new%2Csess; Domain=.bilibili.com; Path=/",
+                        "Set-Cookie", "bili_jct=new_jct; Domain=.bilibili.com; Path=/"
+                    )
+                req.url.encodedPath == "/x/passport-login/web/confirm/refresh" -> {
+                    enteredConfirm.countDown()
+                    allowConfirmFinish.await(5, TimeUnit.SECONDS)
+                    req.reply(200, """{"code":0,"message":"0"}""".toByteArray())
+                }
+                else -> req.reply(404)
+            }
+        }
+        NativeStorage(context, raceDb).use { storage ->
+            val credStore = BiliCredentialStore(storage)
+            credStore.save(
+                BiliCredentials(
+                    sessdata = "old%2Csess",
+                    biliJct = "old_jct",
+                    dedeUserId = "42001",
+                    refreshToken = "old_rt",
+                    buvid3 = "b3",
+                    buvid4 = "b4"
+                )
+            )
+            val manager = BiliAuthManager(context, credStore, raceClient)
+            manager.initialize()
+
+            val refreshJob = async(Dispatchers.IO) { manager.ensureSessionFresh(force = true) }
+            assertTrue(enteredConfirm.await(5, TimeUnit.SECONDS))
+
+            // Logout while refresh is mid-flight; must return immediately without blocking on refreshMutex.
+            manager.logout(launchClearAuthProcess = {})
+            assertNull(credStore.read())
+            assertEquals(AuthAccountState.Anonymous, manager.accountState.value)
+
+            allowConfirmFinish.countDown()
+            val refreshOutcome = refreshJob.await()
+            assertEquals(SessionRefreshResult.NotNeeded, refreshOutcome)
+            assertNull(credStore.read())
+            assertTrue(manager.currentAuthCookies().isEmpty())
+            assertEquals(AuthAccountState.Anonymous, manager.accountState.value)
+        }
     }
 
     @Test
