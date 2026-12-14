@@ -12,13 +12,18 @@ import type { AsrFallbackOutcome } from "../asr/fallback.js";
 export type { LoadSubtitleArgs };
 
 export interface SummarizeChain {
-  refreshClip(options?: { forceRefresh?: boolean; manualAsr?: boolean }): Promise<void>;
+  refreshClip(options?: {
+    forceRefresh?: boolean;
+    manualAsr?: boolean;
+    signal?: AbortSignal;
+  }): Promise<void>;
   loadSubtitle(args: LoadSubtitleArgs): Promise<void>;
   loadAsrSubtitle(options?: {
     runId?: number;
     sourceLabel?: string;
     allowTranscribe?: boolean;
     force?: boolean;
+    signal?: AbortSignal;
   }): Promise<void>;
   runOnDemandAsr?(options?: { runId?: number; signal?: AbortSignal }): Promise<AsrFallbackOutcome>;
   fetchSubtitleTrackBody?(args: LoadSubtitleArgs): Promise<SubtitleBodyItem[]>;
@@ -40,6 +45,7 @@ async function loadAsrSubtitleViaTrigger(options?: {
   sourceLabel?: string;
   allowTranscribe?: boolean;
   force?: boolean;
+  signal?: AbortSignal;
 }): Promise<void> {
   const trigger = await import("../asr/asr-trigger.js");
   return trigger.loadAsrSubtitle(options);

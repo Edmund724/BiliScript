@@ -38,7 +38,8 @@ const SILICONFLOW_SENSEVOICE = {
 };
 
 function createFakeSidePanelBridge(
-  fetchSubtitles: SidePanelBridgeRuntime["fetchSubtitles"]
+  fetchSubtitles: SidePanelBridgeRuntime["fetchSubtitles"],
+  cancelAsr: SidePanelBridgeRuntime["cancelAsr"] = async () => false
 ): SidePanelBridgeRuntime {
   return {
     tabId: 88,
@@ -57,6 +58,7 @@ function createFakeSidePanelBridge(
     navigateVideoTab: async () => true,
     setAutoAsrSuppressed: async () => {},
     fetchSubtitles,
+    cancelAsr,
     fetchComments: async () => null,
     syncPlayerSubtitles: async () => {},
     resolveAudioSource: async () => null,
@@ -283,7 +285,10 @@ describe("单源 ASR 触发双 adapter（YouTube 侧栏桥接与本地 AsrFallba
         })
       );
       await expect(asrTrigger.loadAsrSubtitle({ runId: 4, allowTranscribe: true })).resolves.toBeUndefined();
-      expect(fetchSubtitles).toHaveBeenCalledWith({ manualAsr: true });
+      expect(fetchSubtitles).toHaveBeenCalledWith({
+        manualAsr: true,
+        requestId: expect.any(String)
+      });
 
       fetchSubtitles.mockResolvedValueOnce(
         makeBridgedSubtitlesResult({
@@ -343,7 +348,57 @@ describe("单源 ASR 触发双 adapter（YouTube 侧栏桥接与本地 AsrFallba
       expect(result).toEqual({ ok: true, status: "transcribed" });
       expect(readSettings).toHaveBeenCalledTimes(1);
       expect(fetchSubtitles).toHaveBeenCalledTimes(1);
-      expect(fetchSubtitles).toHaveBeenCalledWith({ onDemandAsr: true });
+      expect(fetchSubtitles).toHaveBeenCalledWith({
+        onDemandAsr: true,
+        requestId: expect.any(String)
+      });
+    } finally {
+      unregister();
+    }
+  });
+
+  it("YouTube 侧栏桥接 runOnDemandAsr：本地 AbortSignal 中止时精确透传 requestId 取消远端，已完成或预中止不误发", async () => {
+    coreState.clipState.setSite("youtube");
+    coreState.clipState.setBvid("yt_dQw4w9WgXcQ");
+    coreState.clipState.setCid("yt");
+    coreState.state.setSettings({ ...DEFAULT_SETTINGS, asrAutoFallback: "on-demand" });
+
+    const fetchSubtitles = vi.fn<SidePanelBridgeRuntime["fetchSubtitles"]>();
+    const cancelAsr = vi.fn<SidePanelBridgeRuntime["cancelAsr"]>(async () => true);
+    const unregister = sidePanelHooks.registerSidePanelBridgeRuntime(
+      createFakeSidePanelBridge(fetchSubtitles, cancelAsr)
+    );
+
+    try {
+      const preAborted = new AbortController();
+      preAborted.abort();
+      expect(await asrTrigger.runOnDemandAsr({ runId: 4, signal: preAborted.signal })).toBe("skip");
+      expect(fetchSubtitles).not.toHaveBeenCalled();
+      expect(cancelAsr).not.toHaveBeenCalled();
+
+      let capturedRequestId = "";
+      fetchSubtitles.mockImplementationOnce((opts) => {
+        capturedRequestId = String(opts?.requestId || "");
+        return new Promise(() => {});
+      });
+      const inFlightAbort = new AbortController();
+      const pending = asrTrigger.runOnDemandAsr({ runId: 4, signal: inFlightAbort.signal });
+      await vi.waitFor(() => expect(capturedRequestId.length).toBeGreaterThan(0));
+      inFlightAbort.abort();
+      expect(await pending).toBe("skip");
+      expect(cancelAsr).toHaveBeenCalledTimes(1);
+      expect(cancelAsr).toHaveBeenCalledWith(capturedRequestId);
+
+      cancelAsr.mockClear();
+      fetchSubtitles.mockResolvedValueOnce(
+        makeBridgedSubtitlesResult({
+          subtitleBody: [{ from: 0, to: 3, content: "已完成字幕" }]
+        })
+      );
+      const afterDoneAbort = new AbortController();
+      expect(await asrTrigger.runOnDemandAsr({ runId: 4, signal: afterDoneAbort.signal })).toBe("done");
+      afterDoneAbort.abort();
+      expect(cancelAsr).not.toHaveBeenCalled();
     } finally {
       unregister();
     }

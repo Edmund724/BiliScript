@@ -17,7 +17,8 @@ import {
 import {
   ensureRunActive,
   getErrorMessage,
-  isStaleRunError
+  isStaleRunError,
+  makeStaleRunError
 } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { ASR_SUBTITLE_TRACK_ID } from "@biliscript/core/subtitle/selection";
@@ -70,6 +71,7 @@ export interface LoadAsrSubtitleOptions {
   sourceLabel?: string;
   allowTranscribe?: boolean;
   force?: boolean;
+  signal?: AbortSignal;
 }
 
 export type LoadReaderAsrSubtitleOptions = LoadAsrSubtitleOptions;
@@ -132,6 +134,7 @@ interface AsrExecutionAdapter {
     sourceLabel: string;
     allowTranscribe: boolean;
     force: boolean;
+    signal?: AbortSignal;
   }): Promise<void>;
   runOnDemand(args: {
     runId: number;
@@ -141,6 +144,12 @@ interface AsrExecutionAdapter {
 }
 
 let manualAsrInFlight = false;
+let bridgedAsrRequestSeq = 0;
+
+function nextBridgedAsrRequestId(): string {
+  bridgedAsrRequestSeq += 1;
+  return `sp-asr-${Date.now()}-${bridgedAsrRequestSeq}`;
+}
 
 function hasReadySubtitles(): boolean {
   return Array.isArray(state.clip.subtitleBody) && state.clip.subtitleBody.length > 0;
@@ -207,33 +216,54 @@ function createManualAsrFailureError({
   return new Error("语音转写字幕加载失败。");
 }
 
-function raceBridgedFetchWithAbort(
-  fetchSubtitles: () => Promise<BridgedSubtitlesSnapshot>,
+function runBridgedAsrFetch(
+  sidePanelBridge: SidePanelBridgeRuntime,
+  options: { manualAsr?: true; onDemandAsr?: true },
   signal?: AbortSignal
 ): Promise<BridgedSubtitlesSnapshot> {
+  if (signal?.aborted) {
+    return Promise.resolve(null);
+  }
+  const requestId = nextBridgedAsrRequestId();
   return new Promise<BridgedSubtitlesSnapshot>((resolve, reject) => {
-    if (signal?.aborted) {
-      resolve(null);
-      return;
-    }
+    let settled = false;
     const onAbort = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      void sidePanelBridge.cancelAsr(requestId).catch(() => {});
       resolve(null);
     };
     signal?.addEventListener("abort", onAbort, { once: true });
-    fetchSubtitles().then(
-      (result) => {
-        signal?.removeEventListener("abort", onAbort);
-        resolve(result);
-      },
-      (error) => {
-        signal?.removeEventListener("abort", onAbort);
-        if (signal?.aborted) {
-          resolve(null);
-          return;
+    sidePanelBridge
+      .fetchSubtitles({
+        ...options,
+        requestId,
+        ...(signal ? { signal } : {})
+      })
+      .then(
+        (result) => {
+          signal?.removeEventListener("abort", onAbort);
+          if (settled) {
+            return;
+          }
+          settled = true;
+          resolve(result);
+        },
+        (error) => {
+          signal?.removeEventListener("abort", onAbort);
+          if (settled) {
+            return;
+          }
+          settled = true;
+          if (signal?.aborted) {
+            resolve(null);
+            return;
+          }
+          reject(error);
         }
-        reject(error);
-      }
-    );
+      );
   });
 }
 
@@ -241,9 +271,15 @@ function createYoutubeSidePanelAsrAdapter(
   sidePanelBridge: SidePanelBridgeRuntime
 ): AsrExecutionAdapter {
   return {
-    async loadManualTrack({ runId }) {
-      const bridged = await sidePanelBridge.fetchSubtitles({ manualAsr: true });
+    async loadManualTrack({ runId, signal }) {
+      if (signal?.aborted) {
+        throw makeStaleRunError();
+      }
+      const bridged = await runBridgedAsrFetch(sidePanelBridge, { manualAsr: true }, signal);
       ensureRunActive(runId, state.clip.fetchRunId);
+      if (signal?.aborted) {
+        throw makeStaleRunError();
+      }
       if (bridged && bridged.subtitleBody.length > 0) {
         return;
       }
@@ -264,10 +300,7 @@ function createYoutubeSidePanelAsrAdapter(
           return "skip";
         }
       }
-      const bridged = await raceBridgedFetchWithAbort(
-        () => sidePanelBridge.fetchSubtitles({ onDemandAsr: true }),
-        signal
-      );
+      const bridged = await runBridgedAsrFetch(sidePanelBridge, { onDemandAsr: true }, signal);
       ensureRunActive(runId, state.clip.fetchRunId);
       if (signal?.aborted) {
         return "skip";
@@ -278,7 +311,10 @@ function createYoutubeSidePanelAsrAdapter(
 }
 
 const localAsrExecutionAdapter: AsrExecutionAdapter = {
-  async loadManualTrack({ runId, sourceLabel, allowTranscribe, force }) {
+  async loadManualTrack({ runId, sourceLabel, allowTranscribe, force, signal }) {
+    if (signal?.aborted) {
+      throw makeStaleRunError();
+    }
     ensureRunActive(runId, state.clip.fetchRunId);
     const prevId = String(state.clip.selectedSubtitleId || "");
     const isDifferentTrack =
@@ -288,6 +324,9 @@ const localAsrExecutionAdapter: AsrExecutionAdapter = {
     if (isDifferentTrack) {
       await triggerSubtitleSessionBoundary("source-track-switch");
       ensureRunActive(runId, state.clip.fetchRunId);
+      if (signal?.aborted) {
+        throw makeStaleRunError();
+      }
     }
     const [{ ensureCommitUi }, { loadActiveAsrFallback }] = await Promise.all([
       import("../subtitle/commit.js"),
@@ -301,6 +340,7 @@ const localAsrExecutionAdapter: AsrExecutionAdapter = {
       sourceLabel,
       allowTranscribe,
       force,
+      ...(signal ? { signal } : {}),
       onFailure: (failure) => {
         failureBox.current = failure;
       }
@@ -465,7 +505,8 @@ export async function loadAsrSubtitle({
   runId = state.clip.fetchRunId,
   sourceLabel = "",
   allowTranscribe = true,
-  force = false
+  force = false,
+  signal
 }: LoadAsrSubtitleOptions = {}): Promise<void> {
   if (!supportsSiteAsr(state.clip.site)) {
     throw new Error("当前站点不支持语音转写字幕。");
@@ -475,7 +516,8 @@ export async function loadAsrSubtitle({
     runId,
     sourceLabel,
     allowTranscribe,
-    force
+    force,
+    ...(signal ? { signal } : {})
   });
 }
 

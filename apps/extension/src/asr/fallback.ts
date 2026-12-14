@@ -166,6 +166,10 @@ export interface ActiveAsrTranscribe {
   configuredLanguage?: string;
   videoKey: string;
   abortController: AbortController;
+  activeWaiterCount: number;
+  creatorAborted: boolean;
+  emitTerminalStatus: (phase: "asr-done" | "asr-failed") => void;
+  claimTerminalBroadcast: () => boolean;
 }
 
 export type AsrFallbackOutcome = "skip" | "done" | "empty" | "error";
@@ -182,6 +186,7 @@ export interface LoadAsrTrackOptions {
   sourceLabel?: string;
   fallbackBody?: SubtitleItem[];
   onFailure?: (failure: AsrTrackFailureInfo) => void;
+  signal?: AbortSignal;
 }
 
 export interface AsrFallback {
@@ -218,6 +223,61 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
   } = deps;
 
   const activeAsrTranscribes = new Map<string, ActiveAsrTranscribe>();
+
+  function awaitSharedPromiseWithAbort(
+    promise: Promise<AsrSharedTranscribeResult>,
+    signal?: AbortSignal
+  ): Promise<AsrSharedTranscribeResult> {
+    if (!signal) {
+      return promise;
+    }
+    if (signal.aborted) {
+      return Promise.reject(makeStaleRunError());
+    }
+    return new Promise<AsrSharedTranscribeResult>((resolve, reject) => {
+      let settled = false;
+      const onAbort = (): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        reject(makeStaleRunError());
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      promise.then(
+        (result) => {
+          signal.removeEventListener("abort", onAbort);
+          if (settled) {
+            return;
+          }
+          settled = true;
+          resolve(result);
+        },
+        (error) => {
+          signal.removeEventListener("abort", onAbort);
+          if (settled) {
+            return;
+          }
+          settled = true;
+          reject(error);
+        }
+      );
+    });
+  }
+
+  function releaseSharedTranscribeWaiter(
+    cacheKey: string,
+    entry: ActiveAsrTranscribe,
+    abortIfLast: boolean
+  ): void {
+    entry.activeWaiterCount = Math.max(0, entry.activeWaiterCount - 1);
+    if (abortIfLast && entry.activeWaiterCount === 0) {
+      if (activeAsrTranscribes.get(cacheKey) === entry) {
+        activeAsrTranscribes.delete(cacheKey);
+      }
+      entry.abortController.abort();
+    }
+  }
 
   async function runOrJoinAsrTranscribe({
     runId,
@@ -272,24 +332,51 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     setStatus(statusMessage);
     broadcastSubtitleStatus("asr-transcribing");
 
-    const active = activeAsrTranscribes.get(cacheKey);
+    const existing = activeAsrTranscribes.get(cacheKey);
+    const active = existing && !existing.abortController.signal.aborted ? existing : undefined;
     if (active) {
+      active.activeWaiterCount += 1;
+      let waiterReleased = false;
+      const releaseWaiter = (abortIfLast: boolean): void => {
+        if (waiterReleased) {
+          return;
+        }
+        waiterReleased = true;
+        releaseSharedTranscribeWaiter(cacheKey, active, abortIfLast);
+      };
       const onJoinAbort = (): void => {
-        active.abortController.abort();
+        releaseWaiter(true);
       };
       signal?.addEventListener("abort", onJoinAbort, { once: true });
       let shared: AsrSharedTranscribeResult;
       try {
-        shared = await active.promise;
+        shared = await awaitSharedPromiseWithAbort(active.promise, signal);
+      } catch (error) {
+        releaseWaiter(false);
+        if (
+          (signal?.aborted || isStaleRunError(error)) &&
+          active.creatorAborted &&
+          active.activeWaiterCount === 0
+        ) {
+          active.emitTerminalStatus("asr-done");
+        }
+        throw error;
       } finally {
         signal?.removeEventListener("abort", onJoinAbort);
+        releaseWaiter(false);
       }
       if (signal?.aborted) {
+        if (active.creatorAborted && active.activeWaiterCount === 0) {
+          active.emitTerminalStatus("asr-done");
+        }
         throw makeStaleRunError();
       }
       const sharedBody = shared.body;
       if (!Array.isArray(sharedBody) || sharedBody.length === 0) {
         if (isStale()) {
+          if (active.creatorAborted) {
+            active.emitTerminalStatus("asr-done");
+          }
           throw makeStaleRunError();
         }
         const classified = classifyEmptyOutcome(shared.outcome);
@@ -299,28 +386,36 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         if (classified.reason !== "asr-empty") {
           onFailure?.(classified);
         }
+        if (active.creatorAborted) {
+          active.emitTerminalStatus("asr-done");
+        }
         return "empty";
       }
-      return finishAsrFallback({
-        runId,
-        body: sharedBody,
-        sourceLabel,
-        ...(configuredLanguage !== undefined
-          ? { configuredLanguage }
-          : active.configuredLanguage !== undefined
-            ? { configuredLanguage: active.configuredLanguage }
-            : {})
-      });
+      try {
+        const result = await finishAsrFallback({
+          runId,
+          body: sharedBody,
+          sourceLabel,
+          ...(configuredLanguage !== undefined
+            ? { configuredLanguage }
+            : active.configuredLanguage !== undefined
+              ? { configuredLanguage: active.configuredLanguage }
+              : {})
+        });
+        active.claimTerminalBroadcast();
+        return result;
+      } catch (error) {
+        if (isStaleRunError(error) && active.creatorAborted) {
+          active.emitTerminalStatus("asr-done");
+        }
+        throw error;
+      }
     }
 
     let emptyDiag = "";
     const clipKey = buildAsrPreviewClipKey({ site, bvid, cid });
     const initialPlan = providerType ? buildChunkPlan(providerType) : undefined;
     const transcribeAbortController = new AbortController();
-    const onCallerAbort = (): void => {
-      transcribeAbortController.abort();
-    };
-    signal?.addEventListener("abort", onCallerAbort, { once: true });
     const isRunCurrent = (): boolean =>
       !transcribeAbortController.signal.aborted && !isStale() && state.clip.fetchRunId === runId;
 
@@ -387,7 +482,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         const body = Array.isArray(rawBody) ? rawBody : [];
         if (body.length === 0) {
           previewController.clearIfCurrent();
-        } else if (!isPreviewHint) {
+        } else if (!isPreviewHint && !transcribeAbortController.signal.aborted) {
           const saveResult = await persistAsrSubtitleToCache({ bvid, cid, site, identity, body });
           if (saveResult && saveResult.ok === false) {
             logWarn("[BILISCRIPT] 语音识别结果已生成，但本地缓存写入失败（已自动清理旧缓存仍失败），仅本次会话有效。");
@@ -403,6 +498,25 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       }
     };
 
+    let activeEntry!: ActiveAsrTranscribe;
+    let terminalBroadcasted = false;
+    const claimTerminalBroadcast = (): boolean => {
+      if (terminalBroadcasted) {
+        return false;
+      }
+      terminalBroadcasted = true;
+      return true;
+    };
+    const emitTerminalStatus = (phase: "asr-done" | "asr-failed"): void => {
+      if (hasActiveAsrTranscribe({ bvid, cid })) {
+        return;
+      }
+      if (!claimTerminalBroadcast()) {
+        return;
+      }
+      broadcastSubtitleStatus(phase);
+    };
+    let settledWithError = false;
     const transcribePromise = (async () => {
       try {
         let outcome: AsrAttemptOutcome = { totalChunks: 0, failedChunks: 0, elapsedMs: 0 };
@@ -430,20 +544,62 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           await sleepFor(ASR_RETRY_DELAY_MS);
         }
         return { body, outcome };
+      } catch (error) {
+        settledWithError = !isStaleRunError(error) && !isAsrSkipError(error);
+        throw error;
       } finally {
-        signal?.removeEventListener("abort", onCallerAbort);
-        activeAsrTranscribes.delete(cacheKey);
+        if (activeAsrTranscribes.get(cacheKey) === activeEntry) {
+          activeAsrTranscribes.delete(cacheKey);
+        }
+        if (transcribeAbortController.signal.aborted) {
+          emitTerminalStatus("asr-done");
+        } else if (activeEntry.activeWaiterCount === 0) {
+          emitTerminalStatus(settledWithError ? "asr-failed" : "asr-done");
+        }
       }
     })();
-    activeAsrTranscribes.set(cacheKey, {
+    void transcribePromise.catch(() => {});
+    activeEntry = {
       promise: transcribePromise,
       sourceLabel,
       ...(configuredLanguage !== undefined ? { configuredLanguage } : {}),
       videoKey,
-      abortController: transcribeAbortController
-    });
+      abortController: transcribeAbortController,
+      activeWaiterCount: 1,
+      creatorAborted: false,
+      emitTerminalStatus,
+      claimTerminalBroadcast
+    };
+    activeAsrTranscribes.set(cacheKey, activeEntry);
 
-    const { body, outcome } = await transcribePromise;
+    let creatorReleased = false;
+    const releaseCreator = (abortIfLast: boolean): void => {
+      if (creatorReleased) {
+        return;
+      }
+      creatorReleased = true;
+      releaseSharedTranscribeWaiter(cacheKey, activeEntry, abortIfLast);
+    };
+    const onCallerAbort = (): void => {
+      activeEntry.creatorAborted = true;
+      releaseCreator(true);
+    };
+    signal?.addEventListener("abort", onCallerAbort, { once: true });
+
+    let body: SubtitleItem[];
+    let outcome: AsrAttemptOutcome;
+    try {
+      const settled = await awaitSharedPromiseWithAbort(transcribePromise, signal);
+      body = settled.body;
+      outcome = settled.outcome;
+    } finally {
+      signal?.removeEventListener("abort", onCallerAbort);
+      releaseCreator(false);
+    }
+
+    if (signal?.aborted) {
+      throw makeStaleRunError();
+    }
 
     if (!Array.isArray(body) || body.length === 0) {
       if (isStale()) {
@@ -452,7 +608,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           cid,
           ...(emptyDiag ? { diagnostic: emptyDiag } : {})
         });
-        broadcastSubtitleStatus("asr-done");
+        emitTerminalStatus("asr-done");
         throw makeStaleRunError();
       }
       const classified = classifyEmptyOutcome(outcome);
@@ -462,7 +618,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       if (classified.reason !== "asr-empty") {
         onFailure?.(classified);
       }
-      broadcastSubtitleStatus("asr-done");
+      emitTerminalStatus("asr-done");
       return "empty";
     }
 
@@ -472,17 +628,19 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         cid,
         itemCount: body.length
       });
-      broadcastSubtitleStatus("asr-done");
+      emitTerminalStatus("asr-done");
       return "done";
     }
 
-    return finishAsrFallback({
+    const finished = await finishAsrFallback({
       runId,
       body,
       sourceLabel,
       ...(configuredLanguage !== undefined ? { configuredLanguage } : {}),
       outcome
     });
+    claimTerminalBroadcast();
+    return finished;
   }
 
   async function tryAcceptCachedAsr({
@@ -490,14 +648,19 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     cacheKey,
     body,
     sourceLabel,
-    configuredLanguage
+    configuredLanguage,
+    signal
   }: {
     runId: number;
     cacheKey: string;
     body: SubtitleItem[] | null | undefined;
     sourceLabel: string;
     configuredLanguage?: string;
+    signal?: AbortSignal;
   }): Promise<boolean> {
+    if (signal?.aborted) {
+      throw makeStaleRunError();
+    }
     if (!Array.isArray(body) || body.length === 0) {
       return false;
     }
@@ -519,6 +682,9 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       reason: cachedCheck.reason
     });
     await clearSubtitleCacheByKey(cacheKey);
+    if (signal?.aborted) {
+      throw makeStaleRunError();
+    }
     ensureRunActive(runId, state.clip.fetchRunId);
     return false;
   }
@@ -632,13 +798,18 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           runId,
           bvid,
           cid,
-          activeProvider
+          activeProvider,
+          signal
         }: {
           runId: number;
           bvid: string;
           cid: string;
           activeProvider: AsrProviderMeta;
+          signal?: AbortSignal;
         }): Promise<"ready" | "skip" | "error"> => {
+          if (signal?.aborted) {
+            throw makeStaleRunError();
+          }
           if (!isBuiltinOfflineAsrProvider(activeProvider)) {
             return "ready";
           }
@@ -663,6 +834,9 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
             }
           } catch (error) {
             ipcError = getErrorMessage(error);
+          }
+          if (signal?.aborted) {
+            throw makeStaleRunError();
           }
           ensureRunActive(runId, state.clip.fetchRunId);
           if (!status) {
@@ -697,13 +871,17 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     let cid = "";
     let isStale: () => boolean = () => Boolean(signal?.aborted);
     try {
-      if (signal?.aborted) {
-        throw makeStaleRunError();
-      }
-      ensureRunActive(runId, state.clip.fetchRunId);
+      const ensureStillActive = (): void => {
+        if (signal?.aborted) {
+          throw makeStaleRunError();
+        }
+        ensureRunActive(runId, state.clip.fetchRunId);
+      };
+      ensureStillActive();
 
       const effectiveTrigger: AsrTriggerMode = trigger ?? (manual ? "manual" : "auto");
       const settings = state.settings || (await getSettings());
+      ensureStillActive();
       const enabled =
         effectiveTrigger === "manual"
           ? true
@@ -731,7 +909,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           ...(probeYoutubeAudioTrack !== undefined ? { probeYoutubeAudioTrack } : {})
         }
       });
-      ensureRunActive(runId, state.clip.fetchRunId);
+      ensureStillActive();
       if (!target.runtime.activeProvider || !target.identity || !target.cacheKey) {
         setNoSubtitleReasonWithDetail("no-asr-config", "");
         return "skip";
@@ -739,14 +917,15 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       const { identity, cacheKey, sourceLabel } = target;
 
       const cachedBody = await loadSubtitleFromCache(cacheKey);
-      ensureRunActive(runId, state.clip.fetchRunId);
+      ensureStillActive();
       if (
         await tryAcceptCachedAsr({
           runId,
           cacheKey,
           body: cachedBody,
           sourceLabel,
-          configuredLanguage: target.runtime.asrLanguage
+          configuredLanguage: target.runtime.asrLanguage,
+          ...(signal ? { signal } : {})
         })
       ) {
         return "done";
@@ -771,8 +950,10 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           runId,
           bvid,
           cid,
-          activeProvider: target.runtime.activeProvider
+          activeProvider: target.runtime.activeProvider,
+          ...(signal ? { signal } : {})
         });
+        ensureStillActive();
         if (offlineReady !== "ready") {
           return offlineReady;
         }
@@ -820,23 +1001,30 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     force = false,
     sourceLabel: requestedLabel,
     fallbackBody,
-    onFailure
+    onFailure,
+    signal
   }: LoadAsrTrackOptions): Promise<AsrFallbackOutcome> {
     let bvid = "";
     let cid = "";
-    let isStale: () => boolean = () => false;
+    let isStale: () => boolean = () => Boolean(signal?.aborted);
     const shouldCommitNoSubtitle = force || state.clip.subtitleFetchState !== "ready";
     try {
-      ensureRunActive(runId, state.clip.fetchRunId);
+      const ensureStillActive = (): void => {
+        if (signal?.aborted) {
+          throw makeStaleRunError();
+        }
+        ensureRunActive(runId, state.clip.fetchRunId);
+      };
+      ensureStillActive();
 
       const settings = state.settings || (await getSettings());
-      ensureRunActive(runId, state.clip.fetchRunId);
+      ensureStillActive();
 
       const site = state.clip.site;
       bvid = state.clip.bvid;
       cid = state.clip.cid;
       const videoKey = `${bvid}|${cid}`;
-      isStale = () => `${state.clip.bvid}|${state.clip.cid}` !== videoKey;
+      isStale = () => Boolean(signal?.aborted) || `${state.clip.bvid}|${state.clip.cid}` !== videoKey;
 
       const target = await prepareSiteAsrTarget({
         site,
@@ -849,7 +1037,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           ...(probeYoutubeAudioTrack !== undefined ? { probeYoutubeAudioTrack } : {})
         }
       });
-      ensureRunActive(runId, state.clip.fetchRunId);
+      ensureStillActive();
 
       const activeProvider = target.runtime.activeProvider;
       const language = target.runtime.asrLanguage;
@@ -867,7 +1055,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
             ...(preferredCacheKey !== undefined ? { preferredCacheKey } : {}),
             ...(audioTrackId ? { audioTrackId } : {})
           });
-      ensureRunActive(runId, state.clip.fetchRunId);
+      ensureStillActive();
       if (cachedRecord) {
         const label =
           String(requestedLabel || "").trim() ||
@@ -878,7 +1066,8 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
             cacheKey: cachedRecord.cacheKey,
             body: cachedRecord.body,
             sourceLabel: label,
-            configuredLanguage: cachedRecord.lang || language
+            configuredLanguage: cachedRecord.lang || language,
+            ...(signal ? { signal } : {})
           })
         ) {
           return "done";
@@ -918,8 +1107,10 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           runId,
           bvid,
           cid,
-          activeProvider
+          activeProvider,
+          ...(signal ? { signal } : {})
         });
+        ensureStillActive();
         if (offlineReady !== "ready") {
           return offlineReady;
         }
@@ -960,7 +1151,8 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         isStale,
         statusMessage: "正在使用语音转写生成字幕…",
         recordNoSubtitleReason: shouldCommitNoSubtitle,
-        ...(onFailure !== undefined ? { onFailure } : {})
+        ...(onFailure !== undefined ? { onFailure } : {}),
+        ...(signal !== undefined ? { signal } : {})
       });
       if (shouldCommitNoSubtitle && outcome === "empty" && !isStale()) {
         await commitNoSubtitle({ noSubtitleReason: clipState.noSubtitleReason });
@@ -992,9 +1184,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     signal?: AbortSignal;
   }): Promise<void> {
     const videoKey = `${bvid}|${cid}`;
+    let activeKey = "";
     let active: ActiveAsrTranscribe | null = null;
-    for (const entry of activeAsrTranscribes.values()) {
-      if (entry.videoKey === videoKey) {
+    for (const [key, entry] of activeAsrTranscribes.entries()) {
+      if (entry.videoKey === videoKey && !entry.abortController.signal.aborted) {
+        activeKey = key;
         active = entry;
         break;
       }
@@ -1003,15 +1197,23 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       return;
     }
     if (signal?.aborted) {
-      active.abortController.abort();
       throw makeStaleRunError();
     }
+    active.activeWaiterCount += 1;
+    let waiterReleased = false;
+    const releaseWaiter = (abortIfLast: boolean): void => {
+      if (waiterReleased) {
+        return;
+      }
+      waiterReleased = true;
+      releaseSharedTranscribeWaiter(activeKey, active, abortIfLast);
+    };
     const onAbort = (): void => {
-      active.abortController.abort();
+      releaseWaiter(true);
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      const shared = await active.promise;
+      const shared = await awaitSharedPromiseWithAbort(active.promise, signal);
       if (signal?.aborted) {
         throw makeStaleRunError();
       }
@@ -1024,7 +1226,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           ...(failure?.status !== undefined ? { status: failure.status } : {}),
           ...(failure?.detail !== undefined ? { detail: failure.detail } : {})
         }));
-        broadcastSubtitleStatus("asr-done");
+        active.emitTerminalStatus("asr-done");
         return;
       }
       await finishAsrFallback({
@@ -1036,12 +1238,27 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           : {}),
         outcome: shared.outcome
       });
+      active.claimTerminalBroadcast();
     } catch (error) {
+      releaseWaiter(false);
       if (signal?.aborted || isStaleRunError(error)) {
+        if (active.creatorAborted && active.activeWaiterCount === 0) {
+          active.emitTerminalStatus("asr-done");
+        }
         throw makeStaleRunError();
+      }
+      if (active.creatorAborted && active.claimTerminalBroadcast()) {
+        await handleAsrRunError({
+          error,
+          bvid,
+          cid,
+          isStale: () => Boolean(signal?.aborted) || `${state.clip.bvid}|${state.clip.cid}` !== videoKey,
+          mode: "fallback"
+        });
       }
     } finally {
       signal?.removeEventListener("abort", onAbort);
+      releaseWaiter(false);
     }
   }
 
@@ -1082,7 +1299,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
   function hasActiveAsrTranscribe({ bvid, cid }: { bvid: string; cid: string }): boolean {
     const videoKey = `${bvid}|${cid}`;
     for (const entry of activeAsrTranscribes.values()) {
-      if (entry.videoKey === videoKey) {
+      if (entry.videoKey === videoKey && !entry.abortController.signal.aborted) {
         return true;
       }
     }
@@ -1092,8 +1309,9 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
   function cancelActiveAsrTranscribe({ bvid, cid }: { bvid: string; cid: string }): boolean {
     const videoKey = `${bvid}|${cid}`;
     let cancelled = false;
-    for (const entry of activeAsrTranscribes.values()) {
+    for (const [key, entry] of [...activeAsrTranscribes.entries()]) {
       if (entry.videoKey === videoKey) {
+        activeAsrTranscribes.delete(key);
         entry.abortController.abort();
         cancelled = true;
       }

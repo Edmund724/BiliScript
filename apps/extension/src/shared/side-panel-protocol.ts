@@ -325,6 +325,8 @@ export type SidePanelPortHostMessage =
   | SidePanelTabEventPortMessage;
 
 export type {
+  SidePanelBridgeCancelAsrMessage,
+  SidePanelBridgeCancelAsrResponse,
   SidePanelBridgeCancelScreenshotMessage,
   SidePanelBridgeCancelScreenshotResponse,
   SidePanelBridgeCaptureScreenshotMessage,

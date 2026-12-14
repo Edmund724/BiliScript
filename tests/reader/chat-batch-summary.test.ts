@@ -88,6 +88,7 @@ function createMockSidePanelBridge(
     navigateVideoTab: async () => true,
     setAutoAsrSuppressed: async () => {},
     fetchSubtitles: async () => null,
+    cancelAsr: async () => false,
     fetchComments: async () => null,
     syncPlayerSubtitles: async () => {},
     resolveAudioSource: async () => null,

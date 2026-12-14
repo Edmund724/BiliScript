@@ -1371,4 +1371,88 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
     expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
     expect(state.clip.subtitles[0]?.lan).toBe("asr-ja");
   });
+
+  it("loadAsrTrack 与 ensureOfflineModelReadyOrSkip 在异步边界响应 signal 中止：不写离线缺模型原因、不清空现有字幕", async () => {
+    const offlineProvider = {
+      id: "p-offline",
+      presetId: BUILTIN_OFFLINE_ASR_PRESET_ID,
+      type: "builtin-offline",
+      name: "内置离线语音识别",
+      model: BUILTIN_OFFLINE_ASR_MODEL_ID
+    };
+    state.patchSettings({
+      asrAutoFallback: "on-demand",
+      activeAsrProviderId: offlineProvider.id
+    });
+    deps.loadProviders.mockResolvedValue([offlineProvider]);
+
+    let resolveStatus!: (
+      value: {
+        modelId: string;
+        phase: "not-installed";
+        sourceId: "modelscope";
+        installedBytes: number;
+        totalBytes: number;
+        downloadedBytes: number;
+        currentFile: string;
+        progress: number;
+        speedBytesPerSec: number;
+      }
+    ) => void;
+    deps.queryOfflineModelStatus.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve;
+        })
+    );
+    const ac1 = new AbortController();
+    const pendingFallback = fallback.maybeRunAsrFallback({
+      runId: RUN_ID,
+      trigger: "on-demand",
+      signal: ac1.signal
+    });
+    await vi.waitFor(() => expect(resolveStatus).toBeDefined());
+    ac1.abort();
+    resolveStatus({
+      modelId: BUILTIN_OFFLINE_ASR_MODEL_ID,
+      phase: "not-installed",
+      sourceId: "modelscope",
+      installedBytes: 0,
+      totalBytes: 100,
+      downloadedBytes: 0,
+      currentFile: "",
+      progress: 0,
+      speedBytesPerSec: 0
+    });
+    await expect(pendingFallback).rejects.toMatchObject({ code: "STALE_RUN" });
+    expect(clipState.noSubtitleReason).toBeNull();
+    expect(deps.commitNoSubtitle).not.toHaveBeenCalled();
+
+    const existingBody = [{ from: 0, to: 10, content: "原有字幕不可被已中止的 force 清除" }];
+    clipState.setSubtitleBody(existingBody);
+    clipState.setRawSubtitleBody(existingBody);
+    clipState.setSubtitleFetchState("ready");
+
+    let resolveLoadProviders!: (value: Array<typeof offlineProvider>) => void;
+    deps.loadProviders.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveLoadProviders = resolve;
+        })
+    );
+    const ac2 = new AbortController();
+    const pendingTrack = fallback.loadAsrTrack({
+      runId: RUN_ID,
+      allowTranscribe: true,
+      force: true,
+      signal: ac2.signal
+    });
+    await vi.waitFor(() => expect(resolveLoadProviders).toBeDefined());
+    ac2.abort();
+    resolveLoadProviders([offlineProvider]);
+    await expect(pendingTrack).rejects.toMatchObject({ code: "STALE_RUN" });
+    expect(state.clip.subtitleBody).toEqual(existingBody);
+    expect(deps.queryOfflineModelStatus).toHaveBeenCalledTimes(1);
+    expect(deps.runAsrPipeline).not.toHaveBeenCalled();
+  });
 });

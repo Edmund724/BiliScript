@@ -29,7 +29,10 @@ export interface SidePanelBridgeRuntime {
     forceRefresh?: boolean;
     manualAsr?: boolean;
     onDemandAsr?: boolean;
+    requestId?: string;
+    signal?: AbortSignal;
   }): Promise<SidePanelBridgeSubtitlesResult | null>;
+  cancelAsr(requestId: string): Promise<boolean>;
   fetchComments(limit?: number): Promise<SidePanelBridgeCommentsResult | null>;
   syncPlayerSubtitles(
     payload: Omit<SidePanelBridgeSyncPlayerSubtitlesMessage, "type">

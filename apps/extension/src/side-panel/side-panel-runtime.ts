@@ -144,6 +144,10 @@ function isOkSubtitlesResponse(
   return isRecord(value) && value.ok === true && isRecord(value.result);
 }
 
+function isOkCancelAsrResponse(value: unknown): value is { ok: true; cancelled: boolean } {
+  return isRecord(value) && value.ok === true && typeof value.cancelled === "boolean";
+}
+
 function isOkCommentsResponse(
   value: unknown
 ): value is { ok: true; result: SidePanelBridgeCommentsResult } {
@@ -225,12 +229,62 @@ async function defaultUpdateTab(
   return chrome.tabs.update(tabId, updateProperties);
 }
 
-function waitDelay(ms: number): Promise<void> {
-  if (ms <= 0) {
+function waitDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) {
     return Promise.resolve();
   }
   return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function racePromiseWithAbort<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal
+): Promise<{ aborted: true } | { aborted: false; value: T }> {
+  if (!signal) {
+    return promise.then((value) => ({ aborted: false as const, value }));
+  }
+  if (signal.aborted) {
+    void promise.catch(() => {});
+    return Promise.resolve({ aborted: true as const });
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve({ aborted: true as const });
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        if (settled) {
+          return;
+        }
+        settled = true;
+        resolve({ aborted: false as const, value });
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        if (settled) {
+          return;
+        }
+        settled = true;
+        reject(error);
+      }
+    );
   });
 }
 
@@ -430,24 +484,83 @@ export async function startSidePanelRuntime(
   let autoAsrSyncChain: Promise<void> = Promise.resolve();
   let intentQueue: Promise<void> = Promise.resolve();
   let mountSettled = false;
+  let asrRequestSeq = 0;
+  let fetchSubtitlesSeq = 0;
+  const inFlightAsrRequests = new Map<
+    string,
+    { cancelDispatched: boolean; abortLocal: () => void }
+  >();
 
   const cleanups: Array<() => void> = [];
+
+  function nextBridgeAsrRequestId(): string {
+    asrRequestSeq += 1;
+    return `sp-asr-rt-${Date.now()}-${asrRequestSeq}`;
+  }
+
+  async function dispatchRemoteCancelAsr(
+    requestId: string,
+    allowWhenDisposed = false
+  ): Promise<boolean> {
+    const normalizedId = String(requestId || "").trim();
+    if (!normalizedId) {
+      return false;
+    }
+    const inFlight = inFlightAsrRequests.get(normalizedId);
+    if (inFlight) {
+      if (inFlight.cancelDispatched) {
+        return false;
+      }
+      inFlight.cancelDispatched = true;
+      inFlight.abortLocal();
+    }
+    if (disposed && !allowWhenDisposed && !inFlight) {
+      return false;
+    }
+    try {
+      const resp = await sendTabMessage(host.tabId, {
+        type: "side-panel-bridge-cancel-asr",
+        requestId: normalizedId
+      });
+      return isOkCancelAsrResponse(resp) ? resp.cancelled : false;
+    } catch (error) {
+      logWarn("[BILISCRIPT] side-panel cancel-asr failed", {
+        tabId: host.tabId,
+        requestId: normalizedId,
+        error
+      });
+      return false;
+    }
+  }
+
+  function cancelAllInFlightAsrRequests(allowWhenDisposed = false): void {
+    for (const requestId of [...inFlightAsrRequests.keys()]) {
+      void dispatchRemoteCancelAsr(requestId, allowWhenDisposed);
+    }
+  }
 
   async function requestTabWithRetry<R>(
     message: SidePanelBridgeContentMessage,
     guard: (value: unknown) => value is R,
-    isCancelled: () => boolean = () => disposed
+    isCancelled: () => boolean = () => disposed,
+    signal?: AbortSignal
   ): Promise<R | null> {
     for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
-      if (isCancelled()) {
+      if (isCancelled() || signal?.aborted) {
         return null;
       }
       try {
-        const resp = await sendTabMessage(host.tabId, message);
-        if (guard(resp)) {
-          return resp;
+        const outcome = await racePromiseWithAbort(sendTabMessage(host.tabId, message), signal);
+        if (outcome.aborted || isCancelled()) {
+          return null;
+        }
+        if (guard(outcome.value)) {
+          return outcome.value;
         }
       } catch (error) {
+        if (isCancelled() || signal?.aborted) {
+          return null;
+        }
         if (attempt === retryDelaysMs.length) {
           logWarn("[BILISCRIPT] side-panel bridge request failed", {
             tabId: host.tabId,
@@ -457,10 +570,10 @@ export async function startSidePanelRuntime(
         }
       }
       const delay = retryDelaysMs[attempt];
-      if (delay === undefined || isCancelled()) {
+      if (delay === undefined || isCancelled() || signal?.aborted) {
         return null;
       }
-      await waitDelay(delay);
+      await waitDelay(delay, signal);
     }
     return null;
   }
@@ -702,31 +815,122 @@ export async function startSidePanelRuntime(
       await task;
     },
     async fetchSubtitles(opts = {}): Promise<SidePanelBridgeSubtitlesResult | null> {
+      if (disposed || opts.signal?.aborted) {
+        return null;
+      }
       const seqAtStart = switchSeq;
       const runIdAtStart = clipState.fetchRunId;
+      const fetchSeq = ++fetchSubtitlesSeq;
+      const prevFetchState = clipState.subtitleFetchState;
+      const restoreFetchState =
+        prevFetchState !== "loading"
+          ? prevFetchState
+          : clipState.subtitleBody.length > 0
+            ? "ready"
+            : clipState.noSubtitleReason
+              ? "empty"
+              : "idle";
+      const isAsrFetch = Boolean(opts.manualAsr || opts.onDemandAsr);
+      const asrRequestId = isAsrFetch
+        ? String(opts.requestId || "").trim() || nextBridgeAsrRequestId()
+        : undefined;
+      const localAbort = new AbortController();
+      const isStaleOrAborted = (): boolean =>
+        disposed ||
+        localAbort.signal.aborted ||
+        Boolean(opts.signal?.aborted) ||
+        seqAtStart !== switchSeq ||
+        runIdAtStart !== clipState.fetchRunId ||
+        fetchSeq !== fetchSubtitlesSeq;
+
+      let fetchStateRestored = false;
+      const restoreFetchStateIfCurrent = (): void => {
+        if (fetchStateRestored) {
+          return;
+        }
+        if (
+          disposed ||
+          seqAtStart !== switchSeq ||
+          runIdAtStart !== clipState.fetchRunId ||
+          fetchSeq !== fetchSubtitlesSeq
+        ) {
+          return;
+        }
+        fetchStateRestored = true;
+        if (clipState.subtitleFetchState !== "loading") {
+          return;
+        }
+        clipState.setSubtitleFetchState(restoreFetchState);
+        if (
+          restoreFetchState === "ready" ||
+          restoreFetchState === "empty" ||
+          restoreFetchState === "error"
+        ) {
+          publishSubtitleStatusPhase(restoreFetchState);
+        }
+        notifyReaderPresenter({ kind: "rerender" });
+      };
+
+      const entry = asrRequestId
+        ? {
+            cancelDispatched: false,
+            abortLocal: () => {
+              localAbort.abort();
+              restoreFetchStateIfCurrent();
+            }
+          }
+        : null;
+      if (asrRequestId && entry) {
+        inFlightAsrRequests.set(asrRequestId, entry);
+      }
+
+      const onExternalAbort = (): void => {
+        localAbort.abort();
+        restoreFetchStateIfCurrent();
+        if (asrRequestId) {
+          void dispatchRemoteCancelAsr(asrRequestId);
+        }
+      };
+      opts.signal?.addEventListener("abort", onExternalAbort, { once: true });
+
       clipState.setSubtitleFetchState("loading");
       publishSubtitleStatusPhase("loading");
-      const resp = await requestTabWithRetry(
-        {
-          type: "side-panel-bridge-fetch-subtitles",
-          ...(opts.forceRefresh ? { forceRefresh: true } : {}),
-          ...(opts.manualAsr ? { manualAsr: true } : {}),
-          ...(opts.onDemandAsr ? { onDemandAsr: true } : {})
-        },
-        isOkSubtitlesResponse,
-        () => disposed || seqAtStart !== switchSeq || runIdAtStart !== clipState.fetchRunId
-      );
-      if (disposed || seqAtStart !== switchSeq || runIdAtStart !== clipState.fetchRunId) {
-        return null;
+      try {
+        const resp = await requestTabWithRetry(
+          {
+            type: "side-panel-bridge-fetch-subtitles",
+            ...(opts.forceRefresh ? { forceRefresh: true } : {}),
+            ...(opts.manualAsr ? { manualAsr: true } : {}),
+            ...(opts.onDemandAsr ? { onDemandAsr: true } : {}),
+            ...(asrRequestId ? { requestId: asrRequestId } : {})
+          },
+          isOkSubtitlesResponse,
+          isStaleOrAborted,
+          localAbort.signal
+        );
+        if (isStaleOrAborted()) {
+          if (localAbort.signal.aborted || Boolean(opts.signal?.aborted)) {
+            restoreFetchStateIfCurrent();
+          }
+          return null;
+        }
+        if (!resp) {
+          clipState.setSubtitleFetchState("error");
+          publishSubtitleStatusPhase("error");
+          notifyReaderPresenter({ kind: "rerender" });
+          return null;
+        }
+        applySubtitlesResult(resp.result);
+        return resp.result;
+      } finally {
+        opts.signal?.removeEventListener("abort", onExternalAbort);
+        if (asrRequestId && entry && inFlightAsrRequests.get(asrRequestId) === entry) {
+          inFlightAsrRequests.delete(asrRequestId);
+        }
       }
-      if (!resp) {
-        clipState.setSubtitleFetchState("error");
-        publishSubtitleStatusPhase("error");
-        notifyReaderPresenter({ kind: "rerender" });
-        return null;
-      }
-      applySubtitlesResult(resp.result);
-      return resp.result;
+    },
+    async cancelAsr(requestId: string): Promise<boolean> {
+      return dispatchRemoteCancelAsr(requestId);
     },
     async fetchComments(limit = 20): Promise<SidePanelBridgeCommentsResult | null> {
       if (disposed) {
@@ -949,6 +1153,7 @@ export async function startSidePanelRuntime(
       return;
     }
 
+    cancelAllInFlightAsrRequests();
     const nextRunId = clipState.fetchRunId + 1;
     clipState.setFetchRunId(nextRunId);
     resetClipScope();
@@ -1123,6 +1328,7 @@ export async function startSidePanelRuntime(
     }
     disposed = true;
     switchSeq += 1;
+    cancelAllInFlightAsrRequests(true);
     try {
       contentEventBus.emit("side-panel:state-changed", { open: false });
     } catch {

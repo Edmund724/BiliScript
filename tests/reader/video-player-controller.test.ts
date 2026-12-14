@@ -702,6 +702,7 @@ function createFakeSidePanelBridge(initial: Partial<SidePanelPlaybackState> = {}
     navigateVideoTab: async () => true,
     setAutoAsrSuppressed: async () => {},
     fetchSubtitles: async () => null,
+    cancelAsr: async () => false,
     fetchComments: async () => null,
     syncPlayerSubtitles: async () => {},
     resolveAudioSource: async () => null,

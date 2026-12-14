@@ -238,10 +238,20 @@ export type SidePanelBridgeFetchSubtitlesMessage = {
   forceRefresh?: boolean;
   manualAsr?: boolean;
   onDemandAsr?: boolean;
+  requestId?: string;
 };
 
 export type SidePanelBridgeFetchSubtitlesResponse =
   | { ok: true; result: SidePanelBridgeSubtitlesResult }
+  | { ok: false; error?: string };
+
+export type SidePanelBridgeCancelAsrMessage = {
+  type: "side-panel-bridge-cancel-asr";
+  requestId: string;
+};
+
+export type SidePanelBridgeCancelAsrResponse =
+  | { ok: true; cancelled: boolean }
   | { ok: false; error?: string };
 
 export type SidePanelBridgeFetchCommentsMessage = {
@@ -356,6 +366,7 @@ export type SidePanelBridgeSetAutoAsrSuppressedResponse =
 export type SidePanelBridgeContentMessage =
   | SidePanelBridgeGetContextMessage
   | SidePanelBridgeFetchSubtitlesMessage
+  | SidePanelBridgeCancelAsrMessage
   | SidePanelBridgeFetchCommentsMessage
   | SidePanelBridgePlayerCommandMessage
   | SidePanelBridgeSyncPlayerSubtitlesMessage
@@ -374,6 +385,7 @@ export type ContentScriptMessage =
   | SidePanelStateChangedMessage
   | SidePanelBridgeGetContextMessage
   | SidePanelBridgeFetchSubtitlesMessage
+  | SidePanelBridgeCancelAsrMessage
   | SidePanelBridgeFetchCommentsMessage
   | SidePanelBridgePlayerCommandMessage
   | SidePanelBridgeSyncPlayerSubtitlesMessage
@@ -2037,6 +2049,7 @@ export type ResponseOf<M> = M extends ReaderEnterMessage ? ReaderEnterResponse
   : M extends SidePanelStateChangedMessage ? SidePanelStateChangedResponse
   : M extends SidePanelBridgeGetContextMessage ? SidePanelBridgeGetContextResponse
   : M extends SidePanelBridgeFetchSubtitlesMessage ? SidePanelBridgeFetchSubtitlesResponse
+  : M extends SidePanelBridgeCancelAsrMessage ? SidePanelBridgeCancelAsrResponse
   : M extends SidePanelBridgeFetchCommentsMessage ? SidePanelBridgeFetchCommentsResponse
   : M extends SidePanelBridgePlayerCommandMessage ? SidePanelBridgePlayerCommandResponse
   : M extends SidePanelBridgeSyncPlayerSubtitlesMessage ? SidePanelBridgeSyncPlayerSubtitlesResponse

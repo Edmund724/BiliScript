@@ -263,6 +263,10 @@ const contentMessageHandlerTable = {
     handleSidePanelBridgeMessage(sendResponse, (mod) =>
       mod.handleSidePanelBridgeFetchSubtitles(m)
     ),
+  "side-panel-bridge-cancel-asr": (m, sendResponse) =>
+    handleSidePanelBridgeMessage(sendResponse, (mod) =>
+      mod.handleSidePanelBridgeCancelAsr(m)
+    ),
   "side-panel-bridge-fetch-comments": (m, sendResponse) =>
     handleSidePanelBridgeMessage(sendResponse, (mod) =>
       mod.handleSidePanelBridgeFetchComments(m)

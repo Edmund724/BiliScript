@@ -294,4 +294,112 @@ describe("转写与视频切换解耦（Map<cacheKey> 共享单元）", () => {
     expect(cacheKeyWriteCount(asrCacheKey())).toBe(1);
     expect(fallback.hasActiveAsrTranscribe({ bvid: BVID, cid: CID })).toBe(false);
   });
+
+  it("发起者先经 signal 取消、接棒等待者收尾空结果或异常时均发出终态广播，避免 isReaderTranscribing 卡死", async () => {
+    const pending = stubPendingPipeline();
+
+    const creatorAbort = new AbortController();
+    const first = fallback.maybeRunAsrFallback({ runId: 1, signal: creatorAbort.signal });
+    await vi.waitFor(() => expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1));
+
+    const second = fallback.maybeRunAsrFallback({ runId: 1 });
+    await vi.waitFor(() => expect(deps.broadcastSubtitleStatus).toHaveBeenCalledTimes(2));
+
+    creatorAbort.abort();
+    await expect(first).rejects.toMatchObject({ code: "STALE_RUN" });
+
+    pending[0]!.resolve([]);
+    await expect(second).resolves.toBe("empty");
+    expect(deps.broadcastSubtitleStatus.mock.calls.map((c) => c[0]).at(-1)).toBe("asr-done");
+    expect(fallback.hasActiveAsrTranscribe({ bvid: BVID, cid: CID })).toBe(false);
+
+    deps.broadcastSubtitleStatus.mockClear();
+    deps.commitNoSubtitle.mockClear();
+    clipState.setNoSubtitleReason(null);
+
+    const creatorAbort2 = new AbortController();
+    const first2 = fallback.maybeRunAsrFallback({ runId: 1, signal: creatorAbort2.signal });
+    await vi.waitFor(() => expect(deps.runAsrPipeline).toHaveBeenCalledTimes(2));
+
+    const waiter2 = fallback.awaitActiveAsrTranscribe({ runId: 1, bvid: BVID, cid: CID });
+    creatorAbort2.abort();
+    await expect(first2).rejects.toMatchObject({ code: "STALE_RUN" });
+
+    pending[1]!.reject(
+      Object.assign(new Error("HTTP 401"), {
+        kind: "asr-auth",
+        status: 401,
+        detail: "Invalid API key"
+      })
+    );
+    await expect(waiter2).resolves.toBeUndefined();
+    expect(clipState.noSubtitleReason).toBe("asr-auth");
+    expect(deps.commitNoSubtitle).toHaveBeenCalledTimes(1);
+    expect(deps.broadcastSubtitleStatus.mock.calls.map((c) => c[0]).at(-1)).toBe("asr-failed");
+    expect(fallback.hasActiveAsrTranscribe({ bvid: BVID, cid: CID })).toBe(false);
+  });
+
+  it("3 并发等待者（发起者先取消 → 中间等待者取消 → 最后存活等待者收尾）不提前耗尽终态广播，空结果与失败均正常收敛", async () => {
+    const pending = stubPendingPipeline();
+
+    const creatorAbort = new AbortController();
+    const middleAbort = new AbortController();
+    const creator = fallback.maybeRunAsrFallback({ runId: 1, signal: creatorAbort.signal });
+    await vi.waitFor(() => expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1));
+
+    const middle = fallback.maybeRunAsrFallback({ runId: 1, signal: middleAbort.signal });
+    const survivor = fallback.maybeRunAsrFallback({ runId: 1 });
+    await vi.waitFor(() => expect(deps.broadcastSubtitleStatus).toHaveBeenCalledTimes(3));
+
+    creatorAbort.abort();
+    await expect(creator).rejects.toMatchObject({ code: "STALE_RUN" });
+
+    middleAbort.abort();
+    await expect(middle).rejects.toMatchObject({ code: "STALE_RUN" });
+    expect(fallback.hasActiveAsrTranscribe({ bvid: BVID, cid: CID })).toBe(true);
+    expect(deps.broadcastSubtitleStatus.mock.calls.map((c) => c[0])).not.toContain("asr-done");
+
+    pending[0]!.resolve([]);
+    await expect(survivor).resolves.toBe("empty");
+    expect(deps.broadcastSubtitleStatus.mock.calls.map((c) => c[0]).at(-1)).toBe("asr-done");
+    expect(fallback.hasActiveAsrTranscribe({ bvid: BVID, cid: CID })).toBe(false);
+
+    deps.broadcastSubtitleStatus.mockClear();
+    deps.commitNoSubtitle.mockClear();
+    clipState.setNoSubtitleReason(null);
+
+    const creatorAbort2 = new AbortController();
+    const middleAbort2 = new AbortController();
+    const creator2 = fallback.maybeRunAsrFallback({ runId: 1, signal: creatorAbort2.signal });
+    await vi.waitFor(() => expect(deps.runAsrPipeline).toHaveBeenCalledTimes(2));
+
+    const middle2 = fallback.awaitActiveAsrTranscribe({
+      runId: 1,
+      bvid: BVID,
+      cid: CID,
+      signal: middleAbort2.signal
+    });
+    const survivor2 = fallback.awaitActiveAsrTranscribe({ runId: 1, bvid: BVID, cid: CID });
+
+    creatorAbort2.abort();
+    await expect(creator2).rejects.toMatchObject({ code: "STALE_RUN" });
+
+    middleAbort2.abort();
+    await expect(middle2).rejects.toMatchObject({ code: "STALE_RUN" });
+    expect(fallback.hasActiveAsrTranscribe({ bvid: BVID, cid: CID })).toBe(true);
+    expect(deps.broadcastSubtitleStatus.mock.calls.map((c) => c[0])).not.toContain("asr-done");
+
+    pending[1]!.reject(
+      Object.assign(new Error("HTTP 401"), {
+        kind: "asr-auth",
+        status: 401,
+        detail: "Invalid API key"
+      })
+    );
+    await expect(survivor2).resolves.toBeUndefined();
+    expect(clipState.noSubtitleReason).toBe("asr-auth");
+    expect(deps.commitNoSubtitle).toHaveBeenCalledTimes(1);
+    expect(deps.broadcastSubtitleStatus.mock.calls.map((c) => c[0]).at(-1)).toBe("asr-failed");
+    expect(fallback.hasActiveAsrTranscribe({ bvid: BVID, cid: CID })).toBe(false);
+  });
 });

@@ -947,6 +947,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     clipState.setFetchRunId(11);
 
     const fetchSubtitlesMock = vi.fn();
+    const cancelAsrMock = vi.fn(async () => true);
     const unregister = registerSidePanelBridgeRuntime({
       tabId: 96,
       getVideoUrl: () => "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
@@ -964,6 +965,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       navigateVideoTab: async () => true,
       setAutoAsrSuppressed: async () => {},
       fetchSubtitles: fetchSubtitlesMock,
+      cancelAsr: cancelAsrMock,
       fetchComments: async () => null,
       syncPlayerSubtitles: async () => {},
       resolveAudioSource: async () => null,
@@ -998,7 +1000,10 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
         chapters: []
       });
       expect(await runOnDemandAsr({ runId: 11 })).toBe("done");
-      expect(fetchSubtitlesMock).toHaveBeenCalledWith({ onDemandAsr: true });
+      expect(fetchSubtitlesMock).toHaveBeenCalledWith({
+        onDemandAsr: true,
+        requestId: expect.any(String)
+      });
 
       fetchSubtitlesMock.mockResolvedValueOnce({
         subtitleFetchState: "empty",
@@ -1039,13 +1044,243 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       });
       expect(await runOnDemandAsr({ runId: 11 })).toBe("error");
 
-      fetchSubtitlesMock.mockImplementationOnce(() => new Promise(() => {}));
+      let abortedRequestId = "";
+      fetchSubtitlesMock.mockImplementationOnce((opts?: { requestId?: string }) => {
+        abortedRequestId = String(opts?.requestId || "");
+        return new Promise(() => {});
+      });
       const ac = new AbortController();
       const abortPromise = runOnDemandAsr({ runId: 11, signal: ac.signal });
+      await vi.waitFor(() => expect(abortedRequestId.length).toBeGreaterThan(0));
       ac.abort();
       expect(await abortPromise).toBe("skip");
+      expect(cancelAsrMock).toHaveBeenCalledWith(abortedRequestId);
     } finally {
       unregister();
+    }
+  });
+
+  it("YouTube 侧栏按需 ASR 本地 AbortSignal 中止时向视频页发送匹配 requestId 的远端取消、阻止滞后回写且不误杀新转写", async () => {
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    const ytUrl = "https://www.youtube.com/watch?v=cancelTest01";
+    const ytContext = makeContext({
+      url: ytUrl,
+      site: "youtube",
+      clipKey: "youtube|yt_cancelTest01|yt",
+      title: "YouTube 取消测试视频",
+      bvid: "yt_cancelTest01",
+      cid: "yt",
+      pageIndex: 1,
+      totalPages: 1,
+      youtubeVideoId: "cancelTest01",
+      subtitleFetchState: "empty",
+      subtitlesReady: false
+    });
+    delete ytContext.aid;
+    delete ytContext.pages;
+    const mockHost = createMockHost(97, ytUrl);
+
+    const sentMessages: SidePanelBridgeContentMessage[] = [];
+    const remoteTasks = new Map<
+      string,
+      {
+        aborted: boolean;
+        resolve: (value: { ok: true; result: SidePanelBridgeSubtitlesResult }) => void;
+      }
+    >();
+
+    const sendTabMessage = vi.fn(
+      async <M extends SidePanelBridgeContentMessage>(
+        _tabId: number,
+        message: M
+      ): Promise<ResponseOf<M>> => {
+        sentMessages.push(message);
+        if (message.type === "side-panel-bridge-get-context") {
+          return { ok: true, context: ytContext } as ResponseOf<M>;
+        }
+        if (message.type === "side-panel-bridge-fetch-subtitles") {
+          if (!message.onDemandAsr) {
+            return {
+              ok: true,
+              result: makeSubtitlesResult(ytContext, {
+                subtitleFetchState: "empty",
+                subtitles: [],
+                subtitleBody: [],
+                rawSubtitleBody: [],
+                aiSubtitleBody: [],
+                noSubtitleReason: "asr-disabled"
+              })
+            } as ResponseOf<M>;
+          }
+          const reqKey = message.requestId ?? `missing-id-${remoteTasks.size + 1}`;
+          return (await new Promise<{ ok: true; result: SidePanelBridgeSubtitlesResult }>((resolve) => {
+            remoteTasks.set(reqKey, { aborted: false, resolve });
+          })) as ResponseOf<M>;
+        }
+        if (message.type === "side-panel-bridge-cancel-asr") {
+          const task = remoteTasks.get(message.requestId);
+          if (task) {
+            task.aborted = true;
+            return { ok: true, cancelled: true } as ResponseOf<M>;
+          }
+          return { ok: true, cancelled: false } as ResponseOf<M>;
+        }
+        return { ok: true } as ResponseOf<M>;
+      }
+    );
+
+    const { state, clipState, transitionReaderShell } = await import(
+      "../../packages/reader/src/core/state.js"
+    );
+    const { startSidePanelRuntime } = await import(
+      "../../apps/extension/src/side-panel/side-panel-runtime.js"
+    );
+    const { runOnDemandAsr } = await import("../../apps/extension/src/asr/asr-trigger.js");
+
+    const runtime = await startSidePanelRuntime({
+      host: mockHost.host,
+      sendTabMessage,
+      loadSettings: async () => ({ ...DEFAULT_SETTINGS, asrAutoFallback: "on-demand" }),
+      saveSettings: async () => {},
+      retryDelaysMs: [0],
+      bindSettingsWatcher: () => {},
+      applyPrePaintTheme: async () => {},
+      enterReaderShell: async () => {
+        transitionReaderShell("open");
+      },
+      ensureReaderDomain: async () => ({ focusReadingView: vi.fn() })
+    });
+
+    try {
+      clipState.setSite("youtube");
+      clipState.setBvid("yt_cancelTest01");
+      clipState.setCid("yt");
+      clipState.setFetchRunId(21);
+      clipState.setSubtitleFetchState("empty");
+      clipState.setNoSubtitleReason("asr-disabled");
+      clipState.setSubtitleBody([]);
+      state.setSettings({ ...DEFAULT_SETTINGS, asrAutoFallback: "on-demand" });
+
+      const firstAbort = new AbortController();
+      const firstRun = runOnDemandAsr({ runId: 21, signal: firstAbort.signal });
+
+      await vi.waitFor(() => {
+        expect(
+          sentMessages.filter((m) => m.type === "side-panel-bridge-fetch-subtitles" && m.onDemandAsr)
+        ).toHaveLength(1);
+      });
+
+      const firstFetchMsg = sentMessages.find(
+        (m): m is Extract<SidePanelBridgeContentMessage, { type: "side-panel-bridge-fetch-subtitles" }> =>
+          m.type === "side-panel-bridge-fetch-subtitles" && m.onDemandAsr === true
+      );
+      expect(typeof firstFetchMsg?.requestId).toBe("string");
+      const firstRequestId = String(firstFetchMsg?.requestId || "");
+      expect(firstRequestId.length).toBeGreaterThan(0);
+
+      const { ensureOnDemandAsrSubtitle } = await import(
+        "../../apps/extension/src/asr/asr-trigger.js"
+      );
+
+      firstAbort.abort();
+      expect(clipState.subtitleFetchState).toBe("empty");
+
+      const sameTickSecondAbort = new AbortController();
+      const sameTickSecond = ensureOnDemandAsrSubtitle({
+        runId: 21,
+        signal: sameTickSecondAbort.signal,
+        deps: {
+          readSettings: async () => ({ asrAutoFallback: "on-demand" }),
+          isTranscribing: () => false
+        }
+      });
+
+      expect(await firstRun).toBe("skip");
+      await vi.waitFor(() => {
+        const cancelMsgs = sentMessages.filter((m) => m.type === "side-panel-bridge-cancel-asr");
+        expect(cancelMsgs).toEqual([
+          { type: "side-panel-bridge-cancel-asr", requestId: firstRequestId }
+        ]);
+      });
+      expect(remoteTasks.get(firstRequestId)?.aborted).toBe(true);
+
+      await vi.waitFor(() => {
+        expect(
+          sentMessages.filter((m) => m.type === "side-panel-bridge-fetch-subtitles" && m.onDemandAsr)
+        ).toHaveLength(2);
+      });
+      const secondFetchMsg = sentMessages
+        .filter(
+          (m): m is Extract<SidePanelBridgeContentMessage, { type: "side-panel-bridge-fetch-subtitles" }> =>
+            m.type === "side-panel-bridge-fetch-subtitles" && m.onDemandAsr === true
+        )
+        .at(-1);
+      const secondRequestId = String(secondFetchMsg?.requestId || "");
+      expect(secondRequestId).not.toBe(firstRequestId);
+      expect(remoteTasks.get(secondRequestId)?.aborted).toBe(false);
+
+      remoteTasks.get(firstRequestId)?.resolve({
+        ok: true,
+        result: makeSubtitlesResult(ytContext, {
+          subtitleFetchState: "ready",
+          subtitleBody: [{ from: 0, to: 5, content: "滞后脏字幕" }],
+          rawSubtitleBody: [{ from: 0, to: 5, content: "滞后脏字幕" }],
+          aiSubtitleBody: [{ from: 0, to: 5, content: "滞后脏字幕" }]
+        })
+      });
+      await flushMicrotasks();
+      expect(clipState.subtitleBody).toEqual([]);
+
+      remoteTasks.get(secondRequestId)?.resolve({
+        ok: true,
+        result: makeSubtitlesResult(ytContext, {
+          subtitleFetchState: "ready",
+          subtitleBody: [{ from: 0, to: 6, content: "新转写字幕" }],
+          rawSubtitleBody: [{ from: 0, to: 6, content: "新转写字幕" }],
+          aiSubtitleBody: [{ from: 0, to: 6, content: "新转写字幕" }]
+        })
+      });
+      expect(await sameTickSecond).toEqual({ ok: true, status: "transcribed" });
+      expect(clipState.subtitleBody).toEqual([{ from: 0, to: 6, content: "新转写字幕" }]);
+
+      clipState.setSubtitleBody([]);
+      clipState.setNoSubtitleReason("asr-disabled");
+      clipState.setSubtitleFetchState("empty");
+      const overlapFirst = runtime.bridge!.fetchSubtitles({ onDemandAsr: true });
+      expect(clipState.subtitleFetchState).toBe("loading");
+      const overlapSecondAbort = new AbortController();
+      const overlapSecond = runtime.bridge!.fetchSubtitles({
+        onDemandAsr: true,
+        signal: overlapSecondAbort.signal
+      });
+      overlapSecondAbort.abort();
+      expect(clipState.subtitleFetchState).toBe("empty");
+      await expect(overlapSecond).resolves.toBeNull();
+      void overlapFirst;
+
+      const thirdRun = runtime.bridge!.fetchSubtitles({ onDemandAsr: true });
+      await vi.waitFor(() => {
+        expect(
+          sentMessages.filter((m) => m.type === "side-panel-bridge-fetch-subtitles" && m.onDemandAsr)
+        ).toHaveLength(5);
+      });
+      const thirdFetchMsg = sentMessages
+        .filter(
+          (m): m is Extract<SidePanelBridgeContentMessage, { type: "side-panel-bridge-fetch-subtitles" }> =>
+            m.type === "side-panel-bridge-fetch-subtitles" && m.onDemandAsr === true
+        )
+        .at(-1);
+      const thirdRequestId = String(thirdFetchMsg?.requestId || "");
+      runtime.dispose();
+      await expect(thirdRun).resolves.toBeNull();
+      await vi.waitFor(() => {
+        expect(sentMessages).toContainEqual({
+          type: "side-panel-bridge-cancel-asr",
+          requestId: thirdRequestId
+        });
+      });
+    } finally {
+      runtime.dispose();
     }
   });
 });

@@ -43,6 +43,7 @@ import { isPlayerAiLoaded, loadPlayerAi } from "../ai/lazy-player-ai.js";
 import {
   ensureRunActive,
   isStaleRunError,
+  makeStaleRunError,
   getErrorMessage,
   toReadableText,
   retryAsync
@@ -398,7 +399,8 @@ async function loadRetainedAsrTrack({
   forceRefresh,
   fallbackBody,
   hasNativeTracks,
-  manualAsr = false
+  manualAsr = false,
+  signal
 }: {
   runId: number;
   track: SubtitleTrack;
@@ -406,23 +408,31 @@ async function loadRetainedAsrTrack({
   fallbackBody: SubtitleBodyItem[] | null;
   hasNativeTracks: boolean;
   manualAsr?: boolean;
+  signal?: AbortSignal;
 }): Promise<boolean> {
+  if (signal?.aborted) {
+    throw makeStaleRunError();
+  }
   const { loadActiveAsrFallback } = await import("../asr/active-fallback.js");
   const asrFallback = await loadActiveAsrFallback();
   const result = await asrFallback.loadAsrTrack({
     runId,
     sourceLabel: track.lanDoc || track.lan || "",
     allowTranscribe: false,
-    ...(!forceRefresh && fallbackBody ? { fallbackBody } : {})
+    ...(!forceRefresh && fallbackBody ? { fallbackBody } : {}),
+    ...(signal ? { signal } : {})
   });
   ensureRunActive(runId, state.clip.fetchRunId);
+  if (signal?.aborted) {
+    throw makeStaleRunError();
+  }
   if (result === "done") {
     return true;
   }
   if (hasNativeTracks) {
     return false;
   }
-  await finishNoSubtitle(runId, null, manualAsr);
+  await finishNoSubtitle(runId, null, manualAsr, signal);
   return false;
 }
 
@@ -432,7 +442,8 @@ async function refreshYoutubeClip({
   prevBvid,
   prevCid,
   forceRefresh,
-  manualAsr = false
+  manualAsr = false,
+  signal
 }: {
   runId: number;
   prevRef: VideoRef | null;
@@ -440,7 +451,11 @@ async function refreshYoutubeClip({
   prevCid: string;
   forceRefresh: boolean;
   manualAsr?: boolean;
+  signal?: AbortSignal;
 }): Promise<void> {
+  if (signal?.aborted) {
+    throw makeStaleRunError();
+  }
   const videoRef = createYoutubeVideoRef(extractYoutubeVideoId(location.href));
   if (!videoRef) {
     throw new Error("当前页面不是标准 YouTube 视频地址，无法抓取字幕。");
@@ -453,6 +468,9 @@ async function refreshYoutubeClip({
   const youtubeGateway = await import("../youtube/gateway.js");
   const ytBundle = await youtubeGateway.fetchYoutubeVideoBundle(videoRef.videoId);
   ensureRunActive(runId, state.clip.fetchRunId);
+  if (signal?.aborted) {
+    throw makeStaleRunError();
+  }
 
   clipState.setYoutubeIsLiveNow(Boolean(ytBundle.meta.isLiveNow));
   clipState.setYoutubeBroadcastPhase(ytBundle.meta.broadcastPhase);
@@ -514,11 +532,11 @@ async function refreshYoutubeClip({
   setStatus("正在获取可用字幕...");
 
   if (nativeTracks.length === 0) {
-    await finishNoSubtitle(runId, null, manualAsr);
+    await finishNoSubtitle(runId, null, manualAsr, signal);
     return;
   }
 
-  const preferred = await selectSubtitleTrack(runId, null, manualAsr);
+  const preferred = await selectSubtitleTrack(runId, null, manualAsr, signal);
   if (!preferred) {
     return;
   }
@@ -528,7 +546,7 @@ async function refreshYoutubeClip({
     preferred
   );
   if (nativeCandidates.length === 0) {
-    await finishNoSubtitle(runId, null, manualAsr);
+    await finishNoSubtitle(runId, null, manualAsr, signal);
     return;
   }
 
@@ -560,9 +578,18 @@ async function refreshYoutubeClip({
   }
 }
 
-export async function refreshClip(options?: { forceRefresh?: boolean; manualAsr?: boolean }): Promise<void> {
+export async function refreshClip(options?: {
+  forceRefresh?: boolean;
+  manualAsr?: boolean;
+  signal?: AbortSignal;
+}): Promise<void> {
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    return;
+  }
   const runId = state.clip.fetchRunId + 1;
   clipState.setFetchRunId(runId);
+  const prevFetchState = state.clip.subtitleFetchState;
   const prevRef = readClipVideoRef(state.clip);
   const prevBvid = state.clip.bvid;
   const prevCid = state.clip.cid;
@@ -595,12 +622,23 @@ export async function refreshClip(options?: { forceRefresh?: boolean; manualAsr?
     }
     state.setSettings(await getSettings());
     ensureRunActive(runId, state.clip.fetchRunId);
+    if (signal?.aborted) {
+      throw makeStaleRunError();
+    }
 
     const forceRefresh = options?.forceRefresh === true;
     const manualAsr = options?.manualAsr === true;
     switch (activeSite) {
       case "youtube":
-        await refreshYoutubeClip({ runId, prevRef, prevBvid, prevCid, forceRefresh, manualAsr });
+        await refreshYoutubeClip({
+          runId,
+          prevRef,
+          prevBvid,
+          prevCid,
+          forceRefresh,
+          manualAsr,
+          ...(signal ? { signal } : {})
+        });
         return;
       case "bilibili":
         break;
@@ -611,6 +649,9 @@ export async function refreshClip(options?: { forceRefresh?: boolean; manualAsr?
     }
 
     const unit = await resolveClipMeta(runId, prevRef);
+    if (signal?.aborted) {
+      throw makeStaleRunError();
+    }
 
     if (isReaderViewOpen()) {
       notifyReaderPresenter({ kind: "rerender" });
@@ -623,6 +664,9 @@ export async function refreshClip(options?: { forceRefresh?: boolean; manualAsr?
       500
     );
     ensureRunActive(runId, state.clip.fetchRunId);
+    if (signal?.aborted) {
+      throw makeStaleRunError();
+    }
 
     const accessBlocker = resolveBiliSubtitleAccessBlocker(unit.meta, subtitleBundle);
     const currentRef = readClipVideoRef(state.clip);
@@ -639,6 +683,9 @@ export async function refreshClip(options?: { forceRefresh?: boolean; manualAsr?
           accessBlocker
         })
       : null;
+    if (signal?.aborted) {
+      throw makeStaleRunError();
+    }
     const mergedTracks: SubtitleTrack[] =
       nativeTracks.length > 0
         ? retainedAsrTrack
@@ -673,7 +720,7 @@ export async function refreshClip(options?: { forceRefresh?: boolean; manualAsr?
       );
     }
 
-    const preferred = await selectSubtitleTrack(runId, accessBlocker, manualAsr);
+    const preferred = await selectSubtitleTrack(runId, accessBlocker, manualAsr, signal);
     if (!preferred) {
       return;
     }
@@ -685,7 +732,8 @@ export async function refreshClip(options?: { forceRefresh?: boolean; manualAsr?
         forceRefresh,
         fallbackBody: !forceRefresh && sameClip ? prevAsrBody : null,
         hasNativeTracks: nativeTracks.length > 0,
-        manualAsr
+        manualAsr,
+        ...(signal ? { signal } : {})
       });
       if (!asrLoaded && nativeTracks.length > 0) {
         clipState.setSubtitles(nativeTracks);
@@ -694,7 +742,7 @@ export async function refreshClip(options?: { forceRefresh?: boolean; manualAsr?
           previousLang: state.clip.selectedSubtitleLang
         });
         if (!nativePreferred) {
-          await finishNoSubtitle(runId, accessBlocker, manualAsr);
+          await finishNoSubtitle(runId, accessBlocker, manualAsr, signal);
           return;
         }
         const nativeCandidates = buildSubtitleCandidates(nativeTracks, nativePreferred);
@@ -735,6 +783,31 @@ export async function refreshClip(options?: { forceRefresh?: boolean; manualAsr?
       });
     }
   } catch (error) {
+    if (
+      signal?.aborted &&
+      isStaleRunError(error) &&
+      state.clip.fetchRunId === runId &&
+      state.clip.subtitleFetchState === "loading"
+    ) {
+      const currentRef = readClipVideoRef(state.clip);
+      const sameClip =
+        prevRef && currentRef
+          ? isSameVideoRef(prevRef, currentRef)
+          : prevBvid === state.clip.bvid && prevCid === state.clip.cid;
+      const restoredState =
+        sameClip && prevFetchState !== "loading"
+          ? prevFetchState
+          : state.clip.subtitleBody.length > 0
+            ? "ready"
+            : state.clip.noSubtitleReason
+              ? "empty"
+              : "idle";
+      clipState.setSubtitleFetchState(restoredState);
+      if (isReaderViewOpen()) {
+        notifyReaderPresenter({ kind: "rerender" });
+      }
+      return;
+    }
     await handleClipFetchError(error, runId);
   }
 }
@@ -939,10 +1012,11 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
 async function selectSubtitleTrack(
   runId: number,
   accessBlocker: BiliSubtitleAccessBlocker | null = null,
-  manualAsr = false
+  manualAsr = false,
+  signal?: AbortSignal
 ): Promise<SubtitleTrack | null> {
   if (state.clip.subtitles.length === 0) {
-    await finishNoSubtitle(runId, accessBlocker, manualAsr);
+    await finishNoSubtitle(runId, accessBlocker, manualAsr, signal);
     return null;
   }
 
@@ -953,7 +1027,7 @@ async function selectSubtitleTrack(
   });
 
   if (!preferred) {
-    await finishNoSubtitle(runId, accessBlocker, manualAsr);
+    await finishNoSubtitle(runId, accessBlocker, manualAsr, signal);
     return null;
   }
   return preferred;
@@ -995,8 +1069,12 @@ async function handleClipFetchError(error: unknown, runId: number): Promise<void
 async function finishNoSubtitle(
   runId: number,
   accessBlocker: BiliSubtitleAccessBlocker | null = null,
-  manualAsr = false
+  manualAsr = false,
+  signal?: AbortSignal
 ): Promise<void> {
+  if (signal?.aborted) {
+    throw makeStaleRunError();
+  }
   if (accessBlocker) {
     clipState.setSubtitles([]);
     clipState.setNoSubtitleDetail("");
@@ -1019,9 +1097,13 @@ async function finishNoSubtitle(
     return;
   }
   const { loadActiveAsrFallback } = await import("../asr/active-fallback.js");
+  if (signal?.aborted) {
+    throw makeStaleRunError();
+  }
   const asrResult = await (await loadActiveAsrFallback()).maybeRunAsrFallback({
     runId,
-    ...(manualAsr ? { manual: true } : {})
+    ...(manualAsr ? { manual: true } : {}),
+    ...(signal ? { signal } : {})
   });
   if (asrResult === "done") {
     return;

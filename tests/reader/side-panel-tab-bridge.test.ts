@@ -533,4 +533,473 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
     expect(onDemandSpy).toHaveBeenCalledTimes(1);
     expect(response.result.subtitleBody).toEqual([{ from: 0, to: 4, content: "按需转写字幕" }]);
   });
+
+  it("远端桥接收到按 requestId 的取消消息后立即中止在途 ASR 信号、拦截早到取消且不误杀后续新发起的转写", async () => {
+    vi.useRealTimers();
+    createFakeVideo(120);
+    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const asrTrigger = await import("../../apps/extension/src/asr/asr-trigger.js");
+    const { ensureSummarizeChain } = await import("../../apps/extension/src/subtitle/lazy.js");
+    const { dispatchContentScriptMessage } = await import(
+      "../../apps/extension/src/entry/message-handler.js"
+    );
+
+    clipState.setSite("youtube");
+    clipState.setBvid("yt_remoteCancel1");
+    clipState.setCid("yt");
+    clipState.setSubtitleFetchState("empty");
+    clipState.setSubtitleBody([]);
+
+    const receivedSignals: AbortSignal[] = [];
+    const resolvers: Array<() => void> = [];
+    const onDemandSpy = vi.spyOn(asrTrigger, "runOnDemandAsr").mockImplementation(async (opts) => {
+      const sig = opts?.signal;
+      if (sig) {
+        receivedSignals.push(sig);
+      }
+      return await new Promise<"done" | "skip">((resolve) => {
+        if (sig?.aborted) {
+          resolve("skip");
+          return;
+        }
+        const onAbort = () => resolve("skip");
+        sig?.addEventListener("abort", onAbort, { once: true });
+        resolvers.push(() => {
+          sig?.removeEventListener("abort", onAbort);
+          clipState.setSubtitleFetchState("ready");
+          clipState.setSubtitleBody([{ from: 0, to: 5, content: "第二次转写成功" }]);
+          resolve("done");
+        });
+      });
+    });
+
+    const sendToContent = (msg: unknown) =>
+      new Promise<Record<string, unknown>>((resolve) => {
+        const keptOpen = dispatchContentScriptMessage(msg, (resp) => resolve(resp as Record<string, unknown>));
+        if (!keptOpen) {
+          resolve({ ok: false, error: "unhandled" });
+        }
+      });
+
+    const firstRespPromise = sendToContent({
+      type: "side-panel-bridge-fetch-subtitles",
+      onDemandAsr: true,
+      requestId: "sp-asr-req-1"
+    });
+
+    await vi.waitFor(() => expect(receivedSignals).toHaveLength(1));
+    expect(receivedSignals[0]?.aborted).toBe(false);
+
+    const mismatchCancel = await sendToContent({
+      type: "side-panel-bridge-cancel-asr",
+      requestId: "sp-asr-other"
+    });
+    expect(mismatchCancel).toEqual({ ok: true, cancelled: false });
+    expect(receivedSignals[0]?.aborted).toBe(false);
+
+    const matchedCancel = await sendToContent({
+      type: "side-panel-bridge-cancel-asr",
+      requestId: "sp-asr-req-1"
+    });
+    expect(matchedCancel).toEqual({ ok: true, cancelled: true });
+    expect(receivedSignals[0]?.aborted).toBe(true);
+    await firstRespPromise;
+
+    const secondRespPromise = sendToContent({
+      type: "side-panel-bridge-fetch-subtitles",
+      onDemandAsr: true,
+      requestId: "sp-asr-req-2"
+    });
+    await vi.waitFor(() => expect(receivedSignals).toHaveLength(2));
+    expect(receivedSignals[1]?.aborted).toBe(false);
+
+    const lateFirstCancel = await sendToContent({
+      type: "side-panel-bridge-cancel-asr",
+      requestId: "sp-asr-req-1"
+    });
+    expect(lateFirstCancel).toEqual({ ok: true, cancelled: false });
+    expect(receivedSignals[1]?.aborted).toBe(false);
+
+    resolvers[1]?.();
+    const secondResp = await secondRespPromise;
+    expect(secondResp).toMatchObject({
+      ok: true,
+      result: {
+        subtitleBody: [{ from: 0, to: 5, content: "第二次转写成功" }]
+      }
+    });
+
+    clipState.setSubtitleFetchState("empty");
+    clipState.setSubtitleBody([]);
+    const callsBeforeEarlyCancel = onDemandSpy.mock.calls.length;
+    expect(
+      await sendToContent({
+        type: "side-panel-bridge-cancel-asr",
+        requestId: "sp-asr-early-cancel"
+      })
+    ).toEqual({ ok: true, cancelled: false });
+    await sendToContent({
+      type: "side-panel-bridge-fetch-subtitles",
+      onDemandAsr: true,
+      requestId: "sp-asr-early-cancel"
+    });
+    expect(onDemandSpy).toHaveBeenCalledTimes(callsBeforeEarlyCancel);
+
+    let manualSignal: AbortSignal | undefined;
+    const summarizeChain = await ensureSummarizeChain();
+    vi.spyOn(summarizeChain, "refreshClip").mockImplementationOnce(async (opts) => {
+      manualSignal = opts?.signal;
+      await new Promise<void>((resolve) => {
+        if (opts?.signal?.aborted) {
+          resolve();
+          return;
+        }
+        opts?.signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+    });
+    const manualPromise = sendToContent({
+      type: "side-panel-bridge-fetch-subtitles",
+      manualAsr: true,
+      requestId: "sp-asr-manual-1"
+    });
+    await vi.waitFor(() => expect(manualSignal).toBeDefined());
+    expect(manualSignal?.aborted).toBe(false);
+    expect(
+      await sendToContent({
+        type: "side-panel-bridge-cancel-asr",
+        requestId: "sp-asr-manual-1"
+      })
+    ).toEqual({ ok: true, cancelled: true });
+    expect(manualSignal?.aborted).toBe(true);
+    await manualPromise;
+  });
+
+  it("远端桥接取消经真实 createAsrFallback 中止 runAsrPipeline 且并发等待时仅最后一个取消才中止底层管线", async () => {
+    vi.useRealTimers();
+    createFakeVideo(120);
+    const { clipState, state } = await import("../../packages/reader/src/core/state.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
+    const { createAsrFallback } = await import("../../apps/extension/src/asr/fallback.js");
+    const activeFallbackMod = await import("../../apps/extension/src/asr/active-fallback.js");
+    const { dispatchContentScriptMessage } = await import(
+      "../../apps/extension/src/entry/message-handler.js"
+    );
+
+    clipState.setSite("youtube");
+    clipState.setBvid("yt_fallbackCancel01");
+    clipState.setCid("yt");
+    clipState.setVideoDuration(120);
+    clipState.setFetchRunId(7);
+    clipState.setSubtitleFetchState("empty");
+    clipState.setNoSubtitleReason("asr-disabled");
+    clipState.setSubtitleBody([]);
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      asrAutoFallback: "on-demand",
+      activeAsrProviderId: "p1",
+      asrLanguage: "auto"
+    });
+
+    const pipelineSignals: AbortSignal[] = [];
+    const pipelineResolvers: Array<(items: Array<{ from: number; to: number; content: string }>) => void> = [];
+    const broadcastPhases: string[] = [];
+
+    const realFallback = createAsrFallback({
+      getSettings: async () => state.settings,
+      loadProviders: async () => [
+        {
+          id: "p1",
+          type: "openai-transcriptions",
+          name: "Test ASR",
+          model: "whisper-large-v3"
+        }
+      ],
+      setStatus: vi.fn(),
+      acceptSubtitle: async ({ body, selectedSubtitleId, selectedSubtitleLang }) => {
+        clipState.setSubtitleBody(body);
+        clipState.setSelectedSubtitleId(selectedSubtitleId);
+        clipState.setSelectedSubtitleLang(selectedSubtitleLang);
+        clipState.setSubtitleFetchState("ready");
+        clipState.setNoSubtitleReason(null);
+      },
+      commitNoSubtitle: async () => {},
+      broadcastSubtitleStatus: (phase) => {
+        broadcastPhases.push(phase);
+      },
+      probeYoutubeAudioTrack: async () => ({
+        audioTrackId: "en-orig",
+        itag: 140,
+        hasSniffedTemplate: true,
+        isLive: false,
+        isAdPlaying: false
+      }),
+      runAsrPipeline: async ({ signal }) => {
+        if (signal) {
+          pipelineSignals.push(signal);
+        }
+        return await new Promise((resolve) => {
+          if (signal?.aborted) {
+            resolve([]);
+            return;
+          }
+          const onAbort = () => resolve([]);
+          signal?.addEventListener("abort", onAbort, { once: true });
+          pipelineResolvers.push((items) => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve(items);
+          });
+        });
+      }
+    });
+    vi.spyOn(activeFallbackMod, "loadActiveAsrFallback").mockResolvedValue(realFallback);
+
+    const sendToContent = (msg: unknown) =>
+      new Promise<Record<string, unknown>>((resolve) => {
+        const keptOpen = dispatchContentScriptMessage(msg, (resp) => resolve(resp as Record<string, unknown>));
+        if (!keptOpen) {
+          resolve({ ok: false, error: "unhandled" });
+        }
+      });
+
+    const first = sendToContent({
+      type: "side-panel-bridge-fetch-subtitles",
+      onDemandAsr: true,
+      requestId: "real-req-1"
+    });
+    await vi.waitFor(() => expect(pipelineSignals).toHaveLength(1));
+    expect(pipelineSignals[0]?.aborted).toBe(false);
+    expect(realFallback.hasActiveAsrTranscribe({ bvid: "yt_fallbackCancel01", cid: "yt" })).toBe(true);
+
+    expect(
+      await sendToContent({
+        type: "side-panel-bridge-cancel-asr",
+        requestId: "real-req-1"
+      })
+    ).toEqual({ ok: true, cancelled: true });
+    expect(pipelineSignals[0]?.aborted).toBe(true);
+    await first;
+    expect(realFallback.hasActiveAsrTranscribe({ bvid: "yt_fallbackCancel01", cid: "yt" })).toBe(false);
+    expect(broadcastPhases.at(-1)).toBe("asr-done");
+    expect(clipState.subtitleBody).toEqual([]);
+
+    const awaitActiveSpy = vi.spyOn(realFallback, "awaitActiveAsrTranscribe");
+    const concurrentA = sendToContent({
+      type: "side-panel-bridge-fetch-subtitles",
+      onDemandAsr: true,
+      requestId: "real-req-2a"
+    });
+    await vi.waitFor(() => expect(pipelineSignals).toHaveLength(2));
+    const concurrentB = sendToContent({
+      type: "side-panel-bridge-fetch-subtitles",
+      onDemandAsr: true,
+      requestId: "real-req-2b"
+    });
+    await vi.waitFor(() => expect(awaitActiveSpy).toHaveBeenCalledTimes(1));
+    expect(pipelineSignals).toHaveLength(2);
+
+    expect(
+      await sendToContent({
+        type: "side-panel-bridge-cancel-asr",
+        requestId: "real-req-2a"
+      })
+    ).toEqual({ ok: true, cancelled: true });
+    await concurrentA;
+    expect(pipelineSignals[1]?.aborted).toBe(false);
+
+    pipelineResolvers[1]?.([{ from: 0, to: 110, content: "共享转写完成字幕" }]);
+    const respB = await concurrentB;
+    expect(respB).toMatchObject({
+      ok: true,
+      result: {
+        subtitleBody: [{ from: 0, to: 110, content: "共享转写完成字幕" }]
+      }
+    });
+  });
+
+  it("真实 refreshClip 经远端 manualAsr 或元数据抓取取消后恢复非 loading 安全态，不再卡死 subtitle-in-hand", async () => {
+    vi.useRealTimers();
+    const prevLocation = Object.getOwnPropertyDescriptor(window, "location");
+    Object.defineProperty(window, "location", {
+      value: new URL("https://www.youtube.com/watch?v=refreshCan1"),
+      configurable: true
+    });
+    try {
+      createFakeVideo(120);
+      const { clipState, state } = await import("../../packages/reader/src/core/state.js");
+      const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
+      const { createAsrFallback } = await import("../../apps/extension/src/asr/fallback.js");
+      const activeFallbackMod = await import("../../apps/extension/src/asr/active-fallback.js");
+      const ytGateway = await import("../../apps/extension/src/youtube/gateway.js");
+      const { isSubtitleInHandOrInFlight } = await import(
+        "../../apps/extension/src/subtitle/subtitle-in-hand.js"
+      );
+      const { dispatchContentScriptMessage } = await import(
+        "../../apps/extension/src/entry/message-handler.js"
+      );
+
+      clipState.setSite("youtube");
+      clipState.setBvid("yt_refreshCan1");
+      clipState.setCid("yt");
+      clipState.setVideoDuration(120);
+      clipState.setFetchRunId(10);
+      clipState.setSubtitleFetchState("empty");
+      clipState.setNoSubtitleReason("asr-disabled");
+      clipState.setSubtitleBody([]);
+      state.setSettings({
+        ...DEFAULT_SETTINGS,
+        asrAutoFallback: "manual",
+        activeAsrProviderId: "p1",
+        asrLanguage: "auto"
+      });
+
+      const ytMeta = {
+        videoId: "refreshCan1",
+        title: "Refresh Cancel Test",
+        author: "Tester",
+        publishDate: "",
+        description: "",
+        duration: 120,
+        isLiveContent: false,
+        isLiveNow: false,
+        isLiveReplay: false,
+        isUpcoming: false,
+        broadcastPhase: "vod" as const,
+        isPrivate: false,
+        isUnlisted: false,
+        playabilityStatus: "OK",
+        playabilityReason: "",
+        chapters: [],
+        captionTracks: [],
+        translationLanguages: [],
+        innertubeContext: null,
+        innertubeApiKey: "",
+        transcriptParams: "",
+        modernTranscriptParams: "",
+        commentsContinuation: "",
+        commentsDisabled: false,
+        observedTimedtextUrls: [],
+        tags: [],
+        tagsStatus: "unsupported" as const
+      };
+      vi.spyOn(ytGateway, "fetchYoutubeVideoBundle").mockResolvedValue({
+        meta: ytMeta,
+        tracks: [],
+        chapters: []
+      });
+
+      const pipelineSignals: AbortSignal[] = [];
+      const realFallback = createAsrFallback({
+        getSettings: async () => state.settings,
+        loadProviders: async () => [
+          {
+            id: "p1",
+            type: "openai-transcriptions",
+            name: "Test ASR",
+            model: "whisper-large-v3"
+          }
+        ],
+        setStatus: vi.fn(),
+        acceptSubtitle: async () => {},
+        commitNoSubtitle: async () => {},
+        broadcastSubtitleStatus: vi.fn(),
+        probeYoutubeAudioTrack: async () => ({
+          audioTrackId: "en-orig",
+          itag: 140,
+          hasSniffedTemplate: true,
+          isLive: false,
+          isAdPlaying: false
+        }),
+        runAsrPipeline: async ({ signal }) => {
+          if (signal) {
+            pipelineSignals.push(signal);
+          }
+          return await new Promise((resolve) => {
+            if (signal?.aborted) {
+              resolve([]);
+              return;
+            }
+            signal?.addEventListener("abort", () => resolve([]), { once: true });
+          });
+        }
+      });
+      vi.spyOn(activeFallbackMod, "loadActiveAsrFallback").mockResolvedValue(realFallback);
+
+      const sendToContent = (msg: unknown) =>
+        new Promise<Record<string, unknown>>((resolve) => {
+          const keptOpen = dispatchContentScriptMessage(msg, (resp) =>
+            resolve(resp as Record<string, unknown>)
+          );
+          if (!keptOpen) {
+            resolve({ ok: false, error: "unhandled" });
+          }
+        });
+
+      const manualFetch = sendToContent({
+        type: "side-panel-bridge-fetch-subtitles",
+        manualAsr: true,
+        requestId: "real-refresh-manual-1"
+      });
+      await vi.waitFor(() => expect(pipelineSignals).toHaveLength(1));
+      expect(clipState.subtitleFetchState).toBe("loading");
+      expect(isSubtitleInHandOrInFlight()).toBe(true);
+
+      expect(
+        await sendToContent({
+          type: "side-panel-bridge-cancel-asr",
+          requestId: "real-refresh-manual-1"
+        })
+      ).toEqual({ ok: true, cancelled: true });
+      expect(pipelineSignals[0]?.aborted).toBe(true);
+
+      const manualResp = await manualFetch;
+      expect(clipState.subtitleFetchState).toBe("empty");
+      expect(isSubtitleInHandOrInFlight()).toBe(false);
+      expect(manualResp).toMatchObject({
+        ok: true,
+        result: { subtitleFetchState: "empty" }
+      });
+
+      clipState.setBvid("");
+      clipState.setCid("");
+      clipState.setSubtitleFetchState("idle");
+      clipState.setNoSubtitleReason(null);
+      let resolveBundle!: (value: Awaited<ReturnType<typeof ytGateway.fetchYoutubeVideoBundle>>) => void;
+      vi.spyOn(ytGateway, "fetchYoutubeVideoBundle").mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveBundle = resolve;
+          })
+      );
+      const metaFetch = sendToContent({
+        type: "side-panel-bridge-fetch-subtitles",
+        onDemandAsr: true,
+        requestId: "real-refresh-meta-2"
+      });
+      await vi.waitFor(() => expect(resolveBundle).toBeDefined());
+      expect(clipState.subtitleFetchState).toBe("loading");
+
+      expect(
+        await sendToContent({
+          type: "side-panel-bridge-cancel-asr",
+          requestId: "real-refresh-meta-2"
+        })
+      ).toEqual({ ok: true, cancelled: true });
+      resolveBundle({
+        meta: ytMeta,
+        tracks: [],
+        chapters: []
+      });
+      const metaResp = await metaFetch;
+      expect(clipState.subtitleFetchState).toBe("idle");
+      expect(isSubtitleInHandOrInFlight()).toBe(false);
+      expect(metaResp).toMatchObject({
+        ok: true,
+        result: { subtitleFetchState: "idle" }
+      });
+    } finally {
+      if (prevLocation) {
+        Object.defineProperty(window, "location", prevLocation);
+      }
+    }
+  });
 });

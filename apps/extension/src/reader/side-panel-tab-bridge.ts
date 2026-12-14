@@ -53,6 +53,8 @@ import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { CaptureVisibleTabResponse } from "../shared/messaging-protocol.js";
 import { isSidePanelOpenForTab } from "../shared/side-panel-page-state.js";
 import type {
+  SidePanelBridgeCancelAsrMessage,
+  SidePanelBridgeCancelAsrResponse,
   SidePanelBridgeCancelScreenshotResponse,
   SidePanelBridgeCaptureScreenshotMessage,
   SidePanelBridgeCaptureScreenshotResponse,
@@ -87,6 +89,7 @@ import { notifyReaderPresenter, setAutoAsrOnOpenSuppressed } from "./reader-bus.
 
 const PLAYBACK_UPDATE_THROTTLE_MS = 200;
 const LOOP_END_EPSILON_SEC = 0.05;
+const MAX_PRE_CANCELLED_ASR_REQUESTS = 64;
 
 let activeLoopRange: SidePanelLoopRange | null = null;
 let loopBoundVideo: HTMLVideoElement | null = null;
@@ -97,6 +100,9 @@ let observedVideo: HTMLVideoElement | null = null;
 let observedVideoScope: DisposableContext | null = null;
 let unsubscribeLiveStatus: (() => void) | null = null;
 let activeScreenshotCancel: (() => void) | null = null;
+const activeBridgeAsrRequests = new Map<string, AbortController>();
+const preCancelledAsrRequestIds = new Set<string>();
+let anonBridgeAsrSeq = 0;
 let lastPlaybackPushAt = 0;
 let pendingPlaybackTimer = 0;
 let lastPushedClipIdentity = "";
@@ -272,12 +278,60 @@ function buildSubtitlesSnapshot(): SidePanelBridgeSubtitlesResult {
   };
 }
 
+function rememberPreCancelledAsrRequest(requestId: string): void {
+  if (preCancelledAsrRequestIds.has(requestId)) {
+    return;
+  }
+  if (preCancelledAsrRequestIds.size >= MAX_PRE_CANCELLED_ASR_REQUESTS) {
+    const oldest = preCancelledAsrRequestIds.values().next().value;
+    if (oldest !== undefined) {
+      preCancelledAsrRequestIds.delete(oldest);
+    }
+  }
+  preCancelledAsrRequestIds.add(requestId);
+}
+
+export function cancelBridgeAsrRequest(requestId: string): boolean {
+  const normalizedId = String(requestId || "").trim();
+  if (!normalizedId) {
+    return false;
+  }
+  const controller = activeBridgeAsrRequests.get(normalizedId);
+  if (!controller) {
+    rememberPreCancelledAsrRequest(normalizedId);
+    return false;
+  }
+  activeBridgeAsrRequests.delete(normalizedId);
+  controller.abort();
+  return true;
+}
+
+export function cancelAllActiveSidePanelAsrRequests(): number {
+  let cancelledCount = 0;
+  for (const [key, controller] of [...activeBridgeAsrRequests.entries()]) {
+    activeBridgeAsrRequests.delete(key);
+    if (!controller.signal.aborted) {
+      controller.abort();
+      cancelledCount += 1;
+    }
+  }
+  return cancelledCount;
+}
+
+export function handleSidePanelBridgeCancelAsr(
+  message: SidePanelBridgeCancelAsrMessage
+): SidePanelBridgeCancelAsrResponse {
+  return { ok: true, cancelled: cancelBridgeAsrRequest(message.requestId) };
+}
+
 export async function handleSidePanelBridgeFetchSubtitles(
   message: SidePanelBridgeFetchSubtitlesMessage
 ): Promise<{ ok: true; result: SidePanelBridgeSubtitlesResult }> {
   const forceRefresh = message.forceRefresh === true;
   const manualAsr = message.manualAsr === true;
   const onDemandAsr = message.onDemandAsr === true;
+  const requestId = typeof message.requestId === "string" ? message.requestId.trim() : "";
+
   if (
     !forceRefresh &&
     !manualAsr &&
@@ -287,33 +341,76 @@ export async function handleSidePanelBridgeFetchSubtitles(
   ) {
     return { ok: true, result: buildSubtitlesSnapshot() };
   }
-  await kickSubtitleFetch(
-    async (chain) => {
-      if (onDemandAsr && !manualAsr) {
-        const needsMetadata =
-          forceRefresh ||
-          !clipState.bvid ||
-          !clipState.cid ||
-          clipState.subtitleFetchState === "idle";
-        if (needsMetadata) {
-          await chain.refreshClip({ ...(forceRefresh ? { forceRefresh: true } : {}) });
-        }
-        if (clipState.subtitleBody.length === 0) {
-          await runOnDemandAsr({ signal: getCurrentClipScope().signal });
-        }
-        return;
-      }
-      await chain.refreshClip({
-        ...(forceRefresh ? { forceRefresh: true } : {}),
-        ...(manualAsr ? { manualAsr: true } : {})
-      });
-    },
-    {
-      awaitVideoMetadata: true,
-      signal: getCurrentClipScope().signal
+
+  if (requestId && preCancelledAsrRequestIds.delete(requestId)) {
+    return { ok: true, result: buildSubtitlesSnapshot() };
+  }
+
+  const clipSignal = getCurrentClipScope().signal;
+  const requestAbortController = new AbortController();
+  const onClipAbort = (): void => {
+    requestAbortController.abort();
+  };
+  if (clipSignal.aborted) {
+    requestAbortController.abort();
+  } else {
+    clipSignal.addEventListener("abort", onClipAbort, { once: true });
+  }
+
+  const tracksAsrRequest = manualAsr || onDemandAsr;
+  const trackingKey =
+    tracksAsrRequest || requestId ? requestId || `__anon_asr_${++anonBridgeAsrSeq}` : "";
+  if (trackingKey) {
+    activeBridgeAsrRequests.set(trackingKey, requestAbortController);
+  }
+
+  try {
+    if (requestAbortController.signal.aborted) {
+      return { ok: true, result: buildSubtitlesSnapshot() };
     }
-  );
-  return { ok: true, result: buildSubtitlesSnapshot() };
+    await kickSubtitleFetch(
+      async (chain) => {
+        if (requestAbortController.signal.aborted) {
+          return;
+        }
+        if (onDemandAsr && !manualAsr) {
+          const needsMetadata =
+            forceRefresh ||
+            !clipState.bvid ||
+            !clipState.cid ||
+            clipState.subtitleFetchState === "idle";
+          if (needsMetadata) {
+            await chain.refreshClip({
+              ...(forceRefresh ? { forceRefresh: true } : {}),
+              signal: requestAbortController.signal
+            });
+          }
+          if (requestAbortController.signal.aborted) {
+            return;
+          }
+          if (clipState.subtitleBody.length === 0) {
+            await runOnDemandAsr({ signal: requestAbortController.signal });
+          }
+          return;
+        }
+        await chain.refreshClip({
+          ...(forceRefresh ? { forceRefresh: true } : {}),
+          ...(manualAsr ? { manualAsr: true } : {}),
+          ...(tracksAsrRequest ? { signal: requestAbortController.signal } : {})
+        });
+      },
+      {
+        awaitVideoMetadata: true,
+        signal: requestAbortController.signal
+      }
+    );
+    return { ok: true, result: buildSubtitlesSnapshot() };
+  } finally {
+    clipSignal.removeEventListener("abort", onClipAbort);
+    if (trackingKey && activeBridgeAsrRequests.get(trackingKey) === requestAbortController) {
+      activeBridgeAsrRequests.delete(trackingKey);
+    }
+  }
 }
 
 export async function handleSidePanelBridgeFetchComments(
@@ -508,6 +605,7 @@ function pushClipChangedIfNeeded(url: string, clipKey?: string): void {
   }
   lastPushedClipIdentity = identity;
   cancelActiveSidePanelScreenshot();
+  cancelAllActiveSidePanelAsrRequests();
   clearLoopRangeState();
   bindObservedVideo();
   sendTabEvent({
@@ -555,6 +653,8 @@ export function syncSidePanelTabBridgeOpenState(open: boolean): void {
   if (!open) {
     setAutoAsrOnOpenSuppressed(false);
     cancelActiveSidePanelScreenshot();
+    cancelAllActiveSidePanelAsrRequests();
+    preCancelledAsrRequestIds.clear();
     clearPendingPlaybackTimer();
     clearLoopRangeState();
     unbindObservedVideo();
@@ -584,6 +684,7 @@ export function syncSidePanelTabBridgeOpenState(open: boolean): void {
     "clip:switch-start",
     (event) => {
       cancelActiveSidePanelScreenshot();
+      cancelAllActiveSidePanelAsrRequests();
       pushClipChangedIfNeeded(event.url, event.signature);
     },
     { signal: scope.signal }
