@@ -6,7 +6,7 @@ import {
 } from "@biliscript/core/ai/conversation";
 import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { parseConversationId, type ConversationId } from "@biliscript/core/shared/brand";
-import { isElementNode, prefersActiveReducedMotion } from "@biliscript/reader/shared/cross-doc";
+import { isElementNode, prefersActiveReducedMotion, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import {
   animateFlipEnter,
   animateFlipExit,
@@ -16,6 +16,7 @@ import {
 } from "@biliscript/reader/ui/flip-motion";
 import { animateNavFadeIn, NAV_ENTER_EASING, supportsWebAnimations } from "@biliscript/reader/ui/nav-motion";
 import { isPanelResizing } from "@biliscript/reader/ui/spring-motion";
+import { bindSubpageScrollState, type SubpageScrollStateController } from "@biliscript/reader/ui/subpage-scroll-state";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { chatSessionState } from "@biliscript/reader/chat/chat-state";
 import { readConversationById } from "../chat/conversation-storage.js";
@@ -40,8 +41,11 @@ const HISTORY_LINK_ARROW_ICON = renderUiIcon("arrowUpRight", {
 const HISTORY_REMOVE_ICON = renderUiIcon("trash", { size: 15 });
 
 export interface CreateReaderChatListsDeps {
+  historyPopover?: HTMLElement | null;
   historyList: HTMLElement;
   historyClearBtn: HTMLButtonElement | null;
+  historyBackBtn?: HTMLButtonElement | null;
+  historyTitle?: HTMLElement | null;
   applyById: (id: ConversationId) => Promise<boolean | void> | boolean | void;
   deleteById: (id: ConversationId) => Promise<ConversationDeletion | null>;
   isTurnActive: () => boolean;
@@ -58,6 +62,8 @@ export interface ReaderChatLists {
   cancelPendingSwitch: () => void;
   exitLiveHistoryDetail: () => boolean;
   resetLiveHistoryDetail: () => void;
+  syncScrollState: () => void;
+  resetScrollState: (options?: { resetScrollTop?: boolean }) => void;
   dispose: () => void;
 }
 
@@ -133,6 +139,91 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
   let deletionSeq = 0;
   let lastCurrentId: ConversationId | "" = "";
   let hasRenderedConversationList = false;
+  let disposed = false;
+  let scrollStateController: SubpageScrollStateController | null = null;
+  let scrollStateDoc: Document | null = null;
+  let scrollStateTarget: HTMLElement | null = null;
+
+  function resolveHistoryPopover(): HTMLElement | null {
+    return deps.historyPopover ?? historyList.closest<HTMLElement>(".chat-history-popover");
+  }
+
+  function resolveHistoryHead(): HTMLElement | null {
+    return resolveHistoryPopover()?.querySelector<HTMLElement>(".chat-history-popover-head") ?? null;
+  }
+
+  function resolveHistoryBackBtn(): HTMLButtonElement | null {
+    return (
+      deps.historyBackBtn ??
+      resolveHistoryPopover()?.querySelector<HTMLButtonElement>(".chat-history-popover-head .biliscript-subpage-nav-btn") ??
+      null
+    );
+  }
+
+  function resolveHistoryTitle(): HTMLElement | null {
+    return (
+      deps.historyTitle ??
+      resolveHistoryPopover()?.querySelector<HTMLElement>(".chat-history-popover-title") ??
+      null
+    );
+  }
+
+  function resolveScrollTarget(): HTMLElement {
+    return resolveHistoryPopover() ?? historyList;
+  }
+
+  function mountScrollState(): SubpageScrollStateController {
+    scrollStateController?.destroy();
+    const target = resolveScrollTarget();
+    scrollStateTarget = target;
+    scrollStateDoc = resolveNodeDocument(historyList);
+    scrollStateController = bindSubpageScrollState(historyList, { target });
+    return scrollStateController;
+  }
+
+  function ensureScrollStateCurrent(): SubpageScrollStateController | null {
+    if (disposed) {
+      return null;
+    }
+    const doc = resolveNodeDocument(historyList);
+    const target = resolveScrollTarget();
+    if (!scrollStateController || scrollStateDoc !== doc || scrollStateTarget !== target) {
+      return mountScrollState();
+    }
+    return scrollStateController;
+  }
+
+  function syncScrollState(): void {
+    ensureScrollStateCurrent()?.sync();
+  }
+
+  function resetScrollState(options?: { resetScrollTop?: boolean }): void {
+    if (options?.resetScrollTop) {
+      historyList.scrollTop = 0;
+    }
+    ensureScrollStateCurrent()?.reset();
+  }
+
+  function syncHistoryHeaderState(inLiveDetail: boolean): void {
+    const hasClearBtn = Boolean(historyClearBtn && !historyClearBtn.hidden);
+    const titleEl = resolveHistoryTitle();
+    if (titleEl) {
+      titleEl.textContent = inLiveDetail ? "伴看记录" : "历史记录";
+    }
+    const backBtn = resolveHistoryBackBtn();
+    if (backBtn) {
+      const label = inLiveDetail ? "返回历史列表" : "返回对话";
+      backBtn.title = label;
+      backBtn.setAttribute("aria-label", label);
+    }
+    const headEl = resolveHistoryHead();
+    if (headEl) {
+      headEl.classList.toggle("biliscript-subpage-nav-bar--trailing-auto", hasClearBtn);
+      headEl.classList.toggle("biliscript-subpage-nav-bar--s0", !hasClearBtn);
+    }
+  }
+
+  mountScrollState();
 
   function focusHistoryOpen(id: ConversationId): void {
     historyList.querySelectorAll<HTMLButtonElement>(".chat-history-open").forEach((button) => {
@@ -199,6 +290,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     clearOpenLiveHistoryState();
     renderHistoryList();
     historyList.scrollTop = liveHistoryReturnScrollTop;
+    syncScrollState();
     animateHistoryListNavigation("backward");
     focusHistoryOpen(returnId);
     return true;
@@ -215,16 +307,21 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
 
   function resetLiveHistoryDetail(): void {
     cancelListMotion();
+    liveHistoryReturnScrollTop = 0;
+    historyList.scrollTop = 0;
+    resetScrollState();
     if (!openLiveHistoryId && openLiveHistoryRecords === null) {
       return;
     }
     clearOpenLiveHistoryState();
-    liveHistoryReturnScrollTop = 0;
     renderHistoryList();
   }
 
   const stopHostWatch = onActiveHostChange(() => {
     cancelListMotion();
+    if (!disposed) {
+      mountScrollState();
+    }
   });
 
   function openConversation(id: ConversationId): void {
@@ -237,19 +334,20 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       openLiveHistoryId = id;
       openLiveHistoryRecords = null;
       const seq = ++liveDetailSeq;
-      renderHistoryList();
       historyList.scrollTop = 0;
+      renderHistoryList();
+      syncScrollState();
       animateHistoryListNavigation("forward");
-      historyList.querySelector<HTMLButtonElement>(".chat-live-history-back")?.focus({ preventScroll: true });
+      resolveHistoryBackBtn()?.focus({ preventScroll: true });
       void Promise.resolve(loadLiveHistoryById(id))
         .then((hydrated) => {
           if (seq !== liveDetailSeq || openLiveHistoryId !== id) {
             return;
           }
           openLiveHistoryRecords = hydrated && isLiveTextToolHistoryEntry(hydrated) ? hydrated.records : [];
-          renderHistoryList();
           historyList.scrollTop = 0;
-          historyList.querySelector<HTMLButtonElement>(".chat-live-history-back")?.focus({ preventScroll: true });
+          renderHistoryList();
+          syncScrollState();
         })
         .catch(() => {
           if (seq !== liveDetailSeq || openLiveHistoryId !== id) {
@@ -432,6 +530,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       historyClearBtn.hidden = chatSessionState.savedConversations.length === 0 || inLiveDetail;
       historyClearBtn.disabled = Boolean(pendingSwitchId);
     }
+    syncHistoryHeaderState(inLiveDetail);
     if (pendingSwitchId) {
       historyList.setAttribute("aria-busy", "true");
     } else {
@@ -466,6 +565,8 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
         <button type="button" class="chat-history-start-new">开始新会话</button>
       </div>`;
       bindHistoryActions();
+      historyList.scrollTop = 0;
+      syncScrollState();
       return;
     }
 
@@ -482,7 +583,6 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
           : records.map((record) => renderLiveTextToolRecordHtml(record, { readOnly: true })).join("");
       historyList.innerHTML = `
         <section class="chat-live-history-detail" aria-label="伴看记录">
-          <button type="button" class="chat-live-history-back">返回历史列表</button>
           <div class="chat-live-history-heading">
             <span class="chat-live-history-title">${escapeHtml(selected.title)}</span>
             <span class="chat-live-history-meta">${escapeHtml(metaText)}</span>
@@ -494,11 +594,8 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       if (records !== null) {
         hydrateMarkdownContent(historyList);
       }
-      historyList.querySelector(".chat-live-history-back")?.addEventListener("click", (event) => {
-        event.stopPropagation();
-        exitLiveHistoryDetail();
-      });
       bindHistoryActions();
+      syncScrollState();
       return;
     }
     if (openLiveHistoryId !== null || openLiveHistoryRecords !== null) {
@@ -590,6 +687,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     if ((revealCurrent || currentAppeared) && !historyList.closest("[hidden], [inert]")) {
       historyList.querySelector<HTMLElement>(".chat-history-item.is-active .chat-history-open")?.scrollIntoView?.({ block: "nearest" });
     }
+    syncScrollState();
   }
 
   return {
@@ -598,9 +696,16 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     cancelPendingSwitch,
     exitLiveHistoryDetail,
     resetLiveHistoryDetail,
+    syncScrollState,
+    resetScrollState,
     dispose: () => {
+      disposed = true;
       stopHostWatch();
       cancelListMotion();
+      scrollStateController?.destroy();
+      scrollStateController = null;
+      scrollStateDoc = null;
+      scrollStateTarget = null;
     }
   };
 }

@@ -1129,6 +1129,92 @@ describe("历史内容模式", () => {
     expect(document.activeElement).toBe(moreBtn);
   });
 
+  it("历史与笔记草稿抽屉使用 arrowLeft 浮起返回键、工具栏下沉与单一伴看详情返回流", async () => {
+    const { renderUiIcon } = await import("../../packages/reader/src/ui/icon-registry.js");
+    seedReadyContext();
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+
+    const expectedArrowLeft = renderUiIcon("arrowLeft");
+    const historyPage = document.getElementById(ids.readingChatHistoryPopover) as HTMLElement;
+    const historyHead = historyPage.querySelector<HTMLElement>(".chat-history-popover-head")!;
+    const historyBackBtn = document.getElementById(ids.readingChatHistoryBackBtn) as HTMLButtonElement;
+    const historyTitle = historyPage.querySelector<HTMLElement>(".chat-history-popover-title")!;
+    const historyList = document.getElementById(ids.readingChatHistoryList) as HTMLElement;
+    const historyBtn = document.getElementById(ids.readingChatHistoryBtn) as HTMLButtonElement;
+    const moreBtn = document.getElementById(ids.readingChatMoreBtn) as HTMLButtonElement;
+
+    expect(historyHead.classList.contains("biliscript-subpage-nav-bar")).toBe(true);
+    expect(historyBackBtn.classList.contains("biliscript-subpage-nav-btn")).toBe(true);
+    expect(historyBackBtn.innerHTML.trim()).toBe(expectedArrowLeft);
+    expect(historyTitle.classList.contains("biliscript-subpage-nav-title")).toBe(true);
+    expect(historyList.classList.contains("biliscript-subpage-scroll-host")).toBe(true);
+
+    const noteDrawer = document.getElementById(ids.readingChatNoteDraftDrawer) as HTMLElement;
+    const noteHead = noteDrawer.querySelector<HTMLElement>(".chat-note-draft-head")!;
+    const noteBackBtn = document.getElementById(ids.readingChatNoteDraftBackBtn) as HTMLButtonElement;
+    const noteTitle = noteDrawer.querySelector<HTMLElement>(".chat-note-draft-title")!;
+    const noteToolbar = noteDrawer.querySelector<HTMLElement>(".chat-note-draft-toolbar")!;
+    const noteCount = document.getElementById(ids.readingChatNoteDraftCount) as HTMLElement;
+    const noteModeGroup = noteDrawer.querySelector<HTMLElement>(".chat-note-draft-mode-group")!;
+
+    expect(noteHead.classList.contains("biliscript-subpage-nav-bar")).toBe(true);
+    expect(noteHead.classList.contains("biliscript-subpage-nav-bar--s0")).toBe(true);
+    expect(noteBackBtn.classList.contains("biliscript-subpage-nav-btn")).toBe(true);
+    expect(noteBackBtn.innerHTML.trim()).toBe(expectedArrowLeft);
+    expect(noteTitle.classList.contains("biliscript-subpage-nav-title")).toBe(true);
+    expect(noteHead.contains(noteCount)).toBe(false);
+    expect(noteHead.contains(noteModeGroup)).toBe(false);
+    expect(noteToolbar.contains(noteCount)).toBe(true);
+    expect(noteToolbar.contains(noteModeGroup)).toBe(true);
+
+    const liveEntry = {
+      id: mustConversationId("live:BV1nav000001:1"),
+      kind: "live-text-tool" as const,
+      title: "伴看导航验证视频",
+      contextKey: "video:BV1nav000001|1",
+      contextTitle: "伴看导航验证视频",
+      contextUrl: "https://www.bilibili.com/video/BV1nav000001",
+      isVideoContext: true as const,
+      createdAt: 100,
+      updatedAt: 200,
+      contextRef: { bvid: "BV1nav000001", cid: "1", pageIndex: 1, title: "伴看导航验证视频", url: "https://www.bilibili.com/video/BV1nav000001" },
+      messages: [] as [],
+      records: []
+    };
+    setSavedConversations([liveEntry]);
+
+    historyBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(historyPage.hidden).toBe(false);
+    expect(historyPage.hasAttribute("data-biliscript-scrolled")).toBe(false);
+    expect(historyTitle.textContent).toBe("历史记录");
+
+    historyList.scrollTop = 96;
+    historyList.dispatchEvent(new Event("scroll"));
+    expect(historyPage.getAttribute("data-biliscript-scrolled")).toBe("1");
+
+    historyList.querySelector<HTMLButtonElement>(".chat-history-open")!.click();
+    expect(historyList.querySelector(".chat-live-history-detail")).not.toBeNull();
+    expect(historyList.querySelector(".chat-live-history-back")).toBeNull();
+    expect(historyTitle.textContent).toBe("伴看记录");
+    expect(historyBackBtn.getAttribute("aria-label")).toBe("返回历史列表");
+    expect(historyList.scrollTop).toBe(0);
+    expect(historyPage.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+    historyBackBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(historyPage.hidden).toBe(false);
+    expect(historyList.querySelector(".chat-live-history-detail")).toBeNull();
+    expect(historyTitle.textContent).toBe("历史记录");
+    expect(historyBackBtn.getAttribute("aria-label")).toBe("返回对话");
+    expect(historyList.scrollTop).toBe(96);
+    expect(historyPage.getAttribute("data-biliscript-scrolled")).toBe("1");
+
+    historyBackBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(historyPage.hidden).toBe(true);
+    expect(historyPage.hasAttribute("data-biliscript-scrolled")).toBe(false);
+    expect(document.activeElement).toBe(moreBtn);
+  });
+
   it("设置深链先退出历史，再发既有 open-settings/appearance 壳命令", async () => {
     seedReadyContext();
     const chat = await lazyChat.ensureReaderChatTab();

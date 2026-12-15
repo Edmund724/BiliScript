@@ -1117,8 +1117,10 @@ const batchUi = createChatBatchUi({
 });
 
 const lists = createReaderChatLists({
+  historyPopover: els.historyPopover,
   historyList: els.historyList,
   historyClearBtn: els.historyClearBtn,
+  historyBackBtn: els.historyBackBtn,
   applyById: async (id) => {
     batchController.clearPendingNavigation();
     const opened = await chatDomain.openConversation(id);
@@ -1151,11 +1153,14 @@ surfaceStack.register({
   outsideClickFocus: "trigger",
   onOpen: () => {
     chatQuoteUi.hidePop({ immediate: true });
+    lists.resetScrollState({ resetScrollTop: true });
     lists.renderHistoryList({ revealCurrent: true });
+    lists.syncScrollState();
     syncReaderUndoCapsuleLayout();
   },
   onClose: () => {
     lists.cancelPendingSwitch();
+    lists.resetScrollState();
     syncReaderUndoCapsuleLayout();
   },
   onExitAnimationDone: () => lists.resetLiveHistoryDetail(),
@@ -1956,6 +1961,9 @@ function bindEvents(): void {
     void chatDomain.clearConversations();
   });
   els.historyBackBtn?.addEventListener("click", () => {
+    if (lists.exitLiveHistoryDetail()) {
+      return;
+    }
     surfaceStack.close("history", { focus: "trigger" });
   });
 

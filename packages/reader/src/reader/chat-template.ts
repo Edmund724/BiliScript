@@ -10,16 +10,19 @@ export function chatElement<T extends HTMLElement = HTMLElement>(root: HTMLEleme
 }
 
 export function buildChatHistoryHtml(showClearAll: boolean): string {
+  const navVariantClass = showClearAll
+    ? "biliscript-subpage-nav-bar--trailing-auto"
+    : "biliscript-subpage-nav-bar--s0";
   return `
     <section id="${ids.readingChatHistoryPopover}" class="chat-history-popover" hidden>
-      <div class="chat-history-popover-head">
-        <button id="${ids.readingChatHistoryBackBtn}" type="button" class="chat-icon-btn" title="返回对话" aria-label="返回对话">
-          ${renderUiIcon("chevronLeft")}
+      <div class="chat-history-popover-head biliscript-subpage-nav-bar ${navVariantClass}">
+        <button id="${ids.readingChatHistoryBackBtn}" type="button" class="biliscript-subpage-nav-btn biliscript-subpage-nav-leading" title="返回对话" aria-label="返回对话">
+          ${renderUiIcon("arrowLeft")}
         </button>
-        <span class="chat-history-popover-title">历史记录</span>
+        <span class="chat-history-popover-title biliscript-subpage-nav-title">历史记录</span>
         ${showClearAll ? `<button id="${ids.readingChatHistoryClearBtn}" type="button" class="chat-history-clear-btn">清空全部</button>` : ""}
       </div>
-      <div id="${ids.readingChatHistoryList}" class="chat-history-list"></div>
+      <div id="${ids.readingChatHistoryList}" class="chat-history-list biliscript-subpage-scroll-host"></div>
     </section>
   `;
 }
@@ -27,11 +30,13 @@ export function buildChatHistoryHtml(showClearAll: boolean): string {
 export function buildNoteDrawerHtml(actions: "clear" | "save"): string {
   return `
     <section id="${ids.readingChatNoteDraftDrawer}" class="chat-note-draft-drawer" role="region" aria-label="笔记草稿" hidden>
-      <div class="chat-note-draft-head">
-        <button id="${ids.readingChatNoteDraftBackBtn}" type="button" class="chat-icon-btn" title="返回对话" aria-label="返回对话">
-          ${renderUiIcon("chevronLeft")}
+      <div class="chat-note-draft-head biliscript-subpage-nav-bar biliscript-subpage-nav-bar--s0">
+        <button id="${ids.readingChatNoteDraftBackBtn}" type="button" class="biliscript-subpage-nav-btn biliscript-subpage-nav-leading" title="返回对话" aria-label="返回对话">
+          ${renderUiIcon("arrowLeft")}
         </button>
-        <span class="chat-note-draft-title">笔记草稿</span>
+        <span class="chat-note-draft-title biliscript-subpage-nav-title">笔记草稿</span>
+      </div>
+      <div class="chat-note-draft-toolbar">
         <span id="${ids.readingChatNoteDraftCount}" class="chat-note-draft-count"></span>
         <div class="chat-note-draft-mode-group" role="tablist" aria-label="草稿视图" data-mode="preview" data-segment-count="2" data-active-index="0">
           <button id="${ids.readingChatNoteDraftModePreviewBtn}" type="button" class="chat-note-draft-mode-btn is-active" role="tab" aria-selected="true" tabindex="0">预览</button>
