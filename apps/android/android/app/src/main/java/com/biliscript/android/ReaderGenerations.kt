@@ -1,6 +1,7 @@
 package com.biliscript.android
 
 import android.content.Context
+import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import java.util.concurrent.ConcurrentHashMap
@@ -34,13 +35,29 @@ internal class ReaderGenerations(
     fun activeTask(key: String): Pair<String, String?>? =
         (active[key to "chat"] ?: active[key to "overview"])?.let { it.kind to it.conversationId }
 
+    fun activeChatPreview(clipKey: String): JSONObject? =
+        active[clipKey to "chat"]?.preview(mutableMapOf())
+
+    private fun generalChatClipJson(): JSONObject = JSONObject()
+        .put("isVideoContext", false)
+        .put("title", "通用对话")
+        .put("url", "")
+        .put("subtitleBody", JSONArray())
+        .put("hotComments", JSONArray())
+
     suspend fun start(input: JSONObject): String {
         val key = input.getString("clipKey")
         val kind = input.getString("kind")
         val id = input.getString("requestId")
-        fun available(): ReaderEvent {
-            val snapshot = current.value
-            require(snapshot != null && snapshot.clipKey == key) { "当前视频已切换，请重新打开视频。" }
+        val isGeneralChat = key == GENERAL_CHAT_CONTEXT_KEY && kind == "chat"
+        fun available(): ReaderEvent? {
+            val snapshot = if (isGeneralChat) {
+                null
+            } else {
+                val currentSnapshot = current.value
+                require(currentSnapshot != null && currentSnapshot.clipKey == key) { "当前视频已切换，请重新打开视频。" }
+                currentSnapshot
+            }
             check(lifetime.isActive && !active.containsKey(key to kind) &&
                 active.values.none { it.key == key && it.id == id }) { "当前任务仍在生成，请等待完成或先停止生成。" }
             return snapshot
@@ -52,7 +69,12 @@ internal class ReaderGenerations(
                 "缺少对话或提问内容，请重新发送。"
             }
         }
-        val clip = JSONObject(available().json).getJSONObject("snapshot").getJSONObject("clip")
+        val clip = if (isGeneralChat) {
+            available()
+            generalChatClipJson()
+        } else {
+            JSONObject(checkNotNull(available()).json).getJSONObject("snapshot").getJSONObject("clip")
+        }
         val task = Generation(input, http.fork())
         return keepAlive.submit(input, clip, task::stop) { lease ->
             runtimeAccess.withLock {
@@ -92,6 +114,24 @@ internal class ReaderGenerations(
             snapshot.getJSONArray("activeTasks").put(task.preview(offsets))
         }
         return ReaderEvent(payload)
+    }
+
+    fun replayActiveEvent(clipKey: String, offsets: MutableMap<String, Long>): ReaderEvent? {
+        if (clipKey != GENERAL_CHAT_CONTEXT_KEY) return null
+        val task = active[clipKey to "chat"] ?: return null
+        val snapshot = JSONObject()
+            .put("clip", generalChatClipJson())
+            .put("asrEligible", false)
+            .put("conversationId", task.conversationId)
+            .put("noteDraft", "")
+            .put("highlights", JSONArray())
+            .put("activeTasks", JSONArray().put(task.preview(offsets)))
+        return ReaderEvent(
+            JSONObject()
+                .put("type", "snapshot")
+                .put("clipKey", clipKey)
+                .put("snapshot", snapshot)
+        )
     }
 
     private suspend fun run(task: Generation, clip: JSONObject, lease: KeepAliveLease?) = lease.finish { release ->

@@ -355,6 +355,11 @@ internal data class ChatToolStep(
             "read_external_url" -> "读取网页"
             "capture_video_frame_at_time", "capture_current_video_frame" -> "采样视频画面"
             "manage_video_notes" -> "管理笔记"
+            "get_bilibili_video_info" -> "查询 B 站视频信息"
+            "get_bilibili_subtitles" -> "获取 B 站字幕"
+            "get_bilibili_hot_comments" -> "读取 B 站热评"
+            "get_bilibili_danmaku_summary" -> "读取 B 站弹幕"
+            "query_bilibili_personal_library" -> "查询 B 站片单与历史"
             else -> name.ifBlank { "工具调用" }
         }
 
@@ -656,7 +661,7 @@ internal data class ChatConversationRecord(
         obj.put("contextKey", contextKey)
         obj.put("contextTitle", contextTitle)
         obj.put("contextUrl", contextUrl)
-        if (!obj.has("isVideoContext")) obj.put("isVideoContext", true)
+        if (!obj.has("isVideoContext")) obj.put("isVideoContext", contextKey != GENERAL_CHAT_CONTEXT_KEY)
         obj.put("createdAt", createdAt)
         obj.put("updatedAt", updatedAt)
         obj.put("messages", JSONArray().apply { messages.forEach { put(it.toJson()) } })

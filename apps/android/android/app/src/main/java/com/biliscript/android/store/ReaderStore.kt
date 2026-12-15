@@ -8,8 +8,10 @@ import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
 import com.biliscript.android.auth.parsePersonalFolders
 import com.biliscript.android.auth.parsePersonalLibraryPage
+import com.biliscript.android.auth.parseWatchHistoryPage
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.model.AboutInfoModel
+import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HighlightItem
@@ -27,6 +29,8 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.ReleaseCheckResultModel
+import com.biliscript.android.model.WatchHistoryCursor
+import com.biliscript.android.model.WatchHistoryPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -323,13 +327,24 @@ internal class ReaderStore(
         host.dispatch("saveHighlights", JSONArray().put(clipKey).put(array))
     }
 
-    suspend fun listConversations(): Result<List<ConversationSummaryModel>> = safeCall {
-        val raw = host.dispatch("listConversations", JSONArray())
+    suspend fun listAllConversations(keyword: String = ""): Result<List<ConversationSummaryModel>> = safeCall {
+        val raw = host.dispatch("listAllConversations", JSONArray().put(keyword))
         ConversationSummaryModel.listFromJsonArray(JSONArray(raw))
     }
 
-    suspend fun loadConversation(id: String): Result<JSONObject?> = safeCall {
-        val raw = host.dispatch("loadConversation", JSONArray().put(id)).trim()
+    suspend fun listConversations(contextKey: String? = null): Result<List<ConversationSummaryModel>> = safeCall {
+        val args = JSONArray().apply {
+            if (!contextKey.isNullOrBlank()) put(contextKey)
+        }
+        val raw = host.dispatch("listConversations", args)
+        ConversationSummaryModel.listFromJsonArray(JSONArray(raw))
+    }
+
+    suspend fun loadConversation(id: String, contextKey: String? = null): Result<JSONObject?> = safeCall {
+        val args = JSONArray().put(id).apply {
+            if (!contextKey.isNullOrBlank()) put(contextKey)
+        }
+        val raw = host.dispatch("loadConversation", args).trim()
         if (raw.isEmpty() || raw == "null") null else JSONObject(raw)
     }
 
@@ -337,8 +352,11 @@ internal class ReaderStore(
         host.dispatch("saveConversation", JSONArray().put(conversation))
     }
 
-    suspend fun deleteConversation(id: String): Result<Unit> = safeCall {
-        host.dispatch("deleteConversation", JSONArray().put(id))
+    suspend fun deleteConversation(id: String, contextKey: String? = null): Result<Unit> = safeCall {
+        val args = JSONArray().put(id).apply {
+            if (!contextKey.isNullOrBlank()) put(contextKey)
+        }
+        host.dispatch("deleteConversation", args)
     }
 
     suspend fun queryPersonalFolders(): Result<List<PersonalFolderItem>> = safeCall {
@@ -367,6 +385,28 @@ internal class ReaderStore(
         val raw = host.dispatch("queryPersonalLibrary", JSONArray().put(query))
         parsePersonalLibraryPage(JSONObject(raw))
     }
+
+    suspend fun queryWatchHistoryPage(
+        cursor: WatchHistoryCursor? = null,
+        pageSize: Int = 20,
+        keyword: String = ""
+    ): Result<WatchHistoryPage> = safeCall {
+        val query = JSONObject()
+            .put("pageSize", pageSize)
+            .apply {
+                if (cursor != null) {
+                    put("max", cursor.max)
+                    put("viewAt", cursor.viewAt)
+                    if (cursor.business.isNotBlank()) put("business", cursor.business)
+                }
+                if (keyword.isNotBlank()) put("keyword", keyword)
+            }
+        val raw = host.dispatch("queryWatchHistory", JSONArray().put(query))
+        parseWatchHistoryPage(JSONObject(raw))
+    }
+
+    fun activeChatPreview(contextKey: String): ActiveTaskItem? =
+        host.activeChatPreview(contextKey)?.let(ActiveTaskItem::fromJson)
 
     fun subscribeClip(clipKey: String): Flow<ReaderUiEvent> =
         host.subscribe(clipKey).mapNotNull(ReaderUiEvent::fromReaderEvent)

@@ -166,12 +166,16 @@ internal class ReaderHost(
     fun activeTask(clipKey: String): Pair<String, String?>? =
         generations.activeTask(clipKey) ?: asrTasks[clipKey]?.let { "asr" to null }
 
+    fun activeChatPreview(clipKey: String): JSONObject? = generations.activeChatPreview(clipKey)
+
     fun subscribe(clipKey: String) = flow {
         // 订阅建立后、快照取出前到达的增量已包含在快照中。
         val offsets = mutableMapOf<String, Long>()
         emitAll(events.onSubscription {
             val snapshot = runtimeAccess.withLock {
-                current.value?.takeIf { it.clipKey == clipKey }?.let { generations.replay(translations.replay(it), offsets) }
+                current.value?.takeIf { it.clipKey == clipKey }
+                    ?.let { generations.replay(translations.replay(it), offsets) }
+                    ?: generations.replayActiveEvent(clipKey, offsets)
             }
             if (snapshot != null) emit(snapshot)
             asrTasks[clipKey]?.replayPreview()?.let { emit(it) }

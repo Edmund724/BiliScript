@@ -20,6 +20,11 @@ internal fun MutableStateFlow<ReaderEvent?>.updateSnapshot(key: String, name: St
     updateSnapshot(key) { it.put(name, value) }
 }
 
+private fun JSONArray.optNonBlankString(index: Int): String? {
+    if (index >= length() || isNull(index)) return null
+    return (opt(index) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+}
+
 internal fun ReaderHost.registerHistoryCommands(
     access: Mutex,
     current: MutableStateFlow<ReaderEvent?>,
@@ -61,12 +66,16 @@ internal fun ReaderHost.registerHistoryCommands(
             "null"
         }
     }
-    register("listConversations") {
-        val key = current.value?.clipKey ?: return@register "[]"
+    register("listAllConversations") { args ->
+        val keyword = if (args.length() >= 1 && !args.isNull(0)) (args.opt(0) as? String).orEmpty() else ""
+        history("listAllConversations", JSONArray().put(keyword))
+    }
+    register("listConversations") { args ->
+        val key = args.optNonBlankString(0) ?: current.value?.clipKey ?: return@register "[]"
         history("listConversations", JSONArray().put(key))
     }
     register("loadConversation") { args ->
-        val key = current.value?.clipKey ?: return@register "null"
+        val key = args.optNonBlankString(1) ?: current.value?.clipKey ?: return@register "null"
         history("loadConversation", JSONArray().put(key).put(args.getString(0)))
     }
     register("saveConversation") { args ->
@@ -80,10 +89,13 @@ internal fun ReaderHost.registerHistoryCommands(
     }
     register("deleteConversation") { args ->
         access.withLock {
-            val key = current.value?.clipKey ?: return@withLock "null"
+            val key = args.optNonBlankString(1) ?: current.value?.clipKey ?: return@withLock "null"
             val id = args.getString(0)
             history("deleteConversation", JSONArray().put(key).put(id))
-            if (selected(key).optString("conversationId") == id) {
+            val currentSnapshot = current.value
+                ?.takeIf { it.clipKey == key }
+                ?.let { JSONObject(it.json).getJSONObject("snapshot") }
+            if (currentSnapshot?.optString("conversationId") == id) {
                 current.updateSnapshot(key, "conversationId", null)
             }
             "null"

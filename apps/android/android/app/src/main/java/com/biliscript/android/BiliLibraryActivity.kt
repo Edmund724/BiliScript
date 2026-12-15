@@ -94,6 +94,7 @@ internal const val OFFICIAL_H5_LOGIN_URL = "https://passport.bilibili.com/h5-app
 internal fun libraryEntry(page: String?): Uri? = when (page) {
     "watchlater" -> Uri.parse("https://www.bilibili.com/watchlater/")
     "space" -> Uri.parse("https://space.bilibili.com/")
+    "history" -> Uri.parse("https://www.bilibili.com/account/history")
     else -> null
 }
 
@@ -142,10 +143,15 @@ private val videoPath = Regex("""/(?:video|medialist/play/[^/]+)/([^/]+)/?""")
 internal fun libraryPage(uri: Uri): Boolean {
     if (uri.scheme != "https") return false
     val path = uri.encodedPath.orEmpty()
+    val normalizedPath = path.trimEnd('/')
     return when (uri.encodedAuthority) {
         "space.bilibili.com", "passport.bilibili.com", "account.bilibili.com" -> true
         "www.bilibili.com", "m.bilibili.com" ->
-            path == "/" || path.trimEnd('/') == "/watchlater" || path.startsWith("/space/")
+            path == "/" ||
+                normalizedPath == "/watchlater" ||
+                normalizedPath == "/account/history" ||
+                normalizedPath == "/history" ||
+                path.startsWith("/space/")
         else -> false
     }
 }
@@ -252,6 +258,7 @@ class BiliLibraryActivity : ComponentActivity() {
         val pageTitle = when {
             isLoginMode -> "B 站官方网页登录"
             entry == libraryEntry("space") -> "个人空间 · 收藏与订阅"
+            entry == libraryEntry("history") -> "观看历史"
             else -> "稍后再看"
         }
 

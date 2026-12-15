@@ -5,6 +5,8 @@ import com.biliscript.android.ReaderEvent
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal const val GENERAL_CHAT_CONTEXT_KEY = "general"
+
 @Immutable
 internal data class SubtitleCue(
     val from: Double,
@@ -410,15 +412,26 @@ internal data class ConversationSummaryModel(
     val id: String,
     val title: String,
     val updatedAtMs: Long,
-    val messageCount: Int
+    val messageCount: Int,
+    val contextKey: String = "",
+    val contextTitle: String = "",
+    val contextUrl: String = "",
+    val isVideoContext: Boolean = true
 ) {
     companion object {
-        fun fromJson(json: JSONObject): ConversationSummaryModel = ConversationSummaryModel(
-            id = json.optStringOrDefault("id", ""),
-            title = json.optStringOrDefault("title", "新对话"),
-            updatedAtMs = json.optLongFlexible("updatedAt", json.optLongFlexible("updatedAtMs", 0L)),
-            messageCount = json.optIntOrDefault("messageCount", 0)
-        )
+        fun fromJson(json: JSONObject): ConversationSummaryModel {
+            val contextKey = json.optStringOrDefault("contextKey", "")
+            return ConversationSummaryModel(
+                id = json.optStringOrDefault("id", ""),
+                title = json.optStringOrDefault("title", "新对话"),
+                updatedAtMs = json.optLongFlexible("updatedAt", json.optLongFlexible("updatedAtMs", 0L)),
+                messageCount = json.optIntOrDefault("messageCount", 0),
+                contextKey = contextKey,
+                contextTitle = json.optStringOrDefault("contextTitle", ""),
+                contextUrl = json.optStringOrDefault("contextUrl", ""),
+                isVideoContext = json.optBooleanOrDefault("isVideoContext", contextKey != GENERAL_CHAT_CONTEXT_KEY)
+            )
+        }
 
         fun listFromJsonArray(array: JSONArray): List<ConversationSummaryModel> = buildList(array.length()) {
             for (index in 0 until array.length()) {
