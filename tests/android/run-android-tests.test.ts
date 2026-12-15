@@ -35,7 +35,35 @@ describe("run-android-tests helpers", () => {
 
     expect(() => parseArgs(["--idle-timeout", "0"])).toThrow(/--idle-timeout/);
     expect(() => parseArgs(["--arg", "invalid"])).toThrow(/key=value/);
+    expect(() => parseArgs(["--classes", "--install"])).toThrow(/--classes/);
+    expect(() => parseArgs(["--classes="])).toThrow(/--classes/);
     expect(() => parseArgs(["--unknown"])).toThrow(/未知参数/);
+  });
+
+  it("accepts multiple space-split tokens after --classes and --classes=", () => {
+    const fromSpace = parseArgs([
+      "--classes",
+      "SubtitleAndQuoteExportTest",
+      "RichMediaSandboxTest,ReaderHostTest",
+      "--install"
+    ]);
+    expect(fromSpace.classes).toEqual([
+      "SubtitleAndQuoteExportTest",
+      "RichMediaSandboxTest",
+      "ReaderHostTest"
+    ]);
+    expect(fromSpace.install).toBe(true);
+
+    const fromEquals = parseArgs([
+      "--classes=SubtitleAndQuoteExportTest",
+      "RichMediaSandboxTest",
+      "--skip-health"
+    ]);
+    expect(fromEquals.classes).toEqual([
+      "SubtitleAndQuoteExportTest",
+      "RichMediaSandboxTest"
+    ]);
+    expect(fromEquals.skipHealth).toBe(true);
   });
 
   it("normalizes short test class names with optional method filters and deduplicates", () => {

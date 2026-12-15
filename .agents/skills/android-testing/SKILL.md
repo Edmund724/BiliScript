@@ -18,9 +18,10 @@ description: BiliScript Android 模拟器启动、APK 分阶段构建、流式�
 - **迭代期仅编调试产物**：修复验证循环中只构建受影响目标（`cd apps/android/android; .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest`），待仪器测试全部通过后再统一执行 `:app:assembleRelease`。
 - **优先使用仓库包装脚本单次合并执行**：
   ```powershell
-  pnpm --dir apps/android test:instrument -- --install --classes SubtitleAndQuoteExportTest,RichMediaSandboxTest
+  pnpm --dir apps/android test:instrument -- --install --classes 'SubtitleAndQuoteExportTest,RichMediaSandboxTest'
   ```
   - 短类名自动补全 `com.biliscript.android.` 前缀；省略 `--classes` 时执行全量仪器套件；额外 runner 参数通过 `--arg key=value` 传入（如 `--arg readerService=denied`）。
+  - 在 PowerShell 中向 `--classes`、`adb shell am instrument -e class` 或 `.\gradlew.bat -P...` 传递逗号分隔列表或含 `=`/`#` 的参数时，始终用单引号包裹参数值，防止 PowerShell 将逗号拆分为多个独立参数。
   - 脚本会在运行前检查 `sys.boot_completed`、1 分钟负载与内存/Swap，合并单次调用 `adb shell am instrument -r -w` 实时流式输出每条用例进度，并在无新进度超时（默认 `--idle-timeout 90`）时自动中止进程、`force-stop`、抓取过滤 `logcat` 并给出诊断结论。
 - **禁止逐套件循环缓冲**：不要手写 `foreach` 为每个测试类单独冷启一次 `am instrument`，也不要用 `$var = & adb ...` 把整段 stdout 缓存在变量里掩盖实时进度。
 

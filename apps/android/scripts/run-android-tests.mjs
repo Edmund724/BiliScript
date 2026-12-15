@@ -46,9 +46,19 @@ export function parseArgs(argv) {
       continue;
     }
     if (token === "--classes" || token.startsWith("--classes=")) {
-      const value = token.includes("=") ? token.slice("--classes=".length) : argv[++i];
-      if (!value) throw new Error("--classes 需要传入至少一个测试类名");
-      options.classes.push(...value.split(",").map((part) => part.trim()).filter(Boolean));
+      const values = [];
+      if (token.includes("=")) {
+        values.push(token.slice("--classes=".length));
+      }
+      while (i + 1 < argv.length && !argv[i + 1].startsWith("-")) {
+        values.push(argv[++i]);
+      }
+      const parsed = values
+        .flatMap((entry) => entry.split(","))
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (parsed.length === 0) throw new Error("--classes 需要传入至少一个测试类名");
+      options.classes.push(...parsed);
       continue;
     }
     if (token === "--arg" || token.startsWith("--arg=")) {
@@ -421,7 +431,7 @@ function printHelp() {
       "",
       "Options:",
       "  --serial <id>           指定目标 adb 设备（仅连接一台在线设备时自动选择）",
-      "  --classes <A,B,...>     指定一个或多个测试类/方法（短类名自动补全 com.biliscript.android. 前缀）",
+      "  --classes <A,B,...>     指定一个或多个测试类/方法，支持逗号或空格分隔（短类名自动补全前缀；PowerShell 逗号请加单引号）",
       "  --arg <key=value>       追加 am instrument -e 参数（可重复，如 --arg readerService=denied）",
       "  --install               运行前安装 app-debug.apk 与 app-debug-androidTest.apk",
       `  --idle-timeout <sec>    无新测试进度时的看门狗超时秒数（默认 ${DEFAULT_IDLE_TIMEOUT_SEC}）`,
