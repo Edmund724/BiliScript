@@ -44,6 +44,11 @@ import com.biliscript.android.ui.settings.formatProviderFailureMessage
 import com.biliscript.android.ui.settings.validateHttpsBaseUrl
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -67,6 +72,7 @@ class SettingsCenterAndBackupTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     private inline fun withIsolatedEnvironment(
+        http: NativeHttp = NativeHttp(),
         block: (NativeStorage, ReaderHost, ReaderStore) -> Unit
     ) {
         val database = "settings-center-${UUID.randomUUID()}.db"
@@ -77,7 +83,7 @@ class SettingsCenterAndBackupTest {
             .clear()
             .commit()
         val storage = NativeStorage(context, database)
-        val host = ReaderHost(context, storage)
+        val host = ReaderHost(context, storage, http = http)
         val store = ReaderStore(context, host, prefs)
         try {
             block(storage, host, store)
@@ -85,6 +91,7 @@ class SettingsCenterAndBackupTest {
             runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
+            http.close()
             context.deleteDatabase(database)
             KeyStore.getInstance("AndroidKeyStore").apply {
                 load(null)
@@ -234,12 +241,37 @@ class SettingsCenterAndBackupTest {
                     store.settings.value.obsidianFolder == "Videos/Bili"
             }
 
-            // Section 7: Storage, Backup & Account + About version
+            // Section 7: Storage, Backup & Account
             composeRule.onNodeWithTag("settings_entry_storage").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_storage").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_chat_history_50").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.chatHistoryMaxCount == 50 }
+            composeRule.onNodeWithTag("settings_about_version").assertDoesNotExist()
+
+            // Section 8: Dedicated About subpage (version, 5 links, collapsible license, always-visible bottom disclaimer)
+            composeRule.onNodeWithTag("settings_entry_about").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_panel_about").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_about_version").performScrollTo().assertIsDisplayed()
+            composeRule.waitUntil(5_000) {
+                runCatching {
+                    composeRule.onNodeWithTag("settings_about_disclaimer").assertExists()
+                    true
+                }.getOrDefault(false)
+            }
+            for (linkId in listOf("website", "github", "releases", "issues", "privacy")) {
+                composeRule.onNodeWithTag("settings_about_link_$linkId").performScrollTo().assertIsDisplayed()
+            }
+            composeRule.onNodeWithTag("settings_about_license_text").assertDoesNotExist()
+            composeRule.onNodeWithTag("settings_about_license_collapsible").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("settings_about_license_text")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertTextContains("MIT License", substring = true)
+            composeRule.onNodeWithTag("settings_about_disclaimer")
+                .performScrollTo()
+                .assertIsDisplayed()
+            composeRule.onNodeWithText("免责声明").performScrollTo().assertIsDisplayed()
 
             // Verify persisted round-trip from SQLite/core-worker
             runBlocking {
@@ -317,6 +349,10 @@ class SettingsCenterAndBackupTest {
                 .performScrollTo()
                 .assertIsDisplayed()
                 .assertTextContains("明暗模式 · 色板 · 字号 · 双语排版")
+            composeRule.onNodeWithTag("settings_entry_about")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertTextContains("v", substring = true)
 
             // Tap Appearance row -> pushes detail subpage and switches top bar title
             composeRule.onNodeWithTag("settings_entry_appearance").performClick()
@@ -361,6 +397,113 @@ class SettingsCenterAndBackupTest {
             assertEquals(1, rootBackCount)
             composeRule.onNodeWithTag("settings_root_view").assertIsDisplayed()
             composeRule.onNodeWithText("设置").assertIsDisplayed()
+
+            // Direct deep-link SettingsRoute(initialGroup = "about") lands on dedicated About subpage
+            composeRule.runOnUiThread {
+                currentRoute = SettingsRoute(initialGroup = "about")
+            }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("settings_detail_pane").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_panel_about").assertIsDisplayed()
+            composeRule.onNodeWithText("关于").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun aboutSubpageChecksUpdatesWithApkFilterAndFallback() {
+        var responseJson = """
+            [
+              {
+                "tag_name": "v9.9.2",
+                "name": "v9.9.2 — 仅桌面端热修",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-12-20T00:00:00Z",
+                "html_url": "https://github.com/Edmund724/BiliScript/releases/tag/v9.9.2",
+                "assets": [
+                  { "name": "BiliScript-v9.9.2-Chromium.zip", "browser_download_url": "https://github.com/c.zip" }
+                ]
+              },
+              {
+                "tag_name": "v9.9.1",
+                "name": "v9.9.1 — Android 新版本",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-12-19T00:00:00Z",
+                "html_url": "https://github.com/Edmund724/BiliScript/releases/tag/v9.9.1",
+                "assets": [
+                  { "name": "BiliScript-v9.9.1-Android.apk", "browser_download_url": "https://github.com/a.apk" }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val stubClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(responseJson.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+        val stubHttp = NativeHttp(client = stubClient)
+
+        withIsolatedEnvironment(http = stubHttp) { _, _, store ->
+            composeRule.setContent {
+                val settings by store.settings.collectAsState()
+                BiliScriptTheme(
+                    mode = settings.readerTheme,
+                    palette = settings.readerPalette,
+                    fontSizeScale = settings.readerFontSizeScale
+                ) {
+                    SettingsScreen(
+                        route = SettingsRoute(initialGroup = "about"),
+                        store = store,
+                        onBack = {},
+                        onOpenProviderEditor = { _, _ -> },
+                        onOpenAuthLogin = {}
+                    )
+                }
+            }
+
+            composeRule.waitUntil(5_000) { store.settingsLoaded.value }
+            composeRule.onNodeWithTag("settings_about_check_update").performScrollTo().performClick()
+            composeRule.waitUntil(5_000) {
+                runCatching {
+                    composeRule.onNodeWithTag("settings_about_update_feedback").assertExists()
+                    true
+                }.getOrDefault(false)
+            }
+            composeRule.onNodeWithText("发现新版本 v9.9.1 · 2026-12-19").assertIsDisplayed()
+            composeRule.onNodeWithText("Android 新版本").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_about_update_open_release").assertIsDisplayed()
+
+            responseJson = """
+                [
+                  {
+                    "tag_name": "v9.9.3",
+                    "name": "v9.9.3 — 桌面热修",
+                    "draft": false,
+                    "prerelease": false,
+                    "published_at": "2026-12-21T00:00:00Z",
+                    "html_url": "https://github.com/Edmund724/BiliScript/releases/tag/v9.9.3",
+                    "assets": [
+                      { "name": "BiliScript-v9.9.3-Chromium.zip", "browser_download_url": "https://github.com/c.zip" }
+                    ]
+                  }
+                ]
+            """.trimIndent()
+            composeRule.onNodeWithTag("settings_about_check_update").performScrollTo().performClick()
+            composeRule.waitUntil(5_000) {
+                runCatching {
+                    composeRule.onNodeWithText("暂无已发布的 Android 正式安装包").assertExists()
+                    true
+                }.getOrDefault(false)
+            }
+            composeRule.onNodeWithText("暂无已发布的 Android 正式安装包").assertIsDisplayed()
         }
     }
 

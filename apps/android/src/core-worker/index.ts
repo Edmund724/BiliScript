@@ -6,6 +6,7 @@ import type { AiContext } from "@biliscript/core/ai/types";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru";
 import { AsrNotice, runAndroidAsr } from "./asr";
+import { createAboutService } from "./about";
 import { createBiliAuthService } from "./auth";
 import { createHttpPort } from "./http";
 import { createSettings, generationConfig } from "./settings";
@@ -18,6 +19,7 @@ let http: ReturnType<typeof createHttpPort> | undefined;
 let storage: ReturnType<typeof createStoragePort> | undefined;
 let settings: ReturnType<typeof createSettings> | undefined;
 let auth: ReturnType<typeof createBiliAuthService> | undefined;
+let about: ReturnType<typeof createAboutService> | undefined;
 let reader: ReturnType<typeof createPublicReader> | undefined;
 
 const biliscriptCore = {
@@ -49,6 +51,9 @@ const biliscriptCore = {
   },
   get auth() {
     return auth ??= createBiliAuthService(this.http);
+  },
+  get about() {
+    return about ??= createAboutService(this.http);
   },
   get collections() {
     return {

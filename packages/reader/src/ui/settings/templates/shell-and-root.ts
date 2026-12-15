@@ -1,3 +1,4 @@
+import { BILISCRIPT_VERSION } from "@biliscript/core/settings/version";
 import { READING_HEADER_ICONS } from "../../reading-header-icons.js";
 import { renderUiIcon } from "../../icon-registry.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
@@ -116,6 +117,17 @@ export function buildSettingsRootViewHtml(): string {
             </span>
             <span class="biliscript-entry-summary">
               ${EXTERNAL_LINK_SVG}
+            </span>
+          </button>
+          <button id="${ids.openAboutSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+            ${rootIcon("info")}
+            <span class="biliscript-entry-copy">
+              <span class="biliscript-set-label">关于</span>
+              <span class="biliscript-entry-subtitle">检查更新 · 开源协议 · 免责声明</span>
+            </span>
+            <span class="biliscript-entry-summary">
+              <span id="${ids.aboutVersionSummary}" class="biliscript-entry-summary-text biliscript-about-version-num">v${BILISCRIPT_VERSION}</span>
+              ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
         </div>

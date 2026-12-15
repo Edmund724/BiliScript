@@ -1,0 +1,219 @@
+import { describe, expect, it } from "vitest";
+import {
+  ABOUT_ATTRIBUTIONS,
+  ABOUT_EXTERNAL_LINKS,
+  BILISCRIPT_ABOUT_URLS,
+  BILISCRIPT_LICENSE_NAME,
+  BILISCRIPT_LICENSE_TEXT,
+  getAboutDisclaimers,
+  getAboutPayload
+} from "@biliscript/core/shared/about";
+import {
+  GITHUB_RELEASES_PAGE_URL,
+  classifyGitHubReleaseFetchError,
+  classifyGitHubReleaseHttpFailure,
+  compareSemver,
+  evaluateGitHubReleasesPayload,
+  parseSemver
+} from "@biliscript/core/shared/release-check";
+
+describe("about 共享元数据", () => {
+  it("提供固定 5 个外链与 MIT 许可信息", () => {
+    expect(ABOUT_EXTERNAL_LINKS.map((item) => item.id)).toEqual([
+      "website",
+      "github",
+      "releases",
+      "issues",
+      "privacy"
+    ]);
+    expect(ABOUT_EXTERNAL_LINKS[0]?.url).toBe("https://edmund724.github.io/BiliScript/");
+    expect(BILISCRIPT_LICENSE_NAME).toBe("MIT License");
+    expect(BILISCRIPT_LICENSE_TEXT).toContain("Permission is hereby granted, free of charge");
+    expect(ABOUT_ATTRIBUTIONS.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("按扩展端与 Android 端分别提供准确免责声明", () => {
+    const extDisclaimers = getAboutDisclaimers("extension");
+    const androidDisclaimers = getAboutDisclaimers("android");
+
+    expect(extDisclaimers).toHaveLength(3);
+    expect(extDisclaimers[0]?.body).toContain("明文形式");
+    expect(extDisclaimers[2]?.body).toContain("YouTube");
+    expect(extDisclaimers[2]?.body).toContain("哔哩哔哩");
+
+    expect(androidDisclaimers).toHaveLength(3);
+    expect(androidDisclaimers[0]?.body).toContain("Android Keystore");
+    expect(androidDisclaimers[0]?.body).not.toContain("明文");
+    expect(androidDisclaimers[2]?.body).toContain("哔哩哔哩");
+    expect(androidDisclaimers[2]?.body).not.toContain("YouTube");
+
+    const payload = getAboutPayload("android");
+    expect(payload.licenseUrl).toBe(BILISCRIPT_ABOUT_URLS.license);
+    expect(payload.disclaimers).toEqual(androidDisclaimers);
+  });
+});
+
+describe("release-check 版本比较与 GitHub Releases 解析", () => {
+  it("正确解析与比较 SemVer（含 v 前缀与预发布后缀）", () => {
+    expect(parseSemver("v2.10.0")).toEqual({ major: 2, minor: 10, patch: 0, prerelease: "" });
+    expect(compareSemver("2.10.0", "2.9.0")).toBe(1);
+    expect(compareSemver("v2.9.0", "2.9.0")).toBe(0);
+    expect(compareSemver("2.8.9", "2.9.0")).toBe(-1);
+    expect(compareSemver("2.9.0", "2.9.0-rc.1")).toBe(1);
+    expect(compareSemver("invalid", "2.9.0")).toBeNull();
+  });
+
+  it("扩展端解析单个 latest Release 并清洗重复版本号标题", () => {
+    const res = evaluateGitHubReleasesPayload(
+      {
+        tag_name: "v2.10.0",
+        name: "v2.10.0 — 新增关于页面与手动检查更新",
+        draft: false,
+        prerelease: false,
+        published_at: "2026-12-16T08:30:00Z",
+        html_url: "https://github.com/Edmund724/BiliScript/releases/tag/v2.10.0"
+      },
+      { currentVersion: "2.9.0" }
+    );
+
+    expect(res).toEqual({
+      ok: true,
+      status: "update-available",
+      currentVersion: "2.9.0",
+      latest: {
+        version: "2.10.0",
+        tagName: "v2.10.0",
+        title: "新增关于页面与手动检查更新",
+        publishedDate: "2026-12-16",
+        htmlUrl: "https://github.com/Edmund724/BiliScript/releases/tag/v2.10.0"
+      }
+    });
+  });
+
+  it("当前版本等于或高于最新正式版时返回 up-to-date", () => {
+    const res = evaluateGitHubReleasesPayload(
+      {
+        tag_name: "v2.9.0",
+        name: "v2.9.0",
+        draft: false,
+        prerelease: false,
+        published_at: "2026-12-10T00:00:00Z",
+        html_url: "https://github.com/Edmund724/BiliScript/releases/tag/v2.9.0"
+      },
+      { currentVersion: "2.9.0" }
+    );
+
+    expect(res.ok).toBe(true);
+    if (res.ok && res.status !== "no-matching-release") {
+      expect(res.status).toBe("up-to-date");
+      expect(res.latest.title).toBe("");
+    }
+  });
+
+  it("Android 启用 APK 过滤时跳过无 APK 的桌面热修与草稿/预发布", () => {
+    const releases = [
+      {
+        tag_name: "v2.10.0-beta.1",
+        name: "beta",
+        draft: false,
+        prerelease: true,
+        assets: [{ name: "BiliScript-v2.10.0-beta.1.apk", browser_download_url: "https://github.com/x.apk" }]
+      },
+      {
+        tag_name: "v2.9.2",
+        name: "v2.9.2 — 仅桌面扩展热修",
+        draft: false,
+        prerelease: false,
+        published_at: "2026-12-18T00:00:00Z",
+        html_url: "https://github.com/Edmund724/BiliScript/releases/tag/v2.9.2",
+        assets: [{ name: "BiliScript-v2.9.2-Chromium.zip", browser_download_url: "https://github.com/x.zip" }]
+      },
+      {
+        tag_name: "v2.9.1",
+        name: "v2.9.1 — 移动端正式发布",
+        draft: false,
+        prerelease: false,
+        published_at: "2026-12-17T00:00:00Z",
+        html_url: "https://github.com/Edmund724/BiliScript/releases/tag/v2.9.1",
+        assets: [
+          { name: "BiliScript-v2.9.1-Chromium.zip", browser_download_url: "https://github.com/c.zip" },
+          { name: "BiliScript-v2.9.1-Android.apk", browser_download_url: "https://github.com/a.apk" }
+        ]
+      }
+    ];
+
+    const res = evaluateGitHubReleasesPayload(releases, {
+      currentVersion: "2.9.0",
+      requireApkAsset: true
+    });
+
+    expect(res).toEqual({
+      ok: true,
+      status: "update-available",
+      currentVersion: "2.9.0",
+      latest: {
+        version: "2.9.1",
+        tagName: "v2.9.1",
+        title: "移动端正式发布",
+        publishedDate: "2026-12-17",
+        htmlUrl: "https://github.com/Edmund724/BiliScript/releases/tag/v2.9.1"
+      }
+    });
+  });
+
+  it("Android 列表内无任何 APK 附件时返回 no-matching-release 提示", () => {
+    const res = evaluateGitHubReleasesPayload(
+      [
+        {
+          tag_name: "v2.9.0",
+          name: "v2.9.0 — 桌面端",
+          draft: false,
+          prerelease: false,
+          assets: [{ name: "BiliScript-v2.9.0-Chromium.zip", browser_download_url: "https://github.com/c.zip" }]
+        }
+      ],
+      { currentVersion: "2.9.0", requireApkAsset: true }
+    );
+
+    expect(res).toEqual({
+      ok: true,
+      status: "no-matching-release",
+      currentVersion: "2.9.0",
+      releasesUrl: GITHUB_RELEASES_PAGE_URL,
+      message: "当前暂无已发布的 Android 正式安装包，可前往 GitHub Releases 查看全部版本。"
+    });
+  });
+
+  it("非法 html_url 回落至默认 GitHub Releases 地址", () => {
+    const res = evaluateGitHubReleasesPayload(
+      {
+        tag_name: "v2.10.0",
+        name: "v2.10.0 — 测试",
+        draft: false,
+        prerelease: false,
+        published_at: "2026-12-18T00:00:00Z",
+        html_url: "javascript:alert(1)"
+      },
+      { currentVersion: "2.9.0" }
+    );
+
+    expect(res.ok).toBe(true);
+    if (res.ok && res.status === "update-available") {
+      expect(res.latest.htmlUrl).toBe(GITHUB_RELEASES_PAGE_URL);
+    }
+  });
+
+  it("正确分类 HTTP 403 限流、超时与网络异常", () => {
+    const rateLimited = classifyGitHubReleaseHttpFailure(403, { "x-ratelimit-remaining": "0" });
+    expect(rateLimited.reason).toBe("rate-limited");
+    expect(rateLimited.releasesUrl).toBe(GITHUB_RELEASES_PAGE_URL);
+
+    const serverErr = classifyGitHubReleaseHttpFailure(502);
+    expect(serverErr.reason).toBe("http-error");
+    expect(serverErr.statusCode).toBe(502);
+
+    const abortErr = Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
+    expect(classifyGitHubReleaseFetchError(abortErr).reason).toBe("timeout");
+    expect(classifyGitHubReleaseFetchError(new TypeError("Failed to fetch")).reason).toBe("network");
+  });
+});

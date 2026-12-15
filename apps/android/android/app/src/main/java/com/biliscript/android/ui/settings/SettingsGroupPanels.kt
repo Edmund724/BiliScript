@@ -43,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1225,8 +1224,6 @@ internal fun StorageAccountSettingsPanel(
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
-    val context = LocalContext.current
-    val versionName = remember(context) { resolveAppVersionName(context) }
 
     var showClearCacheDialog by remember { mutableStateOf(false) }
 
@@ -1410,34 +1407,6 @@ internal fun StorageAccountSettingsPanel(
             onOpenAuthLogin = onOpenAuthLogin,
             compact = false
         )
-
-        SettingsGroupCard(title = "关于") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "BiliScript",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Android 原生视频伴读工作台",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
-                    )
-                }
-                Text(
-                    text = "v$versionName",
-                    style = tabularNumberStyle(MaterialTheme.typography.labelLarge),
-                    color = colors.textSecondary,
-                    modifier = Modifier.testTag("settings_about_version")
-                )
-            }
-        }
     }
 
     if (showClearCacheDialog) {

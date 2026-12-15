@@ -3,6 +3,7 @@ import { isBuiltinOfflineAsrProvider } from "@biliscript/core/asr/asr-provider-n
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
 import { openOnboardingPage, runOnInstalled } from "./on-installed.js";
+import { fetchGitHubLatestRelease } from "./release-check.js";
 import { sendMessageToTab, waitForTabComplete } from "../shared/tab-utils.js";
 import {
   createBackgroundContentOrchestrator,
@@ -758,6 +759,10 @@ function handleOpenOnboarding(_message: Msg<"open-onboarding">, _sender: Message
   );
 }
 
+function handleCheckUpdate(_message: Msg<"check-update">, _sender: MessageSender, sendResponse: Reply<"check-update">): void {
+  withOkResponse(fetchGitHubLatestRelease(), sendResponse);
+}
+
 const messageHandlerTable = {
   "get-settings": handleGetSettings,
   "save-settings": handleSaveSettings,
@@ -813,6 +818,7 @@ const messageHandlerTable = {
   "offscreen-request-close": handleOffscreenRequestCloseMsg,
   "get-debug-log-gate": handleGetDebugLogGate,
   "open-onboarding": handleOpenOnboarding,
+  "check-update": handleCheckUpdate,
   "permission-grant-result": hostPermissionHandlers.permissionGrantResult,
   "youtube-page-snapshot": youtubeScriptingHandlers.pageSnapshot,
   "youtube-capture-timedtext-pot": youtubeScriptingHandlers.captureTimedtextPot,

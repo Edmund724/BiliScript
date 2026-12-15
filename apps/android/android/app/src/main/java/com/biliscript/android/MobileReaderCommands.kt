@@ -125,6 +125,13 @@ internal fun ReaderHost.registerMobileCommands(
     register("exportSettings") {
         evaluate("biliscriptCore.settings.exportSettings()", "无法导出配置备份，请重试。")
     }
+    register("getAboutInfo") {
+        evaluate("JSON.stringify(biliscriptCore.about.getInfo())", "无法读取关于信息。")
+    }
+    register("checkUpdate") { args ->
+        val version = JSONObject.quote(args.optString(0))
+        evaluate("biliscriptCore.about.checkUpdate($version).then(JSON.stringify)", "检查更新失败，请稍后重试。")
+    }
     register("cacheBytes") { storage.getCacheTotalBytes().toString() }
     register("clearCache") {
         storage.clearCache()

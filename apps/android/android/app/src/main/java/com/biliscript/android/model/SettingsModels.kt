@@ -470,6 +470,205 @@ internal data class ProviderTestResult(
     }
 }
 
+@Immutable
+internal data class AboutLinkModel(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val url: String
+)
+
+@Immutable
+internal data class AboutAttributionModel(
+    val name: String,
+    val role: String,
+    val url: String
+)
+
+@Immutable
+internal data class AboutDisclaimerModel(
+    val title: String,
+    val body: String
+)
+
+@Immutable
+internal data class AboutInfoModel(
+    val appName: String,
+    val tagline: String,
+    val licenseName: String,
+    val licenseUrl: String,
+    val licenseText: String,
+    val links: List<AboutLinkModel>,
+    val attributions: List<AboutAttributionModel>,
+    val disclaimers: List<AboutDisclaimerModel>
+) {
+    companion object {
+        fun fromJson(json: JSONObject): AboutInfoModel {
+            val linksArray = json.optJSONArray("links")
+            val links = buildList {
+                if (linksArray != null) {
+                    for (index in 0 until linksArray.length()) {
+                        val item = linksArray.optJSONObject(index) ?: continue
+                        val url = item.optStringOrDefault("url", "").trim()
+                        if (url.isEmpty()) continue
+                        add(
+                            AboutLinkModel(
+                                id = item.optStringOrDefault("id", "").trim(),
+                                label = item.optStringOrDefault("label", "").trim(),
+                                subtitle = item.optStringOrDefault("subtitle", "").trim(),
+                                url = url
+                            )
+                        )
+                    }
+                }
+            }
+            val attrArray = json.optJSONArray("attributions")
+            val attributions = buildList {
+                if (attrArray != null) {
+                    for (index in 0 until attrArray.length()) {
+                        val item = attrArray.optJSONObject(index) ?: continue
+                        val url = item.optStringOrDefault("url", "").trim()
+                        val name = item.optStringOrDefault("name", "").trim()
+                        if (url.isEmpty() || name.isEmpty()) continue
+                        add(
+                            AboutAttributionModel(
+                                name = name,
+                                role = item.optStringOrDefault("role", "").trim(),
+                                url = url
+                            )
+                        )
+                    }
+                }
+            }
+            val discArray = json.optJSONArray("disclaimers")
+            val disclaimers = buildList {
+                if (discArray != null) {
+                    for (index in 0 until discArray.length()) {
+                        val item = discArray.optJSONObject(index) ?: continue
+                        val title = item.optStringOrDefault("title", "").trim()
+                        val body = item.optStringOrDefault("body", "").trim()
+                        if (title.isEmpty() && body.isEmpty()) continue
+                        add(AboutDisclaimerModel(title = title, body = body))
+                    }
+                }
+            }
+            return AboutInfoModel(
+                appName = json.optStringOrDefault("appName", "BiliScript"),
+                tagline = json.optStringOrDefault("tagline", "Android 原生视频伴读工作台"),
+                licenseName = json.optStringOrDefault("licenseName", "MIT License"),
+                licenseUrl = json.optStringOrDefault("licenseUrl", "https://github.com/Edmund724/BiliScript/blob/main/LICENSE"),
+                licenseText = json.optStringOrDefault("licenseText", ""),
+                links = links,
+                attributions = attributions,
+                disclaimers = disclaimers
+            )
+        }
+    }
+}
+
+@Immutable
+internal data class ReleaseCheckCandidateModel(
+    val version: String,
+    val tagName: String,
+    val title: String,
+    val publishedDate: String,
+    val htmlUrl: String
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ReleaseCheckCandidateModel = ReleaseCheckCandidateModel(
+            version = json.optStringOrDefault("version", "").trim(),
+            tagName = json.optStringOrDefault("tagName", "").trim(),
+            title = json.optStringOrDefault("title", "").trim(),
+            publishedDate = json.optStringOrDefault("publishedDate", "").trim(),
+            htmlUrl = json.optStringOrDefault("htmlUrl", DEFAULT_RELEASES_URL).trim()
+                .ifEmpty { DEFAULT_RELEASES_URL }
+        )
+
+        const val DEFAULT_RELEASES_URL = "https://github.com/Edmund724/BiliScript/releases"
+    }
+}
+
+@Immutable
+internal sealed interface ReleaseCheckResultModel {
+    data class UpdateAvailable(
+        val currentVersion: String,
+        val latest: ReleaseCheckCandidateModel
+    ) : ReleaseCheckResultModel
+
+    data class UpToDate(
+        val currentVersion: String,
+        val latest: ReleaseCheckCandidateModel
+    ) : ReleaseCheckResultModel
+
+    data class NoMatchingRelease(
+        val currentVersion: String,
+        val releasesUrl: String,
+        val message: String
+    ) : ReleaseCheckResultModel
+
+    data class Failure(
+        val reason: String,
+        val message: String,
+        val releasesUrl: String
+    ) : ReleaseCheckResultModel
+
+    companion object {
+        fun fromJson(json: JSONObject): ReleaseCheckResultModel {
+            val ok = json.optBooleanOrDefault("ok", false)
+            val fallbackUrl = json.optStringOrDefault("releasesUrl", ReleaseCheckCandidateModel.DEFAULT_RELEASES_URL)
+                .trim()
+                .ifEmpty { ReleaseCheckCandidateModel.DEFAULT_RELEASES_URL }
+            if (!ok) {
+                return Failure(
+                    reason = json.optStringOrDefault("reason", "network"),
+                    message = json.optStringOrDefault("message", "检查更新失败，请稍后重试或前往 Releases 查看。"),
+                    releasesUrl = fallbackUrl
+                )
+            }
+            val currentVersion = json.optStringOrDefault("currentVersion", "")
+            return when (json.optStringOrDefault("status", "")) {
+                "update-available" -> {
+                    val latest = json.optJSONObject("latest")?.let(ReleaseCheckCandidateModel::fromJson)
+                    if (latest != null && latest.version.isNotEmpty()) {
+                        UpdateAvailable(currentVersion = currentVersion, latest = latest)
+                    } else {
+                        Failure(
+                            reason = "invalid-response",
+                            message = "未获取到有效的版本数据，请前往 GitHub Releases 查看。",
+                            releasesUrl = fallbackUrl
+                        )
+                    }
+                }
+                "up-to-date" -> {
+                    val latest = json.optJSONObject("latest")?.let(ReleaseCheckCandidateModel::fromJson)
+                    if (latest != null && latest.version.isNotEmpty()) {
+                        UpToDate(currentVersion = currentVersion, latest = latest)
+                    } else {
+                        Failure(
+                            reason = "invalid-response",
+                            message = "未获取到有效的版本数据，请前往 GitHub Releases 查看。",
+                            releasesUrl = fallbackUrl
+                        )
+                    }
+                }
+                "no-matching-release" -> NoMatchingRelease(
+                    currentVersion = currentVersion,
+                    releasesUrl = fallbackUrl,
+                    message = json.optStringOrDefault(
+                        "message",
+                        "当前暂无已发布的 Android 正式安装包，可前往 GitHub Releases 查看全部版本。"
+                    )
+                )
+                else -> Failure(
+                    reason = "invalid-response",
+                    message = "未获取到有效的版本数据，请前往 GitHub Releases 查看。",
+                    releasesUrl = fallbackUrl
+                )
+            }
+        }
+    }
+}
+
 internal fun JSONObject.optNullableString(key: String): String? {
     if (!has(key) || isNull(key)) return null
     val value = opt(key) ?: return null

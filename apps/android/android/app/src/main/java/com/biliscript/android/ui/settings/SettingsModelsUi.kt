@@ -14,7 +14,7 @@ import java.util.Locale
 internal enum class SettingsCategory(val title: String) {
     SERVICES("模型与扩展服务"),
     CONTENT("内容与阅读体验"),
-    SYSTEM("账号与数据");
+    SYSTEM("账号、数据与关于");
 }
 
 internal enum class SettingsSection(
@@ -64,6 +64,12 @@ internal enum class SettingsSection(
         title = "存储、备份与账号",
         subtitle = "缓存上限 · 配置备份 · B 站账号",
         category = SettingsCategory.SYSTEM
+    ),
+    ABOUT(
+        wireKey = "about",
+        title = "关于",
+        subtitle = "检查更新 · 开源协议 · 免责声明",
+        category = SettingsCategory.SYSTEM
     );
 
     companion object {
@@ -79,7 +85,8 @@ internal enum class SettingsSection(
                 "overview_chat", "overview", "prompt" -> OVERVIEW_CHAT
                 "subtitle", "subtitles", "subtitle_asr", "translate" -> SUBTITLE
                 "notes", "note", "obsidian" -> NOTES
-                "storage", "backup", "cache", "about" -> STORAGE
+                "storage", "backup", "cache" -> STORAGE
+                "about" -> ABOUT
                 else -> null
             }
     }
@@ -88,11 +95,13 @@ internal enum class SettingsSection(
 @Immutable
 internal data class SettingsSectionStatuses(
     val aiProviders: String,
-    val voiceSearch: String
+    val voiceSearch: String,
+    val aboutVersion: String = ""
 ) {
     fun forSection(section: SettingsSection): String = when (section) {
         SettingsSection.AI_PROVIDERS -> aiProviders
         SettingsSection.VOICE_SEARCH -> voiceSearch
+        SettingsSection.ABOUT -> aboutVersion
         else -> ""
     }
 }
@@ -104,7 +113,8 @@ internal fun deriveSettingsSectionStatuses(
     settings: MobileSettings,
     aiProviders: List<ProviderItem>,
     asrProviders: List<ProviderItem>,
-    searchProviders: List<ProviderItem>
+    searchProviders: List<ProviderItem>,
+    versionName: String = ""
 ): SettingsSectionStatuses {
     val aiStatus = when {
         aiProviders.isEmpty() -> "未配置"
@@ -114,10 +124,12 @@ internal fun deriveSettingsSectionStatuses(
     val voiceSearchActive = asrProviders.any { it.enabled } ||
         (settings.webSearchEnabled && searchProviders.any { it.enabled })
     val voiceSearchStatus = if (voiceSearchActive) "已开启" else "未开启"
+    val aboutStatus = versionName.trim().takeIf { it.isNotEmpty() }?.let { "v$it" }.orEmpty()
 
     return SettingsSectionStatuses(
         aiProviders = aiStatus,
-        voiceSearch = voiceSearchStatus
+        voiceSearch = voiceSearchStatus,
+        aboutVersion = aboutStatus
     )
 }
 
@@ -399,3 +411,21 @@ internal fun resolveAppVersionName(context: Context): String = runCatching {
     }
     pkgInfo.versionName?.takeIf { it.isNotBlank() } ?: "dev"
 }.getOrDefault("dev")
+
+internal fun resolveAppVersionCode(context: Context): Long = runCatching {
+    val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.PackageInfoFlags.of(0)
+        )
+    } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(context.packageName, 0)
+    }
+    pkgInfo.longVersionCode
+}.getOrDefault(0L)
+
+internal fun formatAndroidDiagnosticInfo(versionName: String, versionCode: Long): String {
+    val codePart = if (versionCode > 0L) " ($versionCode)" else ""
+    return "BiliScript v$versionName$codePart · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+}

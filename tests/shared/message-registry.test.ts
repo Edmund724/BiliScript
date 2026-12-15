@@ -46,6 +46,7 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "offscreen-request-close": "async",
   "get-debug-log-gate": "async",
   "open-onboarding": "async",
+  "check-update": "async",
   "live-providers-list": "async",
   "live-providers-save": "async",
   "live-providers-delete": "async",

@@ -6,6 +6,7 @@ import {
   buildSettingsNavBarHtml,
   buildSettingsRootViewHtml
 } from "./settings/templates/shell-and-root.js";
+import { buildAboutPageHtml } from "./settings/templates/about-page.js";
 import { buildSystemPagesHtml } from "./settings/templates/system-pages.js";
 
 export { SETTINGS_PANEL_DOM_IDS, type SettingsPanelDomId };
@@ -22,6 +23,7 @@ export function buildSettingsHtml(
       buildProvidersPagesHtml(),
       buildContentPagesHtml(),
       buildSystemPagesHtml(shortcuts, buildChatDisplayRow),
+      buildAboutPageHtml(),
       buildSettingsActionsHtml()
     ].join("\n\n") +
     "\n  "

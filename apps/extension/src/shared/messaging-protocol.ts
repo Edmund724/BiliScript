@@ -1068,6 +1068,20 @@ export type GetDebugLogGateResponse =
 export type OpenOnboardingMessage = { type: "open-onboarding" };
 export type OpenOnboardingResponse = { ok: true } | { ok: false; error?: string };
 
+export type CheckUpdateMessage = { type: "check-update" };
+export type CheckUpdateResponse =
+  | {
+      ok: true;
+      status: number;
+      rateLimitRemaining?: string;
+      payload: unknown;
+    }
+  | {
+      ok: false;
+      timeout?: boolean;
+      error?: string;
+    };
+
 export type PermissionGrantResultMessage = {
   type: "permission-grant-result";
   reqId: string;
@@ -1298,6 +1312,7 @@ export type BackgroundMessage =
   | OffscreenRequestCloseMessage
   | GetDebugLogGateMessage
   | OpenOnboardingMessage
+  | CheckUpdateMessage
   | PermissionGrantResultMessage
   | YoutubePageSnapshotMessage
   | YoutubeCaptureTimedtextPotMessage
@@ -1928,6 +1943,12 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   "open-onboarding": registerBackgroundMessage<
     OpenOnboardingMessage,
     OpenOnboardingResponse
+  >({
+    reply: "async"
+  }),
+  "check-update": registerBackgroundMessage<
+    CheckUpdateMessage,
+    CheckUpdateResponse
   >({
     reply: "async"
   }),

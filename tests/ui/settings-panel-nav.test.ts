@@ -43,11 +43,12 @@ const ROOT_SUBPAGE_CASES = [
   { entryId: "openAiPromptBtn", subpageId: "biliscriptSettingsSubpageAiPrompt", title: "概览、对话与快捷指令" },
   { entryId: "openSubtitleSettingsBtn", subpageId: "biliscriptSettingsSubpageSubtitle", title: "字幕翻译与导出" },
   { entryId: "openNotesSettingsBtn", subpageId: "biliscriptSettingsSubpageNotes", title: "视频笔记" },
-  { entryId: "openSystemHubBtn", subpageId: "biliscriptSettingsSubpageSystemHub", title: "快捷键、数据与外部连接" }
+  { entryId: "openSystemHubBtn", subpageId: "biliscriptSettingsSubpageSystemHub", title: "快捷键、数据与外部连接" },
+  { entryId: "openAboutSettingsBtn", subpageId: "biliscriptSettingsSubpageAbout", title: "关于" }
 ] as const;
 
 describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
-  it("首次渲染默认停在设置总览，3 张卡片共 8 行全实名入口（7 子页 + 新手引导），无「进阶/高级」黑盒词", async () => {
+  it("首次渲染默认停在设置总览，3 张卡片共 9 行全实名入口（8 子页 + 新手引导），无「进阶/高级」黑盒词", async () => {
     const host = await mountPanel();
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
     const rootView = host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!;
@@ -62,9 +63,9 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
       "内容与阅读体验",
       "系统与外部协同"
     ]);
-    expect(rootView.querySelectorAll(".biliscript-entry-row")).toHaveLength(7);
+    expect(rootView.querySelectorAll(".biliscript-entry-row")).toHaveLength(8);
     const rootRows = Array.from(rootView.querySelectorAll<HTMLElement>(".biliscript-root-entry-row"));
-    expect(rootRows).toHaveLength(8);
+    expect(rootRows).toHaveLength(9);
     expect(rootRows.every((row) => row.querySelector(".biliscript-entry-icon svg") !== null)).toBe(true);
     expect(rootRows.every((row) => (row.querySelector(".biliscript-entry-subtitle")?.textContent?.trim().length ?? 0) > 0)).toBe(true);
     const allRootLabels = rootRows.map((row) => row.querySelector(".biliscript-set-label")?.textContent?.trim());
@@ -76,9 +77,10 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
       "字幕翻译与导出",
       "视频笔记",
       "快捷键、数据与外部连接",
-      "新手引导 / 快速上手"
+      "新手引导 / 快速上手",
+      "关于"
     ]);
-    expect(rootView.querySelectorAll(".biliscript-entry-summary-text")).toHaveLength(2);
+    expect(rootView.querySelectorAll(".biliscript-entry-summary-text")).toHaveLength(3);
     expect(rootView.textContent).not.toMatch(/高级|进阶/);
     expect(resetBtn.hidden).toBe(false);
     expect(host.querySelector("#agentBridgeAddressView")?.hasAttribute("hidden")).toBe(true);

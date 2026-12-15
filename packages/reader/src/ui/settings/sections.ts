@@ -9,7 +9,8 @@ export const SETTINGS_SUBPAGE_IDS = [
   "appearance",
   "system",
   "shortcuts",
-  "agent"
+  "agent",
+  "about"
 ] as const;
 
 export type SettingsSubpageId = (typeof SETTINGS_SUBPAGE_IDS)[number];
@@ -28,7 +29,8 @@ export type SettingsUiTarget =
   | "shortcuts"
   | "asr"
   | "agent"
-  | "agent-address";
+  | "agent-address"
+  | "about";
 
 export type SettingsOpenTarget = SettingsUiTarget | "search";
 
@@ -43,6 +45,7 @@ export const SETTINGS_VIEW_DOM_IDS = {
   system: SETTINGS_PANEL_DOM_IDS.subpageSystemHub,
   shortcuts: SETTINGS_PANEL_DOM_IDS.subpageShortcuts,
   agent: SETTINGS_PANEL_DOM_IDS.subpageAgent,
+  about: SETTINGS_PANEL_DOM_IDS.subpageAbout,
   "agent-address": SETTINGS_PANEL_DOM_IDS.agentBridgeAddressView
 } as const satisfies Record<SettingsViewId, SettingsPanelDomId>;
 
@@ -68,7 +71,8 @@ const SETTINGS_UI_TARGET_ALIASES: Readonly<Record<string, SettingsUiTarget>> = {
   "note-export": "note-export",
   export: "note-export",
   agent: "agent",
-  "agent-address": "agent-address"
+  "agent-address": "agent-address",
+  about: "about"
 };
 
 export function resolveSettingsViewFromDomId(domId: string): SettingsViewId | undefined {

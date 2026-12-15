@@ -705,6 +705,7 @@ const DUAL_INSTANCE_ALLOWLIST = [
   { source: "bilibili/video-id-shared.ts", mutable: false },
   { source: "@biliscript/core/bilibili/video-id-shared.ts", mutable: false },
   { source: "@biliscript/core/settings/defaults.ts", mutable: false },
+  { source: "@biliscript/core/settings/version.ts", mutable: false },
   { source: "core/runtime.ts", mutable: false },
   { source: "reader/presentation-fields.ts", mutable: false },
   { source: "@biliscript/core/shared/brand.ts", mutable: false },

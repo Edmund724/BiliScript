@@ -61,7 +61,8 @@ const ICON_SOURCE_MAP = {
   messageSquare: "message-square",
   captions: "captions",
   slidersHorizontal: "sliders-horizontal",
-  compass: "compass"
+  compass: "compass",
+  info: "info"
 };
 
 function extractInnerSvg(filePath) {

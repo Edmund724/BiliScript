@@ -95,6 +95,10 @@ import {
   type SettingsCollapsiblesController
 } from "./settings/collapsibles.js";
 import {
+  bindAboutSettings,
+  type AboutSettingsController
+} from "./settings/about-settings.js";
+import {
   bindSlashSkillsSettings,
   type SlashSkillsSettingsController
 } from "./settings/slash-skills-settings.js";
@@ -155,6 +159,7 @@ interface MountedSettingsHost {
   shortcuts: ShortcutsSettingsController | null;
   slashSkills: SlashSkillsSettingsController | null;
   collapsibles: SettingsCollapsiblesController | null;
+  aboutSettings: AboutSettingsController | null;
   providerHost: ProviderSettingsHost | null;
   lastProviderSnapshot: ProviderSummarySnapshot | null;
   lastAgentBridgeState: AgentBridgeSettingsState | null;
@@ -515,6 +520,8 @@ function teardownMountedHost(): void {
   prev.slashSkills = null;
   prev.collapsibles?.dispose();
   prev.collapsibles = null;
+  prev.aboutSettings?.dispose();
+  prev.aboutSettings = null;
   prev.providerHost?.dispose();
   prev.providerHost = null;
   prev.lastProviderSnapshot = null;
@@ -539,6 +546,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     shortcuts: null,
     slashSkills: null,
     collapsibles: null,
+    aboutSettings: null,
     providerHost: null,
     lastProviderSnapshot: null,
     lastAgentBridgeState: null,
@@ -568,6 +576,9 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     onChange: () => syncSummaries(ctx)
   });
   ctx.collapsibles = bindSettingsCollapsibles(elements);
+  ctx.aboutSettings = bindAboutSettings(elements, {
+    onStatus: (message, isError) => setStatus(elements, message, isError)
+  });
 
   navigator.bindSettingsNavigation(host, elements);
   applySiteSettingsGating(elements, capabilities);
@@ -760,6 +771,7 @@ export function renderReaderSettingsPanel(): Promise<void> {
       shortcuts: null,
       slashSkills: null,
       collapsibles: null,
+      aboutSettings: null,
       providerHost: null,
       lastProviderSnapshot: null,
       lastAgentBridgeState: null,
@@ -861,6 +873,10 @@ export function openAgentAddressSettings(): Promise<void> {
     return Promise.resolve();
   }
   return navigator.openSettingsTarget("agent-address");
+}
+
+export function openAboutSettings(): Promise<void> {
+  return navigator.openSettingsTarget("about");
 }
 
 export { resumeAsrSubtitleFetchAfterSetup, type AiSetupSession, type AiSetupTarget };

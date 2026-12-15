@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Subtitles
@@ -107,6 +108,8 @@ internal fun SettingsScreen(
 
     val settings by store.settings.collectAsState()
     val cacheBytes by store.cacheBytes.collectAsState()
+    val versionName = remember(context) { resolveAppVersionName(context) }
+    val versionCode = remember(context) { resolveAppVersionCode(context) }
 
     var activeSectionWire by rememberSaveable(route.initialGroup) {
         mutableStateOf(SettingsSection.fromWireOrNull(route.initialGroup)?.wireKey)
@@ -130,13 +133,15 @@ internal fun SettingsScreen(
         settings,
         aiProviders,
         asrProviders,
-        searchProviders
+        searchProviders,
+        versionName
     ) {
         deriveSettingsSectionStatuses(
             settings = settings,
             aiProviders = aiProviders,
             asrProviders = asrProviders,
-            searchProviders = searchProviders
+            searchProviders = searchProviders,
+            versionName = versionName
         )
     }
 
@@ -418,6 +423,11 @@ internal fun SettingsScreen(
                     },
                     onOpenAuthLogin = onOpenAuthLogin
                 )
+                SettingsSection.ABOUT -> AboutSettingsPanel(
+                    store = store,
+                    versionName = versionName,
+                    versionCode = versionCode
+                )
             }
         }
     }
@@ -548,6 +558,7 @@ private fun settingsSectionIcon(section: SettingsSection): ImageVector = when (s
     SettingsSection.SUBTITLE -> Icons.Rounded.Subtitles
     SettingsSection.NOTES -> Icons.Rounded.Description
     SettingsSection.STORAGE -> Icons.Rounded.Storage
+    SettingsSection.ABOUT -> Icons.Rounded.Info
 }
 
 @Composable

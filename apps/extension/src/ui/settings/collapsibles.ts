@@ -12,7 +12,8 @@ import type { SettingsElements } from "./elements.js";
 export type SettingsCollapsibleId =
   | "system-prompt"
   | "subtitle-glossary"
-  | "note-export-template";
+  | "note-export-template"
+  | "about-license";
 
 export interface SettingsCollapsibleStatus {
   readonly text: string;
@@ -106,6 +107,9 @@ export function bindSettingsCollapsibles(
     | "noteExportTemplateToggle"
     | "noteExportTemplateStatus"
     | "noteExportTemplateBody"
+    | "aboutLicenseToggle"
+    | "aboutLicenseStatus"
+    | "aboutLicenseBody"
   >
 ): SettingsCollapsiblesController {
   const bindings: readonly CollapsibleBinding[] = [
@@ -129,6 +133,13 @@ export function bindSettingsCollapsibles(
       elements.noteExportTemplateStatus,
       elements.noteExportTemplateBody,
       () => deriveNoteExportTemplateStatus(elements.noteExportTemplate.value)
+    ),
+    createBinding(
+      "about-license",
+      elements.aboutLicenseToggle,
+      elements.aboutLicenseStatus,
+      elements.aboutLicenseBody,
+      () => ({ text: "MIT", modified: false })
     )
   ];
 

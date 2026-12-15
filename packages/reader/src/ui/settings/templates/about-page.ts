@@ -1,0 +1,162 @@
+import { BILISCRIPT_VERSION } from "@biliscript/core/settings/version";
+import { getAboutPayload } from "@biliscript/core/shared/about";
+import { renderUiIcon } from "../../icon-registry.js";
+import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
+import { CHEVRON_DOWN_SVG, EXTERNAL_LINK_SVG } from "./shell-and-root.js";
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function buildAboutPageHtml(): string {
+  const ids = SETTINGS_PANEL_DOM_IDS;
+  const about = getAboutPayload("extension");
+
+  const linksHtml = about.links
+    .map(
+      (link) => `          <a
+            class="biliscript-set-row biliscript-action-entry-row biliscript-about-link-row"
+            href="${escapeHtml(link.url)}"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-about-link="${escapeHtml(link.id)}"
+          >
+            <span class="biliscript-entry-copy">
+              <span class="biliscript-set-label">${escapeHtml(link.label)}</span>
+              <span class="biliscript-entry-subtitle">${escapeHtml(link.subtitle)}</span>
+            </span>
+            <span class="biliscript-entry-summary">
+              ${EXTERNAL_LINK_SVG}
+            </span>
+          </a>`
+    )
+    .join("\n");
+
+  const attributionsHtml = about.attributions
+    .map(
+      (item) => `                    <li class="biliscript-about-attribution-item">
+                      <a
+                        class="biliscript-about-inline-link"
+                        href="${escapeHtml(item.url)}"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >${escapeHtml(item.name)}</a>
+                      <span class="biliscript-about-attribution-role">${escapeHtml(item.role)}</span>
+                    </li>`
+    )
+    .join("\n");
+
+  const disclaimersHtml = about.disclaimers
+    .map(
+      (item) => `          <div class="biliscript-about-disclaimer-item">
+            <div class="biliscript-about-disclaimer-title">${escapeHtml(item.title)}</div>
+            <p class="biliscript-about-disclaimer-body">${escapeHtml(item.body)}</p>
+          </div>`
+    )
+    .join("\n");
+
+  return `    <div id="${ids.subpageAbout}" class="biliscript-settings-view" hidden>
+      <section class="biliscript-set-group" data-settings-section="about-brand">
+        <div class="biliscript-set-card">
+          <div class="biliscript-set-row biliscript-about-brand-row">
+            <span class="biliscript-about-brand-badge" aria-hidden="true">${renderUiIcon("bookMarked", { size: 20 })}</span>
+            <div class="biliscript-about-brand-copy">
+              <div class="biliscript-about-brand-title">${escapeHtml(about.appName)}</div>
+              <div class="biliscript-about-brand-tagline">${escapeHtml(about.tagline)}</div>
+            </div>
+            <button
+              id="${ids.aboutCopyVersionBtn}"
+              type="button"
+              class="biliscript-about-version-btn"
+              title="点击复制版本与环境信息"
+              aria-label="复制版本与环境信息"
+            >
+              <span id="${ids.aboutVersionValue}" class="biliscript-about-version-num">v${escapeHtml(BILISCRIPT_VERSION)}</span>
+            </button>
+          </div>
+
+          <div class="biliscript-set-row biliscript-about-update-row">
+            <span class="biliscript-set-label">版本更新</span>
+            <button
+              id="${ids.aboutCheckUpdateBtn}"
+              type="button"
+              class="biliscript-agent-bridge-secondary biliscript-about-check-btn"
+            >检查更新</button>
+          </div>
+
+          <div
+            id="${ids.aboutUpdateFeedback}"
+            class="biliscript-about-update-feedback"
+            role="status"
+            aria-live="polite"
+            hidden
+          ></div>
+        </div>
+      </section>
+
+      <section class="biliscript-set-group" data-settings-section="about-links">
+        <div class="biliscript-set-h">相关链接</div>
+        <div class="biliscript-set-card">
+${linksHtml}
+        </div>
+      </section>
+
+      <section class="biliscript-set-group" data-settings-section="about-license">
+        <div class="biliscript-set-card biliscript-set-collapsible" data-settings-collapsible="about-license" data-expanded="false">
+          <button
+            id="${ids.aboutLicenseToggle}"
+            type="button"
+            class="biliscript-set-row biliscript-collapsible-trigger"
+            aria-expanded="false"
+            aria-controls="${ids.aboutLicenseBody}"
+          >
+            <span class="biliscript-set-label">开源协议与致谢</span>
+            <span class="biliscript-entry-summary">
+              <span id="${ids.aboutLicenseStatus}" class="biliscript-entry-summary-text biliscript-collapsible-status" data-modified="false">MIT</span>
+              ${CHEVRON_DOWN_SVG}
+            </span>
+          </button>
+          <div
+            id="${ids.aboutLicenseBody}"
+            class="biliscript-collapsible-body biliscript-collapsible-shell"
+            role="region"
+            aria-labelledby="${ids.aboutLicenseToggle}"
+            aria-hidden="true"
+            data-expanded="false"
+            data-collapsible-state="collapsed"
+            inert
+          >
+            <div class="biliscript-collapsible-inner">
+              <div class="biliscript-collapsible-content biliscript-about-license-content">
+                <div class="biliscript-about-subheading">开源致谢</div>
+                <ul class="biliscript-about-attributions">
+${attributionsHtml}
+                </ul>
+                <div class="biliscript-about-subheading">${escapeHtml(about.licenseName)}</div>
+                <pre class="biliscript-about-license-pre">${escapeHtml(about.licenseText)}</pre>
+                <div class="biliscript-collapsible-footer">
+                  <a
+                    class="biliscript-about-inline-link"
+                    href="${escapeHtml(about.licenseUrl)}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >查看 GitHub LICENSE 原文</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="biliscript-set-group" data-settings-section="about-disclaimer">
+        <div class="biliscript-set-h">免责声明</div>
+        <div class="biliscript-set-card biliscript-about-disclaimer-card">
+${disclaimersHtml}
+        </div>
+      </section>
+    </div>`;
+}

@@ -79,6 +79,7 @@ function resolveViewTitle(view: SettingsViewId, caps: SettingsCapabilities = res
     case "system": return resolveSystemHubTitle(caps);
     case "shortcuts": return "快捷键";
     case "agent": return "外部 Agent 与 MCP 连接";
+    case "about": return "关于";
     case "agent-address": return "连接地址";
     default: {
       const _exhaustive: never = view;
@@ -159,6 +160,7 @@ function getViewElement(elements: SettingsElements, view: SettingsViewId): HTMLE
     case "system": return elements.subpageSystemHub;
     case "shortcuts": return elements.subpageShortcuts;
     case "agent": return elements.subpageAgent;
+    case "about": return elements.subpageAbout;
     case "agent-address": return elements.agentBridgeAddressView;
     default: {
       const _exhaustive: never = view;
@@ -186,6 +188,8 @@ function getDefaultReturnButton(
       case "agent":
       case "agent-address":
         return elements.openSystemHubBtn;
+      case "about":
+        return elements.openAboutSettingsBtn;
       default: {
         const _exhaustive: never = childView;
         throw new Error(`Unhandled settings view: ${String(_exhaustive)}`);
@@ -261,6 +265,7 @@ function buildCanonicalParentStack(elements: SettingsElements, targetView: Setti
     case "notes":
     case "appearance":
     case "system":
+    case "about":
       return [
         {
           view: "root",
@@ -430,6 +435,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       "system",
       "shortcuts",
       "agent",
+      "about",
       "agent-address"
     ];
     for (const key of allViews) {
@@ -610,7 +616,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       [elements.openAppearanceBtn, "appearance"],
       [elements.openSystemHubBtn, "system"],
       [elements.openShortcutsBtn, "shortcuts"],
-      [elements.openAgentSettingsBtn, "agent"]
+      [elements.openAgentSettingsBtn, "agent"],
+      [elements.openAboutSettingsBtn, "about"]
     ];
 
     for (const [button, view] of entries) {
@@ -694,7 +701,9 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
               ? "agent"
               : target === "agent-address"
                 ? "agent-address"
-                : "voice-search-live";
+                : target === "about"
+                  ? "about"
+                  : "voice-search-live";
 
     const segment: VoiceSearchLiveSegment | undefined =
       target === "asr"
@@ -706,7 +715,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
             : undefined;
 
     navigateView(current.host, current.elements, view, {
-      focusOnEnter: target === "shortcuts" || target === "agent",
+      focusOnEnter: target === "shortcuts" || target === "agent" || target === "about",
       animate: false,
       stackOverride: buildCanonicalParentStack(current.elements, view),
       ...(segment !== undefined ? { segment } : {})
@@ -716,7 +725,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       current.elements.agentBridgeUrl.focus({ preventScroll: true });
       return;
     }
-    if (target === "shortcuts" || target === "agent") {
+    if (target === "shortcuts" || target === "agent" || target === "about") {
       return;
     }
 

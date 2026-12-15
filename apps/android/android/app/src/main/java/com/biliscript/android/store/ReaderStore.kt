@@ -9,6 +9,7 @@ import com.biliscript.android.auth.BiliCredentialStore
 import com.biliscript.android.auth.parsePersonalFolders
 import com.biliscript.android.auth.parsePersonalLibraryPage
 import com.biliscript.android.export.ArtifactExporter
+import com.biliscript.android.model.AboutInfoModel
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HighlightItem
@@ -25,6 +26,7 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ReaderUiEvent
+import com.biliscript.android.model.ReleaseCheckResultModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -218,6 +220,16 @@ internal class ReaderStore(
 
     suspend fun exportRedactedSettingsJson(): Result<String> = safeCall {
         host.dispatch("exportSettings", JSONArray())
+    }
+
+    suspend fun loadAboutInfo(): Result<AboutInfoModel> = safeCall {
+        val raw = host.dispatch("getAboutInfo", JSONArray())
+        AboutInfoModel.fromJson(JSONObject(raw))
+    }
+
+    suspend fun checkForUpdates(currentVersion: String): Result<ReleaseCheckResultModel> = safeCall {
+        val raw = host.dispatch("checkUpdate", JSONArray().put(currentVersion))
+        ReleaseCheckResultModel.fromJson(JSONObject(raw))
     }
 
     suspend fun refreshCacheBytes(): Result<Long> = safeCall {
