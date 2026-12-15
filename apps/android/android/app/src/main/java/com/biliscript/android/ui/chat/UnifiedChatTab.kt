@@ -2,6 +2,7 @@ package com.biliscript.android.ui.chat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +28,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
@@ -53,10 +53,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ConversationSummaryModel
@@ -325,71 +332,66 @@ internal fun UnifiedChatTab(
             color = colors.canvas
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Top bar
-                Surface(
-                    color = colors.card,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp
+                // Seamless canvas top bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(
+                            horizontal = BiliScriptSpacing.sm,
+                            vertical = BiliScriptSpacing.xs
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
                 ) {
-                    Column(modifier = Modifier.statusBarsPadding()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    horizontal = BiliScriptSpacing.xs,
-                                    vertical = BiliScriptSpacing.xs
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
-                        ) {
-                            BiliTouchIconButton(
-                                onClick = {
-                                    keyboard?.hide()
-                                    scope.launch { drawerState.open() }
-                                },
-                                contentDescription = "全部对话",
-                                modifier = Modifier.testTag("unified_chat_drawer_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Menu,
-                                    contentDescription = null
-                                )
-                            }
+                    BiliTouchIconButton(
+                        onClick = {
+                            keyboard?.hide()
+                            scope.launch { drawerState.open() }
+                        },
+                        contentDescription = "全部对话",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.testTag("unified_chat_drawer_button")
+                    ) {
+                        AsymmetricDrawerIcon(
+                            color = colors.textPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
 
-                            val topBarTitle = remember(
-                                uiState.isVideoContext,
-                                uiState.activeConversationTitle,
-                                uiState.videoSnapshot?.clip?.title
-                            ) {
-                                when {
-                                    !uiState.isVideoContext -> uiState.activeConversationTitle.ifBlank { "对话" }
-                                    uiState.activeConversationTitle.isNotBlank() -> uiState.activeConversationTitle
-                                    else -> uiState.videoSnapshot?.clip?.title?.ifBlank { "视频对话" } ?: "视频对话"
-                                }
-                            }
-                            Text(
-                                text = topBarTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("unified_chat_top_title")
-                            )
-
-                            BiliTouchIconButton(
-                                onClick = { controller.startNewConversationInCurrentContext() },
-                                contentDescription = "新建对话",
-                                modifier = Modifier.testTag("unified_chat_new_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = null
-                                )
-                            }
+                    val topBarTitle = remember(
+                        uiState.isVideoContext,
+                        uiState.activeConversationTitle,
+                        uiState.videoSnapshot?.clip?.title
+                    ) {
+                        when {
+                            !uiState.isVideoContext -> uiState.activeConversationTitle.ifBlank { "对话" }
+                            uiState.activeConversationTitle.isNotBlank() -> uiState.activeConversationTitle
+                            else -> uiState.videoSnapshot?.clip?.title?.ifBlank { "视频对话" } ?: "视频对话"
                         }
-                        HorizontalDivider(color = colors.border, thickness = 1.dp)
+                    }
+                    Text(
+                        text = topBarTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("unified_chat_top_title")
+                    )
+
+                    BiliTouchIconButton(
+                        onClick = { controller.startNewConversationInCurrentContext() },
+                        contentDescription = "新建对话",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.testTag("unified_chat_new_button")
+                    ) {
+                        NewChatComposeIcon(
+                            color = colors.textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
 
@@ -473,6 +475,78 @@ internal fun UnifiedChatTab(
 }
 
 @Composable
+private fun AsymmetricDrawerIcon(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = 2.dp.toPx()
+        val insetX = 2.dp.toPx()
+        val topY = size.height * 0.36f
+        val bottomY = size.height * 0.64f
+        drawLine(
+            color = color,
+            start = Offset(insetX, topY),
+            end = Offset(size.width - insetX, topY),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(insetX, bottomY),
+            end = Offset(insetX + (size.width - insetX * 2f) * 0.62f, bottomY),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+private fun NewChatComposeIcon(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = 1.85.dp.toPx()
+        val w = size.width
+        val h = size.height
+        val left = w * 0.14f
+        val top = h * 0.20f
+        val right = w * 0.80f
+        val bottom = h * 0.86f
+        val r = w * 0.16f
+        // Open top-right rounded square frame
+        val framePath = Path().apply {
+            moveTo(w * 0.56f, top)
+            lineTo(left + r, top)
+            quadraticTo(left, top, left, top + r)
+            lineTo(left, bottom - r)
+            quadraticTo(left, bottom, left + r, bottom)
+            lineTo(right - r, bottom)
+            quadraticTo(right, bottom, right, bottom - r)
+            lineTo(right, h * 0.44f)
+        }
+        drawPath(
+            path = framePath,
+            color = color,
+            style = Stroke(
+                width = strokeWidth,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+        // Diagonal pen stroke pointing into the top-right opening
+        drawLine(
+            color = color,
+            start = Offset(w * 0.46f, h * 0.54f),
+            end = Offset(w * 0.86f, h * 0.14f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
 private fun UnifiedVideoContextBar(
     videoTitle: String,
     loading: Boolean,
@@ -484,110 +558,112 @@ private fun UnifiedVideoContextBar(
 ) {
     val colors = BiliScriptTheme.colors
     Surface(
-        color = colors.surface2,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs),
+        shape = RoundedCornerShape(BiliScriptRadius.md),
+        color = colors.card,
+        border = BorderStroke(1.dp, colors.border),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = BiliScriptTouchMin)
-                    .clickable(enabled = canOpenDetails, role = Role.Button, onClick = onOpenDetails)
-                    .padding(
-                        start = BiliScriptSpacing.md,
-                        end = BiliScriptSpacing.xs,
-                        top = BiliScriptSpacing.xs,
-                        bottom = BiliScriptSpacing.xs
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = BiliScriptTouchMin)
+                .clickable(enabled = canOpenDetails, role = Role.Button, onClick = onOpenDetails)
+                .padding(
+                    start = BiliScriptSpacing.md,
+                    end = BiliScriptSpacing.xs,
+                    top = 2.dp,
+                    bottom = 2.dp
+                )
+                .testTag("unified_chat_video_bar"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+        ) {
+            when {
+                loading -> {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.accent
                     )
-                    .testTag("unified_chat_video_bar"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-            ) {
-                when {
-                    loading -> {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
+                    Text(
+                        text = "正在加载视频...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                !loadError.isNullOrBlank() -> {
+                    Text(
+                        text = loadError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.danger,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .heightIn(min = BiliScriptTouchMin)
+                            .clip(RoundedCornerShape(BiliScriptRadius.sm))
+                            .clickable(role = Role.Button, onClick = onRetry)
+                            .padding(horizontal = BiliScriptSpacing.sm)
+                            .testTag("unified_chat_video_retry_button")
+                    ) {
+                        Text(
+                            text = "重试",
+                            style = MaterialTheme.typography.labelMedium,
                             color = colors.accent
                         )
-                        Text(
-                            text = "正在加载视频...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    !loadError.isNullOrBlank() -> {
-                        Text(
-                            text = loadError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.danger,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .heightIn(min = BiliScriptTouchMin)
-                                .clip(RoundedCornerShape(BiliScriptRadius.sm))
-                                .clickable(role = Role.Button, onClick = onRetry)
-                                .padding(horizontal = BiliScriptSpacing.sm)
-                                .testTag("unified_chat_video_retry_button")
-                        ) {
-                            Text(
-                                text = "重试",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.accent
-                            )
-                        }
-                    }
-                    else -> {
-                        Text(
-                            text = videoTitle.ifBlank { "当前视频" },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.testTag("unified_chat_video_details_entry")
-                        ) {
-                            Text(
-                                text = "字幕 · 概览 · 笔记",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.accent,
-                                maxLines = 1
-                            )
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
                 }
-                BiliTouchIconButton(
-                    onClick = onExitVideoContext,
-                    contentDescription = "返回通用对话",
-                    tint = colors.textSecondary,
-                    modifier = Modifier.testTag("unified_chat_video_close_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                else -> {
+                    Text(
+                        text = videoTitle.ifBlank { "当前视频" },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.testTag("unified_chat_video_details_entry")
+                    ) {
+                        Text(
+                            text = "字幕 · 概览 · 笔记",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.accent,
+                            maxLines = 1
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
-            HorizontalDivider(color = colors.border, thickness = 1.dp)
+            BiliTouchIconButton(
+                onClick = onExitVideoContext,
+                contentDescription = "返回通用对话",
+                tint = colors.textSecondary,
+                modifier = Modifier.testTag("unified_chat_video_close_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }

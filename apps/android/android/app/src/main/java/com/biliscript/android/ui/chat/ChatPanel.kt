@@ -14,17 +14,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -266,8 +266,11 @@ internal fun ChatPanel(
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("reader_chat_messages"),
-                contentPadding = PaddingValues(BiliScriptSpacing.lg),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                contentPadding = PaddingValues(
+                    horizontal = BiliScriptSpacing.lg,
+                    vertical = BiliScriptSpacing.md
+                ),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 if (displayMessages.isEmpty() && !hasStreamingItem) {
                     item(key = "chat_empty") {
@@ -294,7 +297,7 @@ internal fun ChatPanel(
                             Box(
                                 modifier = Modifier
                                     .fillParentMaxSize()
-                                    .padding(horizontal = BiliScriptSpacing.md)
+                                    .padding(horizontal = BiliScriptSpacing.xs)
                                     .testTag("chat_empty_general"),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -304,7 +307,7 @@ internal fun ChatPanel(
                                 ) {
                                     Text(
                                         text = "有什么可以帮你？",
-                                        style = MaterialTheme.typography.titleLarge,
+                                        style = MaterialTheme.typography.headlineSmall,
                                         color = colors.textPrimary,
                                         textAlign = TextAlign.Center
                                     )
@@ -412,21 +415,19 @@ internal fun ChatPanel(
                                     selectable = false
                                 )
                             }
-
-                            HorizontalDivider(color = colors.border, thickness = 1.dp)
                         }
                     }
                 }
             }
 
-            // Floating jump-to-bottom button when user scrolls up away from bottom
+            // Floating circular jump-to-bottom button matching web .chat-scroll-bottom
             androidx.compose.animation.AnimatedVisibility(
                 visible = !isNearBottom && (displayMessages.isNotEmpty() || hasStreamingItem),
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(BiliScriptSpacing.md)
+                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
             ) {
                 Surface(
                     onClick = {
@@ -441,30 +442,21 @@ internal fun ChatPanel(
                             }
                         }
                     },
-                    shape = RoundedCornerShape(BiliScriptRadius.pill),
-                    color = colors.elevated,
+                    shape = CircleShape,
+                    color = colors.card,
                     border = BorderStroke(1.dp, colors.border),
                     tonalElevation = 0.dp,
-                    shadowElevation = if (colors.isEditorial) 2.dp else 4.dp,
+                    shadowElevation = if (colors.isEditorial) 1.dp else 4.dp,
                     modifier = Modifier
-                        .heightIn(min = BiliScriptTouchMin)
+                        .size(BiliScriptTouchMin)
                         .testTag("chat_scroll_to_bottom")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = BiliScriptSpacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.ArrowDownward,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "回到底部",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.textPrimary
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "回到底部",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }

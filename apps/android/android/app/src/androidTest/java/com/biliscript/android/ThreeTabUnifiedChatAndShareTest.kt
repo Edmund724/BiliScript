@@ -12,6 +12,7 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -117,8 +118,16 @@ class ThreeTabUnifiedChatAndShareTest {
                 }
             }
 
-            // Narrow: Bottom 3 tabs default to Companion (伴读)
+            // Narrow: Bottom 3 tabs default to Companion (伴读) with compact floating pill
             composeRule.onNodeWithTag("main_bottom_nav").assertIsDisplayed()
+            val navBounds = composeRule.onNodeWithTag("main_bottom_nav").getUnclippedBoundsInRoot()
+            val pillBounds = composeRule.onNodeWithTag("main_bottom_nav_pill").getUnclippedBoundsInRoot()
+            val navWidth = navBounds.right - navBounds.left
+            val pillWidth = pillBounds.right - pillBounds.left
+            assertTrue(
+                "Expected compact floating bottom pill (<70% of container), got pill=$pillWidth nav=$navWidth",
+                pillWidth < navWidth * 0.70f
+            )
             composeRule.onNodeWithTag("main_nav_rail").assertDoesNotExist()
             composeRule.onNodeWithTag("companion_tab_screen").assertIsDisplayed()
 

@@ -533,17 +533,23 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("chat_selected_slash_pill").assertIsDisplayed()
         assertEquals("summary", draft.selectedSlashSkill?.command)
 
-        // Inline Model & Thinking selector pills
+        // Unified inline Model & Thinking selector inside composer card
         composeRule.onNodeWithTag("chat_model_selector").performClick()
         composeRule.onNodeWithTag("chat_model_option_claude-sonnet-4").performClick()
         composeRule.waitForIdle()
         assertEquals("anthropic", draft.overrideProviderId)
         assertEquals("claude-sonnet-4", draft.overrideModel)
 
-        composeRule.onNodeWithTag("chat_thinking_selector").performClick()
+        composeRule.onNodeWithTag("chat_model_selector").performClick()
         composeRule.onNodeWithTag("chat_thinking_option_high").performClick()
         composeRule.waitForIdle()
         assertEquals("high", draft.overrideThinkingLevel)
+
+        // '+' tools button inside composer exposes image, file, and slash skill actions
+        composeRule.onNodeWithTag("chat_tools_button").performClick()
+        composeRule.onNodeWithTag("chat_attach_image_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_attach_file_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_slash_button").assertIsDisplayed()
     }
 
     @Test
@@ -721,6 +727,6 @@ class MultimodalChatWorkspaceTest {
             .assertWidthIsAtLeast(44.dp)
             .assertHeightIsAtLeast(44.dp)
         composeRule.onNodeWithTag("chat_composer_file_txt-draft").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_thinking_selector").assertTextContains("思考:中")
+        composeRule.onNodeWithTag("chat_model_selector").assertTextContains("Medium")
     }
 }

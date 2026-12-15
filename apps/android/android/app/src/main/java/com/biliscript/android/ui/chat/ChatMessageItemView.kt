@@ -10,10 +10,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -62,8 +63,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -103,133 +102,36 @@ internal fun ChatUserMessageView(
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
+    val context = LocalContext.current
     var editing by remember(message.id) { mutableStateOf(false) }
     var editDraft by remember(message.id) { mutableStateOf(message.displayUserText()) }
+    var copiedUserText by remember(message.id) { mutableStateOf(false) }
     val displayText = remember(message) { message.displayUserText() }
 
-    Surface(
+    LaunchedEffect(copiedUserText) {
+        if (copiedUserText) {
+            delay(1600L)
+            copiedUserText = false
+        }
+    }
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("chat_user_msg_${message.id}"),
-        shape = RoundedCornerShape(BiliScriptRadius.lg),
-        color = if (colors.isEditorial) colors.surface2 else colors.accentSoft,
-        border = if (colors.isEditorial) null else BorderStroke(1.dp, colors.accent.copy(alpha = 0.22f)),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+            .testTag("chat_user_msg_${message.id}")
     ) {
+        val bubbleMaxWidth = (maxWidth * 0.88f).coerceAtLeast(220.dp)
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(BiliScriptSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = "提问",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (colors.isEditorial) colors.timeAccent else colors.accent
-                    )
-                    if (message.slashSkill != null) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(BiliScriptRadius.xs))
-                                .background(colors.card.copy(alpha = 0.8f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                                .testTag("chat_msg_slash_pill_${message.id}")
-                        ) {
-                            Text(
-                                text = "/${message.slashSkill.command}",
-                                style = codeTextStyle(MaterialTheme.typography.labelSmall),
-                                color = colors.accent,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-                if (!editing) {
-                    InlineMessageActionChip(
-                        label = "编辑重发",
-                        icon = Icons.Outlined.Edit,
-                        busy = busy,
-                        onClick = {
-                            editDraft = displayText
-                            editing = true
-                            onRequestFullSheet()
-                        },
-                        modifier = Modifier.testTag("chat_msg_edit_${message.id}")
-                    )
-                }
-            }
-
-            if (message.quote != null) {
-                ChatQuoteCapsule(
-                    quote = message.quote,
-                    modifier = Modifier.testTag("chat_msg_quote_${message.id}")
-                )
-            }
-
-            if (editing) {
-                OutlinedTextField(
-                    value = editDraft,
-                    onValueChange = { editDraft = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("chat_msg_edit_input_${message.id}"),
-                    maxLines = 6,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                    shape = RoundedCornerShape(BiliScriptRadius.md),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.border,
-                        cursorColor = colors.accent
-                    )
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BiliSecondaryButton(
-                        text = "取消",
-                        onClick = { editing = false },
-                        modifier = Modifier.testTag("chat_msg_edit_cancel_${message.id}")
-                    )
-                    BiliPrimaryButton(
-                        text = "保存并重发",
-                        enabled = editDraft.isNotBlank() || message.images.isNotEmpty() || message.attachments.isNotEmpty() || message.slashSkill != null,
-                        busy = busy,
-                        onClick = {
-                            val trimmed = editDraft.trim()
-                            editing = false
-                            onEditAndResend(message, trimmed)
-                        },
-                        modifier = Modifier.testTag("chat_msg_edit_submit_${message.id}")
-                    )
-                }
-            } else if (displayText.isNotBlank()) {
-                Text(
-                    text = displayText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textPrimary
-                )
-            }
-
             if (message.images.isNotEmpty()) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .widthIn(max = bubbleMaxWidth)
                         .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 4.dp)
                         .testTag("chat_msg_images_${message.id}"),
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
                 ) {
@@ -246,8 +148,9 @@ internal fun ChatUserMessageView(
             if (message.attachments.isNotEmpty()) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .widthIn(max = bubbleMaxWidth)
                         .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 4.dp)
                         .testTag("chat_msg_files_${message.id}"),
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
                 ) {
@@ -257,6 +160,151 @@ internal fun ChatUserMessageView(
                             onClick = { onPreviewTextAttachment(file) },
                             modifier = Modifier.testTag("chat_msg_file_${file.id}")
                         )
+                    }
+                }
+            }
+
+            val bubbleShape = RoundedCornerShape(if (colors.isEditorial) 18.dp else 20.dp)
+            val bubbleBg = if (colors.isEditorial) colors.surface2 else colors.card
+            val bubbleBorder = if (colors.isEditorial) {
+                null
+            } else {
+                BorderStroke(
+                    1.dp,
+                    if (colors.isDark) {
+                        androidx.compose.ui.graphics.Color.White.copy(alpha = 0.09f)
+                    } else {
+                        androidx.compose.ui.graphics.Color(0xFF0F172A).copy(alpha = 0.06f)
+                    }
+                )
+            }
+
+            Surface(
+                modifier = if (editing) Modifier.fillMaxWidth() else Modifier.widthIn(max = bubbleMaxWidth),
+                shape = bubbleShape,
+                color = bubbleBg,
+                border = bubbleBorder,
+                tonalElevation = 0.dp,
+                shadowElevation = if (!colors.isEditorial && !colors.isDark) 1.dp else 0.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                ) {
+                    if (message.slashSkill != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(BiliScriptRadius.xs))
+                                .background(colors.accentSoft)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .testTag("chat_msg_slash_pill_${message.id}")
+                        ) {
+                            Text(
+                                text = "/${message.slashSkill.command}",
+                                style = codeTextStyle(MaterialTheme.typography.labelSmall),
+                                color = colors.accent,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (message.quote != null) {
+                        ChatQuoteCapsule(
+                            quote = message.quote,
+                            modifier = Modifier.testTag("chat_msg_quote_${message.id}")
+                        )
+                    }
+
+                    if (editing) {
+                        OutlinedTextField(
+                            value = editDraft,
+                            onValueChange = { editDraft = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("chat_msg_edit_input_${message.id}"),
+                            maxLines = 6,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                            shape = RoundedCornerShape(BiliScriptRadius.md),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.card,
+                                unfocusedContainerColor = colors.card,
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = colors.border,
+                                cursorColor = colors.accent
+                            )
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BiliSecondaryButton(
+                                text = "取消",
+                                onClick = { editing = false },
+                                modifier = Modifier.testTag("chat_msg_edit_cancel_${message.id}")
+                            )
+                            BiliPrimaryButton(
+                                text = "保存并重发",
+                                enabled = editDraft.isNotBlank() || message.images.isNotEmpty() || message.attachments.isNotEmpty() || message.slashSkill != null,
+                                busy = busy,
+                                onClick = {
+                                    val trimmed = editDraft.trim()
+                                    editing = false
+                                    onEditAndResend(message, trimmed)
+                                },
+                                modifier = Modifier.testTag("chat_msg_edit_submit_${message.id}")
+                            )
+                        }
+                    } else if (displayText.isNotBlank()) {
+                        Text(
+                            text = displayText,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.textPrimary
+                        )
+                    }
+                }
+            }
+
+            if (!editing) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BiliTouchIconButton(
+                        onClick = {
+                            editDraft = displayText
+                            editing = true
+                            onRequestFullSheet()
+                        },
+                        contentDescription = "编辑重发",
+                        busy = busy,
+                        showBusyIndicator = false,
+                        tint = colors.textFaint,
+                        modifier = Modifier.testTag("chat_msg_edit_${message.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    if (displayText.isNotBlank()) {
+                        BiliTouchIconButton(
+                            onClick = {
+                                copyPlainToClipboard(context, "提问内容", displayText)
+                                copiedUserText = true
+                            },
+                            contentDescription = if (copiedUserText) "已复制提问" else "复制提问",
+                            active = copiedUserText,
+                            tint = colors.textFaint,
+                            modifier = Modifier.testTag("chat_user_copy_${message.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (copiedUserText) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -325,16 +373,9 @@ internal fun ChatAssistantMessageView(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = BiliScriptSpacing.xs)
             .testTag("chat_assistant_msg_${message.id}"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
     ) {
-        Text(
-            text = "回答",
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.textSecondary
-        )
-
         if (!message.thinking.isNullOrBlank() || message.toolSteps.isNotEmpty()) {
             ChatThoughtChain(
                 thinking = message.thinking.orEmpty(),
@@ -366,30 +407,28 @@ internal fun ChatAssistantMessageView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
                     .testTag("chat_msg_actions_${message.id}"),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InlineMessageActionChip(
-                    label = "重新生成",
-                    icon = Icons.Outlined.Refresh,
-                    busy = busy,
-                    onClick = { onRegenerate(message) },
-                    modifier = Modifier.testTag("chat_msg_regenerate_${message.id}")
-                )
-
                 Box {
-                    InlineMessageActionChip(
-                        label = copiedLabel ?: "复制",
-                        icon = if (copiedLabel != null) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                        active = copiedLabel != null,
+                    BiliTouchIconButton(
                         onClick = { showCopyMenu = true },
+                        contentDescription = copiedLabel ?: "复制回复",
+                        active = copiedLabel != null,
+                        tint = colors.textSecondary,
                         modifier = Modifier.testTag("chat_msg_copy_${message.id}")
-                    )
+                    ) {
+                        Icon(
+                            imageVector = if (copiedLabel != null) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     DropdownMenu(
                         expanded = showCopyMenu,
                         onDismissRequest = { showCopyMenu = false },
+                        shape = RoundedCornerShape(14.dp),
                         containerColor = colors.elevated
                     ) {
                         DropdownMenuItem(
@@ -428,29 +467,54 @@ internal fun ChatAssistantMessageView(
                     }
                 }
 
-                InlineMessageActionChip(
-                    label = "划选引用",
-                    icon = Icons.Outlined.FormatQuote,
+                BiliTouchIconButton(
                     onClick = { showPartialSelect = true },
+                    contentDescription = "划选引用",
+                    tint = colors.textSecondary,
                     modifier = Modifier.testTag("chat_msg_partial_select_${message.id}")
-                )
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FormatQuote,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
 
                 if (showSaveToNotes) {
-                    InlineMessageActionChip(
-                        label = if (savedNote) "已存入" else "存入笔记",
-                        icon = if (savedNote) Icons.Outlined.Check else Icons.Outlined.BookmarkAdd,
-                        active = savedNote,
+                    BiliTouchIconButton(
                         onClick = {
                             onSaveToNotes(message.content)
                             savedNote = true
                         },
+                        contentDescription = if (savedNote) "已存入笔记" else "存入笔记",
+                        active = savedNote,
+                        tint = colors.textSecondary,
                         modifier = Modifier.testTag("chat_msg_save_note_${message.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (savedNote) Icons.Outlined.Check else Icons.Outlined.BookmarkAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                BiliTouchIconButton(
+                    onClick = { onRegenerate(message) },
+                    contentDescription = "重新生成",
+                    busy = busy,
+                    showBusyIndicator = false,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.testTag("chat_msg_regenerate_${message.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
         }
-
-        HorizontalDivider(color = colors.border, thickness = 1.dp)
     }
 }
 
@@ -585,50 +649,6 @@ internal fun ChatTextAttachmentPill(
             text = TextAttachmentLoader.formatByteSize(attachment.sizeBytes),
             style = tabularNumberStyle(MaterialTheme.typography.labelSmall),
             color = colors.textFaint,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-internal fun InlineMessageActionChip(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    busy: Boolean = false,
-    active: Boolean = false
-) {
-    val colors = BiliScriptTheme.colors
-    val interactive = enabled && !busy
-    val trueDisabled = !enabled && !busy
-    val contentColor = when {
-        trueDisabled -> colors.textFaint
-        active -> colors.accent
-        else -> colors.textSecondary
-    }
-    Row(
-        modifier = modifier
-            .heightIn(min = BiliScriptTouchMin)
-            .clip(RoundedCornerShape(BiliScriptRadius.sm))
-            .background(if (active && !trueDisabled) colors.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
-            .semantics { if (busy) stateDescription = "处理中" }
-            .clickable(enabled = interactive, role = Role.Button, onClick = onClick)
-            .padding(horizontal = BiliScriptSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = contentColor,
             maxLines = 1
         )
     }

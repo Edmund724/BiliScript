@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -186,26 +185,29 @@ private fun MainBottomNavigationBar(
     val entries = MainTab.entries
     val selectedIndex = entries.indexOf(selectedTab).coerceAtLeast(0)
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.sm)
+            .padding(top = 6.dp, bottom = 10.dp)
             .testTag("main_bottom_nav"),
         contentAlignment = Alignment.Center
     ) {
+        val compactBarWidth = (maxWidth - 84.dp).coerceIn(208.dp, 236.dp)
         BiliLiquidGlassPillTrack(
             count = entries.size,
             selectedIndex = selectedIndex,
             onSelectIndex = { idx ->
                 entries.getOrNull(idx)?.let(onSelectTab)
             },
-            modifier = Modifier.widthIn(max = 420.dp),
+            modifier = Modifier
+                .width(compactBarWidth)
+                .testTag("main_bottom_nav_pill"),
             fillWidth = true,
             outerPadding = 4.dp,
-            slotGap = 4.dp,
+            slotGap = 2.dp,
             elevatedFloatingBar = true,
-            contentHalfHeight = 19.dp,
+            contentHalfHeight = 17.dp,
             backdropColor = colors.canvas
         ) { index, visuallyActive, onTap ->
             val tab = entries[index]
@@ -235,11 +237,11 @@ private fun FloatingBottomNavItem(
 
     Column(
         modifier = modifier
-            .heightIn(min = BiliScriptTouchMin + 8.dp)
+            .heightIn(min = BiliScriptTouchMin + 6.dp)
             .clip(CircleShape)
             .semantics { this.selected = selected }
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(vertical = 5.dp, horizontal = BiliScriptSpacing.xs)
+            .padding(vertical = 5.dp, horizontal = 4.dp)
             .testTag(tab.testTagName()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -248,7 +250,7 @@ private fun FloatingBottomNavItem(
             imageVector = tab.icon(visuallyActive),
             contentDescription = tab.label,
             tint = iconTint,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(21.dp)
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(

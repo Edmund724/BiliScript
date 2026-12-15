@@ -13,14 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,8 +47,6 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.tabularNumberStyle
 
 @Composable
@@ -85,34 +83,48 @@ internal fun ChatThoughtChain(
         }
     }
 
-    val shape = RoundedCornerShape(BiliScriptRadius.md)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surface2)
             .testTag("chat_thought_chain")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = BiliScriptTouchMin)
+                .clip(RoundedCornerShape(BiliScriptRadius.sm))
                 .clickable(
                     role = Role.Button,
                     onClickLabel = if (expanded) "收起思考过程" else "展开思考过程"
                 ) { expanded = !expanded }
-                .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+                .padding(vertical = BiliScriptSpacing.xs)
                 .testTag("chat_thought_chain_toggle"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
         ) {
-            BiliStatusDot(
-                label = summaryLabel,
-                tone = if (isStreaming) BiliStatusTone.ACCENT else BiliStatusTone.NEUTRAL,
+            Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = if (isStreaming) colors.accent else colors.textFaint,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = summaryLabel,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = if (isStreaming) colors.accent else colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             Icon(
-                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                imageVector = if (expanded) {
+                    Icons.Rounded.ExpandMore
+                } else {
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                },
                 contentDescription = if (expanded) "收起" else "展开",
                 tint = colors.textFaint,
                 modifier = Modifier.size(18.dp)
@@ -123,18 +135,14 @@ internal fun ChatThoughtChain(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        start = BiliScriptSpacing.md,
-                        end = BiliScriptSpacing.md,
-                        bottom = BiliScriptSpacing.md
-                    ),
+                    .padding(bottom = BiliScriptSpacing.sm),
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
             ) {
-                HorizontalDivider(color = colors.border, thickness = 1.dp)
-
                 if (toolSteps.isNotEmpty()) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         toolSteps.forEach { step ->
@@ -155,7 +163,7 @@ internal fun ChatThoughtChain(
                                     size = Size(2.dp.toPx(), size.height)
                                 )
                             }
-                            .padding(start = BiliScriptSpacing.sm)
+                            .padding(start = BiliScriptSpacing.md)
                     ) {
                         Text(
                             text = cleanThinking,
@@ -169,16 +177,16 @@ internal fun ChatThoughtChain(
         }
 
         if (allSources.isNotEmpty()) {
-            HorizontalDivider(color = colors.border, thickness = 1.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = BiliScriptTouchMin)
+                    .clip(RoundedCornerShape(BiliScriptRadius.sm))
                     .clickable(
                         role = Role.Button,
                         onClickLabel = if (sourcesExpanded) "收起参考来源" else "展开参考来源"
                     ) { sourcesExpanded = !sourcesExpanded }
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+                    .padding(vertical = BiliScriptSpacing.xs)
                     .testTag("chat_search_sources_toggle"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
@@ -186,8 +194,8 @@ internal fun ChatThoughtChain(
                 Icon(
                     imageVector = Icons.Rounded.Public,
                     contentDescription = null,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(16.dp)
+                    tint = colors.textFaint,
+                    modifier = Modifier.size(15.dp)
                 )
                 Text(
                     text = "联网参考来源 (${allSources.size})",
@@ -197,7 +205,11 @@ internal fun ChatThoughtChain(
                     modifier = Modifier.weight(1f)
                 )
                 Icon(
-                    imageVector = if (sourcesExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    imageVector = if (sourcesExpanded) {
+                        Icons.Rounded.ExpandMore
+                    } else {
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                    },
                     contentDescription = null,
                     tint = colors.textFaint,
                     modifier = Modifier.size(18.dp)
@@ -208,11 +220,7 @@ internal fun ChatThoughtChain(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(
-                            start = BiliScriptSpacing.md,
-                            end = BiliScriptSpacing.md,
-                            bottom = BiliScriptSpacing.sm
-                        )
+                        .padding(bottom = BiliScriptSpacing.sm)
                         .testTag("chat_search_sources_list"),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {

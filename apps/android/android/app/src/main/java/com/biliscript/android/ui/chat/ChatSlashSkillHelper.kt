@@ -25,6 +25,11 @@ internal data class ChatModelChoice(
 ) {
     val key: String get() = "$providerId::$model"
     val shortLabel: String get() = model.substringAfterLast('/').ifBlank { model }
+    val providerModelLabel: String
+        get() {
+            val platform = providerName.trim()
+            return if (platform.isNotEmpty()) "$platform·$shortLabel" else shortLabel
+        }
 }
 
 private const val SILICONFLOW_TRANSLATE_PROVIDER_ID = "siliconflow-translate"
@@ -65,6 +70,17 @@ internal fun thinkingLevelLabel(wireValue: String): String = when (wireValue.tri
     "xhigh" -> "极高"
     "max" -> "最大"
     else -> "默认"
+}
+
+internal fun thinkingLevelChipLabel(wireValue: String): String = when (wireValue.trim().lowercase()) {
+    "off" -> "Off"
+    "minimal" -> "Minimal"
+    "low" -> "Low"
+    "medium" -> "Medium"
+    "high" -> "High"
+    "xhigh" -> "Xhigh"
+    "max" -> "Max"
+    else -> "Default"
 }
 
 internal fun resolveModelChoices(providers: List<ProviderItem>): List<ChatModelChoice> {
