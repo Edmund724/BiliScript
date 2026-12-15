@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.HorizontalDivider
@@ -414,8 +415,8 @@ private fun ReadingWaysStep() {
     BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
         ReadingWayRow(
             icon = Icons.Rounded.ContentPaste,
-            title = "链接与剪贴板",
-            description = "在主页输入或粘贴 B 站链接、短链或 BV/av 号直接打开。"
+            title = "伴读解析",
+            description = "在「伴读」页输入或粘贴 B 站链接、短链或 BV/av 号，或从最近伴读继续阅读。"
         )
         HorizontalDivider(
             color = colors.border,
@@ -423,9 +424,9 @@ private fun ReadingWaysStep() {
             modifier = Modifier.padding(vertical = BiliScriptSpacing.md)
         )
         ReadingWayRow(
-            icon = Icons.Rounded.Share,
-            title = "从 B 站分享唤起",
-            description = "在 B 站客户端点分享或选中视频链接，选择 BiliScript 伴读。"
+            icon = Icons.Rounded.ChatBubbleOutline,
+            title = "对话提问与工具",
+            description = "在「对话」页直接提问，可联动搜索视频、查看片单与检索字幕。"
         )
         HorizontalDivider(
             color = colors.border,
@@ -434,8 +435,18 @@ private fun ReadingWaysStep() {
         )
         ReadingWayRow(
             icon = Icons.Rounded.BookmarkBorder,
-            title = "官方片单选片",
-            description = "通过主页「稍后再看」或「收藏与订阅」直接选取视频。"
+            title = "我的片单与观看历史",
+            description = "在「我」页登录 B 站，浏览历史记录、我的收藏与稍后再看并直接打开伴读。"
+        )
+        HorizontalDivider(
+            color = colors.border,
+            thickness = 1.dp,
+            modifier = Modifier.padding(vertical = BiliScriptSpacing.md)
+        )
+        ReadingWayRow(
+            icon = Icons.Rounded.Share,
+            title = "B 站分享半屏浮层",
+            description = "在 B 站客户端分享视频给 BiliScript，不离开原应用即可半屏伴读。"
         )
     }
 }
