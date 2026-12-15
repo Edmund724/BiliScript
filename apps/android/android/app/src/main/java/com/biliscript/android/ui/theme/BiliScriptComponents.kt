@@ -1,18 +1,28 @@
 package com.biliscript.android.ui.theme
 
+import android.app.UiModeManager
+import android.content.Context
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
+import android.os.Build
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +30,16 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -35,10 +49,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -50,6 +67,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,14 +81,21 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -79,11 +104,14 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -92,6 +120,130 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+internal fun isSystemReducedMotionEnabled(context: Context): Boolean = runCatching {
+    Settings.Global.getFloat(
+        context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f
+    ) <= 0.01f
+}.getOrDefault(false)
+
+@Composable
+internal fun rememberBiliReducedMotionEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) { isSystemReducedMotionEnabled(context) }
+}
+
+internal fun isSystemHighContrastEnabled(context: Context): Boolean = runCatching {
+    val highContrastText = if (Build.VERSION.SDK_INT >= 36) {
+        context.getSystemService(AccessibilityManager::class.java)?.isHighContrastTextEnabled == true
+    } else {
+        Settings.Secure.getInt(context.contentResolver, "high_text_contrast_enabled", 0) == 1
+    }
+    if (highContrastText) return@runCatching true
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        val contrast = context.getSystemService(UiModeManager::class.java)?.contrast ?: 0f
+        if (contrast >= 0.5f) return@runCatching true
+    }
+    false
+}.getOrDefault(false)
+
+@Composable
+internal fun rememberBiliHighContrastEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) { isSystemHighContrastEnabled(context) }
+}
+
+internal fun isSystemReducedTransparencyEnabled(context: Context): Boolean = runCatching {
+    Settings.Global.getInt(context.contentResolver, "disable_window_blurs", 0) == 1
+}.getOrDefault(false)
+
+@Composable
+internal fun rememberBiliReducedTransparencyEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) { isSystemReducedTransparencyEnabled(context) }
+}
+
+private data class BiliShadowPaintLayer(
+    val paint: AndroidPaint,
+    val offsetYPx: Float
+)
+
+@Composable
+private fun rememberBiliShadowLayers(
+    colors: BiliScriptColors,
+    elevated: Boolean,
+    subtle: Boolean
+): List<BiliShadowPaintLayer> {
+    if (colors.isEditorial && colors.isDark) return emptyList()
+    if (colors.isDark && !elevated) return emptyList()
+
+    val density = LocalDensity.current
+
+    if (colors.isEditorial) {
+        val shadowColorArgb = Color(0xFF141413).copy(alpha = if (elevated) 0.05f else 0.03f).toArgb()
+        val blurPx = with(density) { (if (elevated) 3.dp else 2.dp).toPx() }
+        val offsetYPx = with(density) { 1.dp.toPx() }
+        val shadowPaint = remember(shadowColorArgb, blurPx) {
+            AndroidPaint().apply {
+                isAntiAlias = true
+                color = shadowColorArgb
+                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+            }
+        }
+        return listOf(BiliShadowPaintLayer(shadowPaint, offsetYPx))
+    }
+
+    if (!elevated) {
+        val contactAlpha = if (subtle) 0.03f else 0.04f
+        val contactColorArgb = Color(0xFF0F172A).copy(alpha = contactAlpha).toArgb()
+        val contactBlurPx = with(density) { (if (subtle) 2.dp else 2.5.dp).toPx() }
+        val contactOffsetYPx = with(density) { 1.dp.toPx() }
+        val contactPaint = remember(contactColorArgb, contactBlurPx) {
+            AndroidPaint().apply {
+                isAntiAlias = true
+                color = contactColorArgb
+                maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
+            }
+        }
+        return listOf(BiliShadowPaintLayer(contactPaint, contactOffsetYPx))
+    }
+
+    val ambientAlpha = if (colors.isDark) 0.34f else 0.08f
+    val ambientColorArgb = (if (colors.isDark) Color.Black else Color(0xFF0F172A))
+        .copy(alpha = ambientAlpha)
+        .toArgb()
+    val ambientBlurPx = with(density) { 10.dp.toPx() }
+    val ambientOffsetYPx = with(density) { 3.dp.toPx() }
+    val ambientPaint = remember(ambientColorArgb, ambientBlurPx) {
+        AndroidPaint().apply {
+            isAntiAlias = true
+            color = ambientColorArgb
+            maskFilter = BlurMaskFilter(ambientBlurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+    }
+
+    if (colors.isDark) {
+        return listOf(BiliShadowPaintLayer(ambientPaint, ambientOffsetYPx))
+    }
+
+    val contactColorArgb = Color(0xFF0F172A).copy(alpha = 0.04f).toArgb()
+    val contactBlurPx = with(density) { 2.5.dp.toPx() }
+    val contactOffsetYPx = with(density) { 1.dp.toPx() }
+    val contactPaint = remember(contactColorArgb, contactBlurPx) {
+        AndroidPaint().apply {
+            isAntiAlias = true
+            color = contactColorArgb
+            maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+    }
+    return listOf(
+        BiliShadowPaintLayer(ambientPaint, ambientOffsetYPx),
+        BiliShadowPaintLayer(contactPaint, contactOffsetYPx)
+    )
+}
 
 internal fun biliSurfaceBorder(
     colors: BiliScriptColors,
@@ -116,123 +268,482 @@ internal fun Modifier.biliSurfaceShadow(
     isError: Boolean = false
 ): Modifier = composed {
     val colors = BiliScriptTheme.colors
-    if (colors.isEditorial && colors.isDark) {
-        return@composed this
-    }
-    if (colors.isDark && !elevated) {
-        return@composed this
-    }
+    val layers = rememberBiliShadowLayers(colors = colors, elevated = elevated, subtle = subtle)
+    if (layers.isEmpty()) return@composed this
     val density = LocalDensity.current
     val cornerPx = with(density) { cornerRadius.toPx() }
 
-    if (colors.isEditorial) {
-        val shadowColorArgb = Color(0xFF141413).copy(alpha = if (elevated) 0.05f else 0.03f).toArgb()
-        val blurPx = with(density) { (if (elevated) 3.dp else 2.dp).toPx() }
-        val offsetYPx = with(density) { 1.dp.toPx() }
-        val shadowPaint = remember(shadowColorArgb, blurPx) {
-            AndroidPaint().apply {
-                isAntiAlias = true
-                color = shadowColorArgb
-                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-            }
-        }
-        return@composed drawBehind {
-            drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.drawRoundRect(
-                    0f,
-                    offsetYPx,
-                    size.width,
-                    size.height + offsetYPx,
-                    cornerPx,
-                    cornerPx,
-                    shadowPaint
-                )
-            }
-        }
-    }
-
-    if (!elevated) {
-        val contactAlpha = if (subtle) 0.03f else 0.04f
-        val contactColorArgb = Color(0xFF0F172A).copy(alpha = contactAlpha).toArgb()
-        val contactBlurPx = with(density) { (if (subtle) 2.dp else 2.5.dp).toPx() }
-        val contactOffsetYPx = with(density) { 1.dp.toPx() }
-        val contactPaint = remember(contactColorArgb, contactBlurPx) {
-            AndroidPaint().apply {
-                isAntiAlias = true
-                color = contactColorArgb
-                maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
-            }
-        }
-        return@composed drawBehind {
-            drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.drawRoundRect(
-                    0f,
-                    contactOffsetYPx,
-                    size.width,
-                    size.height + contactOffsetYPx,
-                    cornerPx,
-                    cornerPx,
-                    contactPaint
-                )
-            }
-        }
-    }
-
-    val ambientAlpha = if (colors.isDark) 0.34f else 0.08f
-    val ambientColorArgb = (if (colors.isDark) Color.Black else Color(0xFF0F172A))
-        .copy(alpha = ambientAlpha)
-        .toArgb()
-    val ambientBlurPx = with(density) { 10.dp.toPx() }
-    val ambientOffsetYPx = with(density) { 3.dp.toPx() }
-    val ambientPaint = remember(ambientColorArgb, ambientBlurPx) {
-        AndroidPaint().apply {
-            isAntiAlias = true
-            color = ambientColorArgb
-            maskFilter = BlurMaskFilter(ambientBlurPx, BlurMaskFilter.Blur.NORMAL)
-        }
-    }
-
-    val contactColorArgb = if (!colors.isDark) {
-        Color(0xFF0F172A).copy(alpha = 0.04f).toArgb()
-    } else {
-        0
-    }
-    val contactBlurPx = with(density) { 2.5.dp.toPx() }
-    val contactOffsetYPx = with(density) { 1.dp.toPx() }
-    val contactPaint = remember(contactColorArgb, contactBlurPx) {
-        if (contactColorArgb == 0) {
-            null
-        } else {
-            AndroidPaint().apply {
-                isAntiAlias = true
-                color = contactColorArgb
-                maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
-            }
-        }
-    }
-
     drawBehind {
         drawIntoCanvas { canvas ->
-            canvas.nativeCanvas.drawRoundRect(
-                0f,
-                ambientOffsetYPx,
-                size.width,
-                size.height + ambientOffsetYPx,
-                cornerPx,
-                cornerPx,
-                ambientPaint
-            )
-            if (contactPaint != null) {
+            for (layer in layers) {
                 canvas.nativeCanvas.drawRoundRect(
                     0f,
-                    contactOffsetYPx,
+                    layer.offsetYPx,
                     size.width,
-                    size.height + contactOffsetYPx,
+                    size.height + layer.offsetYPx,
                     cornerPx,
                     cornerPx,
-                    contactPaint
+                    layer.paint
                 )
             }
+        }
+    }
+}
+
+internal fun Modifier.biliSurfaceShadow(
+    elevated: Boolean = false,
+    shape: Shape,
+    subtle: Boolean = false
+): Modifier = composed {
+    val colors = BiliScriptTheme.colors
+    val layers = rememberBiliShadowLayers(colors = colors, elevated = elevated, subtle = subtle)
+    if (layers.isEmpty()) return@composed this
+
+    drawBehind {
+        if (shape == CircleShape) {
+            val radius = minOf(size.width, size.height) * 0.5f
+            val centerX = size.width * 0.5f
+            val centerY = size.height * 0.5f
+            drawIntoCanvas { canvas ->
+                for (layer in layers) {
+                    canvas.nativeCanvas.drawCircle(
+                        centerX,
+                        centerY + layer.offsetYPx,
+                        radius,
+                        layer.paint
+                    )
+                }
+            }
+            return@drawBehind
+        }
+
+        val outline = shape.createOutline(size, layoutDirection, this)
+        drawIntoCanvas { canvas ->
+            val nativeCanvas = canvas.nativeCanvas
+            for (layer in layers) {
+                when (outline) {
+                    is Outline.Rectangle -> nativeCanvas.drawRect(
+                        outline.rect.left,
+                        outline.rect.top + layer.offsetYPx,
+                        outline.rect.right,
+                        outline.rect.bottom + layer.offsetYPx,
+                        layer.paint
+                    )
+                    is Outline.Rounded -> nativeCanvas.drawRoundRect(
+                        outline.roundRect.left,
+                        outline.roundRect.top + layer.offsetYPx,
+                        outline.roundRect.right,
+                        outline.roundRect.bottom + layer.offsetYPx,
+                        outline.roundRect.topLeftCornerRadius.x,
+                        outline.roundRect.topLeftCornerRadius.y,
+                        layer.paint
+                    )
+                    is Outline.Generic -> {
+                        nativeCanvas.save()
+                        nativeCanvas.translate(0f, layer.offsetYPx)
+                        nativeCanvas.drawPath(outline.path.asAndroidPath(), layer.paint)
+                        nativeCanvas.restore()
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal enum class BiliFloatingNavShadow {
+    NONE,
+    SUBTLE,
+    ELEVATED
+}
+
+@Immutable
+internal data class BiliFloatingNavCircleStyle(
+    val containerColor: Color,
+    val border: BorderStroke?,
+    val iconTint: Color,
+    val shadow: BiliFloatingNavShadow
+)
+
+internal fun resolveFloatingNavCircleStyle(
+    colors: BiliScriptColors,
+    enabled: Boolean,
+    busy: Boolean,
+    highContrast: Boolean = false,
+    reducedTransparency: Boolean = false
+): BiliFloatingNavCircleStyle {
+    val trueDisabled = !enabled && !busy
+    if (trueDisabled) {
+        return BiliFloatingNavCircleStyle(
+            containerColor = colors.surface3,
+            border = null,
+            iconTint = colors.textFaint,
+            shadow = BiliFloatingNavShadow.NONE
+        )
+    }
+
+    val degradeElevation = highContrast || reducedTransparency
+    val borderWidth = if (colors.isEditorial || degradeElevation) 1.dp else 0.5.dp
+    val shadow = when {
+        busy -> BiliFloatingNavShadow.NONE
+        degradeElevation -> BiliFloatingNavShadow.NONE
+        colors.isEditorial && colors.isDark -> BiliFloatingNavShadow.NONE
+        colors.isEditorial -> BiliFloatingNavShadow.SUBTLE
+        else -> BiliFloatingNavShadow.ELEVATED
+    }
+
+    return BiliFloatingNavCircleStyle(
+        containerColor = colors.card,
+        border = BorderStroke(borderWidth, colors.border),
+        iconTint = colors.textPrimary,
+        shadow = shadow
+    )
+}
+
+private val FLOATING_NAV_DISC_SIZE = 38.dp
+
+@Composable
+internal fun BiliFloatingNavCircleButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    icon: ImageVector
+) {
+    val colors = BiliScriptTheme.colors
+    val reducedMotion = rememberBiliReducedMotionEnabled()
+    val highContrast = rememberBiliHighContrastEnabled()
+    val reducedTransparency = rememberBiliReducedTransparencyEnabled()
+    val interactive = enabled && !busy
+    val style = resolveFloatingNavCircleStyle(
+        colors = colors,
+        enabled = enabled,
+        busy = busy,
+        highContrast = highContrast,
+        reducedTransparency = reducedTransparency
+    )
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (interactive && pressed && !reducedMotion) 0.94f else 1f,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 620f),
+        label = "bili_floating_nav_circle_scale"
+    )
+
+    val shadowModifier = when (style.shadow) {
+        BiliFloatingNavShadow.NONE -> Modifier
+        BiliFloatingNavShadow.SUBTLE -> Modifier.biliSurfaceShadow(elevated = false, shape = CircleShape)
+        BiliFloatingNavShadow.ELEVATED -> Modifier.biliSurfaceShadow(elevated = true, shape = CircleShape)
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
+            .semantics(mergeDescendants = true) {
+                this.contentDescription = contentDescription
+                this.role = Role.Button
+                if (busy) {
+                    this.stateDescription = "处理中"
+                }
+            }
+            .clickable(
+                enabled = interactive,
+                role = Role.Button,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(FLOATING_NAV_DISC_SIZE)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .then(shadowModifier)
+                .clip(CircleShape)
+                .background(style.containerColor, CircleShape)
+                .then(
+                    if (style.border != null) {
+                        Modifier.border(style.border, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            if (interactive && pressed) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(colors.hoverFill, CircleShape)
+                )
+            }
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = colors.accent
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = style.iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BiliFloatingBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentDescription: String = "返回",
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    icon: ImageVector = Icons.AutoMirrored.Outlined.ArrowBack
+) {
+    BiliFloatingNavCircleButton(
+        onClick = onClick,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        enabled = enabled,
+        busy = busy,
+        icon = icon
+    )
+}
+
+internal val BiliSubpageScrimFadeTail: Dp = 20.dp
+private val SUBPAGE_HEADER_FALLBACK_HEIGHT = 56.dp
+
+internal fun biliSubpageScrimColorStops(containerColor: Color): Array<Pair<Float, Color>> = arrayOf(
+    0.0f to containerColor,
+    0.34f to containerColor,
+    0.52f to containerColor.copy(alpha = containerColor.alpha * 0.94f),
+    0.70f to containerColor.copy(alpha = containerColor.alpha * 0.72f),
+    0.86f to containerColor.copy(alpha = containerColor.alpha * 0.34f),
+    1.0f to containerColor.copy(alpha = 0f)
+)
+
+internal fun calculateTopOverlayBringIntoViewDistance(
+    offset: Float,
+    size: Float,
+    containerSize: Float,
+    topInsetPx: Float,
+    delegate: (offset: Float, size: Float, containerSize: Float) -> Float
+): Float {
+    val safeTopInset = topInsetPx.coerceAtLeast(0f)
+    if (safeTopInset <= 0f || containerSize <= safeTopInset) {
+        return delegate(offset, size, containerSize)
+    }
+    return delegate(
+        offset - safeTopInset,
+        size,
+        containerSize - safeTopInset
+    )
+}
+
+internal class BiliTopOverlayBringIntoViewSpec(
+    private val topInsetPx: Float,
+    private val delegate: BringIntoViewSpec
+) : BringIntoViewSpec {
+    override fun calculateScrollDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float
+    ): Float = calculateTopOverlayBringIntoViewDistance(
+        offset = offset,
+        size = size,
+        containerSize = containerSize,
+        topInsetPx = topInsetPx,
+        delegate = delegate::calculateScrollDistance
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun BiliSubpageScaffold(
+    title: String,
+    isScrolled: Boolean,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    backButtonTestTag: String? = null,
+    backContentDescription: String = "返回",
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    applyStatusBarPadding: Boolean = true,
+    titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
+    containerColor: Color = BiliScriptTheme.colors.canvas,
+    bottomBar: (@Composable () -> Unit)? = null,
+    content: @Composable (topOverlayPadding: Dp) -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    val density = LocalDensity.current
+    val reducedMotion = rememberBiliReducedMotionEnabled()
+    val highContrast = rememberBiliHighContrastEnabled()
+
+    val statusBarTopFallback = if (applyStatusBarPadding) {
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    } else {
+        0.dp
+    }
+    val initialTopBarHeightDp = statusBarTopFallback + SUBPAGE_HEADER_FALLBACK_HEIGHT
+    var measuredTopBarHeightPx by remember(applyStatusBarPadding) { mutableIntStateOf(0) }
+    val topOverlayPadding = if (measuredTopBarHeightPx > 0) {
+        with(density) { measuredTopBarHeightPx.toDp() }
+    } else {
+        initialTopBarHeightDp
+    }
+
+    val topBarHeightPx = if (measuredTopBarHeightPx > 0) {
+        measuredTopBarHeightPx.toFloat()
+    } else {
+        with(density) { initialTopBarHeightDp.toPx() }
+    }
+    val fadeTailPx = with(density) { BiliSubpageScrimFadeTail.toPx() }
+    val parentBringIntoViewSpec = LocalBringIntoViewSpec.current
+    val overlayBringIntoViewSpec = remember(parentBringIntoViewSpec, topBarHeightPx, fadeTailPx) {
+        BiliTopOverlayBringIntoViewSpec(
+            topInsetPx = topBarHeightPx + fadeTailPx,
+            delegate = parentBringIntoViewSpec
+        )
+    }
+
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 160),
+        label = "bili_subpage_scrim_alpha"
+    )
+    val scrimBrush = remember(containerColor) {
+        Brush.verticalGradient(colorStops = biliSubpageScrimColorStops(containerColor))
+    }
+
+    val resolvedLeading: (@Composable () -> Unit)? = leading ?: onBack?.let { backAction ->
+        {
+            BiliFloatingBackButton(
+                onClick = backAction,
+                contentDescription = backContentDescription,
+                modifier = if (!backButtonTestTag.isNullOrEmpty()) {
+                    Modifier.testTag(backButtonTestTag)
+                } else {
+                    Modifier
+                }
+            )
+        }
+    }
+
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = containerColor,
+        contentColor = colors.textPrimary,
+        tonalElevation = 0.dp
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .semantics { isTraversalGroup = true }
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides overlayBringIntoViewSpec) {
+                        content(topOverlayPadding)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .semantics {
+                            isTraversalGroup = true
+                            traversalIndex = -1f
+                        }
+                ) {
+                    Spacer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(
+                                if (highContrast) {
+                                    topOverlayPadding
+                                } else {
+                                    topOverlayPadding + BiliSubpageScrimFadeTail
+                                }
+                            )
+                            .drawBehind {
+                                if (scrimAlpha <= 0.001f) return@drawBehind
+                                if (highContrast) {
+                                    drawRect(
+                                        color = containerColor,
+                                        alpha = scrimAlpha
+                                    )
+                                    val dividerPx = 1.dp.toPx()
+                                    drawRect(
+                                        color = colors.border,
+                                        topLeft = Offset(0f, size.height - dividerPx),
+                                        size = Size(size.width, dividerPx),
+                                        alpha = scrimAlpha
+                                    )
+                                } else {
+                                    drawRect(
+                                        brush = scrimBrush,
+                                        alpha = scrimAlpha
+                                    )
+                                }
+                            }
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { size ->
+                                if (size.height > 0 && size.height != measuredTopBarHeightPx) {
+                                    measuredTopBarHeightPx = size.height
+                                }
+                            }
+                            .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
+                            .heightIn(min = 52.dp)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        if (resolvedLeading != null) {
+                            Box(
+                                modifier = Modifier.align(Alignment.CenterStart),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                resolvedLeading()
+                            }
+                        }
+                        Text(
+                            text = title,
+                            style = titleStyle,
+                            color = colors.textPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 64.dp)
+                                .semantics { heading() }
+                        )
+                        if (trailing != null) {
+                            Box(
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                trailing()
+                            }
+                        }
+                    }
+                }
+            }
+
+            bottomBar?.invoke()
         }
     }
 }
@@ -748,17 +1259,8 @@ internal fun BiliSlider(
     onValueChangeFinished: (() -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val reducedMotion = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) <= 0.01f
-        }.getOrDefault(false)
-    }
+    val reducedMotion = rememberBiliReducedMotionEnabled()
 
     val start = valueRange.start
     val end = valueRange.endInclusive
@@ -925,17 +1427,8 @@ internal fun BiliSwitch(
     enabled: Boolean = true
 ) {
     val colors = BiliScriptTheme.colors
-    val context = LocalContext.current
     val density = LocalDensity.current
-    val reducedMotion = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) <= 0.01f
-        }.getOrDefault(false)
-    }
+    val reducedMotion = rememberBiliReducedMotionEnabled()
 
     val progress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,

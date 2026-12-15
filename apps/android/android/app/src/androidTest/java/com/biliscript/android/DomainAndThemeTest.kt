@@ -1,19 +1,39 @@
 package com.biliscript.android
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -22,10 +42,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -42,6 +64,9 @@ import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.store.WindowCoordinator
+import com.biliscript.android.ui.theme.BiliFloatingBackButton
+import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
+import com.biliscript.android.ui.theme.BiliFloatingNavShadow
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSectionHeader
@@ -50,6 +75,8 @@ import com.biliscript.android.ui.theme.BiliSegmentedControl
 import com.biliscript.android.ui.theme.BiliSlider
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
+import com.biliscript.android.ui.theme.BiliSubpageScaffold
+import com.biliscript.android.ui.theme.BiliSubpageScrimFadeTail
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliSwitch
 import com.biliscript.android.ui.theme.BiliTouchIconButton
@@ -57,12 +84,15 @@ import com.biliscript.android.ui.theme.EditorialDarkColors
 import com.biliscript.android.ui.theme.EditorialLightColors
 import com.biliscript.android.ui.theme.FlymeDarkColors
 import com.biliscript.android.ui.theme.FlymeLightColors
+import com.biliscript.android.ui.theme.biliSubpageScrimColorStops
 import com.biliscript.android.ui.theme.buildBiliScriptTypography
+import com.biliscript.android.ui.theme.calculateTopOverlayBringIntoViewDistance
 import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.concentricRadius
 import com.biliscript.android.ui.theme.editorialQuoteStyle
 import com.biliscript.android.ui.theme.resolveBiliScriptColors
 import com.biliscript.android.ui.theme.resolveDarkTheme
+import com.biliscript.android.ui.theme.resolveFloatingNavCircleStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -764,6 +794,304 @@ class DomainAndThemeTest {
             .performClick()
         composeRule.waitForIdle()
         assertTrue(switchVal)
+    }
+
+    @Test
+    fun floatingNavCircleStyleScrimStopsAndBringIntoViewSpecEnforceContracts() {
+        val flymeLight = resolveFloatingNavCircleStyle(FlymeLightColors, enabled = true, busy = false)
+        assertEquals(FlymeLightColors.card, flymeLight.containerColor)
+        assertEquals(BorderStroke(0.5.dp, FlymeLightColors.border), flymeLight.border)
+        assertEquals(FlymeLightColors.textPrimary, flymeLight.iconTint)
+        assertEquals(BiliFloatingNavShadow.ELEVATED, flymeLight.shadow)
+
+        val flymeDark = resolveFloatingNavCircleStyle(FlymeDarkColors, enabled = true, busy = false)
+        assertEquals(FlymeDarkColors.card, flymeDark.containerColor)
+        assertEquals(BorderStroke(0.5.dp, FlymeDarkColors.border), flymeDark.border)
+        assertEquals(BiliFloatingNavShadow.ELEVATED, flymeDark.shadow)
+
+        val editorialLight = resolveFloatingNavCircleStyle(EditorialLightColors, enabled = true, busy = false)
+        assertEquals(EditorialLightColors.card, editorialLight.containerColor)
+        assertEquals(BorderStroke(1.dp, EditorialLightColors.border), editorialLight.border)
+        assertEquals(BiliFloatingNavShadow.SUBTLE, editorialLight.shadow)
+
+        val editorialDark = resolveFloatingNavCircleStyle(EditorialDarkColors, enabled = true, busy = false)
+        assertEquals(EditorialDarkColors.card, editorialDark.containerColor)
+        assertEquals(BorderStroke(1.dp, EditorialDarkColors.border), editorialDark.border)
+        assertEquals(BiliFloatingNavShadow.NONE, editorialDark.shadow)
+
+        val quadrants = listOf(FlymeLightColors, FlymeDarkColors, EditorialLightColors, EditorialDarkColors)
+        for (q in quadrants) {
+            val disabled = resolveFloatingNavCircleStyle(q, enabled = false, busy = false)
+            assertEquals(q.surface3, disabled.containerColor)
+            assertNull(disabled.border)
+            assertEquals(q.textFaint, disabled.iconTint)
+            assertEquals(BiliFloatingNavShadow.NONE, disabled.shadow)
+
+            val busy = resolveFloatingNavCircleStyle(q, enabled = true, busy = true)
+            assertEquals(q.card, busy.containerColor)
+            assertEquals(BorderStroke(if (q.isEditorial) 1.dp else 0.5.dp, q.border), busy.border)
+            assertEquals(BiliFloatingNavShadow.NONE, busy.shadow)
+
+            val highContrast = resolveFloatingNavCircleStyle(
+                q,
+                enabled = true,
+                busy = false,
+                highContrast = true
+            )
+            assertEquals(BorderStroke(1.dp, q.border), highContrast.border)
+            assertEquals(BiliFloatingNavShadow.NONE, highContrast.shadow)
+
+            val reducedTransparency = resolveFloatingNavCircleStyle(
+                q,
+                enabled = true,
+                busy = false,
+                reducedTransparency = true
+            )
+            assertEquals(BorderStroke(1.dp, q.border), reducedTransparency.border)
+            assertEquals(BiliFloatingNavShadow.NONE, reducedTransparency.shadow)
+        }
+
+        val stops = biliSubpageScrimColorStops(EditorialLightColors.canvas)
+        assertEquals(6, stops.size)
+        assertEquals(0.0f, stops[0].first, 0.0001f)
+        assertEquals(1.0f, stops[0].second.alpha, 0.005f)
+        assertEquals(0.34f, stops[1].first, 0.0001f)
+        assertEquals(1.0f, stops[1].second.alpha, 0.005f)
+        assertEquals(0.52f, stops[2].first, 0.0001f)
+        assertEquals(0.94f, stops[2].second.alpha, 0.005f)
+        assertEquals(0.70f, stops[3].first, 0.0001f)
+        assertEquals(0.72f, stops[3].second.alpha, 0.005f)
+        assertEquals(0.86f, stops[4].first, 0.0001f)
+        assertEquals(0.34f, stops[4].second.alpha, 0.005f)
+        assertEquals(1.0f, stops[5].first, 0.0001f)
+        assertEquals(0.0f, stops[5].second.alpha, 0.005f)
+        assertEquals(EditorialLightColors.canvas.red, stops[5].second.red, 0.005f)
+        assertEquals(20.dp, BiliSubpageScrimFadeTail)
+
+        val defaultDelegate: (Float, Float, Float) -> Float = { offset, size, containerSize ->
+            val trailingEdge = offset + size
+            when {
+                offset >= 0f && trailingEdge <= containerSize -> 0f
+                offset < 0f && trailingEdge > containerSize -> 0f
+                kotlin.math.abs(offset) < kotlin.math.abs(trailingEdge - containerSize) -> offset
+                else -> trailingEdge - containerSize
+            }
+        }
+        assertEquals(
+            -80f,
+            calculateTopOverlayBringIntoViewDistance(
+                offset = 40f,
+                size = 60f,
+                containerSize = 800f,
+                topInsetPx = 120f,
+                delegate = defaultDelegate
+            ),
+            0.01f
+        )
+        assertEquals(
+            0f,
+            calculateTopOverlayBringIntoViewDistance(
+                offset = 200f,
+                size = 60f,
+                containerSize = 800f,
+                topInsetPx = 120f,
+                delegate = defaultDelegate
+            ),
+            0.01f
+        )
+        assertEquals(
+            40f,
+            calculateTopOverlayBringIntoViewDistance(
+                offset = 760f,
+                size = 80f,
+                containerSize = 800f,
+                topInsetPx = 120f,
+                delegate = defaultDelegate
+            ),
+            0.01f
+        )
+        assertEquals(
+            0f,
+            calculateTopOverlayBringIntoViewDistance(
+                offset = 10f,
+                size = 40f,
+                containerSize = 100f,
+                topInsetPx = 120f,
+                delegate = defaultDelegate
+            ),
+            0.01f
+        )
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Test
+    fun subpageScaffoldAndFloatingNavButtonsEnforceTouchTargetsScrollAndFocusProtection() {
+        var backClicks = 0
+        var disabledClicks = 0
+        var busyClicks = 0
+        var capturedPadding: Dp = 0.dp
+        var capturedScrolled = false
+        var capturedBringIntoViewSpec: BringIntoViewSpec? = null
+
+        composeRule.setContent {
+            BiliScriptTheme(
+                mode = ReaderThemeMode.DARK,
+                palette = ReaderPalette.EDITORIAL
+            ) {
+                val listState = rememberLazyListState()
+                val isScrolled by remember {
+                    derivedStateOf {
+                        listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+                    }
+                }
+                capturedScrolled = isScrolled
+
+                BiliSubpageScaffold(
+                    title = "外观设置",
+                    isScrolled = isScrolled,
+                    onBack = { backClicks++ },
+                    backButtonTestTag = "subpage_back_btn",
+                    applyStatusBarPadding = false,
+                    trailing = {
+                        Row {
+                            BiliFloatingNavCircleButton(
+                                onClick = { disabledClicks++ },
+                                contentDescription = "不可用操作",
+                                enabled = false,
+                                icon = Icons.Outlined.Refresh,
+                                modifier = Modifier.testTag("subpage_disabled_btn")
+                            )
+                            BiliFloatingNavCircleButton(
+                                onClick = { busyClicks++ },
+                                contentDescription = "刷新列表",
+                                busy = true,
+                                icon = Icons.Outlined.Refresh,
+                                modifier = Modifier.testTag("subpage_busy_btn")
+                            )
+                        }
+                    },
+                    bottomBar = {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("subpage_bottom_bar")
+                        ) {
+                            Text("底部操作栏")
+                        }
+                    }
+                ) { topOverlayPadding ->
+                    capturedPadding = topOverlayPadding
+                    capturedBringIntoViewSpec = LocalBringIntoViewSpec.current
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(top = topOverlayPadding),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("subpage_list")
+                    ) {
+                        items(24) { index ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(72.dp)
+                                    .testTag("subpage_item_$index")
+                            ) {
+                                Text("条目 $index")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertTrue("Expected topOverlayPadding >= 52.dp, got $capturedPadding", capturedPadding >= 52.dp)
+        assertFalse(capturedScrolled)
+
+        val firstItemTop = composeRule.onNodeWithTag("subpage_item_0").getUnclippedBoundsInRoot().top
+        assertTrue("Expected first item top >= 52.dp to avoid header overlap, got $firstItemTop", firstItemTop >= 52.dp)
+
+        composeRule.onNodeWithText("外观设置").assertIsDisplayed()
+        composeRule.onNodeWithTag("subpage_bottom_bar").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("subpage_back_btn")
+            .assertWidthIsAtLeast(44.dp)
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, backClicks)
+
+        composeRule.onNodeWithTag("subpage_disabled_btn")
+            .assertWidthIsAtLeast(44.dp)
+            .assertHeightIsAtLeast(44.dp)
+            .assertIsNotEnabled()
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, disabledClicks)
+
+        composeRule.onNodeWithTag("subpage_busy_btn")
+            .assertWidthIsAtLeast(44.dp)
+            .assertHeightIsAtLeast(44.dp)
+            .assertIsNotEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "处理中"))
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, busyClicks)
+
+        val spec = capturedBringIntoViewSpec
+        assertNotNull(spec)
+        val scrollDelta = spec!!.calculateScrollDistance(
+            offset = 10f,
+            size = 48f,
+            containerSize = 1200f
+        )
+        assertTrue("Expected negative BringIntoView scroll delta to clear top overlay, got $scrollDelta", scrollDelta < 0f)
+
+        composeRule.onNodeWithTag("subpage_list").performTouchInput {
+            swipeUp(startY = height * 0.7f, endY = height * 0.15f, durationMillis = 160L)
+        }
+        composeRule.waitForIdle()
+        assertTrue("Expected list scroll under overlay to set isScrolled", capturedScrolled)
+    }
+
+    @Test
+    fun subpageScaffoldCustomLeadingOverridesDefaultBackButton() {
+        var defaultBackClicks = 0
+        var customLeadingClicks = 0
+
+        composeRule.setContent {
+            BiliScriptTheme(
+                mode = ReaderThemeMode.LIGHT,
+                palette = ReaderPalette.FLYME
+            ) {
+                BiliSubpageScaffold(
+                    title = "自定义返回",
+                    isScrolled = false,
+                    onBack = { defaultBackClicks++ },
+                    backButtonTestTag = "unused_default_back",
+                    applyStatusBarPadding = false,
+                    leading = {
+                        BiliFloatingBackButton(
+                            onClick = { customLeadingClicks++ },
+                            contentDescription = "返回阅读",
+                            modifier = Modifier.testTag("custom_leading_back")
+                        )
+                    }
+                ) { _ ->
+                    Box(modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("custom_leading_back")
+            .assertWidthIsAtLeast(44.dp)
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, customLeadingClicks)
+        assertEquals(0, defaultBackClicks)
+        composeRule.onNodeWithTag("unused_default_back").assertDoesNotExist()
     }
 
     @Test
