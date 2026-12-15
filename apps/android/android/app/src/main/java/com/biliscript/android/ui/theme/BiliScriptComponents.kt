@@ -3,6 +3,7 @@ package com.biliscript.android.ui.theme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -343,6 +345,8 @@ internal fun <T> BiliSegmentedControl(
                 .selectable(
                     selected = isSelected,
                     enabled = enabled,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
                     role = Role.Tab,
                     onClick = onTap
                 )

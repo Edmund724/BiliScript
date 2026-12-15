@@ -663,6 +663,10 @@ class DomainAndThemeTest {
         assertFalse(FlymeDarkColors.pillTrackHasShadow)
         assertFalse(EditorialLightColors.pillTrackHasShadow)
         assertFalse(EditorialDarkColors.pillTrackHasShadow)
+        assertEquals(Color(0xFF0F172A).copy(alpha = 0.08f), FlymeLightColors.pillIndicatorTop)
+        assertEquals(Color.Transparent, FlymeLightColors.pillIndicatorBorder)
+        assertEquals(Color(0xFFFFFFFF).copy(alpha = 0.13f), FlymeDarkColors.pillIndicatorTop)
+        assertEquals(Color.Transparent, FlymeDarkColors.pillIndicatorBorder)
 
         var selectedTab by mutableStateOf("subtitles")
 

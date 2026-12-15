@@ -3696,8 +3696,6 @@
 
 :is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-tabs > .biliscript-seg-indicator {
   transition: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 
 :is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-tabs > .biliscript-seg-glass {

@@ -4553,8 +4553,6 @@
     background: var(--pill-indicator-glass-bg, var(--pill-indicator-bg, var(--biliscript-reader-card)));
     border: 1px solid var(--pill-indicator-border, transparent);
     box-shadow: var(--pill-indicator-shadow);
-    -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(12px) saturate(1.35));
-    backdrop-filter: var(--biliscript-reader-glass-filter, blur(12px) saturate(1.35));
     pointer-events: none;
     z-index: 1;
     transform-origin: center center;
@@ -6454,11 +6452,6 @@
   }
 
   @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-    .chat-note-draft-mode-group > .biliscript-seg-indicator {
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
-
     .chat-note-draft-mode-group > .biliscript-seg-glass {
       display: none;
     }
@@ -6596,11 +6589,6 @@
   }
 }
 
-#biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-reading-chat .chat-note-draft-mode-group > .biliscript-seg-indicator {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
 #biliscript-reading-view[data-biliscript-reduce-transparency="1"] .biliscript-reading-chat .chat-note-draft-mode-group > .biliscript-seg-glass {
   display: none;
 }
@@ -6676,8 +6664,6 @@
 
 :is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-chat .chat-note-draft-mode-group > .biliscript-seg-indicator {
   transition: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 
 :is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-chat .chat-note-draft-mode-group > .biliscript-seg-glass {

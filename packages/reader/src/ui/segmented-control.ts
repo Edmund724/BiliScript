@@ -66,6 +66,9 @@ const PROJECTION_DECEL = 0.992;
 const POSITION_EPSILON = 0.45;
 const VELOCITY_EPSILON = 6.0;
 const PRESS_EPSILON = 0.015;
+const GLASS_EPSILON = 0.012;
+const GLASS_ACTIVE_THRESHOLD = 0.004;
+const GLASS_SNAP_THRESHOLD = 0.005;
 const VELOCITY_WINDOW_MS = 85;
 const LIGHT_FALLBACK_BACKDROP = "rgb(248, 251, 255)";
 const DARK_FALLBACK_BACKDROP = "rgb(22, 29, 41)";
@@ -197,8 +200,12 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
   let press = 0;
   let pressTarget = 0;
+  let glassAmount = 0;
+  let glassTarget = 0;
 
   let pointerDown = false;
+  let pointerDownOnPill = false;
+  let lastSelectByKeyboard = false;
   let activePointerId: number | null = null;
   let dragging = false;
   let startClientX = 0;
@@ -366,6 +373,15 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const currentWin = getWin();
     const dark = resolveIsDarkTheme(tablist);
     const trackStyle = currentWin.getComputedStyle(tablist);
+    const indicatorStyle = indicator ? currentWin.getComputedStyle(indicator) : null;
+    const restIndicatorFill =
+      indicatorStyle?.backgroundColor &&
+      indicatorStyle.backgroundColor !== "rgba(0, 0, 0, 0)" &&
+      indicatorStyle.backgroundColor !== "transparent"
+        ? indicatorStyle.backgroundColor
+        : dark
+          ? "rgba(255, 255, 255, 0.13)"
+          : "rgba(15, 23, 42, 0.08)";
     const activeTab = m.tabs[resolveClampedActiveIndex(m.tabs.length)] ?? m.tabs[0];
     if (!activeTab) {
       return {
@@ -380,6 +396,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
         textColor: dark ? "rgb(234, 236, 239)" : "rgb(11, 12, 16)",
         trackFill: dark ? "rgba(255, 255, 255, 0.06)" : "rgba(255, 255, 255, 0.85)",
         trackStroke: dark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.08)",
+        restIndicatorFill,
         backdropColor: resolveBackdropColor(tablist, currentWin, dark),
         tabs: []
       };
@@ -434,19 +451,30 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       textColor,
       trackFill,
       trackStroke,
+      restIndicatorFill,
       backdropColor: resolveBackdropColor(tablist, currentWin, dark),
       tabs: tabsSpec
     };
+  }
+
+  function updateDomIndicator(stretchX: number, stretchY: number): void {
+    const left = currentX - currentW * 0.5;
+    if (indicator) {
+      indicator.style.width = `${currentW}px`;
+      indicator.style.transform = `translate3d(${left.toFixed(2)}px, 0, 0) scaleX(${stretchX.toFixed(4)}) scaleY(${stretchY.toFixed(4)})`;
+    }
   }
 
   function applyVisualFrame(m: SlotMetrics): void {
     const vNorm = clamp(renderVelNorm, -1, 1);
     const absV = Math.abs(vNorm);
     const reduced = isMotionSuppressed();
-    const stretchX = reduced ? 1 : 1 + 0.20 * absV + 0.025 * press;
-    const stretchY = reduced ? 1 : 1 - 0.05 * absV - 0.03 * press;
+    const g = reduced ? 0 : clamp(glassAmount, 0, 1);
+    const shouldUseGlass =
+      !reduced &&
+      (g > GLASS_ACTIVE_THRESHOLD || glassTarget > GLASS_ACTIVE_THRESHOLD || dragging || pointerDownOnPill);
 
-    if (canUseWebGL()) {
+    if (shouldUseGlass && canUseWebGL()) {
       const renderer = ensureGlRenderer();
       if (renderer) {
         let ready = !glSceneDirty;
@@ -458,15 +486,16 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
           }
         }
         if (ready) {
-          const baseHalfW = currentW * 0.5 + Math.min(2.0, Math.max(0, m.padY * 0.5));
-          const baseHalfH = Math.max(4, m.trackHeight * 0.5 - 1.0);
+          const baseHalfW = currentW * 0.5;
+          const baseHalfH = Math.max(4, m.slotHeight * 0.5);
           const ok = renderer.render({
             centerX: currentX,
             centerY: m.slotCenterYs[0] ?? m.trackHeight * 0.5,
-            halfWidth: Math.max(4, baseHalfW * stretchX),
-            halfHeight: Math.max(4, baseHalfH * stretchY),
-            velocityNorm: reduced ? 0 : vNorm,
-            pressAmount: press
+            halfWidth: Math.max(4, baseHalfW * (1 + 0.10 * g) * (1 + 0.12 * absV * g)),
+            halfHeight: Math.max(4, baseHalfH * (1 + 0.30 * g) * (1 - 0.04 * absV * g)),
+            velocityNorm: vNorm,
+            pressAmount: press,
+            glassAmount: g
           });
           if (ok) {
             setGlActive(true);
@@ -476,11 +505,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       }
     }
 
-    const left = currentX - currentW * 0.5;
-    if (indicator) {
-      indicator.style.width = `${currentW}px`;
-      indicator.style.transform = `translate3d(${left.toFixed(2)}px, 0, 0) scaleX(${stretchX.toFixed(4)}) scaleY(${stretchY.toFixed(4)})`;
-    }
+    const stretchX = reduced ? 1 : 1 + 0.20 * absV + 0.025 * press;
+    const stretchY = reduced ? 1 : 1 - 0.05 * absV - 0.03 * press;
+    updateDomIndicator(stretchX, stretchY);
     setGlActive(false);
   }
 
@@ -537,6 +564,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       renderVelNorm = 0;
       press = 0;
       pressTarget = 0;
+      glassAmount = 0;
+      glassTarget = 0;
+      pointerDownOnPill = false;
       applyVisualFrame(m);
       return;
     }
@@ -581,26 +611,45 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       renderVelNorm = 0;
     }
 
+    const traveling = !dragging && Math.abs(targetX - currentX) > Math.max(targetW * 0.08, 6);
+    glassTarget = dragging || pointerDownOnPill || traveling ? 1 : 0;
+    const glassRate = 1 - Math.exp(-(glassTarget > glassAmount ? 32 : 26) * dt);
+    glassAmount += (glassTarget - glassAmount) * glassRate;
+    if (glassTarget === 0 && glassAmount < GLASS_SNAP_THRESHOLD) {
+      glassAmount = 0;
+    } else if (glassTarget === 1 && 1 - glassAmount < GLASS_SNAP_THRESHOLD) {
+      glassAmount = 1;
+    }
+
     const posDone = !dragging && Math.abs(targetX - currentX) < POSITION_EPSILON;
     const dragFollowDone = dragging && Math.abs(dragTargetX - currentX) < POSITION_EPSILON;
     const velDone = Math.abs(velocityX) < VELOCITY_EPSILON && Math.abs(renderVelNorm) < 0.012;
     const widthDone = Math.abs(targetW - currentW) < 0.25;
     const pressSettled = Math.abs(press - pressTarget) < PRESS_EPSILON;
     const pressDone = !pointerDown && pressSettled && press < PRESS_EPSILON;
+    const glassNeedsSettle = glActive || canUseWebGL();
+    const glassSettled = !glassNeedsSettle || Math.abs(glassAmount - glassTarget) < GLASS_EPSILON;
+    const glassDone = !glassNeedsSettle
+      ? true
+      : !pointerDownOnPill && !dragging && Math.abs(glassAmount - glassTarget) < GLASS_EPSILON && glassAmount < GLASS_EPSILON;
 
-    if (posDone && velDone && widthDone && pressDone) {
+    if (posDone && velDone && widthDone && pressDone && glassDone) {
       currentX = targetX;
       currentW = targetW;
       velocityX = 0;
       renderVelNorm = 0;
       press = 0;
-      applyVisualFrame(m);
+      pressTarget = 0;
+      glassAmount = 0;
+      glassTarget = 0;
+      updateDomIndicator(1, 1);
+      setGlActive(false);
       return;
     }
 
     applyVisualFrame(m);
 
-    if ((dragging ? dragFollowDone : posDone) && velDone && widthDone && pressSettled) {
+    if ((dragging ? dragFollowDone : posDone) && velDone && widthDone && pressSettled && glassSettled) {
       return;
     }
 
@@ -641,11 +690,18 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     targetX = nextX;
     targetW = nextW;
 
+    const fromKeyboard = lastSelectByKeyboard;
+    lastSelectByKeyboard = false;
     const shouldAnimate =
       animate &&
+      !fromKeyboard &&
       initializedPosition &&
       !isMotionSuppressed() &&
-      (Math.abs(nextX - currentX) > POSITION_EPSILON || Math.abs(nextW - currentW) > 0.5 || Math.abs(velocityX) > VELOCITY_EPSILON);
+      (Math.abs(nextX - currentX) > POSITION_EPSILON ||
+        Math.abs(nextW - currentW) > 0.5 ||
+        Math.abs(velocityX) > VELOCITY_EPSILON ||
+        press > PRESS_EPSILON ||
+        glassAmount > GLASS_ACTIVE_THRESHOLD);
 
     if (!shouldAnimate) {
       stopLoop();
@@ -656,6 +712,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       renderVelNorm = 0;
       press = 0;
       pressTarget = 0;
+      glassAmount = 0;
+      glassTarget = 0;
+      pointerDownOnPill = false;
       motionMode = "click";
       activeSpring = CLICK_SPRING;
       initializedPosition = true;
@@ -729,6 +788,8 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const localX = (event.clientX - trackRect.left) / m.scaleX;
 
     pointerDown = true;
+    pointerDownOnPill = false;
+    lastSelectByKeyboard = false;
     activePointerId = event.pointerId;
     dragging = false;
     startClientX = event.clientX;
@@ -739,7 +800,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     dragTargetX = currentX;
 
     if (onPill && !isMotionSuppressed()) {
+      pointerDownOnPill = true;
       pressTarget = 1;
+      glassTarget = 1;
       startLoop();
     }
   }
@@ -756,6 +819,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       dragging = true;
       motionMode = "drag";
       pressTarget = 1;
+      glassTarget = 1;
       tablist.setAttribute("data-seg-dragging", "1");
       try {
         tablist.setPointerCapture(event.pointerId);
@@ -803,6 +867,8 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
         currentW = nearestWidth;
       }
       renderVelNorm = 0;
+      glassAmount = 0;
+      glassTarget = 0;
       applyVisualFrame(m);
     } else {
       startLoop();
@@ -813,6 +879,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     if (!pointerDown || event.pointerId !== activePointerId) return;
     const wasDragging = dragging;
     pointerDown = false;
+    pointerDownOnPill = false;
     dragging = false;
     activePointerId = null;
     pressTarget = 0;
@@ -828,8 +895,15 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
     const m = metrics ?? measure();
     if (!wasDragging || !m || m.tabs.length === 0) {
-      if (!isReducedMotion() && m && press > PRESS_EPSILON) {
-        startLoop();
+      glassTarget = 0;
+      if (m && (press > PRESS_EPSILON || glassAmount > GLASS_ACTIVE_THRESHOLD || glActive)) {
+        if (isMotionSuppressed()) {
+          press = 0;
+          glassAmount = 0;
+          applyVisualFrame(m);
+        } else {
+          startLoop();
+        }
       }
       return;
     }
@@ -870,6 +944,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       velocityX = 0;
       renderVelNorm = 0;
       press = 0;
+      pressTarget = 0;
+      glassAmount = 0;
+      glassTarget = 0;
       applyVisualFrame(m);
     } else {
       startLoop();
@@ -916,6 +993,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
     event.preventDefault();
     if (nextIndex !== activeIdx) {
+      lastSelectByKeyboard = true;
       onSelect(nextIndex, { moveFocus: true, source: "keyboard" });
     } else {
       tabs[nextIndex]?.focus({ preventScroll: true });
@@ -1016,7 +1094,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     void initialDoc.fonts.ready.then(() => {
       if (destroyed) return;
       glSceneDirty = true;
-      if (!dragging && metrics) {
+      if (!dragging && metrics && (glActive || glassAmount > GLASS_ACTIVE_THRESHOLD)) {
         applyVisualFrame(metrics);
       }
     });

@@ -25,6 +25,7 @@ export interface SegmentedGlassScene {
   textColor: string;
   trackFill: string;
   trackStroke: string;
+  restIndicatorFill: string;
   backdropColor: string;
   tabs: SegmentedGlassTabSpec[];
 }
@@ -36,6 +37,7 @@ export interface SegmentedGlassFrame {
   halfHeight: number;
   velocityNorm: number;
   pressAmount: number;
+  glassAmount: number;
 }
 
 export interface SegmentedGlassRenderer {
@@ -66,6 +68,7 @@ const GLASS_LENS_FS = `#version 300 es
   out vec4 outColor;
 
   uniform sampler2D u_tex;
+  uniform sampler2D u_fgTex;
   uniform vec2 u_res;
   uniform vec2 u_center;
   uniform vec2 u_halfSize;
@@ -75,6 +78,8 @@ const GLASS_LENS_FS = `#version 300 es
   uniform float u_glyphHalfH;
   uniform float u_press;
   uniform float u_dark;
+  uniform float u_glass;
+  uniform vec3 u_restColor;
 
   float sdRoundedBox(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + vec2(r);
@@ -88,55 +93,36 @@ const GLASS_LENS_FS = `#version 300 es
     return len > 1e-4 ? (q / len) : vec2(0.0, 1.0);
   }
 
-  // Soft diffused sky-blue radial aura behind active lens position
-  vec3 sampleWithAura(vec2 uv) {
-    vec3 base = texture(u_tex, uv).rgb;
-    vec2 px = uv * u_res;
-    vec2 rel = (px - u_center) / max(vec2(u_halfSize.x * 1.9, u_halfSize.y * 2.5), vec2(1.0));
-    float aura = exp(-dot(rel, rel) * 1.15);
-    vec3 skyTint = mix(vec3(0.376, 0.647, 0.980), vec3(0.220, 0.741, 0.973), 0.55);
-    float lum = dot(base, vec3(0.299, 0.587, 0.114));
-    // Apply softly to background surfaces while keeping foreground text legible
-    float surfaceMask = mix(smoothstep(0.18, 0.88, lum), smoothstep(0.72, 0.14, lum), u_dark);
-    float auraMix = mix(0.24, 0.20, u_dark);
-    return mix(base, mix(base, skyTint, auraMix), aura * surfaceMask);
-  }
-
   void main() {
     vec2 px = v_uv * u_res;
     vec2 p = px - u_center;
+
+    float g = clamp(u_glass, 0.0, 1.0);
+    float frost = 1.0 - g;
 
     float r = min(u_halfSize.x, u_halfSize.y);
     float halfLen = max(0.0, u_halfSize.x - r);
     float d = sdRoundedBox(p, u_halfSize, r);
 
-    // Outer localized sky-blue radial aura with soft fade before canvas bounds
     vec2 edgeDist = min(px, u_res - px);
     float canvasFade = smoothstep(0.0, max(6.0, 10.0 * u_dpr), min(edgeDist.x, edgeDist.y));
-    vec2 relOuter = p / max(vec2(u_halfSize.x * 1.38, u_halfSize.y * 1.48), vec2(1.0));
-    float outerAura = exp(-dot(relOuter, relOuter) * 1.65) * canvasFade;
-    vec3 skyTint = mix(vec3(0.376, 0.647, 0.980), vec3(0.220, 0.741, 0.973), 0.55);
-    float auraAlpha = outerAura * mix(0.14, 0.12, u_dark);
 
-    // Soft diffused floating drop shadow matching reference geometry
     float speedAmt = clamp(abs(u_vel), 0.0, 1.0);
     float lift = max(0.0, 1.0 - u_press * 0.42);
-    vec2 shadowShift = vec2(2.0, -(10.0 + speedAmt * 4.5) * lift) * u_scale;
+    vec2 shadowShift = vec2(1.5, -(8.0 + speedAmt * 4.0) * lift) * u_scale;
     float dShadow = sdRoundedBox(p - shadowShift, u_halfSize * vec2(0.97, 0.94), r * 0.94);
-    float softShadow = 1.0 - smoothstep(-6.0 * u_scale, (28.0 + speedAmt * 10.0) * u_scale, dShadow);
-    float contactShadow = 1.0 - smoothstep(-2.0 * u_scale, 9.0 * u_scale, dShadow + 3.0 * u_scale);
+    float softShadow = 1.0 - smoothstep(-5.0 * u_scale, (24.0 + speedAmt * 9.0) * u_scale, dShadow);
+    float contactShadow = 1.0 - smoothstep(-2.0 * u_scale, 8.0 * u_scale, dShadow + 2.5 * u_scale);
 
-    float lightShadowAmt = clamp(softShadow * 0.34 + contactShadow * 0.14, 0.0, 1.0);
-    vec3 shadowColor = mix(vec3(0.0, 0.375, 0.79), vec3(0.0, 0.02, 0.06), u_dark);
+    float lightShadowAmt = clamp(softShadow * 0.28 + contactShadow * 0.14, 0.0, 1.0);
+    vec3 shadowColor = mix(vec3(0.06, 0.09, 0.16), vec3(0.0, 0.01, 0.03), u_dark);
     float shadowAlpha = mix(
       lightShadowAmt * 0.24,
-      clamp(softShadow * 0.38 + contactShadow * 0.22, 0.0, 0.85),
+      clamp(softShadow * 0.36 + contactShadow * 0.20, 0.0, 0.78),
       u_dark
-    ) * canvasFade;
+    ) * canvasFade * g;
 
-    // Premultiplied source-over: drop shadow over outer sky-blue aura
-    vec4 outerPremul = vec4(skyTint * auraAlpha, auraAlpha);
-    outerPremul = vec4(shadowColor * shadowAlpha, shadowAlpha) + outerPremul * (1.0 - shadowAlpha);
+    vec4 outerPremul = vec4(shadowColor * shadowAlpha, shadowAlpha);
 
     float aa = max(1.0, 1.15 * u_scale);
     float inside = 1.0 - smoothstep(-aa, aa, d);
@@ -150,57 +136,58 @@ const GLASS_LENS_FS = `#version 300 es
     }
 
     vec2 grad = gradCapsule(p, halfLen);
-    float bezelW = max(1.0, r * 0.78);
+    float bezelW = max(1.0, r * 0.56);
     float edgeT = clamp(1.0 + d / bezelW, 0.0, 1.0);
 
-    // True optical convex rim refraction + subtle interior magnification
-    // Clamp vertical rim pull strictly outside the centered glyph band so tall CJK text never folds into top/bottom reflections
-    float rimProfile = pow(edgeT, 2.05);
-    float horizDisp = (26.0 + speedAmt * 6.0) * u_scale;
+    // Clamp vertical rim pull outside the centered glyph band so tall CJK text does not fold into top/bottom reflections.
+    float rimProfile = pow(edgeT, 2.75);
+    float horizDisp = (14.0 + speedAmt * 4.0) * u_scale * g;
     float vertClear = max(0.0, r - u_glyphHalfH - 3.5 * u_dpr);
-    float vertMaxDisp = max(0.0, vertClear / 1.12 - r * 0.075);
+    float vertMaxDisp = max(0.0, vertClear / 1.04 - r * 0.065) * g;
     float vertDisp = min(horizDisp, vertMaxDisp);
     vec2 rimRefract = -grad * rimProfile * vec2(horizDisp, vertDisp) / u_res;
-    vec2 coreMag = -p * 0.075 / u_res;
+    vec2 coreMag = -p * (0.065 * g) / u_res;
 
-    // Exact RGB chromatic dispersion (1.12 / 1.00 / 0.88) on the curved rim while keeping centered text sharp
-    vec2 uvR = clamp(v_uv + coreMag + rimRefract * 1.12, 0.001, 0.999);
-    vec2 uvG = clamp(v_uv + coreMag + rimRefract * 1.00, 0.001, 0.999);
-    vec2 uvB = clamp(v_uv + coreMag + rimRefract * 0.88, 0.001, 0.999);
+    vec2 uvR = clamp(v_uv + coreMag + rimRefract * (1.0 + 0.036 * g), 0.001, 0.999);
+    vec2 uvG = clamp(v_uv + coreMag + rimRefract, 0.001, 0.999);
+    vec2 uvB = clamp(v_uv + coreMag + rimRefract * (1.0 - 0.036 * g), 0.001, 0.999);
 
     vec3 refracted;
-    refracted.r = sampleWithAura(uvR).r;
-    refracted.g = sampleWithAura(uvG).g;
-    refracted.b = sampleWithAura(uvB).b;
+    refracted.r = texture(u_tex, uvR).r;
+    refracted.g = texture(u_tex, uvG).g;
+    refracted.b = texture(u_tex, uvB).b;
 
-    // Cool crystalline glass body tint & subtle top specular sheen
-    vec3 lightBody = refracted * vec3(0.95, 0.99, 1.03) + vec3(0.015, 0.045, 0.075);
-    vec3 darkBody = refracted * vec3(1.04, 1.09, 1.16) + vec3(0.025, 0.045, 0.075);
-    vec3 glass = mix(refracted, mix(lightBody, darkBody, u_dark), mix(0.28, 0.30, u_dark));
+    vec3 lightBody = refracted * vec3(1.01, 1.015, 1.02) + vec3(0.025, 0.028, 0.035);
+    vec3 darkBody = refracted * vec3(1.06, 1.07, 1.09) + vec3(0.035, 0.038, 0.045);
+    vec3 glass = mix(refracted, mix(lightBody, darkBody, u_dark), mix(0.24, 0.28, u_dark) * g);
+
+    float strokeBand = smoothstep(0.90, 0.99, edgeT);
+    float innerShade = smoothstep(0.55, 0.92, edgeT) * (1.0 - strokeBand);
+    glass *= 1.0 - innerShade * mix(0.045, 0.0, u_dark) * g;
 
     vec2 normP = p / max(u_halfSize, vec2(1.0));
-    float topSheen = smoothstep(0.85, -0.55, normP.x * 0.35 - normP.y * 0.95) * (1.0 - edgeT * 0.45);
-    glass = mix(glass, vec3(1.0), topSheen * mix(0.19, 0.11, u_dark));
+    float topSheen = (1.0 - smoothstep(-0.55, 0.85, normP.x * 0.35 - normP.y * 0.95)) * (1.0 - edgeT * 0.45);
+    glass = mix(glass, vec3(1.0), topSheen * mix(0.20, 0.12, u_dark) * g);
 
-    // Dual-direction Fresnel rim highlights
     float rimBand = pow(edgeT, 3.2);
     vec2 dirA = normalize(vec2(-0.60, 0.80));
     vec2 dirB = normalize(vec2( 0.60, -0.80));
     float fresnelA = pow(max(0.0, dot(grad, dirA)), 1.45) * rimBand;
     float fresnelB = pow(max(0.0, dot(grad, dirB)), 1.75) * rimBand;
 
-    glass = mix(glass, vec3(0.99, 0.995, 1.0), clamp(fresnelA * mix(0.94, 0.56, u_dark), 0.0, 1.0));
-    glass += mix(vec3(0.220, 0.741, 0.973), vec3(0.28, 0.72, 1.0), u_dark) * fresnelB * mix(0.58, 0.44, u_dark);
+    glass = mix(glass, vec3(1.0), clamp(fresnelA * mix(0.95, 0.60, u_dark) * g, 0.0, 1.0));
+    glass += mix(vec3(0.88, 0.94, 1.0), vec3(0.74, 0.84, 0.98), u_dark) * fresnelB * mix(0.32, 0.26, u_dark) * g;
 
-    // Crisp optical contour bevel
-    float strokeBand = smoothstep(0.90, 0.99, edgeT);
     float lightBias = clamp(dot(grad, dirA) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 contourLight = mix(vec3(0.58, 0.74, 0.92), vec3(1.0), lightBias);
-    vec3 contourDark = mix(vec3(0.26, 0.44, 0.64), vec3(0.86, 0.93, 1.0), lightBias);
-    glass = mix(glass, mix(contourLight, contourDark, u_dark), strokeBand * mix(0.58, 0.48, u_dark));
+    vec3 contourLight = mix(vec3(0.76, 0.80, 0.86), vec3(1.0), lightBias);
+    vec3 contourDark = mix(vec3(0.38, 0.42, 0.48), vec3(0.90, 0.94, 0.99), lightBias);
+    glass = mix(glass, mix(contourLight, contourDark, u_dark), strokeBand * mix(0.56, 0.48, u_dark) * g);
+
+    glass = mix(glass, u_restColor, frost);
+    vec4 fg = texture(u_fgTex, v_uv);
+    glass = mix(glass, fg.rgb, fg.a * frost);
     glass = clamp(glass, 0.0, 1.0);
 
-    // Premultiplied source-over: glass capsule over outer shadow + aura
     vec4 finalPremul = vec4(glass * inside, inside) + outerPremul * (1.0 - inside);
     outColor = clamp(finalPremul, 0.0, 1.0);
   }
@@ -262,6 +249,46 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
+function drawTabLabels(ctx: CanvasRenderingContext2D, scene: SegmentedGlassScene): void {
+  ctx.font = scene.font;
+  ctx.fillStyle = scene.textColor;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const textYOffset = 0.5 * (scene.trackHeight / 86.0);
+  for (const tab of scene.tabs) {
+    if (!tab.label) continue;
+    ctx.fillText(
+      tab.label,
+      SEGMENTED_GLASS_BLEED.left + tab.centerX,
+      SEGMENTED_GLASS_BLEED.top + tab.centerY + textYOffset
+    );
+  }
+}
+
+function resolveRestColorRgb(doc: Document, scene: SegmentedGlassScene): [number, number, number] {
+  const fallback: [number, number, number] = scene.dark ? [0.22, 0.24, 0.27] : [0.92, 0.93, 0.94];
+  try {
+    const sample = doc.createElement("canvas");
+    sample.width = 1;
+    sample.height = 1;
+    const ctx = sample.getContext("2d");
+    if (!ctx || typeof ctx.getImageData !== "function") return fallback;
+    ctx.fillStyle = scene.dark ? "#161d29" : "#f8fbff";
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.fillStyle = scene.backdropColor;
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.fillStyle = scene.trackFill;
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.fillStyle = scene.restIndicatorFill;
+    ctx.fillRect(0, 0, 1, 1);
+    const data = ctx.getImageData(0, 0, 1, 1).data;
+    if (!data || data.length < 4 || (data[3] ?? 0) === 0) return fallback;
+    return [(data[0] ?? 0) / 255, (data[1] ?? 0) / 255, (data[2] ?? 0) / 255];
+  } catch {
+    return fallback;
+  }
+}
+
 function buildSceneKey(scene: SegmentedGlassScene, dpr: number): string {
   const tabsKey = scene.tabs
     .map((tab) => `${tab.label}:${tab.centerX.toFixed(1)},${tab.centerY.toFixed(1)}`)
@@ -279,6 +306,7 @@ function buildSceneKey(scene: SegmentedGlassScene, dpr: number): string {
     scene.textColor,
     scene.trackFill,
     scene.trackStroke,
+    scene.restIndicatorFill,
     scene.backdropColor,
     tabsKey
   ].join(";");
@@ -293,7 +321,9 @@ export function createSegmentedGlassRenderer(
   let program: WebGLProgram | null = null;
   let vao: WebGLVertexArrayObject | null = null;
   let bgTex: WebGLTexture | null = null;
+  let fgTex: WebGLTexture | null = null;
   let uTex: WebGLUniformLocation | null = null;
+  let uFgTex: WebGLUniformLocation | null = null;
   let uRes: WebGLUniformLocation | null = null;
   let uCenter: WebGLUniformLocation | null = null;
   let uHalfSize: WebGLUniformLocation | null = null;
@@ -303,6 +333,8 @@ export function createSegmentedGlassRenderer(
   let uGlyphHalfH: WebGLUniformLocation | null = null;
   let uPress: WebGLUniformLocation | null = null;
   let uDark: WebGLUniformLocation | null = null;
+  let uGlass: WebGLUniformLocation | null = null;
+  let uRestColor: WebGLUniformLocation | null = null;
 
   let destroyed = false;
   let contextLost = false;
@@ -315,6 +347,7 @@ export function createSegmentedGlassRenderer(
   let currentDark = false;
   let currentTrackHeightPx = 86;
   let currentGlyphHalfHPx = 8;
+  let restColorRgb: [number, number, number] = [0.92, 0.93, 0.94];
 
   try {
     const context = canvas.getContext("webgl2", {
@@ -334,6 +367,7 @@ export function createSegmentedGlassRenderer(
         program = compiled;
         vao = createdVao;
         uTex = gl.getUniformLocation(program, "u_tex");
+        uFgTex = gl.getUniformLocation(program, "u_fgTex");
         uRes = gl.getUniformLocation(program, "u_res");
         uCenter = gl.getUniformLocation(program, "u_center");
         uHalfSize = gl.getUniformLocation(program, "u_halfSize");
@@ -343,6 +377,8 @@ export function createSegmentedGlassRenderer(
         uGlyphHalfH = gl.getUniformLocation(program, "u_glyphHalfH");
         uPress = gl.getUniformLocation(program, "u_press");
         uDark = gl.getUniformLocation(program, "u_dark");
+        uGlass = gl.getUniformLocation(program, "u_glass");
+        uRestColor = gl.getUniformLocation(program, "u_restColor");
         gl.disable(gl.DEPTH_TEST);
         gl.disable(gl.BLEND);
         supported = true;
@@ -362,14 +398,10 @@ export function createSegmentedGlassRenderer(
   };
   canvas.addEventListener("webglcontextlost", handleContextLost);
 
-  function uploadTexture(source: HTMLCanvasElement): boolean {
-    if (!gl || destroyed || contextLost) return false;
-    if (bgTex) {
-      gl.deleteTexture(bgTex);
-      bgTex = null;
-    }
+  function createUploadedTexture(source: HTMLCanvasElement): WebGLTexture | null {
+    if (!gl || destroyed || contextLost) return null;
     const tex = gl.createTexture();
-    if (!tex) return false;
+    if (!tex) return null;
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -377,8 +409,7 @@ export function createSegmentedGlassRenderer(
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    bgTex = tex;
-    return true;
+    return tex;
   }
 
   function syncBackdrop(scene: SegmentedGlassScene): boolean {
@@ -387,7 +418,7 @@ export function createSegmentedGlassRenderer(
 
     const dpr = Math.min(Math.max(win.devicePixelRatio || 1, 1), 2);
     const key = buildSceneKey(scene, dpr);
-    if (key === lastSceneKey && bgTex) return true;
+    if (key === lastSceneKey && bgTex && fgTex) return true;
 
     const totalCssW = scene.trackWidth + SEGMENTED_GLASS_BLEED.left + SEGMENTED_GLASS_BLEED.right;
     const totalCssH = scene.trackHeight + SEGMENTED_GLASS_BLEED.top + SEGMENTED_GLASS_BLEED.bottom;
@@ -442,29 +473,39 @@ export function createSegmentedGlassRenderer(
       ctx.stroke();
     }
 
-    ctx.font = scene.font;
-    ctx.fillStyle = scene.textColor;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const textYOffset = 0.5 * (scene.trackHeight / 86.0);
-    for (const tab of scene.tabs) {
-      if (!tab.label) continue;
-      ctx.fillText(
-        tab.label,
-        SEGMENTED_GLASS_BLEED.left + tab.centerX,
-        SEGMENTED_GLASS_BLEED.top + tab.centerY + textYOffset
-      );
-    }
+    drawTabLabels(ctx, scene);
     ctx.restore();
 
+    const fgOffscreen = doc.createElement("canvas");
+    fgOffscreen.width = targetPxW;
+    fgOffscreen.height = targetPxH;
+    const fgCtx = fgOffscreen.getContext("2d");
+    if (!fgCtx) return false;
+
+    fgCtx.save();
+    fgCtx.scale(dpr, dpr);
+    drawTabLabels(fgCtx, scene);
+    fgCtx.restore();
+
     gl.viewport(0, 0, pixelWidth, pixelHeight);
-    if (!uploadTexture(offscreen)) return false;
+    const nextBgTex = createUploadedTexture(offscreen);
+    if (!nextBgTex) return false;
+    const nextFgTex = createUploadedTexture(fgOffscreen);
+    if (!nextFgTex) {
+      gl.deleteTexture(nextBgTex);
+      return false;
+    }
+    if (bgTex) gl.deleteTexture(bgTex);
+    if (fgTex) gl.deleteTexture(fgTex);
+    bgTex = nextBgTex;
+    fgTex = nextFgTex;
+    restColorRgb = resolveRestColorRgb(doc, scene);
     lastSceneKey = key;
     return true;
   }
 
   function render(frame: SegmentedGlassFrame): boolean {
-    if (!supported || !gl || !program || !vao || !bgTex || destroyed || contextLost) return false;
+    if (!supported || !gl || !program || !vao || !bgTex || !fgTex || destroyed || contextLost) return false;
 
     const lensX = (SEGMENTED_GLASS_BLEED.left + frame.centerX) * currentDpr;
     const lensY = (cssHeight - (SEGMENTED_GLASS_BLEED.top + frame.centerY)) * currentDpr;
@@ -481,6 +522,9 @@ export function createSegmentedGlassRenderer(
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, bgTex);
     gl.uniform1i(uTex, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, fgTex);
+    gl.uniform1i(uFgTex, 1);
     gl.uniform2f(uRes, pixelWidth, pixelHeight);
     gl.uniform2f(uCenter, lensX, lensY);
     gl.uniform2f(uHalfSize, halfW, halfH);
@@ -490,6 +534,8 @@ export function createSegmentedGlassRenderer(
     gl.uniform1f(uGlyphHalfH, currentGlyphHalfHPx);
     gl.uniform1f(uPress, frame.pressAmount);
     gl.uniform1f(uDark, currentDark ? 1.0 : 0.0);
+    gl.uniform1f(uGlass, frame.glassAmount);
+    gl.uniform3f(uRestColor, restColorRgb[0], restColorRgb[1], restColorRgb[2]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return true;
   }
@@ -508,6 +554,7 @@ export function createSegmentedGlassRenderer(
     if (gl && !contextLost) {
       try {
         if (bgTex) gl.deleteTexture(bgTex);
+        if (fgTex) gl.deleteTexture(fgTex);
         if (vao) gl.deleteVertexArray(vao);
         if (program) gl.deleteProgram(program);
         gl.getExtension("WEBGL_lose_context")?.loseContext();
@@ -515,6 +562,7 @@ export function createSegmentedGlassRenderer(
       }
     }
     bgTex = null;
+    fgTex = null;
     vao = null;
     program = null;
     gl = null;

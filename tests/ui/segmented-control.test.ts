@@ -293,9 +293,11 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
     }
   });
 
-  it("WebGL2 可用时挂载静置与动画落定后均保持液态玻璃激活且停帧无空转", () => {
+  it("WebGL2 可用时挂载静置关闭液态玻璃，点击切换与拖拽期间激活并在落定后回缩清理", () => {
     const raf = createFakeRaf();
     const drawArrays = vi.fn();
+    const uGlassValues: number[] = [];
+    const uGlassLoc = { name: "u_glass" };
     const fakeGl = {
       VERTEX_SHADER: 0x8b31,
       FRAGMENT_SHADER: 0x8b30,
@@ -304,6 +306,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       DEPTH_TEST: 0x0b71,
       BLEND: 0x0be2,
       TEXTURE0: 0x84c0,
+      TEXTURE1: 0x84c1,
       TEXTURE_2D: 0x0de1,
       UNPACK_FLIP_Y_WEBGL: 0x9240,
       TEXTURE_WRAP_S: 0x2802,
@@ -328,7 +331,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       deleteProgram: vi.fn(),
       createVertexArray: vi.fn(() => ({})),
       deleteVertexArray: vi.fn(),
-      getUniformLocation: vi.fn(() => ({})),
+      getUniformLocation: vi.fn((_prog: unknown, name: string) => (name === "u_glass" ? uGlassLoc : {})),
       disable: vi.fn(),
       createTexture: vi.fn(() => ({})),
       deleteTexture: vi.fn(),
@@ -343,8 +346,13 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       bindVertexArray: vi.fn(),
       activeTexture: vi.fn(),
       uniform1i: vi.fn(),
-      uniform1f: vi.fn(),
+      uniform1f: vi.fn((loc: unknown, val: number) => {
+        if (loc === uGlassLoc) {
+          uGlassValues.push(val);
+        }
+      }),
       uniform2f: vi.fn(),
+      uniform3f: vi.fn(),
       drawArrays,
       getExtension: vi.fn(() => null)
     };
@@ -360,6 +368,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       fill: vi.fn(),
       stroke: vi.fn(),
       fillText: vi.fn(),
+      getImageData: vi.fn(() => ({ data: new Uint8ClampedArray([235, 237, 240, 255]) })),
       fillStyle: "",
       strokeStyle: "",
       lineWidth: 1,
@@ -378,32 +387,62 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
     const { tablist, buttons } = mountFixture({ palette: "flyme", theme: "light" });
     let activeIndex = 0;
 
+    const readLeft = (el: HTMLElement): number => {
+      const match = el.style.transform.match(/translate3d\((-?[0-9.]+)px/);
+      return Number(match?.[1]);
+    };
+
     const handle = attachSegmentedControl({
       tablist,
       getTabs: () => buttons,
       getActiveIndex: () => activeIndex,
       onSelect: (idx) => {
         activeIndex = idx;
+        handle.sync({ animate: true });
       }
     });
 
     try {
-      expect(tablist.getAttribute("data-seg-gl-active")).toBe("1");
-      expect(tablist.querySelector("canvas.biliscript-seg-glass")).not.toBeNull();
-      expect(drawArrays).toHaveBeenCalledTimes(1);
+      expect(tablist.getAttribute("data-seg-gl-active")).toBeNull();
+      expect(tablist.querySelector("canvas.biliscript-seg-glass")).toBeNull();
+      expect(drawArrays).toHaveBeenCalledTimes(0);
       expect(raf.pendingCount()).toBe(0);
 
       activeIndex = 1;
       const indicator = tablist.querySelector<HTMLElement>(":scope > .biliscript-seg-indicator")!;
-      const initialTransform = indicator.style.transform;
       handle.sync({ animate: true });
+      raf.step(16);
+      raf.step(16);
+      expect(tablist.getAttribute("data-seg-gl-active")).toBe("1");
+      expect(tablist.querySelector("canvas.biliscript-seg-glass")).not.toBeNull();
+      expect(drawArrays.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(uGlassValues.some((v) => v > 0)).toBe(true);
+
       const frames = raf.drain(120, 16);
       expect(frames).toBeGreaterThan(2);
-      expect(frames).toBeLessThanOrEqual(20);
+      expect(frames).toBeLessThan(60);
       expect(raf.pendingCount()).toBe(0);
+      expect(tablist.getAttribute("data-seg-gl-active")).toBeNull();
+      expect(fakeGl.clear).toHaveBeenCalled();
+      expect(readLeft(indicator)).toBeCloseTo(105.33, 1);
+      expect(indicator.style.transform).toContain("scaleX(1.0000) scaleY(1.0000)");
+
+      buttons[1]?.dispatchEvent(createPointerEvent("pointerdown", { clientX: 254, pointerId: 9 }));
+      tablist.dispatchEvent(createPointerEvent("pointermove", { clientX: 350, pointerId: 9 }));
+      raf.step(16);
+      raf.step(16);
       expect(tablist.getAttribute("data-seg-gl-active")).toBe("1");
-      expect(drawArrays.mock.calls.length).toBeGreaterThan(2);
-      expect(indicator.style.transform).toBe(initialTransform);
+
+      tablist.dispatchEvent(createPointerEvent("pointerup", { clientX: 350, pointerId: 9 }));
+      raf.drain(120, 16);
+      expect(raf.pendingCount()).toBe(0);
+      expect(tablist.getAttribute("data-seg-gl-active")).toBeNull();
+      expect(readLeft(indicator)).toBeCloseTo(206.67, 1);
+
+      tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+      expect(raf.pendingCount()).toBe(0);
+      expect(tablist.getAttribute("data-seg-gl-active")).toBeNull();
+      expect(readLeft(indicator)).toBeCloseTo(105.33, 1);
     } finally {
       handle.destroy();
       getContextSpy.mockRestore();
@@ -603,6 +642,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       DEPTH_TEST: 0x0b71,
       BLEND: 0x0be2,
       TEXTURE0: 0x84c0,
+      TEXTURE1: 0x84c1,
       TEXTURE_2D: 0x0de1,
       UNPACK_FLIP_Y_WEBGL: 0x9240,
       TEXTURE_WRAP_S: 0x2802,
@@ -648,6 +688,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
         }
       }),
       uniform2f: vi.fn(),
+      uniform3f: vi.fn(),
       drawArrays: vi.fn(),
       getExtension: vi.fn(() => null)
     };
@@ -663,6 +704,7 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       fill: vi.fn(),
       stroke: vi.fn(),
       fillText: vi.fn(),
+      getImageData: vi.fn(() => ({ data: new Uint8ClampedArray([235, 237, 240, 255]) })),
       fillStyle: "",
       strokeStyle: "",
       lineWidth: 1,
@@ -699,7 +741,9 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       const peakAbsVel = Math.max(...uVelValues.map((v) => Math.abs(v)));
       expect(peakAbsVel).toBeGreaterThan(0.15);
       expect(peakAbsVel).toBeLessThanOrEqual(0.4);
-      expect(uVelValues[uVelValues.length - 1]).toBe(0);
+      expect(Math.abs(uVelValues[uVelValues.length - 1] ?? 1)).toBeLessThan(0.015);
+      expect(tablist.getAttribute("data-seg-gl-active")).toBeNull();
+      expect(fakeGl.clear).toHaveBeenCalled();
     } finally {
       handle.destroy();
       getContextSpy.mockRestore();
