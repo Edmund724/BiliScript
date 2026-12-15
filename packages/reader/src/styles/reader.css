@@ -4468,6 +4468,7 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
   }
 
   .biliscript-quote-share-dialog {
+    --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-surface);
     position: relative;
     z-index: 1;
     transform-origin: top right;
@@ -4482,55 +4483,173 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     box-shadow: var(--biliscript-reader-shadow);
-    padding: 16px;
+    padding: 0 var(--biliscript-space-lg, 16px) var(--biliscript-space-lg, 16px);
     box-sizing: border-box;
+    scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 
   .biliscript-quote-share-header {
-    width: 100%;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    isolation: isolate;
+    align-self: stretch;
+    width: auto;
     flex-shrink: 0;
-    display: flex;
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) 36px;
     align-items: center;
-    justify-content: space-between;
-    margin-bottom: 12px;
+    min-width: 0;
+    min-height: var(--biliscript-subpage-nav-height, 52px);
+    gap: var(--biliscript-space-sm, 8px);
+    margin: 0 calc(-1 * var(--biliscript-space-lg, 16px)) var(--biliscript-space-xs, 4px);
+    padding: var(--biliscript-space-md, 12px) var(--biliscript-space-lg, 16px) var(--biliscript-space-sm, 8px);
+    background: transparent;
+    border-bottom: none;
+    border-radius: 0;
+  }
+
+  .biliscript-quote-share-header::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 calc(-1 * var(--biliscript-subpage-nav-fade, 20px)) 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0;
+    background: linear-gradient(
+      to bottom,
+      var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-surface)) 0%,
+      var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-surface)) 34%,
+      color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-surface)) 94%, transparent) 52%,
+      color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-surface)) 72%, transparent) 70%,
+      color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-surface)) 34%, transparent) 86%,
+      transparent 100%
+    );
+    transition: opacity var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+  }
+
+  .biliscript-quote-share-dialog[data-biliscript-scrolled="1"] > .biliscript-quote-share-header::before {
+    opacity: 1;
   }
 
   .biliscript-quote-share-title {
+    position: relative;
+    z-index: 1;
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    text-align: center;
     font-size: var(--biliscript-font-size-md);
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     letter-spacing: -0.015em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     text-wrap: balance;
     color: var(--biliscript-reader-text, var(--biliscript-primitive-color-white));
     margin: 0;
   }
 
+  :is(#biliscript-reading-view[data-palette="editorial"], [data-biliscript-reader-palette="editorial"]) .biliscript-quote-share-title {
+    font-family: var(--biliscript-reader-font-serif);
+    font-variant-numeric: lining-nums;
+  }
+
   .biliscript-quote-share-close {
-    width: 34px;
-    height: 34px;
-    border: 0;
-    background: transparent;
+    position: relative;
+    z-index: 1;
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--biliscript-reader-border);
+    background: var(--biliscript-reader-card);
     color: var(--biliscript-reader-text, var(--biliscript-primitive-color-gray-950));
-    border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    border-radius: var(--biliscript-radius-circle);
+    corner-shape: round;
+    box-shadow: var(--biliscript-subpage-nav-btn-shadow, var(--biliscript-reader-settings-back-shadow, none));
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     padding: 0;
-    transition: transform var(--biliscript-motion-duration-spring-bouncy, 480ms) var(--biliscript-motion-spring-bouncy, cubic-bezier(0.3, 1.2, 0.4, 1));
+    transition:
+      transform var(--biliscript-motion-duration-spring-bouncy, 480ms) var(--biliscript-motion-spring-bouncy, cubic-bezier(0.3, 1.2, 0.4, 1)),
+      background-color var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1)),
+      border-color var(--biliscript-reader-duration-fast, 150ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
   }
 
-  .biliscript-quote-share-close:active {
-    transform: scale(0.91);
+  @media (hover: hover) and (pointer: fine) {
+    .biliscript-quote-share-close:hover:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+      background: var(--biliscript-reader-surface-2);
+    }
+  }
+
+  .biliscript-quote-share-close:focus-visible:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+    background: var(--biliscript-reader-card);
+  }
+
+  .biliscript-quote-share-close:active:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+    transform: scale(var(--biliscript-reader-press-scale, 0.97));
     transition: transform calc(var(--biliscript-reader-duration-fast, 150ms) * 0.5) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
   }
 
-  .biliscript-quote-share-close:hover,
-  .biliscript-quote-share-close:focus-visible {
-    background: var(--biliscript-reader-fill-hover, rgba(var(--biliscript-primitive-color-black-rgb), 0.06));
+  .biliscript-quote-share-close:disabled:not([aria-busy="true"], [data-busy="1"]) {
+    border-color: var(--btn-disabled-border, transparent);
+    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg));
+    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text));
+    box-shadow: var(--btn-disabled-shadow, none);
+    opacity: 1;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .biliscript-quote-share-close:is([aria-busy="true"], [data-busy="1"]) {
+    border-color: var(--biliscript-reader-border);
+    background: var(--biliscript-reader-card);
+    color: var(--biliscript-reader-text);
+    box-shadow: var(--btn-busy-shadow, none);
+    opacity: var(--btn-busy-opacity, 0.72);
+    cursor: wait;
+    transform: none;
+  }
+
+  @container (max-width: 340px) {
+    .biliscript-quote-share-header {
+      padding-inline: var(--biliscript-space-md, 12px);
+    }
+
+    .biliscript-quote-share-title {
+      font-size: var(--biliscript-font-size-base);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .biliscript-quote-share-header {
+      grid-template-columns: 44px minmax(0, 1fr) 44px;
+    }
+
+    .biliscript-quote-share-close {
+      width: 44px;
+      height: 44px;
+    }
+  }
+
+  :is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-quote-share-header::before,
+  :is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-quote-share-close {
+    transition: none;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .biliscript-quote-share-header::before {
+      inset: 0;
+      background: var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-surface));
+      border-bottom: 1px solid var(--biliscript-reader-border);
+    }
   }
 
   .biliscript-quote-share-close svg {
@@ -4670,6 +4789,36 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
   }
 
   @media (forced-colors: active) {
+    .biliscript-quote-share-dialog {
+      --biliscript-subpage-nav-scrim-bg: Canvas;
+      border: 1px solid CanvasText;
+    }
+
+    .biliscript-quote-share-header::before {
+      inset: 0;
+      background: Canvas;
+      border-bottom: 1px solid CanvasText;
+    }
+
+    .biliscript-quote-share-close {
+      border: 1px solid ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
+      box-shadow: none;
+    }
+
+    .biliscript-quote-share-close:disabled:not([aria-busy="true"], [data-busy="1"]) {
+      border-color: GrayText;
+      background: Canvas;
+      color: GrayText;
+      box-shadow: none;
+    }
+
+    .biliscript-quote-share-close:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+
     .biliscript-quote-preset-btn[aria-pressed="true"] .biliscript-quote-preset-dot,
     .biliscript-quote-preset-btn.is-active .biliscript-quote-preset-dot {
       outline: 2px solid Highlight;
@@ -5074,6 +5223,7 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
 
   @media (prefers-reduced-motion: reduce) {
     :scope,
+    .biliscript-quote-share-header::before,
     .biliscript-quote-share-close,
     .biliscript-quote-preset-btn,
     .biliscript-quote-preset-dot,

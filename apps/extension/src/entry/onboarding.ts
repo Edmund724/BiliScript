@@ -78,6 +78,7 @@ import {
 } from "../ui/provider-preset-policy.js";
 import { createProviderTransactions } from "../ui/provider-transaction.js";
 import type { ProviderRowItem } from "@biliscript/reader/ui/provider-row";
+import { bindSubpageScrollState } from "@biliscript/reader/ui/subpage-scroll-state";
 
 const ONBOARDING_MODEL_COMBOBOX_CLASSES: ModelComboboxClasses = {
   wrapperSelector: ".model-picker-wrapper",
@@ -469,6 +470,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     return el;
   }
 
+  const topbarEl = doc.querySelector<HTMLElement>(".onboarding-topbar");
+  const topbarScrollState = topbarEl ? bindSubpageScrollState(win, { target: topbarEl }) : null;
   const versionEl = byId("onboardingVersion");
   const themeBtn = byId("onboardingThemeBtn", "button");
   const paletteBtns = Array.from(doc.querySelectorAll<HTMLButtonElement>("[data-palette-option]"));
@@ -720,6 +723,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     }
     aiModelCombobox?.dispose();
     asrModelCombobox?.dispose();
+    topbarScrollState?.destroy();
+    keyGuideController?.destroy();
     closeAllCustomSelects();
     unwatch?.();
     if (onColorSchemeChange) {

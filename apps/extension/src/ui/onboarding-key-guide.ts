@@ -9,6 +9,7 @@ import {
   MODELSCOPE_API_KEY_URL
 } from "@biliscript/core/settings/presets";
 import { BILISCRIPT_FONT_SANS } from "@biliscript/core/shared/font-tokens";
+import { bindSubpageScrollState } from "@biliscript/reader/ui/subpage-scroll-state";
 
 export type KeyGuideProviderId = "deepseek" | "modelscope" | "bailian" | "groq";
 
@@ -413,15 +414,23 @@ export interface KeyGuideController {
   open(providerId: KeyGuideProviderId, opener?: HTMLElement | null): void;
   close(): void;
   getActiveProvider(): KeyGuideProviderId;
+  destroy(): void;
 }
 
 export function createKeyGuideController(
   dialog: HTMLDialogElement,
   signal?: AbortSignal
 ): KeyGuideController {
+  const topHost = dialog.querySelector<HTMLElement>(".key-guide-top");
+  const surfaceHost = dialog.querySelector<HTMLElement>(".key-guide-surface");
   const tabsHost = dialog.querySelector<HTMLElement>("#keyGuideTabs");
   const bodyHost = dialog.querySelector<HTMLElement>("#keyGuideBody");
   const closeBtn = dialog.querySelector<HTMLButtonElement>("#keyGuideCloseBtn");
+
+  const bodyScrollState =
+    bodyHost && !signal?.aborted
+      ? bindSubpageScrollState(bodyHost, { target: topHost ?? surfaceHost ?? dialog })
+      : null;
 
   let activeId: KeyGuideProviderId = "modelscope";
   let lastOpener: HTMLElement | null = null;
@@ -521,6 +530,7 @@ export function createKeyGuideController(
 
     bodyHost.appendChild(list);
     bodyHost.scrollTop = 0;
+    bodyScrollState?.reset();
   }
 
   if (tabsHost) {
@@ -553,6 +563,7 @@ export function createKeyGuideController(
   }
 
   function close(): void {
+    bodyScrollState?.reset();
     if (typeof dialog.close === "function" && dialog.open) {
       dialog.close();
     } else {
@@ -574,10 +585,19 @@ export function createKeyGuideController(
         dialog.setAttribute("open", "");
       }
     }
+    bodyScrollState?.sync();
     tabButtons.get(providerId)?.focus();
   }
 
+  function destroy(): void {
+    bodyScrollState?.destroy();
+  }
+
   const listenerOpts = signal ? { signal } : undefined;
+
+  if (signal && bodyScrollState) {
+    signal.addEventListener("abort", destroy, { once: true });
+  }
 
   closeBtn?.addEventListener("click", () => {
     close();
@@ -590,6 +610,7 @@ export function createKeyGuideController(
   }, listenerOpts);
 
   dialog.addEventListener("close", () => {
+    bodyScrollState?.reset();
     if (lastOpener && lastOpener.isConnected) {
       lastOpener.focus();
     }
@@ -601,6 +622,7 @@ export function createKeyGuideController(
   return {
     open,
     close,
-    getActiveProvider: () => activeId
+    getActiveProvider: () => activeId,
+    destroy
   };
 }

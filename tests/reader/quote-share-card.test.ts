@@ -309,6 +309,58 @@ describe("quote-share-modal 模态弹窗与卡片渲染", () => {
     expect(document.querySelectorAll(".biliscript-quote-share-host").length).toBe(1);
     expect(document.querySelector(".biliscript-quote-card-text")?.textContent).toBe("第二条金句");
   });
+
+  it("金句分享弹窗按滚动状态切换顶栏渐隐幕布，重开复位且关闭后彻底解绑滚动监听", () => {
+    openQuoteShareModal({ content: "滚动渐隐状态验证" });
+    const dialog = document.querySelector<HTMLElement>(".biliscript-quote-share-dialog")!;
+    expect(dialog.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+    dialog.scrollTop = 28;
+    dialog.dispatchEvent(new Event("scroll"));
+    expect(dialog.getAttribute("data-biliscript-scrolled")).toBe("1");
+
+    dialog.scrollTop = 0;
+    dialog.dispatchEvent(new Event("scroll"));
+    expect(dialog.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+    dialog.scrollTop = 36;
+    dialog.dispatchEvent(new Event("scroll"));
+    expect(dialog.getAttribute("data-biliscript-scrolled")).toBe("1");
+
+    openQuoteShareModal({ content: "重开复位验证" });
+    const reopenedDialog = document.querySelector<HTMLElement>(".biliscript-quote-share-dialog")!;
+    expect(reopenedDialog.scrollTop).toBe(0);
+    expect(reopenedDialog.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+    reopenedDialog.scrollTop = 42;
+    reopenedDialog.dispatchEvent(new Event("scroll"));
+    expect(reopenedDialog.getAttribute("data-biliscript-scrolled")).toBe("1");
+
+    closeQuoteShareModal();
+    expect(reopenedDialog.hasAttribute("data-biliscript-scrolled")).toBe(false);
+    reopenedDialog.scrollTop = 64;
+    reopenedDialog.dispatchEvent(new Event("scroll"));
+    expect(reopenedDialog.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const readerCss = fs.readFileSync(
+      path.resolve(__dirname, "../../packages/reader/src/styles/reader.css"),
+      "utf8"
+    );
+    const scopeStart = readerCss.indexOf("@scope (.biliscript-quote-share-host)");
+    expect(scopeStart).toBeGreaterThan(-1);
+    const quoteScope = readerCss.slice(scopeStart, readerCss.indexOf("@keyframes biliscript-copy-sweep", scopeStart));
+
+    expect(quoteScope).toContain("--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-surface);");
+    expect(quoteScope).toContain("scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px);");
+    expect(quoteScope).toContain("grid-template-columns: 36px minmax(0, 1fr) 36px;");
+    expect(quoteScope).toContain("calc(-1 * var(--biliscript-subpage-nav-fade, 20px))");
+    expect(quoteScope).toContain("border-radius: var(--biliscript-radius-circle);");
+    expect(quoteScope).toContain("corner-shape: round;");
+    expect(quoteScope).toContain("font-family: var(--biliscript-reader-font-serif);");
+    expect(quoteScope).toContain("border-bottom: 1px solid CanvasText;");
+    expect(quoteScope).not.toMatch(/backdrop-filter/i);
+  });
 });
 
 describe("quote-share-motion-and-parallax 悬停视差与弹簧回弹", () => {

@@ -1122,4 +1122,105 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect(dsBtn.hasAttribute("aria-busy")).toBe(false);
     activeCtrl.dispose();
   });
+
+  it("主顶栏与 API Key 教程弹窗按滚动状态驱动无框渐隐幕布，切 Tab、关闭与销毁时可靠复位并解绑", async () => {
+    installOnboardingRuntimeMock();
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    let currentScrollY = 0;
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      get: () => currentScrollY
+    });
+
+    const ctrl = await mountOnboardingPage(document);
+    try {
+      const topbar = document.querySelector<HTMLElement>(".onboarding-topbar")!;
+      expect(topbar.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+      currentScrollY = 48;
+      window.dispatchEvent(new Event("scroll"));
+      expect(topbar.getAttribute("data-biliscript-scrolled")).toBe("1");
+
+      currentScrollY = 0;
+      window.dispatchEvent(new Event("scroll"));
+      expect(topbar.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+      const aiGuideBtn = document.getElementById("aiKeyGuideBtn") as HTMLButtonElement;
+      const dialog = document.getElementById("keyGuideDialog") as HTMLDialogElement;
+      const keyGuideTop = dialog.querySelector<HTMLElement>(".key-guide-top")!;
+      const keyGuideBody = dialog.querySelector<HTMLElement>("#keyGuideBody")!;
+      const closeBtn = dialog.querySelector<HTMLButtonElement>("#keyGuideCloseBtn")!;
+
+      aiGuideBtn.click();
+      expect(keyGuideTop.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+      keyGuideBody.scrollTop = 36;
+      keyGuideBody.dispatchEvent(new Event("scroll"));
+      expect(keyGuideTop.getAttribute("data-biliscript-scrolled")).toBe("1");
+
+      const deepseekTab = dialog.querySelector<HTMLButtonElement>('.key-guide-tab[data-guide-provider="deepseek"]')!;
+      deepseekTab.click();
+      expect(keyGuideBody.scrollTop).toBe(0);
+      expect(keyGuideTop.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+      keyGuideBody.scrollTop = 44;
+      keyGuideBody.dispatchEvent(new Event("scroll"));
+      expect(keyGuideTop.getAttribute("data-biliscript-scrolled")).toBe("1");
+
+      closeBtn.click();
+      expect(keyGuideTop.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+      currentScrollY = 32;
+      window.dispatchEvent(new Event("scroll"));
+      expect(topbar.getAttribute("data-biliscript-scrolled")).toBe("1");
+
+      ctrl.dispose();
+      expect(topbar.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+      currentScrollY = 64;
+      window.dispatchEvent(new Event("scroll"));
+      expect(topbar.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+      keyGuideBody.scrollTop = 52;
+      keyGuideBody.dispatchEvent(new Event("scroll"));
+      expect(keyGuideTop.hasAttribute("data-biliscript-scrolled")).toBe(false);
+    } finally {
+      ctrl.dispose();
+      if (originalScrollY) {
+        Object.defineProperty(window, "scrollY", originalScrollY);
+      } else {
+        delete (window as { scrollY?: number }).scrollY;
+      }
+    }
+
+    const onboardingCss = readFileSync(
+      join(process.cwd(), "apps", "extension", "src", "entry", "styles", "onboarding.css"),
+      "utf8"
+    );
+    const topbarBlock = onboardingCss.match(/\.onboarding-topbar\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(topbarBlock).toContain("background: transparent;");
+    expect(topbarBlock).not.toMatch(/backdrop-filter/i);
+    expect(onboardingCss).not.toMatch(/:root\[data-biliscript-onboarding="1"\]\[data-palette="editorial"\]\s+\.onboarding-topbar\s*\{/);
+
+    const topbarScrimBlock = onboardingCss.match(/\.onboarding-topbar::before\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(topbarScrimBlock).toContain("calc(-1 * var(--biliscript-subpage-nav-fade, 20px))");
+    expect(topbarScrimBlock).toContain("--biliscript-subpage-nav-scrim-bg");
+    expect(topbarScrimBlock).toContain("color-mix(in srgb,");
+    expect(topbarScrimBlock).not.toMatch(/backdrop-filter/i);
+
+    const iconBtnBlock = onboardingCss.match(/\.onboarding-icon-btn\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(iconBtnBlock).toContain("border-radius: var(--biliscript-radius-circle);");
+    expect(iconBtnBlock).toContain("corner-shape: round;");
+    expect(iconBtnBlock).toContain("box-shadow: var(--biliscript-subpage-nav-btn-shadow, none);");
+
+    const keyGuideDialogBlock = onboardingCss.match(/\.key-guide-dialog\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(keyGuideDialogBlock).toContain("--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-popover-bg");
+    const keyGuideHeaderBlock = onboardingCss.match(/\.key-guide-header\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(keyGuideHeaderBlock).toContain("grid-template-columns: 36px minmax(0, 1fr) 36px;");
+    const keyGuideTabsBlock = onboardingCss.match(/\.key-guide-tabs\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(keyGuideTabsBlock).toContain("border-bottom: none;");
+    const keyGuideBodyBlock = onboardingCss.match(/\.key-guide-body\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(keyGuideBodyBlock).toContain("scroll-padding-top:");
+    expect(onboardingCss).toContain("scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px);");
+  });
 });

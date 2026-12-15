@@ -42,6 +42,7 @@ import {
 } from "./quote-share-export.js";
 import { ids } from "./state.js";
 import { mountPanelModalShell, type PanelModalShell } from "../ui/focus-scope.js";
+import { bindSubpageScrollState, type SubpageScrollStateController } from "../ui/subpage-scroll-state.js";
 
 export interface OpenQuoteShareModalOptions {
   content: string;
@@ -67,6 +68,7 @@ interface QuoteShareModalState {
   activePattern: QuotePatternId;
   host: HTMLElement | null;
   shell: PanelModalShell | null;
+  scrollState: SubpageScrollStateController | null;
   spring: Spring2DInstance | null;
   resizeObserver: ResizeObserver | null;
   lastCardWidth: number;
@@ -85,6 +87,7 @@ const state: QuoteShareModalState = {
   activePattern: "none",
   host: null,
   shell: null,
+  scrollState: null,
   spring: null,
   resizeObserver: null,
   lastCardWidth: 0,
@@ -367,6 +370,13 @@ export function openQuoteShareModal(options: OpenQuoteShareModalOptions): void {
   state.shell = shell;
   state.host = host;
 
+  const dialog = host.querySelector<HTMLElement>(".biliscript-quote-share-dialog");
+  if (dialog) {
+    dialog.scrollTop = 0;
+    state.scrollState = bindSubpageScrollState(dialog);
+    state.scrollState.reset();
+  }
+
   bindModalEvents(host);
   setupMotionAndParallax(host);
   fitQuoteCardText(host);
@@ -396,6 +406,10 @@ export function closeQuoteShareModal(options?: { restoreFocus?: boolean }): void
   }
   state.feedbackTimers.clear();
 
+  if (state.scrollState) {
+    state.scrollState.destroy();
+    state.scrollState = null;
+  }
   if (state.spring) {
     state.spring.stop();
     state.spring = null;

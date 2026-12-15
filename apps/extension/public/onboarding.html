@@ -528,22 +528,24 @@
 
     <dialog id="keyGuideDialog" class="key-guide-dialog" aria-labelledby="keyGuideTitle">
       <div class="key-guide-surface">
-        <header class="key-guide-header">
-          <h2 id="keyGuideTitle" class="key-guide-title">API Key 申请教程</h2>
-          <button
-            id="keyGuideCloseBtn"
-            type="button"
-            class="onboarding-icon-btn key-guide-close"
-            aria-label="关闭教程"
-            title="关闭"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M18 6 6 18"></path>
-              <path d="m6 6 12 12"></path>
-            </svg>
-          </button>
-        </header>
-        <div id="keyGuideTabs" class="key-guide-tabs" role="tablist" aria-label="选择平台"></div>
+        <div class="key-guide-top">
+          <header class="key-guide-header">
+            <h2 id="keyGuideTitle" class="key-guide-title">API Key 申请教程</h2>
+            <button
+              id="keyGuideCloseBtn"
+              type="button"
+              class="onboarding-icon-btn key-guide-close"
+              aria-label="关闭教程"
+              title="关闭"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 6 6 18"></path>
+                <path d="m6 6 12 12"></path>
+              </svg>
+            </button>
+          </header>
+          <div id="keyGuideTabs" class="key-guide-tabs" role="tablist" aria-label="选择平台"></div>
+        </div>
         <div id="keyGuideBody" class="key-guide-body"></div>
       </div>
     </dialog>
