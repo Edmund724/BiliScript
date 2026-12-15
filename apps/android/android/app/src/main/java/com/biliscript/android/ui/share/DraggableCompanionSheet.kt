@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -75,7 +74,7 @@ internal fun DraggableCompanionSheet(
     onDetentChange: (CompanionSheetDetent) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    imeVisibleOverride: Boolean? = null,
+    @Suppress("UNUSED_PARAMETER") imeVisibleOverride: Boolean? = null,
     content: @Composable (requestFullSheet: () -> Unit) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -85,15 +84,6 @@ internal fun DraggableCompanionSheet(
     val currentDetent by rememberUpdatedState(detent)
     val currentOnDetentChange by rememberUpdatedState(onDetentChange)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
-
-    val imeBottomPx = WindowInsets.ime.getBottom(density)
-    val imeVisible = imeVisibleOverride ?: (imeBottomPx > 0)
-
-    LaunchedEffect(imeVisible) {
-        if (imeVisible && currentDetent != CompanionSheetDetent.Full) {
-            currentOnDetentChange(CompanionSheetDetent.Full)
-        }
-    }
 
     val requestFullSheet = remember {
         {
