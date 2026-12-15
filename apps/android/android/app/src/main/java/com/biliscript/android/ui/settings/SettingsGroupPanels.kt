@@ -11,6 +11,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -712,6 +714,7 @@ internal fun OverviewChatSettingsPanel(
                 },
                 testTag = "settings_overview_comments_toggle"
             )
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
             SettingsToggleRow(
                 title = "概览纳入弹幕",
                 subtitle = "参考高频弹幕捕捉高能与关键吐槽",
@@ -826,7 +829,13 @@ internal fun SubtitleSettingsPanel(
             .testTag("settings_panel_subtitle"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
     ) {
-        SettingsGroupCard(title = "字幕断句") {
+        SettingsGroupCard(
+            title = "字幕断句",
+            contentPadding = PaddingValues(
+                horizontal = BiliScriptSpacing.lg,
+                vertical = BiliScriptSpacing.xs
+            )
+        ) {
             SettingsPickerRow(
                 title = "字幕断句策略",
                 options = SEGMENTATION_STRATEGY_OPTIONS,
@@ -838,7 +847,13 @@ internal fun SubtitleSettingsPanel(
             )
         }
 
-        SettingsGroupCard(title = "字幕翻译") {
+        SettingsGroupCard(
+            title = "字幕翻译",
+            contentPadding = PaddingValues(
+                horizontal = BiliScriptSpacing.lg,
+                vertical = BiliScriptSpacing.xs
+            )
+        ) {
             SettingsPickerRow(
                 title = "字幕翻译平台",
                 options = translateProviderOptions,
@@ -865,7 +880,11 @@ internal fun SubtitleSettingsPanel(
                 testTag = "settings_translate_provider_picker"
             )
 
-            SettingsDivider()
+            HorizontalDivider(
+                color = colors.border,
+                thickness = 1.dp,
+                modifier = Modifier.padding(vertical = BiliScriptSpacing.xs)
+            )
 
             if (isBuiltinTranslate) {
                 Row(
@@ -889,7 +908,9 @@ internal fun SubtitleSettingsPanel(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.End,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = BiliScriptSpacing.xs + 18.dp)
                     )
                 }
             } else {
@@ -908,7 +929,11 @@ internal fun SubtitleSettingsPanel(
                 )
             }
 
-            SettingsDivider()
+            HorizontalDivider(
+                color = colors.border,
+                thickness = 1.dp,
+                modifier = Modifier.padding(vertical = BiliScriptSpacing.xs)
+            )
 
             SettingsPickerRow(
                 title = "默认双语目标语种",
