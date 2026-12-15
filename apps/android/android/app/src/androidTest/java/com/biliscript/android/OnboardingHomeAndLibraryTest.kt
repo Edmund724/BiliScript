@@ -12,6 +12,7 @@ import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -20,10 +21,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.model.AuthAccountState
@@ -226,11 +229,15 @@ class OnboardingHomeAndLibraryTest {
             )
             var submittedInput: String? = null
             var openedLibraryPage: String? = null
+            var openedHistoryClipKey: String? = null
+            var refreshCalls = 0
+            var latestKeyword = ""
 
             composeRule.setContent {
                 var input by remember { mutableStateOf("") }
                 var keyword by remember { mutableStateOf("") }
                 var items by remember { mutableStateOf(sampleItems) }
+                latestKeyword = keyword
                 val filtered = remember(items, keyword) {
                     val q = keyword.trim().lowercase()
                     if (q.isEmpty()) items else items.filter {
@@ -251,8 +258,9 @@ class OnboardingHomeAndLibraryTest {
                         history = filtered,
                         historyKeyword = keyword,
                         onHistoryKeywordChange = { keyword = it },
-                        onOpenHistoryItem = {},
+                        onOpenHistoryItem = { openedHistoryClipKey = it.clipKey },
                         onDeleteHistory = { key -> items = items.filterNot { it.clipKey == key } },
+                        onRefreshHistory = { refreshCalls++ },
                         onOpenSettings = {},
                         personalLibrarySlot = {
                             PersonalLibraryContent(
@@ -279,6 +287,12 @@ class OnboardingHomeAndLibraryTest {
                 }
             }
 
+            // History drawer starts closed and history items are not shown inline on home
+            composeRule.onNodeWithTag("home_history_drawer_button")
+                .assertIsDisplayed()
+                .assertHeightIsAtLeast(44.dp)
+            composeRule.onNodeWithTag("home_history_drawer").assertIsNotDisplayed()
+
             // Open button disabled until input is non-blank
             composeRule.onNodeWithTag("home_open_button").assertIsNotEnabled()
             composeRule.onNodeWithTag("home_video_input").performTextInput("BV1mAam6tEL8")
@@ -291,13 +305,33 @@ class OnboardingHomeAndLibraryTest {
             composeRule.onNodeWithTag("home_library_space").assertIsDisplayed().performClick()
             assertEquals("space", openedLibraryPage)
 
+            // Open top-left history drawer
+            composeRule.onNodeWithTag("home_history_drawer_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("home_history_drawer").assertIsDisplayed()
+            assertEquals(1, refreshCalls)
+
             // Filter history to one item
             composeRule.onNodeWithTag("home_history_filter").performTextInput("Kotlin")
             composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1").assertIsDisplayed()
             composeRule.onNodeWithTag("home_history_item_bilibili|BV1bB2222222|2").assertDoesNotExist()
 
+            // Selecting an item opens it, closes the drawer, and clears the filter keyword
+            composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1").performClick()
+            composeRule.waitForIdle()
+            assertEquals("bilibili|BV1aA1111111|1", openedHistoryClipKey)
+            composeRule.onNodeWithTag("home_history_drawer").assertIsNotDisplayed()
+            assertEquals("", latestKeyword)
+
+            // Re-open drawer -> filter was reset so both items are shown
+            composeRule.onNodeWithTag("home_history_drawer_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("home_history_drawer").assertIsDisplayed()
+            assertEquals(2, refreshCalls)
+            composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1").assertIsDisplayed()
+            composeRule.onNodeWithTag("home_history_item_bilibili|BV1bB2222222|2").assertIsDisplayed()
+
             // Filter to no matches -> distinct filtered empty state
-            composeRule.onNodeWithTag("home_history_filter").performTextClearance()
             composeRule.onNodeWithTag("home_history_filter").performTextInput("不存在的关键词")
             composeRule.onNodeWithTag("home_history_empty_filtered").assertIsDisplayed()
             composeRule.onNodeWithText("无匹配历史记录").assertIsDisplayed()
@@ -309,7 +343,26 @@ class OnboardingHomeAndLibraryTest {
             composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1").assertIsDisplayed()
             composeRule.onNodeWithTag("home_history_item_bilibili|BV1bB2222222|2").assertIsDisplayed()
 
-            // Delete both items explicitly -> distinct empty history state
+            // System back closes drawer and clears active filter
+            composeRule.onNodeWithTag("home_history_filter").performTextInput("影像")
+            Espresso.closeSoftKeyboard()
+            Espresso.pressBack()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("home_history_drawer").assertIsNotDisplayed()
+            assertEquals("", latestKeyword)
+
+            // Swiping left on open drawer closes it without deleting items
+            composeRule.onNodeWithTag("home_history_drawer_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("home_history_drawer").assertIsDisplayed()
+            composeRule.onNodeWithTag("home_history_drawer").performTouchInput { swipeLeft() }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("home_history_drawer").assertIsNotDisplayed()
+
+            // Re-open and delete both items explicitly -> distinct empty history state
+            composeRule.onNodeWithTag("home_history_drawer_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1").assertIsDisplayed()
             composeRule.onNodeWithTag("home_history_delete_bilibili|BV1aA1111111|1")
                 .assertHeightIsAtLeast(44.dp)
                 .performClick()
@@ -323,6 +376,16 @@ class OnboardingHomeAndLibraryTest {
 
     @Test
     fun homeSwitchesToTwoColumnLayoutAtWideWidth() {
+        val sampleItem = HistoryItem(
+            input = "https://www.bilibili.com/video/BV1aA1111111",
+            title = "宽屏抽屉验证视频",
+            author = "频道",
+            clipKey = "bilibili|BV1aA1111111|1",
+            excerpt = "",
+            hasDraft = false,
+            hasOverview = false,
+            hasChat = true
+        )
         composeRule.setContent {
             DeviceConfigurationOverride(
                 DeviceConfigurationOverride.ForcedSize(DpSize(720.dp, 900.dp))
@@ -335,13 +398,33 @@ class OnboardingHomeAndLibraryTest {
                         errorMessage = null,
                         onSubmitInput = {},
                         onPasteClipboard = {},
-                        history = emptyList(),
+                        history = listOf(sampleItem),
                         historyKeyword = "",
                         onHistoryKeywordChange = {},
                         onOpenHistoryItem = {},
                         onDeleteHistory = {},
                         onOpenSettings = {},
-                        personalLibrarySlot = {}
+                        personalLibrarySlot = {
+                            PersonalLibraryContent(
+                                accountState = AuthAccountState.Anonymous,
+                                selectedTab = PersonalLibraryTab.WATCH_LATER,
+                                folders = emptyList(),
+                                selectedFolderId = null,
+                                keyword = "",
+                                pageState = PersonalLibraryPage(items = emptyList(), hasMore = false, page = 1),
+                                loading = false,
+                                loadingMore = false,
+                                errorMessage = null,
+                                onSelectTab = {},
+                                onSelectFolder = {},
+                                onKeywordChange = {},
+                                onRefresh = {},
+                                onLoadMore = {},
+                                onOpenVideo = {},
+                                onOpenOfficialLibrary = {},
+                                onOpenAuthLogin = {}
+                            )
+                        }
                     )
                 }
             }
@@ -349,6 +432,14 @@ class OnboardingHomeAndLibraryTest {
 
         composeRule.onNodeWithTag("home_wide_layout").assertIsDisplayed()
         composeRule.onNodeWithTag("home_compact_layout").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_video_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("personal_library_anonymous").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_history_drawer").assertIsNotDisplayed()
+
+        composeRule.onNodeWithTag("home_history_drawer_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_history_drawer").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1").assertIsDisplayed()
     }
 
     @Test

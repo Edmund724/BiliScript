@@ -1,6 +1,7 @@
 package com.biliscript.android.ui.home
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -11,10 +12,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,18 +35,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -205,6 +211,11 @@ internal fun HomeScreen(
                 }
             }
         },
+        onRefreshHistory = {
+            scope.launch {
+                store.refreshHistory(historyKeyword)
+            }
+        },
         onOpenSettings = { onOpenSettings("") },
         personalLibrarySlot = {
             PersonalLibrarySection(
@@ -231,158 +242,94 @@ internal fun HomeScreenContent(
     onOpenHistoryItem: (HistoryItem) -> Unit,
     onDeleteHistory: (String) -> Unit,
     onOpenSettings: () -> Unit,
-    personalLibrarySlot: @Composable () -> Unit
+    personalLibrarySlot: @Composable () -> Unit,
+    onRefreshHistory: () -> Unit = {}
 ) {
     val colors = BiliScriptTheme.colors
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    var wasDrawerOpen by remember { mutableStateOf(false) }
+    val latestRefreshHistory by rememberUpdatedState(onRefreshHistory)
+    val latestHistoryKeyword by rememberUpdatedState(historyKeyword)
+    val latestOnHistoryKeywordChange by rememberUpdatedState(onHistoryKeywordChange)
 
-    Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("home_screen"),
-        color = colors.canvas
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar
-            Surface(
-                color = colors.card,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp
+    LaunchedEffect(drawerState.currentValue) {
+        when (drawerState.currentValue) {
+            DrawerValue.Open -> {
+                wasDrawerOpen = true
+                latestRefreshHistory()
+            }
+            DrawerValue.Closed -> {
+                if (wasDrawerOpen) {
+                    wasDrawerOpen = false
+                    keyboard?.hide()
+                    if (latestHistoryKeyword.isNotEmpty()) {
+                        latestOnHistoryKeywordChange("")
+                    }
+                }
+            }
+        }
+    }
+
+    BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        // Keep edge-swipe disabled while closed so system back gestures and horizontal library chips remain unblocked.
+        gesturesEnabled = drawerState.isOpen,
+        scrimColor = colors.scrim,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = colors.canvas,
+                drawerContentColor = colors.textPrimary,
+                drawerTonalElevation = 0.dp,
+                drawerShape = RoundedCornerShape(
+                    topEnd = BiliScriptRadius.xl,
+                    bottomEnd = BiliScriptRadius.xl
+                ),
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.84f)
+                    .widthIn(max = 360.dp)
+                    .testTag("home_history_drawer")
             ) {
-                Column(modifier = Modifier.statusBarsPadding()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                start = BiliScriptSpacing.lg,
-                                end = BiliScriptSpacing.sm,
-                                top = BiliScriptSpacing.xs,
-                                bottom = BiliScriptSpacing.xs
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Surface(
+                        color = colors.card,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp
                     ) {
-                        Text(
-                            text = "BiliScript",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = colors.textPrimary
-                        )
-                        BiliTouchIconButton(
-                            onClick = onOpenSettings,
-                            contentDescription = "设置",
-                            modifier = Modifier.testTag("home_settings_button")
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(
+                                    horizontal = BiliScriptSpacing.lg,
+                                    vertical = BiliScriptSpacing.md
+                                )
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = null
+                            HistoryHeaderAndFilter(
+                                count = history.size,
+                                keyword = historyKeyword,
+                                onKeywordChange = onHistoryKeywordChange
                             )
                         }
                     }
                     HorizontalDivider(color = colors.border, thickness = 1.dp)
-                }
-            }
-
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                val isWide = maxWidth >= 600.dp
-                if (isWide) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .navigationBarsPadding()
-                            .padding(horizontal = BiliScriptSpacing.xl, vertical = BiliScriptSpacing.lg)
-                            .testTag("home_wide_layout"),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xl)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(0.42f)
-                                .widthIn(max = 420.dp)
-                                .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
-                        ) {
-                            VideoInputCard(
-                                videoInput = videoInput,
-                                onVideoInputChange = onVideoInputChange,
-                                openingSource = openingSource,
-                                errorMessage = errorMessage,
-                                onSubmitInput = onSubmitInput,
-                                onPasteClipboard = onPasteClipboard
-                            )
-                            personalLibrarySlot()
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .weight(0.58f)
-                                .fillMaxHeight(),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
-                        ) {
-                            HistoryHeaderAndFilter(
-                                count = history.size,
-                                keyword = historyKeyword,
-                                onKeywordChange = onHistoryKeywordChange
-                            )
-                            LazyColumn(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-                            ) {
-                                if (history.isEmpty()) {
-                                    item(key = "history_empty") {
-                                        HistoryEmptyState(hasKeyword = historyKeyword.isNotBlank())
-                                    }
-                                } else {
-                                    items(
-                                        items = history,
-                                        key = { it.clipKey }
-                                    ) { item ->
-                                        HistoryRowItem(
-                                            item = item,
-                                            onOpen = { onOpenHistoryItem(item) },
-                                            onDelete = { onDeleteHistory(item.clipKey) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
                     LazyColumn(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .weight(1f)
+                            .fillMaxWidth()
                             .navigationBarsPadding()
-                            .testTag("home_compact_layout"),
+                            .imePadding()
+                            .testTag("home_history_list"),
                         contentPadding = PaddingValues(BiliScriptSpacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
                     ) {
-                        item(key = "video_input") {
-                            VideoInputCard(
-                                videoInput = videoInput,
-                                onVideoInputChange = onVideoInputChange,
-                                openingSource = openingSource,
-                                errorMessage = errorMessage,
-                                onSubmitInput = onSubmitInput,
-                                onPasteClipboard = onPasteClipboard
-                            )
-                        }
-
-                        item(key = "personal_library") {
-                            personalLibrarySlot()
-                        }
-
-                        item(key = "history_header") {
-                            HistoryHeaderAndFilter(
-                                count = history.size,
-                                keyword = historyKeyword,
-                                onKeywordChange = onHistoryKeywordChange
-                            )
-                        }
-
                         if (history.isEmpty()) {
                             item(key = "history_empty") {
                                 HistoryEmptyState(hasKeyword = historyKeyword.isNotBlank())
@@ -394,9 +341,144 @@ internal fun HomeScreenContent(
                             ) { item ->
                                 HistoryRowItem(
                                     item = item,
-                                    onOpen = { onOpenHistoryItem(item) },
+                                    onOpen = {
+                                        keyboard?.hide()
+                                        scope.launch { drawerState.close() }
+                                        onOpenHistoryItem(item)
+                                    },
                                     onDelete = { onDeleteHistory(item.clipKey) }
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("home_screen"),
+            color = colors.canvas
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top bar
+                Surface(
+                    color = colors.card,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp
+                ) {
+                    Column(modifier = Modifier.statusBarsPadding()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = BiliScriptSpacing.xs,
+                                    vertical = BiliScriptSpacing.xs
+                                ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BiliTouchIconButton(
+                                onClick = {
+                                    keyboard?.hide()
+                                    scope.launch { drawerState.open() }
+                                },
+                                contentDescription = "阅读历史",
+                                modifier = Modifier.testTag("home_history_drawer_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Menu,
+                                    contentDescription = null
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
+                            Text(
+                                text = "BiliScript",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = colors.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            BiliTouchIconButton(
+                                onClick = onOpenSettings,
+                                contentDescription = "设置",
+                                modifier = Modifier.testTag("home_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = null
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = colors.border, thickness = 1.dp)
+                    }
+                }
+
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    val isWide = maxWidth >= 600.dp
+                    if (isWide) {
+                        val leftPaneWidth = ((maxWidth - BiliScriptSpacing.xl * 3) * 0.44f)
+                            .coerceIn(260.dp, 380.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .navigationBarsPadding()
+                                .padding(horizontal = BiliScriptSpacing.xl, vertical = BiliScriptSpacing.lg)
+                                .testTag("home_wide_layout"),
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xl)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .width(leftPaneWidth)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+                            ) {
+                                VideoInputCard(
+                                    videoInput = videoInput,
+                                    onVideoInputChange = onVideoInputChange,
+                                    openingSource = openingSource,
+                                    errorMessage = errorMessage,
+                                    onSubmitInput = onSubmitInput,
+                                    onPasteClipboard = onPasteClipboard
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+                            ) {
+                                personalLibrarySlot()
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .navigationBarsPadding()
+                                .testTag("home_compact_layout"),
+                            contentPadding = PaddingValues(BiliScriptSpacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+                        ) {
+                            item(key = "video_input") {
+                                VideoInputCard(
+                                    videoInput = videoInput,
+                                    onVideoInputChange = onVideoInputChange,
+                                    openingSource = openingSource,
+                                    errorMessage = errorMessage,
+                                    onSubmitInput = onSubmitInput,
+                                    onPasteClipboard = onPasteClipboard
+                                )
+                            }
+
+                            item(key = "personal_library") {
+                                personalLibrarySlot()
                             }
                         }
                     }
@@ -631,110 +713,81 @@ private fun HistoryRowItem(
     onDelete: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    val dismissState = rememberSwipeToDismissBoxState()
 
-    LaunchedEffect(dismissState.currentValue) {
-        if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart) {
-            onDelete()
-        }
-    }
-
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = true,
-        backgroundContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(BiliScriptRadius.lg))
-                    .background(colors.dangerSoft)
-                    .padding(horizontal = BiliScriptSpacing.lg),
-                contentAlignment = Alignment.CenterEnd
+    BiliSurfaceCard(
+        onClick = onOpen,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_history_item_${item.clipKey}"),
+        contentPadding = PaddingValues(
+            start = BiliScriptSpacing.lg,
+            end = BiliScriptSpacing.xs,
+            top = BiliScriptSpacing.md,
+            bottom = BiliScriptSpacing.md
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+            ) {
+                Text(
+                    text = item.title.ifBlank { item.input },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (item.author.isNotBlank()) {
+                    Text(
+                        text = item.author,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (item.excerpt.isNotBlank()) {
+                    Text(
+                        text = item.excerpt,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textFaint,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (item.hasDraft || item.hasOverview || item.hasChat) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (item.hasDraft) {
+                            BiliStatusDot(label = "笔记", tone = BiliStatusTone.ACCENT)
+                        }
+                        if (item.hasOverview) {
+                            BiliStatusDot(label = "概览", tone = BiliStatusTone.SUCCESS)
+                        }
+                        if (item.hasChat) {
+                            BiliStatusDot(label = "对话", tone = BiliStatusTone.NEUTRAL)
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
+            BiliTouchIconButton(
+                onClick = onDelete,
+                contentDescription = "删除历史记录：${item.title.ifBlank { item.clipKey }}",
+                tint = colors.textSecondary,
+                modifier = Modifier.testTag("home_history_delete_${item.clipKey}")
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = null,
-                    tint = colors.danger
+                    modifier = Modifier.size(20.dp)
                 )
-            }
-        }
-    ) {
-        BiliSurfaceCard(
-            onClick = onOpen,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("home_history_item_${item.clipKey}"),
-            contentPadding = PaddingValues(
-                start = BiliScriptSpacing.lg,
-                end = BiliScriptSpacing.xs,
-                top = BiliScriptSpacing.md,
-                bottom = BiliScriptSpacing.md
-            )
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
-                ) {
-                    Text(
-                        text = item.title.ifBlank { item.input },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.textPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (item.author.isNotBlank()) {
-                        Text(
-                            text = item.author,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (item.excerpt.isNotBlank()) {
-                        Text(
-                            text = item.excerpt,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textFaint,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (item.hasDraft || item.hasOverview || item.hasChat) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (item.hasDraft) {
-                                BiliStatusDot(label = "笔记", tone = BiliStatusTone.ACCENT)
-                            }
-                            if (item.hasOverview) {
-                                BiliStatusDot(label = "概览", tone = BiliStatusTone.SUCCESS)
-                            }
-                            if (item.hasChat) {
-                                BiliStatusDot(label = "对话", tone = BiliStatusTone.NEUTRAL)
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
-                BiliTouchIconButton(
-                    onClick = onDelete,
-                    contentDescription = "删除历史记录：${item.title.ifBlank { item.clipKey }}",
-                    tint = colors.textSecondary,
-                    modifier = Modifier.testTag("home_history_delete_${item.clipKey}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
         }
     }
