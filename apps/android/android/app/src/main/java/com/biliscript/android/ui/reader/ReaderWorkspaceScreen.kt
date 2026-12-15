@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,9 +99,9 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.android.ui.theme.BiliSegmentOption
 import com.biliscript.android.ui.theme.BiliSegmentedControl
+import com.biliscript.android.ui.theme.BiliSubpageScaffold
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.tabularNumberStyle
@@ -284,76 +286,75 @@ internal fun ReaderWorkspaceScreen(
     }
 
     if (inlineSubpage != InlineSubpage.NONE) {
-        val colors = BiliScriptTheme.colors
-        Surface(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag(
-                    if (inlineSubpage == InlineSubpage.NOTES) "reader_inline_notes_page"
-                    else "reader_inline_history_page"
-                ),
-            color = colors.canvas
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                BiliSeamlessTopBar(
-                    title = if (inlineSubpage == InlineSubpage.NOTES) "笔记与摘录" else "对话历史",
-                    applyStatusBarPadding = applySystemInsets,
-                    leading = {
-                        BiliTouchIconButton(
-                            onClick = { inlineSubpage = InlineSubpage.NONE },
-                            contentDescription = "返回阅读"
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = null
-                            )
-                        }
+        val notesListState = rememberLazyListState()
+        val historyListState = rememberLazyListState()
+        val activeListState = when (inlineSubpage) {
+            InlineSubpage.NOTES -> notesListState
+            InlineSubpage.CONVERSATION_HISTORY -> historyListState
+            InlineSubpage.NONE -> notesListState
+        }
+        val isInlineScrolled by remember(activeListState) {
+            derivedStateOf {
+                activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 0
+            }
+        }
+        BiliSubpageScaffold(
+            title = if (inlineSubpage == InlineSubpage.NOTES) "笔记与摘录" else "对话历史",
+            isScrolled = isInlineScrolled,
+            modifier = modifier.testTag(
+                if (inlineSubpage == InlineSubpage.NOTES) "reader_inline_notes_page"
+                else "reader_inline_history_page"
+            ),
+            onBack = { inlineSubpage = InlineSubpage.NONE },
+            backContentDescription = "返回阅读",
+            applyStatusBarPadding = applySystemInsets
+        ) { topOverlayPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .let { if (applySystemInsets) it.navigationBarsPadding().imePadding() else it }
+            ) {
+                when (inlineSubpage) {
+                    InlineSubpage.NOTES -> {
+                        NotesPanel(
+                            noteDraft = uiState.noteDraft,
+                            onNoteDraftChange = activeController::updateNoteDraft,
+                            saving = uiState.noteSaving,
+                            savedNotice = uiState.noteSavedNotice,
+                            highlights = uiState.highlights,
+                            onSaveNow = activeController::saveNoteNow,
+                            onDeleteHighlight = activeController::deleteHighlight,
+                            onJumpToBilibili = { sec -> jumpToBilibili(sec) },
+                            onRequestFullSheet = onRequestFullSheet,
+                            clip = matchedSnapshot?.clip,
+                            overview = uiState.effectiveOverview,
+                            cues = uiState.effectiveSubtitles,
+                            secondaryCues = uiState.effectiveSecondary,
+                            settings = uiState.settings,
+                            onFlushDraft = activeController::flushNoteDraft,
+                            topOverlayPadding = topOverlayPadding,
+                            listState = notesListState
+                        )
                     }
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .let { if (applySystemInsets) it.navigationBarsPadding().imePadding() else it }
-                ) {
-                    when (inlineSubpage) {
-                        InlineSubpage.NOTES -> {
-                            NotesPanel(
-                                noteDraft = uiState.noteDraft,
-                                onNoteDraftChange = activeController::updateNoteDraft,
-                                saving = uiState.noteSaving,
-                                savedNotice = uiState.noteSavedNotice,
-                                highlights = uiState.highlights,
-                                onSaveNow = activeController::saveNoteNow,
-                                onDeleteHighlight = activeController::deleteHighlight,
-                                onJumpToBilibili = { sec -> jumpToBilibili(sec) },
-                                onRequestFullSheet = onRequestFullSheet,
-                                clip = matchedSnapshot?.clip,
-                                overview = uiState.effectiveOverview,
-                                cues = uiState.effectiveSubtitles,
-                                secondaryCues = uiState.effectiveSecondary,
-                                settings = uiState.settings,
-                                onFlushDraft = activeController::flushNoteDraft
-                            )
-                        }
-                        InlineSubpage.CONVERSATION_HISTORY -> {
-                            ChatHistorySubpage(
-                                conversations = uiState.conversations,
-                                activeConversationId = uiState.session.conversationId,
-                                loading = uiState.conversationsLoading,
-                                onSelectConversation = { item ->
-                                    activeController.selectConversation(item.id)
-                                    inlineSubpage = InlineSubpage.NONE
-                                },
-                                onNewConversation = {
-                                    activeController.startNewConversation(switchToChatTab = true)
-                                    inlineSubpage = InlineSubpage.NONE
-                                },
-                                onDeleteConversation = activeController::deleteConversation
-                            )
-                        }
-                        InlineSubpage.NONE -> Unit
+                    InlineSubpage.CONVERSATION_HISTORY -> {
+                        ChatHistorySubpage(
+                            conversations = uiState.conversations,
+                            activeConversationId = uiState.session.conversationId,
+                            loading = uiState.conversationsLoading,
+                            onSelectConversation = { item ->
+                                activeController.selectConversation(item.id)
+                                inlineSubpage = InlineSubpage.NONE
+                            },
+                            onNewConversation = {
+                                activeController.startNewConversation(switchToChatTab = true)
+                                inlineSubpage = InlineSubpage.NONE
+                            },
+                            onDeleteConversation = activeController::deleteConversation,
+                            topOverlayPadding = topOverlayPadding,
+                            listState = historyListState
+                        )
                     }
+                    InlineSubpage.NONE -> Unit
                 }
             }
         }

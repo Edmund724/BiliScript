@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +68,7 @@ import com.biliscript.android.ui.theme.BiliSegmentOption
 import com.biliscript.android.ui.theme.BiliSegmentedControl
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
+import com.biliscript.android.ui.theme.BiliSubpageScaffold
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.codeTextStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
@@ -457,60 +459,101 @@ internal fun ProviderEditorScreenContent(
         ProviderFamily.SEARCH -> if (isEditing) "编辑联网搜索平台" else "添加联网搜索平台"
     }
 
-    Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("provider_editor_screen"),
-        color = colors.canvas
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            SettingsTopBar(
-                title = pageTitle,
-                onBack = ::handleBackAttempt,
-                backTestTag = "provider_editor_back"
-            )
+    val scrollState = rememberScrollState()
+    val isScrolled by remember(scrollState, loading, loadError) {
+        derivedStateOf { !loading && loadError == null && scrollState.value > 0 }
+    }
 
-            when {
-                loading -> {
-                    Box(
+    BiliSubpageScaffold(
+        title = pageTitle,
+        isScrolled = isScrolled,
+        modifier = Modifier.testTag("provider_editor_screen"),
+        onBack = ::handleBackAttempt,
+        backButtonTestTag = "provider_editor_back",
+        bottomBar = if (!loading && loadError == null) {
+            {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = colors.border, thickness = 1.dp)
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .background(colors.card)
+                            .navigationBarsPadding()
+                            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.accent
+                        BiliSecondaryButton(
+                            text = "取消",
+                            onClick = ::handleBackAttempt,
+                            enabled = !saving,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BiliPrimaryButton(
+                            text = "保存平台",
+                            onClick = onSave,
+                            enabled = canSave,
+                            busy = saving,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("provider_save_button")
                         )
                     }
                 }
-                loadError != null -> {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(BiliScriptSpacing.lg),
-                        contentAlignment = Alignment.TopStart
-                    ) {
-                        BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = loadError,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.danger
-                            )
-                        }
+            }
+        } else {
+            null
+        }
+    ) { topOverlayPadding ->
+        when {
+            loading -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = topOverlayPadding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.accent
+                    )
+                }
+            }
+            loadError != null -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            start = BiliScriptSpacing.lg,
+                            end = BiliScriptSpacing.lg,
+                            top = topOverlayPadding + BiliScriptSpacing.lg,
+                            bottom = BiliScriptSpacing.lg
+                        ),
+                    contentAlignment = Alignment.TopStart
+                ) {
+                    BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = loadError,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.danger
+                        )
                     }
                 }
-                else -> {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(BiliScriptSpacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
-                    ) {
+            }
+            else -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(
+                            start = BiliScriptSpacing.lg,
+                            end = BiliScriptSpacing.lg,
+                            top = topOverlayPadding + BiliScriptSpacing.lg,
+                            bottom = BiliScriptSpacing.lg
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+                ) {
                         if (!isEditing && presets.isNotEmpty()) {
                             SettingsGroupCard(title = "快速填充预设") {
                                 FlowRow(
@@ -1032,35 +1075,6 @@ internal fun ProviderEditorScreenContent(
                                 color = colors.danger
                             )
                         }
-                    }
-
-                    // Bottom bar: single filled primary CTA
-                    HorizontalDivider(color = colors.border, thickness = 1.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(colors.card)
-                            .navigationBarsPadding()
-                            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        BiliSecondaryButton(
-                            text = "取消",
-                            onClick = ::handleBackAttempt,
-                            enabled = !saving,
-                            modifier = Modifier.weight(1f)
-                        )
-                        BiliPrimaryButton(
-                            text = "保存平台",
-                            onClick = onSave,
-                            enabled = canSave,
-                            busy = saving,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("provider_save_button")
-                        )
-                    }
                 }
             }
         }

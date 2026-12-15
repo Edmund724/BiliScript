@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -66,6 +68,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.export.NoteTemplateRenderer
@@ -124,7 +127,9 @@ internal fun NotesPanel(
     onCopyMarkdownOverride: ((String) -> Unit)? = null,
     onShareExportOverride: ((Intent, File, String) -> Unit)? = null,
     onSaveToDownloadsOverride: ((String, String) -> Result<String>)? = null,
-    onOpenObsidianOverride: ((ObsidianUriResult, String) -> Unit)? = null
+    onOpenObsidianOverride: ((ObsidianUriResult, String) -> Unit)? = null,
+    topOverlayPadding: Dp = 0.dp,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val colors = BiliScriptTheme.colors
     val palette = BiliScriptTheme.palette
@@ -205,10 +210,16 @@ internal fun NotesPanel(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .testTag("reader_notes_panel"),
-        contentPadding = PaddingValues(BiliScriptSpacing.lg),
+        contentPadding = PaddingValues(
+            start = BiliScriptSpacing.lg,
+            end = BiliScriptSpacing.lg,
+            top = topOverlayPadding + BiliScriptSpacing.lg,
+            bottom = BiliScriptSpacing.lg
+        ),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
     ) {
         if (exportFeedback != null) {

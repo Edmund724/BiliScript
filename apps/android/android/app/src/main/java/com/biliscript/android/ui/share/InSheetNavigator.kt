@@ -8,8 +8,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,14 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -41,19 +36,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliSegmentOption
 import com.biliscript.android.ui.theme.BiliSegmentedControl
+import com.biliscript.android.ui.theme.BiliSubpageScaffold
 import com.biliscript.android.ui.theme.BiliSurfaceCard
-import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -189,41 +184,19 @@ internal fun InSheetSubpageScaffold(
     onBack: () -> Unit,
     pageTag: String,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
+    isScrolled: Boolean = false,
+    content: @Composable (topOverlayPadding: Dp) -> Unit
 ) {
-    val colors = BiliScriptTheme.colors
-    Surface(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag(pageTag),
-        color = colors.canvas
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            BiliSeamlessTopBar(
-                title = title,
-                applyStatusBarPadding = false,
-                leading = {
-                    BiliTouchIconButton(
-                        onClick = onBack,
-                        contentDescription = "返回阅读",
-                        modifier = Modifier.testTag("in_sheet_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null
-                        )
-                    }
-                }
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                content()
-            }
-        }
-    }
+    BiliSubpageScaffold(
+        title = title,
+        isScrolled = isScrolled,
+        modifier = modifier.testTag(pageTag),
+        onBack = onBack,
+        backButtonTestTag = "in_sheet_back_button",
+        backContentDescription = "返回阅读",
+        applyStatusBarPadding = false,
+        content = content
+    )
 }
 
 @Composable
@@ -231,7 +204,9 @@ internal fun InSheetQuickSettingsContent(
     settings: MobileSettings,
     onUpdateSettings: suspend (JSONObject) -> Unit,
     onOpenFullSettingsInMain: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    topOverlayPadding: Dp = 0.dp,
+    scrollState: ScrollState = rememberScrollState()
 ) {
     val colors = BiliScriptTheme.colors
     val scope = rememberCoroutineScope()
@@ -239,8 +214,13 @@ internal fun InSheetQuickSettingsContent(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(BiliScriptSpacing.lg),
+            .verticalScroll(scrollState)
+            .padding(
+                start = BiliScriptSpacing.lg,
+                end = BiliScriptSpacing.lg,
+                top = topOverlayPadding + BiliScriptSpacing.lg,
+                bottom = BiliScriptSpacing.lg
+            ),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
     ) {
         BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {

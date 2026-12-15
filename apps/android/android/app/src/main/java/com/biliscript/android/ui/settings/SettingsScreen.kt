@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -81,6 +83,7 @@ import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliSubpageScaffold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -323,17 +326,36 @@ internal fun SettingsScreen(
         }
     }
 
-    val detailPane: @Composable (SettingsSection, Modifier) -> Unit = { section, paneModifier ->
+    val detailPane: @Composable (
+        section: SettingsSection,
+        paneModifier: Modifier,
+        topOverlayPadding: Dp,
+        isActive: Boolean,
+        onScrolledChange: ((Boolean) -> Unit)?
+    ) -> Unit = { section, paneModifier, topOverlayPadding, isActive, onScrolledChange ->
         val scrollState = rememberScrollState()
+        val isDetailScrolled by remember(scrollState) {
+            derivedStateOf { scrollState.value > 0 }
+        }
         LaunchedEffect(section) {
             scrollState.scrollTo(0)
+        }
+        LaunchedEffect(section, isActive, isDetailScrolled) {
+            if (isActive) {
+                onScrolledChange?.invoke(isDetailScrolled)
+            }
         }
         Column(
             modifier = paneModifier
                 .fillMaxHeight()
                 .verticalScroll(scrollState)
                 .navigationBarsPadding()
-                .padding(BiliScriptSpacing.lg)
+                .padding(
+                    start = BiliScriptSpacing.lg,
+                    end = BiliScriptSpacing.lg,
+                    top = topOverlayPadding + BiliScriptSpacing.lg,
+                    bottom = BiliScriptSpacing.lg
+                )
                 .testTag("settings_detail_pane")
         ) {
             when (section) {
@@ -442,25 +464,33 @@ internal fun SettingsScreen(
             val isWide = maxWidth >= MASTER_DETAIL_BREAKPOINT
             val effectiveWideSection = activeSection ?: SettingsSection.AI_PROVIDERS
             val rootScrollState = rememberScrollState()
+            val rootIsScrolled by remember(rootScrollState) {
+                derivedStateOf { rootScrollState.value > 0 }
+            }
+            var scrolledDetailSection by remember { mutableStateOf<SettingsSection?>(null) }
+            val activePaneScrolled = if (activeSection == null) {
+                rootIsScrolled
+            } else {
+                scrolledDetailSection == activeSection
+            }
+
+            LaunchedEffect(isWide, activeSection) {
+                if (isWide || activeSection == null || scrolledDetailSection != activeSection) {
+                    scrolledDetailSection = null
+                }
+            }
 
             BackHandler(enabled = !isWide && activeSection != null) {
                 activeSectionWire = null
             }
 
-            Column(modifier = Modifier.fillMaxSize()) {
-                SettingsTopBar(
-                    title = if (!isWide && activeSection != null) activeSection.title else "设置",
-                    onBack = {
-                        if (!isWide && activeSection != null) {
-                            activeSectionWire = null
-                        } else {
-                            onBack()
-                        }
-                    },
-                    backTestTag = "settings_back_button"
-                )
-
-                if (isWide) {
+            if (isWide) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SettingsTopBar(
+                        title = "设置",
+                        onBack = onBack,
+                        backTestTag = "settings_back_button"
+                    )
                     Row(
                         modifier = Modifier
                             .weight(1f)
@@ -475,9 +505,22 @@ internal fun SettingsScreen(
                                 .testTag("settings_master_pane")
                         )
                         VerticalDivider(color = colors.border, thickness = 1.dp)
-                        detailPane(effectiveWideSection, Modifier.weight(1f))
+                        detailPane(effectiveWideSection, Modifier.weight(1f), 0.dp, false, null)
                     }
-                } else {
+                }
+            } else {
+                BiliSubpageScaffold(
+                    title = activeSection?.title ?: "设置",
+                    isScrolled = activePaneScrolled,
+                    onBack = {
+                        if (activeSection != null) {
+                            activeSectionWire = null
+                        } else {
+                            onBack()
+                        }
+                    },
+                    backButtonTestTag = "settings_back_button"
+                ) { topOverlayPadding ->
                     AnimatedContent(
                         targetState = activeSection,
                         transitionSpec = {
@@ -497,19 +540,29 @@ internal fun SettingsScreen(
                                 fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(150))
                             }
                         },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
+                        modifier = Modifier.fillMaxSize(),
                         label = "settings_compact_navigation"
                     ) { targetSection ->
                         if (targetSection == null) {
                             SettingsRootView(
                                 statuses = statuses,
                                 scrollState = rootScrollState,
+                                topOverlayPadding = topOverlayPadding,
                                 onOpenSection = { section -> activeSectionWire = section.wireKey }
                             )
                         } else {
-                            detailPane(targetSection, Modifier.fillMaxSize())
+                            detailPane(
+                                targetSection,
+                                Modifier.fillMaxSize(),
+                                topOverlayPadding,
+                                targetSection == activeSection
+                            ) { scrolled ->
+                                if (scrolled) {
+                                    scrolledDetailSection = targetSection
+                                } else if (scrolledDetailSection == targetSection) {
+                                    scrolledDetailSection = null
+                                }
+                            }
                         }
                     }
                 }
@@ -565,6 +618,7 @@ private fun settingsSectionIcon(section: SettingsSection): ImageVector = when (s
 private fun SettingsRootView(
     statuses: SettingsSectionStatuses,
     scrollState: ScrollState,
+    topOverlayPadding: Dp,
     onOpenSection: (SettingsSection) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -573,7 +627,12 @@ private fun SettingsRootView(
             .fillMaxSize()
             .verticalScroll(scrollState)
             .navigationBarsPadding()
-            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.xl)
+            .padding(
+                start = BiliScriptSpacing.lg,
+                end = BiliScriptSpacing.lg,
+                top = topOverlayPadding + BiliScriptSpacing.xl,
+                bottom = BiliScriptSpacing.xl
+            )
             .testTag("settings_root_view"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xxl)
     ) {

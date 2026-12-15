@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Code
@@ -40,12 +39,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,8 +84,8 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.android.ui.theme.BiliSubpageScaffold
 import com.biliscript.android.ui.theme.biliFormFieldColors
 import com.biliscript.android.ui.theme.inputRadius
 import com.biliscript.android.ui.theme.multilineInputRadius
@@ -403,39 +402,31 @@ internal fun BiliAuthLoginContent(
     onRequestLogout: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
+    val scrollState = rememberScrollState()
+    val isScrolled by remember(scrollState) {
+        derivedStateOf { scrollState.value > 0 }
+    }
 
-    Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("auth_login_screen"),
-        color = colors.canvas
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            BiliSeamlessTopBar(
-                title = "登录 B 站账号",
-                leading = {
-                    BiliTouchIconButton(
-                        onClick = onBack,
-                        contentDescription = "返回",
-                        modifier = Modifier.testTag("auth_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null
-                        )
-                    }
-                }
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(BiliScriptSpacing.lg),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
-            ) {
+    BiliSubpageScaffold(
+        title = "登录 B 站账号",
+        isScrolled = isScrolled,
+        modifier = Modifier.testTag("auth_login_screen"),
+        onBack = onBack,
+        backButtonTestTag = "auth_back_button"
+    ) { topOverlayPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .navigationBarsPadding()
+                .padding(
+                    start = BiliScriptSpacing.lg,
+                    end = BiliScriptSpacing.lg,
+                    top = topOverlayPadding + BiliScriptSpacing.lg,
+                    bottom = BiliScriptSpacing.lg
+                ),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+        ) {
                 if (accountState is AuthAccountState.Authenticated) {
                     BiliSurfaceCard(
                         modifier = Modifier
@@ -728,7 +719,6 @@ internal fun BiliAuthLoginContent(
             }
         }
     }
-}
 
 @Composable
 private fun AuthFallbackRow(

@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +28,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -249,11 +252,19 @@ class ShareActivity : ComponentActivity() {
                                         )
                                     }
                                     InSheetRoute.Notes -> {
+                                        val notesListState = rememberLazyListState()
+                                        val isNotesScrolled by remember(notesListState) {
+                                            derivedStateOf {
+                                                notesListState.firstVisibleItemIndex > 0 ||
+                                                    notesListState.firstVisibleItemScrollOffset > 0
+                                            }
+                                        }
                                         InSheetSubpageScaffold(
                                             title = "笔记与摘录",
+                                            isScrolled = isNotesScrolled,
                                             onBack = { navigator.pop() },
                                             pageTag = "in_sheet_notes_page"
-                                        ) {
+                                        ) { topOverlayPadding ->
                                             NotesPanel(
                                                 noteDraft = workspaceState.noteDraft,
                                                 onNoteDraftChange = workspaceController::updateNoteDraft,
@@ -269,16 +280,26 @@ class ShareActivity : ComponentActivity() {
                                                 cues = workspaceState.effectiveSubtitles,
                                                 secondaryCues = workspaceState.effectiveSecondary,
                                                 settings = workspaceState.settings,
-                                                onFlushDraft = workspaceController::flushNoteDraft
+                                                onFlushDraft = workspaceController::flushNoteDraft,
+                                                topOverlayPadding = topOverlayPadding,
+                                                listState = notesListState
                                             )
                                         }
                                     }
                                     InSheetRoute.ConversationHistory -> {
+                                        val historyListState = rememberLazyListState()
+                                        val isHistoryScrolled by remember(historyListState) {
+                                            derivedStateOf {
+                                                historyListState.firstVisibleItemIndex > 0 ||
+                                                    historyListState.firstVisibleItemScrollOffset > 0
+                                            }
+                                        }
                                         InSheetSubpageScaffold(
                                             title = "对话历史",
+                                            isScrolled = isHistoryScrolled,
                                             onBack = { navigator.pop() },
                                             pageTag = "in_sheet_history_page"
-                                        ) {
+                                        ) { topOverlayPadding ->
                                             ChatHistorySubpage(
                                                 conversations = workspaceState.conversations,
                                                 activeConversationId = workspaceState.session.conversationId,
@@ -293,20 +314,29 @@ class ShareActivity : ComponentActivity() {
                                                     shareDetailsOpen = false
                                                     navigator.pop()
                                                 },
-                                                onDeleteConversation = workspaceController::deleteConversation
+                                                onDeleteConversation = workspaceController::deleteConversation,
+                                                topOverlayPadding = topOverlayPadding,
+                                                listState = historyListState
                                             )
                                         }
                                     }
                                     is InSheetRoute.QuickSettings -> {
+                                        val quickSettingsScrollState = rememberScrollState()
+                                        val isQuickSettingsScrolled by remember(quickSettingsScrollState) {
+                                            derivedStateOf { quickSettingsScrollState.value > 0 }
+                                        }
                                         InSheetSubpageScaffold(
                                             title = "快捷设置",
+                                            isScrolled = isQuickSettingsScrolled,
                                             onBack = { navigator.pop() },
                                             pageTag = "in_sheet_settings_page"
-                                        ) {
+                                        ) { topOverlayPadding ->
                                             InSheetQuickSettingsContent(
                                                 settings = settings,
                                                 onUpdateSettings = { patch -> store.updateSettings(patch) },
-                                                onOpenFullSettingsInMain = { openSettingsInMainApp(sheetRoute.initialGroup) }
+                                                onOpenFullSettingsInMain = { openSettingsInMainApp(sheetRoute.initialGroup) },
+                                                topOverlayPadding = topOverlayPadding,
+                                                scrollState = quickSettingsScrollState
                                             )
                                         }
                                     }
