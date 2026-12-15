@@ -304,11 +304,19 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_detail_pane").assertDoesNotExist()
             composeRule.onNodeWithText("设置").assertIsDisplayed()
 
-            // Initial live summaries on overview rows
+            // Core service rows show concise status; preference rows show left subtitles without right summaries
+            composeRule.onNodeWithTag("settings_entry_ai")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertTextContains("未配置")
+            composeRule.onNodeWithTag("settings_entry_voice_search")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertTextContains("未开启")
             composeRule.onNodeWithTag("settings_entry_appearance")
                 .performScrollTo()
                 .assertIsDisplayed()
-                .assertTextContains("跟随系统")
+                .assertTextContains("明暗模式 · 色板 · 字号 · 双语排版")
 
             // Tap Appearance row -> pushes detail subpage and switches top bar title
             composeRule.onNodeWithTag("settings_entry_appearance").performClick()
@@ -318,7 +326,7 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_root_view").assertDoesNotExist()
             composeRule.onNodeWithText("外观与排版").assertIsDisplayed()
 
-            // Mutate theme + palette, navigate back -> root view reflects updated live summary
+            // Mutate theme + palette, navigate back -> root view restores cleanly without verbose right summaries
             composeRule.onNodeWithText("深色").performClick()
             composeRule.waitUntil(5_000) { store.settings.value.readerTheme == ReaderThemeMode.DARK }
             composeRule.onNodeWithText("Editorial").performClick()
@@ -331,7 +339,7 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithText("设置").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_entry_appearance")
                 .performScrollTo()
-                .assertTextContains("深色 · Editorial")
+                .assertIsDisplayed()
 
             // Back from root view invokes host onBack
             composeRule.onNodeWithTag("settings_back_button").performClick()

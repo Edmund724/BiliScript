@@ -7,8 +7,6 @@ import androidx.compose.runtime.Immutable
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
-import com.biliscript.android.model.ReaderPalette
-import com.biliscript.android.model.ReaderThemeMode
 import org.json.JSONObject
 import java.net.URI
 import java.util.Locale
@@ -22,15 +20,51 @@ internal enum class SettingsCategory(val title: String) {
 internal enum class SettingsSection(
     val wireKey: String,
     val title: String,
+    val subtitle: String,
     val category: SettingsCategory
 ) {
-    AI_PROVIDERS("ai", "AI 模型平台", SettingsCategory.SERVICES),
-    VOICE_SEARCH("voice_search", "语音与联网搜索", SettingsCategory.SERVICES),
-    APPEARANCE("appearance", "外观与排版", SettingsCategory.CONTENT),
-    OVERVIEW_CHAT("overview_chat", "概览、对话与快捷指令", SettingsCategory.CONTENT),
-    SUBTITLE("subtitle", "字幕翻译与导出", SettingsCategory.CONTENT),
-    NOTES("notes", "视频笔记", SettingsCategory.CONTENT),
-    STORAGE("storage", "存储、备份与账号", SettingsCategory.SYSTEM);
+    AI_PROVIDERS(
+        wireKey = "ai",
+        title = "AI 模型平台",
+        subtitle = "平台管理 · 默认模型 · 思考强度",
+        category = SettingsCategory.SERVICES
+    ),
+    VOICE_SEARCH(
+        wireKey = "voice_search",
+        title = "语音与联网搜索",
+        subtitle = "语音转写 · 联网搜索",
+        category = SettingsCategory.SERVICES
+    ),
+    APPEARANCE(
+        wireKey = "appearance",
+        title = "外观与排版",
+        subtitle = "明暗模式 · 色板 · 字号 · 双语排版",
+        category = SettingsCategory.CONTENT
+    ),
+    OVERVIEW_CHAT(
+        wireKey = "overview_chat",
+        title = "概览、对话与快捷指令",
+        subtitle = "视频概览 · 系统提示词 · 斜杠技能",
+        category = SettingsCategory.CONTENT
+    ),
+    SUBTITLE(
+        wireKey = "subtitle",
+        title = "字幕翻译与导出",
+        subtitle = "断句策略 · 翻译模型 · 术语表 · 导出",
+        category = SettingsCategory.CONTENT
+    ),
+    NOTES(
+        wireKey = "notes",
+        title = "视频笔记",
+        subtitle = "笔记预设 · 导出模板 · Obsidian",
+        category = SettingsCategory.CONTENT
+    ),
+    STORAGE(
+        wireKey = "storage",
+        title = "存储、备份与账号",
+        subtitle = "缓存上限 · 配置备份 · B 站账号",
+        category = SettingsCategory.SYSTEM
+    );
 
     companion object {
         fun forCategory(category: SettingsCategory): List<SettingsSection> =
@@ -52,166 +86,38 @@ internal enum class SettingsSection(
 }
 
 @Immutable
-internal data class SettingsSummaries(
+internal data class SettingsSectionStatuses(
     val aiProviders: String,
-    val voiceSearch: String,
-    val appearance: String,
-    val overviewChat: String,
-    val subtitle: String,
-    val notes: String,
-    val storage: String
+    val voiceSearch: String
 ) {
     fun forSection(section: SettingsSection): String = when (section) {
         SettingsSection.AI_PROVIDERS -> aiProviders
         SettingsSection.VOICE_SEARCH -> voiceSearch
-        SettingsSection.APPEARANCE -> appearance
-        SettingsSection.OVERVIEW_CHAT -> overviewChat
-        SettingsSection.SUBTITLE -> subtitle
-        SettingsSection.NOTES -> notes
-        SettingsSection.STORAGE -> storage
+        else -> ""
     }
 }
 
 internal fun formatCacheLimitMb(mb: Int): String =
     if (mb >= 1024 && mb % 1024 == 0) "${mb / 1024} GB" else "$mb MB"
 
-private fun displayModelName(model: String): String {
-    val trimmed = model.trim()
-    val slash = trimmed.lastIndexOf('/')
-    return if (slash < 0 || slash == trimmed.lastIndex) trimmed else trimmed.substring(slash + 1)
-}
-
-internal fun deriveSettingsSummaries(
+internal fun deriveSettingsSectionStatuses(
     settings: MobileSettings,
     aiProviders: List<ProviderItem>,
     asrProviders: List<ProviderItem>,
-    searchProviders: List<ProviderItem>,
-    isBiliLoggedIn: Boolean = false,
-    @Suppress("UNUSED_PARAMETER") biliUsername: String = ""
-): SettingsSummaries {
-    val enabledAiProviders = aiProviders.filter { it.enabled }
-    val aiSummary = when {
+    searchProviders: List<ProviderItem>
+): SettingsSectionStatuses {
+    val aiStatus = when {
         aiProviders.isEmpty() -> "未配置"
-        enabledAiProviders.isEmpty() -> "已全部停用"
-        else -> {
-            val defaultProviderId = settings.defaultModel.trim()
-            val defaultModelId = displayModelName(settings.defaultAiModel)
-            val isExplicitlyDisabled = defaultProviderId.isNotEmpty() &&
-                aiProviders.any { it.id == defaultProviderId && !it.enabled }
-            when {
-                defaultModelId.isEmpty() || isExplicitlyDisabled -> "未选模型"
-                defaultProviderId.isEmpty() -> defaultModelId
-                else -> {
-                    val providerLabel = enabledAiProviders
-                        .firstOrNull { it.id == defaultProviderId }
-                        ?.name
-                        ?.trim()
-                        ?.ifEmpty { defaultProviderId }
-                        ?: defaultProviderId
-                    "$providerLabel · $defaultModelId"
-                }
-            }
-        }
+        aiProviders.none { it.enabled } -> "已停用"
+        else -> "已配置"
     }
+    val voiceSearchActive = asrProviders.any { it.enabled } ||
+        (settings.webSearchEnabled && searchProviders.any { it.enabled })
+    val voiceSearchStatus = if (voiceSearchActive) "已开启" else "未开启"
 
-    val voiceSearchParts = buildList {
-        if (asrProviders.any { it.enabled }) {
-            val asrLabel = when (settings.asrAutoFallback.trim().lowercase(Locale.ROOT)) {
-                "always" -> "自动转写"
-                "on-demand" -> "按需转写"
-                else -> "手动转写"
-            }
-            add(asrLabel)
-        }
-        if (settings.webSearchEnabled && searchProviders.any { it.enabled }) {
-            add("联网开")
-        }
-    }
-    val voiceSearchSummary = if (voiceSearchParts.isEmpty()) {
-        "未开启"
-    } else {
-        voiceSearchParts.joinToString(" · ")
-    }
-
-    val appearanceParts = buildList {
-        add(
-            when (settings.readerTheme) {
-                ReaderThemeMode.SYSTEM -> "跟随系统"
-                ReaderThemeMode.LIGHT -> "浅色"
-                ReaderThemeMode.DARK -> "深色"
-            }
-        )
-        if (settings.readerPalette != ReaderPalette.FLYME) {
-            add("Editorial")
-        }
-        if (settings.readerFontSizeScale != 100) {
-            add("${settings.readerFontSizeScale}%")
-        }
-    }
-    val appearanceSummary = appearanceParts.joinToString(" · ")
-
-    val overviewCount =
-        (if (settings.overviewAiSummary) 1 else 0) +
-        (if (settings.overviewAiChapters) 1 else 0) +
-        (if (settings.overviewAiQuotes) 1 else 0)
-    val overviewBase = when {
-        overviewCount == 0 -> "概览已关"
-        !settings.autoGenerateOverview -> "手动概览"
-        overviewCount < 3 -> "自动概览 · $overviewCount/3 项"
-        else -> "自动概览"
-    }
-    val overviewChatSummary = if (settings.slashSkills.isNotEmpty()) {
-        "$overviewBase · ${settings.slashSkills.size} 条指令"
-    } else {
-        overviewBase
-    }
-
-    val isBuiltinTranslate = settings.subtitleTranslateProviderId.isBlank() ||
-        settings.subtitleTranslateProviderId == INDEX_TRANSLATE_PROVIDER_ID
-    val translateModelLabel = if (isBuiltinTranslate) {
-        displayModelName(settings.subtitleTranslateModel.trim().ifEmpty { INDEX_TRANSLATE_DEFAULT_MODEL })
-    } else {
-        displayModelName(settings.subtitleTranslateModel)
-            .ifEmpty {
-                aiProviders.firstOrNull { it.id == settings.subtitleTranslateProviderId }
-                    ?.name
-                    ?.trim()
-                    .orEmpty()
-            }
-            .ifEmpty { "未选模型" }
-    }
-    val normalizedExportFormat = settings.defaultSubtitleExportFormat.trim().lowercase(Locale.ROOT)
-    val subtitleSummary = if (normalizedExportFormat.isNotEmpty() && normalizedExportFormat != "srt") {
-        "$translateModelLabel · ${normalizedExportFormat.uppercase(Locale.ROOT)}"
-    } else {
-        translateModelLabel
-    }
-
-    val notePresetLabel = when (settings.notePromptPreset.trim().lowercase(Locale.ROOT)) {
-        "tutorial" -> "操作教程"
-        "course" -> "课程体系"
-        "opinion" -> "观点拆解"
-        "custom" -> "自定义"
-        else -> "通用结构化"
-    }
-    val noteTargetLabel = if (settings.obsidianVaultName.isNotBlank()) "Obsidian" else "本地 .md"
-    val notesSummary = "$notePresetLabel · $noteTargetLabel"
-
-    val cacheLimitLabel = "缓存 ${formatCacheLimitMb(settings.videoCacheMaxMb)}"
-    val storageSummary = if (isBiliLoggedIn) {
-        "已登录 · $cacheLimitLabel"
-    } else {
-        cacheLimitLabel
-    }
-
-    return SettingsSummaries(
-        aiProviders = aiSummary,
-        voiceSearch = voiceSearchSummary,
-        appearance = appearanceSummary,
-        overviewChat = overviewChatSummary,
-        subtitle = subtitleSummary,
-        notes = notesSummary,
-        storage = storageSummary
+    return SettingsSectionStatuses(
+        aiProviders = aiStatus,
+        voiceSearch = voiceSearchStatus
     )
 }
 

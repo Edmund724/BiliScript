@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -136,12 +138,13 @@ internal fun SettingsGroupCard(
     title: String,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
+    headerSpacing: Dp = BiliScriptSpacing.sm,
     contentPadding: PaddingValues = PaddingValues(BiliScriptSpacing.lg),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+        verticalArrangement = Arrangement.spacedBy(headerSpacing)
     ) {
         BiliSectionHeader(title = title, trailing = trailing)
         BiliSurfaceCard(
@@ -162,62 +165,95 @@ internal fun SettingsDivider(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun SettingsRowDivider(modifier: Modifier = Modifier) {
+internal fun SettingsRowDivider(
+    modifier: Modifier = Modifier,
+    startIndent: Dp = 74.dp,
+    endIndent: Dp = BiliScriptSpacing.xl
+) {
     HorizontalDivider(
         color = BiliScriptTheme.colors.border,
         thickness = 1.dp,
-        modifier = modifier.padding(horizontal = BiliScriptSpacing.lg)
+        modifier = modifier.padding(start = startIndent, end = endIndent)
     )
 }
 
 @Composable
 internal fun SettingsEntryRow(
+    icon: ImageVector,
     title: String,
-    summary: String,
+    subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    statusText: String = "",
     enabled: Boolean = true,
     testTag: String? = null
 ) {
     val colors = BiliScriptTheme.colors
+    val iconContainerColor = if (colors.isDark) colors.surface3 else colors.surface2
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 76.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
+            .padding(horizontal = BiliScriptSpacing.xl, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (enabled) colors.textPrimary else colors.textFaint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs, Alignment.End)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(BiliScriptRadius.sm))
+                .background(iconContainerColor)
         ) {
-            if (summary.isNotBlank()) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) colors.textPrimary else colors.textFaint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = if (enabled) colors.textPrimary else colors.textFaint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotBlank()) {
                 Text(
-                    text = summary,
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (enabled) colors.textSecondary else colors.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+        ) {
+            if (statusText.isNotBlank()) {
+                Text(
+                    text = statusText,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (enabled) colors.textSecondary else colors.textFaint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f, fill = false)
+                    textAlign = TextAlign.End
                 )
             }
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
                 tint = colors.textFaint,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
     }

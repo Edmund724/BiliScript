@@ -25,11 +25,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -61,7 +72,6 @@ import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.export.BackupInspection
 import com.biliscript.android.export.CONFIG_BACKUP_MIME_TYPE
 import com.biliscript.android.export.ConfigBackupExporter
-import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.store.ReaderStore
@@ -97,7 +107,6 @@ internal fun SettingsScreen(
 
     val settings by store.settings.collectAsState()
     val cacheBytes by store.cacheBytes.collectAsState()
-    val accountState by store.accountState.collectAsState()
 
     var activeSectionWire by rememberSaveable(route.initialGroup) {
         mutableStateOf(SettingsSection.fromWireOrNull(route.initialGroup)?.wireKey)
@@ -117,23 +126,17 @@ internal fun SettingsScreen(
     var pendingImport by remember { mutableStateOf<PendingBackupImport?>(null) }
     var pendingSafExportJson by remember { mutableStateOf<String?>(null) }
 
-    val isBiliLoggedIn = accountState is AuthAccountState.Authenticated
-    val biliUsername = (accountState as? AuthAccountState.Authenticated)?.uname.orEmpty()
-    val summaries = remember(
+    val statuses = remember(
         settings,
         aiProviders,
         asrProviders,
-        searchProviders,
-        isBiliLoggedIn,
-        biliUsername
+        searchProviders
     ) {
-        deriveSettingsSummaries(
+        deriveSettingsSectionStatuses(
             settings = settings,
             aiProviders = aiProviders,
             asrProviders = asrProviders,
-            searchProviders = searchProviders,
-            isBiliLoggedIn = isBiliLoggedIn,
-            biliUsername = biliUsername
+            searchProviders = searchProviders
         )
     }
 
@@ -491,7 +494,7 @@ internal fun SettingsScreen(
                     ) { targetSection ->
                         if (targetSection == null) {
                             SettingsRootView(
-                                summaries = summaries,
+                                statuses = statuses,
                                 scrollState = rootScrollState,
                                 onOpenSection = { section -> activeSectionWire = section.wireKey }
                             )
@@ -537,9 +540,19 @@ internal fun SettingsScreen(
     }
 }
 
+private fun settingsSectionIcon(section: SettingsSection): ImageVector = when (section) {
+    SettingsSection.AI_PROVIDERS -> Icons.Rounded.AutoAwesome
+    SettingsSection.VOICE_SEARCH -> Icons.Rounded.GraphicEq
+    SettingsSection.APPEARANCE -> Icons.Rounded.Palette
+    SettingsSection.OVERVIEW_CHAT -> Icons.Rounded.Forum
+    SettingsSection.SUBTITLE -> Icons.Rounded.Subtitles
+    SettingsSection.NOTES -> Icons.Rounded.Description
+    SettingsSection.STORAGE -> Icons.Rounded.Storage
+}
+
 @Composable
 private fun SettingsRootView(
-    summaries: SettingsSummaries,
+    statuses: SettingsSectionStatuses,
     scrollState: ScrollState,
     onOpenSection: (SettingsSection) -> Unit,
     modifier: Modifier = Modifier
@@ -549,14 +562,15 @@ private fun SettingsRootView(
             .fillMaxSize()
             .verticalScroll(scrollState)
             .navigationBarsPadding()
-            .padding(BiliScriptSpacing.lg)
+            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.xl)
             .testTag("settings_root_view"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xl)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xxl)
     ) {
         SettingsCategory.entries.forEach { category ->
             val sections = remember(category) { SettingsSection.forCategory(category) }
             SettingsGroupCard(
                 title = category.title,
+                headerSpacing = BiliScriptSpacing.md,
                 contentPadding = PaddingValues(0.dp)
             ) {
                 sections.forEachIndexed { index, section ->
@@ -564,8 +578,10 @@ private fun SettingsRootView(
                         SettingsRowDivider()
                     }
                     SettingsEntryRow(
+                        icon = settingsSectionIcon(section),
                         title = section.title,
-                        summary = summaries.forSection(section),
+                        subtitle = section.subtitle,
+                        statusText = statuses.forSection(section),
                         onClick = { onOpenSection(section) },
                         testTag = "settings_entry_${section.wireKey}"
                     )
@@ -621,8 +637,15 @@ private fun SettingsMasterRail(
                             onClick = { onSelect(section) }
                         )
                         .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
                 ) {
+                    Icon(
+                        imageVector = settingsSectionIcon(section),
+                        contentDescription = null,
+                        tint = if (isSelected) colors.accent else colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Text(
                         text = section.title,
                         style = MaterialTheme.typography.labelLarge.copy(
