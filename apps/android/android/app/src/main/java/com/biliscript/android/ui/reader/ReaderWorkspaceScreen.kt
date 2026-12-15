@@ -29,7 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Article
+import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.History
@@ -1001,7 +1001,7 @@ private fun ShareFocusChatHeaderBar(
                     modifier = Modifier.testTag("share_open_details_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Article,
+                        imageVector = Icons.AutoMirrored.Rounded.Article,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp)
                     )

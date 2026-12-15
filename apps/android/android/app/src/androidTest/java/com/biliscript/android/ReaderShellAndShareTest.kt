@@ -514,8 +514,12 @@ class ReaderShellAndShareTest {
         assertFalse("Scrolling inside a long list must not dismiss the companion sheet", dismissed)
         assertEquals(CompanionSheetDetent.Half, detent)
 
-        // Opening IME auto-expands sheet from 70% Half to 100% Full
+        // Opening IME keeps sheet in Half detent (no forced full-screen takeover); handle tap toggles Full <-> Half
         imeVisible = true
+        composeRule.waitForIdle()
+        assertEquals(CompanionSheetDetent.Half, detent)
+
+        composeRule.onNodeWithTag("companion_sheet_handle").performClick()
         composeRule.waitUntil(3_000) { detent == CompanionSheetDetent.Full }
         composeRule.waitForIdle()
         val fullBounds = composeRule.onNodeWithTag("companion_sheet_surface").getUnclippedBoundsInRoot()

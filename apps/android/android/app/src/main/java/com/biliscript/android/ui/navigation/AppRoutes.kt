@@ -16,6 +16,21 @@ internal data object OnboardingRoute
 @Serializable
 internal data object HomeRoute
 
+internal enum class MainTab(val label: String) {
+    COMPANION("伴读"),
+    CHAT("对话"),
+    ME("我")
+}
+
+@Serializable
+internal data object WatchHistoryRoute
+
+@Serializable
+internal data object FavoritesRoute
+
+@Serializable
+internal data object WatchLaterRoute
+
 @Serializable
 internal data class ReaderRoute(
     val input: String = "",

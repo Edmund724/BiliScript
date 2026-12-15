@@ -36,8 +36,10 @@ import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.BiliAuthLoginContent
 import com.biliscript.android.ui.auth.QrLoginUiState
-import com.biliscript.android.ui.home.PersonalLibraryContent
-import com.biliscript.android.ui.home.PersonalLibraryTab
+import com.biliscript.android.model.WatchHistoryItem
+import com.biliscript.android.ui.me.FavoritesContent
+import com.biliscript.android.ui.me.FavoritesTab
+import com.biliscript.android.ui.me.WatchHistoryContent
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -631,11 +633,14 @@ class BiliAuthTest {
     fun personalLibraryAndRiskVerificationComposeUiRenderCorrectly() {
         var openedVideo: String? = null
         var openedLogin = false
-        var openedOfficialPage: String? = null
+        var openedOfficialWeb = false
         var loadedMore = false
         val folders = listOf(
             PersonalFolderItem(id = "f1", title = "技术精读", count = 12, kind = "created_folder"),
             PersonalFolderItem(id = "f2", title = "设计访谈", count = 5, kind = "created_folder")
+        )
+        val seasons = listOf(
+            PersonalFolderItem(id = "s1", title = "系统编程合集", count = 8, kind = "collected_season", seasonId = "s1")
         )
         val items = listOf(
             PersonalLibraryItem(
@@ -650,62 +655,148 @@ class BiliAuthTest {
 
         composeRule.setContent {
             var account by remember { mutableStateOf<AuthAccountState>(AuthAccountState.Anonymous) }
-            var tab by remember { mutableStateOf(PersonalLibraryTab.WATCH_LATER) }
+            var tab by remember { mutableStateOf(FavoritesTab.FOLDERS) }
             var selectedFolderId by remember { mutableStateOf<String?>("f1") }
             var keyword by remember { mutableStateOf("") }
 
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
-                PersonalLibraryContent(
+                FavoritesContent(
                     accountState = account,
                     selectedTab = tab,
-                    folders = if (tab == PersonalLibraryTab.FAVORITES) folders else emptyList(),
+                    folders = if (tab == FavoritesTab.FOLDERS) folders else seasons,
                     selectedFolderId = selectedFolderId,
                     keyword = keyword,
                     pageState = PersonalLibraryPage(items = items, hasMore = true, page = 1, totalCount = 24),
                     loading = false,
                     loadingMore = false,
                     errorMessage = null,
-                    onSelectTab = { tab = it },
+                    officialError = null,
+                    onBack = {},
+                    onSelectTab = {
+                        tab = it
+                        selectedFolderId = if (it == FavoritesTab.FOLDERS) "f1" else "s1"
+                    },
                     onSelectFolder = { selectedFolderId = it.id },
                     onKeywordChange = { keyword = it },
                     onRefresh = {},
                     onLoadMore = { loadedMore = true },
                     onOpenVideo = { openedVideo = it },
-                    onOpenOfficialLibrary = { openedOfficialPage = it },
                     onOpenAuthLogin = {
                         openedLogin = true
                         account = AuthAccountState.Authenticated(mid = 42001L, uname = "测试读者")
-                    }
+                    },
+                    onOpenOfficialWeb = { openedOfficialWeb = true }
                 )
             }
         }
 
-        // Anonymous prompt + fallback buttons
-        composeRule.onNodeWithTag("personal_library_anonymous").assertIsDisplayed()
-        composeRule.onNodeWithText("登录 B 站以解锁 AI 字幕与个人片单").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_library_watchlater").performClick()
-        assertEquals("watchlater", openedOfficialPage)
+        // Anonymous prompt + fallback button
+        composeRule.onNodeWithTag("favorites_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("favorites_official_web_button").performClick()
+        assertTrue(openedOfficialWeb)
 
-        // Tap login -> switches to authenticated 3-tab library
-        composeRule.onNodeWithTag("personal_library_login_button")
+        // Tap login -> switches to authenticated Favorites / Subscriptions segmented screen
+        composeRule.onNodeWithTag("favorites_login_button")
             .assertHeightIsAtLeast(44.dp)
             .performClick()
         assertTrue(openedLogin)
 
-        composeRule.onNodeWithTag("personal_library_authenticated").assertIsDisplayed()
-        composeRule.onNodeWithText("稍后再看").assertIsDisplayed()
-        composeRule.onNodeWithText("收藏夹").performClick()
-        composeRule.onNodeWithTag("personal_library_folder_f1").assertIsDisplayed()
-        composeRule.onNodeWithTag("personal_library_folder_f2").performClick()
+        composeRule.onNodeWithTag("favorites_tabs").assertIsDisplayed()
+        composeRule.onNodeWithTag("favorites_folder_f1").assertIsDisplayed()
+        composeRule.onNodeWithTag("favorites_folder_f2").performClick()
 
-        composeRule.onNodeWithTag("personal_library_search_input").performTextInput("Keystore")
-        composeRule.onNodeWithTag("personal_library_load_more").performClick()
+        // Segment switches to Subscriptions (订阅合集)
+        composeRule.onNodeWithText("订阅合集").performClick()
+        composeRule.onNodeWithTag("favorites_folder_s1").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("favorites_search_input").performTextInput("Keystore")
+        composeRule.onNodeWithTag("favorites_load_more").performClick()
         assertTrue(loadedMore)
 
-        composeRule.onNodeWithTag("personal_library_item_BV1aA1111111")
+        composeRule.onNodeWithTag("favorites_item_BV1aA1111111")
             .assertHeightIsAtLeast(44.dp)
             .performClick()
         assertEquals("https://www.bilibili.com/video/BV1aA1111111", openedVideo)
+    }
+
+    @Test
+    fun watchHistoryContentSupportsAnonymousFallbackAndAuthenticatedLocalFilter() {
+        var openedVideo: String? = null
+        var openedOfficialWeb = false
+        var loadedMore = false
+        val historyItems = listOf(
+            WatchHistoryItem(
+                id = "BV1his000001",
+                bvid = "BV1his000001",
+                aid = 2001L,
+                epId = 0L,
+                business = "archive",
+                title = "Compose 动画深入剖析",
+                author = "界面工坊",
+                durationSec = 900,
+                progressSec = 320,
+                viewAtSec = 1765700000L,
+                input = "https://www.bilibili.com/video/BV1his000001"
+            ),
+            WatchHistoryItem(
+                id = "ep98765",
+                bvid = "",
+                aid = 0L,
+                epId = 98765L,
+                business = "pgc",
+                title = "纪录片第一集",
+                author = "纪录片频道",
+                durationSec = 2400,
+                progressSec = 120,
+                viewAtSec = 1765690000L,
+                input = "https://www.bilibili.com/bangumi/play/ep98765"
+            )
+        )
+
+        composeRule.setContent {
+            var account by remember { mutableStateOf<AuthAccountState>(AuthAccountState.Anonymous) }
+            var keyword by remember { mutableStateOf("") }
+
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                WatchHistoryContent(
+                    accountState = account,
+                    items = historyItems,
+                    keyword = keyword,
+                    hasMore = true,
+                    loading = false,
+                    loadingMore = false,
+                    errorMessage = null,
+                    officialError = null,
+                    onBack = {},
+                    onKeywordChange = { keyword = it },
+                    onRefresh = {},
+                    onLoadMore = { loadedMore = true },
+                    onOpenVideo = { openedVideo = it },
+                    onOpenAuthLogin = {
+                        account = AuthAccountState.Authenticated(mid = 52001L, uname = "历史测试员")
+                    },
+                    onOpenOfficialWeb = { openedOfficialWeb = true }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("watch_history_official_web_button").performClick()
+        assertTrue(openedOfficialWeb)
+
+        composeRule.onNodeWithTag("watch_history_login_button").performClick()
+        composeRule.onNodeWithTag("watch_history_item_BV1his000001").assertIsDisplayed()
+        composeRule.onNodeWithTag("watch_history_item_ep98765").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("watch_history_search_input").performTextInput("纪录片")
+        composeRule.onNodeWithTag("watch_history_item_ep98765").assertIsDisplayed()
+        composeRule.onNodeWithTag("watch_history_item_BV1his000001").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("watch_history_item_ep98765").performClick()
+        assertEquals("https://www.bilibili.com/bangumi/play/ep98765", openedVideo)
+
+        composeRule.onNodeWithTag("watch_history_search_clear").performClick()
+        composeRule.onNodeWithTag("watch_history_load_more").performClick()
+        assertTrue(loadedMore)
     }
 
     @Test

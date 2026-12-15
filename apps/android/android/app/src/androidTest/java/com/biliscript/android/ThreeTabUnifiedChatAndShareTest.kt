@@ -1,0 +1,435 @@
+package com.biliscript.android
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.model.AuthAccountState
+import com.biliscript.android.model.ChatMessageRecord
+import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.model.ReaderPalette
+import com.biliscript.android.model.ReaderSnapshotModel
+import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.model.SubtitleCue
+import com.biliscript.android.model.VideoClip
+import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.chat.ChatComposerDraft
+import com.biliscript.android.ui.chat.ChatPanel
+import com.biliscript.android.ui.chat.ChatPanelInput
+import com.biliscript.android.ui.chat.ChatQuickPromptsBar
+import com.biliscript.android.ui.me.MeTabContent
+import com.biliscript.android.ui.navigation.AppNavHost
+import com.biliscript.android.ui.reader.READER_TAB_CHAT
+import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.android.ui.reader.ReaderWorkspaceContent
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.net.Proxy
+import java.security.KeyStore
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class ThreeTabUnifiedChatAndShareTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun withIsolatedStore(
+        httpClient: OkHttpClient? = null,
+        block: (ReaderStore, ReaderHost) -> Unit
+    ) {
+        val database = "three-tab-test-${UUID.randomUUID()}.db"
+        val prefs = UiBootstrapPrefs(context)
+        context.applicationContext
+            .getSharedPreferences(UiBootstrapPrefs.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+        val host = if (httpClient != null) {
+            ReaderHost(context, NativeStorage(context, database), NativeHttp(httpClient))
+        } else {
+            ReaderHost(context, NativeStorage(context, database))
+        }
+        val store = ReaderStore(context, host, prefs)
+        try {
+            block(store, host)
+        } finally {
+            runCatching { composeRule.waitForIdle() }
+            store.close()
+            runBlocking { host.close() }
+            context.deleteDatabase(database)
+            KeyStore.getInstance("AndroidKeyStore").apply {
+                load(null)
+                if (containsAlias(database)) deleteEntry(database)
+            }
+        }
+    }
+
+    @Test
+    fun bottomThreeTabsSwitchOrderAndAdaptToWideNavigationRail() {
+        withIsolatedStore { store, _ ->
+            var wide by mutableStateOf(false)
+
+            composeRule.setContent {
+                val settings by store.settings.collectAsState()
+                DeviceConfigurationOverride(
+                    DeviceConfigurationOverride.ForcedSize(
+                        if (wide) DpSize(760.dp, 900.dp) else DpSize(412.dp, 915.dp)
+                    )
+                ) {
+                    BiliScriptTheme(mode = settings.readerTheme, palette = settings.readerPalette) {
+                        AppNavHost(
+                            store = store,
+                            initialOnboarded = true,
+                            launchRequest = null,
+                            onLaunchRequestConsumed = {},
+                            imeVisibleOverride = false
+                        )
+                    }
+                }
+            }
+
+            // Narrow: Bottom 3 tabs default to Companion (伴读)
+            composeRule.onNodeWithTag("main_bottom_nav").assertIsDisplayed()
+            composeRule.onNodeWithTag("main_nav_rail").assertDoesNotExist()
+            composeRule.onNodeWithTag("companion_tab_screen").assertIsDisplayed()
+
+            // Middle tab: Unified Chat (对话) starts in pure general mode
+            composeRule.onNodeWithTag("main_tab_chat").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("unified_chat_video_bar").assertDoesNotExist()
+            composeRule.onNodeWithTag("chat_quick_prompts_column").assertDoesNotExist()
+            composeRule.onNodeWithTag("chat_quick_prompts_row").assertDoesNotExist()
+
+            // Right tab: Me (我) shows 3-section structure and subpages hide bottom nav
+            composeRule.onNodeWithTag("main_tab_me").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("me_tab_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("me_item_history").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("watch_history_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("main_bottom_nav").assertDoesNotExist()
+
+            composeRule.onNodeWithTag("watch_history_back_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("me_tab_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("main_bottom_nav").assertIsDisplayed()
+
+            // Wide screen switches to left NavigationRail preserving selected tab
+            wide = true
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("main_nav_rail").assertIsDisplayed()
+            composeRule.onNodeWithTag("main_bottom_nav").assertDoesNotExist()
+            composeRule.onNodeWithTag("me_tab_screen").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun meTabAccountGroupsHideLogoutWhenAnonymousAndShowConfirmWhenAuthenticated() {
+        var refreshed = false
+        var logoutRequested = false
+
+        composeRule.setContent {
+            var account by remember { mutableStateOf<AuthAccountState>(AuthAccountState.Anonymous) }
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                MeTabContent(
+                    accountState = account,
+                    onRefreshAccount = { refreshed = true },
+                    onOpenAuthLogin = {
+                        account = AuthAccountState.Authenticated(mid = 88001L, uname = "伴读用户")
+                    },
+                    onOpenWatchHistory = {},
+                    onOpenFavorites = {},
+                    onOpenWatchLater = {},
+                    onOpenSettings = {},
+                    onRequestLogout = { logoutRequested = true }
+                )
+            }
+        }
+
+        // Anonymous: login row visible, logout row hidden
+        composeRule.onNodeWithTag("me_account_login_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("me_item_history").assertIsDisplayed()
+        composeRule.onNodeWithTag("me_item_favorites").assertIsDisplayed()
+        composeRule.onNodeWithTag("me_item_watchlater").assertIsDisplayed()
+        composeRule.onNodeWithTag("me_item_settings").assertIsDisplayed()
+        composeRule.onNodeWithTag("me_item_logout").assertDoesNotExist()
+
+        // Authenticated: account card refreshable and logout row visible
+        composeRule.onNodeWithTag("me_account_login_row").performClick()
+        composeRule.onNodeWithTag("account_uname").assertIsDisplayed()
+        composeRule.onNodeWithTag("account_mid").assertIsDisplayed()
+        composeRule.onNodeWithTag("me_account_card").performClick()
+        assertTrue(refreshed)
+
+        composeRule.onNodeWithTag("me_item_logout")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+        assertTrue(logoutRequested)
+    }
+
+    @Test
+    fun quickPromptsSwitchBetweenHorizontalRowAndThreeStackedRowsWithSendOnTap() {
+        var imeVisible by mutableStateOf(true)
+        var sentPrompt: String? = null
+
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                ChatQuickPromptsBar(
+                    busy = false,
+                    onSendQuickPrompt = { sentPrompt = it },
+                    imeVisibleOverride = imeVisible
+                )
+            }
+        }
+
+        // Keyboard open -> single horizontal row with 3 featured prompts
+        composeRule.onNodeWithTag("chat_quick_prompts_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_quick_prompts_column").assertDoesNotExist()
+        composeRule.onNodeWithTag("chat_quick_prompt_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_quick_prompt_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_quick_prompt_2").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_quick_prompt_3").assertDoesNotExist()
+
+        // Keyboard closed -> 3 stacked rows above input left
+        imeVisible = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_quick_prompts_column").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_quick_prompts_row").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("chat_quick_prompt_0").performClick()
+        assertTrue(sentPrompt?.contains("总结") == true)
+    }
+
+    @Test
+    fun generalChatHidesSaveToNotesAndVideoQuickPrompts() {
+        val assistantMsg = ChatMessageRecord(
+            id = "m_assistant",
+            role = "assistant",
+            content = "这是纯通用对话的回复。"
+        )
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                ChatPanel(
+                    input = ChatPanelInput(
+                        messages = listOf(assistantMsg),
+                        activeConversationTitle = "通用对话",
+                        isVideoContext = false,
+                        showHeader = false
+                    )
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("这是纯通用对话的回复。").assertIsDisplayed()
+        composeRule.onNodeWithText("存入笔记").assertDoesNotExist()
+        composeRule.onNodeWithTag("chat_quick_prompts_row").assertDoesNotExist()
+        composeRule.onNodeWithTag("chat_quick_prompts_column").assertDoesNotExist()
+    }
+
+    @Test
+    fun shareFocusChatModeShowsFullscreenToggleAndThreePaneDetails() {
+        val rawClip = JSONObject()
+            .put("aid", 123L)
+            .put("bvid", "BV1share00001")
+            .put("cid", 101L)
+            .put("pageIndex", 1)
+            .put("url", "https://www.bilibili.com/video/BV1share00001")
+            .put("title", "分享浮层测试视频")
+        val snapshot = ReaderSnapshotModel(
+            clipKey = "bilibili|BV1share00001|101",
+            clip = VideoClip(
+                clipKey = "bilibili|BV1share00001|101",
+                bvid = "BV1share00001",
+                aid = 123L,
+                cid = 101L,
+                pageIndex = 1,
+                totalPages = 1,
+                title = "分享浮层测试视频",
+                author = "测试UP",
+                url = "https://www.bilibili.com/video/BV1share00001",
+                durationSec = 120.0,
+                subtitleFetchState = "ready",
+                subtitleBody = listOf(SubtitleCue(0.0, 5.0, "示例字幕")),
+                rawClipJson = rawClip
+            )
+        )
+        var fullscreen by mutableStateOf(false)
+        var detailsOpen by mutableStateOf(false)
+
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                Box(modifier = Modifier.size(width = 400.dp, height = 720.dp)) {
+                    ReaderWorkspaceContent(
+                        snapshot = snapshot,
+                        loadingVideo = false,
+                        loadError = null,
+                        playerError = null,
+                        activeTab = READER_TAB_CHAT,
+                        onSelectTab = {},
+                        onRetryLoad = {},
+                        onBack = {},
+                        onOpenMultiPagePicker = {},
+                        onJumpToBilibili = {},
+                        onOpenNotes = {},
+                        onOpenSettings = {},
+                        applySystemInsets = false,
+                        subtitlesContent = { androidx.compose.material3.Text("字幕区内容") },
+                        overviewContent = { androidx.compose.material3.Text("概览区内容") },
+                        chatContent = { androidx.compose.material3.Text("浮层对话主体") },
+                        notesContent = { androidx.compose.material3.Text("笔记区内容") },
+                        includeChatTab = false,
+                        shareFocusChatMode = true,
+                        sheetIsFullscreen = fullscreen,
+                        onToggleSheetFullscreen = { fullscreen = !fullscreen },
+                        shareDetailsOpen = detailsOpen,
+                        onShareDetailsOpenChange = { detailsOpen = it }
+                    )
+                }
+            }
+        }
+
+        // Starts directly in focused chat without tab bar
+        composeRule.onNodeWithText("浮层对话主体").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_toggle_fullscreen_button")
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue(fullscreen)
+        composeRule.onNodeWithContentDescription("恢复半屏").assertIsDisplayed()
+
+        // Tap details icon -> shows Subtitle / Overview / Notes without duplicate Chat tab
+        composeRule.onNodeWithTag("share_open_details_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(detailsOpen)
+        composeRule.onNodeWithText("字幕区内容").assertIsDisplayed()
+        composeRule.onNodeWithText("对话").assertDoesNotExist()
+    }
+
+    @Test
+    fun companionOpeningVideoRoutesToUnifiedChatAndDetailsHasNoChatTab() {
+        val video = "BV1mAam6tEL8"
+        val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor { chain ->
+            val request = chain.request()
+            val data = when (request.url.encodedPath) {
+                "/x/web-interface/view" -> """{"bvid":"$video","aid":42,"title":"三Tab联调视频","owner":{"name":"测试频道","mid":7},"duration":180,"pages":[{"page":1,"cid":101,"part":"P1"}]}"""
+                "/x/player/wbi/v2" -> """{"subtitle":{"subtitles":[]}}"""
+                "/x/tag/archive/tags" -> "[]"
+                "/x/frontend/finger/spi" -> """{"b_3":"fixture3","b_4":"fixture4"}"""
+                else -> "{}"
+            }
+            request.reply(200, """{"code":0,"data":$data}""".toByteArray())
+        }.build()
+
+        withIsolatedStore(httpClient = client) { store, host ->
+            // Seed a general conversation in storage so global drawer lists mixed history
+            runBlocking {
+                val generalConv = JSONObject()
+                    .put("id", "conv_general_1")
+                    .put("kind", "chat")
+                    .put("title", "通用问题记录")
+                    .put("contextKey", GENERAL_CHAT_CONTEXT_KEY)
+                    .put("contextTitle", "")
+                    .put("contextUrl", "")
+                    .put("isVideoContext", false)
+                    .put("createdAt", 1765700000000L)
+                    .put("updatedAt", 1765700000000L)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "你好")))
+                store.saveConversation(generalConv).getOrThrow()
+            }
+
+            composeRule.setContent {
+                val settings by store.settings.collectAsState()
+                DeviceConfigurationOverride(
+                    DeviceConfigurationOverride.ForcedSize(DpSize(412.dp, 915.dp))
+                ) {
+                    BiliScriptTheme(mode = settings.readerTheme, palette = settings.readerPalette) {
+                        AppNavHost(
+                            store = store,
+                            initialOnboarded = true,
+                            launchRequest = null,
+                            onLaunchRequestConsumed = {},
+                            imeVisibleOverride = false
+                        )
+                    }
+                }
+            }
+
+            // Open video from left Companion tab -> jumps directly to middle Unified Chat tab
+            composeRule.onNodeWithTag("home_video_input").performTextInput(video)
+            composeRule.onNodeWithTag("home_open_button").performClick()
+
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithTag("unified_chat_video_bar").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("unified_chat_video_bar").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_quick_prompts_column").assertIsDisplayed()
+
+            // Open left history drawer -> shows seeded general conversation
+            composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("unified_chat_history_drawer").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("通用问题记录").assertIsDisplayed()
+
+            // Switch to general conversation -> video bar disappears
+            composeRule.onNodeWithText("通用问题记录").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("unified_chat_video_bar").assertDoesNotExist()
+            composeRule.onNodeWithText("你好").assertIsDisplayed()
+
+            // Re-open video from Companion tab -> enter video details -> verify no duplicate Chat tab
+            composeRule.onNodeWithTag("main_tab_companion").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("home_open_button").performClick()
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithTag("unified_chat_video_bar").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("unified_chat_video_bar").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("reader_screen").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("main_bottom_nav").assertDoesNotExist()
+            composeRule.onNodeWithText("字幕").assertIsDisplayed()
+            composeRule.onNodeWithText("概览").assertIsDisplayed()
+            composeRule.onNodeWithText("对话").assertDoesNotExist()
+
+            // Return from video details -> restores Unified Chat tab and bottom navigation bar
+            composeRule.onNodeWithTag("reader_back_button").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("unified_chat_screen").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("main_bottom_nav").assertIsDisplayed()
+        }
+    }
+}
