@@ -8,6 +8,7 @@ import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru"
 import { AsrNotice, runAndroidAsr } from "./asr";
 import { createAboutService } from "./about";
 import { createBiliAuthService } from "./auth";
+import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { createHttpPort } from "./http";
 import { createSettings, generationConfig } from "./settings";
 import { createPublicReader, saveAsr } from "./public-reader";
@@ -23,6 +24,7 @@ let about: ReturnType<typeof createAboutService> | undefined;
 let reader: ReturnType<typeof createPublicReader> | undefined;
 
 const biliscriptCore = {
+  GENERAL_CHAT_CONTEXT_KEY,
   parseBiliTargetInput,
   translate,
   generate,
@@ -58,6 +60,11 @@ const biliscriptCore = {
   get collections() {
     return {
       query: (rawInput?: Record<string, unknown>) => this.auth.queryPersonalLibrary(rawInput)
+    };
+  },
+  get watchHistory() {
+    return {
+      query: (rawInput?: Record<string, unknown>) => this.auth.queryWatchHistory(rawInput)
     };
   },
   get reader() {

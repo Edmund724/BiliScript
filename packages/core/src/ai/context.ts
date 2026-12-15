@@ -97,6 +97,15 @@ export const STATIC_VIDEO_WORKFLOW_GUIDANCE_PROMPT = [
   "- 受控打开：`open_video` 仅在观众明确要求观看、跳转指定片段或需要呈现原片画面时调用；打开其他视频绝不覆盖当前对话宿主标签页。"
 ].join("\n");
 
+export const GENERAL_CHAT_SYSTEM_PROMPT = [
+  "# 角色与对话模式",
+  "你是一名智能 AI 助手，当前处于通用 AI 对话模式，未预绑定特定视频。",
+  "- 你可以直接回答各类通用问题、知识咨询、写作、分析与代码任务。",
+  "- 当用户提供 B 站视频链接、b23 短链、BV 号、av 号、ep/ss 编号，或询问其 B 站个人片单（稍后再看、收藏夹、订阅合集）与观看历史时，可按需调用可用的 B 站只读工具直接拉取视频信息、原生字幕、热评、弹幕或个人片单/观看历史并继续作答。",
+  "- 若目标视频没有原生字幕，须如实告知用户当前无原生字幕，可前往该视频详情页手动确认启动语音转写，严禁编造未实际读取到的视频内容、字幕或时间点。",
+  "- 提及已读取字幕中的关键时间点时，使用普通正文格式（如 09:15、01:09:15），不要用反引号或代码块包裹。"
+].join("\n");
+
 const BUILTIN_DEFAULT_AI_SYSTEM_PROMPTS = new Set<string>([
   DEFAULT_AI_SYSTEM_PROMPT,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
@@ -431,32 +440,14 @@ export function attachNativeVideoToFirstUserMessage(
 
 export function buildMessages({ context, userPrompt, turnKind, history, summaryAnchor, systemPrompt, includeToolHistory, images, attachments, nativeVideo, playbackCursorSeconds }: BuildMessagesInput = {}): ChatMessage[] {
   const ctx = context || {};
+  const isGeneralChat = ctx.isVideoContext === false;
   const site = resolveContextSite(ctx);
   const videoNoteTurn = isVideoNoteTurn(turnKind);
-  const customPreference = resolveCustomUserSystemPreference(systemPrompt, turnKind);
+  const customPreference = resolveCustomUserSystemPreference(systemPrompt ?? ctx.aiSystemPrompt, turnKind);
   const sections: string[] = [];
 
-  sections.push(
-    customPreference
-      ? buildImmutableAiSystemBaseProtocol(site)
-      : getDefaultAiSystemPrompt(site)
-  );
-  sections.push(STATIC_SVG_GUIDANCE_PROMPT);
-  sections.push(INTERACTIVE_WIDGET_GUIDANCE_PROMPT);
-  sections.push(NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT);
-  sections.push(STATIC_VIDEO_WORKFLOW_GUIDANCE_PROMPT);
-  if (customPreference) {
-    sections.push(
-      [
-        "# 用户附加偏好",
-        "以下为用户自定义的回答风格与偏好，在不违反上述核心系统协议及结构化微件代码块输出规范的前提下优先遵循：",
-        customPreference
-      ].join("\n")
-    );
-  }
-
   const canonicalNativeVideoUrl =
-    nativeVideo?.enabled === true
+    !isGeneralChat && nativeVideo?.enabled === true
       ? buildCanonicalYoutubeWatchUrl(nativeVideo.videoUrl) ||
         buildCanonicalYoutubeWatchUrl(String(ctx.url || ""))
       : "";
@@ -465,7 +456,7 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
     mode: NativeVideoProcessingMode;
     durationSeconds: number | undefined;
   } | null =
-    nativeVideo?.enabled === true && canonicalNativeVideoUrl
+    !isGeneralChat && nativeVideo?.enabled === true && canonicalNativeVideoUrl
       ? {
           videoUrl: canonicalNativeVideoUrl,
           mode: nativeVideo.mode ?? "STATIC",
@@ -473,117 +464,151 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
         }
       : null;
 
-  const videoTags = site === "youtube" ? [] : normalizeVideoTags(ctx.tags);
-  const staticProvenance = resolveStaticEvidenceProvenance(ctx);
-  const shouldInjectUnreliableTimestampsRule = !activeNativeVideo && !staticProvenance.timestampsReliable;
-  sections.push(
-    `当前用户正在看一个视频，标题：「${ctx.title || "未知"}」`,
-    `作者：${ctx.author || "未知"} | 上传日期：${ctx.uploadDate || "未知"}`,
-    ...(videoTags.length > 0 ? [`投稿标签：${videoTags.join("、")}`] : []),
-    formatStaticEvidenceProvenanceLine(staticProvenance),
-    ...(shouldInjectUnreliableTimestampsRule ? [UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT] : [])
-  );
+  const hybridRetrieval = isGeneralChat ? "" : String(ctx.hybridRetrievalMarkdown || "").trim();
 
-  const staticDirectory = String(ctx.staticDirectoryMarkdown || "").trim();
-  const compressedSummary = String(ctx.compressedSummaryMarkdown || "").trim();
-  const hybridRetrieval = String(ctx.hybridRetrievalMarkdown || "").trim();
-
-  if (activeNativeVideo) {
-    const rawDuration = Number(activeNativeVideo.durationSeconds ?? ctx.videoDuration);
-    const metaLines: string[] = [];
-    if (Number.isFinite(rawDuration) && rawDuration > 0) {
-      metaLines.push(`视频时长：${formatClock(Math.floor(rawDuration), { hours: "auto" })}`);
+  if (isGeneralChat) {
+    sections.push(GENERAL_CHAT_SYSTEM_PROMPT);
+    sections.push(STATIC_SVG_GUIDANCE_PROMPT);
+    if (customPreference) {
+      sections.push(
+        [
+          "# 用户附加偏好",
+          "以下为用户自定义的回答风格与偏好，在不违反上述核心系统协议的前提下优先遵循：",
+          customPreference
+        ].join("\n")
+      );
     }
-    if (
-      typeof playbackCursorSeconds === "number" &&
-      Number.isFinite(playbackCursorSeconds) &&
-      playbackCursorSeconds >= 0
-    ) {
-      metaLines.push(`当前播放时刻：${formatClock(Math.floor(playbackCursorSeconds), { hours: "auto" })}`);
-    }
-    if (metaLines.length > 0) {
-      sections.push(metaLines.join(" | "));
-    }
-    const chaptersText = formatNativeVideoChapters(
-      Array.isArray(ctx.chapters) ? ctx.chapters : [],
-      activeNativeVideo.durationSeconds ?? ctx.videoDuration
-    );
-    if (chaptersText) {
-      sections.push(`以下是视频的官方章节目录：\n\n${chaptersText}`);
-    }
-    sections.push(
-      "已通过首条用户消息向你提供当前 YouTube 整片原始音画内容（原生看片模式）。请直接结合视频画面、音频与用户提问作答，提及具体片段时尽量给出准确时间戳（如 `[M:SS]` 或 `[H:MM:SS]`），不要编造视频中不存在的画面、原话或时间点。"
-    );
   } else {
-    const fullSubtitleText =
-      !staticDirectory && !compressedSummary
-        ? buildSubtitlePrompt({
-            ...(ctx.subtitleBody !== undefined ? { body: ctx.subtitleBody } : {}),
-            ...(ctx.chapters !== undefined ? { chapters: ctx.chapters } : {}),
-            ...(ctx.videoDuration !== undefined ? { videoDuration: ctx.videoDuration } : {}),
-            timestampsReliable: staticProvenance.timestampsReliable
-          })
-        : "";
-    if (staticDirectory) {
-      sections.push(`以下是本视频的静态章节目录（按需召回的原始字幕片段将随每轮提问附在用户消息中）：\n\n${staticDirectory}`);
-    } else if (compressedSummary) {
-      sections.push(`以下是本视频此前的整理成果（分段小结与成稿笔记，非逐字字幕）：\n\n${compressedSummary}`);
-    } else if (fullSubtitleText) {
-      sections.push(`以下是视频的字幕全文：\n\n${fullSubtitleText}`);
-    } else if (hybridRetrieval) {
-      sections.push("本视频为长视频，按需召回的原始字幕片段将随每轮提问附在用户消息中。");
+    sections.push(
+      customPreference
+        ? buildImmutableAiSystemBaseProtocol(site)
+        : getDefaultAiSystemPrompt(site)
+    );
+    sections.push(STATIC_SVG_GUIDANCE_PROMPT);
+    sections.push(INTERACTIVE_WIDGET_GUIDANCE_PROMPT);
+    sections.push(NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT);
+    sections.push(STATIC_VIDEO_WORKFLOW_GUIDANCE_PROMPT);
+    if (customPreference) {
+      sections.push(
+        [
+          "# 用户附加偏好",
+          "以下为用户自定义的回答风格与偏好，在不违反上述核心系统协议及结构化微件代码块输出规范的前提下优先遵循：",
+          customPreference
+        ].join("\n")
+      );
+    }
+
+    const videoTags = site === "youtube" ? [] : normalizeVideoTags(ctx.tags);
+    const staticProvenance = resolveStaticEvidenceProvenance(ctx);
+    const shouldInjectUnreliableTimestampsRule = !activeNativeVideo && !staticProvenance.timestampsReliable;
+    sections.push(
+      `当前用户正在看一个视频，标题：「${ctx.title || "未知"}」`,
+      `作者：${ctx.author || "未知"} | 上传日期：${ctx.uploadDate || "未知"}`,
+      ...(videoTags.length > 0 ? [`投稿标签：${videoTags.join("、")}`] : []),
+      formatStaticEvidenceProvenanceLine(staticProvenance),
+      ...(shouldInjectUnreliableTimestampsRule ? [UNRELIABLE_TIMESTAMPS_GUIDANCE_PROMPT] : [])
+    );
+
+    const staticDirectory = String(ctx.staticDirectoryMarkdown || "").trim();
+    const compressedSummary = String(ctx.compressedSummaryMarkdown || "").trim();
+
+    if (activeNativeVideo) {
+      const rawDuration = Number(activeNativeVideo.durationSeconds ?? ctx.videoDuration);
+      const metaLines: string[] = [];
+      if (Number.isFinite(rawDuration) && rawDuration > 0) {
+        metaLines.push(`视频时长：${formatClock(Math.floor(rawDuration), { hours: "auto" })}`);
+      }
+      if (
+        typeof playbackCursorSeconds === "number" &&
+        Number.isFinite(playbackCursorSeconds) &&
+        playbackCursorSeconds >= 0
+      ) {
+        metaLines.push(`当前播放时刻：${formatClock(Math.floor(playbackCursorSeconds), { hours: "auto" })}`);
+      }
+      if (metaLines.length > 0) {
+        sections.push(metaLines.join(" | "));
+      }
+      const chaptersText = formatNativeVideoChapters(
+        Array.isArray(ctx.chapters) ? ctx.chapters : [],
+        activeNativeVideo.durationSeconds ?? ctx.videoDuration
+      );
+      if (chaptersText) {
+        sections.push(`以下是视频的官方章节目录：\n\n${chaptersText}`);
+      }
+      sections.push(
+        "已通过首条用户消息向你提供当前 YouTube 整片原始音画内容（原生看片模式）。请直接结合视频画面、音频与用户提问作答，提及具体片段时尽量给出准确时间戳（如 `[M:SS]` 或 `[H:MM:SS]`），不要编造视频中不存在的画面、原话或时间点。"
+      );
     } else {
-      sections.push("（暂无字幕）");
+      const fullSubtitleText =
+        !staticDirectory && !compressedSummary
+          ? buildSubtitlePrompt({
+              ...(ctx.subtitleBody !== undefined ? { body: ctx.subtitleBody } : {}),
+              ...(ctx.chapters !== undefined ? { chapters: ctx.chapters } : {}),
+              ...(ctx.videoDuration !== undefined ? { videoDuration: ctx.videoDuration } : {}),
+              timestampsReliable: staticProvenance.timestampsReliable
+            })
+          : "";
+      if (staticDirectory) {
+        sections.push(`以下是本视频的静态章节目录（按需召回的原始字幕片段将随每轮提问附在用户消息中）：\n\n${staticDirectory}`);
+      } else if (compressedSummary) {
+        sections.push(`以下是本视频此前的整理成果（分段小结与成稿笔记，非逐字字幕）：\n\n${compressedSummary}`);
+      } else if (fullSubtitleText) {
+        sections.push(`以下是视频的字幕全文：\n\n${fullSubtitleText}`);
+      } else if (hybridRetrieval) {
+        sections.push("本视频为长视频，按需召回的原始字幕片段将随每轮提问附在用户消息中。");
+      } else {
+        sections.push("（暂无字幕）");
+      }
     }
-  }
 
-  if ((videoNoteTurn || ctx.summaryIncludeComments === true) && getSiteCapabilities(site).supportsHotComments) {
-    const ownerLabel = site === "youtube" ? "频道作者" : "UP 主";
-    if (Array.isArray(ctx.hotComments) && ctx.hotComments.length > 0) {
-      const communityBlock = formatCommunityCommentsForPrompt(ctx.hotComments, { site });
-      if (communityBlock) {
+    if ((videoNoteTurn || ctx.summaryIncludeComments === true) && getSiteCapabilities(site).supportsHotComments) {
+      const ownerLabel = site === "youtube" ? "频道作者" : "UP 主";
+      if (Array.isArray(ctx.hotComments) && ctx.hotComments.length > 0) {
+        const communityBlock = formatCommunityCommentsForPrompt(ctx.hotComments, { site });
+        if (communityBlock) {
+          sections.push(
+            `以下是本视频的评论区参考：\n` +
+              `- 标注为「${ownerLabel}」或「${ownerLabel}回复」的内容视为作者官方补充或勘误，回答时可融入正文并显式注明「${ownerLabel}补充/勘误」。\n` +
+              `- 其他观众热评仅作社区补充参考，须与原片主线观点清晰隔离；若无实质性知识点或纠错，则无需提及。\n\n` +
+              communityBlock
+          );
+        }
+      } else if (ctx.hotCommentsDisabled === true) {
+        sections.push(wrapUntrustedCommunityContext("empty", "该视频已关闭评论区。"));
+      } else if (ctx.hotCommentsStatus === "fetch_failed") {
+        const reason = String(ctx.hotCommentsError || "").trim() || "未知错误";
         sections.push(
-          `以下是本视频的评论区参考：\n` +
-            `- 标注为「${ownerLabel}」或「${ownerLabel}回复」的内容视为作者官方补充或勘误，回答时可融入正文并显式注明「${ownerLabel}补充/勘误」。\n` +
-            `- 其他观众热评仅作社区补充参考，须与原片主线观点清晰隔离；若无实质性知识点或纠错，则无需提及。\n\n` +
-            communityBlock
+          wrapUntrustedCommunityContext(
+            "fetch_failed",
+            escapeCommunityContextText(`获取评论区失败：${reason}`)
+          )
         );
       }
-    } else if (ctx.hotCommentsDisabled === true) {
-      sections.push(wrapUntrustedCommunityContext("empty", "该视频已关闭评论区。"));
-    } else if (ctx.hotCommentsStatus === "fetch_failed") {
-      const reason = String(ctx.hotCommentsError || "").trim() || "未知错误";
-      sections.push(
-        wrapUntrustedCommunityContext(
-          "fetch_failed",
-          escapeCommunityContextText(`获取评论区失败：${reason}`)
-        )
-      );
     }
-  }
 
-  if ((videoNoteTurn || ctx.summaryIncludeDanmaku === true) && getSiteCapabilities(site).supportsDanmaku) {
-    const danmakuBlock = formatCommunityDanmakuForPrompt(ctx.danmakuDigest);
-    if (danmakuBlock) {
-      const danmakuLines = [
-        "以下是本视频的弹幕参考：",
-        "- 「UP 主弹幕」视为 UP 主本人的补充、说明或互动，回答时可融入正文并显式注明「UP 主弹幕」。",
-        "- 「高权精选弹幕」仅作观众反馈与社区补充参考，须与原片主线观点清晰隔离；若无实质性知识点或纠错，则无需提及。"
-      ];
-      if (shouldInjectUnreliableTimestampsRule) {
-        danmakuLines.push(
-          "- 当前缺少可靠字幕时间轴，严禁依据弹幕中的 `[MM:SS]` 时间戳反推或校准视频内容时间点。"
+    if ((videoNoteTurn || ctx.summaryIncludeDanmaku === true) && getSiteCapabilities(site).supportsDanmaku) {
+      const danmakuBlock = formatCommunityDanmakuForPrompt(ctx.danmakuDigest);
+      if (danmakuBlock) {
+        const danmakuLines = [
+          "以下是本视频的弹幕参考：",
+          "- 「UP 主弹幕」视为 UP 主本人的补充、说明或互动，回答时可融入正文并显式注明「UP 主弹幕」。",
+          "- 「高权精选弹幕」仅作观众反馈与社区补充参考，须与原片主线观点清晰隔离；若无实质性知识点或纠错，则无需提及。"
+        ];
+        if (shouldInjectUnreliableTimestampsRule) {
+          danmakuLines.push(
+            "- 当前缺少可靠字幕时间轴，严禁依据弹幕中的 `[MM:SS]` 时间戳反推或校准视频内容时间点。"
+          );
+        }
+        sections.push(`${danmakuLines.join("\n")}\n\n${danmakuBlock}`);
+      } else if (ctx.danmakuStatus === "fetch_failed") {
+        const reason = String(ctx.danmakuError || "").trim() || "未知错误";
+        sections.push(
+          wrapUntrustedCommunityContext(
+            "fetch_failed",
+            escapeCommunityContextText(`获取弹幕失败：${reason}`)
+          )
         );
       }
-      sections.push(`${danmakuLines.join("\n")}\n\n${danmakuBlock}`);
-    } else if (ctx.danmakuStatus === "fetch_failed") {
-      const reason = String(ctx.danmakuError || "").trim() || "未知错误";
-      sections.push(
-        wrapUntrustedCommunityContext(
-          "fetch_failed",
-          escapeCommunityContextText(`获取弹幕失败：${reason}`)
-        )
-      );
     }
   }
 

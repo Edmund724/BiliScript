@@ -19,6 +19,15 @@ export {
 export * from "./danmaku-filter.js";
 export * from "./danmaku.js";
 export * from "./gateway-core.js";
+export {
+  DEFAULT_WATCH_HISTORY_PAGE_SIZE,
+  MAX_WATCH_HISTORY_PAGE_SIZE,
+  queryBiliWatchHistory,
+  type BiliWatchHistoryCursor,
+  type BiliWatchHistoryItem,
+  type BiliWatchHistoryPage,
+  type BiliWatchHistoryQueryInput
+} from "./history-api.js";
 export * from "./hot-comments.js";
 export * from "./media-cdn.js";
 export * from "./native-payload.js";

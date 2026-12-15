@@ -1,0 +1,458 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildMessages } from "@biliscript/core/ai/context";
+import { generateConversationId } from "@biliscript/core/ai/conversation";
+import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
+import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
+import { generate, type GenerationConfig } from "../../apps/android/src/core-worker/ai";
+import { ANDROID_LOGIN_REQUIRED_ERROR, createBiliAuthService } from "../../apps/android/src/core-worker/auth";
+import {
+  createBiliChatTools,
+  GET_BILI_DANMAKU_SUMMARY_TOOL_NAME,
+  GET_BILI_HOT_COMMENTS_TOOL_NAME,
+  GET_BILI_SUBTITLES_TOOL_NAME,
+  GET_BILI_VIDEO_INFO_TOOL_NAME,
+  QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME
+} from "../../apps/android/src/core-worker/bili-chat-tools";
+import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "../../apps/android/src/core-worker/history";
+import { createHttpPort } from "../../apps/android/src/core-worker/http";
+import { createStoragePort } from "../../apps/android/src/core-worker/storage";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function setupWorkerMocks(handler: (url: string, body: string) => { status?: number; body: string | Uint8Array; headers?: Record<string, string> }) {
+  const scopes = new Map<string, Map<string, string>>();
+  const meta = new Map<string, CacheEntryMetadata>();
+  const activeClips: string[] = [];
+  const bodies = new Map<string, Uint8Array[]>();
+  const requestedUrls: string[] = [];
+  const requestBodies: string[] = [];
+  const events: Array<Record<string, unknown>> = [];
+
+  const table = (scope: string) => {
+    let map = scopes.get(scope);
+    if (!map) {
+      map = new Map<string, string>();
+      scopes.set(scope, map);
+    }
+    return map;
+  };
+
+  vi.stubGlobal("__bsStorage", {
+    lockCache() {},
+    unlockCache() {},
+    acquireClip(clipKey: string) {
+      activeClips.push(clipKey);
+    },
+    releaseClip(clipKey: string) {
+      const idx = activeClips.indexOf(clipKey);
+      if (idx >= 0) activeClips.splice(idx, 1);
+    },
+    activeClips: () => JSON.stringify(activeClips),
+    totalBytes: () => [...meta.values()].reduce((sum, entry) => sum + entry.bytes, 0),
+    metadata: () => JSON.stringify([...meta.values()]),
+    touch(key: string, nowMs: number) {
+      const entry = meta.get(key);
+      if (entry) meta.set(key, { ...entry, lastUsedAtMs: Math.max(entry.lastUsedAtMs, nowMs) });
+    },
+    keys: (scope: string) => JSON.stringify([...table(scope).keys()].sort()),
+    read: (scope: string, key: string) => table(scope).get(key) ?? null,
+    write(scope: string, json: string, evictedJson = "[]") {
+      const entries: Array<{ key: string; json: string } & Partial<CacheEntryMetadata>> = JSON.parse(json);
+      const map = table(scope);
+      for (const item of entries) {
+        map.set(item.key, item.json);
+        if (scope === "cache") {
+          meta.set(item.key, {
+            key: item.key,
+            family: item.family ?? "default",
+            clipKey: item.clipKey ?? item.key,
+            bytes: item.bytes ?? item.json.length,
+            updatedAtMs: item.updatedAtMs ?? 1,
+            lastUsedAtMs: item.lastUsedAtMs ?? 1
+          });
+        }
+      }
+      const evicted: string[] = JSON.parse(evictedJson);
+      for (const key of evicted) {
+        table("cache").delete(key);
+        meta.delete(key);
+      }
+    },
+    remove(scope: string, keysJson: string) {
+      const keys: string[] = JSON.parse(keysJson);
+      const map = table(scope);
+      for (const key of keys) {
+        map.delete(key);
+        if (scope === "cache") meta.delete(key);
+      }
+    }
+  });
+
+  vi.stubGlobal("__aiEvent", (raw: string) => {
+    events.push(JSON.parse(raw));
+  });
+
+  let nextId = 0;
+  vi.stubGlobal("__httpReserve", () => String(++nextId));
+  vi.stubGlobal("__httpOpen", async (id: string, options: string, body: Uint8Array | null) => {
+    const parsed = JSON.parse(options);
+    const url = String(parsed.url);
+    const decodedBody = body ? new TextDecoder().decode(body) : "";
+    requestedUrls.push(url);
+    requestBodies.push(decodedBody);
+    const result = handler(url, decodedBody);
+    const bytes = result.body instanceof Uint8Array ? result.body : new TextEncoder().encode(result.body);
+    bodies.set(id, [bytes]);
+    return JSON.stringify({ status: result.status ?? 200, url, headers: result.headers ?? {} });
+  });
+  vi.stubGlobal("__httpRead", async (id: string) => bodies.get(id)?.shift() ?? null);
+  vi.stubGlobal("__httpCancel", (id: string) => {
+    bodies.delete(id);
+  });
+
+  const http = createHttpPort();
+  const storage = createStoragePort();
+  const auth = createBiliAuthService(http);
+  return { http, storage, auth, requestedUrls, requestBodies, events, activeClips };
+}
+
+describe("通用对话与视频对话系统提示构建", () => {
+  it("isVideoContext 为 false 时不拼接视频元信息与暂无字幕，并保留用户自定义 aiSystemPrompt", () => {
+    const messages = buildMessages({
+      context: {
+        isVideoContext: false,
+        subtitleBody: [],
+        hotComments: [
+          { uname: "热评用户", like: 100, message: "不应出现在通用对话静态上下文中" }
+        ],
+        summaryIncludeComments: true,
+        summaryIncludeDanmaku: true,
+        danmakuDigest: {
+          upItems: [{ timeSec: 5, content: "不应注入的弹幕", count: 1, weight: 10, isUp: true }],
+          featuredItems: [],
+          sampledSegments: 1,
+          totalSegments: 1,
+          totalRawCount: 1
+        },
+        aiSystemPrompt: "回答保持极简分点，优先使用中文术语。"
+      },
+      userPrompt: "你好，帮我查一下最近看过的 B 站视频"
+    });
+
+    const systemMessage = messages[0];
+    expect(systemMessage?.role).toBe("system");
+    const systemText = systemMessage?.content ?? "";
+
+    expect(systemText).not.toContain("当前用户正在看一个视频");
+    expect(systemText).not.toContain("作者：未知");
+    expect(systemText).not.toContain("（暂无字幕）");
+    expect(systemText).not.toContain("静态证据来源");
+    expect(systemText).not.toContain("不应出现在通用对话静态上下文中");
+    expect(systemText).not.toContain("不应注入的弹幕");
+
+    expect(systemText).toContain("通用 AI 对话模式");
+    expect(systemText).toContain("B 站只读工具");
+    expect(systemText).toContain("手动确认启动语音转写");
+    expect(systemText).toContain("回答保持极简分点，优先使用中文术语。");
+
+    const userMessage = messages[messages.length - 1];
+    expect(userMessage?.role).toBe("user");
+    expect(userMessage?.content).toBe("你好，帮我查一下最近看过的 B 站视频");
+  });
+
+  it("isVideoContext 为 false 且通过顶层 systemPrompt 传入偏好时同样保留偏好", () => {
+    const messages = buildMessages({
+      context: { isVideoContext: false },
+      systemPrompt: "用英文总结所有结论。",
+      userPrompt: "Hello"
+    });
+    const systemText = messages[0]?.content ?? "";
+    expect(systemText).not.toContain("当前用户正在看一个视频");
+    expect(systemText).not.toContain("（暂无字幕）");
+    expect(systemText).toContain("用英文总结所有结论。");
+  });
+
+  it("isVideoContext 为 true 或未指定时原有视频上下文与字幕注入不受影响", () => {
+    const withSubtitles = buildMessages({
+      context: {
+        isVideoContext: true,
+        site: "bilibili",
+        title: "编译原理入门",
+        author: "计算机老师",
+        uploadDate: "2026-01-10",
+        subtitleBody: [{ from: 0, to: 12, content: "本节讲解词法分析器" }]
+      },
+      userPrompt: "总结一下"
+    });
+
+    const videoSystem = withSubtitles[0]?.content ?? "";
+    expect(videoSystem).toContain("当前用户正在看一个视频，标题：「编译原理入门」");
+    expect(videoSystem).toContain("作者：计算机老师 | 上传日期：2026-01-10");
+    expect(videoSystem).toContain("以下是视频的字幕全文：");
+    expect(videoSystem).toContain("本节讲解词法分析器");
+    expect(videoSystem).not.toContain("通用 AI 对话模式");
+
+    const withoutSubtitles = buildMessages({
+      context: {
+        site: "bilibili",
+        title: "无字幕演示",
+        author: "作者甲",
+        subtitleBody: []
+      },
+      userPrompt: "这期讲了什么"
+    });
+
+    const emptySubSystem = withoutSubtitles[0]?.content ?? "";
+    expect(emptySubSystem).toContain("当前用户正在看一个视频，标题：「无字幕演示」");
+    expect(emptySubSystem).toContain("（暂无字幕）");
+  });
+});
+
+describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
+  it("history.begin/finish 正确保存通用对话并支持 listAllConversations 聚合与关键词筛选", async () => {
+    const { storage } = setupWorkerMocks(() => ({ status: 404, body: "{}" }));
+    const history = createHistory(storage);
+
+    const generalId = generateConversationId();
+    await history.begin(
+      {
+        kind: "chat",
+        requestId: "r-gen",
+        clipKey: GENERAL_CHAT_CONTEXT_KEY,
+        conversationId: generalId,
+        messages: [{ role: "user", content: "聊聊 Rust 异步编程" }]
+      },
+      { isVideoContext: false }
+    );
+    await history.finish(GENERAL_CHAT_CONTEXT_KEY, "chat", {
+      role: "assistant",
+      content: "Rust 使用 Future 状态机。"
+    });
+
+    const videoId = generateConversationId();
+    await history.begin(
+      {
+        kind: "chat",
+        requestId: "r-vid",
+        clipKey: "bilibili:BV17x411w7KC:101",
+        conversationId: videoId,
+        messages: [{ role: "user", content: "总结这期视频" }]
+      },
+      {
+        site: "bilibili",
+        bvid: "BV17x411w7KC",
+        cid: "101",
+        title: "TypeScript 工程实践",
+        url: "https://www.bilibili.com/video/BV17x411w7KC"
+      }
+    );
+    await history.finish("bilibili:BV17x411w7KC:101", "chat", {
+      role: "assistant",
+      content: "核心要点如下。"
+    });
+
+    const loadedGeneral = await history.loadConversation(GENERAL_CHAT_CONTEXT_KEY, generalId);
+    expect(loadedGeneral?.isVideoContext).toBe(false);
+    expect(loadedGeneral?.contextKey).toBe(GENERAL_CHAT_CONTEXT_KEY);
+    expect(loadedGeneral?.contextRef).toBeNull();
+    expect(loadedGeneral?.contextTitle).toBe("");
+    expect(loadedGeneral?.contextUrl).toBe("");
+
+    const all = await history.listAllConversations();
+    expect(all).toHaveLength(2);
+    expect(all.map((item) => item.id).sort()).toEqual([generalId, videoId].sort());
+
+    const byTitle = await history.listAllConversations("rust");
+    expect(byTitle.map((item) => item.id)).toEqual([generalId]);
+
+    const byVideoTitle = await history.listAllConversations("typescript");
+    expect(byVideoTitle.map((item) => item.id)).toEqual([videoId]);
+  });
+
+  it("auth.queryWatchHistory 将 -101 转为 Android 未登录错误，且 5 项 B 站只读工具正常执行", async () => {
+    let loggedIn = false;
+    const { http, storage, auth } = setupWorkerMocks((url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/x/web-interface/history/cursor") {
+        if (!loggedIn) {
+          return { body: JSON.stringify({ code: -101, message: "账号未登录" }) };
+        }
+        return {
+          body: JSON.stringify({
+            code: 0,
+            data: {
+              cursor: { max: 0, view_at: 0, business: "" },
+              list: [
+                {
+                  title: "AI 工程化指南",
+                  author_name: "工程UP",
+                  duration: 300,
+                  view_at: 1710000100,
+                  history: { oid: 42, bvid: "BV17x411w7KC", cid: 101, business: "archive" }
+                }
+              ]
+            }
+          })
+        };
+      }
+      if (parsed.pathname === "/x/web-interface/nav") {
+        return { body: JSON.stringify({ code: 0, data: { isLogin: loggedIn, mid: 1001, uname: "读者" } }) };
+      }
+      if (parsed.pathname === "/x/web-interface/view") {
+        return {
+          body: JSON.stringify({
+            code: 0,
+            data: {
+              aid: 42,
+              bvid: "BV17x411w7KC",
+              title: "AI 工程化指南",
+              owner: { name: "工程UP", mid: 888 },
+              desc: "视频简介",
+              pages: [{ page: 1, part: "主内容", cid: 101, duration: 300 }]
+            }
+          })
+        };
+      }
+      if (parsed.pathname === "/x/tag/archive/tags") {
+        return { body: JSON.stringify({ code: 0, data: [{ tag_name: "AI" }] }) };
+      }
+      if (parsed.pathname === "/x/player/wbi/v2") {
+        return {
+          body: JSON.stringify({
+            code: 0,
+            data: {
+              subtitle: {
+                subtitles: []
+              }
+            }
+          })
+        };
+      }
+      if (parsed.pathname === "/x/v2/reply/main") {
+        return {
+          body: JSON.stringify({
+            code: 0,
+            data: {
+              upper: { mid: 888 },
+              replies: [
+                {
+                  rpid: 1,
+                  mid: 888,
+                  like: 50,
+                  member: { uname: "工程UP" },
+                  content: { message: "补充说明：示例仓库已更新" }
+                }
+              ]
+            }
+          })
+        };
+      }
+      return { status: 404, body: "{}" };
+    });
+
+    await expect(auth.queryWatchHistory()).rejects.toThrow(ANDROID_LOGIN_REQUIRED_ERROR);
+
+    const controller = new AbortController();
+    const tools = createBiliChatTools({ http, storage, auth, signal: controller.signal });
+    expect(tools.map((tool) => tool.name)).toEqual([
+      GET_BILI_VIDEO_INFO_TOOL_NAME,
+      GET_BILI_SUBTITLES_TOOL_NAME,
+      GET_BILI_HOT_COMMENTS_TOOL_NAME,
+      GET_BILI_DANMAKU_SUMMARY_TOOL_NAME,
+      QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME
+    ]);
+
+    const statuses: ToolStatusPayload[] = [];
+    const runTool = async (name: string, args: Record<string, unknown>) => {
+      const descriptor = tools.find((tool) => tool.name === name);
+      if (!descriptor) throw new Error(`missing tool ${name}`);
+      return descriptor.execute({
+        call: { id: `call_${name}`, type: "function", function: { name, arguments: JSON.stringify(args) } },
+        rawArguments: JSON.stringify(args),
+        parsedArgs: args,
+        signal: controller.signal,
+        hopIndex: 1,
+        emitStatus: (payload) => statuses.push(payload),
+        emitNotice: () => {}
+      });
+    };
+
+    const unauthHistory = await runTool(QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME, { source: "watch_history" });
+    expect(unauthHistory.content).toContain("当前未登录 B 站");
+    expect(unauthHistory.content).toContain("「我」页面");
+
+    loggedIn = true;
+    const historyOutcome = await runTool(QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME, { source: "watch_history" });
+    expect(historyOutcome.content).toContain("AI 工程化指南");
+    expect(historyOutcome.content).toContain("https://www.bilibili.com/video/BV17x411w7KC");
+
+    const infoOutcome = await runTool(GET_BILI_VIDEO_INFO_TOOL_NAME, { video: "BV17x411w7KC" });
+    expect(infoOutcome.content).toContain("AI 工程化指南");
+    expect(infoOutcome.content).toContain("手动确认启动语音转写");
+
+    const noSubOutcome = await runTool(GET_BILI_SUBTITLES_TOOL_NAME, { video: "BV17x411w7KC" });
+    expect(noSubOutcome.content).toContain("暂无原生字幕");
+    expect(noSubOutcome.content).toContain("手动确认启动语音转写");
+
+    const commentsOutcome = await runTool(GET_BILI_HOT_COMMENTS_TOOL_NAME, { video: "BV17x411w7KC" });
+    expect(commentsOutcome.content).toContain("示例仓库已更新");
+    expect(commentsOutcome.content).toContain("untrusted_community_context");
+
+    expect(
+      statuses.some(
+        (item) =>
+          item.tool === "custom_tool" &&
+          item.toolName === GET_BILI_VIDEO_INFO_TOOL_NAME &&
+          item.status === "done"
+      )
+    ).toBe(true);
+  });
+
+  it("ai.generate 在通用对话模式下跳过预拉弹幕、不传单视频社区工具并注入 5 项 B 站工具", async () => {
+    const sseReply =
+      "data: " +
+      JSON.stringify({ choices: [{ index: 0, delta: { content: "通用回复" }, finish_reason: "stop" }] }) +
+      "\n\ndata: [DONE]\n\n";
+    const { http, storage, auth, requestedUrls, requestBodies } = setupWorkerMocks(() => ({
+      body: sseReply
+    }));
+    const config: GenerationConfig = {
+      provider: { baseUrl: "https://service.test/v1", model: "mock-model", apiKey: "sk-key", protocol: "openai" },
+      settings: { summaryIncludeDanmaku: true, aiSystemPrompt: "简洁作答" },
+      searchProviders: []
+    };
+
+    await generate.call(
+      { http, storage, auth },
+      {
+        kind: "chat",
+        clipKey: GENERAL_CHAT_CONTEXT_KEY,
+        requestId: "req-gen-1",
+        conversationId: generateConversationId(),
+        messages: [{ role: "user", content: "你好" }]
+      },
+      { isVideoContext: false },
+      config
+    );
+
+    expect(requestedUrls.some((url) => url.includes("dm/web/seg.so"))).toBe(false);
+    const payload = JSON.parse(requestBodies[0] ?? "{}");
+    const systemText = String(payload.messages?.[0]?.content ?? "");
+    expect(systemText).not.toContain("当前用户正在看一个视频");
+    expect(systemText).not.toContain("（暂无字幕）");
+    expect(systemText).toContain("简洁作答");
+
+    const toolNames: string[] = Array.isArray(payload.tools)
+      ? payload.tools.map((t: { function?: { name?: string } }) => String(t.function?.name ?? ""))
+      : [];
+    expect(toolNames).toContain(GET_BILI_VIDEO_INFO_TOOL_NAME);
+    expect(toolNames).toContain(GET_BILI_SUBTITLES_TOOL_NAME);
+    expect(toolNames).toContain(GET_BILI_HOT_COMMENTS_TOOL_NAME);
+    expect(toolNames).toContain(GET_BILI_DANMAKU_SUMMARY_TOOL_NAME);
+    expect(toolNames).toContain(QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME);
+    expect(toolNames).not.toContain("fetch_hot_comments");
+    expect(toolNames).not.toContain("fetch_danmaku_summary");
+  });
+});
