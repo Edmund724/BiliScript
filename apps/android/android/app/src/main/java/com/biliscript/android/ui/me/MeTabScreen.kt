@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,11 +50,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.clearAuthWebDataIntent
@@ -65,6 +62,7 @@ import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
@@ -160,43 +158,33 @@ internal fun MeTabContent(
             .testTag("me_tab_screen"),
         color = colors.canvas
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .statusBarsPadding()
-                .padding(
-                    start = BiliScriptSpacing.lg,
-                    end = BiliScriptSpacing.lg,
-                    top = BiliScriptSpacing.lg,
-                    bottom = bottomOverlayPadding + BiliScriptSpacing.xl
+        Column(modifier = Modifier.fillMaxSize()) {
+            BiliSeamlessTopBar(
+                title = "我",
+                titleStyle = MaterialTheme.typography.headlineMedium
+            )
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = BiliScriptSpacing.lg,
+                        end = BiliScriptSpacing.lg,
+                        top = BiliScriptSpacing.md,
+                        bottom = bottomOverlayPadding + BiliScriptSpacing.xl
+                    )
+            ) {
+                MeAccountHeader(
+                    accountState = accountState,
+                    onRefreshAccount = onRefreshAccount,
+                    onOpenAuthLogin = onOpenAuthLogin
                 )
-        ) {
-            Text(
-                text = "我",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = FontFamily.SansSerif,
-                    fontSize = 28.sp,
-                    lineHeight = 34.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.015).em
-                ),
-                color = colors.textPrimary,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
 
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.lg))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.lg))
 
-            MeAccountHeader(
-                accountState = accountState,
-                onRefreshAccount = onRefreshAccount,
-                onOpenAuthLogin = onOpenAuthLogin
-            )
-
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.lg))
-
-            BiliSurfaceCard(
+                BiliSurfaceCard(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(0.dp)
             ) {
@@ -239,6 +227,7 @@ internal fun MeTabContent(
                         modifier = Modifier.testTag("me_item_logout")
                     )
                 }
+            }
             }
         }
     }

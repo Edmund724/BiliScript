@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -90,6 +89,7 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
@@ -268,16 +268,7 @@ internal fun CompanionTabContent(
                 val leftPaneWidth = ((maxWidth - BiliScriptSpacing.xl * 3) * 0.44f)
                     .coerceIn(260.dp, 380.dp)
                 Column(modifier = Modifier.fillMaxSize()) {
-                    HomeTitleHeader(
-                        modifier = Modifier
-                            .statusBarsPadding()
-                            .padding(
-                                start = BiliScriptSpacing.xl,
-                                end = BiliScriptSpacing.xl,
-                                top = BiliScriptSpacing.lg,
-                                bottom = BiliScriptSpacing.sm
-                            )
-                    )
+                    HomeTitleHeader()
                     Row(
                         modifier = Modifier
                             .weight(1f)
@@ -390,15 +381,10 @@ internal fun CompanionTabContent(
                     ) {
                         item(key = "home_header_and_omni") {
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .statusBarsPadding()
-                                    .padding(top = BiliScriptSpacing.lg)
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                HomeTitleHeader(
-                                    modifier = Modifier.padding(horizontal = 4.dp)
-                                )
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.lg))
+                                HomeTitleHeader()
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
                                 HomeOmniBar(
                                     videoInput = videoInput,
                                     onVideoInputChange = onVideoInputChange,
@@ -517,19 +503,15 @@ internal fun CompanionTabContent(
 
 @Composable
 private fun HomeTitleHeader(modifier: Modifier = Modifier) {
-    val colors = BiliScriptTheme.colors
-    Text(
-        text = "伴读",
-        style = MaterialTheme.typography.headlineMedium.copy(
+    BiliSeamlessTopBar(
+        title = "BiliScript",
+        titleStyle = MaterialTheme.typography.headlineSmall.copy(
             fontFamily = FontFamily.SansSerif,
-            fontSize = 28.sp,
-            lineHeight = 34.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.015).em
         ),
-        color = colors.textPrimary,
-        maxLines = 1,
-        modifier = modifier.testTag("home_brand_title")
+        titleTestTag = "home_brand_title",
+        modifier = modifier
     )
 }
 

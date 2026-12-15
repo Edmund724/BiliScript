@@ -892,7 +892,8 @@ class ReaderShellAndShareTest {
                 latestSession?.conversationId == "" && latestSession?.isNewConversation == true
             }
             composeRule.onNodeWithText("旧对话内容").assertDoesNotExist()
-            composeRule.onNodeWithText("围绕视频内容提问").assertIsDisplayed()
+            composeRule.onNodeWithText("围绕视频内容提问").assertDoesNotExist()
+            composeRule.onNodeWithTag("reader_chat_messages").assertIsDisplayed()
 
             // Even after a subsequent snapshot update on the same clip, old conversation must NOT be refilled
             runBlocking { store.saveNoteDraft(opened.clipKey, "触发快照更新").getOrThrow() }

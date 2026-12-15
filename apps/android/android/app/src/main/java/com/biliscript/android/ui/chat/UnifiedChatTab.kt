@@ -1,5 +1,8 @@
 package com.biliscript.android.ui.chat
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -7,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -60,6 +64,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -313,7 +319,13 @@ internal fun UnifiedChatTab(
                 .testTag("unified_chat_screen"),
             color = colors.canvas
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val context = LocalContext.current
+                val configuration = LocalConfiguration.current
+                val isHalfScreen = remember(context, configuration, maxHeight) {
+                    context.findActivity()?.isInMultiWindowMode == true || maxHeight < 560.dp
+                }
+                Column(modifier = Modifier.fillMaxSize()) {
                 // Seamless canvas top bar
                 Row(
                     modifier = Modifier
@@ -377,8 +389,8 @@ internal fun UnifiedChatTab(
                     }
                 }
 
-                // Associated video context bar
-                if (uiState.isVideoContext) {
+                // Associated video context bar (fullscreen only; hidden in half-screen/multi-window)
+                if (uiState.isVideoContext && !isHalfScreen) {
                     UnifiedVideoContextBar(
                         videoTitle = uiState.videoSnapshot?.clip?.title?.ifBlank { uiState.videoInput }.orEmpty(),
                         loading = uiState.loadingVideo,
@@ -455,6 +467,7 @@ internal fun UnifiedChatTab(
                         .padding(bottom = bottomOverlayPadding)
                         .imePadding()
                 )
+                }
             }
         }
     }
@@ -727,6 +740,12 @@ private fun UnifiedConversationDrawerRow(
             )
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private fun formatUnifiedConversationTime(epochMs: Long): String {

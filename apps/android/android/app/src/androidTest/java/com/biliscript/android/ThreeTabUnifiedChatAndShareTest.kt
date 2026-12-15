@@ -376,10 +376,12 @@ class ThreeTabUnifiedChatAndShareTest {
                 store.saveConversation(generalConv).getOrThrow()
             }
 
+            var forcedHeight by mutableStateOf(915.dp)
+
             composeRule.setContent {
                 val settings by store.settings.collectAsState()
                 DeviceConfigurationOverride(
-                    DeviceConfigurationOverride.ForcedSize(DpSize(412.dp, 915.dp))
+                    DeviceConfigurationOverride.ForcedSize(DpSize(412.dp, forcedHeight))
                 ) {
                     BiliScriptTheme(mode = settings.readerTheme, palette = settings.readerPalette) {
                         AppNavHost(
@@ -402,7 +404,16 @@ class ThreeTabUnifiedChatAndShareTest {
             }
             composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
             composeRule.onNodeWithTag("unified_chat_video_bar").assertIsDisplayed()
+            composeRule.onNodeWithText("围绕视频内容提问").assertDoesNotExist()
             composeRule.onNodeWithTag("chat_quick_prompts_column").assertIsDisplayed()
+
+            // Half-screen hides the top video jump bar; fullscreen restores it
+            forcedHeight = 450.dp
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("unified_chat_video_bar").assertDoesNotExist()
+            forcedHeight = 915.dp
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("unified_chat_video_bar").assertIsDisplayed()
 
             // Open left history drawer -> shows seeded general conversation
             composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()

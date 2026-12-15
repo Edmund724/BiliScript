@@ -278,7 +278,7 @@ class OnboardingHomeAndLibraryTest {
             composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
             composeRule.onNodeWithTag("companion_tab_screen").assertIsDisplayed()
             composeRule.onNodeWithTag("home_brand_title").assertIsDisplayed()
-            composeRule.onNodeWithText("伴读").assertIsDisplayed()
+            composeRule.onNodeWithText("BiliScript").assertIsDisplayed()
             composeRule.onNodeWithText("粘贴").assertIsDisplayed()
             composeRule.onNodeWithTag("home_open_button").assertDoesNotExist()
 

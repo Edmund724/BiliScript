@@ -275,27 +275,8 @@ internal fun ChatPanel(
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 if (displayMessages.isEmpty() && !hasStreamingItem) {
-                    item(key = "chat_empty") {
-                        if (input.isVideoContext) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = BiliScriptSpacing.xs)
-                                    .testTag("chat_empty_video"),
-                                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
-                            ) {
-                                Text(
-                                    text = "围绕视频内容提问",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = colors.textPrimary
-                                )
-                                Text(
-                                    text = "结合字幕、时间戳与附件回答问题，或点选下方推荐问题。",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textSecondary
-                                )
-                            }
-                        } else {
+                    if (!input.isVideoContext) {
+                        item(key = "chat_empty") {
                             Box(
                                 modifier = Modifier
                                     .fillParentMaxSize()
