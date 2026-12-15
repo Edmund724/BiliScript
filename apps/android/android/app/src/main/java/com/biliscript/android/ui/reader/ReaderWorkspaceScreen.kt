@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -783,10 +783,20 @@ internal fun ReaderWorkspaceContent(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(colors.card)
+                                    .then(
+                                        if (!colors.isEditorial && !colors.isDark) {
+                                            Modifier.background(
+                                                Brush.verticalGradient(
+                                                    listOf(colors.card, colors.canvas)
+                                                )
+                                            )
+                                        } else {
+                                            Modifier.background(colors.card)
+                                        }
+                                    )
                                     .padding(
                                         horizontal = BiliScriptSpacing.lg,
-                                        vertical = BiliScriptSpacing.xs
+                                        vertical = BiliScriptSpacing.sm
                                     )
                                     .testTag("reader_stacked_tab_bar")
                             ) {
@@ -1226,41 +1236,13 @@ private fun UltraShortMergedHeaderBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(BiliScriptRadius.md))
-                            .background(colors.surface2)
-                            .padding(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        tabs.forEach { (value, label) ->
-                            val selected = value == activeTab
-                            val itemShape = RoundedCornerShape(BiliScriptRadius.sm)
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .heightIn(min = BiliScriptTouchMin)
-                                    .clip(itemShape)
-                                    .background(if (selected) colors.accentSoft else Color.Transparent, itemShape)
-                                    .selectable(
-                                        selected = selected,
-                                        role = Role.Tab,
-                                        onClick = { if (!selected) onSelectTab(value) }
-                                    )
-                                    .padding(horizontal = BiliScriptSpacing.sm)
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                    ),
-                                    color = if (selected) colors.accent else colors.textSecondary,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
+                    BiliSegmentedControl(
+                        options = tabs.map { (value, label) -> BiliSegmentOption(value, label) },
+                        selected = activeTab,
+                        onSelect = onSelectTab,
+                        fillWidth = false,
+                        compact = true
+                    )
                     if (showTitle) {
                         Text(
                             text = title,
@@ -1412,8 +1394,8 @@ private fun WideDualPaneBody(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(colors.card)
-                            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+                            .background(if (!colors.isEditorial && !colors.isDark) colors.canvas else colors.card)
+                            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
                     ) {
                         BiliSegmentedControl(
                             options = listOf(
@@ -1485,8 +1467,8 @@ private fun WideDualPaneBody(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(colors.card)
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+                        .background(if (!colors.isEditorial && !colors.isDark) colors.canvas else colors.card)
+                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
                 ) {
                     BiliSegmentedControl(
                         options = if (includeChatTab) {

@@ -3,6 +3,9 @@ package com.biliscript.android
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -15,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -649,6 +654,50 @@ class DomainAndThemeTest {
         composeRule.onNodeWithText("刊物").performClick()
         composeRule.waitForIdle()
         assertEquals(ReaderPalette.EDITORIAL, selectedOption)
+    }
+
+    @Test
+    fun flymeLightLiquidGlassSegmentedControlUsesFrostedWhiteTrackAndSupportsDragAndTap() {
+        assertEquals(Color(0xFFFFFFFF).copy(alpha = 0.85f), FlymeLightColors.pillTrackBg)
+        assertTrue(FlymeLightColors.pillTrackHasShadow)
+        assertFalse(FlymeDarkColors.pillTrackHasShadow)
+        assertFalse(EditorialLightColors.pillTrackHasShadow)
+        assertFalse(EditorialDarkColors.pillTrackHasShadow)
+
+        var selectedTab by mutableStateOf("subtitles")
+
+        composeRule.setContent {
+            BiliScriptTheme(
+                mode = ReaderThemeMode.LIGHT,
+                palette = ReaderPalette.FLYME
+            ) {
+                BiliSegmentedControl(
+                    options = listOf(
+                        BiliSegmentOption("subtitles", "字幕"),
+                        BiliSegmentOption("overview", "概览"),
+                        BiliSegmentOption("chat", "对话")
+                    ),
+                    selected = selectedTab,
+                    onSelect = { selectedTab = it },
+                    modifier = Modifier.testTag("liquid_glass_segmented")
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("liquid_glass_segmented")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(44.dp)
+
+        composeRule.onNodeWithTag("liquid_glass_segmented").performTouchInput {
+            swipeRight(startX = width * 0.16f, endX = width * 0.84f, durationMillis = 180L)
+        }
+        composeRule.waitForIdle()
+        assertEquals("chat", selectedTab)
+
+        composeRule.onNodeWithText("概览").performClick()
+        composeRule.waitForIdle()
+        assertEquals("overview", selectedTab)
     }
 
     @Test

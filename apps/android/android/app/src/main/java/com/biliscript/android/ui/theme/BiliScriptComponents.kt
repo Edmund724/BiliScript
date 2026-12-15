@@ -300,62 +300,63 @@ internal fun <T> BiliSegmentedControl(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    fillWidth: Boolean = true,
+    compact: Boolean = false
 ) {
     val colors = BiliScriptTheme.colors
-    val outerPadding = 3.dp
-    val outerShape = RoundedCornerShape(BiliScriptRadius.md)
-    val innerShape = RoundedCornerShape((BiliScriptRadius.md - outerPadding).coerceAtLeast(0.dp))
+    if (options.isEmpty()) return
+    val selectedIndex = options.indexOfFirst { it.value == selected }.coerceAtLeast(0)
+    val itemShape = CircleShape
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = outerShape,
-        color = colors.surface2,
-        border = BorderStroke(1.dp, colors.border),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(outerPadding),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            options.forEach { option ->
-                val isSelected = option.value == selected
-                val itemBackground = if (isSelected) colors.accentSoft else Color.Transparent
-                val textColor = when {
-                    !enabled -> colors.textFaint
-                    isSelected -> colors.accent
-                    else -> colors.textSecondary
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = BiliScriptTouchMin)
-                        .clip(innerShape)
-                        .background(itemBackground, innerShape)
-                        .selectable(
-                            selected = isSelected,
-                            enabled = enabled,
-                            role = Role.Tab,
-                            onClick = { if (!isSelected) onSelect(option.value) }
-                        )
-                        .padding(horizontal = BiliScriptSpacing.sm)
-                ) {
-                    Text(
-                        text = option.label,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
-                        ),
-                        color = textColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+    BiliLiquidGlassPillTrack(
+        count = options.size,
+        selectedIndex = selectedIndex,
+        onSelectIndex = { idx ->
+            val target = options.getOrNull(idx)
+            if (target != null && target.value != selected) {
+                onSelect(target.value)
             }
+        },
+        modifier = modifier,
+        enabled = enabled,
+        fillWidth = fillWidth,
+        outerPadding = if (compact) 3.dp else 4.dp,
+        slotGap = if (compact) 2.dp else 4.dp,
+        elevatedFloatingBar = false,
+        contentHalfHeight = if (compact) 7.5.dp else 9.dp,
+        backdropColor = if (colors.isDark) colors.surface2 else colors.canvas
+    ) { index, visuallyActive, onTap ->
+        val option = options[index]
+        val isSelected = option.value == selected
+        val textColor = when {
+            !enabled -> colors.textFaint
+            visuallyActive -> colors.pillActiveText
+            else -> colors.pillInactiveText
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                .heightIn(min = BiliScriptTouchMin)
+                .clip(itemShape)
+                .selectable(
+                    selected = isSelected,
+                    enabled = enabled,
+                    role = Role.Tab,
+                    onClick = onTap
+                )
+                .padding(horizontal = if (compact) BiliScriptSpacing.md else BiliScriptSpacing.sm)
+        ) {
+            Text(
+                text = option.label,
+                style = (if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge).copy(
+                    fontWeight = if (visuallyActive) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

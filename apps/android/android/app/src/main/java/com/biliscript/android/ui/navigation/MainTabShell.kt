@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Forum
@@ -29,7 +31,6 @@ import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SmartDisplay
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -54,6 +55,7 @@ import com.biliscript.android.ui.chat.UnifiedChatController
 import com.biliscript.android.ui.chat.UnifiedChatTab
 import com.biliscript.android.ui.home.CompanionTabScreen
 import com.biliscript.android.ui.me.MeTabScreen
+import com.biliscript.android.ui.theme.BiliLiquidGlassPillTrack
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -181,35 +183,83 @@ private fun MainBottomNavigationBar(
     onSelectTab: (MainTab) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    Surface(
-        color = colors.card,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
+    val entries = MainTab.entries
+    val selectedIndex = entries.indexOf(selectedTab).coerceAtLeast(0)
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("main_bottom_nav")
+            .navigationBarsPadding()
+            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.sm)
+            .testTag("main_bottom_nav"),
+        contentAlignment = Alignment.Center
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = colors.border, thickness = 1.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = BiliScriptSpacing.sm, vertical = BiliScriptSpacing.xs),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MainTab.entries.forEach { tab ->
-                    val isSelected = tab == selectedTab
-                    MainTabNavItem(
-                        tab = tab,
-                        selected = isSelected,
-                        onClick = { onSelectTab(tab) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
+        BiliLiquidGlassPillTrack(
+            count = entries.size,
+            selectedIndex = selectedIndex,
+            onSelectIndex = { idx ->
+                entries.getOrNull(idx)?.let(onSelectTab)
+            },
+            modifier = Modifier.widthIn(max = 420.dp),
+            fillWidth = true,
+            outerPadding = 4.dp,
+            slotGap = 4.dp,
+            elevatedFloatingBar = true,
+            contentHalfHeight = 19.dp,
+            backdropColor = colors.canvas
+        ) { index, visuallyActive, onTap ->
+            val tab = entries[index]
+            val isSelected = tab == selectedTab
+            FloatingBottomNavItem(
+                tab = tab,
+                selected = isSelected,
+                visuallyActive = visuallyActive,
+                onClick = onTap,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
+    }
+}
+
+@Composable
+private fun FloatingBottomNavItem(
+    tab: MainTab,
+    selected: Boolean,
+    visuallyActive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = BiliScriptTheme.colors
+    val iconTint = if (visuallyActive) colors.accent else colors.pillInactiveText
+    val labelColor = if (visuallyActive) colors.pillActiveText else colors.pillInactiveText
+
+    Column(
+        modifier = modifier
+            .heightIn(min = BiliScriptTouchMin + 8.dp)
+            .clip(CircleShape)
+            .semantics { this.selected = selected }
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(vertical = 5.dp, horizontal = BiliScriptSpacing.xs)
+            .testTag(tab.testTagName()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = tab.icon(visuallyActive),
+            contentDescription = tab.label,
+            tint = iconTint,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = tab.label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (visuallyActive) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = labelColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
