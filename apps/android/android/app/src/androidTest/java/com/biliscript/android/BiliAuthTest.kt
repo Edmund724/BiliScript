@@ -198,6 +198,9 @@ class BiliAuthTest {
         var pollMode = "risk"
 
         val client = scriptedClient { req ->
+            assertEquals(BILI_USER_AGENT, req.header("User-Agent"))
+            assertEquals(BILI_REFERER, req.header("Referer"))
+            assertEquals(BILI_ORIGIN, req.header("Origin"))
             when (req.url.encodedPath) {
                 "/x/passport-login/web/qrcode/poll" -> when (pollMode) {
                     "risk" -> req.reply(
@@ -280,6 +283,13 @@ class BiliAuthTest {
 
         val client = scriptedClient { req ->
             visitedPaths += req.url.encodedPath
+            assertEquals(BILI_USER_AGENT, req.header("User-Agent"))
+            assertEquals(BILI_REFERER, req.header("Referer"))
+            if (req.url.encodedPath.startsWith("/correspond/1/")) {
+                assertNull(req.header("Origin"))
+            } else {
+                assertEquals(BILI_ORIGIN, req.header("Origin"))
+            }
             when {
                 req.url.encodedPath == "/x/passport-login/web/cookie/info" -> {
                     assertEquals("old_jct", req.url.queryParameter("csrf"))
@@ -357,8 +367,13 @@ class BiliAuthTest {
         val db = newDatabase()
         val sessdata = "logged%2Cin%2Csessdata"
         var wbiCookieHeader = ""
+        var wbiUserAgentHeader = ""
+        var wbiOriginHeader = ""
         var wbiQueryWrid: String? = null
         var wbiQueryWts: String? = null
+        var wbiQueryDmImgStr: String? = null
+        var wbiQueryDmCoverImgStr: String? = null
+        var wbiQueryDmImgList: String? = null
 
         val client = scriptedClient { req ->
             when (req.url.host) {
@@ -374,8 +389,13 @@ class BiliAuthTest {
                     "/x/tag/archive/tags" -> req.reply(200, """{"code":0,"data":[]}""".toByteArray())
                     "/x/player/wbi/v2" -> {
                         wbiCookieHeader = req.header("Cookie").orEmpty()
+                        wbiUserAgentHeader = req.header("User-Agent").orEmpty()
+                        wbiOriginHeader = req.header("Origin").orEmpty()
                         wbiQueryWrid = req.url.queryParameter("w_rid")
                         wbiQueryWts = req.url.queryParameter("wts")
+                        wbiQueryDmImgStr = req.url.queryParameter("dm_img_str")
+                        wbiQueryDmCoverImgStr = req.url.queryParameter("dm_cover_img_str")
+                        wbiQueryDmImgList = req.url.queryParameter("dm_img_list")
                         req.reply(
                             200,
                             """{"code":0,"data":{"login_mid":5566,"subtitle":{"subtitles":[{"id_str":"88","lan":"ai-zh","lan_doc":"中文（自动生成）","subtitle_url":"//aisubtitle.hdslb.com/ai-zh"}]}}}""".toByteArray()
@@ -426,13 +446,18 @@ class BiliAuthTest {
             assertEquals("ai-zh", clip.getString("selectedSubtitleLang"))
             assertEquals("登录态获取的AI字幕正文", clip.getJSONArray("subtitleBody").getJSONObject(0).getString("content"))
 
-            // Verify Cookie header preserved raw %2C and /x/player/wbi/v2 carried WBI signature params.
+            // Verify Cookie header preserved raw %2C and /x/player/wbi/v2 carried browser headers + WBI signature params.
             assertTrue(wbiCookieHeader.contains("SESSDATA=$sessdata"))
             assertTrue(wbiCookieHeader.contains("bili_jct=live_jct"))
             assertTrue(wbiCookieHeader.contains("DedeUserID=5566"))
+            assertEquals(BILI_USER_AGENT, wbiUserAgentHeader)
+            assertEquals(BILI_ORIGIN, wbiOriginHeader)
             assertNotNull(wbiQueryWrid)
             assertEquals(32, wbiQueryWrid!!.length)
             assertNotNull(wbiQueryWts)
+            assertEquals("bm8gd2ViZ2", wbiQueryDmImgStr)
+            assertEquals("bm8gd2ViZ2wgZXh0ZW5zaW", wbiQueryDmCoverImgStr)
+            assertEquals("[]", wbiQueryDmImgList)
 
             // Verify ReaderHost auth & ReaderStore typed personal library query.
             val probed = JSONObject(host.dispatch("probeBiliAccount", JSONArray()))

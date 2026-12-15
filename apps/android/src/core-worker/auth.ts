@@ -29,6 +29,9 @@ const MD5_K = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(
 
 const WBI_CACHE_TTL_MS = 30 * 60 * 1000;
 const WBI_FILTER_RE = /[!'()*]/g;
+const WBI_DEFAULT_DM_IMG_STR = "bm8gd2ViZ2";
+const WBI_DEFAULT_DM_COVER_IMG_STR = "bm8gd2ViZ2wgZXh0ZW5zaW";
+const WBI_DEFAULT_DM_IMG_LIST = "[]";
 export const ANDROID_LOGIN_REQUIRED_ERROR = "当前未登录 B 站，请先登录账号后重试。";
 
 export interface WbiKeys {
@@ -202,6 +205,9 @@ export function signWbiUrl(
       params.set(key, value);
     }
   });
+  if (!params.has("dm_img_str")) params.set("dm_img_str", WBI_DEFAULT_DM_IMG_STR);
+  if (!params.has("dm_cover_img_str")) params.set("dm_cover_img_str", WBI_DEFAULT_DM_COVER_IMG_STR);
+  if (!params.has("dm_img_list")) params.set("dm_img_list", WBI_DEFAULT_DM_IMG_LIST);
   params.set("wts", String(Math.floor(nowMs / 1000)));
   const sortedKeys = [...params.keys()].sort();
   const query = sortedKeys

@@ -36,7 +36,9 @@ internal class AnonymousCookies(
         if (hasBuvid3 && hasBuvid4) return
         val request = Request.Builder()
             .url("https://api.bilibili.com/x/frontend/finger/spi")
-            .header("Referer", "https://www.bilibili.com/")
+            .header("User-Agent", BILI_USER_AGENT)
+            .header("Referer", BILI_REFERER)
+            .header("Origin", BILI_ORIGIN)
             .build()
         send(request).use { response ->
             if (!response.isSuccessful) throw HttpFailure("匿名标识请求失败，HTTP ${response.code}")

@@ -135,8 +135,22 @@ it("WBI mixinKey 与 w_rid/wts 签名符合 B 站官方规范并过滤非法字�
   const parsed = new URL(signed);
   expect(parsed.searchParams.get("wts")).toBe("1702204169");
   expect(parsed.searchParams.get("note")).toBe("helloworld");
-  const expectedQuery = "aid=42&cid=101&note=helloworld&wts=1702204169";
+  expect(parsed.searchParams.get("dm_img_str")).toBe("bm8gd2ViZ2");
+  expect(parsed.searchParams.get("dm_cover_img_str")).toBe("bm8gd2ViZ2wgZXh0ZW5zaW");
+  expect(parsed.searchParams.get("dm_img_list")).toBe("[]");
+  const expectedQuery =
+    "aid=42&cid=101&dm_cover_img_str=bm8gd2ViZ2wgZXh0ZW5zaW&dm_img_list=%5B%5D&dm_img_str=bm8gd2ViZ2&note=helloworld&wts=1702204169";
   expect(parsed.searchParams.get("w_rid")).toBe(md5Hex(expectedQuery + mixinKey));
+
+  const customSigned = signWbiUrl(
+    "https://api.bilibili.com/x/player/wbi/v2?aid=42&dm_img_str=custom_img&dm_img_list=%5B1%5D",
+    { mixinKey },
+    1702204169000
+  );
+  const customParsed = new URL(customSigned);
+  expect(customParsed.searchParams.get("dm_img_str")).toBe("custom_img");
+  expect(customParsed.searchParams.get("dm_cover_img_str")).toBe("bm8gd2ViZ2wgZXh0ZW5zaW");
+  expect(customParsed.searchParams.get("dm_img_list")).toBe("[1]");
 });
 
 it("public-reader 在获取 /x/player/wbi/v2 字幕时自动附加 WBI 签名并拉取 ai-zh 字幕", async () => {
@@ -219,6 +233,9 @@ it("public-reader 在获取 /x/player/wbi/v2 字幕时自动附加 WBI 签名并
   const wbiParsed = new URL(wbiRequest ?? "https://api.bilibili.com/");
   expect(wbiParsed.searchParams.get("wts")).toBe("1702204169");
   expect(wbiParsed.searchParams.get("w_rid")).toMatch(/^[0-9a-f]{32}$/);
+  expect(wbiParsed.searchParams.get("dm_img_str")).toBe("bm8gd2ViZ2");
+  expect(wbiParsed.searchParams.get("dm_cover_img_str")).toBe("bm8gd2ViZ2wgZXh0ZW5zaW");
+  expect(wbiParsed.searchParams.get("dm_img_list")).toBe("[]");
   expect(result.clip.subtitleFetchState).toBe("ready");
   expect(result.clip.selectedSubtitleLang).toBe("ai-zh");
   expect(result.clip.subtitleBody?.[0]?.content).toBe("登录态解锁的AI字幕");

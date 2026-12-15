@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import com.biliscript.android.BILI_REFERER
+import com.biliscript.android.BILI_USER_AGENT
 import com.biliscript.android.Ipv4FirstDns
 import com.biliscript.android.belongsTo
 import kotlinx.coroutines.CancellationException
@@ -36,7 +38,6 @@ internal object BiliCoverImageLoader {
     private const val MAX_IMAGE_BYTES = 4 * 1024 * 1024
     private const val TARGET_MAX_EDGE_PX = 640
     private const val DISK_CACHE_DIR = "video-covers"
-    private const val BILI_REFERER = "https://www.bilibili.com/"
     private const val THUMB_SUFFIX = "@480w_270h_1c.webp"
 
     private data class CachedCover(
@@ -182,6 +183,7 @@ internal object BiliCoverImageLoader {
     private fun fetchBytes(client: OkHttpClient, url: HttpUrl): ByteArray? {
         val request = Request.Builder()
             .url(url)
+            .header("User-Agent", BILI_USER_AGENT)
             .header("Referer", BILI_REFERER)
             .get()
             .build()

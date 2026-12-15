@@ -127,7 +127,9 @@ class NativeAudioTest {
         assertEquals("done", result)
         assertEquals(listOf("/denied", "/short", "/edge", "/redirect", "/audio.m4s"),
             capture.requests.map { it.url.encodedPath })
-        assertTrue(capture.requests.all { it.header("Referer") == "https://www.bilibili.com/" })
+        assertTrue(capture.requests.all { it.header("Referer") == BILI_REFERER })
+        assertTrue(capture.requests.all { it.header("User-Agent") == BILI_USER_AGENT })
+        assertTrue(capture.requests.all { it.header("Origin") == BILI_ORIGIN })
         assertTrue(capture.requests.all { it.header("Cookie") == null })
         assertEquals(listOf(32_000, 32_000, 32_000, 6_400, 0), capture.sizes)
         capture.checkSpectrum()

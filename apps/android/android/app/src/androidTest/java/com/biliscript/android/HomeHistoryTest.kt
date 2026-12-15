@@ -125,11 +125,13 @@ class HomeHistoryTest {
             out.toByteArray()
         }
         val hits = AtomicInteger(0)
+        var capturedUserAgent = ""
         var capturedReferer = ""
         var capturedPath = ""
         val imageClient = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor { chain ->
             val request = chain.request()
             hits.incrementAndGet()
+            capturedUserAgent = request.header("User-Agent").orEmpty()
             capturedReferer = request.header("Referer").orEmpty()
             capturedPath = request.url.encodedPath
             request.reply(200, pngBytes, "Content-Type", "image/png")
@@ -139,7 +141,8 @@ class HomeHistoryTest {
         val first = BiliCoverImageLoader.load(context, coverUrl, imageClient)
         assertNotNull(first)
         assertEquals(1, hits.get())
-        assertEquals("https://www.bilibili.com/", capturedReferer)
+        assertEquals(BILI_USER_AGENT, capturedUserAgent)
+        assertEquals(BILI_REFERER, capturedReferer)
         assertEquals("/bfs/archive/test-cover.jpg@480w_270h_1c.webp", capturedPath)
 
         val fromMemory = BiliCoverImageLoader.load(context, coverUrl, imageClient)

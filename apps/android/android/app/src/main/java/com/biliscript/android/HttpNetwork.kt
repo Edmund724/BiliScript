@@ -58,6 +58,11 @@ internal class LocalConnection : EventListener() {
             error is UnknownHostException && request.url.host.trimEnd('.').endsWith(".local"))
 }
 
+internal const val BILI_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
+internal const val BILI_REFERER = "https://www.bilibili.com/"
+internal const val BILI_ORIGIN = "https://www.bilibili.com"
+
 private val strippedHeaders = setOf(
     "cookie", "cookie2", "referer", "host", "proxy-authorization", "content-length", "transfer-encoding"
 )
@@ -114,7 +119,7 @@ private fun Request.redirect(status: Int, location: String): Request {
 private fun safeReferrer(value: String): String {
     val source = value.toHttpUrlOrNull()?.takeIf {
         it.belongsTo("bilibili.com") && it.username.isEmpty() && it.password.isEmpty()
-    } ?: return "https://www.bilibili.com/"
+    } ?: return BILI_REFERER
     return source.newBuilder().query(null).fragment(null).build().toString()
 }
 
@@ -166,8 +171,17 @@ internal class HttpNetwork(
                 cookies.initialize { send(exchange, it) }
             }
             val outgoing = request.newBuilder().apply {
+                // Respect caller-provided User-Agent/Origin (e.g. Index-Translate on *.bilibili.com).
+                if ((audio || url.isBiliRoute()) && request.header("User-Agent") == null) {
+                    header("User-Agent", BILI_USER_AGENT)
+                }
                 if (audio || url.isBiliSite()) {
                     header("Referer", referrer)
+                    if ((audio || url.host != "www.bilibili.com" || request.method !in publicReads) &&
+                        request.header("Origin") == null
+                    ) {
+                        header("Origin", BILI_ORIGIN)
+                    }
                     if (include) cookies.header(url)?.let { header("Cookie", it) }
                 }
             }.build()

@@ -4,6 +4,9 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.biliscript.android.BILI_ORIGIN
+import com.biliscript.android.BILI_REFERER
+import com.biliscript.android.BILI_USER_AGENT
 import com.biliscript.android.EXTRA_RESULT_BILI_JCT
 import com.biliscript.android.EXTRA_RESULT_BUVID3
 import com.biliscript.android.EXTRA_RESULT_BUVID4
@@ -251,12 +254,18 @@ internal class BiliAuthManager(
 
     fun hasStoredSession(): Boolean = cachedCredentials.get() != null
 
+    private fun biliRequest(url: String, includeOrigin: Boolean = true): Request.Builder =
+        Request.Builder()
+            .url(url)
+            .header("User-Agent", BILI_USER_AGENT)
+            .header("Referer", BILI_REFERER)
+            .apply {
+                if (includeOrigin) header("Origin", BILI_ORIGIN)
+            }
+
     suspend fun generateQrCode(): Result<QrGenerateResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder()
-                .url(QR_GENERATE_URL)
-                .header("Referer", "https://www.bilibili.com/")
-                .build()
+            val request = biliRequest(QR_GENERATE_URL).build()
             secureClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) error("二维码获取失败，HTTP ${response.code}")
                 val json = JSONObject(response.body?.string().orEmpty())
@@ -276,10 +285,7 @@ internal class BiliAuthManager(
     ): QrPollResult = withContext(Dispatchers.IO) {
         runCatching {
             val pollUrl = "$QR_POLL_URL?qrcode_key=${URLEncoder.encode(qrcodeKey, "UTF-8")}"
-            val request = Request.Builder()
-                .url(pollUrl)
-                .header("Referer", "https://www.bilibili.com/")
-                .build()
+            val request = biliRequest(pollUrl).build()
             secureClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@runCatching QrPollResult.Failed("轮询登录状态失败，HTTP ${response.code}")
@@ -427,10 +433,7 @@ internal class BiliAuthManager(
     }
 
     private fun fetchBuvidPair(): Pair<String?, String?> = runCatching {
-        val request = Request.Builder()
-            .url(FINGER_SPI_URL)
-            .header("Referer", "https://www.bilibili.com/")
-            .build()
+        val request = biliRequest(FINGER_SPI_URL).build()
         secureClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@runCatching null to null
             val json = JSONObject(response.body?.string().orEmpty())
@@ -443,9 +446,7 @@ internal class BiliAuthManager(
     }.getOrDefault(null to null)
 
     private fun probeNavOutcome(creds: BiliCredentials): NavProbeOutcome {
-        val request = Request.Builder()
-            .url(NAV_URL)
-            .header("Referer", "https://www.bilibili.com/")
+        val request = biliRequest(NAV_URL)
             .header("Cookie", credentialStore.toCookieHeader(creds))
             .build()
         val json = runCatching {
@@ -564,9 +565,7 @@ internal class BiliAuthManager(
             runCatching {
                 val cookieHeader = credentialStore.toCookieHeader(creds)
                 val infoUrl = "$COOKIE_INFO_URL?csrf=${URLEncoder.encode(creds.biliJct, "UTF-8")}"
-                val infoReq = Request.Builder()
-                    .url(infoUrl)
-                    .header("Referer", "https://www.bilibili.com/")
+                val infoReq = biliRequest(infoUrl)
                     .header("Cookie", cookieHeader)
                     .build()
                 val (needsRefresh, serverTimestamp) = secureClient.executeCancellable(infoReq).use { resp ->
@@ -591,9 +590,7 @@ internal class BiliAuthManager(
                 }
 
                 val correspondPath = computeCorrespondPath(serverTimestamp)
-                val correspondReq = Request.Builder()
-                    .url("$CORRESPOND_BASE_URL$correspondPath")
-                    .header("Referer", "https://www.bilibili.com/")
+                val correspondReq = biliRequest("$CORRESPOND_BASE_URL$correspondPath", includeOrigin = false)
                     .header("Cookie", cookieHeader)
                     .build()
                 val refreshCsrf = secureClient.executeCancellable(correspondReq).use { resp ->
@@ -611,9 +608,7 @@ internal class BiliAuthManager(
                     .add("source", "main_web")
                     .add("refresh_token", refreshToken)
                     .build()
-                val refreshReq = Request.Builder()
-                    .url(COOKIE_REFRESH_URL)
-                    .header("Referer", "https://www.bilibili.com/")
+                val refreshReq = biliRequest(COOKIE_REFRESH_URL)
                     .header("Cookie", cookieHeader)
                     .post(refreshBody)
                     .build()
@@ -649,9 +644,7 @@ internal class BiliAuthManager(
                     .add("csrf", rotated.biliJct)
                     .add("refresh_token", refreshToken)
                     .build()
-                val confirmReq = Request.Builder()
-                    .url(CONFIRM_REFRESH_URL)
-                    .header("Referer", "https://www.bilibili.com/")
+                val confirmReq = biliRequest(CONFIRM_REFRESH_URL)
                     .header("Cookie", credentialStore.toCookieHeader(rotated))
                     .post(confirmBody)
                     .build()
