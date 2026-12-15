@@ -911,14 +911,21 @@ class ReaderShellAndShareTest {
     @Test
     fun crossWindowHandoffIntentsTargetNonExportedAliasAndResolveRoutes() {
         val readerIntent = mainReaderIntent(context, input = "BV1mAam6tEL8", clipKey = "bilibili|BV1mAam6tEL8|101", initialTab = READER_TAB_CHAT)
+        val defaultSettingsIntent = mainSettingsIntent(context)
         val settingsIntent = mainSettingsIntent(context, initialGroup = "storage")
         val authIntent = mainAuthLoginIntent(context)
 
         assertEquals(READER_TASK_ACTIVITY, readerIntent.component?.className)
+        assertEquals(READER_TASK_ACTIVITY, defaultSettingsIntent.component?.className)
         assertEquals(READER_TASK_ACTIVITY, settingsIntent.component?.className)
         assertEquals(READER_TASK_ACTIVITY, authIntent.component?.className)
         assertEquals(OPEN_MAIN_READER, settingsIntent.action)
         assertEquals(OPEN_MAIN_READER, authIntent.action)
+
+        val parsedDefaultSettings = parseMainLaunchIntent(defaultSettingsIntent, 0L)
+        assertNotNull(parsedDefaultSettings)
+        assertEquals(MainLaunchTarget.SETTINGS, parsedDefaultSettings!!.target)
+        assertEquals("", parsedDefaultSettings.settingsGroup)
 
         val parsedSettings = parseMainLaunchIntent(settingsIntent, 1L)
         assertNotNull(parsedSettings)

@@ -27,7 +27,7 @@ internal data class ReaderRoute(
 
 @Serializable
 internal data class SettingsRoute(
-    val initialGroup: String = "appearance"
+    val initialGroup: String = ""
 )
 
 @Serializable
@@ -61,7 +61,7 @@ internal data class MainLaunchRequest(
     val initialTab: String = "subtitles",
     val conversationId: String = "",
     val isNewConversation: Boolean = false,
-    val settingsGroup: String = "appearance"
+    val settingsGroup: String = ""
 )
 
 internal fun taskKindToInitialTab(kind: String?): String = when (kind) {
@@ -108,7 +108,7 @@ internal fun mainReaderIntent(
 
 internal fun mainSettingsIntent(
     context: Context,
-    initialGroup: String = "appearance"
+    initialGroup: String = ""
 ): Intent = internalMainHandoffIntent(context, MainLaunchTarget.SETTINGS)
     .putExtra("initialGroup", initialGroup)
 
@@ -139,7 +139,7 @@ internal fun parseMainLaunchIntent(intent: Intent?, requestId: Long): MainLaunch
                 MainLaunchTarget.SETTINGS -> MainLaunchRequest(
                     requestId = requestId,
                     target = MainLaunchTarget.SETTINGS,
-                    settingsGroup = intent.getStringExtra("initialGroup")?.takeIf { it.isNotBlank() } ?: "appearance"
+                    settingsGroup = intent.getStringExtra("initialGroup")?.trim().orEmpty()
                 )
                 MainLaunchTarget.AUTH_LOGIN -> MainLaunchRequest(
                     requestId = requestId,

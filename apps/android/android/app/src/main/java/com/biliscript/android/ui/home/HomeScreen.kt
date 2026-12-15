@@ -205,7 +205,7 @@ internal fun HomeScreen(
                 }
             }
         },
-        onOpenSettings = { onOpenSettings("appearance") },
+        onOpenSettings = { onOpenSettings("") },
         personalLibrarySlot = {
             PersonalLibrarySection(
                 store = store,

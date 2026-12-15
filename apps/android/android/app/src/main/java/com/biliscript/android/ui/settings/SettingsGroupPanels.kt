@@ -1,5 +1,13 @@
 package com.biliscript.android.ui.settings
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,12 +36,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderFamily
@@ -48,16 +60,425 @@ import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliSegmentOption
 import com.biliscript.android.ui.theme.BiliSegmentedControl
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
+import com.biliscript.android.ui.theme.codeTextStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
+
+private const val VOICE_SEARCH_TAB_ASR = "asr"
+private const val VOICE_SEARCH_TAB_SEARCH = "search"
+
+@Composable
+internal fun AiProvidersSettingsPanel(
+    settings: MobileSettings,
+    aiProviders: List<ProviderItem>,
+    aiPresets: List<ProviderItem>,
+    onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
+    onSelectDefaultChatModel: (providerId: String, modelId: String) -> Unit,
+    onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
+    onEditProvider: (ProviderFamily, String) -> Unit,
+    onAddProviderFromPreset: (ProviderFamily, String) -> Unit,
+    onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
+    val enabledChatProviders = remember(aiProviders) {
+        aiProviders.filter { it.enabled && it.id != SILICONFLOW_TRANSLATE_PROVIDER_ID }
+    }
+    val modelOptions = remember(enabledChatProviders) {
+        buildList {
+            enabledChatProviders.forEach { provider ->
+                val displayName = provider.name.ifBlank { provider.id }
+                provider.models.forEach { modelId ->
+                    add(
+                        SettingsOption(
+                            value = "${provider.id}::$modelId",
+                            label = "$displayName · $modelId",
+                            description = provider.id
+                        )
+                    )
+                }
+            }
+        }
+    }
+    val selectedComposite = remember(settings.defaultModel, settings.defaultAiModel) {
+        if (settings.defaultModel.isNotBlank() && settings.defaultAiModel.isNotBlank()) {
+            "${settings.defaultModel}::${settings.defaultAiModel}"
+        } else {
+            ""
+        }
+    }
+
+    var manualModelInput by remember { mutableStateOf("") }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings_panel_ai"),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+    ) {
+        ProviderListSection(
+            title = "AI 平台",
+            family = ProviderFamily.AI,
+            providers = aiProviders,
+            presets = aiPresets,
+            onToggleEnabled = { item, enabled -> onToggleProviderEnabled(ProviderFamily.AI, item, enabled) },
+            onEditProvider = { id -> onEditProvider(ProviderFamily.AI, id) },
+            onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.AI, presetId) },
+            onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.AI, item) },
+            emptyHint = "尚未配置 AI 平台，添加后即可启用视频概览、对话与 AI 字幕翻译。"
+        )
+
+        SettingsGroupCard(title = "默认模型与用量") {
+            val activeDisplay = when {
+                selectedComposite.isNotBlank() -> {
+                    val providerName = enabledChatProviders
+                        .firstOrNull { it.id == settings.defaultModel }
+                        ?.name
+                        ?.ifBlank { settings.defaultModel }
+                        ?: settings.defaultModel
+                    "$providerName · ${settings.defaultAiModel}"
+                }
+                enabledChatProviders.isEmpty() -> "请先启用 AI 平台"
+                else -> "未选择模型"
+            }
+            SettingsPickerRow(
+                title = "默认对话模型",
+                subtitle = "用于视频概览、对话与笔记生成",
+                options = modelOptions,
+                selected = selectedComposite,
+                selectedDisplayOverride = activeDisplay,
+                enabled = modelOptions.isNotEmpty(),
+                monospaceValue = selectedComposite.isNotBlank(),
+                onSelect = { composite ->
+                    val providerId = composite.substringBefore("::")
+                    val modelId = composite.substringAfter("::", "")
+                    if (providerId.isNotBlank() && modelId.isNotBlank()) {
+                        onSelectDefaultChatModel(providerId, modelId)
+                    }
+                },
+                testTag = "settings_default_model_picker"
+            )
+
+            SettingsDivider()
+
+            SettingsPickerRow(
+                title = "思考强度",
+                subtitle = "控制支持推理链的模型的思考深度",
+                options = THINKING_LEVEL_OPTIONS,
+                selected = settings.aiThinkingLevel,
+                onSelect = { level ->
+                    scope.launch { onUpdateSettings(JSONObject().put("aiThinkingLevel", level)) }
+                },
+                testTag = "settings_thinking_level_picker"
+            )
+
+            SettingsDivider()
+
+            SettingsToggleRow(
+                title = "长视频高消耗确认护栏",
+                subtitle = "超长字幕发送前提示确认，避免意外消耗额度",
+                checked = settings.enableCostGuard,
+                onCheckedChange = { checked ->
+                    scope.launch { onUpdateSettings(JSONObject().put("enableCostGuard", checked)) }
+                },
+                testTag = "settings_cost_guard_toggle"
+            )
+        }
+
+        if (enabledChatProviders.isNotEmpty()) {
+            SettingsCollapsibleCard(
+                title = "手动指定模型 ID",
+                statusText = "高级",
+                triggerTestTag = "settings_manual_default_model_collapsible"
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                ) {
+                    SettingsTextField(
+                        label = "模型 ID（model 或 providerId::model）",
+                        value = manualModelInput,
+                        onValueChange = { manualModelInput = it },
+                        placeholder = "例如 deepseek::deepseek-chat",
+                        monospace = true,
+                        modifier = Modifier.weight(1f),
+                        fieldTestTag = "settings_manual_default_model_input"
+                    )
+                    BiliSecondaryButton(
+                        text = "应用",
+                        enabled = manualModelInput.trim().isNotEmpty(),
+                        onClick = {
+                            val raw = manualModelInput.trim()
+                            val (targetProviderId, targetModelId) = if (raw.contains("::")) {
+                                raw.substringBefore("::").trim() to raw.substringAfter("::").trim()
+                            } else {
+                                val fallbackProvider = settings.defaultModel.ifBlank {
+                                    enabledChatProviders.firstOrNull()?.id.orEmpty()
+                                }
+                                fallbackProvider to raw
+                            }
+                            if (targetProviderId.isNotBlank() && targetModelId.isNotBlank()) {
+                                onSelectDefaultChatModel(targetProviderId, targetModelId)
+                                manualModelInput = ""
+                            }
+                        },
+                        modifier = Modifier.testTag("settings_manual_default_model_apply")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun VoiceSearchSettingsPanel(
+    settings: MobileSettings,
+    asrProviders: List<ProviderItem>,
+    asrPresets: List<ProviderItem>,
+    searchProviders: List<ProviderItem>,
+    searchPresets: List<ProviderItem>,
+    onUpdateSettings: (JSONObject) -> Unit,
+    onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
+    onEditProvider: (ProviderFamily, String) -> Unit,
+    onAddProviderFromPreset: (ProviderFamily, String) -> Unit,
+    onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = BiliScriptTheme.colors
+    var activeSegment by rememberSaveable { mutableStateOf(VOICE_SEARCH_TAB_ASR) }
+    var localMaxToolCalls by remember { mutableIntStateOf(settings.webSearchMaxToolCalls) }
+    LaunchedEffect(settings.webSearchMaxToolCalls) {
+        localMaxToolCalls = settings.webSearchMaxToolCalls
+    }
+
+    val enabledAsrProviders = remember(asrProviders) {
+        asrProviders.filter { it.enabled }
+    }
+    val asrProviderOptions = remember(enabledAsrProviders) {
+        buildList {
+            add(SettingsOption("", "自动（首个已启用）"))
+            enabledAsrProviders.forEach { provider ->
+                add(
+                    SettingsOption(
+                        value = provider.id,
+                        label = provider.name.ifBlank { provider.id },
+                        description = provider.model?.takeIf { it.isNotBlank() } ?: provider.type
+                    )
+                )
+            }
+        }
+    }
+
+    val enabledSearchProviders = remember(searchProviders) {
+        searchProviders.filter { it.enabled }
+    }
+    val searchProviderOptions = remember(enabledSearchProviders) {
+        buildList {
+            add(SettingsOption("", "智能调度（自动）", "按可用性与额度自动选择搜索平台"))
+            enabledSearchProviders.forEach { provider ->
+                add(
+                    SettingsOption(
+                        value = provider.id,
+                        label = provider.name.ifBlank { provider.id },
+                        description = provider.type
+                    )
+                )
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings_panel_voice_search"),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+    ) {
+        BiliSegmentedControl(
+            options = listOf(
+                BiliSegmentOption(VOICE_SEARCH_TAB_ASR, "语音转写"),
+                BiliSegmentOption(VOICE_SEARCH_TAB_SEARCH, "联网搜索")
+            ),
+            selected = activeSegment,
+            onSelect = { activeSegment = it },
+            modifier = Modifier.testTag("settings_voice_search_segment")
+        )
+
+        AnimatedContent(
+            targetState = activeSegment,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(120))
+            },
+            label = "settings_voice_search_segment_body"
+        ) { segment ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+            ) {
+                if (segment == VOICE_SEARCH_TAB_ASR) {
+                    ProviderListSection(
+                        title = "语音识别平台",
+                        family = ProviderFamily.ASR,
+                        providers = asrProviders,
+                        presets = asrPresets,
+                        onToggleEnabled = { item, enabled ->
+                            onToggleProviderEnabled(ProviderFamily.ASR, item, enabled)
+                        },
+                        onEditProvider = { id -> onEditProvider(ProviderFamily.ASR, id) },
+                        onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.ASR, presetId) },
+                        onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.ASR, item) },
+                        emptyHint = "尚未配置语音识别平台，添加后可在视频无原生字幕时自动转写。"
+                    )
+
+                    SettingsGroupCard(title = "转写策略") {
+                        SettingsPickerRow(
+                            title = "默认语音转写平台",
+                            options = asrProviderOptions,
+                            selected = settings.activeAsrProviderId,
+                            onSelect = { providerId ->
+                                onUpdateSettings(JSONObject().put("activeAsrProviderId", providerId))
+                            },
+                            testTag = "settings_active_asr_picker"
+                        )
+                        SettingsDivider()
+                        Text(
+                            text = "语音识别语种",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                        BiliSegmentedControl(
+                            options = ASR_LANGUAGE_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
+                            selected = settings.asrLanguage,
+                            onSelect = { lang ->
+                                onUpdateSettings(JSONObject().put("asrLanguage", lang))
+                            },
+                            modifier = Modifier.testTag("settings_asr_language_segment")
+                        )
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                        Text(
+                            text = "无字幕语音转写策略",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                        BiliSegmentedControl(
+                            options = ASR_FALLBACK_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
+                            selected = settings.asrAutoFallback,
+                            onSelect = { mode ->
+                                onUpdateSettings(JSONObject().put("asrAutoFallback", mode))
+                            },
+                            modifier = Modifier.testTag("settings_asr_fallback_segment")
+                        )
+                    }
+                } else {
+                    ProviderListSection(
+                        title = "搜索平台",
+                        family = ProviderFamily.SEARCH,
+                        providers = searchProviders,
+                        presets = searchPresets,
+                        onToggleEnabled = { item, enabled ->
+                            onToggleProviderEnabled(ProviderFamily.SEARCH, item, enabled)
+                        },
+                        onEditProvider = { id -> onEditProvider(ProviderFamily.SEARCH, id) },
+                        onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.SEARCH, presetId) },
+                        onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.SEARCH, item) },
+                        emptyHint = "尚未配置搜索平台，可添加 Tavily、Exa 或 Firecrawl。"
+                    )
+
+                    SettingsGroupCard(title = "搜索策略") {
+                        SettingsToggleRow(
+                            title = "启用联网搜索",
+                            subtitle = "允许对话与概览按需检索实时资料",
+                            checked = settings.webSearchEnabled,
+                            onCheckedChange = { checked ->
+                                onUpdateSettings(JSONObject().put("webSearchEnabled", checked))
+                            },
+                            testTag = "settings_web_search_toggle"
+                        )
+
+                        AnimatedVisibility(
+                            visible = settings.webSearchEnabled,
+                            enter = expandVertically(animationSpec = tween(200)) + fadeIn(animationSpec = tween(180)),
+                            exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SettingsDivider()
+                                SettingsPickerRow(
+                                    title = "默认搜索平台",
+                                    options = searchProviderOptions,
+                                    selected = settings.activeSearchProviderId,
+                                    onSelect = { providerId ->
+                                        onUpdateSettings(JSONObject().put("activeSearchProviderId", providerId))
+                                    },
+                                    testTag = "settings_active_search_picker"
+                                )
+                                SettingsDivider()
+                                SettingsToggleRow(
+                                    title = "允许使用付费搜索平台",
+                                    subtitle = "开启后可在无免费额度时调用付费搜索接口",
+                                    checked = settings.allowPaidSearchProviders,
+                                    onCheckedChange = { checked ->
+                                        onUpdateSettings(JSONObject().put("allowPaidSearchProviders", checked))
+                                    },
+                                    testTag = "settings_allow_paid_search_toggle"
+                                )
+                                SettingsDivider()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "单轮最大搜索调用次数",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = "$localMaxToolCalls 次",
+                                        style = tabularNumberStyle(MaterialTheme.typography.titleMedium),
+                                        color = colors.accent,
+                                        modifier = Modifier.testTag("settings_max_tool_calls_value")
+                                    )
+                                }
+                                Slider(
+                                    value = localMaxToolCalls.toFloat(),
+                                    onValueChange = { value ->
+                                        localMaxToolCalls = value.roundToInt().coerceIn(1, 20)
+                                    },
+                                    onValueChangeFinished = {
+                                        if (localMaxToolCalls != settings.webSearchMaxToolCalls) {
+                                            onUpdateSettings(
+                                                JSONObject().put("webSearchMaxToolCalls", localMaxToolCalls)
+                                            )
+                                        }
+                                    },
+                                    valueRange = 1f..20f,
+                                    steps = 18,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = colors.accent,
+                                        activeTrackColor = colors.accent,
+                                        inactiveTrackColor = colors.surface3
+                                    ),
+                                    modifier = Modifier.testTag("settings_max_tool_calls_slider")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun AppearanceSettingsPanel(
@@ -193,71 +614,43 @@ internal fun AppearanceSettingsPanel(
                 },
                 testTag = "settings_bilingual_subtitles_toggle"
             )
-            SettingsDivider()
-            Text(
-                text = "双语字幕上下主次顺序",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
-            BiliSegmentedControl(
-                options = listOf(
-                    BiliSegmentOption("original-first", "原文优先"),
-                    BiliSegmentOption("translation-first", "译文优先")
-                ),
-                selected = settings.bilingualDisplayOrder,
-                onSelect = { order ->
-                    onUpdateSettings(JSONObject().put("bilingualDisplayOrder", order))
-                },
-                modifier = Modifier.testTag("settings_bilingual_order_segment")
-            )
-        }
-    }
-}
-
-@Composable
-internal fun AiSettingsPanel(
-    settings: MobileSettings,
-    aiProviders: List<ProviderItem>,
-    aiPresets: List<ProviderItem>,
-    onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
-    onSelectDefaultChatModel: (providerId: String, modelId: String) -> Unit,
-    onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
-    onEditProvider: (ProviderFamily, String) -> Unit,
-    onAddProviderFromPreset: (ProviderFamily, String) -> Unit,
-    onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = BiliScriptTheme.colors
-    val scope = rememberCoroutineScope()
-    val enabledChatProviders = remember(aiProviders) {
-        aiProviders.filter { it.enabled && it.id != SILICONFLOW_TRANSLATE_PROVIDER_ID }
-    }
-    val modelOptions = remember(enabledChatProviders) {
-        buildList {
-            enabledChatProviders.forEach { provider ->
-                val displayName = provider.name.ifBlank { provider.id }
-                provider.models.forEach { modelId ->
-                    add(
-                        SettingsOption(
-                            value = "${provider.id}::$modelId",
-                            label = "$displayName · $modelId",
-                            description = provider.id
-                        )
+            AnimatedVisibility(
+                visible = settings.bilingualSubtitles,
+                enter = expandVertically(animationSpec = tween(200)) + fadeIn(animationSpec = tween(180)),
+                exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsDivider()
+                    Text(
+                        text = "双语字幕上下主次顺序",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                    BiliSegmentedControl(
+                        options = listOf(
+                            BiliSegmentOption("original-first", "原文优先"),
+                            BiliSegmentOption("translation-first", "译文优先")
+                        ),
+                        selected = settings.bilingualDisplayOrder,
+                        onSelect = { order ->
+                            onUpdateSettings(JSONObject().put("bilingualDisplayOrder", order))
+                        },
+                        modifier = Modifier.testTag("settings_bilingual_order_segment")
                     )
                 }
             }
         }
     }
-    val selectedComposite = remember(settings.defaultModel, settings.defaultAiModel) {
-        if (settings.defaultModel.isNotBlank() && settings.defaultAiModel.isNotBlank()) {
-            "${settings.defaultModel}::${settings.defaultAiModel}"
-        } else {
-            ""
-        }
-    }
+}
 
-    var manualModelInput by remember { mutableStateOf("") }
+@Composable
+internal fun OverviewChatSettingsPanel(
+    settings: MobileSettings,
+    onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
     var systemPromptDraft by remember { mutableStateOf(settings.aiSystemPrompt) }
     var savingPrompt by remember { mutableStateOf(false) }
 
@@ -266,108 +659,14 @@ internal fun AiSettingsPanel(
         savingPrompt = false
     }
 
+    val hasCustomSystemPrompt = settings.aiSystemPrompt.isNotBlank()
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("settings_panel_ai"),
+            .testTag("settings_panel_overview_chat"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
     ) {
-        ProviderListSection(
-            title = "AI 平台",
-            family = ProviderFamily.AI,
-            providers = aiProviders,
-            presets = aiPresets,
-            onToggleEnabled = { item, enabled -> onToggleProviderEnabled(ProviderFamily.AI, item, enabled) },
-            onEditProvider = { id -> onEditProvider(ProviderFamily.AI, id) },
-            onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.AI, presetId) },
-            onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.AI, item) },
-            emptyHint = "尚未配置 AI 平台，添加后即可启用视频概览、对话与 AI 字幕翻译。"
-        )
-
-        SettingsGroupCard(title = "默认模型与思考强度") {
-            val activeDisplay = when {
-                selectedComposite.isNotBlank() -> {
-                    val providerName = enabledChatProviders
-                        .firstOrNull { it.id == settings.defaultModel }
-                        ?.name
-                        ?.ifBlank { settings.defaultModel }
-                        ?: settings.defaultModel
-                    "$providerName · ${settings.defaultAiModel}"
-                }
-                enabledChatProviders.isEmpty() -> "请先启用 AI 平台"
-                else -> "未选择模型"
-            }
-            SettingsPickerRow(
-                title = "默认对话模型",
-                subtitle = "用于视频概览、对话与笔记生成",
-                options = modelOptions,
-                selected = selectedComposite,
-                selectedDisplayOverride = activeDisplay,
-                enabled = modelOptions.isNotEmpty(),
-                monospaceValue = selectedComposite.isNotBlank(),
-                onSelect = { composite ->
-                    val providerId = composite.substringBefore("::")
-                    val modelId = composite.substringAfter("::", "")
-                    if (providerId.isNotBlank() && modelId.isNotBlank()) {
-                        onSelectDefaultChatModel(providerId, modelId)
-                    }
-                },
-                testTag = "settings_default_model_picker"
-            )
-
-            if (enabledChatProviders.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-                ) {
-                    SettingsTextField(
-                        label = "自由指定模型（model 或 providerId::model）",
-                        value = manualModelInput,
-                        onValueChange = { manualModelInput = it },
-                        placeholder = "例如 deepseek::deepseek-chat",
-                        monospace = true,
-                        modifier = Modifier.weight(1f),
-                        fieldTestTag = "settings_manual_default_model_input"
-                    )
-                    BiliSecondaryButton(
-                        text = "应用",
-                        enabled = manualModelInput.trim().isNotEmpty(),
-                        onClick = {
-                            val raw = manualModelInput.trim()
-                            val (targetProviderId, targetModelId) = if (raw.contains("::")) {
-                                raw.substringBefore("::").trim() to raw.substringAfter("::").trim()
-                            } else {
-                                val fallbackProvider = settings.defaultModel.ifBlank {
-                                    enabledChatProviders.firstOrNull()?.id.orEmpty()
-                                }
-                                fallbackProvider to raw
-                            }
-                            if (targetProviderId.isNotBlank() && targetModelId.isNotBlank()) {
-                                onSelectDefaultChatModel(targetProviderId, targetModelId)
-                                manualModelInput = ""
-                            }
-                        },
-                        modifier = Modifier.testTag("settings_manual_default_model_apply")
-                    )
-                }
-            }
-
-            SettingsDivider()
-
-            SettingsPickerRow(
-                title = "思考强度",
-                subtitle = "控制支持推理链的模型的思考深度",
-                options = THINKING_LEVEL_OPTIONS,
-                selected = settings.aiThinkingLevel,
-                onSelect = { level ->
-                    scope.launch { onUpdateSettings(JSONObject().put("aiThinkingLevel", level)) }
-                },
-                testTag = "settings_thinking_level_picker"
-            )
-        }
-
         SettingsGroupCard(title = "视频概览") {
             SettingsToggleRow(
                 title = "打开视频自动生成概览",
@@ -424,19 +723,14 @@ internal fun AiSettingsPanel(
             )
         }
 
-        SettingsGroupCard(title = "护栏与系统提示词") {
-            SettingsToggleRow(
-                title = "长视频高消耗确认护栏",
-                subtitle = "超长字幕发送前提示确认，避免意外消耗额度",
-                checked = settings.enableCostGuard,
-                onCheckedChange = { checked ->
-                    scope.launch { onUpdateSettings(JSONObject().put("enableCostGuard", checked)) }
-                },
-                testTag = "settings_cost_guard_toggle"
-            )
-            SettingsDivider()
+        SettingsCollapsibleCard(
+            title = "自定义系统提示词",
+            statusText = if (hasCustomSystemPrompt) "已自定义" else "默认",
+            modified = hasCustomSystemPrompt,
+            triggerTestTag = "settings_system_prompt_collapsible"
+        ) {
             SettingsMultilineEditor(
-                label = "自定义系统提示词",
+                label = "提示词内容",
                 value = systemPromptDraft,
                 onValueChange = { systemPromptDraft = it },
                 onSave = {
@@ -477,17 +771,11 @@ internal fun AiSettingsPanel(
 }
 
 @Composable
-internal fun SubtitleAsrSettingsPanel(
+internal fun SubtitleSettingsPanel(
     settings: MobileSettings,
     aiProviders: List<ProviderItem>,
-    asrProviders: List<ProviderItem>,
-    asrPresets: List<ProviderItem>,
     onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
     onSelectTranslateModel: (providerId: String, modelId: String) -> Unit,
-    onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
-    onEditProvider: (ProviderFamily, String) -> Unit,
-    onAddProviderFromPreset: (ProviderFamily, String) -> Unit,
-    onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
@@ -500,7 +788,7 @@ internal fun SubtitleAsrSettingsPanel(
             add(
                 SettingsOption(
                     value = INDEX_TRANSLATE_PROVIDER_ID,
-                    label = "Bilibili Index-Translate（内置免密钥）",
+                    label = "Index-Translate（免 Key）",
                     description = INDEX_TRANSLATE_DEFAULT_MODEL
                 )
             )
@@ -530,31 +818,27 @@ internal fun SubtitleAsrSettingsPanel(
         savingGlossary = false
     }
 
-    val enabledAsrProviders = remember(asrProviders) {
-        asrProviders.filter { it.enabled }
-    }
-    val asrProviderOptions = remember(enabledAsrProviders) {
-        buildList {
-            add(SettingsOption("", "自动选择首个已启用平台"))
-            enabledAsrProviders.forEach { provider ->
-                add(
-                    SettingsOption(
-                        value = provider.id,
-                        label = provider.name.ifBlank { provider.id },
-                        description = provider.model?.takeIf { it.isNotBlank() } ?: provider.type
-                    )
-                )
-            }
-        }
-    }
+    val hasGlossary = settings.subtitleTranslateGlossary.isNotBlank()
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("settings_panel_subtitle_asr"),
+            .testTag("settings_panel_subtitle"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
     ) {
-        SettingsGroupCard(title = "字幕翻译与断句") {
+        SettingsGroupCard(title = "字幕断句") {
+            SettingsPickerRow(
+                title = "字幕断句策略",
+                options = SEGMENTATION_STRATEGY_OPTIONS,
+                selected = settings.subtitleSegmentationStrategy,
+                onSelect = { strategy ->
+                    scope.launch { onUpdateSettings(JSONObject().put("subtitleSegmentationStrategy", strategy)) }
+                },
+                testTag = "settings_segmentation_picker"
+            )
+        }
+
+        SettingsGroupCard(title = "字幕翻译") {
             SettingsPickerRow(
                 title = "字幕翻译平台",
                 options = translateProviderOptions,
@@ -585,19 +869,27 @@ internal fun SubtitleAsrSettingsPanel(
 
             if (isBuiltinTranslate) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = BiliScriptTouchMin)
+                        .padding(vertical = BiliScriptSpacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "翻译模型",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        maxLines = 1
                     )
                     Text(
                         text = settings.subtitleTranslateModel.ifBlank { INDEX_TRANSLATE_DEFAULT_MODEL },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
+                        style = codeTextStyle(MaterialTheme.typography.bodySmall),
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             } else {
@@ -614,32 +906,6 @@ internal fun SubtitleAsrSettingsPanel(
                     },
                     testTag = "settings_translate_model_picker"
                 )
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-                ) {
-                    SettingsTextField(
-                        label = "自由指定翻译模型",
-                        value = customTranslateModelInput,
-                        onValueChange = { customTranslateModelInput = it },
-                        placeholder = "输入模型 ID",
-                        monospace = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    BiliSecondaryButton(
-                        text = "应用",
-                        enabled = customTranslateModelInput.trim().isNotEmpty(),
-                        onClick = {
-                            val modelId = customTranslateModelInput.trim()
-                            if (modelId.isNotEmpty()) {
-                                onSelectTranslateModel(settings.subtitleTranslateProviderId, modelId)
-                                customTranslateModelInput = ""
-                            }
-                        }
-                    )
-                }
             }
 
             SettingsDivider()
@@ -653,23 +919,52 @@ internal fun SubtitleAsrSettingsPanel(
                 },
                 testTag = "settings_target_lang_picker"
             )
+        }
 
-            SettingsDivider()
+        if (!isBuiltinTranslate) {
+            SettingsCollapsibleCard(
+                title = "手动指定翻译模型",
+                statusText = "高级",
+                triggerTestTag = "settings_manual_translate_model_collapsible"
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                ) {
+                    SettingsTextField(
+                        label = "翻译模型 ID",
+                        value = customTranslateModelInput,
+                        onValueChange = { customTranslateModelInput = it },
+                        placeholder = "输入模型 ID",
+                        monospace = true,
+                        modifier = Modifier.weight(1f),
+                        fieldTestTag = "settings_manual_translate_model_input"
+                    )
+                    BiliSecondaryButton(
+                        text = "应用",
+                        enabled = customTranslateModelInput.trim().isNotEmpty(),
+                        onClick = {
+                            val modelId = customTranslateModelInput.trim()
+                            if (modelId.isNotEmpty()) {
+                                onSelectTranslateModel(settings.subtitleTranslateProviderId, modelId)
+                                customTranslateModelInput = ""
+                            }
+                        },
+                        modifier = Modifier.testTag("settings_manual_translate_model_apply")
+                    )
+                }
+            }
+        }
 
-            SettingsPickerRow(
-                title = "字幕断句策略",
-                options = SEGMENTATION_STRATEGY_OPTIONS,
-                selected = settings.subtitleSegmentationStrategy,
-                onSelect = { strategy ->
-                    scope.launch { onUpdateSettings(JSONObject().put("subtitleSegmentationStrategy", strategy)) }
-                },
-                testTag = "settings_segmentation_picker"
-            )
-
-            SettingsDivider()
-
+        SettingsCollapsibleCard(
+            title = "翻译术语表",
+            statusText = if (hasGlossary) "已设置" else "未设置",
+            modified = hasGlossary,
+            triggerTestTag = "settings_glossary_collapsible"
+        ) {
             SettingsMultilineEditor(
-                label = "翻译自定义术语表",
+                label = "术语表内容",
                 value = glossaryDraft,
                 onValueChange = { glossaryDraft = it },
                 onSave = {
@@ -690,59 +985,7 @@ internal fun SubtitleAsrSettingsPanel(
             )
         }
 
-        ProviderListSection(
-            title = "语音识别平台",
-            family = ProviderFamily.ASR,
-            providers = asrProviders,
-            presets = asrPresets,
-            onToggleEnabled = { item, enabled -> onToggleProviderEnabled(ProviderFamily.ASR, item, enabled) },
-            onEditProvider = { id -> onEditProvider(ProviderFamily.ASR, id) },
-            onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.ASR, presetId) },
-            onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.ASR, item) },
-            emptyHint = "尚未配置语音识别平台，添加后可在视频无原生字幕时自动转写。"
-        )
-
-        SettingsGroupCard(title = "语音转写与导出") {
-            SettingsPickerRow(
-                title = "默认语音转写平台",
-                options = asrProviderOptions,
-                selected = settings.activeAsrProviderId,
-                onSelect = { providerId ->
-                    scope.launch { onUpdateSettings(JSONObject().put("activeAsrProviderId", providerId)) }
-                },
-                testTag = "settings_active_asr_picker"
-            )
-            SettingsDivider()
-            Text(
-                text = "语音识别语种",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
-            BiliSegmentedControl(
-                options = ASR_LANGUAGE_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
-                selected = settings.asrLanguage,
-                onSelect = { lang ->
-                    scope.launch { onUpdateSettings(JSONObject().put("asrLanguage", lang)) }
-                },
-                modifier = Modifier.testTag("settings_asr_language_segment")
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
-            Text(
-                text = "无字幕语音转写策略",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
-            BiliSegmentedControl(
-                options = ASR_FALLBACK_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
-                selected = settings.asrAutoFallback,
-                onSelect = { mode ->
-                    scope.launch { onUpdateSettings(JSONObject().put("asrAutoFallback", mode)) }
-                },
-                modifier = Modifier.testTag("settings_asr_fallback_segment")
-            )
-            SettingsDivider()
+        SettingsGroupCard(title = "字幕导出") {
             Text(
                 text = "默认字幕导出格式",
                 style = MaterialTheme.typography.bodySmall,
@@ -793,6 +1036,8 @@ internal fun NotesSettingsPanel(
     }
 
     val effectiveSavedTemplate = settings.noteExportTemplate.ifBlank { DEFAULT_NOTE_EXPORT_TEMPLATE }
+    val templateCustomized = settings.noteExportTemplate.isNotBlank() &&
+        settings.noteExportTemplate.trim() != DEFAULT_NOTE_EXPORT_TEMPLATE.trim()
     val obsidianDirty = obsidianVaultDraft.trim() != settings.obsidianVaultName.trim() ||
         obsidianFolderDraft.trim() != settings.obsidianFolder.trim()
 
@@ -812,27 +1057,35 @@ internal fun NotesSettingsPanel(
                 },
                 testTag = "settings_note_preset_picker"
             )
-            SettingsDivider()
-            SettingsMultilineEditor(
-                label = "自定义笔记提示词",
-                value = notePromptDraft,
-                onValueChange = { notePromptDraft = it },
-                onSave = {
-                    scope.launch {
-                        savingNotePrompt = true
-                        onUpdateSettings(JSONObject().put("noteCustomPrompt", notePromptDraft.trim()))
-                            .onSuccess { updated -> notePromptDraft = updated.noteCustomPrompt }
-                        savingNotePrompt = false
-                    }
-                },
-                hasUnsavedChanges = notePromptDraft.trim() != settings.noteCustomPrompt.trim(),
-                placeholder = "在「自定义提示词」预设下生效，或作为笔记风格补充说明",
-                helperText = "UTF-8 编码上限 4096 字节。",
-                maxBytes = MAX_PROMPT_FIELD_BYTES,
-                saving = savingNotePrompt,
-                fieldTestTag = "settings_note_custom_prompt_input",
-                saveButtonTestTag = "settings_note_custom_prompt_save"
-            )
+            AnimatedVisibility(
+                visible = settings.notePromptPreset == "custom",
+                enter = expandVertically(animationSpec = tween(200)) + fadeIn(animationSpec = tween(180)),
+                exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsDivider()
+                    SettingsMultilineEditor(
+                        label = "自定义笔记提示词",
+                        value = notePromptDraft,
+                        onValueChange = { notePromptDraft = it },
+                        onSave = {
+                            scope.launch {
+                                savingNotePrompt = true
+                                onUpdateSettings(JSONObject().put("noteCustomPrompt", notePromptDraft.trim()))
+                                    .onSuccess { updated -> notePromptDraft = updated.noteCustomPrompt }
+                                savingNotePrompt = false
+                            }
+                        },
+                        hasUnsavedChanges = notePromptDraft.trim() != settings.noteCustomPrompt.trim(),
+                        placeholder = "输入自定义视频笔记生成要求",
+                        helperText = "UTF-8 编码上限 4096 字节。",
+                        maxBytes = MAX_PROMPT_FIELD_BYTES,
+                        saving = savingNotePrompt,
+                        fieldTestTag = "settings_note_custom_prompt_input",
+                        saveButtonTestTag = "settings_note_custom_prompt_save"
+                    )
+                }
+            }
         }
 
         SettingsGroupCard(title = "Markdown 导出") {
@@ -845,9 +1098,16 @@ internal fun NotesSettingsPanel(
                 },
                 testTag = "settings_note_date_filename_toggle"
             )
-            SettingsDivider()
+        }
+
+        SettingsCollapsibleCard(
+            title = "自定义导出模板",
+            statusText = if (templateCustomized) "已自定义" else "默认",
+            modified = templateCustomized,
+            triggerTestTag = "settings_note_template_collapsible"
+        ) {
             SettingsMultilineEditor(
-                label = "笔记 Markdown 导出模板",
+                label = "Markdown 模板",
                 value = templateDraft,
                 onValueChange = { templateDraft = it },
                 onSave = {
@@ -924,20 +1184,14 @@ internal fun NotesSettingsPanel(
 }
 
 @Composable
-internal fun StorageBackupSettingsPanel(
+internal fun StorageAccountSettingsPanel(
     store: ReaderStore,
     settings: MobileSettings,
-    searchProviders: List<ProviderItem>,
-    searchPresets: List<ProviderItem>,
     cacheBytes: Long,
     clearingCache: Boolean,
     backupBusy: Boolean,
     backupFeedback: Pair<String, Boolean>?,
     onUpdateSettings: (JSONObject) -> Unit,
-    onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
-    onEditProvider: (ProviderFamily, String) -> Unit,
-    onAddProviderFromPreset: (ProviderFamily, String) -> Unit,
-    onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit,
     onClearDerivedCache: () -> Unit,
     onShareRedactedBackup: () -> Unit,
     onSaveRedactedBackupToSaf: () -> Unit,
@@ -950,28 +1204,6 @@ internal fun StorageBackupSettingsPanel(
     val versionName = remember(context) { resolveAppVersionName(context) }
 
     var showClearCacheDialog by remember { mutableStateOf(false) }
-    var localMaxToolCalls by remember { mutableIntStateOf(settings.webSearchMaxToolCalls) }
-    LaunchedEffect(settings.webSearchMaxToolCalls) {
-        localMaxToolCalls = settings.webSearchMaxToolCalls
-    }
-
-    val enabledSearchProviders = remember(searchProviders) {
-        searchProviders.filter { it.enabled }
-    }
-    val searchProviderOptions = remember(enabledSearchProviders) {
-        buildList {
-            add(SettingsOption("", "智能调度（自动）", "按可用性与额度自动选择搜索平台"))
-            enabledSearchProviders.forEach { provider ->
-                add(
-                    SettingsOption(
-                        value = provider.id,
-                        label = provider.name.ifBlank { provider.id },
-                        description = provider.type
-                    )
-                )
-            }
-        }
-    }
 
     Column(
         modifier = modifier
@@ -979,87 +1211,6 @@ internal fun StorageBackupSettingsPanel(
             .testTag("settings_panel_storage"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
     ) {
-        SettingsGroupCard(title = "联网搜索") {
-            SettingsToggleRow(
-                title = "启用联网搜索",
-                subtitle = "允许对话与概览按需检索实时资料",
-                checked = settings.webSearchEnabled,
-                onCheckedChange = { checked ->
-                    onUpdateSettings(JSONObject().put("webSearchEnabled", checked))
-                },
-                testTag = "settings_web_search_toggle"
-            )
-            SettingsDivider()
-            SettingsPickerRow(
-                title = "默认搜索平台",
-                options = searchProviderOptions,
-                selected = settings.activeSearchProviderId,
-                enabled = settings.webSearchEnabled,
-                onSelect = { providerId ->
-                    onUpdateSettings(JSONObject().put("activeSearchProviderId", providerId))
-                },
-                testTag = "settings_active_search_picker"
-            )
-            SettingsDivider()
-            SettingsToggleRow(
-                title = "允许使用付费搜索平台",
-                subtitle = "开启后可在无免费额度时调用付费搜索接口",
-                checked = settings.allowPaidSearchProviders,
-                enabled = settings.webSearchEnabled,
-                onCheckedChange = { checked ->
-                    onUpdateSettings(JSONObject().put("allowPaidSearchProviders", checked))
-                },
-                testTag = "settings_allow_paid_search_toggle"
-            )
-            SettingsDivider()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "单轮最大搜索调用次数",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (settings.webSearchEnabled) colors.textPrimary else colors.textFaint
-                )
-                Text(
-                    text = "$localMaxToolCalls 次",
-                    style = tabularNumberStyle(MaterialTheme.typography.titleMedium),
-                    color = if (settings.webSearchEnabled) colors.accent else colors.textFaint,
-                    modifier = Modifier.testTag("settings_max_tool_calls_value")
-                )
-            }
-            Slider(
-                value = localMaxToolCalls.toFloat(),
-                onValueChange = { value -> localMaxToolCalls = value.roundToInt().coerceIn(1, 20) },
-                onValueChangeFinished = {
-                    if (localMaxToolCalls != settings.webSearchMaxToolCalls) {
-                        onUpdateSettings(JSONObject().put("webSearchMaxToolCalls", localMaxToolCalls))
-                    }
-                },
-                enabled = settings.webSearchEnabled,
-                valueRange = 1f..20f,
-                steps = 18,
-                colors = SliderDefaults.colors(
-                    thumbColor = colors.accent,
-                    activeTrackColor = colors.accent,
-                    inactiveTrackColor = colors.surface3
-                )
-            )
-        }
-
-        ProviderListSection(
-            title = "搜索平台",
-            family = ProviderFamily.SEARCH,
-            providers = searchProviders,
-            presets = searchPresets,
-            onToggleEnabled = { item, enabled -> onToggleProviderEnabled(ProviderFamily.SEARCH, item, enabled) },
-            onEditProvider = { id -> onEditProvider(ProviderFamily.SEARCH, id) },
-            onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.SEARCH, presetId) },
-            onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.SEARCH, item) },
-            emptyHint = "尚未配置搜索平台，可添加 Tavily、Exa 或 Firecrawl。"
-        )
-
         SettingsGroupCard(title = "存储与缓存") {
             Text(
                 text = "可淘汰视频缓存容量上限",
@@ -1074,7 +1225,7 @@ internal fun StorageBackupSettingsPanel(
             )
             Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
             SettingsChoiceChips(
-                options = VIDEO_CACHE_MB_OPTIONS.map { mb -> SettingsOption(mb, "$mb MB") },
+                options = VIDEO_CACHE_MB_OPTIONS.map { mb -> SettingsOption(mb, formatCacheLimitMb(mb)) },
                 selected = settings.videoCacheMaxMb,
                 onSelect = { mb ->
                     onUpdateSettings(JSONObject().put("videoCacheMaxMb", mb))

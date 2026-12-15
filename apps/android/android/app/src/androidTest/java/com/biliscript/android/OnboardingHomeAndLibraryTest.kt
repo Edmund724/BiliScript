@@ -392,32 +392,44 @@ class OnboardingHomeAndLibraryTest {
         withIsolatedStore { store, _ ->
             composeRule.setContent {
                 val settings by store.settings.collectAsState()
-                BiliScriptTheme(
-                    mode = settings.readerTheme,
-                    palette = settings.readerPalette
+                DeviceConfigurationOverride(
+                    DeviceConfigurationOverride.ForcedSize(DpSize(412.dp, 915.dp))
                 ) {
-                    AppNavHost(
-                        store = store,
-                        initialOnboarded = true,
-                        launchRequest = null,
-                        onLaunchRequestConsumed = {}
-                    )
+                    BiliScriptTheme(
+                        mode = settings.readerTheme,
+                        palette = settings.readerPalette
+                    ) {
+                        AppNavHost(
+                            store = store,
+                            initialOnboarded = true,
+                            launchRequest = null,
+                            onLaunchRequestConsumed = {}
+                        )
+                    }
                 }
             }
 
             composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
             composeRule.onNodeWithTag("home_settings_button").performClick()
             composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_root_view").assertIsDisplayed()
 
-            // Navigate to auth login screen from Storage & About settings group
-            composeRule.onNodeWithTag("settings_group_storage").performClick()
+            // Navigate to Storage & Account subpage, then to auth login screen
+            composeRule.onNodeWithTag("settings_entry_storage").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("settings_panel_storage").assertIsDisplayed()
             composeRule.onNodeWithTag("account_login_button").performScrollTo().performClick()
             composeRule.onNodeWithTag("auth_login_screen").assertIsDisplayed()
 
-            // Navigate back to settings then home
+            // Navigate back: auth login -> storage subpage -> settings root -> home
             composeRule.onNodeWithContentDescription("返回").performClick()
-            composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
-            composeRule.onNodeWithContentDescription("返回").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("settings_panel_storage").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_back_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("settings_root_view").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_back_button").performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
         }
     }

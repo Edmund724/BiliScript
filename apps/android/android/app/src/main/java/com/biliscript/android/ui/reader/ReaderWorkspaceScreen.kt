@@ -361,7 +361,7 @@ internal fun ReaderWorkspaceScreen(
                 inlineSubpage = InlineSubpage.NOTES
             }
         },
-        onOpenSettings = { onOpenSettings("appearance") },
+        onOpenSettings = { onOpenSettings("") },
         onTransferToMain = onTransferToMain,
         applySystemInsets = applySystemInsets,
         chatFocusNonce = uiState.chatFocusNonce,

@@ -376,7 +376,7 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
-    private fun openSettingsInMainApp(initialGroup: String = "appearance") {
+    private fun openSettingsInMainApp(initialGroup: String = "") {
         val app = application as ReaderApplication
         startActivity(mainSettingsIntent(this, initialGroup))
         app.windowCoordinator.closeActiveShareWindow()

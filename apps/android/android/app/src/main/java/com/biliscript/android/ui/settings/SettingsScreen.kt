@@ -1,35 +1,35 @@
 package com.biliscript.android.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,7 +48,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -62,6 +61,7 @@ import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.export.BackupInspection
 import com.biliscript.android.export.CONFIG_BACKUP_MIME_TYPE
 import com.biliscript.android.export.ConfigBackupExporter
+import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.store.ReaderStore
@@ -70,7 +70,6 @@ import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,11 +97,12 @@ internal fun SettingsScreen(
 
     val settings by store.settings.collectAsState()
     val cacheBytes by store.cacheBytes.collectAsState()
+    val accountState by store.accountState.collectAsState()
 
-    var selectedGroupWire by rememberSaveable(route.initialGroup) {
-        mutableStateOf(SettingsGroup.fromWire(route.initialGroup).wireKey)
+    var activeSectionWire by rememberSaveable(route.initialGroup) {
+        mutableStateOf(SettingsSection.fromWireOrNull(route.initialGroup)?.wireKey)
     }
-    val selectedGroup = SettingsGroup.fromWire(selectedGroupWire)
+    val activeSection = SettingsSection.fromWireOrNull(activeSectionWire)
 
     var aiProviders by remember { mutableStateOf<List<ProviderItem>>(emptyList()) }
     var asrProviders by remember { mutableStateOf<List<ProviderItem>>(emptyList()) }
@@ -116,6 +116,26 @@ internal fun SettingsScreen(
     var backupFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var pendingImport by remember { mutableStateOf<PendingBackupImport?>(null) }
     var pendingSafExportJson by remember { mutableStateOf<String?>(null) }
+
+    val isBiliLoggedIn = accountState is AuthAccountState.Authenticated
+    val biliUsername = (accountState as? AuthAccountState.Authenticated)?.uname.orEmpty()
+    val summaries = remember(
+        settings,
+        aiProviders,
+        asrProviders,
+        searchProviders,
+        isBiliLoggedIn,
+        biliUsername
+    ) {
+        deriveSettingsSummaries(
+            settings = settings,
+            aiProviders = aiProviders,
+            asrProviders = asrProviders,
+            searchProviders = searchProviders,
+            isBiliLoggedIn = isBiliLoggedIn,
+            biliUsername = biliUsername
+        )
+    }
 
     suspend fun refreshAllState() {
         store.refreshSettings()
@@ -295,153 +315,189 @@ internal fun SettingsScreen(
         }
     }
 
+    val detailPane: @Composable (SettingsSection, Modifier) -> Unit = { section, paneModifier ->
+        val scrollState = rememberScrollState()
+        LaunchedEffect(section) {
+            scrollState.scrollTo(0)
+        }
+        Column(
+            modifier = paneModifier
+                .fillMaxHeight()
+                .verticalScroll(scrollState)
+                .navigationBarsPadding()
+                .padding(BiliScriptSpacing.lg)
+                .testTag("settings_detail_pane")
+        ) {
+            when (section) {
+                SettingsSection.AI_PROVIDERS -> AiProvidersSettingsPanel(
+                    settings = settings,
+                    aiProviders = aiProviders,
+                    aiPresets = aiPresets,
+                    onUpdateSettings = store::updateSettings,
+                    onSelectDefaultChatModel = { providerId, modelId ->
+                        ensureProviderModelAndUpdate(
+                            providerId = providerId,
+                            modelId = modelId,
+                            patch = JSONObject()
+                                .put("defaultModel", providerId)
+                                .put("defaultAiModel", modelId)
+                        )
+                    },
+                    onToggleProviderEnabled = ::toggleProviderEnabled,
+                    onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
+                    onAddProviderFromPreset = { family, presetId ->
+                        onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
+                    },
+                    onDeleteProvider = ::deleteProvider
+                )
+                SettingsSection.VOICE_SEARCH -> VoiceSearchSettingsPanel(
+                    settings = settings,
+                    asrProviders = asrProviders,
+                    asrPresets = asrPresets,
+                    searchProviders = searchProviders,
+                    searchPresets = searchPresets,
+                    onUpdateSettings = ::updateSettingsPatch,
+                    onToggleProviderEnabled = ::toggleProviderEnabled,
+                    onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
+                    onAddProviderFromPreset = { family, presetId ->
+                        onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
+                    },
+                    onDeleteProvider = ::deleteProvider
+                )
+                SettingsSection.APPEARANCE -> AppearanceSettingsPanel(
+                    settings = settings,
+                    onUpdateSettings = ::updateSettingsPatch
+                )
+                SettingsSection.OVERVIEW_CHAT -> OverviewChatSettingsPanel(
+                    settings = settings,
+                    onUpdateSettings = store::updateSettings
+                )
+                SettingsSection.SUBTITLE -> SubtitleSettingsPanel(
+                    settings = settings,
+                    aiProviders = aiProviders,
+                    onUpdateSettings = store::updateSettings,
+                    onSelectTranslateModel = { providerId, modelId ->
+                        ensureProviderModelAndUpdate(
+                            providerId = providerId,
+                            modelId = modelId,
+                            patch = JSONObject()
+                                .put("subtitleTranslateProviderId", providerId)
+                                .put("subtitleTranslateModel", modelId)
+                        )
+                    }
+                )
+                SettingsSection.NOTES -> NotesSettingsPanel(
+                    settings = settings,
+                    onUpdateSettings = store::updateSettings
+                )
+                SettingsSection.STORAGE -> StorageAccountSettingsPanel(
+                    store = store,
+                    settings = settings,
+                    cacheBytes = cacheBytes,
+                    clearingCache = clearingCache,
+                    backupBusy = backupBusy,
+                    backupFeedback = backupFeedback,
+                    onUpdateSettings = ::updateSettingsPatch,
+                    onClearDerivedCache = {
+                        if (clearingCache) return@StorageAccountSettingsPanel
+                        clearingCache = true
+                        scope.launch {
+                            store.clearDerivedCache()
+                            clearingCache = false
+                        }
+                    },
+                    onShareRedactedBackup = ::handleShareRedactedBackup,
+                    onSaveRedactedBackupToSaf = ::handleSaveRedactedBackupToSaf,
+                    onImportBackupJson = {
+                        importDocumentLauncher.launch(
+                            arrayOf("application/json", "text/plain", "*/*")
+                        )
+                    },
+                    onOpenAuthLogin = onOpenAuthLogin
+                )
+            }
+        }
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxSize()
             .testTag("settings_screen"),
         color = colors.canvas
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            SettingsTopBar(
-                title = "设置",
-                onBack = onBack,
-                backTestTag = "settings_back_button"
-            )
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWide = maxWidth >= MASTER_DETAIL_BREAKPOINT
+            val effectiveWideSection = activeSection ?: SettingsSection.AI_PROVIDERS
+            val rootScrollState = rememberScrollState()
 
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                val isWide = maxWidth >= MASTER_DETAIL_BREAKPOINT
-                val detailContent: @Composable (Modifier) -> Unit = { paneModifier ->
-                    val scrollState = rememberScrollState()
-                    LaunchedEffect(selectedGroup) {
-                        scrollState.scrollTo(0)
-                    }
-                    Column(
-                        modifier = paneModifier
-                            .fillMaxHeight()
-                            .verticalScroll(scrollState)
-                            .navigationBarsPadding()
-                            .padding(BiliScriptSpacing.lg)
-                            .testTag("settings_detail_pane")
-                    ) {
-                        when (selectedGroup) {
-                            SettingsGroup.APPEARANCE -> AppearanceSettingsPanel(
-                                settings = settings,
-                                onUpdateSettings = ::updateSettingsPatch
-                            )
-                            SettingsGroup.AI -> AiSettingsPanel(
-                                settings = settings,
-                                aiProviders = aiProviders,
-                                aiPresets = aiPresets,
-                                onUpdateSettings = store::updateSettings,
-                                onSelectDefaultChatModel = { providerId, modelId ->
-                                    ensureProviderModelAndUpdate(
-                                        providerId = providerId,
-                                        modelId = modelId,
-                                        patch = JSONObject()
-                                            .put("defaultModel", providerId)
-                                            .put("defaultAiModel", modelId)
-                                    )
-                                },
-                                onToggleProviderEnabled = ::toggleProviderEnabled,
-                                onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
-                                onAddProviderFromPreset = { family, presetId ->
-                                    onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
-                                },
-                                onDeleteProvider = ::deleteProvider
-                            )
-                            SettingsGroup.SUBTITLE_ASR -> SubtitleAsrSettingsPanel(
-                                settings = settings,
-                                aiProviders = aiProviders,
-                                asrProviders = asrProviders,
-                                asrPresets = asrPresets,
-                                onUpdateSettings = store::updateSettings,
-                                onSelectTranslateModel = { providerId, modelId ->
-                                    ensureProviderModelAndUpdate(
-                                        providerId = providerId,
-                                        modelId = modelId,
-                                        patch = JSONObject()
-                                            .put("subtitleTranslateProviderId", providerId)
-                                            .put("subtitleTranslateModel", modelId)
-                                    )
-                                },
-                                onToggleProviderEnabled = ::toggleProviderEnabled,
-                                onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
-                                onAddProviderFromPreset = { family, presetId ->
-                                    onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
-                                },
-                                onDeleteProvider = ::deleteProvider
-                            )
-                            SettingsGroup.NOTES -> NotesSettingsPanel(
-                                settings = settings,
-                                onUpdateSettings = store::updateSettings
-                            )
-                            SettingsGroup.STORAGE -> StorageBackupSettingsPanel(
-                                store = store,
-                                settings = settings,
-                                searchProviders = searchProviders,
-                                searchPresets = searchPresets,
-                                cacheBytes = cacheBytes,
-                                clearingCache = clearingCache,
-                                backupBusy = backupBusy,
-                                backupFeedback = backupFeedback,
-                                onUpdateSettings = ::updateSettingsPatch,
-                                onToggleProviderEnabled = ::toggleProviderEnabled,
-                                onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
-                                onAddProviderFromPreset = { family, presetId ->
-                                    onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
-                                },
-                                onDeleteProvider = ::deleteProvider,
-                                onClearDerivedCache = {
-                                    if (clearingCache) return@StorageBackupSettingsPanel
-                                    clearingCache = true
-                                    scope.launch {
-                                        store.clearDerivedCache()
-                                        clearingCache = false
-                                    }
-                                },
-                                onShareRedactedBackup = ::handleShareRedactedBackup,
-                                onSaveRedactedBackupToSaf = ::handleSaveRedactedBackupToSaf,
-                                onImportBackupJson = {
-                                    importDocumentLauncher.launch(
-                                        arrayOf("application/json", "text/plain", "*/*")
-                                    )
-                                },
-                                onOpenAuthLogin = onOpenAuthLogin
-                            )
+            BackHandler(enabled = !isWide && activeSection != null) {
+                activeSectionWire = null
+            }
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                SettingsTopBar(
+                    title = if (!isWide && activeSection != null) activeSection.title else "设置",
+                    onBack = {
+                        if (!isWide && activeSection != null) {
+                            activeSectionWire = null
+                        } else {
+                            onBack()
                         }
-                    }
-                }
+                    },
+                    backTestTag = "settings_back_button"
+                )
 
                 if (isWide) {
-                    Row(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
                         SettingsMasterRail(
-                            selected = selectedGroup,
-                            onSelect = { selectedGroupWire = it.wireKey },
+                            selected = effectiveWideSection,
+                            onSelect = { activeSectionWire = it.wireKey },
                             modifier = Modifier
                                 .width(240.dp)
                                 .fillMaxHeight()
                                 .testTag("settings_master_pane")
                         )
                         VerticalDivider(color = colors.border, thickness = 1.dp)
-                        detailContent(Modifier.weight(1f))
+                        detailPane(effectiveWideSection, Modifier.weight(1f))
                     }
                 } else {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        SettingsCompactGroupStrip(
-                            selected = selectedGroup,
-                            onSelect = { selectedGroupWire = it.wireKey },
-                            modifier = Modifier.testTag("settings_compact_tabs")
-                        )
-                        HorizontalDivider(color = colors.border, thickness = 1.dp)
-                        detailContent(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        )
+                    AnimatedContent(
+                        targetState = activeSection,
+                        transitionSpec = {
+                            val enterDuration = 200
+                            val exitDuration = 180
+                            if (targetState != null && initialState == null) {
+                                (slideInHorizontally(animationSpec = tween(enterDuration)) { fullWidth -> fullWidth / 6 } +
+                                    fadeIn(animationSpec = tween(enterDuration))) togetherWith
+                                    (slideOutHorizontally(animationSpec = tween(exitDuration)) { fullWidth -> -fullWidth / 12 } +
+                                        fadeOut(animationSpec = tween(150)))
+                            } else if (targetState == null && initialState != null) {
+                                (slideInHorizontally(animationSpec = tween(enterDuration)) { fullWidth -> -fullWidth / 6 } +
+                                    fadeIn(animationSpec = tween(enterDuration))) togetherWith
+                                    (slideOutHorizontally(animationSpec = tween(exitDuration)) { fullWidth -> fullWidth / 12 } +
+                                        fadeOut(animationSpec = tween(150)))
+                            } else {
+                                fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(150))
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        label = "settings_compact_navigation"
+                    ) { targetSection ->
+                        if (targetSection == null) {
+                            SettingsRootView(
+                                summaries = summaries,
+                                scrollState = rootScrollState,
+                                onOpenSection = { section -> activeSectionWire = section.wireKey }
+                            )
+                        } else {
+                            detailPane(targetSection, Modifier.fillMaxSize())
+                        }
                     }
                 }
             }
@@ -481,18 +537,48 @@ internal fun SettingsScreen(
     }
 }
 
-private fun settingsGroupIcon(group: SettingsGroup): ImageVector = when (group) {
-    SettingsGroup.APPEARANCE -> Icons.Rounded.Palette
-    SettingsGroup.AI -> Icons.Rounded.AutoAwesome
-    SettingsGroup.SUBTITLE_ASR -> Icons.Rounded.Subtitles
-    SettingsGroup.NOTES -> Icons.Rounded.Description
-    SettingsGroup.STORAGE -> Icons.Rounded.Storage
+@Composable
+private fun SettingsRootView(
+    summaries: SettingsSummaries,
+    scrollState: ScrollState,
+    onOpenSection: (SettingsSection) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .navigationBarsPadding()
+            .padding(BiliScriptSpacing.lg)
+            .testTag("settings_root_view"),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xl)
+    ) {
+        SettingsCategory.entries.forEach { category ->
+            val sections = remember(category) { SettingsSection.forCategory(category) }
+            SettingsGroupCard(
+                title = category.title,
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                sections.forEachIndexed { index, section ->
+                    if (index > 0) {
+                        SettingsRowDivider()
+                    }
+                    SettingsEntryRow(
+                        title = section.title,
+                        summary = summaries.forSection(section),
+                        onClick = { onOpenSection(section) },
+                        testTag = "settings_entry_${section.wireKey}"
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun SettingsMasterRail(
-    selected: SettingsGroup,
-    onSelect: (SettingsGroup) -> Unit,
+    selected: SettingsSection,
+    onSelect: (SettingsSection) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
@@ -504,93 +590,47 @@ private fun SettingsMasterRail(
             .padding(BiliScriptSpacing.md),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
     ) {
-        SettingsGroup.entries.forEach { group ->
-            val isSelected = group == selected
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(BiliScriptRadius.md))
-                    .background(if (isSelected) colors.accentSoft else Color.Transparent)
-                    .testTag("settings_group_${group.wireKey}")
-                    .selectable(
-                        selected = isSelected,
-                        role = Role.Tab,
-                        onClick = { onSelect(group) }
-                    )
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
-            ) {
-                Icon(
-                    imageVector = settingsGroupIcon(group),
-                    contentDescription = null,
-                    tint = if (isSelected) colors.accent else colors.textSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = group.title,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
-                    ),
-                    color = if (isSelected) colors.accent else colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        SettingsCategory.entries.forEachIndexed { categoryIndex, category ->
+            if (categoryIndex > 0) {
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
             }
-        }
-    }
-}
-
-@Composable
-private fun SettingsCompactGroupStrip(
-    selected: SettingsGroup,
-    onSelect: (SettingsGroup) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = BiliScriptTheme.colors
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(colors.card)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SettingsGroup.entries.forEach { group ->
-            val isSelected = group == selected
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .heightIn(min = BiliScriptTouchMin)
-                    .clip(RoundedCornerShape(BiliScriptRadius.pill))
-                    .background(if (isSelected) colors.accentSoft else Color.Transparent)
-                    .testTag("settings_group_${group.wireKey}")
-                    .selectable(
-                        selected = isSelected,
-                        role = Role.Tab,
-                        onClick = { onSelect(group) }
-                    )
-                    .padding(horizontal = BiliScriptSpacing.md)
-            ) {
+            Text(
+                text = category.title,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.textFaint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(
+                    horizontal = BiliScriptSpacing.md,
+                    vertical = BiliScriptSpacing.xs
+                )
+            )
+            val sections = remember(category) { SettingsSection.forCategory(category) }
+            sections.forEach { section ->
+                val isSelected = section == selected
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(BiliScriptRadius.md))
+                        .background(if (isSelected) colors.accentSoft else Color.Transparent)
+                        .testTag("settings_entry_${section.wireKey}")
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.Tab,
+                            onClick = { onSelect(section) }
+                        )
+                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = settingsGroupIcon(group),
-                        contentDescription = null,
-                        tint = if (isSelected) colors.accent else colors.textSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
                     Text(
-                        text = group.shortTitle,
+                        text = section.title,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
                         ),
-                        color = if (isSelected) colors.accent else colors.textSecondary,
-                        maxLines = 1
+                        color = if (isSelected) colors.accent else colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
