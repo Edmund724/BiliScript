@@ -45,10 +45,26 @@ export function resolveVoiceSearchLiveTitle(
   return caps.liveAvailable ? "语音、搜索与伴看" : "语音与联网搜索";
 }
 
+export function resolveVoiceSearchLiveSubtitle(
+  caps: Pick<SettingsCapabilities, "asrAvailable" | "liveAvailable"> = resolveSettingsCapabilities()
+): string {
+  const parts: string[] = [];
+  if (caps.asrAvailable) parts.push("语音转写");
+  parts.push("联网搜索");
+  if (caps.liveAvailable) parts.push("实时伴看");
+  return parts.join(" · ");
+}
+
 export function resolveSystemHubTitle(
   caps: Pick<SettingsCapabilities, "agentAvailable"> = resolveSettingsCapabilities()
 ): string {
   return caps.agentAvailable ? "快捷键、数据与外部连接" : "快捷键与数据管理";
+}
+
+export function resolveSystemHubSubtitle(
+  caps: Pick<SettingsCapabilities, "agentAvailable"> = resolveSettingsCapabilities()
+): string {
+  return caps.agentAvailable ? "快捷键 · 缓存备份 · 外部连接" : "快捷键 · 缓存与配置备份";
 }
 
 function resolveViewTitle(view: SettingsViewId, caps: SettingsCapabilities = resolveSettingsCapabilities()): string {

@@ -63,9 +63,11 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
       "系统与外部协同"
     ]);
     expect(rootView.querySelectorAll(".biliscript-entry-row")).toHaveLength(7);
-    const allRootLabels = Array.from(
-      rootView.querySelectorAll<HTMLElement>(".biliscript-entry-row > .biliscript-set-label, .biliscript-action-entry-row > .biliscript-set-label")
-    ).map((el) => el.textContent?.trim());
+    const rootRows = Array.from(rootView.querySelectorAll<HTMLElement>(".biliscript-root-entry-row"));
+    expect(rootRows).toHaveLength(8);
+    expect(rootRows.every((row) => row.querySelector(".biliscript-entry-icon svg") !== null)).toBe(true);
+    expect(rootRows.every((row) => (row.querySelector(".biliscript-entry-subtitle")?.textContent?.trim().length ?? 0) > 0)).toBe(true);
+    const allRootLabels = rootRows.map((row) => row.querySelector(".biliscript-set-label")?.textContent?.trim());
     expect(allRootLabels).toEqual([
       "AI 模型平台",
       "语音、搜索与伴看",
@@ -76,6 +78,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
       "快捷键、数据与外部连接",
       "新手引导 / 快速上手"
     ]);
+    expect(rootView.querySelectorAll(".biliscript-entry-summary-text")).toHaveLength(2);
     expect(rootView.textContent).not.toMatch(/高级|进阶/);
     expect(resetBtn.hidden).toBe(false);
     expect(host.querySelector("#agentBridgeAddressView")?.hasAttribute("hidden")).toBe(true);
@@ -622,8 +625,9 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
     });
 
     await waitForFast(() => {
-      expect(host.querySelector("#aiPromptSummary")?.textContent).toBe("自动概览 · 2 条指令");
+      expect(host.querySelectorAll("#slashSkillsList .biliscript-slash-skill-row")).toHaveLength(2);
     });
+    expect(host.querySelector("#openAiPromptBtn .biliscript-entry-summary-text")).toBeNull();
   });
 
   it("三处多行表单在已有自定义内容时仍默认收起并实时回显状态词，同会话切换保持展开、关闭重开恢复收起", async () => {
@@ -735,22 +739,9 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
     expect(tplBody.dataset.collapsibleState).toBe("collapsed");
   });
 
-  it("两项合并入口摘要输出窄栏精炼短状态词并随存储变更热刷新，不拼接冗长平台名", async () => {
+  it("总览页核心服务入口仅输出简短状态词，偏好项不渲染冗长摘要并保留子页状态同步", async () => {
     const { deriveSettingsSummaries } = await import("../../apps/extension/src/ui/settings/summaries.js");
-    const baseForm = {
-      aiDefaultModelLabel: "DeepSeek·deepseek-chat",
-      asrAutoFallback: "always",
-      enablePlayerAiQuickAction: false,
-      speechVoiceVolume: 100,
-      downloadFormat: "srt",
-      subtitleTranslateModelLabel: "Index-Translate-35B-A3B",
-      readerTheme: "bilibili",
-      readerPalette: "flyme",
-      readerFontSizeScale: 100,
-      enableAgentBridge: false,
-      videoCacheMaxMb: 150,
-      enableDebugLogs: false
-    };
+    const baseForm = { enableAgentBridge: false };
     const emptySnapshot = {
       aiProviders: [],
       liveProviders: [],
@@ -761,109 +752,50 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
       activeSearchProviderId: ""
     };
 
-    expect(
-      deriveSettingsSummaries({ form: baseForm, providerSnapshot: emptySnapshot, agentBridgeState: null })
-        .voiceSearchLive
-    ).toBe("未开启");
+    const emptyDerived = deriveSettingsSummaries({
+      form: baseForm,
+      providerSnapshot: emptySnapshot,
+      agentBridgeState: null
+    });
+    expect(emptyDerived.aiProviders).toBe("未配置");
+    expect(emptyDerived.voiceSearchLive).toBe("未开启");
 
-    const allThree = deriveSettingsSummaries({
+    const disabledAi = deriveSettingsSummaries({
       form: baseForm,
       providerSnapshot: {
         ...emptySnapshot,
+        aiProviders: [{ id: "ai-1", name: "DeepSeek", enabled: false }]
+      },
+      agentBridgeState: null
+    });
+    expect(disabledAi.aiProviders).toBe("已停用");
+
+    const configured = deriveSettingsSummaries({
+      form: baseForm,
+      providerSnapshot: {
+        ...emptySnapshot,
+        aiProviders: [{ id: "ai-1", name: "DeepSeek", enabled: true }],
         asrProviders: [{ id: "asr-1", name: "SiliconFlow 硅基流动（超长名称）", enabled: true }],
         searchProviders: [{ id: "s-1", name: "Tavily Enterprise Search", enabled: true }],
         liveProviders: [{ id: "live-1", name: "Google Gemini Live Multimodal", enabled: true }]
       },
-      agentBridgeState: null
+      agentBridgeState: { enabled: true, connected: true, savedUrl: "ws://127.0.0.1:18492" }
     });
-    expect(allThree.voiceSearchLive).toBe("转写 · 搜索 · 伴看");
+    expect(configured.aiProviders).toBe("已配置");
+    expect(configured.voiceSearchLive).toBe("已开启");
+    expect(configured.agentSettings).toBe("已连接");
 
-    const noLive = deriveSettingsSummaries({
+    const liveGatedOff = deriveSettingsSummaries({
       form: baseForm,
       providerSnapshot: {
         ...emptySnapshot,
-        asrProviders: [{ id: "asr-1", name: "SiliconFlow 硅基流动（超长名称）", enabled: true }],
-        searchProviders: [{ id: "s-1", name: "Tavily", enabled: true }],
         liveProviders: [{ id: "live-1", name: "Gemini Live", enabled: true }]
       },
       agentBridgeState: null,
       liveAvailable: false
     });
-    expect(noLive.voiceSearchLive).toBe("自动转写 · 联网开");
+    expect(liveGatedOff.voiceSearchLive).toBe("未开启");
 
-    expect(
-      deriveSettingsSummaries({
-        form: { ...baseForm, videoCacheMaxMb: 300, enableDebugLogs: true },
-        providerSnapshot: emptySnapshot,
-        agentBridgeState: { enabled: true, connected: true, savedUrl: "ws://127.0.0.1:18492" }
-      }).systemHub
-    ).toBe("外部已连 · 缓存 300 MB · 调试");
-
-    expect(
-      deriveSettingsSummaries({
-        form: { ...baseForm, videoCacheMaxMb: 150, enableDebugLogs: false },
-        providerSnapshot: emptySnapshot,
-        agentBridgeState: { enabled: true, connected: true, savedUrl: "ws://127.0.0.1:18492" },
-        agentAvailable: false
-      }).systemHub
-    ).toBe("缓存 150 MB");
-
-    expect(
-      deriveSettingsSummaries({
-        form: { ...baseForm, subtitleTranslateModelLabel: "", downloadFormat: "srt" },
-        providerSnapshot: emptySnapshot,
-        agentBridgeState: null
-      }).subtitleSettings
-    ).toBe("SRT（仅主轨）");
-    expect(
-      deriveSettingsSummaries({
-        form: { ...baseForm, downloadFormat: "srt-bilingual" },
-        providerSnapshot: emptySnapshot,
-        agentBridgeState: null
-      }).subtitleSettings
-    ).toBe("Index-Translate-35B-A3B · SRT（双语）");
-    expect(
-      deriveSettingsSummaries({
-        form: { ...baseForm, downloadFormat: "vtt" },
-        providerSnapshot: emptySnapshot,
-        agentBridgeState: null
-      }).subtitleSettings
-    ).toBe("Index-Translate-35B-A3B · VTT（仅主轨）");
-    expect(
-      deriveSettingsSummaries({
-        form: { ...baseForm, downloadFormat: "vtt-bilingual" },
-        providerSnapshot: emptySnapshot,
-        agentBridgeState: null
-      }).subtitleSettings
-    ).toBe("Index-Translate-35B-A3B · VTT（双语）");
-    expect(
-      deriveSettingsSummaries({
-        form: { ...baseForm, downloadFormat: "vtt-secondary" },
-        providerSnapshot: emptySnapshot,
-        agentBridgeState: null
-      }).subtitleSettings
-    ).toBe("Index-Translate-35B-A3B · VTT（仅副轨）");
-    expect(
-      deriveSettingsSummaries({
-        form: { ...baseForm, downloadFormat: "txt" },
-        providerSnapshot: emptySnapshot,
-        agentBridgeState: null
-      }).subtitleSettings
-    ).toBe("Index-Translate-35B-A3B · TXT（仅主轨）");
-    expect(
-      deriveSettingsSummaries({
-        form: { ...baseForm, downloadFormat: "txt-bilingual" },
-        providerSnapshot: emptySnapshot,
-        agentBridgeState: null
-      }).subtitleSettings
-    ).toBe("Index-Translate-35B-A3B · TXT（双语）");
-
-    const listeners: Array<
-      (changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void
-    > = [];
-    vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
-      listeners.push(fn);
-    });
     const host = await mountPanel({
       "get-settings": () => ({ ok: true, settings: { asrAutoFallback: "always", videoCacheMaxMb: 150, enableDebugLogs: false } }),
       "asr-providers-list": () => ({
@@ -876,35 +808,9 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
       })
     });
     await waitForFast(() => {
-      expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("自动转写 · 联网开");
-      expect(host.querySelector("#systemHubSummary")?.textContent).toBe("缓存 150 MB");
+      expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("已开启");
     });
-
-    for (const listener of listeners) {
-      listener(
-        {
-          asrAutoFallback: { oldValue: "always", newValue: "on-demand" },
-          videoCacheMaxMb: { oldValue: 150, newValue: 300 },
-          enableDebugLogs: { oldValue: false, newValue: true }
-        },
-        "sync"
-      );
-    }
-    await waitForFast(() => {
-      expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("按需转写 · 联网开");
-      expect(host.querySelector("#systemHubSummary")?.textContent).toBe("缓存 300 MB · 调试");
-    });
-
-    for (const listener of listeners) {
-      listener(
-        {
-          asrAutoFallback: { oldValue: "on-demand", newValue: "manual" }
-        },
-        "sync"
-      );
-    }
-    await waitForFast(() => {
-      expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("手动转写 · 联网开");
-    });
+    expect(host.querySelector("#openSystemHubBtn .biliscript-entry-summary-text")).toBeNull();
+    expect(host.querySelector("#systemHubSubtitle")?.textContent).toBe("快捷键 · 缓存备份 · 外部连接");
   });
 });

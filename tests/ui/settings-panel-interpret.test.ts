@@ -111,7 +111,6 @@ describe("设置面板字幕翻译", () => {
     expect(glossaryBody?.getAttribute("aria-hidden")).toBe("true");
     expect(glossaryBody?.dataset.collapsibleState).toBe("collapsed");
     expect(host.querySelector("#subtitleTranslateGlossaryStatus")?.textContent).toBe("已设 2 条");
-    expect(host.querySelector("#subtitleSettingsSummary")?.textContent).not.toContain("术语");
 
     textarea.value = "CUDA = CUDA\nWarp Scheduler = 线程束调度器\nTensor Core =";
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
@@ -125,7 +124,6 @@ describe("设置面板字幕翻译", () => {
     expect(saved?.settings?.subtitleTranslateGlossary).toBe(
       "CUDA = CUDA\nWarp Scheduler = 线程束调度器\nTensor Core ="
     );
-    expect(host.querySelector("#subtitleSettingsSummary")?.textContent).not.toContain("术语");
   });
 
   it("未配置任何 AI 平台时默认选中免 Key Index-Translate，支持切换 35B-A3B/9B/2B 与自定义来源互切", async () => {
@@ -164,14 +162,12 @@ describe("设置面板字幕翻译", () => {
       "Index-Translate-2B"
     ]);
     expect(modelSelect.value).toBe("bilibili-index-translate\u0001Index-Translate-35B-A3B");
-    expect(host.querySelector("#subtitleSettingsSummary")?.textContent).toContain("Index-Translate-35B-A3B");
 
     modelSelect.value = "bilibili-index-translate\u0001Index-Translate-9B";
     modelSelect.dispatchEvent(new Event("change", { bubbles: true }));
     await waitForFast(() =>
       expect(bus.sent.some((m) => m.type === "save-settings" && m.settings?.subtitleTranslateModel === "Index-Translate-9B")).toBe(true)
     );
-    expect(host.querySelector("#subtitleSettingsSummary")?.textContent).toContain("Index-Translate-9B");
 
     sourceSelect.value = "custom";
     sourceSelect.dispatchEvent(new Event("change", { bubbles: true }));
@@ -366,7 +362,6 @@ describe("设置面板字幕翻译", () => {
       expect(modelSelect.disabled).toBe(true);
       expect(keyRow.hidden).toBe(true);
       expect(bus.sent.some((m) => m.type === "request-provider-origins")).toBe(false);
-      expect(host.querySelector("#subtitleSettingsSummary")?.textContent).toContain("Chrome 内置翻译");
 
       sourceSelect.value = "bilibili-index-translate";
       sourceSelect.dispatchEvent(new Event("change", { bubbles: true }));

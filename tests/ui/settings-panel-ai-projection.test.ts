@@ -260,8 +260,8 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
       Array.from(subWrapper.querySelectorAll(".custom-select-option")).map((el) => el.textContent)
     ).toEqual(expectedLabels);
 
-    expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("ModelScope·DeepSeek-V4.1-Flash-1017");
-    expect(host.querySelector("#subtitleSettingsSummary")?.textContent).toBe("ModelScope·DeepSeek-V4.1-Flash-1017");
+    expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("已配置");
+    expect(host.querySelector("#openSubtitleSettingsBtn .biliscript-entry-summary-text")).toBeNull();
 
     defaultWrapper.querySelectorAll<HTMLElement>(".custom-select-option")[1]?.click();
     await waitForFast(() => {
@@ -269,7 +269,7 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
     });
     expect(sent[0]?.settings).toEqual({ defaultModel: "p-gm", defaultAiModel: "gemini-4-hydrogen" });
     expect(defaultWrapper.querySelector(".custom-select-value")?.textContent).toBe("Gemini·gemini-4-hydrogen");
-    expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("Gemini·gemini-4-hydrogen");
+    expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("已配置");
 
     defaultWrapper.querySelectorAll<HTMLElement>(".custom-select-option")[0]?.click();
     await waitForFast(() => {

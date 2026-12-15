@@ -308,35 +308,10 @@ describe("宿主主题 <html dark> 与主题文案通用化", () => {
   it("将主题展示文案统一为「跟随当前站点」且保留 bilibili 枚举键", async () => {
     const { themeButtonView } = await import("../../packages/reader/src/ui/theme-button.js");
     const { buildSettingsHtml } = await import("../../apps/extension/src/ui/settings-panel-html.js");
-    const { deriveSettingsSummaries } = await import("../../apps/extension/src/ui/settings/summaries.js");
 
     expect(themeButtonView("dark", "bilibili").title).toBe("跟随当前站点（深色）");
     expect(themeButtonView("light", "bilibili").title).toBe("跟随当前站点（浅色）");
     expect(buildSettingsHtml()).toContain('<option value="bilibili">跟随当前站点</option>');
-
-    const summaries = deriveSettingsSummaries({
-      form: {
-        aiDefaultModelLabel: "",
-        asrAutoFallback: false,
-        webSearchMaxToolCalls: 3,
-        enablePlayerAiQuickAction: false,
-        speechVoiceVolume: 100,
-        downloadFormat: "srt",
-        subtitleTranslateModelLabel: "Index-Translate",
-        subtitleTranslateGlossary: "",
-        readerTheme: "bilibili",
-        readerPalette: "flyme",
-        readerFontSizeScale: 100,
-        enableAgentBridge: false,
-        chatHistoryMaxCount: 0,
-        videoCacheMaxMb: 150,
-        enableDebugLogs: false
-      },
-      providerSnapshot: null,
-      agentBridgeState: null,
-      playerQuickAiAvailable: false
-    });
-    expect(summaries.appearanceSettings).toContain("跟随当前站点");
   });
 });
 
@@ -473,7 +448,7 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
     expect(
       host.querySelector('#subtitleTranslateSource option[value="bilibili-index-translate"]')
     ).not.toBeNull();
-    expect(document.getElementById("aiPromptSummary")!.textContent).toBe("自动概览");
+    expect(document.getElementById("voiceSearchLiveSubtitle")!.textContent).toBe("语音转写 · 联网搜索");
 
     expect(isVoiceSearchLiveSegmentAllowed("live")).toBe(false);
     expect(isVoiceSearchLiveSegmentAllowed("asr")).toBe(true);

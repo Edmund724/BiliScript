@@ -223,7 +223,7 @@ describe("TTS 后台防御判空与界面门控", () => {
     const ffSettingsHost = await mountSettingsPanelInScheme("moz-extension");
     expect(ffSettingsHost.querySelector("#speechVoiceVolume")?.closest<HTMLElement>(".biliscript-slider-row")?.hidden).toBe(true);
     expect(ffSettingsHost.querySelector("#chatPreferencesHeading")?.textContent).toBe("对话阅读");
-    expect(ffSettingsHost.querySelector("#appearanceSettingsSummary")?.textContent).not.toContain("朗读");
+    expect(ffSettingsHost.querySelector("#voiceSearchLiveSubtitle")?.textContent).toBe("语音转写 · 联网搜索");
 
     installSettingsPanelBus({
       "get-settings": () => ({
@@ -237,8 +237,7 @@ describe("TTS 后台防御判空与界面门控", () => {
     });
     const panel = await import("../../apps/extension/src/ui/settings-panel.js");
     await panel.renderReaderSettingsPanel();
-    expect(ffSettingsHost.querySelector("#aiPromptSummary")?.textContent).toBe("自动概览");
-    expect(ffSettingsHost.querySelector("#appearanceSettingsSummary")?.textContent).not.toContain("朗读");
+    expect(ffSettingsHost.querySelector("#speechVoiceVolume")?.closest<HTMLElement>(".biliscript-slider-row")?.hidden).toBe(true);
 
     vi.stubGlobal("speechSynthesis", { speak: vi.fn(), getVoices: vi.fn(() => []) });
     stubRuntimeScheme("moz-extension");
@@ -253,7 +252,7 @@ describe("TTS 后台防御判空与界面门控", () => {
       "live-providers-list": () => ({ ok: true, providers: [] })
     });
     await panel.renderReaderSettingsPanel();
-    expect(ffSpeechSettingsHost.querySelector("#appearanceSettingsSummary")?.textContent).toContain("朗读 80%");
+    expect(ffSpeechSettingsHost.querySelector<HTMLInputElement>("#speechVoiceVolume")?.value).toBe("80");
 
     vi.stubGlobal("speechSynthesis", undefined);
     stubRuntimeScheme("chrome-extension");
@@ -268,7 +267,7 @@ describe("TTS 后台防御判空与界面门控", () => {
       "live-providers-list": () => ({ ok: true, providers: [] })
     });
     await panel.renderReaderSettingsPanel();
-    expect(chromeSettingsHost.querySelector("#appearanceSettingsSummary")?.textContent).toContain("朗读 80%");
+    expect(chromeSettingsHost.querySelector<HTMLInputElement>("#speechVoiceVolume")?.value).toBe("80");
   });
 });
 

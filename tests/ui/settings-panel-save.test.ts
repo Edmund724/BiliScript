@@ -696,14 +696,12 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
     });
     const host = await mountPanel();
     await waitForFast(() => {
-      expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("ModelScope·DeepSeek-V4.1-Terminus");
+      expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("已配置");
     });
-    expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("自动转写 · 联网开");
-    expect(host.querySelector("#aiPromptSummary")?.textContent).toBe("自动概览");
-    expect(host.querySelector("#subtitleSettingsSummary")?.textContent).toBe("Index-Translate-35B-A3B");
-    expect(host.querySelector("#appearanceSettingsSummary")?.textContent).toBe("浅色 · 110%");
+    expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("已开启");
     expect(host.querySelector("#shortcutsSettingsSummary")?.textContent).toBe("");
-    expect(host.querySelector("#systemHubSummary")?.textContent).toBe("缓存 150 MB");
+    expect(host.querySelector("#openAppearanceBtn .biliscript-entry-summary-text")).toBeNull();
+    expect(host.querySelector("#openSystemHubBtn .biliscript-entry-summary-text")).toBeNull();
   });
 
   it("单次 sync 存储事件跨标量、Agent Bridge 与 AI 模型三路分发并刷新总览摘要", async () => {
@@ -860,8 +858,6 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     const themeSelect = host.querySelector<HTMLSelectElement>("#readerTheme")!;
     const paletteSelect = host.querySelector<HTMLSelectElement>("#readerPalette")!;
     const glowToggle = host.querySelector<HTMLInputElement>("#chatInputGlow")!;
-    const summaryEl = host.querySelector<HTMLElement>("#appearanceSettingsSummary")!;
-    const initialSummary = summaryEl.textContent;
 
     themeSelect.value = "dark";
     themeSelect.dispatchEvent(new Event("change", { bubbles: true }));
@@ -874,7 +870,6 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     expect(state.settings.readerThemeUserSet).toBe(false);
     expect(themeSelect.value).toBe("bilibili");
     expect(state.reader.readingThemeMode).toBe("bilibili");
-    expect(summaryEl.textContent).toBe(initialSummary);
 
     paletteSelect.value = "editorial";
     paletteSelect.dispatchEvent(new Event("change", { bubbles: true }));
@@ -885,7 +880,6 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     expect(state.settings.readerPalette).toBe("flyme");
     expect(state.reader.readingPalette).toBe("flyme");
     expect(glowToggle.disabled).toBe(false);
-    expect(summaryEl.textContent).toBe(initialSummary);
     expect(lastStatus(host).dataset.error).toBe("true");
   });
 
@@ -937,8 +931,6 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     const fontSlider = host.querySelector<HTMLInputElement>("#readerFontSizeScale")!;
     const fontBadge = host.querySelector<HTMLElement>("#readerFontSizeScaleValue")!;
     const fontReset = host.querySelector<HTMLButtonElement>("#readerFontSizeScaleResetBtn")!;
-    const summaryEl = host.querySelector<HTMLElement>("#appearanceSettingsSummary")!;
-    const initialSummary = summaryEl.textContent;
 
     fontSlider.value = "120";
     fontSlider.dispatchEvent(new Event("input", { bubbles: true }));
@@ -950,7 +942,6 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     expect(state.settings.readerFontSizeScale).toBe(100);
     expect(fontBadge.textContent).toBe("100%");
     expect(fontReset.disabled).toBe(true);
-    expect(summaryEl.textContent).toBe(initialSummary);
     expect(lastStatus(host).textContent).toBe("MAX_WRITE_OPERATIONS_PER_MINUTE");
     expect(lastStatus(host).dataset.error).toBe("true");
 
@@ -1131,7 +1122,6 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
 
     expect(state.settings.videoCacheMaxMb).toBe(500);
     expect(cacheSelect.value).toBe("500");
-    expect(host.querySelector("#systemHubSummary")?.textContent).toContain("500 MB");
     expect(lastStatus(host).textContent).toBe("已保存");
     expect(lastStatus(host).dataset.error).toBe("false");
 
@@ -1143,7 +1133,6 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
 
     expect(state.settings.videoCacheMaxMb).toBe(500);
     expect(cacheSelect.value).toBe("500");
-    expect(host.querySelector("#systemHubSummary")?.textContent).toContain("500 MB");
     expect(lastStatus(host).textContent).toBe("写入限流");
     expect(lastStatus(host).dataset.error).toBe("true");
   });

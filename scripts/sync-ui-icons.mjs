@@ -55,7 +55,13 @@ const ICON_SOURCE_MAP = {
   annotateMosaic: "grid-3x3",
   annotateText: "type",
   undo: "undo-2",
-  cornerDownRight: "corner-down-right"
+  cornerDownRight: "corner-down-right",
+  audioLines: "audio-lines",
+  palette: "palette",
+  messageSquare: "message-square",
+  captions: "captions",
+  slidersHorizontal: "sliders-horizontal",
+  compass: "compass"
 };
 
 function extractInnerSvg(filePath) {

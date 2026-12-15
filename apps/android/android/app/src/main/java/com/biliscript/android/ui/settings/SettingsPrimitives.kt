@@ -167,7 +167,7 @@ internal fun SettingsDivider(modifier: Modifier = Modifier) {
 @Composable
 internal fun SettingsRowDivider(
     modifier: Modifier = Modifier,
-    startIndent: Dp = 74.dp,
+    startIndent: Dp = 58.dp,
     endIndent: Dp = BiliScriptSpacing.xl
 ) {
     HorizontalDivider(
@@ -189,7 +189,6 @@ internal fun SettingsEntryRow(
     testTag: String? = null
 ) {
     val colors = BiliScriptTheme.colors
-    val iconContainerColor = if (colors.isDark) colors.surface3 else colors.surface2
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -200,20 +199,12 @@ internal fun SettingsEntryRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(BiliScriptRadius.sm))
-                .background(iconContainerColor)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (enabled) colors.textPrimary else colors.textFaint,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (enabled) colors.textPrimary else colors.textFaint,
+            modifier = Modifier.size(22.dp)
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp)

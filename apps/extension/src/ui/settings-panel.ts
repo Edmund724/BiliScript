@@ -103,8 +103,10 @@ import {
   createSettingsNavigator,
   resolveSettingsSubpageId,
   resolveSettingsUiTarget,
+  resolveSystemHubSubtitle,
   resolveSystemHubTitle,
   resolveVoiceSearchLiveSegment,
+  resolveVoiceSearchLiveSubtitle,
   resolveVoiceSearchLiveTitle
 } from "./settings/navigation.js";
 import {
@@ -170,7 +172,6 @@ function syncSummaries(ctx: MountedSettingsHost): void {
     providerSnapshot: ctx.lastProviderSnapshot,
     agentBridgeState: ctx.lastAgentBridgeState ?? ctx.agentBridge?.getSummaryState() ?? null,
     shortcutsBindings: ctx.shortcuts?.getBindings() ?? null,
-    customSlashSkillsCount: ctx.slashSkills?.getSkills().length ?? 0,
     capabilities: ctx.capabilities
   });
   ctx.collapsibles?.syncStatuses();
@@ -255,6 +256,7 @@ function applySiteSettingsGating(
 
   const voiceSearchLiveTitle = resolveVoiceSearchLiveTitle(capabilities);
   elements.voiceSearchLiveLabel.textContent = voiceSearchLiveTitle;
+  elements.voiceSearchLiveSubtitle.textContent = resolveVoiceSearchLiveSubtitle(capabilities);
   elements.voiceSearchLiveTabs.setAttribute("aria-label", voiceSearchLiveTitle);
 
   setElementGated(elements.voiceSearchLiveTabLive, !liveAvailable);
@@ -268,6 +270,7 @@ function applySiteSettingsGating(
   }
 
   elements.systemHubLabel.textContent = resolveSystemHubTitle(capabilities);
+  elements.systemHubSubtitle.textContent = resolveSystemHubSubtitle(capabilities);
   setElementGated(elements.openAgentSettingsBtn, !agentAvailable);
   if (!agentAvailable) {
     elements.subpageAgent.hidden = true;

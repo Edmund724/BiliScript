@@ -18,19 +18,29 @@ export function buildSettingsNavBarHtml(): string {
 
 export function buildSettingsRootViewHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
+  const rootIcon = (name: Parameters<typeof renderUiIcon>[0]): string =>
+    `<span class="biliscript-entry-icon" aria-hidden="true">${renderUiIcon(name, { size: 20 })}</span>`;
   return `    <div id="${ids.settingsRootView}" class="biliscript-settings-view">
       <section class="biliscript-set-group" data-settings-root-card="services">
         <div class="biliscript-set-h">模型与扩展服务</div>
         <div class="biliscript-set-card">
-          <button id="${ids.openAiProvidersBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">AI 模型平台</span>
+          <button id="${ids.openAiProvidersBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+            ${rootIcon("sparkle")}
+            <span class="biliscript-entry-copy">
+              <span class="biliscript-set-label">AI 模型平台</span>
+              <span class="biliscript-entry-subtitle">平台管理 · 默认模型 · 用量护栏</span>
+            </span>
             <span class="biliscript-entry-summary">
               <span id="${ids.aiProvidersSummary}" class="biliscript-entry-summary-text">未配置</span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openVoiceSearchLiveBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span id="${ids.voiceSearchLiveLabel}" class="biliscript-set-label">语音、搜索与伴看</span>
+          <button id="${ids.openVoiceSearchLiveBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+            ${rootIcon("audioLines")}
+            <span class="biliscript-entry-copy">
+              <span id="${ids.voiceSearchLiveLabel}" class="biliscript-set-label">语音、搜索与伴看</span>
+              <span id="${ids.voiceSearchLiveSubtitle}" class="biliscript-entry-subtitle">语音转写 · 联网搜索 · 实时伴看</span>
+            </span>
             <span class="biliscript-entry-summary">
               <span id="${ids.voiceSearchLiveSummary}" class="biliscript-entry-summary-text">未开启</span>
               ${CHEVRON_RIGHT_SVG}
@@ -42,31 +52,43 @@ export function buildSettingsRootViewHtml(): string {
       <section class="biliscript-set-group" data-settings-root-card="content">
         <div class="biliscript-set-h">内容与阅读体验</div>
         <div class="biliscript-set-card">
-          <button id="${ids.openAppearanceBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">外观、朗读与播放器</span>
+          <button id="${ids.openAppearanceBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+            ${rootIcon("palette")}
+            <span class="biliscript-entry-copy">
+              <span class="biliscript-set-label">外观、朗读与播放器</span>
+              <span class="biliscript-entry-subtitle">主题色板 · 排版朗读 · 播放器</span>
+            </span>
             <span class="biliscript-entry-summary">
-              <span id="${ids.appearanceSettingsSummary}" class="biliscript-entry-summary-text">跟随当前站点</span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openAiPromptBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">概览、对话与快捷指令</span>
+          <button id="${ids.openAiPromptBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+            ${rootIcon("messageSquare")}
+            <span class="biliscript-entry-copy">
+              <span class="biliscript-set-label">概览、对话与快捷指令</span>
+              <span class="biliscript-entry-subtitle">视频概览 · 系统提示词 · 快捷指令</span>
+            </span>
             <span class="biliscript-entry-summary">
-              <span id="${ids.aiPromptSummary}" class="biliscript-entry-summary-text">自动概览</span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openSubtitleSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">字幕翻译与导出</span>
+          <button id="${ids.openSubtitleSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+            ${rootIcon("captions")}
+            <span class="biliscript-entry-copy">
+              <span class="biliscript-set-label">字幕翻译与导出</span>
+              <span class="biliscript-entry-subtitle">断句策略 · 翻译模型 · 术语表 · 导出</span>
+            </span>
             <span class="biliscript-entry-summary">
-              <span id="${ids.subtitleSettingsSummary}" class="biliscript-entry-summary-text">Index-Translate-35B-A3B</span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openNotesSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">视频笔记</span>
+          <button id="${ids.openNotesSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+            ${rootIcon("notebookPen")}
+            <span class="biliscript-entry-copy">
+              <span class="biliscript-set-label">视频笔记</span>
+              <span class="biliscript-entry-subtitle">笔记预设 · 导出模板 · Obsidian</span>
+            </span>
             <span class="biliscript-entry-summary">
-              <span id="${ids.notesSettingsSummary}" class="biliscript-entry-summary-text">通用结构化 · 本地 .md</span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
@@ -76,15 +98,22 @@ export function buildSettingsRootViewHtml(): string {
       <section class="biliscript-set-group" data-settings-root-card="system">
         <div class="biliscript-set-h">系统与外部协同</div>
         <div class="biliscript-set-card">
-          <button id="${ids.openSystemHubBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span id="${ids.systemHubLabel}" class="biliscript-set-label">快捷键、数据与外部连接</span>
+          <button id="${ids.openSystemHubBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+            ${rootIcon("slidersHorizontal")}
+            <span class="biliscript-entry-copy">
+              <span id="${ids.systemHubLabel}" class="biliscript-set-label">快捷键、数据与外部连接</span>
+              <span id="${ids.systemHubSubtitle}" class="biliscript-entry-subtitle">快捷键 · 缓存备份 · 外部连接</span>
+            </span>
             <span class="biliscript-entry-summary">
-              <span id="${ids.systemHubSummary}" class="biliscript-entry-summary-text">缓存 150 MB</span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openOnboardingBtn}" type="button" class="biliscript-set-row biliscript-action-entry-row">
-            <span class="biliscript-set-label">新手引导 / 快速上手</span>
+          <button id="${ids.openOnboardingBtn}" type="button" class="biliscript-set-row biliscript-action-entry-row biliscript-root-entry-row">
+            ${rootIcon("compass")}
+            <span class="biliscript-entry-copy">
+              <span class="biliscript-set-label">新手引导 / 快速上手</span>
+              <span class="biliscript-entry-subtitle">功能概览 · 快速配置流程</span>
+            </span>
             <span class="biliscript-entry-summary">
               ${EXTERNAL_LINK_SVG}
             </span>
