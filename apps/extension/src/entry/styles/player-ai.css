@@ -59,7 +59,6 @@
   top: 0;
   vertical-align: top;
   transition:
-    background-color 0.15s ease-out,
     transform 0.15s ease-out,
     color 0.15s ease-out,
     opacity 0.15s ease-out;
@@ -183,7 +182,6 @@
 
 #biliscript-player-ai-quick-action:hover:not(:disabled),
 #biliscript-player-ai-quick-action:focus-visible:not(:disabled) {
-  background: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb, 21, 21, 21), 0.52);
   color: var(--biliscript-player-ai-action-hover-color, var(--biliscript-player-ai-action-color, currentColor));
 }
 
@@ -220,7 +218,7 @@
   }
 
   #biliscript-player-ai-quick-action {
-    transition: background-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out;
+    transition: color 0.15s ease-out, opacity 0.15s ease-out;
   }
 
   #biliscript-player-ai-quick-action:active {
@@ -285,7 +283,6 @@
   padding: 0;
   position: relative;
   transition:
-    background-color 0.15s ease-out,
     color 0.15s ease-out,
     opacity 0.15s ease-out,
     transform 0.15s ease-out;
@@ -304,7 +301,6 @@
 
 #biliscript-watchlater-remove-btn:hover:not(:disabled),
 #biliscript-watchlater-remove-btn:focus-visible:not(:disabled) {
-  background: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb, 21, 21, 21), 0.52);
   color: var(--biliscript-reader-danger, rgb(var(--biliscript-primitive-color-red-400-rgb, 242, 85, 90)));
 }
 
@@ -345,7 +341,7 @@
   }
 
   #biliscript-watchlater-remove-btn {
-    transition: background-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out;
+    transition: color 0.15s ease-out, opacity 0.15s ease-out;
   }
 
   #biliscript-watchlater-remove-btn:active {
