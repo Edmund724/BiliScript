@@ -233,7 +233,7 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     await Promise.resolve();
   }
 
-  it("当前项有文字徽标与 aria-current，打开时以 nearest 定位", () => {
+  it("当前项带 is-active 与 aria-current 且无多余文字徽标，打开时以 nearest 定位", () => {
     seed(["c1", "c2"]);
     applyConversationIdentity({ id: mustConversationId("c2") });
     const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
@@ -243,9 +243,12 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
       const { lists, historyList } = makeDeps();
       lists.renderHistoryList({ revealCurrent: true });
 
+      const activeRow = historyList.querySelector(".chat-history-item[data-id=c2]")!;
       const active = historyList.querySelector(".chat-history-open[data-id=c2]")!;
+      expect(activeRow.classList.contains("is-active")).toBe(true);
       expect(active.getAttribute("aria-current")).toBe("true");
-      expect(active.querySelector(".chat-history-current")?.textContent).toBe("当前");
+      expect(active.querySelector(".chat-history-current")).toBeNull();
+      expect(historyList.querySelector(".chat-history-item[data-id=c1]")?.classList.contains("is-active")).toBe(false);
       expect(historyList.querySelector(".chat-history-open[data-id=c1]")?.getAttribute("aria-current")).toBeNull();
       expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
     } finally {

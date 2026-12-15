@@ -554,7 +554,6 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
             <div class="chat-history-main">
               <button type="button" class="chat-history-open" data-id="${escapeHtml(conversation.id)}" ${isActive ? 'aria-current="true"' : ""} ${pendingSwitchId ? 'aria-disabled="true"' : ""}>
                 <span class="chat-history-title" title="${escapeHtml(conversation.title)}">
-                  ${isActive ? '<span class="chat-history-current">当前</span>' : ""}
                   ${liveEntry ? '<span class="chat-history-kind">伴看记录</span>' : ""}
                   <span class="chat-history-title-main">${escapeHtml(titleDisplay.main)}</span>
                   ${titleDisplay.suffix ? `<span class="chat-history-title-suffix">${escapeHtml(titleDisplay.suffix)}</span>` : ""}
