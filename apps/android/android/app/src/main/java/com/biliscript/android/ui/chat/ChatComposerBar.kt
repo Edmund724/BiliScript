@@ -3,7 +3,6 @@ package com.biliscript.android.ui.chat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -36,10 +35,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,8 +47,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -110,11 +112,25 @@ internal fun ChatComposerBar(
     onPreviewImage: (ChatImageAttachment) -> Unit,
     onPreviewTextAttachment: (ChatTextAttachment) -> Unit,
     onRequestFullSheet: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    autoFocus: Boolean = false,
+    imeVisibleOverride: Boolean? = null,
+    isVideoContext: Boolean = true
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var autoFocusConsumed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(autoFocus) {
+        if (autoFocus && !autoFocusConsumed) {
+            autoFocusConsumed = true
+            runCatching { focusRequester.requestFocus() }
+            keyboard?.show()
+        }
+    }
 
     var manualSlashMenuOpen by remember { mutableStateOf(false) }
     var modelMenuOpen by remember { mutableStateOf(false) }
@@ -172,42 +188,11 @@ internal fun ChatComposerBar(
             .background(colors.card)
     ) {
         if (showQuickPrompts) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.canvas)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
-                    .testTag("chat_quick_prompts_row"),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
-            ) {
-                DEFAULT_CHAT_QUICK_PROMPTS.forEachIndexed { index, item ->
-                    Surface(
-                        onClick = { if (!busy) onSendQuickPrompt(item.prompt) },
-                        shape = RoundedCornerShape(BiliScriptRadius.pill),
-                        color = colors.card,
-                        border = BorderStroke(1.dp, colors.border),
-                        tonalElevation = 0.dp,
-                        shadowElevation = 0.dp,
-                        modifier = Modifier
-                            .heightIn(min = BiliScriptTouchMin)
-                            .semantics { if (busy) stateDescription = "处理中" }
-                            .testTag("chat_quick_prompt_$index")
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = BiliScriptSpacing.md)
-                        ) {
-                            Text(
-                                text = item.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textPrimary,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
+            ChatQuickPromptsBar(
+                busy = busy,
+                onSendQuickPrompt = onSendQuickPrompt,
+                imeVisibleOverride = imeVisibleOverride
+            )
         }
 
         if (showSlashMenu) {
@@ -624,8 +609,9 @@ internal fun ChatComposerBar(
                 onValueChange = { next -> onDraftChange(draft.copy(text = next)) },
                 modifier = Modifier
                     .weight(1f)
+                    .focusRequester(focusRequester)
                     .onFocusChanged { state ->
-                        if (state.isFocused) onRequestFullSheet()
+                        if (state.isFocused && !autoFocus) onRequestFullSheet()
                     }
                     .testTag("reader_chat_input"),
                 maxLines = 5,
@@ -634,8 +620,10 @@ internal fun ChatComposerBar(
                     Text(
                         text = if (draft.selectedSlashSkill != null) {
                             "输入 /${draft.selectedSlashSkill.command} 的补充要求（可选）..."
-                        } else {
+                        } else if (isVideoContext) {
                             "向视频提问，输入 / 调出技能..."
+                        } else {
+                            "输入问题，输入 / 调出技能..."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textFaint,

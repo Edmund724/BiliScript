@@ -12,10 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ActiveTaskItem
@@ -65,7 +64,6 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
-import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import kotlinx.coroutines.launch
 
@@ -100,7 +98,11 @@ internal data class ChatPanelInput(
     val onNewConversation: () -> Unit = {},
     val onJumpToTime: (Double) -> Unit = {},
     val onOpenUrl: ((String) -> Unit)? = null,
-    val onRequestFullSheet: () -> Unit = {}
+    val onRequestFullSheet: () -> Unit = {},
+    val isVideoContext: Boolean = true,
+    val showHeader: Boolean = true,
+    val autoFocusInput: Boolean = false,
+    val imeVisibleOverride: Boolean? = null
 )
 
 @Composable
@@ -202,56 +204,57 @@ internal fun ChatPanel(
             .fillMaxSize()
             .testTag("reader_chat_panel")
     ) {
-        // Multi-session header bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
-        ) {
-            Text(
-                text = input.activeConversationTitle.ifBlank { "当前对话" },
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        if (input.showHeader) {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(start = BiliScriptSpacing.xs)
-                    .testTag("reader_chat_title")
-            )
-            BiliTouchIconButton(
-                onClick = input.onOpenConversationHistory,
-                contentDescription = "历史对话",
-                tint = colors.textSecondary,
-                modifier = Modifier.testTag("reader_chat_history_button")
+                    .fillMaxWidth()
+                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.History,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
+                Text(
+                    text = input.activeConversationTitle.ifBlank { "当前对话" },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = BiliScriptSpacing.xs)
+                        .testTag("reader_chat_title")
                 )
+                BiliTouchIconButton(
+                    onClick = input.onOpenConversationHistory,
+                    contentDescription = "历史对话",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.testTag("reader_chat_history_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                BiliTouchIconButton(
+                    onClick = {
+                        attachmentWarning = null
+                        autoFollow = true
+                        input.onNewConversation()
+                    },
+                    contentDescription = "新建对话",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.testTag("reader_chat_new_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
-            BiliTouchIconButton(
-                onClick = {
-                    attachmentWarning = null
-                    autoFollow = true
-                    input.onNewConversation()
-                },
-                contentDescription = "新建对话",
-                tint = colors.textSecondary,
-                modifier = Modifier.testTag("reader_chat_new_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
 
-        HorizontalDivider(color = colors.border, thickness = 1.dp)
+            HorizontalDivider(color = colors.border, thickness = 1.dp)
+        }
 
         Box(
             modifier = Modifier
@@ -268,18 +271,51 @@ internal fun ChatPanel(
             ) {
                 if (displayMessages.isEmpty() && !hasStreamingItem) {
                     item(key = "chat_empty") {
-                        BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "围绕视频内容提问",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary
-                            )
-                            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
-                            Text(
-                                text = "结合字幕、时间戳与附件回答问题，支持引用片段、/技能与多会话管理。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary
-                            )
+                        if (input.isVideoContext) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = BiliScriptSpacing.xs)
+                                    .testTag("chat_empty_video"),
+                                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                            ) {
+                                Text(
+                                    text = "围绕视频内容提问",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = "结合字幕、时间戳与附件回答问题，或点选下方推荐问题。",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillParentMaxSize()
+                                    .padding(horizontal = BiliScriptSpacing.md)
+                                    .testTag("chat_empty_general"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                ) {
+                                    Text(
+                                        text = "有什么可以帮你？",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = colors.textPrimary,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = "可直接提问，或粘贴 B 站视频链接、查询收藏与观看历史",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textSecondary,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
                         }
                     }
                 } else {
@@ -315,7 +351,8 @@ internal fun ChatPanel(
                                     input.onDraftChange(input.draft.copy(quote = quote))
                                     input.onRequestFullSheet()
                                 },
-                                onSaveToNotes = input.onSaveToNotes
+                                onSaveToNotes = input.onSaveToNotes,
+                                showSaveToNotes = input.isVideoContext
                             )
                         }
                     }
@@ -461,7 +498,7 @@ internal fun ChatPanel(
             },
             busy = busy,
             activeTaskRequestId = input.activeChatTask?.requestId,
-            showQuickPrompts = displayMessages.isEmpty() && !hasStreamingItem,
+            showQuickPrompts = input.isVideoContext && displayMessages.isEmpty() && !hasStreamingItem,
             slashSkills = input.slashSkills,
             modelChoices = input.modelChoices,
             defaultProviderId = input.defaultProviderId,
@@ -481,7 +518,10 @@ internal fun ChatPanel(
             onAttachmentError = { msg -> attachmentWarning = msg },
             onPreviewImage = { previewImage = it },
             onPreviewTextAttachment = { previewTextAttachment = it },
-            onRequestFullSheet = input.onRequestFullSheet
+            onRequestFullSheet = input.onRequestFullSheet,
+            autoFocus = input.autoFocusInput,
+            imeVisibleOverride = input.imeVisibleOverride,
+            isVideoContext = input.isVideoContext
         )
     }
 }

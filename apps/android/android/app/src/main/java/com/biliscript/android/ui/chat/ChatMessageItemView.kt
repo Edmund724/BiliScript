@@ -276,7 +276,8 @@ internal fun ChatAssistantMessageView(
     onQuoteSelection: (ChatQuoteAttachment) -> Unit,
     onSaveToNotes: (String) -> Unit,
     onCopyFeedback: (String) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showSaveToNotes: Boolean = true
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
@@ -434,16 +435,18 @@ internal fun ChatAssistantMessageView(
                     modifier = Modifier.testTag("chat_msg_partial_select_${message.id}")
                 )
 
-                InlineMessageActionChip(
-                    label = if (savedNote) "已存入" else "存入笔记",
-                    icon = if (savedNote) Icons.Outlined.Check else Icons.Outlined.BookmarkAdd,
-                    active = savedNote,
-                    onClick = {
-                        onSaveToNotes(message.content)
-                        savedNote = true
-                    },
-                    modifier = Modifier.testTag("chat_msg_save_note_${message.id}")
-                )
+                if (showSaveToNotes) {
+                    InlineMessageActionChip(
+                        label = if (savedNote) "已存入" else "存入笔记",
+                        icon = if (savedNote) Icons.Outlined.Check else Icons.Outlined.BookmarkAdd,
+                        active = savedNote,
+                        onClick = {
+                            onSaveToNotes(message.content)
+                            savedNote = true
+                        },
+                        modifier = Modifier.testTag("chat_msg_save_note_${message.id}")
+                    )
+                }
             }
         }
 
