@@ -637,6 +637,54 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     expect(menu.querySelector('[data-action="off"]')).not.toBeNull();
   });
 
+  it("字幕浮窗默认在按钮正上方居中，接近播放器右缘或切到设置视图变宽时自动向内修正防裁切", async () => {
+    const { openInterpretSubtitleMenu, closeInterpretSubtitleMenu } = await import(
+      "../../apps/extension/src/live/player-interpret.js"
+    );
+    const player = document.createElement("div");
+    player.className = "bpx-player-container";
+    const anchor = document.createElement("div");
+    player.appendChild(anchor);
+    document.body.appendChild(player);
+
+    const makeRect = (left: number, width: number): DOMRect =>
+      ({
+        left,
+        top: 0,
+        right: left + width,
+        bottom: 30,
+        width,
+        height: 30,
+        x: left,
+        y: 0,
+        toJSON: () => ({})
+      }) as DOMRect;
+
+    let anchorLeft = 700;
+    let menuWidth = 224;
+    vi.spyOn(player, "getBoundingClientRect").mockImplementation(() => makeRect(0, 900));
+    vi.spyOn(anchor, "getBoundingClientRect").mockImplementation(() => makeRect(anchorLeft, 40));
+
+    const { deps } = createMenuDeps();
+    await openInterpretSubtitleMenu(anchor, deps);
+    const menu = document.getElementById("biliscript-interpret-menu") as HTMLElement;
+    vi.spyOn(menu, "getBoundingClientRect").mockImplementation(() => makeRect(0, menuWidth));
+
+    window.dispatchEvent(new Event("resize"));
+    expect(menu.style.getPropertyValue("--biliscript-interpret-menu-shift-x")).toBe("");
+
+    anchorLeft = 820;
+    window.dispatchEvent(new Event("resize"));
+    expect(menu.style.getPropertyValue("--biliscript-interpret-menu-shift-x")).toBe("-60px");
+
+    menuWidth = 272;
+    (menu.querySelector('[data-action="open-settings"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(menu.classList.contains("is-settings-view")).toBe(true));
+    expect(menu.style.getPropertyValue("--biliscript-interpret-menu-shift-x")).toBe("-84px");
+
+    closeInterpretSubtitleMenu();
+  });
+
   it("原生视频 PiP 协调器薄接线：开启原生双语进画中画挂载轨道，关闭会话后停用并还原宿主轨", async () => {
     const originalVttCue = (globalThis as Record<string, unknown>).VTTCue;
     class SmokeVTTCue {

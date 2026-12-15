@@ -1071,6 +1071,8 @@ const MENU_LANG_LABELS: Record<string, string> = {
 };
 
 const MENU_ID = "biliscript-interpret-menu";
+const MENU_EDGE_GAP_PX = 8;
+const MENU_BOUNDARY_SELECTOR = ".bpx-player-container, #movie_player, #shorts-player, .html5-video-player";
 
 let menuEl: HTMLElement | null = null;
 let anchorEl: HTMLElement | null = null;
@@ -1464,6 +1466,58 @@ function buildMenuShell(): HTMLElement {
   return menu;
 }
 
+function syncInterpretMenuHorizontalPosition(): void {
+  if (!menuEl || !anchorEl) return;
+  const anchorRect = anchorEl.getBoundingClientRect();
+  const menuRect = menuEl.getBoundingClientRect();
+  const menuWidth = menuEl.offsetWidth > 0 ? menuEl.offsetWidth : menuRect.width;
+  if (anchorRect.width <= 0 || menuWidth <= 0) {
+    menuEl.style.removeProperty("--biliscript-interpret-menu-shift-x");
+    return;
+  }
+
+  const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 0;
+  const boundaryEl = anchorEl.closest<HTMLElement>(MENU_BOUNDARY_SELECTOR);
+  const boundaryRect = boundaryEl?.getBoundingClientRect();
+  let boundaryLeft = 0;
+  let boundaryRight = viewportWidth;
+
+  if (boundaryRect && boundaryRect.width > 0) {
+    boundaryLeft = viewportWidth > 0 ? Math.max(0, boundaryRect.left) : boundaryRect.left;
+    boundaryRight = viewportWidth > 0 ? Math.min(viewportWidth, boundaryRect.right) : boundaryRect.right;
+  }
+
+  if (boundaryRight - boundaryLeft <= MENU_EDGE_GAP_PX * 2) {
+    menuEl.style.removeProperty("--biliscript-interpret-menu-shift-x");
+    return;
+  }
+
+  const anchorCenterX = anchorRect.left + anchorRect.width / 2;
+  const centeredLeft = anchorCenterX - menuWidth / 2;
+  const centeredRight = anchorCenterX + menuWidth / 2;
+  const minLeft = boundaryLeft + MENU_EDGE_GAP_PX;
+  const maxRight = boundaryRight - MENU_EDGE_GAP_PX;
+
+  let shiftX = 0;
+  if (centeredRight > maxRight) {
+    shiftX = maxRight - centeredRight;
+  }
+  if (centeredLeft + shiftX < minLeft) {
+    shiftX = minLeft - centeredLeft;
+  }
+
+  const roundedShift = Math.round(shiftX);
+  if (roundedShift === 0) {
+    menuEl.style.removeProperty("--biliscript-interpret-menu-shift-x");
+  } else {
+    menuEl.style.setProperty("--biliscript-interpret-menu-shift-x", `${roundedShift}px`);
+  }
+}
+
+function handleWindowResize(): void {
+  syncInterpretMenuHorizontalPosition();
+}
+
 async function renderMenu(): Promise<void> {
   const deps = activeDeps;
   if (!menuEl || !deps) return;
@@ -1474,6 +1528,7 @@ async function renderMenu(): Promise<void> {
 
   if (menuView === "settings") {
     renderSettingsView(prefs);
+    syncInterpretMenuHorizontalPosition();
     return;
   }
 
@@ -1756,6 +1811,7 @@ async function renderMenu(): Promise<void> {
     void renderMenu();
   });
   menuEl.appendChild(settingsEntry);
+  syncInterpretMenuHorizontalPosition();
 }
 
 async function choose(choice: InterpretSubtitleMenuChoice): Promise<void> {
@@ -1804,6 +1860,7 @@ export function closeInterpretSubtitleMenu(restoreFocus = false): void {
   activeDeps = null;
   document.removeEventListener("pointerdown", handleDocumentPointerDown, true);
   document.removeEventListener("keydown", handleDocumentKeyDown, true);
+  window.removeEventListener("resize", handleWindowResize);
   triggerToFocus?.focus();
   if (closingMenu) {
     if (closingMenu.style.opacity === "0") {
@@ -1812,7 +1869,7 @@ export function closeInterpretSubtitleMenu(restoreFocus = false): void {
       animateTriggerExit({
         target: closingMenu,
         trigger: savedTrigger,
-        fallbackOrigin: "bottom right",
+        fallbackOrigin: "bottom center",
         toScale: 0.95,
         durationMs: 120,
         onFinish: () => closingMenu.remove()
@@ -1843,6 +1900,7 @@ export async function openInterpretSubtitleMenu(
   anchor.appendChild(currentMenu);
   document.addEventListener("pointerdown", handleDocumentPointerDown, true);
   document.addEventListener("keydown", handleDocumentKeyDown, true);
+  window.addEventListener("resize", handleWindowResize);
   await renderMenu();
   if (menuEl !== currentMenu || !currentMenu.isConnected) {
     return;
@@ -1851,7 +1909,7 @@ export async function openInterpretSubtitleMenu(
   animateTriggerEnter({
     target: currentMenu,
     trigger: triggerEl ?? anchor,
-    fallbackOrigin: "bottom right",
+    fallbackOrigin: "bottom center",
     fromScale: 0.93,
     durationMs: 160
   });
