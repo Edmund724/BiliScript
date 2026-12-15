@@ -39,11 +39,10 @@ import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.SyncSystemBars
 import com.biliscript.android.ui.navigation.mainAuthLoginIntent
-import com.biliscript.android.ui.navigation.mainReaderIntent
 import com.biliscript.android.ui.navigation.mainSettingsIntent
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
 import com.biliscript.android.ui.reader.NotesPanel
-import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.ReaderSessionState
 import com.biliscript.android.ui.reader.ReaderWorkspaceController
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
@@ -67,7 +66,7 @@ import kotlinx.coroutines.launch
 /**
  * Translucent draggable companion overlay for ACTION_SEND / ACTION_PROCESS_TEXT.
  * Remains alive in Recents when jumping back to Bilibili; explicit user dismissal
- * or transferring to MainActivity removes this auxiliary task cleanly.
+ * or opening full settings/login in MainActivity removes this auxiliary task cleanly.
  */
 class ShareActivity : ComponentActivity() {
     private val activeSession = MutableStateFlow<ReaderSessionState?>(null)
@@ -111,7 +110,9 @@ class ShareActivity : ComponentActivity() {
                 restored
             }
         } else {
-            sharedVideo(intent)?.let { ReaderSessionState(input = it) }
+            sharedVideo(intent)?.let {
+                ReaderSessionState(input = it, activeTab = READER_TAB_CHAT)
+            }
         }
         activeSession.value = initialSession
         launchTarget.value = 0L to initialSession
@@ -123,6 +124,7 @@ class ShareActivity : ComponentActivity() {
             val session by activeSession.collectAsState()
             val incomingLaunch by launchTarget.collectAsState()
             var sheetDetent by rememberSaveable { mutableStateOf(CompanionSheetDetent.Half) }
+            var shareDetailsOpen by rememberSaveable { mutableStateOf(false) }
             val navigator = rememberInSheetNavigator()
             val watchOwner = remember { Any() }
 
@@ -151,6 +153,7 @@ class ShareActivity : ComponentActivity() {
                 if (incomingLaunch.first > 0L) {
                     navigator.resetToRoot()
                     sheetDetent = CompanionSheetDetent.Half
+                    shareDetailsOpen = false
                 }
             }
 
@@ -223,7 +226,7 @@ class ShareActivity : ComponentActivity() {
                                             },
                                             onOpenAuthLogin = ::openAuthLoginInMainApp,
                                             applySystemInsets = false,
-                                            onTransferToMain = ::transferToMainApp,
+                                            onTransferToMain = null,
                                             onOpenNotesExternal = {
                                                 navigator.push(InSheetRoute.Notes)
                                             },
@@ -231,7 +234,18 @@ class ShareActivity : ComponentActivity() {
                                                 navigator.push(InSheetRoute.ConversationHistory)
                                             },
                                             onRequestFullSheet = requestFullSheet,
-                                            controller = workspaceController
+                                            controller = workspaceController,
+                                            shareFocusChatMode = true,
+                                            sheetIsFullscreen = sheetDetent == CompanionSheetDetent.Full,
+                                            onToggleSheetFullscreen = {
+                                                sheetDetent = if (sheetDetent == CompanionSheetDetent.Full) {
+                                                    CompanionSheetDetent.Half
+                                                } else {
+                                                    CompanionSheetDetent.Full
+                                                }
+                                            },
+                                            shareDetailsOpen = shareDetailsOpen,
+                                            onShareDetailsOpenChange = { shareDetailsOpen = it }
                                         )
                                     }
                                     InSheetRoute.Notes -> {
@@ -271,10 +285,12 @@ class ShareActivity : ComponentActivity() {
                                                 loading = workspaceState.conversationsLoading,
                                                 onSelectConversation = { item ->
                                                     workspaceController.selectConversation(item.id)
+                                                    shareDetailsOpen = false
                                                     navigator.pop()
                                                 },
                                                 onNewConversation = {
                                                     workspaceController.startNewConversation(switchToChatTab = true)
+                                                    shareDetailsOpen = false
                                                     navigator.pop()
                                                 },
                                                 onDeleteConversation = workspaceController::deleteConversation
@@ -316,7 +332,9 @@ class ShareActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val nextSession = sharedVideo(intent)?.let { ReaderSessionState(input = it) }
+        val nextSession = sharedVideo(intent)?.let {
+            ReaderSessionState(input = it, activeTab = READER_TAB_CHAT)
+        }
         activeSession.value = nextSession
         launchTarget.value = (launchTarget.value.first + 1L) to nextSession
     }
@@ -336,44 +354,6 @@ class ShareActivity : ComponentActivity() {
         val clip = (application as ReaderApplication).store.snapshot.value?.clip ?: return
         val uri = playbackUri(clip.rawClipJson, seconds) ?: return
         openPlayer(uri)
-    }
-
-    private fun transferToMainApp() {
-        val app = application as ReaderApplication
-        val session = activeSession.value
-        val snapshot = app.store.snapshot.value
-        val targetInput = session?.input?.takeIf { it.isNotBlank() }
-            ?: snapshot?.clip?.url?.takeIf { it.isNotBlank() }
-            ?: snapshot?.clip?.bvid.orEmpty()
-        val targetClipKey = session?.clipKey?.takeIf { it.isNotBlank() }
-            ?: snapshot?.clipKey.orEmpty()
-        val targetTab = session?.activeTab ?: READER_TAB_SUBTITLES
-        val targetConversationId = if (session?.isNewConversation == true) {
-            ""
-        } else {
-            session?.conversationId?.takeIf { it.isNotBlank() }
-                ?: snapshot?.conversationId.orEmpty()
-        }
-
-        val targetIntent = if (targetInput.isNotBlank() || targetClipKey.isNotBlank()) {
-            mainReaderIntent(
-                context = this,
-                input = targetInput,
-                clipKey = targetClipKey,
-                initialTab = targetTab,
-                conversationId = targetConversationId,
-                isNewConversation = session?.isNewConversation == true
-            )
-        } else {
-            Intent(this, MainActivity::class.java).addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            )
-        }
-        startActivity(targetIntent)
-        app.windowCoordinator.closeActiveShareWindow()
-        if (!isFinishing) {
-            finishAndRemoveTask()
-        }
     }
 
     private fun openSettingsInMainApp(initialGroup: String = "") {
