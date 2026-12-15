@@ -12,7 +12,7 @@
   padding: var(--biliscript-space-sm);
   border: 1px solid var(--select-dropdown-border, var(--biliscript-reader-border));
   border-radius: var(--select-dropdown-radius, var(--biliscript-radius-panel));
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
   background: var(--biliscript-reader-glass-solid-bg, var(--select-dropdown-bg, var(--biliscript-reader-card)));
   -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
   backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
@@ -50,7 +50,7 @@
   min-height: 38px;
   border: 0;
   border-radius: var(--select-option-radius, var(--biliscript-radius-panel-inner));
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
   background: transparent;
   padding: 4px 12px;
   text-align: left;
@@ -155,7 +155,7 @@
     top: -8px;
     z-index: 2;
     padding: 2px 2px var(--biliscript-space-sm);
-    background: var(--biliscript-reader-popover-bg, var(--biliscript-reader-card));
+    background: var(--biliscript-reader-popover-bg);
     list-style: none;
   }
 
@@ -233,7 +233,7 @@
     padding: 0;
     border: 0;
     border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: transparent;
     color: var(--biliscript-reader-faint);
     cursor: pointer;
@@ -248,7 +248,7 @@
     position: absolute;
     inset: 4px;
     border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: transparent;
     transition: background 150ms ease-out;
   }
@@ -309,7 +309,7 @@
   }
 
   .agent-bridge-install-dialog {
-    --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface));
+    --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-popover-bg);
     width: min(496px, calc(100% - 24px));
     padding: 0 var(--biliscript-space-lg) var(--biliscript-space-lg);
     overflow-x: hidden;
@@ -458,7 +458,7 @@
     padding: var(--biliscript-space-xs) var(--biliscript-space-xs) var(--biliscript-space-xs) var(--biliscript-space-md);
     border: 0;
     border-radius: var(--biliscript-radius-panel-inner);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-surface-2);
   }
 
@@ -496,7 +496,7 @@
     padding: var(--biliscript-space-sm) var(--biliscript-space-md) calc(var(--biliscript-space-4xl) + var(--biliscript-space-sm));
     border: 0;
     border-radius: var(--biliscript-radius-panel-inner);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-surface-2);
     color: var(--biliscript-reader-text);
     font: inherit;
@@ -660,7 +660,7 @@
     padding: var(--biliscript-space-sm) var(--biliscript-space-md);
     border: 1px solid transparent;
     border-radius: var(--biliscript-radius-panel-inner);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-surface-2);
     cursor: pointer;
     transition: border-color 150ms ease-out, background-color 150ms ease-out;
@@ -700,7 +700,7 @@
     margin: 0 var(--biliscript-space-lg) var(--biliscript-space-md);
     padding: var(--biliscript-space-sm) var(--biliscript-space-md);
     border-radius: var(--biliscript-radius-panel-inner);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-danger-soft);
     color: var(--biliscript-reader-danger);
     font-size: var(--biliscript-font-size-sm);
@@ -724,7 +724,7 @@
   .biliscript-note-template-vars code {
     padding: 1px 8px;
     border-radius: var(--biliscript-radius-xs);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-surface-2);
     color: var(--biliscript-reader-muted);
     font-family: var(--biliscript-reader-font-mono);
@@ -871,7 +871,7 @@
     padding: 0;
     border: 0;
     border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: transparent;
     color: var(--biliscript-reader-faint);
     cursor: pointer;
@@ -921,11 +921,11 @@
     height: 32px;
     padding: 0 var(--biliscript-space-lg);
     border: 0;
-    border-radius: var(--btn-radius, var(--biliscript-radius-pill));
+    border-radius: var(--btn-radius);
     background: transparent;
     color: var(--biliscript-reader-muted);
     font: inherit;
-    font-size: var(--btn-font-size, var(--biliscript-font-size-base));
+    font-size: var(--btn-font-size);
     font-weight: 400;
     cursor: pointer;
     transition: transform 100ms ease-out, background 0.15s, color 0.15s;
@@ -960,9 +960,9 @@
     height: 28px;
     padding: 0 var(--biliscript-space-md);
     border: 1px solid transparent;
-    border-radius: var(--btn-radius, var(--biliscript-radius-pill));
+    border-radius: var(--btn-radius);
     background: var(--biliscript-reader-surface-2);
-    font-size: var(--btn-font-size, var(--biliscript-font-size-base));
+    font-size: var(--btn-font-size);
   }
 
   .biliscript-set-header-row .add-property-btn:hover:not(:disabled) {
@@ -993,7 +993,7 @@
     padding: 0;
     border: 0;
     border-radius: var(--biliscript-radius-xs);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: transparent;
     font: inherit;
     color: var(--biliscript-reader-faint);
@@ -1049,7 +1049,7 @@
     min-height: 32px;
     flex: 0 0 32px;
     box-sizing: border-box;
-    border-radius: var(--btn-radius, var(--biliscript-radius-pill));
+    border-radius: var(--btn-radius);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -1226,7 +1226,7 @@
     color: var(--biliscript-reader-muted);
     background: var(--biliscript-reader-surface-2);
     border-radius: var(--biliscript-radius-sm);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
   }
 
   .biliscript-agent-bridge-connection-copy {
@@ -1335,7 +1335,7 @@
     border: 1px solid var(--biliscript-reader-border);
     border-bottom-color: rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.22);
     border-radius: var(--biliscript-radius-sm);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-popover-bg);
     box-shadow:
     0 1px 0 rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.09),
@@ -1427,7 +1427,7 @@
     padding: 0;
     border: 0;
     border-radius: var(--biliscript-radius-sm);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;
@@ -1636,7 +1636,7 @@
     height: 32px;
     padding: 0;
     border: 0;
-    border-radius: var(--btn-radius, var(--biliscript-radius-pill));
+    border-radius: var(--btn-radius);
     background: transparent;
     color: var(--biliscript-reader-muted);
     cursor: pointer;

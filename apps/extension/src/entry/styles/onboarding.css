@@ -95,6 +95,7 @@ body.onboarding-page {
 }
 
 .onboarding-topbar::before {
+  --bs-scrim: var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-surface));
   content: "";
   position: absolute;
   inset: 0 0 calc(-1 * var(--biliscript-subpage-nav-fade, 20px)) 0;
@@ -103,11 +104,11 @@ body.onboarding-page {
   opacity: 0;
   background: linear-gradient(
     to bottom,
-    var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 0%,
-    var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 34%,
-    color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 94%, transparent) 52%,
-    color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 72%, transparent) 70%,
-    color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 34%, transparent) 86%,
+    var(--bs-scrim) 0%,
+    var(--bs-scrim) 34%,
+    color-mix(in srgb, var(--bs-scrim) 94%, transparent) 52%,
+    color-mix(in srgb, var(--bs-scrim) 72%, transparent) 70%,
+    color-mix(in srgb, var(--bs-scrim) 34%, transparent) 86%,
     transparent 100%
   );
   transition: opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
@@ -127,7 +128,7 @@ body.onboarding-page {
 .onboarding-logo {
   flex-shrink: 0;
   border-radius: var(--biliscript-radius-sm);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
 }
 
 .onboarding-brand-title {
@@ -229,15 +230,14 @@ body.onboarding-page {
   box-shadow: var(--biliscript-subpage-nav-btn-shadow, none);
   cursor: pointer;
   transition:
-    transform var(--biliscript-motion-duration-spring-bouncy, 480ms) var(--biliscript-motion-spring-bouncy, cubic-bezier(0.3, 1.2, 0.4, 1)),
+    transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy),
     background-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
     border-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .onboarding-icon-btn:hover:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+  .onboarding-icon-btn:hover:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
     background: var(--biliscript-reader-surface-2);
-    color: var(--biliscript-reader-text);
   }
 }
 
@@ -246,19 +246,19 @@ body.onboarding-page {
   outline-offset: 2px;
 }
 
-.onboarding-icon-btn:focus-visible:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+.onboarding-icon-btn:focus-visible:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
   background: var(--biliscript-reader-card);
 }
 
-.onboarding-icon-btn:active:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+.onboarding-icon-btn:active:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
   transform: scale(var(--biliscript-reader-press-scale, 0.97));
   transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
 }
 
 .onboarding-icon-btn:disabled:not([aria-busy="true"], [data-busy="1"]) {
   border-color: var(--btn-disabled-border, transparent);
-  background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg));
-  color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text));
+  background: var(--btn-disabled-bg);
+  color: var(--btn-disabled-text);
   box-shadow: var(--btn-disabled-shadow, none);
   opacity: 1;
   cursor: not-allowed;
@@ -337,7 +337,7 @@ body.onboarding-page {
   --onboarding-card-pad: var(--biliscript-space-xl);
   border: 1px solid var(--biliscript-reader-border);
   border-radius: var(--biliscript-radius-panel);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
   background: var(--biliscript-reader-card);
   box-shadow: var(--biliscript-reader-card-highlight, none);
   padding: var(--onboarding-card-pad);
@@ -384,7 +384,7 @@ body.onboarding-page {
   height: auto;
   aspect-ratio: 184 / 104;
   border-radius: max(0px, calc(var(--biliscript-radius-panel) - var(--onboarding-card-pad, var(--biliscript-space-md)) - 1px));
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
   background: var(--biliscript-reader-surface-2);
 }
 
@@ -422,7 +422,7 @@ body.onboarding-page {
 }
 
 .svg-popover {
-  fill: var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface));
+  fill: var(--biliscript-reader-popover-bg);
 }
 
 .svg-glass-card {
@@ -674,8 +674,8 @@ body.onboarding-page {
   padding: 0 var(--biliscript-space-xs);
   margin: -6px calc(var(--biliscript-space-xs) * -1);
   border-radius: var(--biliscript-radius-xs);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  color: var(--biliscript-reader-time-color, var(--biliscript-reader-accent));
+  corner-shape: var(--biliscript-corner-shape);
+  color: var(--biliscript-reader-time-color);
   font-size: var(--biliscript-font-size-base);
   text-decoration: none;
   transition: color var(--biliscript-reader-duration-fast) ease-out;
@@ -717,7 +717,7 @@ body.onboarding-page {
   padding: 0 12px;
   border: 1px solid var(--biliscript-reader-border);
   border-radius: var(--biliscript-radius-lg);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
   background: var(--biliscript-reader-surface);
   color: var(--biliscript-reader-text);
   font: inherit;
@@ -878,7 +878,7 @@ body.onboarding-page {
   padding: 8px 12px;
   border: 0;
   border-radius: max(0px, calc(var(--biliscript-radius-panel) - var(--onboarding-card-pad, var(--biliscript-space-xl)) - 1px));
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
   background: var(--biliscript-reader-surface-2);
   color: var(--biliscript-reader-muted);
   font-size: var(--biliscript-font-size-base);
@@ -970,7 +970,7 @@ body.onboarding-page {
   outline: 2px solid var(--biliscript-reader-accent);
   outline-offset: 2px;
   border-radius: var(--biliscript-radius-sm);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
 }
 
 .advanced-summary-meta {
@@ -1026,7 +1026,7 @@ body.onboarding-page {
   padding: 0;
   border: 0;
   border-radius: var(--biliscript-radius-md);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
   background: transparent;
   color: var(--biliscript-reader-faint);
   cursor: pointer;
@@ -1138,8 +1138,8 @@ body.onboarding-page {
   list-style: none;
   border: 1px solid var(--biliscript-reader-border);
   border-radius: var(--biliscript-radius-panel);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  background: var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface));
+  corner-shape: var(--biliscript-corner-shape);
+  background: var(--biliscript-reader-popover-bg);
   box-shadow: var(--biliscript-reader-shadow, 0 10px 24px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.12));
   transform-origin: top left;
   opacity: 1;
@@ -1233,7 +1233,7 @@ body.onboarding-page {
   top: -8px;
   z-index: 2;
   padding: 2px 2px var(--biliscript-space-sm);
-  background: var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface));
+  background: var(--biliscript-reader-popover-bg);
   list-style: none;
 }
 
@@ -1267,7 +1267,7 @@ body.onboarding-page {
   min-height: 36px;
   border: 0;
   border-radius: var(--biliscript-radius-panel-inner, 10px);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
   background: transparent;
   padding: 4px 12px;
   text-align: start;
@@ -1306,7 +1306,7 @@ body.onboarding-page {
 .model-picker-option[data-selected="true"],
 .onboarding-page .custom-select-option[data-selected="true"] {
   background: var(--biliscript-reader-accent-soft);
-  color: var(--biliscript-reader-time-color, var(--biliscript-reader-accent));
+  color: var(--biliscript-reader-time-color);
 }
 
 .model-picker-message,
@@ -1567,7 +1567,7 @@ body.onboarding-page {
 }
 
 .cta-text-link:hover {
-  color: var(--biliscript-reader-time-color, var(--biliscript-reader-accent));
+  color: var(--biliscript-reader-time-color);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1576,7 +1576,7 @@ body.onboarding-page {
   outline: 2px solid var(--biliscript-reader-accent);
   outline-offset: 2px;
   border-radius: var(--biliscript-radius-sm);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
 }
 
 .onboarding-footer {
@@ -1601,7 +1601,7 @@ body.onboarding-page {
   min-height: 32px;
   padding: 0 var(--biliscript-space-xs);
   border-radius: var(--biliscript-radius-xs);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
   color: var(--biliscript-reader-muted);
   text-decoration: none;
   font-size: var(--biliscript-font-size-base);
@@ -1609,7 +1609,7 @@ body.onboarding-page {
 }
 
 .onboarding-footer a:hover {
-  color: var(--biliscript-reader-time-color, var(--biliscript-reader-accent));
+  color: var(--biliscript-reader-time-color);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1633,9 +1633,9 @@ body.onboarding-page {
   transform: translate(-50%, -50%);
   width: min(420px, calc(100vw - 32px));
   border-radius: var(--biliscript-radius-panel);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
   border: 1px solid var(--biliscript-reader-border);
-  background: var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface));
+  background: var(--biliscript-reader-popover-bg);
   box-shadow: var(--biliscript-reader-shadow);
   padding: var(--biliscript-space-xl);
 }
@@ -1712,7 +1712,7 @@ body.onboarding-page {
 }
 
 .key-guide-dialog {
-  --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface));
+  --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-popover-bg);
   margin: auto;
   padding: 0;
   width: min(760px, calc(100vw - 32px));
@@ -1720,8 +1720,8 @@ body.onboarding-page {
   max-height: min(86dvh, 820px);
   border: 1px solid var(--biliscript-reader-border);
   border-radius: var(--biliscript-radius-panel);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  background: var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface));
+  corner-shape: var(--biliscript-corner-shape);
+  background: var(--biliscript-reader-popover-bg);
   color: var(--biliscript-reader-text);
   box-shadow: var(--biliscript-reader-shadow);
   overflow: hidden;
@@ -1775,7 +1775,7 @@ body.onboarding-page {
   :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) :is(.model-picker-dropdown, .custom-select-dropdown, .confirm-dialog, .key-guide-dialog) {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-    background: var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface));
+    background: var(--biliscript-reader-popover-bg);
     border: 1px solid var(--biliscript-reader-border);
   }
 }
@@ -1794,6 +1794,7 @@ body.onboarding-page {
 }
 
 .key-guide-top::after {
+  --bs-scrim: var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-popover-bg));
   content: "";
   position: absolute;
   left: 0;
@@ -1804,11 +1805,11 @@ body.onboarding-page {
   opacity: 0;
   background: linear-gradient(
     to bottom,
-    var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface))) 0%,
-    var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface))) 14%,
-    color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface))) 94%, transparent) 34%,
-    color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface))) 72%, transparent) 58%,
-    color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface))) 34%, transparent) 80%,
+    var(--bs-scrim) 0%,
+    var(--bs-scrim) 14%,
+    color-mix(in srgb, var(--bs-scrim) 94%, transparent) 34%,
+    color-mix(in srgb, var(--bs-scrim) 72%, transparent) 58%,
+    color-mix(in srgb, var(--bs-scrim) 34%, transparent) 80%,
     transparent 100%
   );
   transition: opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
@@ -1887,7 +1888,7 @@ body.onboarding-page {
 
 .key-guide-tab[aria-selected="true"] {
   background: var(--biliscript-reader-accent-soft, var(--biliscript-reader-fill-hover));
-  color: var(--biliscript-reader-time-color, var(--biliscript-reader-accent));
+  color: var(--biliscript-reader-time-color);
   font-weight: 600;
 }
 
@@ -1976,7 +1977,7 @@ body.onboarding-page {
   height: 24px;
   border-radius: var(--biliscript-radius-pill);
   background: var(--biliscript-reader-accent-soft, var(--biliscript-reader-fill-hover));
-  color: var(--biliscript-reader-time-color, var(--biliscript-reader-accent));
+  color: var(--biliscript-reader-time-color);
   font-size: var(--biliscript-font-size-base);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
@@ -2009,14 +2010,14 @@ body.onboarding-page {
   outline: 2px solid var(--biliscript-reader-accent);
   outline-offset: 2px;
   border-radius: var(--biliscript-radius-xs);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
 }
 
 .key-guide-figure {
   margin: 0;
   padding: var(--biliscript-space-md);
   border-radius: var(--biliscript-radius-lg);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
   border: 1px solid var(--biliscript-reader-border);
   background: var(--biliscript-reader-surface-2, var(--biliscript-reader-surface));
   display: flex;
@@ -2029,7 +2030,7 @@ body.onboarding-page {
   display: inline-block;
   max-width: 100%;
   border-radius: var(--biliscript-radius-md);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  corner-shape: var(--biliscript-corner-shape);
   overflow: hidden;
   box-shadow: 0 2px 10px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.08);
 }
@@ -2204,7 +2205,7 @@ body.onboarding-page {
   .onboarding-topbar::before,
   .key-guide-top::after,
   .onboarding-icon-btn,
-  .onboarding-icon-btn:active:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]),
+  .onboarding-icon-btn:active,
   .advanced-summary-title::before,
   .model-picker-toggle svg,
   .model-picker-dropdown,
@@ -2228,7 +2229,7 @@ body.onboarding-page {
 
   .onboarding-page :is(.custom-select-trigger:active, .custom-select-dropdown[hidden], .custom-select-option:active),
   .onboarding-page .custom-select-dropdown,
-  .onboarding-icon-btn:active:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]),
+  .onboarding-icon-btn:active,
   .key-visibility-btn:active:not(:disabled),
   .inline-action-btn:active:not(:disabled),
   .btn-primary:active:not(:disabled),

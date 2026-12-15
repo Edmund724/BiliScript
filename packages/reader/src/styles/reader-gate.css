@@ -323,7 +323,7 @@ body[data-biliscript-reader-mode="1"],
   --btn-primary-hover-bg: var(--biliscript-reader-accent);
   --btn-tinted-bg: color-mix(in oklab, var(--biliscript-reader-accent) 12%, transparent);
   --btn-tinted-hover-bg: color-mix(in oklab, var(--biliscript-reader-accent) 18%, transparent);
-  --btn-tinted-text: var(--biliscript-reader-time-color, var(--biliscript-reader-accent));
+  --btn-tinted-text: var(--biliscript-reader-time-color);
 
   --btn-secondary-bg: var(--biliscript-reader-surface-2);
   --btn-secondary-text: var(--biliscript-reader-muted);
@@ -900,7 +900,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     margin-bottom: 12px;
     box-shadow: var(--biliscript-reader-card-highlight);
     border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
   }
 
   :scope#biliscript-reading-view :is(.biliscript-reading-ov-chapter:hover, .biliscript-reading-ov-quote:hover) {
@@ -922,7 +922,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view :is(.biliscript-reading-placeholder, .biliscript-reading-ov-empty-card, .biliscript-reading-empty) {
     border: none;
     border-radius: var(--biliscript-radius-xl);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     box-shadow: var(--biliscript-reader-card-highlight);
   }
 
@@ -989,7 +989,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view .provider-editor-dialog select {
     border: none;
     border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     box-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
   }
 
@@ -1023,7 +1023,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-glass-solid-bg, var(--biliscript-reader-card));
     border: none;
     border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-glass-solid-bg, var(--biliscript-reader-card));
     -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
     backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
@@ -1039,7 +1039,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-surface);
     border: none;
     border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -1280,7 +1280,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 
   :scope#biliscript-reading-view .biliscript-reading-explain-card-dialog {
     border-radius: var(--biliscript-radius-xl);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
     box-shadow: var(--biliscript-reader-shadow), var(--biliscript-reader-fine-border);
   }
 
@@ -1528,14 +1528,14 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 
   :scope#biliscript-reading-view :is(.biliscript-reading-item, .biliscript-reading-ov-chapter, .biliscript-reading-ov-quote, .biliscript-reading-placeholder, .biliscript-reading-ov-empty-card, .biliscript-reading-empty, .chat-msg-user-body, .chat-search-card) {
     border-radius: var(--biliscript-radius-xl);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
   }
 
   :scope#biliscript-reading-view :is(.biliscript-reading-search, .biliscript-set-input),
   :scope#biliscript-reading-view :is(.provider-editor-dialog input[type="text"], .provider-editor-dialog input[type="password"], .provider-editor-fetch-dialog input[type="text"]),
   :scope#biliscript-reading-view .provider-editor-dialog select {
     border-radius: var(--biliscript-radius-2xl);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    corner-shape: var(--biliscript-corner-shape);
   }
 
   :scope#biliscript-reading-view .chat-thinking-track.is-sparkle .chat-thinking-energy {

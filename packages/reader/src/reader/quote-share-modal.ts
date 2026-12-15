@@ -876,9 +876,9 @@ function buildModalHtml(): string {
   return `
     <div class="biliscript-quote-share-mask" data-action="close"></div>
     <section class="biliscript-quote-share-dialog" role="dialog" aria-modal="true" aria-label="分享金句卡片" tabindex="-1">
-      <header class="biliscript-quote-share-header">
-        <h3 class="biliscript-quote-share-title">分享金句卡片</h3>
-        <button type="button" class="biliscript-quote-share-close" data-action="close" aria-label="关闭" title="关闭">
+      <header class="biliscript-quote-share-header biliscript-subpage-nav-bar biliscript-subpage-nav-bar--close-only">
+        <h3 class="biliscript-quote-share-title biliscript-subpage-nav-title">分享金句卡片</h3>
+        <button type="button" class="biliscript-quote-share-close biliscript-subpage-nav-btn" data-action="close" aria-label="关闭" title="关闭">
           ${READING_CLOSE_ICON}
         </button>
       </header>

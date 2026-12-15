@@ -9,11 +9,11 @@ export const EXTERNAL_LINK_SVG = renderUiIcon("externalLink", { className: "bili
 
 export function buildSettingsNavBarHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
-  return `    <div class="biliscript-settings-nav-bar">
-      <button id="${ids.readingSettingsBackBtn}" type="button" class="biliscript-reading-icon-btn biliscript-reading-settings-back-btn" title="返回" aria-label="返回">
+  return `    <div class="biliscript-settings-nav-bar biliscript-subpage-nav-bar biliscript-subpage-nav-bar--s0">
+      <button id="${ids.readingSettingsBackBtn}" type="button" class="biliscript-reading-icon-btn biliscript-reading-settings-back-btn biliscript-subpage-nav-btn biliscript-subpage-nav-leading" title="返回" aria-label="返回">
         ${READING_HEADER_ICONS.back}
       </button>
-      <span id="${ids.settingsTitle}" class="biliscript-settings-nav-title">设置</span>
+      <span id="${ids.settingsTitle}" class="biliscript-settings-nav-title biliscript-subpage-nav-title">设置</span>
     </div>`;
 }
 

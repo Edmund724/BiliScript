@@ -238,6 +238,7 @@ describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-fetch-dialog")).toContain(
       "--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-surface)"
     );
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-fetch-head::before")).toContain("display: none");
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-fetch-list")).toContain(
       "scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px)"
     );
