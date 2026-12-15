@@ -541,5 +541,98 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
         ).toBeGreaterThanOrEqual(s.minAccentContrast);
       }
     });
+
+    it("四象限分段激活浅底（accentSoft）与 --btn-tinted-text 满足 WCAG AA ≥ 4.5:1 对比度", () => {
+      const map = parsePrimitiveMap();
+
+      const oklabToLinearRgb = (L: number, a: number, b: number): [number, number, number] => {
+        const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+        const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+        const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+        const l = l_ * l_ * l_;
+        const m = m_ * m_ * m_;
+        const s = s_ * s_ * s_;
+        const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+        return [
+          clamp01(+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+          clamp01(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+          clamp01(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
+        ];
+      };
+
+      const toOklab = (token: string): [number, number, number] => {
+        const { L, C, H } = resolveOklch(map, token);
+        const rad = (H * Math.PI) / 180;
+        return [L, C * Math.cos(rad), C * Math.sin(rad)];
+      };
+
+      const linearToSrgb = (c: number) =>
+        c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+      const srgbToLinear = (c: number) =>
+        c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      const relLum = ([r, g, b]: [number, number, number]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+      const compositeOver = (
+        fgRgb: [number, number, number],
+        alpha: number,
+        bgRgb: [number, number, number]
+      ): [number, number, number] => [
+        srgbToLinear(alpha * linearToSrgb(fgRgb[0]) + (1 - alpha) * linearToSrgb(bgRgb[0])),
+        srgbToLinear(alpha * linearToSrgb(fgRgb[1]) + (1 - alpha) * linearToSrgb(bgRgb[1])),
+        srgbToLinear(alpha * linearToSrgb(fgRgb[2]) + (1 - alpha) * linearToSrgb(bgRgb[2]))
+      ];
+
+      const mixOklab = (tokenA: string, weightA: number, tokenB: string): [number, number, number] => {
+        const [La, aa, ba] = toOklab(tokenA);
+        const [Lb, ab, bb] = toOklab(tokenB);
+        const weightB = 1 - weightA;
+        return oklabToLinearRgb(La * weightA + Lb * weightB, aa * weightA + ab * weightB, ba * weightA + bb * weightB);
+      };
+
+      const tokenLinear = (token: string): [number, number, number] => oklabToLinearRgb(...toOklab(token));
+
+      const cases: Array<{
+        name: string;
+        fg: [number, number, number];
+        tint: string;
+        alpha: number;
+        trackSurface: string;
+      }> = [
+        {
+          name: "Flyme Light",
+          fg: tokenLinear("--biliscript-primitive-color-blue-600"),
+          tint: "--biliscript-primitive-color-blue-500",
+          alpha: 0.12,
+          trackSurface: "--biliscript-primitive-color-white"
+        },
+        {
+          name: "Flyme Dark",
+          fg: mixOklab("--biliscript-primitive-color-blue-400", 0.55, "--biliscript-primitive-color-dark-gray-100"),
+          tint: "--biliscript-primitive-color-blue-400",
+          alpha: 0.16,
+          trackSurface: "--biliscript-primitive-color-dark-gray-900"
+        },
+        {
+          name: "Editorial Light",
+          fg: tokenLinear("--biliscript-primitive-color-terracotta-600"),
+          tint: "--biliscript-primitive-color-terracotta-500",
+          alpha: 0.10,
+          trackSurface: "--biliscript-primitive-surface-paper-elevated"
+        },
+        {
+          name: "Editorial Dark",
+          fg: mixOklab("--biliscript-primitive-color-terracotta-400", 0.55, "--biliscript-primitive-color-charcoal-100"),
+          tint: "--biliscript-primitive-color-terracotta-400",
+          alpha: 0.16,
+          trackSurface: "--biliscript-primitive-color-charcoal-900"
+        }
+      ];
+
+      for (const c of cases) {
+        const pillBg = compositeOver(tokenLinear(c.tint), c.alpha, tokenLinear(c.trackSurface));
+        const ratio = contrastRatio(relLum(c.fg), relLum(pillBg));
+        expect(ratio, `${c.name}: --btn-tinted-text on accentSoft pill 必须 ≥ 4.5:1`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
   });
 });

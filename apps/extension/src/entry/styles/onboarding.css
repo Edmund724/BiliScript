@@ -306,7 +306,7 @@ body.onboarding-page {
 
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .onboarding-card {
   border-color: transparent;
-  box-shadow: var(--biliscript-reader-card-highlight), var(--biliscript-reader-fine-border);
+  box-shadow: var(--biliscript-reader-card-highlight);
 }
 
 .onboarding-visual-grid {
@@ -1378,7 +1378,7 @@ body.onboarding-page {
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) :is(.btn-secondary, .key-visibility-btn) {
   border-color: transparent;
   background: var(--biliscript-reader-card);
-  box-shadow: var(--biliscript-reader-card-highlight), var(--biliscript-reader-fine-border);
+  box-shadow: var(--biliscript-reader-card-highlight);
 }
 
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) :is(.btn-secondary:hover:not(:disabled), .key-visibility-btn:hover:not(:disabled)) {

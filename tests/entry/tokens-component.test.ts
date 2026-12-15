@@ -65,7 +65,7 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(block).toContain("--pill-track-shadow:");
       expect(block).toContain("--pill-indicator-bg: var(--biliscript-reader-card)");
       expect(block).toContain("--pill-indicator-glass-bg:");
-      expect(block).toContain("--pill-active-text: var(--biliscript-reader-text)");
+      expect(block).toContain("--pill-active-text: var(--btn-tinted-text)");
       expect(block).toContain("--pill-indicator-shadow:");
       expect(block).toContain("--pill-gap: var(--biliscript-space-sm)");
       expect(block).toContain("--pill-pad-x: var(--biliscript-space-xs)");
@@ -143,12 +143,15 @@ describe("Component Tokens: 组件层契约测试", () => {
       const block = BASE_GATE();
 
       expect(block).toContain("--toggle-track-radius: var(--biliscript-radius-pill)");
-      expect(block).toContain("--toggle-track-bg-off: var(--biliscript-reader-surface-3)");
+      expect(block).toContain("--toggle-track-bg-off: var(--biliscript-primitive-color-white)");
+      expect(block).toContain("--toggle-track-border-off:");
       expect(block).toContain("--toggle-track-bg-on: var(--biliscript-reader-accent)");
       expect(block).toContain("--toggle-focus-ring: 0 0 0 2px var(--biliscript-reader-accent-soft)");
       expect(block).toContain("--toggle-thumb-radius: var(--biliscript-radius-circle)");
       expect(block).toContain("--toggle-thumb-bg: var(--biliscript-primitive-color-white)");
       expect(block).toContain("--toggle-thumb-shadow:");
+      expect(block).toContain("--slider-track-bg: var(--biliscript-reader-surface-2)");
+      expect(block).toContain("--slider-thumb-bg: var(--biliscript-primitive-color-white)");
     });
 
     it("toggle-switch.css 消费组件 Token 与语义 Token", () => {
@@ -158,6 +161,7 @@ describe("Component Tokens: 组件层契约测试", () => {
 
       expect(css).toMatch(/background:\s*var\(--toggle-track-bg-off/);
       expect(css).toMatch(/background:\s*var\(--toggle-track-bg-on/);
+      expect(css).toMatch(/inset 0 0 0 1px var\(--toggle-track-border-off/);
 
       expect(css).toMatch(/border-radius:\s*var\(--toggle-thumb-radius/);
       expect(css).toMatch(/background:\s*var\(--toggle-thumb-bg/);

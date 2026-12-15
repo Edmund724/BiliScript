@@ -823,4 +823,133 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       raf.restore();
     }
   });
+
+  it("WebGL 场景保留显式 transparent 轨道，且前景纹理使用激活标签 tinted 前景色", () => {
+    const raf = createFakeRaf();
+    const fillCalls: string[] = [];
+    const textFillCalls: Array<{ text: string; fillStyle: string }> = [];
+
+    const fakeGl = {
+      VERTEX_SHADER: 0x8b31,
+      FRAGMENT_SHADER: 0x8b30,
+      COMPILE_STATUS: 0x8b81,
+      LINK_STATUS: 0x8b82,
+      DEPTH_TEST: 0x0b71,
+      BLEND: 0x0be2,
+      TEXTURE0: 0x84c0,
+      TEXTURE1: 0x84c1,
+      TEXTURE_2D: 0x0de1,
+      UNPACK_FLIP_Y_WEBGL: 0x9240,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      CLAMP_TO_EDGE: 0x812f,
+      LINEAR: 0x2601,
+      RGBA: 0x1908,
+      UNSIGNED_BYTE: 0x1401,
+      COLOR_BUFFER_BIT: 0x4000,
+      TRIANGLES: 0x0004,
+      createShader: vi.fn(() => ({})),
+      shaderSource: vi.fn(),
+      compileShader: vi.fn(),
+      getShaderParameter: vi.fn(() => true),
+      deleteShader: vi.fn(),
+      createProgram: vi.fn(() => ({})),
+      attachShader: vi.fn(),
+      linkProgram: vi.fn(),
+      getProgramParameter: vi.fn(() => true),
+      deleteProgram: vi.fn(),
+      createVertexArray: vi.fn(() => ({})),
+      deleteVertexArray: vi.fn(),
+      getUniformLocation: vi.fn(() => ({})),
+      disable: vi.fn(),
+      createTexture: vi.fn(() => ({})),
+      deleteTexture: vi.fn(),
+      bindTexture: vi.fn(),
+      pixelStorei: vi.fn(),
+      texParameteri: vi.fn(),
+      texImage2D: vi.fn(),
+      viewport: vi.fn(),
+      clearColor: vi.fn(),
+      clear: vi.fn(),
+      useProgram: vi.fn(),
+      bindVertexArray: vi.fn(),
+      activeTexture: vi.fn(),
+      uniform1i: vi.fn(),
+      uniform1f: vi.fn(),
+      uniform2f: vi.fn(),
+      uniform3f: vi.fn(),
+      drawArrays: vi.fn(),
+      getExtension: vi.fn(() => null)
+    };
+
+    const createFake2d = () => {
+      const ctx = {
+        save: vi.fn(),
+        restore: vi.fn(),
+        scale: vi.fn(),
+        fillRect: vi.fn(),
+        beginPath: vi.fn(),
+        moveTo: vi.fn(),
+        arcTo: vi.fn(),
+        closePath: vi.fn(),
+        fill: vi.fn(() => {
+          fillCalls.push(ctx.fillStyle);
+        }),
+        stroke: vi.fn(),
+        fillText: vi.fn((text: string) => {
+          textFillCalls.push({ text, fillStyle: ctx.fillStyle });
+        }),
+        getImageData: vi.fn(() => ({ data: new Uint8ClampedArray([225, 238, 252, 255]) })),
+        fillStyle: "",
+        strokeStyle: "",
+        lineWidth: 1,
+        font: "",
+        textAlign: "center",
+        textBaseline: "middle"
+      };
+      return ctx;
+    };
+
+    const getContextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockImplementation(((type: string) => {
+        if (type === "webgl2") return fakeGl;
+        if (type === "2d") return createFake2d();
+        return null;
+      }) as unknown as HTMLCanvasElement["getContext"]);
+
+    const { root, tablist, buttons } = mountFixture({ palette: "flyme", theme: "light" });
+    root.style.color = "rgb(20, 23, 28)";
+    tablist.style.backgroundColor = "transparent";
+    buttons[0]!.style.color = "rgb(24, 95, 183)";
+    buttons[1]!.style.color = "rgb(24, 95, 183)";
+    let activeIndex = 0;
+
+    const handle = attachSegmentedControl({
+      tablist,
+      getTabs: () => buttons,
+      getActiveIndex: () => activeIndex,
+      onSelect: (idx) => {
+        activeIndex = idx;
+      }
+    });
+
+    try {
+      activeIndex = 1;
+      handle.sync({ animate: true });
+      raf.step(16);
+
+      expect(fillCalls).toEqual([]);
+      const bgTextDraws = textFillCalls.slice(0, 3);
+      const fgTextDraws = textFillCalls.slice(3, 6);
+      expect(bgTextDraws.every((entry) => entry.fillStyle === "rgb(20, 23, 28)")).toBe(true);
+      expect(fgTextDraws.every((entry) => entry.fillStyle === "rgb(24, 95, 183)")).toBe(true);
+    } finally {
+      handle.destroy();
+      getContextSpy.mockRestore();
+      raf.restore();
+    }
+  });
 });

@@ -35,6 +35,7 @@ export function syncRangeProgress(input: HTMLInputElement | null | undefined): v
   const val = Number(input.value) || min;
   const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
   input.style.setProperty("--range-progress", `${pct}%`);
+  input.style.setProperty("--range-ratio", String(pct / 100));
 }
 
 export function initRangeSlider(input: HTMLInputElement | null | undefined): void {

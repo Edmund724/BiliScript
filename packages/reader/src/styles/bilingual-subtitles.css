@@ -248,14 +248,19 @@
   padding: 0;
   border: 0;
   border-radius: var(--toggle-track-radius, var(--biliscript-radius-pill));
-  background: var(--biliscript-reader-surface-3);
+  background: var(--toggle-track-bg-off, var(--biliscript-primitive-color-white));
+  box-shadow: inset 0 0 0 1px var(--toggle-track-border-off, transparent);
   cursor: pointer;
-  transition: background-color var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
+  transition:
+    background-color var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1)),
+    box-shadow var(--biliscript-motion-duration-spring-crisp, 320ms) var(--biliscript-motion-spring-crisp, cubic-bezier(0.32, 0.72, 0, 1));
 }
 
 #biliscript-reading-view .biliscript-bilingual-switch:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft);
+  box-shadow:
+    inset 0 0 0 1px var(--toggle-track-border-off, transparent),
+    var(--toggle-focus-ring, 0 0 0 2px var(--biliscript-reader-accent-soft));
 }
 
 #biliscript-reading-view .biliscript-bilingual-switch::after {
@@ -275,7 +280,12 @@
 }
 
 #biliscript-reading-view .biliscript-bilingual-switch[data-on="true"] {
-  background: var(--biliscript-reader-accent);
+  background: var(--toggle-track-bg-on, var(--biliscript-reader-accent));
+  box-shadow: none;
+}
+
+#biliscript-reading-view .biliscript-bilingual-switch[data-on="true"]:focus-visible {
+  box-shadow: var(--toggle-focus-ring, 0 0 0 2px var(--biliscript-reader-accent-soft));
 }
 
 #biliscript-reading-view .biliscript-bilingual-switch[data-on="true"]::after {

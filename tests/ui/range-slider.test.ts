@@ -35,18 +35,21 @@ describe("range-slider", () => {
     document.body.innerHTML = "";
   });
 
-  it("syncRangeProgress 与 initRangeSlider 计算并同步 --range-progress", () => {
+  it("syncRangeProgress 与 initRangeSlider 计算并同步 --range-progress 与 --range-ratio", () => {
     const { input } = mountSliderDom({ min: 0, max: 200, value: 50 });
     initRangeSlider(input);
     expect(input.style.getPropertyValue("--range-progress")).toBe("25%");
+    expect(input.style.getPropertyValue("--range-ratio")).toBe("0.25");
 
     input.value = "150";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     expect(input.style.getPropertyValue("--range-progress")).toBe("75%");
+    expect(input.style.getPropertyValue("--range-ratio")).toBe("0.75");
 
     input.value = "200";
     syncRangeProgress(input);
     expect(input.style.getPropertyValue("--range-progress")).toBe("100%");
+    expect(input.style.getPropertyValue("--range-ratio")).toBe("1");
   });
 
   it("bindResettableRangeSlider：初始水合、input 预览、change 提交与 reset 完整闭环", () => {

@@ -380,10 +380,24 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       indicatorStyle.backgroundColor !== "transparent"
         ? indicatorStyle.backgroundColor
         : dark
-          ? "rgba(255, 255, 255, 0.13)"
-          : "rgba(15, 23, 42, 0.08)";
-    const activeTab = m.tabs[resolveClampedActiveIndex(m.tabs.length)] ?? m.tabs[0];
+          ? "rgba(61, 155, 255, 0.16)"
+          : "rgba(0, 108, 216, 0.12)";
+    const rawTrackBg = trackStyle.backgroundColor?.trim() ?? "";
+    const isExplicitTransparentTrack =
+      rawTrackBg === "transparent" || rawTrackBg === "rgba(0, 0, 0, 0)";
+    const resolvedTrackFill = isExplicitTransparentTrack
+      ? "transparent"
+      : rawTrackBg
+        ? rawTrackBg
+        : dark
+          ? "rgb(24, 27, 31)"
+          : "rgb(255, 255, 255)";
+    const activeTab =
+      m.tabs.find((tab) => tab.classList.contains("is-seg-preview")) ??
+      m.tabs[resolveClampedActiveIndex(m.tabs.length)] ??
+      m.tabs[0];
     if (!activeTab) {
+      const fallbackText = dark ? "rgb(234, 236, 239)" : "rgb(11, 12, 16)";
       return {
         trackWidth: m.trackWidth,
         trackHeight: m.trackHeight,
@@ -393,9 +407,10 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
         fontSizePx: 14,
         dark,
         font: "600 14px sans-serif",
-        textColor: dark ? "rgb(234, 236, 239)" : "rgb(11, 12, 16)",
-        trackFill: dark ? "rgba(255, 255, 255, 0.06)" : "rgba(255, 255, 255, 0.85)",
-        trackStroke: dark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.08)",
+        textColor: fallbackText,
+        activeTextColor: fallbackText,
+        trackFill: resolvedTrackFill,
+        trackStroke: dark ? "rgba(255, 255, 255, 0.10)" : "rgba(20, 23, 28, 0.10)",
         restIndicatorFill,
         backdropColor: resolveBackdropColor(tablist, currentWin, dark),
         tabs: []
@@ -414,18 +429,14 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       rootColor ||
       tabStyle.color ||
       (dark ? "rgb(234, 236, 239)" : "rgb(11, 12, 16)");
-    const trackFill =
-      trackStyle.backgroundColor && trackStyle.backgroundColor !== "rgba(0, 0, 0, 0)"
-        ? trackStyle.backgroundColor
-        : dark
-          ? "rgba(255, 255, 255, 0.06)"
-          : "rgba(255, 255, 255, 0.85)";
+    const activeTextColor = tabStyle.color || textColor;
+    const trackFill = resolvedTrackFill;
     const trackStroke =
       trackStyle.borderTopColor && trackStyle.borderTopWidth !== "0px"
         ? trackStyle.borderTopColor
         : dark
-          ? "rgba(255, 255, 255, 0.09)"
-          : "rgba(15, 23, 42, 0.08)";
+          ? "rgba(255, 255, 255, 0.10)"
+          : "rgba(20, 23, 28, 0.10)";
     const parsedRadius = parseFloat(trackStyle.borderTopLeftRadius);
     const trackRadius = Number.isFinite(parsedRadius) && parsedRadius > 0
       ? Math.min(parsedRadius, m.trackHeight * 0.5)
@@ -449,6 +460,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       dark,
       font: `${fontWeight} ${fontSize} ${fontFamily}`,
       textColor,
+      activeTextColor,
       trackFill,
       trackStroke,
       restIndicatorFill,

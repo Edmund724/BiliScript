@@ -375,6 +375,7 @@
   }
 
   .agent-bridge-install-tabs {
+    --pill-track-bg: transparent;
     --biliscript-tab-gap: 4px;
     --biliscript-tab-pad-x: 4px;
     --biliscript-tab-pad-y: 4px;
@@ -826,8 +827,8 @@
 
   .provider-row-dot {
     flex: 0 0 auto;
-    width: 8px;
-    height: 8px;
+    width: 6px;
+    height: 6px;
     border-radius: var(--biliscript-radius-circle);
     background: var(--biliscript-reader-faint);
   }
@@ -1117,32 +1118,42 @@
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    border-radius: var(--chip-radius, var(--biliscript-radius-pill));
-    background: var(--biliscript-reader-surface-3);
-    color: var(--biliscript-reader-accent);
+    background: transparent;
+    color: var(--btn-tinted-text, var(--biliscript-reader-accent));
     text-align: center;
     box-sizing: border-box;
   }
 
   .biliscript-range-input {
+    --slider-h: 20px;
     -webkit-appearance: none;
     appearance: none;
     width: 120px;
     min-width: 120px;
     max-width: 120px;
     flex: 0 0 120px;
-    height: 6px;
+    height: var(--slider-h);
     margin: 0;
     padding: 0;
     box-sizing: border-box;
     border-radius: var(--biliscript-radius-pill);
-    background: linear-gradient(
-    to right,
-    var(--biliscript-reader-accent) 0%,
-    var(--biliscript-reader-accent) var(--range-progress, 0%),
-    var(--biliscript-reader-track, rgba(var(--biliscript-primitive-color-black-rgb), 0.1)) var(--range-progress, 0%),
-    var(--biliscript-reader-track, rgba(var(--biliscript-primitive-color-black-rgb), 0.1)) 100%
-    );
+    background-color: var(--slider-track-bg, var(--biliscript-reader-surface-2));
+    background-image:
+      linear-gradient(
+        to right,
+        var(--biliscript-reader-accent) 0%,
+        var(--biliscript-reader-accent) var(--range-progress, 0%),
+        transparent var(--range-progress, 0%),
+        transparent 100%
+      ),
+      linear-gradient(
+        to right,
+        var(--biliscript-reader-accent),
+        var(--biliscript-reader-accent)
+      );
+    background-position: calc(var(--slider-h) * 0.5) 0, 0 0;
+    background-size: calc(100% - var(--slider-h)) 100%, calc(var(--slider-h) * 0.5 + 0.5px) 100%;
+    background-repeat: no-repeat;
     outline: none;
     cursor: pointer;
   }
@@ -1152,30 +1163,43 @@
     cursor: not-allowed;
   }
 
+  .biliscript-range-input::-webkit-slider-runnable-track {
+    height: var(--slider-h);
+    border: 0;
+    border-radius: var(--biliscript-radius-pill);
+    background: transparent;
+  }
+
   .biliscript-range-input::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 16px;
-    height: 16px;
+    box-sizing: border-box;
+    width: var(--slider-h);
+    height: var(--slider-h);
+    margin-top: 0;
     border-radius: var(--biliscript-radius-circle);
-    background: var(--biliscript-reader-accent);
-    border: 2px solid var(--biliscript-reader-surface);
-    box-shadow: 0 1px 4px rgba(var(--biliscript-primitive-color-black-rgb), 0.22);
+    background: var(--slider-thumb-bg, var(--biliscript-primitive-color-white));
+    border: 3px solid var(--biliscript-reader-accent);
+    box-shadow: none;
     cursor: pointer;
-    transition: transform 0.12s ease;
+    transition: border-width 120ms ease-out;
   }
 
-  .biliscript-range-input::-webkit-slider-thumb:hover {
-    transform: scale(1.15);
+  .biliscript-range-input:not(:disabled):hover::-webkit-slider-thumb {
+    border-width: 2.5px;
+  }
+
+  .biliscript-range-input:not(:disabled):active::-webkit-slider-thumb {
+    border-width: 2px;
   }
 
   .biliscript-range-input:focus-visible {
     outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
-    outline-offset: 4px;
+    outline-offset: 3px;
   }
 
   .biliscript-range-input::-moz-range-track {
-    height: 6px;
+    height: var(--slider-h);
     border: 0;
     border-radius: var(--biliscript-radius-pill);
     background: transparent;
@@ -1183,23 +1207,22 @@
 
   .biliscript-range-input::-moz-range-thumb {
     box-sizing: border-box;
-    width: 16px;
-    height: 16px;
+    width: var(--slider-h);
+    height: var(--slider-h);
     border-radius: var(--biliscript-radius-circle);
-    background: var(--biliscript-reader-accent);
-    border: 2px solid var(--biliscript-reader-surface);
-    box-shadow: 0 1px 4px rgba(var(--biliscript-primitive-color-black-rgb), 0.22);
+    background: var(--slider-thumb-bg, var(--biliscript-primitive-color-white));
+    border: 3px solid var(--biliscript-reader-accent);
+    box-shadow: none;
     cursor: pointer;
-    transition: transform 0.12s ease;
+    transition: border-width 120ms ease-out;
   }
 
-  .biliscript-range-input::-moz-range-thumb:hover {
-    transform: scale(1.15);
+  .biliscript-range-input:not(:disabled):hover::-moz-range-thumb {
+    border-width: 2.5px;
   }
 
-  .biliscript-range-input:focus-visible::-webkit-slider-thumb,
-  .biliscript-range-input:focus-visible::-moz-range-thumb {
-    box-shadow: 0 0 0 3px var(--biliscript-reader-accent-soft), 0 1px 4px rgba(var(--biliscript-primitive-color-black-rgb), 0.22);
+  .biliscript-range-input:not(:disabled):active::-moz-range-thumb {
+    border-width: 2px;
   }
 
   .biliscript-agent-bridge-connection {

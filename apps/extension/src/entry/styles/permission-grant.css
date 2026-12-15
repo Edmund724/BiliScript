@@ -79,7 +79,7 @@ body.grant-page {
 
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .grant-shell {
   border-color: transparent;
-  box-shadow: var(--biliscript-reader-card-highlight), var(--biliscript-reader-fine-border);
+  box-shadow: var(--biliscript-reader-card-highlight);
 }
 
 .grant-brand {
@@ -230,7 +230,7 @@ body.grant-page {
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .grant-btn-secondary {
   border-color: transparent;
   background: var(--biliscript-reader-card);
-  box-shadow: var(--biliscript-reader-card-highlight), var(--biliscript-reader-fine-border);
+  box-shadow: var(--biliscript-reader-card-highlight);
 }
 
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .grant-btn-secondary:hover:not(:disabled) {

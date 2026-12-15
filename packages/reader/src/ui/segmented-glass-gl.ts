@@ -23,6 +23,7 @@ export interface SegmentedGlassScene {
   dark: boolean;
   font: string;
   textColor: string;
+  activeTextColor?: string;
   trackFill: string;
   trackStroke: string;
   restIndicatorFill: string;
@@ -249,9 +250,18 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
-function drawTabLabels(ctx: CanvasRenderingContext2D, scene: SegmentedGlassScene): void {
+function isTransparentPaint(color: string): boolean {
+  const normalized = color.trim().toLowerCase();
+  return normalized === "" || normalized === "transparent" || normalized === "rgba(0, 0, 0, 0)";
+}
+
+function drawTabLabels(
+  ctx: CanvasRenderingContext2D,
+  scene: SegmentedGlassScene,
+  fillColor: string = scene.textColor
+): void {
   ctx.font = scene.font;
-  ctx.fillStyle = scene.textColor;
+  ctx.fillStyle = fillColor;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const textYOffset = 0.5 * (scene.trackHeight / 86.0);
@@ -277,8 +287,10 @@ function resolveRestColorRgb(doc: Document, scene: SegmentedGlassScene): [number
     ctx.fillRect(0, 0, 1, 1);
     ctx.fillStyle = scene.backdropColor;
     ctx.fillRect(0, 0, 1, 1);
-    ctx.fillStyle = scene.trackFill;
-    ctx.fillRect(0, 0, 1, 1);
+    if (!isTransparentPaint(scene.trackFill)) {
+      ctx.fillStyle = scene.trackFill;
+      ctx.fillRect(0, 0, 1, 1);
+    }
     ctx.fillStyle = scene.restIndicatorFill;
     ctx.fillRect(0, 0, 1, 1);
     const data = ctx.getImageData(0, 0, 1, 1).data;
@@ -304,6 +316,7 @@ function buildSceneKey(scene: SegmentedGlassScene, dpr: number): string {
     scene.dark ? "1" : "0",
     scene.font,
     scene.textColor,
+    scene.activeTextColor ?? scene.textColor,
     scene.trackFill,
     scene.trackStroke,
     scene.restIndicatorFill,
@@ -465,15 +478,17 @@ export function createSegmentedGlassRenderer(
       Math.max(2, scene.trackHeight - 1),
       Math.max(1, scene.trackRadius - 0.5)
     );
-    ctx.fillStyle = scene.trackFill;
-    ctx.fill();
+    if (!isTransparentPaint(scene.trackFill)) {
+      ctx.fillStyle = scene.trackFill;
+      ctx.fill();
+    }
     if (scene.trackStroke) {
       ctx.lineWidth = 1;
       ctx.strokeStyle = scene.trackStroke;
       ctx.stroke();
     }
 
-    drawTabLabels(ctx, scene);
+    drawTabLabels(ctx, scene, scene.textColor);
     ctx.restore();
 
     const fgOffscreen = doc.createElement("canvas");
@@ -484,7 +499,7 @@ export function createSegmentedGlassRenderer(
 
     fgCtx.save();
     fgCtx.scale(dpr, dpr);
-    drawTabLabels(fgCtx, scene);
+    drawTabLabels(fgCtx, scene, scene.activeTextColor || scene.textColor);
     fgCtx.restore();
 
     gl.viewport(0, 0, pixelWidth, pixelHeight);
