@@ -41,6 +41,7 @@
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-gutter: stable;
+    scroll-padding-top: 56px;
     overscroll-behavior: contain;
     border-radius: 0;
     corner-shape: round;
@@ -101,15 +102,8 @@
     padding-top: 0;
   }
 
-  .biliscript-reading-settings-panel[data-biliscript-settings-scrolled="1"] .biliscript-settings-nav-bar {
-    background: var(--biliscript-reader-glass-solid-bg, linear-gradient(
-    to bottom,
-    var(--biliscript-reader-topbar-bg, rgba(var(--biliscript-primitive-color-blue-mist-top-light-rgb), 0.96)) 0%,
-    var(--biliscript-reader-topbar-bg, rgba(var(--biliscript-primitive-color-blue-mist-top-light-rgb), 0.96)) calc(100% - 10px),
-    transparent 100%
-    ));
-    -webkit-backdrop-filter: var(--biliscript-reader-mist-filter, blur(24px));
-    backdrop-filter: var(--biliscript-reader-mist-filter, blur(24px));
+  .biliscript-reading-settings-panel[data-biliscript-settings-scrolled="1"] .biliscript-settings-nav-bar::before {
+    opacity: 1;
   }
 
   .biliscript-reading-settings-host .biliscript-set-input:focus,
@@ -159,25 +153,72 @@
     position: sticky;
     top: -12px;
     margin: calc(-1 * var(--biliscript-space-md)) calc(-1 * var(--biliscript-space-lg)) 0 calc(-1 * var(--biliscript-space-lg));
-    padding: var(--biliscript-space-sm) var(--biliscript-space-lg) var(--biliscript-space-sm) var(--biliscript-space-md);
-    display: flex;
+    padding: var(--biliscript-space-sm) var(--biliscript-space-lg);
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) 36px;
     align-items: center;
     min-width: 0;
-    gap: var(--biliscript-space-xs);
+    gap: var(--biliscript-space-sm);
     z-index: 10;
+    isolation: isolate;
     background: transparent;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
     border-radius: 0;
     border-bottom: none;
   }
 
+  .biliscript-settings-nav-bar::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 -28px 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0;
+    background: linear-gradient(
+      to bottom,
+      var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface)) 0%,
+      var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface)) 34%,
+      color-mix(in srgb, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface)) 94%, transparent) 52%,
+      color-mix(in srgb, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface)) 72%, transparent) 70%,
+      color-mix(in srgb, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface)) 34%, transparent) 86%,
+      transparent 100%
+    );
+    transition: opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
+  }
+
+  .biliscript-settings-nav-bar .biliscript-reading-settings-back-btn {
+    position: relative;
+    z-index: 1;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-circle);
+    corner-shape: round;
+    background: var(--biliscript-reader-card);
+    box-shadow: var(--biliscript-reader-settings-back-shadow, none);
+    transition:
+      transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy),
+      background-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
+      border-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .biliscript-settings-nav-bar .biliscript-reading-settings-back-btn:hover:not(:disabled) {
+      background: var(--biliscript-reader-surface-2);
+    }
+  }
+
+  .biliscript-settings-nav-bar .biliscript-reading-settings-back-btn:focus-visible:not(:disabled) {
+    background: var(--biliscript-reader-card);
+  }
+
   .biliscript-settings-nav-title {
-    flex: 1 1 auto;
+    position: relative;
+    z-index: 1;
     min-width: 0;
+    text-align: center;
     font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-lg);
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.015em;
     color: var(--biliscript-reader-text);
     white-space: nowrap;
@@ -1287,7 +1328,9 @@
 @media (prefers-reduced-motion: reduce) {
   #biliscript-reading-view .biliscript-collapsible-shell,
   #biliscript-reading-view .biliscript-collapsible-content,
-  #biliscript-reading-view .biliscript-collapsible-chevron {
+  #biliscript-reading-view .biliscript-collapsible-chevron,
+  #biliscript-reading-view .biliscript-settings-nav-bar::before,
+  #biliscript-reading-view .biliscript-reading-settings-back-btn {
     transition: none;
   }
 
@@ -1305,10 +1348,14 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-co
 html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-content,
 html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-collapsible-chevron,
 html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-form-error-slot,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-settings-nav-bar::before,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-reading-settings-back-btn,
 #biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-shell,
 #biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-content,
 #biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-collapsible-chevron,
-#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-form-error-slot {
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-form-error-slot,
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-settings-nav-bar::before,
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-reading-settings-back-btn {
   transition: none;
 }
 
@@ -1320,5 +1367,16 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-co
 @media (forced-colors: active) {
   #biliscript-reading-view .biliscript-collapsible-content {
     filter: none;
+  }
+
+  #biliscript-reading-view .biliscript-reading-settings-back-btn {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+  }
+
+  #biliscript-reading-view .biliscript-settings-nav-bar::before {
+    inset: 0;
+    background: Canvas;
+    border-bottom: 1px solid CanvasText;
   }
 }

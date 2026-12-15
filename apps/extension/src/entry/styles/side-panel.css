@@ -68,10 +68,10 @@ html[data-biliscript-side-panel="1"] #biliscript-reading-view .biliscript-readin
 }
 
 html[data-biliscript-side-panel="1"] #biliscript-reading-view:not([data-theme="dark"]):not([data-palette="editorial"]):not([data-biliscript-reduce-transparency="1"]) {
-  --biliscript-reader-topbar-bg: rgba(var(--biliscript-primitive-color-white-rgb), 0.96);
+  --biliscript-reader-settings-nav-bg: var(--biliscript-primitive-color-blue-mist-bot-light);
   --biliscript-reader-mist-surface: linear-gradient(
     180deg,
     rgb(var(--biliscript-primitive-color-white-rgb)) 0px,
-    rgba(var(--biliscript-primitive-color-blue-mist-bot-light-rgb), 0.9) 88px
+    var(--biliscript-primitive-color-blue-mist-bot-light) 56px
   );
 }
