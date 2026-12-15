@@ -2286,7 +2286,9 @@
 }
 
 
+#biliscript-live-room-settings,
 .biliscript-live-room-settings {
+  --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-surface);
   width: min(760px, calc(100vw - 32px));
   height: min(720px, calc(100vh - 48px));
   max-width: none;
@@ -2319,48 +2321,6 @@
   }
 }
 
-.biliscript-live-room-settings-close {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--biliscript-radius-sm, var(--biliscript-primitive-radius-8, 8px));
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  background: transparent;
-  color: var(--biliscript-reader-muted, rgb(var(--biliscript-primitive-color-dark-gray-400-rgb, 156, 160, 168)));
-  cursor: pointer;
-  transition: transform 100ms ease-out, background 0.15s ease, color 0.15s ease;
-}
-
-.biliscript-live-room-settings-close:hover:not(:disabled) {
-  background: var(--biliscript-reader-fill-hover, rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.1));
-  color: var(--biliscript-reader-text, rgb(var(--biliscript-primitive-color-dark-gray-100-rgb, 236, 237, 239)));
-}
-
-.biliscript-live-room-settings-close:active:not(:disabled) {
-  transform: scale(var(--biliscript-reader-press-scale, 0.97));
-}
-
-.biliscript-live-room-settings-close:disabled {
-  background: transparent;
-  color: var(--btn-ghost-disabled-text, rgb(var(--biliscript-primitive-color-dark-gray-500-rgb, 147, 151, 157)));
-  opacity: 1;
-  cursor: not-allowed;
-  transform: none;
-}
-
-.biliscript-live-room-settings-close:focus-visible {
-  outline: 2px solid var(--biliscript-reader-accent, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255)));
-  outline-offset: 2px;
-}
-
 .biliscript-live-room-settings-view {
   position: relative;
   height: 100%;
@@ -2368,6 +2328,7 @@
 }
 
 #biliscript-live-room-settings #biliscript-reading-view {
+  --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-surface);
   display: block !important;
   pointer-events: auto !important;
   position: relative !important;
@@ -2387,7 +2348,7 @@
   scale: 1 !important;
   opacity: 1 !important;
   transition: none !important;
-  background: transparent !important;
+  background: var(--biliscript-reader-surface) !important;
   border: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
@@ -2399,12 +2360,15 @@
   height: 100%;
   max-height: none;
   overflow-y: auto;
+  padding-top: 0;
+  scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px);
   opacity: 1;
   transition: none;
 }
 
-#biliscript-live-room-settings .biliscript-set-header-row {
-  padding-right: 44px;
+#biliscript-live-room-settings .biliscript-live-room-settings-nav-bar {
+  margin: 0 calc(-1 * var(--biliscript-space-lg, 16px)) 0;
+  padding-top: var(--biliscript-space-md, 12px);
 }
 
 .biliscript-live-room-settings-status {
@@ -2499,6 +2463,7 @@
   .biliscript-live-room-toggle,
   .biliscript-interpret-menu-switch,
   .biliscript-interpret-menu-switch > span,
+  .biliscript-live-room-settings-nav-bar::before,
   .biliscript-live-room-settings-close,
   .biliscript-live-room-gemini-configure-btn,
   .biliscript-live-room-settings-reconnect-btn {

@@ -20,6 +20,7 @@ import {
   cancelTriggerExit
 } from "@biliscript/reader/ui/trigger-motion";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { bindSubpageScrollState, type SubpageScrollStateController } from "@biliscript/reader/ui/subpage-scroll-state";
 
 installDesktopReaderControls();
 
@@ -34,6 +35,7 @@ interface LiveRoomSettingsSession {
   view: HTMLElement;
   trigger: HTMLElement | null;
   panel: ProviderSettingsHost;
+  scrollState: SubpageScrollStateController | null;
   unsubscribeStorage: () => void;
 }
 
@@ -81,10 +83,13 @@ function createDialog(getPlayerHost: () => HTMLElement | null): HTMLDialogElemen
   dialog.setAttribute("data-biliscript-extension-node", "live-room-settings");
   dialog.setAttribute("aria-label", "伴看平台与密钥");
   dialog.innerHTML = `
-    <button type="button" class="biliscript-live-room-settings-close" aria-label="关闭伴看设置">${renderUiIcon("close", { size: 16 })}</button>
     <div id="${ids.readingView}" class="biliscript-live-room-settings-view" data-theme="dark">
-      <section id="${ids.readingSettingsPanel}" class="biliscript-reading-settings-panel">
-        <div id="${ids.readingSettingsHost}" class="biliscript-reading-settings-host">
+      <section id="${ids.readingSettingsPanel}" class="biliscript-reading-settings-panel biliscript-subpage-scroll-host">
+        <div id="${ids.readingSettingsHost}" class="biliscript-reading-settings-host biliscript-subpage-scroll-inner">
+          <header class="biliscript-live-room-settings-nav-bar biliscript-subpage-nav-bar biliscript-subpage-nav-bar--close-only">
+            <h2 class="biliscript-live-room-settings-title biliscript-subpage-nav-title">伴看平台与密钥</h2>
+            <button type="button" class="biliscript-live-room-settings-close biliscript-subpage-nav-btn" aria-label="关闭伴看设置">${renderUiIcon("close")}</button>
+          </header>
           <section class="biliscript-set-group" data-settings-section="llm">
             <div id="${domIds.liveSettingsHeader}" class="biliscript-set-header-row">
               <div class="biliscript-set-h">实时伴看平台</div>
@@ -154,12 +159,20 @@ export async function openLiveRoomSettings(
         );
       }
     });
+    const settingsPanel = dialog.querySelector<HTMLElement>(`#${ids.readingSettingsPanel}`);
+    const scrollState = settingsPanel
+      ? bindSubpageScrollState(settingsPanel, {
+          attribute: "data-biliscript-scrolled",
+          extraAttributes: ["data-biliscript-settings-scrolled"]
+        })
+      : null;
     const created: LiveRoomSettingsSession = {
       id,
       dialog,
       view,
       trigger,
       panel,
+      scrollState,
       unsubscribeStorage: () => {}
     };
     current = created;
@@ -227,6 +240,11 @@ export async function openLiveRoomSettings(
         cancelTriggerExit(el);
       });
     }
+    const settingsPanel = current.dialog.querySelector<HTMLElement>(`#${ids.readingSettingsPanel}`);
+    if (settingsPanel) {
+      settingsPanel.scrollTop = 0;
+    }
+    current.scrollState?.reset();
     current.dialog.showModal();
     animateTriggerEnter({
       target: current.dialog,
@@ -239,6 +257,7 @@ export async function openLiveRoomSettings(
   }
   await current.panel.load();
   if (session !== current) return;
+  current.scrollState?.sync();
   await current.panel.openLiveTarget(target);
 }
 
@@ -247,6 +266,9 @@ export function closeLiveRoomSettings(): void {
   if (!current) return;
   session = null;
   nextSessionId += 1;
+  current.scrollState?.reset();
+  current.scrollState?.destroy();
+  current.scrollState = null;
   current.unsubscribeStorage();
   current.panel.dispose();
   if (current.trigger?.isConnected) current.trigger.focus({ preventScroll: true });

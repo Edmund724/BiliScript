@@ -1400,9 +1400,33 @@ describe("provider-editor：「获取可用模型」内联子视图与选择保�
     expect(subview).toBeTruthy();
     expect(subview.closest(".provider-editor-dialog")).toBe(dialog);
     expect(document.querySelector(".provider-editor-fetch-mask")).toBeNull();
-    expect(subview.querySelector(".provider-editor-fetch-back")!.textContent).toContain("返回");
+    const backBtn = subview.querySelector<HTMLButtonElement>(".provider-editor-fetch-back")!;
+    expect(backBtn.getAttribute("aria-label")).toBe("返回");
+    expect(backBtn.classList.contains("biliscript-subpage-nav-btn")).toBe(true);
+    expect(backBtn.querySelector("svg")).toBeTruthy();
+    expect(subview.querySelector(".provider-editor-fetch-head")?.classList.contains("biliscript-subpage-nav-bar--s0")).toBe(true);
+    expect(subview.querySelector(".provider-editor-fetch-title")?.classList.contains("biliscript-subpage-nav-title")).toBe(true);
     expect(subview.querySelector(".provider-editor-fetch-cancel")).toBeTruthy();
     expect(subview.querySelector(".provider-editor-fetch-confirm")).toBeTruthy();
+
+    const editorHead = dialog.querySelector<HTMLElement>(".provider-editor-head")!;
+    const editorBody = dialog.querySelector<HTMLElement>(".provider-editor-body")!;
+    expect(editorHead.hasAttribute("data-biliscript-scrolled")).toBe(false);
+    Object.defineProperty(editorBody, "scrollTop", { configurable: true, writable: true, value: 36 });
+    editorBody.dispatchEvent(new Event("scroll"));
+    expect(editorHead.getAttribute("data-biliscript-scrolled")).toBe("1");
+    editorBody.scrollTop = 0;
+    editorBody.dispatchEvent(new Event("scroll"));
+    expect(editorHead.hasAttribute("data-biliscript-scrolled")).toBe(false);
+
+    const fetchList = subview.querySelector<HTMLElement>(".provider-editor-fetch-list")!;
+    expect(subview.hasAttribute("data-biliscript-scrolled")).toBe(false);
+    Object.defineProperty(fetchList, "scrollTop", { configurable: true, writable: true, value: 40 });
+    fetchList.dispatchEvent(new Event("scroll"));
+    expect(subview.getAttribute("data-biliscript-scrolled")).toBe("1");
+    fetchList.scrollTop = 0;
+    fetchList.dispatchEvent(new Event("scroll"));
+    expect(subview.hasAttribute("data-biliscript-scrolled")).toBe(false);
   });
 
   it("打开子视图即移焦到子视图，Esc 只退回编辑器并把焦点还给「获取可用模型」", async () => {

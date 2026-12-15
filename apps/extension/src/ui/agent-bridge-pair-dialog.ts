@@ -71,8 +71,10 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
     html: `
     <div class="confirm-dialog-mask" data-agent-pair-action="close"></div>
     <section class="confirm-dialog agent-bridge-pair-dialog" role="dialog" aria-modal="true" aria-labelledby="agentBridgePairTitle" aria-describedby="agentBridgePairDescription" tabindex="-1">
-      <button type="button" class="agent-bridge-install-close" data-agent-pair-action="close" aria-label="关闭" title="关闭">${READING_HEADER_ICONS.close}</button>
-      <h2 id="agentBridgePairTitle">配对本地 Agent</h2>
+      <header class="agent-bridge-dialog-head agent-bridge-pair-head biliscript-subpage-nav-bar biliscript-subpage-nav-bar--close-only">
+        <h2 id="agentBridgePairTitle" class="biliscript-subpage-nav-title">配对本地 Agent</h2>
+        <button type="button" class="agent-bridge-install-close biliscript-subpage-nav-btn" data-agent-pair-action="close" aria-label="关闭" title="关闭">${READING_HEADER_ICONS.close}</button>
+      </header>
       <p id="agentBridgePairDescription" class="agent-bridge-install-desc">${escapeHtml(description)}</p>
       <form class="agent-bridge-pair-form">
         <input

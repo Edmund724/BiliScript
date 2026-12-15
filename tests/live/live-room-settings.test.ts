@@ -453,4 +453,49 @@ describe("直播间伴看设置", () => {
     expect(showModalSpy).not.toHaveBeenCalled();
     expect(host.querySelector(".biliscript-live-room-settings")).toBeNull();
   });
+
+  it("吸顶无框顶栏同步滚动状态、关闭清理并兼容深色伴看内嵌平台编辑器滚动态", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    await chrome.storage.sync.set({ activeLiveProviderId: "live_moss" });
+
+    await openLiveRoomSettings("live", () => host, createDeps());
+
+    const dialog = host.querySelector<HTMLDialogElement>(".biliscript-live-room-settings")!;
+    const settingsPanel = dialog.querySelector<HTMLElement>("#biliscript-reading-settings-panel")!;
+    const settingsHost = dialog.querySelector<HTMLElement>("#biliscript-reading-settings-host")!;
+    const navBar = settingsHost.querySelector<HTMLElement>(".biliscript-live-room-settings-nav-bar")!;
+    const title = navBar.querySelector<HTMLElement>(".biliscript-live-room-settings-title")!;
+    const closeBtn = navBar.querySelector<HTMLButtonElement>(".biliscript-live-room-settings-close")!;
+
+    expect(navBar.classList.contains("biliscript-subpage-nav-bar")).toBe(true);
+    expect(navBar.classList.contains("biliscript-subpage-nav-bar--close-only")).toBe(true);
+    expect(title.textContent).toBe("伴看平台与密钥");
+    expect(closeBtn.classList.contains("biliscript-subpage-nav-btn")).toBe(true);
+    expect(closeBtn.querySelector("svg")).not.toBeNull();
+    expect(settingsPanel.hasAttribute("data-biliscript-scrolled")).toBe(false);
+    expect(settingsPanel.hasAttribute("data-biliscript-settings-scrolled")).toBe(false);
+
+    Object.defineProperty(settingsPanel, "scrollTop", { configurable: true, writable: true, value: 48 });
+    settingsPanel.dispatchEvent(new Event("scroll"));
+    expect(settingsPanel.getAttribute("data-biliscript-scrolled")).toBe("1");
+    expect(settingsPanel.getAttribute("data-biliscript-settings-scrolled")).toBe("1");
+
+    dialog.querySelector<HTMLButtonElement>(".live-provider-row .provider-row-edit")?.click();
+    await vi.waitFor(() => {
+      expect(dialog.querySelector(".provider-editor-dialog")).not.toBeNull();
+    });
+    const editorHead = dialog.querySelector<HTMLElement>(".provider-editor-head")!;
+    const editorBody = dialog.querySelector<HTMLElement>(".provider-editor-body")!;
+    Object.defineProperty(editorBody, "scrollTop", { configurable: true, writable: true, value: 32 });
+    editorBody.dispatchEvent(new Event("scroll"));
+    expect(editorHead.getAttribute("data-biliscript-scrolled")).toBe("1");
+
+    closeLiveRoomSettings();
+    expect(settingsPanel.hasAttribute("data-biliscript-scrolled")).toBe(false);
+    expect(settingsPanel.hasAttribute("data-biliscript-settings-scrolled")).toBe(false);
+    settingsPanel.scrollTop = 96;
+    settingsPanel.dispatchEvent(new Event("scroll"));
+    expect(settingsPanel.hasAttribute("data-biliscript-scrolled")).toBe(false);
+  });
 });

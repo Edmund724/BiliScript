@@ -225,4 +225,34 @@ describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适
       ".biliscript-set-card > :not([hidden]):not(.biliscript-collapsible-trigger):has(~ :not([hidden]))"
     );
   });
+
+  it("弹窗与直播间伴看设置接入无框顶栏渐隐幕布、本地表面覆写与降级守卫", () => {
+    const PLAYER_AI_CSS = read("apps/extension/src/entry/styles/player-ai.css");
+
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-head")).toContain("border-bottom: none");
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-head::after")).toContain("--biliscript-subpage-nav-scrim-bg");
+    expect(ruleBlock(PROVIDERS_CSS, '.provider-editor-head[data-biliscript-scrolled="1"]::after')).toContain("opacity: 1");
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-dialog")).toContain(
+      "--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-surface)"
+    );
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-fetch-dialog")).toContain(
+      "--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-surface)"
+    );
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-fetch-list")).toContain(
+      "scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px)"
+    );
+    expect(PROVIDERS_CSS).toContain("html[data-biliscript-panel-resizing=\"1\"] #biliscript-reading-view .provider-editor-head::after");
+    expect(PROVIDERS_CSS).toContain('#biliscript-reading-view .provider-editor-head[data-biliscript-scrolled="1"]::after');
+    expect(GATE_CSS).not.toMatch(/:scope#biliscript-reading-view\s+\.provider-editor-head\s*\{[^}]*border-bottom:/);
+
+    expect(ruleBlock(ROWS_CSS, ".agent-bridge-install-dialog")).toContain(
+      "scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px)"
+    );
+    expect(GATE_CSS).toContain("--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-popover-bg);");
+    expect(GATE_CSS).toContain("--biliscript-subpage-nav-scrim-bg: var(--biliscript-surface-elevated);");
+
+    expect(PLAYER_AI_CSS).toContain("--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-surface);");
+    expect(PLAYER_AI_CSS).toContain("scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px);");
+    expect(PLAYER_AI_CSS).not.toContain("#biliscript-live-room-settings .biliscript-set-header-row");
+  });
 });

@@ -1020,6 +1020,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   }
 
   :scope#biliscript-reading-view .provider-editor-dialog {
+    --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-glass-solid-bg, var(--biliscript-reader-card));
     border: none;
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
@@ -1035,6 +1036,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   }
 
   :scope#biliscript-reading-view .provider-editor-fetch-dialog {
+    --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-surface);
     border: none;
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
@@ -1245,6 +1247,10 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
     backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
     box-shadow: var(--biliscript-reader-shadow);
+  }
+
+  :scope#biliscript-reading-view .agent-bridge-install-dialog {
+    --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-popover-bg);
   }
 
   :scope#biliscript-reading-view :is(.biliscript-agent-bridge-connect, .biliscript-agent-bridge-secondary, .agent-bridge-install-copy) {
@@ -1472,11 +1478,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   }
 
   :scope#biliscript-reading-view .provider-editor-dialog {
+    --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-surface);
     background: var(--biliscript-reader-surface);
-  }
-
-  :scope#biliscript-reading-view .provider-editor-head {
-    border-bottom: 1px solid var(--biliscript-reader-border);
   }
 
   :scope#biliscript-reading-view .provider-editor-foot {
@@ -1553,6 +1556,10 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     background: var(--biliscript-surface-elevated);
     border: 1px solid var(--biliscript-surface-border);
     box-shadow: var(--select-dropdown-shadow);
+  }
+
+  :scope#biliscript-reading-view .agent-bridge-install-dialog {
+    --biliscript-subpage-nav-scrim-bg: var(--biliscript-surface-elevated);
   }
 
   :scope#biliscript-reading-view :is(.biliscript-reading-ov-h, .biliscript-set-h, .biliscript-reading-ov-chapter-title),

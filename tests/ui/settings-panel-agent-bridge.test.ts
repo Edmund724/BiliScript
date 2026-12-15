@@ -92,13 +92,25 @@ describe("本地 Agent 设置", () => {
     expect(sent.some((message) => message.type === "save-settings")).toBe(false);
     expect(toggle.checked).toBe(false);
 
+    const installDialog = document.querySelector<HTMLElement>(".agent-bridge-install-dialog")!;
+    const installHead = installDialog.querySelector<HTMLElement>(".agent-bridge-dialog-head")!;
+    const installClose = installHead.querySelector<HTMLButtonElement>(".agent-bridge-install-close")!;
+    expect(installHead.classList.contains("biliscript-subpage-nav-bar--close-only")).toBe(true);
+    expect(installHead.querySelector("h2")?.classList.contains("biliscript-subpage-nav-title")).toBe(true);
+    expect(installClose.classList.contains("biliscript-subpage-nav-btn")).toBe(true);
+    expect(installDialog.hasAttribute("data-biliscript-scrolled")).toBe(false);
+    Object.defineProperty(installDialog, "scrollTop", { configurable: true, writable: true, value: 32 });
+    installDialog.dispatchEvent(new Event("scroll"));
+    expect(installDialog.getAttribute("data-biliscript-scrolled")).toBe("1");
+
     const copyButton = document.querySelector<HTMLButtonElement>('[data-agent-install-action="copy"]')!;
     expect(copyButton.closest(".agent-bridge-install-prompt-card")).not.toBeNull();
     expect(document.querySelector(".agent-bridge-install-dialog .confirm-dialog-foot")).toBeNull();
     copyButton.click();
     await waitForFast(() => expect(clipboardWrite).toHaveBeenCalledWith(prompt.value));
     expect(copyButton.textContent).toBe("已复制");
-    document.querySelector<HTMLButtonElement>(".agent-bridge-install-close")!.click();
+    installClose.click();
+    expect(installDialog.hasAttribute("data-biliscript-scrolled")).toBe(false);
   });
 
   it("连接成功不弹安装引导，同步打开开关并保留断开入口", async () => {
@@ -625,6 +637,10 @@ describe("本地 Agent 设置", () => {
     await waitForFast(() => {
       expect(document.querySelector(".agent-bridge-pair-dialog")).not.toBeNull();
     });
+    const pairHead = document.querySelector<HTMLElement>(".agent-bridge-pair-dialog .agent-bridge-pair-head")!;
+    expect(pairHead.classList.contains("biliscript-subpage-nav-bar--close-only")).toBe(true);
+    expect(pairHead.querySelector("h2")?.classList.contains("biliscript-subpage-nav-title")).toBe(true);
+    expect(pairHead.querySelector(".agent-bridge-install-close")?.classList.contains("biliscript-subpage-nav-btn")).toBe(true);
     const input = document.querySelector<HTMLInputElement>(".agent-bridge-pair-input")!;
     const form = document.querySelector<HTMLFormElement>(".agent-bridge-pair-form")!;
     const status = document.querySelector<HTMLElement>(".agent-bridge-pair-status")!;

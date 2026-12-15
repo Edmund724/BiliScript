@@ -39,6 +39,7 @@ import {
   resolveProviderPresetPolicy
 } from "./provider-preset-policy.js";
 import { initToggleSwitch } from "./toggle-switch.js";
+import { bindSubpageScrollState } from "./subpage-scroll-state.js";
 import { resolveTriggerElement } from "./trigger-motion.js";
 
 export type {
@@ -436,7 +437,18 @@ function mountSession(
     session.showStatus(session.options.initialStatus.message, session.options.initialStatus.isError === true);
   }
 
+  const dialog = session.getDialog();
+  const editorHead = dialog?.querySelector<HTMLElement>(".provider-editor-head") ?? null;
+  const editorBody = dialog?.querySelector<HTMLElement>(".provider-editor-body") ?? null;
+  const bodyScrollState =
+    editorBody && editorHead
+      ? bindSubpageScrollState(editorBody, { target: editorHead })
+      : null;
+
   session.registerCleanup(() => {
+    try {
+      bodyScrollState?.destroy();
+    } catch {}
     try {
       fetchDialog.close(false);
     } catch {}
@@ -447,7 +459,6 @@ function mountSession(
   if (family.editor.modelSource === "catalog") {
     session.primeModelCatalogMeta();
   }
-  const dialog = session.getDialog();
   if (dialog && session.options.initialFocusField === "apiKey") {
     const activePreset = family.resolvePreset(session.presets, session.draft.presetId);
     const activePolicy = resolveProviderPresetPolicy(session.kind, activePreset);

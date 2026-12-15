@@ -6,6 +6,7 @@ import { DEFAULT_COPY_FEEDBACK_MS } from "@biliscript/reader/ui/copy-feedback";
 import { READING_HEADER_ICONS } from "@biliscript/reader/ui/reading-header-icons";
 import { mountPanelModalShell, type PanelModalShell } from "@biliscript/reader/ui/focus-scope";
 import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript/reader/ui/segmented-control";
+import { bindSubpageScrollState, type SubpageScrollStateController } from "@biliscript/reader/ui/subpage-scroll-state";
 
 export type HostPlatform = "windows" | "macos" | "linux";
 export type AgentBridgeInstallTab = "skill" | "mcp" | "dsh";
@@ -151,6 +152,7 @@ export function buildAgentBridgeDshConfig(address: string): AgentBridgeDshConfig
 interface DialogState {
   shell: PanelModalShell | null;
   tabsControl: SegmentedControlHandle | null;
+  scrollState: SubpageScrollStateController | null;
   generation: number;
   copyTimer: ReturnType<typeof setTimeout> | null;
   copySeq: number;
@@ -159,6 +161,7 @@ interface DialogState {
 const state: DialogState = {
   shell: null,
   tabsControl: null,
+  scrollState: null,
   generation: 0,
   copyTimer: null,
   copySeq: 0
@@ -177,6 +180,8 @@ function closeDialog(generation = state.generation): void {
   state.copySeq += 1;
   state.tabsControl?.destroy();
   state.tabsControl = null;
+  state.scrollState?.destroy();
+  state.scrollState = null;
   const shell = state.shell;
   state.shell = null;
   try {
@@ -216,9 +221,11 @@ export function openAgentBridgeInstallDialog(address: string): void {
     dialogSelector: ".agent-bridge-install-dialog",
     html: `
     <div class="confirm-dialog-mask" data-agent-install-action="close"></div>
-    <section class="confirm-dialog agent-bridge-install-dialog" role="dialog" aria-modal="true" aria-labelledby="agentBridgeInstallTitle" aria-describedby="agentBridgeInstallDescription" tabindex="-1">
-      <button type="button" class="agent-bridge-install-close" data-agent-install-action="close" aria-label="关闭" title="关闭">${READING_HEADER_ICONS.close}</button>
-      <h2 id="agentBridgeInstallTitle">本地 Agent 未连接</h2>
+    <section class="confirm-dialog agent-bridge-install-dialog biliscript-subpage-scroll-host" role="dialog" aria-modal="true" aria-labelledby="agentBridgeInstallTitle" aria-describedby="agentBridgeInstallDescription" tabindex="-1">
+      <header class="agent-bridge-dialog-head biliscript-subpage-nav-bar biliscript-subpage-nav-bar--close-only">
+        <h2 id="agentBridgeInstallTitle" class="biliscript-subpage-nav-title">本地 Agent 未连接</h2>
+        <button type="button" class="agent-bridge-install-close biliscript-subpage-nav-btn" data-agent-install-action="close" aria-label="关闭" title="关闭">${READING_HEADER_ICONS.close}</button>
+      </header>
       <p id="agentBridgeInstallDescription" class="agent-bridge-install-desc">${SKILL_DESCRIPTION}</p>
       <div class="agent-bridge-install-tabs" role="tablist" aria-label="客户端接入方式" data-segment-count="3" data-active-index="0">
         <button type="button" class="agent-bridge-install-tab is-active" id="agentBridgeTabSkill" role="tab" aria-selected="true" aria-controls="agentBridgePanelSkill" tabindex="0" data-agent-install-tab="skill">Skill（CLI）</button>
@@ -272,6 +279,10 @@ export function openAgentBridgeInstallDialog(address: string): void {
     onForceDismiss: () => closeDialog(generation)
   });
   state.shell = shell;
+  const dialogEl = shell.dialog ?? shell.host.querySelector<HTMLElement>(".agent-bridge-install-dialog");
+  if (dialogEl) {
+    state.scrollState = bindSubpageScrollState(dialogEl);
+  }
 
   fitTextareaHeightFallback(shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-prompt"));
 
@@ -341,6 +352,7 @@ export function openAgentBridgeInstallDialog(address: string): void {
       fitTextareaHeightFallback(shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-dsh-prompt"));
     }
     state.tabsControl?.sync({ animate: prevIndex >= 0 && prevIndex !== nextIndex });
+    state.scrollState?.sync();
   };
 
   const tablist = shell.host.querySelector<HTMLElement>(".agent-bridge-install-tabs");

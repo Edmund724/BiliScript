@@ -309,9 +309,11 @@
   }
 
   .agent-bridge-install-dialog {
+    --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-popover-bg, var(--biliscript-reader-surface));
     width: min(496px, calc(100% - 24px));
-    padding: var(--biliscript-space-lg);
+    padding: 0 var(--biliscript-space-lg) var(--biliscript-space-lg);
     overflow-x: hidden;
+    scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px);
   }
 
   @supports (-moz-appearance: none) {
@@ -325,46 +327,27 @@
     }
   }
 
+  .agent-bridge-dialog-head {
+    margin: 0 calc(-1 * var(--biliscript-space-lg)) var(--biliscript-space-xs);
+    padding-top: var(--biliscript-space-md);
+  }
+
+  .agent-bridge-pair-head {
+    position: relative;
+    top: auto;
+  }
+
+  .agent-bridge-pair-head::before {
+    display: none;
+  }
+
   .agent-bridge-install-dialog h2 {
     margin: 0;
-    padding-right: var(--biliscript-space-3xl);
     font-size: var(--biliscript-font-size-lg);
     font-weight: 700;
     line-height: 1.4;
     letter-spacing: -0.015em;
     text-wrap: balance;
-  }
-
-  .agent-bridge-install-close {
-    position: absolute;
-    top: var(--biliscript-space-md);
-    right: var(--biliscript-space-md);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
-    min-height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--biliscript-radius-sm);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-    background: transparent;
-    color: var(--biliscript-reader-muted);
-    cursor: pointer;
-    transition: transform 100ms ease-out, background 150ms ease-out, color 150ms ease-out;
-  }
-
-  .agent-bridge-install-close:hover {
-    background: var(--biliscript-reader-fill-hover);
-    color: var(--biliscript-reader-text);
-  }
-
-  .agent-bridge-install-close svg {
-    width: 16px;
-    height: 16px;
-    display: block;
   }
 
   .agent-bridge-install-desc {
@@ -553,7 +536,6 @@
     flex: 0 0 auto;
   }
 
-  .agent-bridge-install-close:active:not(:disabled),
   .agent-bridge-install-tab:active:not(:disabled),
   .agent-bridge-install-copy:active:not(:disabled) {
     transform: scale(var(--biliscript-reader-press-scale));
@@ -569,7 +551,6 @@
     outline-offset: -2px;
   }
 
-  .agent-bridge-install-close:focus-visible,
   .agent-bridge-install-tab:focus-visible,
   .agent-bridge-install-cmd:focus-visible,
   .agent-bridge-install-prompt:focus-visible,
@@ -599,17 +580,23 @@
 
   .agent-bridge-pair-dialog {
     width: min(360px, calc(100% - 24px));
-    padding: var(--biliscript-space-lg);
+    padding: 0 var(--biliscript-space-lg) var(--biliscript-space-lg);
   }
 
   .agent-bridge-pair-dialog h2 {
     margin: 0;
-    padding-right: var(--biliscript-space-3xl);
     font-size: var(--biliscript-font-size-lg);
     font-weight: 700;
     line-height: 1.4;
     letter-spacing: -0.015em;
     text-wrap: balance;
+  }
+
+  @container (max-width: 340px) {
+    .agent-bridge-install-dialog h2,
+    .agent-bridge-pair-dialog h2 {
+      font-size: var(--biliscript-font-size-base);
+    }
   }
 
   .agent-bridge-pair-form {
@@ -754,7 +741,6 @@
 
   @media (prefers-reduced-motion: reduce) {
     .provider-editor-host .ai-provider-model-toggle:active:not(:disabled),
-    .agent-bridge-install-close:active:not(:disabled),
     .agent-bridge-install-tab:active:not(:disabled),
     .agent-bridge-install-copy:active:not(:disabled) {
       transform: none;

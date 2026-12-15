@@ -12,6 +12,8 @@ import {
 } from "./form-error-feedback.js";
 import { normalizeDraftModels, type ProviderEditorSession } from "./provider-editor-session.js";
 import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
+import { renderUiIcon } from "./icon-registry.js";
+import { bindSubpageScrollState, type SubpageScrollStateController } from "./subpage-scroll-state.js";
 import { animateTriggerEnter, animateTriggerExit, cancelTriggerExit } from "./trigger-motion.js";
 
 type FetchDialogState = "loading" | "ready" | "empty-server" | "error";
@@ -26,6 +28,7 @@ export class FetchModelsController {
   private focusScope: FocusScope | null = null;
   private trigger: HTMLElement | null = null;
   private errorSlot: FormErrorSlotController | null = null;
+  private scrollState: SubpageScrollStateController | null = null;
 
   constructor(session: ProviderEditorSession) {
     this.session = session;
@@ -56,6 +59,8 @@ export class FetchModelsController {
     }
     this.errorSlot?.destroy();
     this.errorSlot = null;
+    this.scrollState?.destroy();
+    this.scrollState = null;
     this.modelsCache = [];
     this.selected.clear();
     this.filter = "";
@@ -187,6 +192,12 @@ export class FetchModelsController {
     if (emptyServer) emptyServer.hidden = nextState !== "empty-server";
     if (error) error.hidden = nextState !== "error";
     if (note && nextState !== "ready") note.hidden = true;
+    if (nextState !== "ready") {
+      if (list) list.scrollTop = 0;
+      this.scrollState?.reset();
+    } else {
+      this.scrollState?.sync();
+    }
   }
 
   private setSelected(model: string, selected: boolean): void {
@@ -212,9 +223,9 @@ export class FetchModelsController {
       "beforeend",
       `
     <section class="provider-editor-fetch-dialog" role="group" aria-label="获取可用模型" tabindex="-1" data-fetch-state="loading">
-      <header class="provider-editor-fetch-head">
-        <button type="button" class="provider-editor-fetch-back" data-provider-editor-action="close-fetch" aria-label="返回平台编辑器">← 返回</button>
-        <span class="provider-editor-fetch-title">获取可用模型</span>
+      <header class="provider-editor-fetch-head biliscript-subpage-nav-bar biliscript-subpage-nav-bar--s0">
+        <button type="button" class="provider-editor-fetch-back biliscript-subpage-nav-btn biliscript-subpage-nav-leading" data-provider-editor-action="close-fetch" aria-label="返回">${renderUiIcon("arrowLeft")}</button>
+        <span class="provider-editor-fetch-title biliscript-subpage-nav-title">获取可用模型</span>
       </header>
       <p class="provider-editor-fetch-loading">
         <span class="provider-editor-fetch-spinner" aria-hidden="true"></span>
@@ -225,7 +236,7 @@ export class FetchModelsController {
         <input type="checkbox" class="provider-editor-fetch-all" />
         <span>全选</span>
       </label>
-      <ul class="provider-editor-fetch-list" hidden></ul>
+      <ul class="provider-editor-fetch-list biliscript-subpage-scroll-host" hidden></ul>
       <p class="provider-editor-fetch-empty-server" hidden>该平台未返回可用模型，可返回手动添加</p>
       <p class="provider-editor-fetch-error" hidden></p>
       <p class="provider-editor-fetch-note" hidden></p>
@@ -286,6 +297,10 @@ export class FetchModelsController {
     });
 
     const list = subview.querySelector<HTMLElement>(".provider-editor-fetch-list");
+    if (list) {
+      this.scrollState?.destroy();
+      this.scrollState = bindSubpageScrollState(list, { target: subview });
+    }
     list?.addEventListener("keydown", (event) => {
       if (!isTagElement(event.target, "input") || !event.target.classList.contains("provider-editor-fetch-check")) {
         return;
@@ -397,6 +412,7 @@ export class FetchModelsController {
       : `<li class="provider-editor-fetch-message">无匹配模型</li>`;
     this.session.refreshModelCatalogMeta();
     this.syncSelectionState();
+    this.scrollState?.sync();
   }
 
   private syncSelectionState(): void {
