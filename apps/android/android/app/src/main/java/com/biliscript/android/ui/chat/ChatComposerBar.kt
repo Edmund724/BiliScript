@@ -624,8 +624,7 @@ internal fun ChatComposerBar(
                         Box {
                             val hasActiveTools = draft.images.isNotEmpty() ||
                                 draft.attachments.isNotEmpty() ||
-                                draft.selectedSlashSkill != null ||
-                                toolsMenuOpen
+                                draft.selectedSlashSkill != null
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -646,18 +645,16 @@ internal fun ChatComposerBar(
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
-                                        .background(
-                                            if (hasActiveTools) {
-                                                colors.accent.copy(alpha = if (colors.isDark) 0.24f else 0.16f)
-                                            } else {
-                                                colors.accentSoft
-                                            }
-                                        )
+                                        .background(if (toolsMenuOpen) colors.hoverFill else Color.Transparent)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Add,
                                         contentDescription = null,
-                                        tint = colors.accent,
+                                        tint = when {
+                                            hasActiveTools -> colors.accent
+                                            toolsMenuOpen -> colors.textPrimary
+                                            else -> colors.textSecondary
+                                        },
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }

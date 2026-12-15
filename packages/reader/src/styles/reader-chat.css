@@ -6168,8 +6168,7 @@
     .chat-thinking-single-pill,
     .chat-web-search-pill,
     .chat-mcp-toggle-pill
-  ).is-active,
-  .chat-tools-anchor:has(.chat-web-search-pill.is-active, .chat-mcp-toggle-pill.is-active) .chat-tools-btn {
+  ).is-active {
     border-color: var(--chip-active-border, transparent);
     background: var(--chip-active-bg, var(--biliscript-reader-accent-soft));
     color: var(--chip-active-text, var(--biliscript-reader-accent));
@@ -6180,10 +6179,13 @@
     .chat-thinking-single-pill,
     .chat-web-search-pill,
     .chat-mcp-toggle-pill
-  ).is-active:hover:not(:disabled):not(.is-disabled),
-  .chat-tools-anchor:has(.chat-web-search-pill.is-active, .chat-mcp-toggle-pill.is-active) .chat-tools-btn:is(:hover:not(:disabled), .is-open) {
+  ).is-active:hover:not(:disabled):not(.is-disabled) {
     border-color: var(--chip-active-border, transparent);
     background: var(--btn-tinted-hover-bg, var(--biliscript-reader-accent-soft));
+    color: var(--chip-active-text, var(--biliscript-reader-accent));
+  }
+
+  .chat-tools-anchor:has(.chat-web-search-pill.is-active, .chat-mcp-toggle-pill.is-active) .chat-tools-btn:not(:disabled) {
     color: var(--chip-active-text, var(--biliscript-reader-accent));
   }
 
