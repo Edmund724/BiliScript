@@ -476,22 +476,27 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
 
     openReaderSettingsMode();
     expect(panelEl.hasAttribute("data-biliscript-settings-scrolled")).toBe(false);
+    expect(panelEl.hasAttribute("data-biliscript-scrolled")).toBe(false);
 
     panelEl.scrollTop = 48;
     panelEl.dispatchEvent(new Event("scroll"));
     expect(panelEl.getAttribute("data-biliscript-settings-scrolled")).toBe("1");
+    expect(panelEl.getAttribute("data-biliscript-scrolled")).toBe("1");
 
     host.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
     expect(panelEl.scrollTop).toBe(0);
     expect(panelEl.hasAttribute("data-biliscript-settings-scrolled")).toBe(false);
+    expect(panelEl.hasAttribute("data-biliscript-scrolled")).toBe(false);
 
     stepBackReaderSettings();
     expect(panelEl.scrollTop).toBe(48);
     expect(panelEl.getAttribute("data-biliscript-settings-scrolled")).toBe("1");
+    expect(panelEl.getAttribute("data-biliscript-scrolled")).toBe("1");
 
     closeReaderSettingsMode();
     expect(panelEl.scrollTop).toBe(0);
     expect(panelEl.hasAttribute("data-biliscript-settings-scrolled")).toBe(false);
+    expect(panelEl.hasAttribute("data-biliscript-scrolled")).toBe(false);
   });
 
   it("openAppearanceSettings 与 openNoteExportSettings 复用已挂载元素定位到对应子页与分区标题", async () => {

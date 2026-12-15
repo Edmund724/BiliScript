@@ -25,6 +25,7 @@ import {
 } from "@biliscript/reader/ui/nav-motion";
 import { resolveSettingsCapabilities, type SettingsCapabilities, type SettingsElements } from "./elements.js";
 import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript/reader/ui/segmented-control";
+import { bindSubpageScrollState, type SubpageScrollStateController } from "@biliscript/reader/ui/subpage-scroll-state";
 
 export {
   SETTINGS_SUBPAGE_IDS,
@@ -303,14 +304,24 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
   let navStack: NavStackFrame[] = [];
   let unregisterBackInterceptor: (() => void) | null = null;
   let unregisterCloseListener: (() => void) | null = null;
-  let unregisterScrollListener: (() => void) | null = null;
+  let scrollStateController: SubpageScrollStateController | null = null;
+  let boundScrollContainer: HTMLElement | null = null;
+
+  function ensureScrollStateBinding(scrollContainer: HTMLElement): SubpageScrollStateController {
+    if (scrollStateController && boundScrollContainer === scrollContainer) {
+      return scrollStateController;
+    }
+    scrollStateController?.destroy();
+    boundScrollContainer = scrollContainer;
+    scrollStateController = bindSubpageScrollState(scrollContainer, {
+      attribute: "data-biliscript-settings-scrolled",
+      extraAttributes: ["data-biliscript-scrolled"]
+    });
+    return scrollStateController;
+  }
 
   function syncScrollHeaderState(scrollContainer: HTMLElement): void {
-    if (scrollContainer.scrollTop > 0) {
-      scrollContainer.setAttribute("data-biliscript-settings-scrolled", "1");
-    } else {
-      scrollContainer.removeAttribute("data-biliscript-settings-scrolled");
-    }
+    ensureScrollStateBinding(scrollContainer).sync();
   }
 
   function applyVoiceSearchLiveSegment(
@@ -602,6 +613,10 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     activeSettingsView = "root";
     activeVoiceSearchLiveSegment = getDefaultVoiceSearchLiveSegment();
     navStack = [];
+    scrollStateController?.destroy();
+    scrollStateController = null;
+    boundScrollContainer = null;
+    ensureScrollStateBinding(getScrollContainer(host));
     applyVoiceSearchLiveSegment(elements, activeVoiceSearchLiveSegment, { focusTab: false, notify: false });
     navigateView(host, elements, "root", { focusOnEnter: false, animate: false });
 
@@ -652,16 +667,6 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
         navigateView(host, elements, "root", { focusOnEnter: false, animate: false });
       }
     });
-
-    unregisterScrollListener?.();
-    const scrollContainer = getScrollContainer(host);
-    const onScroll = () => syncScrollHeaderState(scrollContainer);
-    scrollContainer.addEventListener("scroll", onScroll, { passive: true });
-    unregisterScrollListener = () => {
-      scrollContainer.removeEventListener("scroll", onScroll);
-      scrollContainer.removeAttribute("data-biliscript-settings-scrolled");
-    };
-    syncScrollHeaderState(scrollContainer);
   }
 
   async function openSettingsTarget(target: SettingsOpenTarget): Promise<void> {
@@ -824,8 +829,9 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     unregisterBackInterceptor = null;
     unregisterCloseListener?.();
     unregisterCloseListener = null;
-    unregisterScrollListener?.();
-    unregisterScrollListener = null;
+    scrollStateController?.destroy();
+    scrollStateController = null;
+    boundScrollContainer = null;
   }
 
   return {

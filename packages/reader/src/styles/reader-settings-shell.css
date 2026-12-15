@@ -41,7 +41,7 @@
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-gutter: stable;
-    scroll-padding-top: 56px;
+    scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px);
     overscroll-behavior: contain;
     border-radius: 0;
     corner-shape: round;
@@ -102,7 +102,7 @@
     padding-top: 0;
   }
 
-  .biliscript-reading-settings-panel[data-biliscript-settings-scrolled="1"] .biliscript-settings-nav-bar::before {
+  .biliscript-reading-settings-panel:is([data-biliscript-settings-scrolled="1"], [data-biliscript-scrolled="1"]) .biliscript-settings-nav-bar::before {
     opacity: 1;
   }
 
@@ -169,17 +169,17 @@
   .biliscript-settings-nav-bar::before {
     content: "";
     position: absolute;
-    inset: 0 0 -28px 0;
+    inset: 0 0 calc(-1 * var(--biliscript-subpage-nav-fade, 20px)) 0;
     z-index: -1;
     pointer-events: none;
     opacity: 0;
     background: linear-gradient(
       to bottom,
-      var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface)) 0%,
-      var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface)) 34%,
-      color-mix(in srgb, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface)) 94%, transparent) 52%,
-      color-mix(in srgb, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface)) 72%, transparent) 70%,
-      color-mix(in srgb, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface)) 34%, transparent) 86%,
+      var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 0%,
+      var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 34%,
+      color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 94%, transparent) 52%,
+      color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 72%, transparent) 70%,
+      color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 34%, transparent) 86%,
       transparent 100%
     );
     transition: opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
@@ -194,7 +194,8 @@
     border-radius: var(--biliscript-radius-circle);
     corner-shape: round;
     background: var(--biliscript-reader-card);
-    box-shadow: var(--biliscript-reader-settings-back-shadow, none);
+    color: var(--biliscript-reader-text);
+    box-shadow: var(--biliscript-subpage-nav-btn-shadow, var(--biliscript-reader-settings-back-shadow, none));
     transition:
       transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy),
       background-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
@@ -202,13 +203,33 @@
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .biliscript-settings-nav-bar .biliscript-reading-settings-back-btn:hover:not(:disabled) {
+    .biliscript-settings-nav-bar .biliscript-reading-settings-back-btn:hover:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
       background: var(--biliscript-reader-surface-2);
     }
   }
 
-  .biliscript-settings-nav-bar .biliscript-reading-settings-back-btn:focus-visible:not(:disabled) {
+  .biliscript-settings-nav-bar .biliscript-reading-settings-back-btn:focus-visible:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
     background: var(--biliscript-reader-card);
+  }
+
+  .biliscript-settings-nav-bar .biliscript-reading-settings-back-btn:disabled:not([aria-busy="true"], [data-busy="1"]) {
+    border-color: var(--btn-disabled-border, transparent);
+    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg));
+    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text));
+    box-shadow: var(--btn-disabled-shadow, none);
+    opacity: 1;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .biliscript-settings-nav-bar .biliscript-reading-settings-back-btn:is([aria-busy="true"], [data-busy="1"]) {
+    border-color: var(--biliscript-reader-border);
+    background: var(--biliscript-reader-card);
+    color: var(--biliscript-reader-text);
+    box-shadow: var(--btn-busy-shadow, none);
+    opacity: var(--btn-busy-opacity, 0.72);
+    cursor: wait;
+    transform: none;
   }
 
   .biliscript-settings-nav-title {
@@ -225,6 +246,36 @@
     overflow: hidden;
     text-overflow: ellipsis;
     text-wrap: balance;
+  }
+
+  @container (max-width: 340px) {
+    .biliscript-settings-nav-bar {
+      grid-template-columns: 36px minmax(0, 1fr);
+      padding: var(--biliscript-space-sm) var(--biliscript-space-md);
+    }
+
+    .biliscript-settings-nav-title {
+      font-size: var(--biliscript-font-size-base);
+      text-align: left;
+      text-wrap: pretty;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .biliscript-settings-nav-bar {
+      grid-template-columns: 44px minmax(0, 1fr) 44px;
+    }
+
+    .biliscript-settings-nav-bar .biliscript-reading-settings-back-btn {
+      width: 44px;
+      height: 44px;
+    }
+
+    @container (max-width: 340px) {
+      .biliscript-settings-nav-bar {
+        grid-template-columns: 44px minmax(0, 1fr);
+      }
+    }
   }
 
   .biliscript-settings-view {
@@ -1325,6 +1376,11 @@
   }
 }
 
+#biliscript-reading-view[data-palette="editorial"] .biliscript-settings-nav-title {
+  font-family: var(--biliscript-reader-font-serif);
+  font-variant-numeric: lining-nums;
+}
+
 @media (prefers-reduced-motion: reduce) {
   #biliscript-reading-view .biliscript-collapsible-shell,
   #biliscript-reading-view .biliscript-collapsible-content,
@@ -1372,6 +1428,15 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-co
   #biliscript-reading-view .biliscript-reading-settings-back-btn {
     border: 1px solid ButtonText;
     background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  #biliscript-reading-view .biliscript-reading-settings-back-btn:disabled:not([aria-busy="true"], [data-busy="1"]) {
+    border-color: GrayText;
+    background: Canvas;
+    color: GrayText;
+    box-shadow: none;
   }
 
   #biliscript-reading-view .biliscript-settings-nav-bar::before {

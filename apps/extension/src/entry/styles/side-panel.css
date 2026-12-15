@@ -69,6 +69,7 @@ html[data-biliscript-side-panel="1"] #biliscript-reading-view .biliscript-readin
 
 html[data-biliscript-side-panel="1"] #biliscript-reading-view:not([data-theme="dark"]):not([data-palette="editorial"]):not([data-biliscript-reduce-transparency="1"]) {
   --biliscript-reader-settings-nav-bg: var(--biliscript-primitive-color-blue-mist-bot-light);
+  --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-settings-nav-bg);
   --biliscript-reader-mist-surface: linear-gradient(
     180deg,
     rgb(var(--biliscript-primitive-color-white-rgb)) 0px,

@@ -355,6 +355,78 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
         expect(mediaBody, `${mediaHeader} 必须关闭顶边退隐动画`).toContain("--bs-exit-anim: none;");
       }
     });
+
+    it("通用子页导航令牌在四象限、侧边栏浅色蓝雾、减透与强制配色下完整定义，共享原语与设置壳保持一致", () => {
+      const gateCss = readStyleFile(GATE_CSS);
+      const sidePanelCss = readStyleFile("apps/extension/src/entry/styles/side-panel.css");
+      const readerCss = readStyleFile("packages/reader/src/styles/reader.css");
+      const settingsShellCss = readStyleFile("packages/reader/src/styles/reader-settings-shell.css");
+
+      const flymeLight = FLYME_LIGHT();
+      const flymeDark = FLYME_DARK();
+      const editorialLight = EDITORIAL_LIGHT();
+      const editorialDark = EDITORIAL_DARK();
+
+      expect(flymeLight).toContain("--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-settings-nav-bg);");
+      expect(flymeLight).toContain("--biliscript-subpage-nav-btn-shadow: var(--biliscript-reader-settings-back-shadow);");
+      expect(flymeLight).toContain("--biliscript-subpage-nav-height: 52px;");
+      expect(flymeLight).toContain("--biliscript-subpage-nav-fade: 20px;");
+      expect(flymeLight).toContain(
+        "--biliscript-subpage-nav-scroll-pad: calc(var(--biliscript-subpage-nav-height, 52px) + var(--biliscript-subpage-nav-fade, 20px) + var(--biliscript-space-sm, 8px));"
+      );
+
+      expect(flymeDark).toContain("--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-settings-nav-bg);");
+      expect(flymeDark).toContain("--biliscript-subpage-nav-btn-shadow: var(--biliscript-reader-settings-back-shadow);");
+
+      expect(editorialLight).toContain("--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-settings-nav-bg);");
+      expect(editorialLight).toContain("--biliscript-subpage-nav-btn-shadow: var(--biliscript-reader-settings-back-shadow);");
+
+      expect(editorialDark).toContain("--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-settings-nav-bg);");
+      expect(editorialDark).toContain("--biliscript-subpage-nav-btn-shadow: none;");
+
+      const reduceAttrBlock = extractBlock(
+        gateCss,
+        '#biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"]'
+      );
+      expect(reduceAttrBlock).toContain("--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-settings-nav-bg);");
+
+      const prtIdx = gateCss.indexOf("@media (prefers-reduced-transparency: reduce)");
+      expect(prtIdx).toBeGreaterThan(-1);
+      expect(gateCss.slice(prtIdx)).toContain("--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-settings-nav-bg);");
+
+      const fcIdx = gateCss.indexOf("@media (forced-colors: active)");
+      expect(fcIdx).toBeGreaterThan(-1);
+      const fcSlice = gateCss.slice(fcIdx, gateCss.indexOf("@media (prefers-reduced-motion: reduce)", fcIdx));
+      expect(fcSlice).toContain("--biliscript-subpage-nav-scrim-bg: Canvas;");
+      expect(fcSlice).toContain("--biliscript-subpage-nav-btn-shadow: none;");
+
+      expect(sidePanelCss).toContain("--biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-settings-nav-bg);");
+
+      for (const selector of [
+        ".biliscript-subpage-nav-bar",
+        ".biliscript-subpage-nav-bar--s0",
+        ".biliscript-subpage-nav-bar--trailing-auto",
+        ".biliscript-subpage-nav-bar--close-only",
+        ".biliscript-subpage-nav-bar::before",
+        ".biliscript-subpage-nav-btn",
+        ".biliscript-subpage-nav-title",
+        "@container (max-width: 340px)"
+      ]) {
+        expect(readerCss, `reader.css 缺少 ${selector}`).toContain(selector);
+      }
+
+      const subpageScrimMatch = readerCss.match(/\.biliscript-subpage-nav-bar::before\s*\{([^}]*)\}/);
+      expect(subpageScrimMatch).not.toBeNull();
+      expect(subpageScrimMatch![1]).toContain("calc(-1 * var(--biliscript-subpage-nav-fade, 20px))");
+      expect(subpageScrimMatch![1]).not.toMatch(/backdrop-filter/i);
+
+      expect(settingsShellCss).toContain("scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px);");
+      expect(settingsShellCss).toContain("inset: 0 0 calc(-1 * var(--biliscript-subpage-nav-fade, 20px)) 0;");
+      expect(settingsShellCss).toContain("--biliscript-subpage-nav-scrim-bg");
+      expect(settingsShellCss).toContain("--biliscript-subpage-nav-btn-shadow");
+      expect(settingsShellCss).toContain('#biliscript-reading-view[data-palette="editorial"] .biliscript-settings-nav-title');
+      expect(settingsShellCss).toContain("@container (max-width: 340px)");
+    });
   });
 
   describe("3. OKLCH 4 层表面原语、color-scheme 与 WCAG AA 对比度数学校验", () => {

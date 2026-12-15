@@ -3508,6 +3508,220 @@
     content: attr(data-nf-char);
   }
 
+  .biliscript-subpage-scroll-host {
+    scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px);
+  }
+
+  .biliscript-subpage-nav-bar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) 36px;
+    align-items: center;
+    min-width: 0;
+    min-height: var(--biliscript-subpage-nav-height, 52px);
+    box-sizing: border-box;
+    padding: var(--biliscript-space-sm) var(--biliscript-space-lg);
+    gap: var(--biliscript-space-sm);
+    background: transparent;
+    border-bottom: none;
+    border-radius: 0;
+    flex: 0 0 auto;
+  }
+
+  .biliscript-subpage-nav-bar--trailing-auto {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+  }
+
+  .biliscript-subpage-nav-bar > :not(.biliscript-subpage-nav-title) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .biliscript-subpage-nav-leading {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+  }
+
+  .biliscript-subpage-nav-trailing {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--biliscript-space-xs);
+  }
+
+  .biliscript-subpage-nav-bar--trailing-auto > :last-child:not(.biliscript-subpage-nav-title) {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .biliscript-subpage-nav-bar--close-only > .biliscript-subpage-nav-btn {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .biliscript-subpage-nav-bar::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 calc(-1 * var(--biliscript-subpage-nav-fade, 20px)) 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0;
+    background: linear-gradient(
+      to bottom,
+      var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 0%,
+      var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 34%,
+      color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 94%, transparent) 52%,
+      color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 72%, transparent) 70%,
+      color-mix(in srgb, var(--biliscript-subpage-nav-scrim-bg, var(--biliscript-reader-settings-nav-bg, var(--biliscript-reader-surface))) 34%, transparent) 86%,
+      transparent 100%
+    );
+    transition: opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
+  }
+
+  .biliscript-subpage-nav-bar[data-biliscript-scrolled="1"]::before,
+  :where([data-biliscript-scrolled="1"]) > .biliscript-subpage-nav-bar::before,
+  :where([data-biliscript-scrolled="1"]) > .biliscript-subpage-scroll-inner > .biliscript-subpage-nav-bar::before {
+    opacity: 1;
+  }
+
+  .biliscript-subpage-nav-btn {
+    position: relative;
+    z-index: 1;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    margin: 0;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-circle);
+    corner-shape: round;
+    background: var(--biliscript-reader-card);
+    color: var(--biliscript-reader-text);
+    box-shadow: var(--biliscript-subpage-nav-btn-shadow, var(--biliscript-reader-settings-back-shadow, none));
+    cursor: pointer;
+    transition:
+      transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy),
+      background-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
+      border-color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
+  }
+
+  .biliscript-subpage-nav-btn svg {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 auto;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .biliscript-subpage-nav-btn:hover:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+      background: var(--biliscript-reader-surface-2);
+    }
+  }
+
+  .biliscript-subpage-nav-btn:focus-visible {
+    outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
+    outline-offset: 2px;
+  }
+
+  .biliscript-subpage-nav-btn:focus-visible:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+    background: var(--biliscript-reader-card);
+  }
+
+  .biliscript-subpage-nav-btn:active:not(:disabled):not([aria-busy="true"]):not([data-busy="1"]) {
+    transform: scale(var(--biliscript-reader-press-scale, 0.97));
+    transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
+  }
+
+  .biliscript-subpage-nav-btn:disabled:not([aria-busy="true"], [data-busy="1"]) {
+    border-color: var(--btn-disabled-border, transparent);
+    background: var(--btn-disabled-bg, var(--biliscript-reader-disabled-bg));
+    color: var(--btn-disabled-text, var(--biliscript-reader-disabled-text));
+    box-shadow: var(--btn-disabled-shadow, none);
+    opacity: 1;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .biliscript-subpage-nav-btn:is([aria-busy="true"], [data-busy="1"]) {
+    border-color: var(--biliscript-reader-border);
+    background: var(--biliscript-reader-card);
+    color: var(--biliscript-reader-text);
+    box-shadow: var(--btn-busy-shadow, none);
+    opacity: var(--btn-busy-opacity, 0.72);
+    cursor: wait;
+    transform: none;
+  }
+
+  .biliscript-subpage-nav-title {
+    position: relative;
+    z-index: 1;
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    margin: 0;
+    text-align: center;
+    font-family: var(--biliscript-reader-font-sans);
+    font-size: var(--biliscript-font-size-lg);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--biliscript-reader-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-wrap: balance;
+  }
+
+  @container (max-width: 340px) {
+    .biliscript-subpage-nav-bar {
+      padding-inline: var(--biliscript-space-md);
+    }
+
+    .biliscript-subpage-nav-bar--s0 {
+      grid-template-columns: 36px minmax(0, 1fr);
+    }
+
+    .biliscript-subpage-nav-bar--s0 .biliscript-subpage-nav-title,
+    .biliscript-subpage-nav-bar--trailing-auto .biliscript-subpage-nav-title {
+      text-align: left;
+      text-wrap: pretty;
+    }
+
+    .biliscript-subpage-nav-title {
+      font-size: var(--biliscript-font-size-base);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .biliscript-subpage-nav-bar {
+      grid-template-columns: 44px minmax(0, 1fr) 44px;
+    }
+
+    .biliscript-subpage-nav-bar--trailing-auto {
+      grid-template-columns: 44px minmax(0, 1fr) auto;
+    }
+
+    .biliscript-subpage-nav-btn {
+      width: 44px;
+      height: 44px;
+    }
+
+    @container (max-width: 340px) {
+      .biliscript-subpage-nav-bar--s0 {
+        grid-template-columns: 44px minmax(0, 1fr);
+      }
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .biliscript-md-graphic-skeleton-bar,
     .biliscript-md-graphic-skeleton-canvas {
@@ -3536,6 +3750,7 @@
     .biliscript-reading-ov-quote-share:active,
     .biliscript-reading-ov-regen-btn:active,
     .biliscript-asr-billing-warning-action:active,
+    .biliscript-subpage-nav-btn:active,
     .confirm-dialog-cancel:active,
     .confirm-dialog-confirm:active {
       transform: none;
@@ -3546,7 +3761,9 @@
     .biliscript-reading-ov-quote-share,
     .biliscript-reading-tabs > .biliscript-seg-indicator,
     .biliscript-reading-follow-btn,
-    .biliscript-reading-ov-quote-actions {
+    .biliscript-reading-ov-quote-actions,
+    .biliscript-subpage-nav-bar::before,
+    .biliscript-subpage-nav-btn {
       transition: none;
     }
 
@@ -3605,6 +3822,7 @@
 @scope (#biliscript-reading-view[data-palette="editorial"]) {
   .biliscript-reading-ov-h,
   .biliscript-reading-ov-chapter-title,
+  .biliscript-subpage-nav-title,
   .markdown-body :is(h1, h2, h3),
   .markdown-body :is(h1, h2, h3) :is(strong, b),
   .biliscript-reading-explain-card-quote,
@@ -3713,6 +3931,41 @@
   transition: none;
   filter: none;
 }
+
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-subpage-nav-bar::before,
+html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-subpage-nav-btn,
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-subpage-nav-bar::before,
+#biliscript-reading-view[data-biliscript-script-resizing="1"] .biliscript-subpage-nav-btn {
+  transition: none;
+}
+
+@media (forced-colors: active) {
+  #biliscript-reading-view .biliscript-subpage-nav-bar::before {
+    inset: 0;
+    background: Canvas;
+    border-bottom: 1px solid CanvasText;
+  }
+
+  #biliscript-reading-view .biliscript-subpage-nav-btn {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  #biliscript-reading-view .biliscript-subpage-nav-btn:disabled:not([aria-busy="true"], [data-busy="1"]) {
+    border-color: GrayText;
+    background: Canvas;
+    color: GrayText;
+    box-shadow: none;
+  }
+
+  #biliscript-reading-view .biliscript-subpage-nav-btn:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 dialog.biliscript-cmd-palette {
   padding: 0;
   margin: auto;
