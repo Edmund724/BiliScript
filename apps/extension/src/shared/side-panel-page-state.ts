@@ -1,10 +1,14 @@
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { contentEventBus } from "./content-event-bus.js";
 import { sendRuntimeMessage } from "./messaging.js";
-import { supportsBrowserSidePanel } from "./runtime-capabilities.js";
+import {
+  isExtensionContextInvalidated,
+  supportsBrowserSidePanel
+} from "./runtime-capabilities.js";
 import { watchStorageKeys } from "./watch-storage-keys.js";
 
 const SIDE_PANEL_PAGE_STATE_SLOT_KEY = "__BILISCRIPT_SIDE_PANEL_PAGE_STATE__";
+const RECONCILE_SETTLE_DELAY_MS = 450;
 
 interface SidePanelPageStateSlot {
   readerSplitLayout: boolean;
@@ -12,6 +16,8 @@ interface SidePanelPageStateSlot {
   preferenceKnown: boolean;
   initialized: boolean;
   preferenceGeneration: number;
+  reconcileTimer: ReturnType<typeof setTimeout> | null;
+  syncOpenReconcileListeners?: () => void;
 }
 
 declare global {
@@ -26,11 +32,49 @@ function getSlot(): SidePanelPageStateSlot {
       sidePanelOpen: false,
       preferenceKnown: false,
       initialized: false,
-      preferenceGeneration: 0
+      preferenceGeneration: 0,
+      reconcileTimer: null
     };
     globalThis[SIDE_PANEL_PAGE_STATE_SLOT_KEY] = slot;
   }
   return slot;
+}
+
+function clearPendingReconcile(slot: SidePanelPageStateSlot): void {
+  if (slot.reconcileTimer !== null) {
+    clearTimeout(slot.reconcileTimer);
+    slot.reconcileTimer = null;
+  }
+}
+
+function reconcileSidePanelStateFromBackground(slot: SidePanelPageStateSlot): void {
+  if (
+    (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") ||
+    globalThis[SIDE_PANEL_PAGE_STATE_SLOT_KEY] !== slot ||
+    isExtensionContextInvalidated()
+  ) {
+    return;
+  }
+  const queryGen = slot.preferenceGeneration;
+  void sendRuntimeMessage({ type: "side-panel-query-state" })
+    .then((resp) => {
+      if (globalThis[SIDE_PANEL_PAGE_STATE_SLOT_KEY] !== slot || !resp || !resp.ok) {
+        return;
+      }
+      if (typeof resp.enabled === "boolean" && slot.preferenceGeneration === queryGen) {
+        slot.readerSplitLayout = supportsBrowserSidePanel() && resp.enabled;
+        slot.preferenceKnown = true;
+      }
+      if (typeof resp.open === "boolean") {
+        const nextOpen = resp.open && isBrowserSidePanelModeEnabled();
+        if (slot.sidePanelOpen !== nextOpen) {
+          slot.sidePanelOpen = nextOpen;
+          slot.syncOpenReconcileListeners?.();
+          contentEventBus.emit("side-panel:state-changed", { open: nextOpen });
+        }
+      }
+    })
+    .catch(() => {});
 }
 
 export function isBrowserSidePanelModeEnabled(): boolean {
@@ -61,7 +105,9 @@ export function syncSidePanelModePreference(enabled: boolean): void {
   slot.preferenceKnown = true;
   slot.preferenceGeneration += 1;
   if (!next && wasOpen) {
+    clearPendingReconcile(slot);
     slot.sidePanelOpen = false;
+    slot.syncOpenReconcileListeners?.();
     contentEventBus.emit("side-panel:state-changed", { open: false });
   }
 }
@@ -71,7 +117,35 @@ export function setSidePanelOpenForTab(open: boolean): void {
     return;
   }
   const slot = getSlot();
+  clearPendingReconcile(slot);
   slot.sidePanelOpen = Boolean(open);
+  slot.syncOpenReconcileListeners?.();
+}
+
+export function scheduleSidePanelStateReconcile(delayMs = RECONCILE_SETTLE_DELAY_MS): void {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return;
+  }
+  if (!isSidePanelOpenForTab() || isExtensionContextInvalidated()) {
+    return;
+  }
+  const slot = getSlot();
+  clearPendingReconcile(slot);
+  if (delayMs <= 0) {
+    reconcileSidePanelStateFromBackground(slot);
+    return;
+  }
+  slot.reconcileTimer = setTimeout(() => {
+    slot.reconcileTimer = null;
+    if (
+      globalThis[SIDE_PANEL_PAGE_STATE_SLOT_KEY] !== slot ||
+      !isSidePanelOpenForTab() ||
+      isExtensionContextInvalidated()
+    ) {
+      return;
+    }
+    reconcileSidePanelStateFromBackground(slot);
+  }, delayMs);
 }
 
 export function initSidePanelPageState(): void {
@@ -90,8 +164,104 @@ export function initSidePanelPageState(): void {
     return;
   }
 
+  let openReconcileListenersBound = false;
+
+  const isSlotStale = (): boolean =>
+    globalThis[SIDE_PANEL_PAGE_STATE_SLOT_KEY] !== slot || isExtensionContextInvalidated();
+
+  const detachOpenReconcileListeners = (): void => {
+    clearPendingReconcile(slot);
+    if (!openReconcileListenersBound) {
+      return;
+    }
+    openReconcileListenersBound = false;
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("focus", onWindowFocus);
+      window.removeEventListener("resize", onWindowResize);
+    }
+    if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
+  };
+
+  const detachAllDomListeners = (): void => {
+    detachOpenReconcileListeners();
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("pageshow", onPageShow);
+    }
+  };
+
+  const syncOpenReconcileListeners = (): void => {
+    if (isSlotStale()) {
+      detachAllDomListeners();
+      return;
+    }
+    if (!isSidePanelOpenForTab()) {
+      detachOpenReconcileListeners();
+      return;
+    }
+    if (openReconcileListenersBound) {
+      return;
+    }
+    openReconcileListenersBound = true;
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("focus", onWindowFocus);
+      window.addEventListener("resize", onWindowResize);
+    }
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+  };
+
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (isSlotStale()) {
+      detachAllDomListeners();
+      return;
+    }
+    if (event.persisted && isBrowserSidePanelModeEnabled()) {
+      reconcileSidePanelStateFromBackground(slot);
+    }
+  };
+
+  const onVisibilityChange = () => {
+    if (isSlotStale()) {
+      detachAllDomListeners();
+      return;
+    }
+    if (typeof document !== "undefined" && !document.hidden && isSidePanelOpenForTab()) {
+      scheduleSidePanelStateReconcile();
+    }
+  };
+
+  const onWindowFocus = () => {
+    if (isSlotStale()) {
+      detachAllDomListeners();
+      return;
+    }
+    if (isSidePanelOpenForTab()) {
+      scheduleSidePanelStateReconcile();
+    }
+  };
+
+  const onWindowResize = () => {
+    if (isSlotStale()) {
+      detachAllDomListeners();
+      return;
+    }
+    if (typeof document !== "undefined" && document.hidden) {
+      return;
+    }
+    if (isSidePanelOpenForTab()) {
+      scheduleSidePanelStateReconcile();
+    }
+  };
+
+  slot.syncOpenReconcileListeners = syncOpenReconcileListeners;
+
   contentEventBus.on("side-panel:state-changed", ({ open }) => {
+    clearPendingReconcile(slot);
     slot.sidePanelOpen = Boolean(open);
+    syncOpenReconcileListeners();
   });
 
   watchStorageKeys(
@@ -121,40 +291,9 @@ export function initSidePanelPageState(): void {
     })
     .catch(() => {});
 
-  function reconcileSidePanelStateFromBackground(): void {
-    const queryGen = slot.preferenceGeneration;
-    void sendRuntimeMessage({ type: "side-panel-query-state" })
-      .then((resp) => {
-        if (!resp || !resp.ok) {
-          return;
-        }
-        if (typeof resp.enabled === "boolean" && slot.preferenceGeneration === queryGen) {
-          slot.readerSplitLayout = supportsBrowserSidePanel() && resp.enabled;
-          slot.preferenceKnown = true;
-        }
-        if (typeof resp.open === "boolean") {
-          const nextOpen = resp.open && isBrowserSidePanelModeEnabled();
-          if (slot.sidePanelOpen !== nextOpen) {
-            slot.sidePanelOpen = nextOpen;
-            contentEventBus.emit("side-panel:state-changed", { open: nextOpen });
-          }
-        }
-      })
-      .catch(() => {});
-  }
-
-  reconcileSidePanelStateFromBackground();
-
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (globalThis[SIDE_PANEL_PAGE_STATE_SLOT_KEY] !== slot) {
-        window.removeEventListener("pageshow", onPageShow);
-        return;
-      }
-      if (event.persisted && isBrowserSidePanelModeEnabled()) {
-        reconcileSidePanelStateFromBackground();
-      }
-    };
     window.addEventListener("pageshow", onPageShow);
   }
+  syncOpenReconcileListeners();
+  reconcileSidePanelStateFromBackground(slot);
 }

@@ -1124,7 +1124,12 @@ describe("side-panel 宿主骨架（chunk-loader 与 host-bootstrap）", () => {
 
       const host = await mountSidePanelHost({
         doc: document,
-        win: { close: vi.fn(), location: window.location },
+        win: {
+          close: vi.fn(),
+          location: window.location,
+          addEventListener: window.addEventListener.bind(window),
+          removeEventListener: window.removeEventListener.bind(window)
+        },
         connectPort: (name) => {
           const fake = createFakePort(name);
           createdPorts.push(fake);
@@ -1171,6 +1176,9 @@ describe("side-panel 宿主骨架（chunk-loader 与 host-bootstrap）", () => {
       createdPorts[6]!.emitDisconnect();
       vi.advanceTimersByTime(30_000);
       expect(createdPorts).toHaveLength(7);
+
+      window.dispatchEvent(new Event("focus"));
+      expect(createdPorts).toHaveLength(8);
 
       host.dispose();
       expect(notifyTabClosed).toHaveBeenCalledTimes(1);

@@ -25,6 +25,72 @@ export interface OnInstalledDetailsLike {
   reason?: string;
 }
 
+export interface OnInstalledTabRef {
+  id?: number;
+  url?: string;
+  status?: string;
+  discarded?: boolean;
+}
+
+export interface ReinjectOpenSupportedTabsDeps {
+  queryTabs: () => Promise<OnInstalledTabRef[]>;
+  isSupportedPage: (url: string | undefined) => boolean;
+  probeContentScriptVersion: (tabId: number) => Promise<string>;
+  injectReaderContent: (tabId: number) => Promise<void>;
+  expectedVersion: string;
+  isBenignTabError?: (error: unknown) => boolean;
+  logWarn?: (message: string, error?: unknown) => void;
+}
+
+export async function reinjectOpenSupportedTabs(
+  deps: ReinjectOpenSupportedTabsDeps
+): Promise<{ inspected: number; injected: number }> {
+  let tabs: OnInstalledTabRef[] = [];
+  try {
+    tabs = await deps.queryTabs();
+  } catch (error) {
+    deps.logWarn?.("[BILISCRIPT] onInstalled queryTabs failed", error);
+    return { inspected: 0, injected: 0 };
+  }
+
+  const eligibleTabIds: number[] = [];
+  for (const tab of tabs) {
+    if (
+      typeof tab.id !== "number" ||
+      !Number.isInteger(tab.id) ||
+      tab.id <= 0 ||
+      tab.discarded === true ||
+      tab.status === "loading" ||
+      !deps.isSupportedPage(tab.url)
+    ) {
+      continue;
+    }
+    eligibleTabIds.push(tab.id);
+  }
+
+  let injected = 0;
+  await Promise.allSettled(
+    eligibleTabIds.map(async (tabId) => {
+      try {
+        const loadedVersion = await deps.probeContentScriptVersion(tabId);
+        if (loadedVersion !== deps.expectedVersion) {
+          await deps.injectReaderContent(tabId);
+          injected += 1;
+        }
+      } catch (error) {
+        if (!deps.isBenignTabError?.(error)) {
+          deps.logWarn?.("[BILISCRIPT] onInstalled reader content reinjection failed", {
+            tabId,
+            error
+          });
+        }
+      }
+    })
+  );
+
+  return { inspected: eligibleTabIds.length, injected };
+}
+
 export interface RunOnInstalledDeps extends OpenOnboardingPageDeps {
   installReason: string;
   reapSessionRules: () => Promise<void>;

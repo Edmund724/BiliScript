@@ -51,7 +51,10 @@ import type {
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { CaptureVisibleTabResponse } from "../shared/messaging-protocol.js";
-import { isSidePanelOpenForTab } from "../shared/side-panel-page-state.js";
+import {
+  isSidePanelOpenForTab,
+  scheduleSidePanelStateReconcile
+} from "../shared/side-panel-page-state.js";
 import type {
   SidePanelBridgeCancelAsrMessage,
   SidePanelBridgeCancelAsrResponse,
@@ -515,7 +518,13 @@ function sendTabEvent(event: SidePanelTabBridgeEvent): void {
   void sendRuntimeMessage({
     type: "side-panel-tab-event",
     event
-  }).catch(() => {});
+  })
+    .then((resp) => {
+      if (resp?.ok && resp.delivered === false && isSidePanelOpenForTab()) {
+        scheduleSidePanelStateReconcile();
+      }
+    })
+    .catch(() => {});
 }
 
 function clearPendingPlaybackTimer(): void {

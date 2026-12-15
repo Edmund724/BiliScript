@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { ONBOARDING_PAGE_PATH, openOnboardingPage, runOnInstalled } from "../../apps/extension/src/entry/on-installed.js";
+import {
+  ONBOARDING_PAGE_PATH,
+  openOnboardingPage,
+  reinjectOpenSupportedTabs,
+  runOnInstalled
+} from "../../apps/extension/src/entry/on-installed.js";
 
 function createDeps(overrides: Partial<Parameters<typeof runOnInstalled>[1]> = {}) {
   return {
@@ -86,5 +91,43 @@ describe("onInstalled 引导页触发策略", () => {
 
     expect(ok).toBe(false);
     expect(logWarn).toHaveBeenCalledTimes(1);
+  });
+
+  it("reinjectOpenSupportedTabs 仅对未休眠、非加载中的受支持视频页按版本差异重注并吞掉良性标签错误", async () => {
+    const versionByTab = new Map<number, string>([
+      [11, ""],
+      [12, "2.9.0"],
+      [13, "2.8.0"]
+    ]);
+    const probeContentScriptVersion = vi.fn(async (tabId: number) => versionByTab.get(tabId) ?? "");
+    const injectReaderContent = vi
+      .fn<(tabId: number) => Promise<void>>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("No tab with id: 13."));
+    const logWarn = vi.fn();
+
+    const result = await reinjectOpenSupportedTabs({
+      queryTabs: async () => [
+        { id: 11, url: "https://www.bilibili.com/video/BV1xx411c7mD", status: "complete" },
+        { id: 12, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", status: "complete" },
+        { id: 13, url: "https://www.bilibili.com/video/BV1yy411c7mE", status: "complete" },
+        { id: 14, url: "https://www.bilibili.com/video/BV1zz411c7mF", status: "complete", discarded: true },
+        { id: 15, url: "https://www.bilibili.com/video/BV1aa411c7mG", status: "loading" },
+        { id: 16, url: "https://example.com/", status: "complete" }
+      ],
+      isSupportedPage: (url) => Boolean(url && (url.includes("bilibili.com/video") || url.includes("youtube.com/watch"))),
+      probeContentScriptVersion,
+      injectReaderContent,
+      expectedVersion: "2.9.0",
+      isBenignTabError: (error) => String(error).includes("No tab with id"),
+      logWarn
+    });
+
+    expect(result).toEqual({ inspected: 3, injected: 1 });
+    expect(probeContentScriptVersion).toHaveBeenCalledTimes(3);
+    expect(injectReaderContent).toHaveBeenCalledWith(11);
+    expect(injectReaderContent).not.toHaveBeenCalledWith(12);
+    expect(injectReaderContent).toHaveBeenCalledWith(13);
+    expect(logWarn).not.toHaveBeenCalled();
   });
 });

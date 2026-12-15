@@ -1102,4 +1102,116 @@ describe("script-button 浏览器侧边栏模式联动（#220-B）", () => {
     );
     expect(document.getElementById("biliscript-script-button")).not.toBeNull();
   });
+
+  it("侧栏状态滞留为开启时，focus / resize / visibilitychange 经防抖向后台对账并恢复「文摘」按钮；关闭态不触发无效查询", async () => {
+    const { syncSidePanelModePreference, setSidePanelOpenForTab } = await import(
+      "../../apps/extension/src/shared/side-panel-page-state.js"
+    );
+    const { contentEventBus } = await import("../../apps/extension/src/shared/content-event-bus.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
+    const { state } = await import("../../packages/reader/src/core/state.js");
+
+    syncSidePanelModePreference(true);
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      readerSplitLayout: true,
+      showVideoPageReaderButton: true
+    });
+
+    const sendSpy = vi.mocked(chrome.runtime.sendMessage);
+    sendSpy.mockImplementation(((_message: unknown, callback?: (resp?: unknown) => void) => {
+      callback?.({ ok: true, enabled: true, open: false });
+    }) as typeof chrome.runtime.sendMessage);
+
+    document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
+    await loadModule();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(document.getElementById("biliscript-script-button")).not.toBeNull();
+
+    sendSpy.mockClear();
+    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new Event("resize"));
+    await vi.advanceTimersByTimeAsync(600);
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    setSidePanelOpenForTab(true);
+    contentEventBus.emit("side-panel:state-changed", { open: true });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(document.getElementById("biliscript-script-button")).toBeNull();
+
+    sendSpy.mockClear();
+    window.dispatchEvent(new Event("resize"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(sendSpy).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sendSpy).toHaveBeenCalledWith(
+      { type: "side-panel-query-state" },
+      expect.any(Function)
+    );
+    expect(document.getElementById("biliscript-script-button")).not.toBeNull();
+
+    setSidePanelOpenForTab(true);
+    contentEventBus.emit("side-panel:state-changed", { open: true });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(document.getElementById("biliscript-script-button")).toBeNull();
+
+    sendSpy.mockClear();
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sendSpy).toHaveBeenCalledWith(
+      { type: "side-panel-query-state" },
+      expect.any(Function)
+    );
+    expect(document.getElementById("biliscript-script-button")).not.toBeNull();
+  });
+
+  it("扩展上下文失效时旧脚本停机且不删新实例按钮，新实例会替换旧世界遗留的无绑定按钮", async () => {
+    const { syncSidePanelModePreference, setSidePanelOpenForTab } = await import(
+      "../../apps/extension/src/shared/side-panel-page-state.js"
+    );
+    const { contentEventBus } = await import("../../apps/extension/src/shared/content-event-bus.js");
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
+    const { state } = await import("../../packages/reader/src/core/state.js");
+
+    syncSidePanelModePreference(true);
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      readerSplitLayout: true,
+      showVideoPageReaderButton: true
+    });
+
+    const staleButton = document.createElement("button");
+    staleButton.id = "biliscript-script-button";
+    staleButton.textContent = "旧文摘";
+
+    document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
+    const complaint = document.querySelector(".video-complaint")!;
+    complaint.parentElement!.insertBefore(staleButton, complaint);
+
+    await loadModule();
+    await vi.advanceTimersByTimeAsync(250);
+
+    const freshButton = document.getElementById("biliscript-script-button");
+    expect(freshButton).not.toBeNull();
+    expect(freshButton).not.toBe(staleButton);
+    expect(freshButton?.textContent).toBe("文摘");
+
+    setSidePanelOpenForTab(true);
+    contentEventBus.emit("side-panel:state-changed", { open: true });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(document.getElementById("biliscript-script-button")).toBeNull();
+
+    const newerWorldButton = document.createElement("button");
+    newerWorldButton.id = "biliscript-script-button";
+    newerWorldButton.textContent = "新世界文摘";
+    complaint.parentElement!.insertBefore(newerWorldButton, complaint);
+
+    const getUrlSpy = vi.mocked(chrome.runtime.getURL);
+    getUrlSpy.mockImplementation(() => {
+      throw new Error("Extension context invalidated.");
+    });
+
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(document.getElementById("biliscript-script-button")).toBe(newerWorldButton);
+  });
 });

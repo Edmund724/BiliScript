@@ -1002,4 +1002,55 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
       }
     }
   });
+
+  it("视频页发送 side-panel-tab-event 收到 delivered:false 时触发防抖对账并复位 sidePanelOpen", async () => {
+    vi.useFakeTimers();
+    try {
+      const video = createFakeVideo(120);
+      const {
+        initSidePanelPageState,
+        isSidePanelOpenForTab,
+        setSidePanelOpenForTab,
+        syncSidePanelModePreference
+      } = await import("../../apps/extension/src/shared/side-panel-page-state.js");
+      const { syncSidePanelTabBridgeOpenState } = await import(
+        "../../apps/extension/src/reader/side-panel-tab-bridge.js"
+      );
+
+      const responses = new Map<string, Record<string, unknown>>([
+        ["side-panel-query-state", { ok: true, enabled: true, open: false }],
+        ["side-panel-tab-event", { ok: true, delivered: false }]
+      ]);
+      const sendSpy = vi.mocked(chrome.runtime.sendMessage);
+      sendSpy.mockImplementation(((message: unknown, callback?: (resp?: unknown) => void) => {
+        const msgType = typeof message === "object" && message !== null ? String(Reflect.get(message, "type") ?? "") : "";
+        callback?.(responses.get(msgType) ?? { ok: true });
+      }) as typeof chrome.runtime.sendMessage);
+
+      initSidePanelPageState();
+      await vi.advanceTimersByTimeAsync(0);
+      syncSidePanelModePreference(true);
+      setSidePanelOpenForTab(true);
+      syncSidePanelTabBridgeOpenState(true);
+      expect(isSidePanelOpenForTab()).toBe(true);
+
+      sendSpy.mockClear();
+      video.dispatchEvent(new Event("play"));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(sendSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "side-panel-tab-event" }),
+        expect.any(Function)
+      );
+
+      await vi.advanceTimersByTimeAsync(450);
+      expect(sendSpy).toHaveBeenCalledWith(
+        { type: "side-panel-query-state" },
+        expect.any(Function)
+      );
+      expect(isSidePanelOpenForTab()).toBe(false);
+      syncSidePanelTabBridgeOpenState(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

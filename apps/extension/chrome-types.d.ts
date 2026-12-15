@@ -142,6 +142,7 @@ declare namespace chrome {
       id?: number;
       windowId?: number;
       active?: boolean;
+      discarded?: boolean;
       status?: string;
       url?: string;
       title?: string;

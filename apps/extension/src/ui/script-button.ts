@@ -12,6 +12,7 @@ import {
   isBrowserSidePanelModeEnabled,
   isSidePanelOpenForTab
 } from "../shared/side-panel-page-state.js";
+import { isExtensionContextInvalidated } from "../shared/runtime-capabilities.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { normalizeShowVideoPageReaderButton } from "@biliscript/core/settings/validators";
 import { state, isReaderViewOpen } from "@biliscript/reader/core/state";
@@ -101,6 +102,9 @@ function ensureYoutubeHostAdapter(): YoutubeHostAdapterModule | null {
   if (!youtubeHostAdapterLoading) {
     youtubeHostAdapterLoading = import("../youtube/host-adapter.js")
       .then((mod) => {
+        if (disposeIfContextInvalidated()) {
+          return;
+        }
         youtubeHostAdapter = mod;
         syncScriptButton();
       })
@@ -124,8 +128,11 @@ function ensureYoutubeThemeWatcher(): void {
     return;
   }
   youtubeThemeUnwatch = watchExternalThemeChanges(() => {
+    if (disposeIfContextInvalidated()) {
+      return;
+    }
     const existing = document.getElementById(SCRIPT_BUTTON_ID);
-    if (existing?.isConnected && isYoutubeSiteActive()) {
+    if (existing?.isConnected && existing === ownedButton && isYoutubeSiteActive()) {
       styleYoutubeScriptButton(existing);
     }
   }, { doc: document });
@@ -162,6 +169,9 @@ async function hydrateVideoPageReaderButtonPreference(): Promise<void> {
   } catch {
     enabled = DEFAULT_SETTINGS.showVideoPageReaderButton;
   }
+  if (disposeIfContextInvalidated()) {
+    return;
+  }
   if (!videoPageReaderButtonPrefReady) {
     applyVideoPageReaderButtonPreference(enabled);
     return;
@@ -169,9 +179,12 @@ async function hydrateVideoPageReaderButtonPreference(): Promise<void> {
   syncScriptButton();
 }
 
-function watchVideoPageReaderButtonPreference(): void {
-  watchStorageKeys(
+function watchVideoPageReaderButtonPreference(): () => void {
+  return watchStorageKeys(
     (changes) => {
+      if (disposeIfContextInvalidated()) {
+        return;
+      }
       const change = changes.showVideoPageReaderButton;
       if (!change) {
         return;
@@ -188,29 +201,91 @@ function watchVideoPageReaderButtonPreference(): void {
 
 const MODULE_BOOT_AT = Date.now();
 let mountTimingLogged = false;
+let contextInvalidated = false;
+let ownedButton: HTMLButtonElement | null = null;
+let unwatchButtonPref: (() => void) | null = null;
+let pageEntryKeydownHandler: ((event: KeyboardEvent) => void) | null = null;
+const moduleCleanupCallbacks: Array<() => void> = [];
 
-document.addEventListener("visibilitychange", () => {
+function disposeIfContextInvalidated(): boolean {
+  if (contextInvalidated) {
+    return true;
+  }
+  if (!isExtensionContextInvalidated()) {
+    return false;
+  }
+  contextInvalidated = true;
+  if (tickTimer) {
+    window.clearInterval(tickTimer);
+    tickTimer = 0;
+    tickIntervalMs = 0;
+  }
+  unwatchYoutubeTheme();
+  unbindToolbarObserver();
+  unwatchButtonPref?.();
+  unwatchButtonPref = null;
+  for (const unsub of moduleCleanupCallbacks.splice(0, moduleCleanupCallbacks.length)) {
+    unsub();
+  }
+  if (typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", onDocumentVisibilityChange);
+    if (pageEntryKeydownHandler) {
+      document.removeEventListener("keydown", pageEntryKeydownHandler);
+      pageEntryKeydownHandler = null;
+    }
+  }
+  anchorPhase = "init";
+  anchorGraceBeats = 0;
+  anchorGraceWaitLogged = false;
+  anchorSeat = null;
+  if (ownedButton?.isConnected) {
+    ownedButton.remove();
+  }
+  ownedButton = null;
+  return true;
+}
+
+function onDocumentVisibilityChange(): void {
+  if (disposeIfContextInvalidated()) {
+    return;
+  }
   if (!document.hidden) {
     setTickInterval(REINJECT_INTERVAL_MS);
     syncScriptButton();
   }
-});
-contentEventBus.on("reader:closed", () => {
-  setTickInterval(REINJECT_INTERVAL_MS);
-  syncScriptButton();
-});
-contentEventBus.on("side-panel:state-changed", () => {
-  setTickInterval(REINJECT_INTERVAL_MS);
-  syncScriptButton();
-});
-contentEventBus.on("host:url-change", () => {
-  setTickInterval(REINJECT_INTERVAL_MS);
-  syncScriptButton();
-});
-onActiveHostChange(() => {
-  setTickInterval(REINJECT_INTERVAL_MS);
-  syncScriptButton();
-});
+}
+
+document.addEventListener("visibilitychange", onDocumentVisibilityChange);
+moduleCleanupCallbacks.push(
+  contentEventBus.on("reader:closed", () => {
+    if (disposeIfContextInvalidated()) {
+      return;
+    }
+    setTickInterval(REINJECT_INTERVAL_MS);
+    syncScriptButton();
+  }),
+  contentEventBus.on("side-panel:state-changed", () => {
+    if (disposeIfContextInvalidated()) {
+      return;
+    }
+    setTickInterval(REINJECT_INTERVAL_MS);
+    syncScriptButton();
+  }),
+  contentEventBus.on("host:url-change", () => {
+    if (disposeIfContextInvalidated()) {
+      return;
+    }
+    setTickInterval(REINJECT_INTERVAL_MS);
+    syncScriptButton();
+  }),
+  onActiveHostChange(() => {
+    if (disposeIfContextInvalidated()) {
+      return;
+    }
+    setTickInterval(REINJECT_INTERVAL_MS);
+    syncScriptButton();
+  })
+);
 
 let tickTimer = 0;
 let tickIntervalMs = 0;
@@ -232,6 +307,9 @@ let brokenTicks = 0;
 let lastRestoreAt = 0;
 
 function syncScriptButton(): void {
+  if (disposeIfContextInvalidated()) {
+    return;
+  }
   if (!isSupportedActiveSitePage()) {
     brokenTicks = 0;
     anchorPhase = "init";
@@ -315,7 +393,24 @@ function logMountTiming(target: string): void {
 
 let anchorSeat: HTMLElement | null = null;
 
+function isOwnedConnectedButton(node: HTMLElement | null): node is HTMLButtonElement {
+  return node instanceof HTMLButtonElement && node === ownedButton && node.isConnected;
+}
+
+function acquireScriptButton(existing: HTMLElement | null): HTMLButtonElement {
+  if (isOwnedConnectedButton(existing)) {
+    return existing;
+  }
+  if (existing?.isConnected) {
+    existing.remove();
+  }
+  return createScriptButton();
+}
+
 export function injectScriptButton(): void {
+  if (disposeIfContextInvalidated()) {
+    return;
+  }
   if (!shouldMountVideoPageReaderButton()) {
     removeScriptButton();
     return;
@@ -325,7 +420,7 @@ export function injectScriptButton(): void {
     return;
   }
   const existing = document.getElementById(SCRIPT_BUTTON_ID);
-  if (existing?.isConnected && anchorSeat && existing.nextElementSibling === anchorSeat) {
+  if (isOwnedConnectedButton(existing) && anchorSeat && existing.nextElementSibling === anchorSeat) {
     anchorPhase = "anchor";
     anchorGraceBeats = 0;
     anchorGraceWaitLogged = false;
@@ -348,11 +443,11 @@ export function injectScriptButton(): void {
     anchorPhase = "anchor";
     anchorGraceBeats = 0;
     anchorGraceWaitLogged = false;
-    if (existing?.isConnected && existing.nextElementSibling === complaint) {
+    if (isOwnedConnectedButton(existing) && existing.nextElementSibling === complaint) {
       anchorSeat = complaint;
       return;
     }
-    const button = existing?.isConnected ? existing : createScriptButton();
+    const button = acquireScriptButton(existing);
     styleScriptButton(button, { position: "before-complaint" });
     complaint.parentElement.insertBefore(button, complaint);
     anchorSeat = complaint;
@@ -370,7 +465,7 @@ export function injectScriptButton(): void {
   if (anchorPhase === "grace") {
     if (anchorGraceBeats > 0) {
       anchorGraceBeats -= 1;
-      if (existing?.isConnected) {
+      if (isOwnedConnectedButton(existing)) {
         return;
       }
       if (!anchorGraceWaitLogged) {
@@ -388,10 +483,10 @@ export function injectScriptButton(): void {
   const toolbarLeft = hostPresent ? findToolbarLeftWithoutRight() : null;
   if (toolbarLeft && toolbarLeft.parentElement) {
     anchorPhase = "fallback";
-    if (existing?.isConnected && existing.previousElementSibling === toolbarLeft) {
+    if (isOwnedConnectedButton(existing) && existing.previousElementSibling === toolbarLeft) {
       return;
     }
-    const button = existing?.isConnected ? existing : createScriptButton();
+    const button = acquireScriptButton(existing);
     styleScriptButton(button, { position: "toolbar-end" });
     toolbarLeft.parentElement.insertBefore(button, toolbarLeft.nextSibling);
     bindPanelPreloadOnButton(button);
@@ -402,10 +497,10 @@ export function injectScriptButton(): void {
   const directToolbarHost = hostPresent ? findDirectToolbarHost() : null;
   if (directToolbarHost) {
     anchorPhase = "fallback";
-    if (existing?.isConnected && existing.parentElement === directToolbarHost) {
+    if (isOwnedConnectedButton(existing) && existing.parentElement === directToolbarHost) {
       return;
     }
-    const button = existing?.isConnected ? existing : createScriptButton();
+    const button = acquireScriptButton(existing);
     styleScriptButton(button, { position: "toolbar-end" });
     directToolbarHost.appendChild(button);
     bindPanelPreloadOnButton(button);
@@ -415,6 +510,9 @@ export function injectScriptButton(): void {
 
   if (existing?.isConnected) {
     existing.remove();
+  }
+  if (existing === ownedButton) {
+    ownedButton = null;
   }
 }
 
@@ -427,6 +525,7 @@ function createScriptButton(): HTMLButtonElement {
   button.setAttribute("aria-label", "阅读这期视频的字幕与文摘");
   button.setAttribute("data-biliscript-extension-node", "script-button");
   button.addEventListener("click", handleScriptButtonClick);
+  ownedButton = button;
   return button;
 }
 
@@ -437,6 +536,7 @@ export function removeScriptButton(): void {
   anchorGraceBeats = 0;
   anchorGraceWaitLogged = false;
   anchorSeat = null;
+  ownedButton = null;
   document.getElementById(SCRIPT_BUTTON_ID)?.remove();
 }
 
@@ -446,7 +546,7 @@ let toolbarObserverExpectsHost = false;
 let toolbarObserverSite: "bilibili" | "youtube" | null = null;
 
 function onToolbarMutation(): void {
-  if (typeof document === "undefined") {
+  if (typeof document === "undefined" || disposeIfContextInvalidated()) {
     return;
   }
   syncScriptButton();
@@ -542,11 +642,11 @@ function injectYoutubeScriptButton(): void {
     }
     return;
   }
-  if (existing?.isConnected && existing.parentElement === host) {
+  if (isOwnedConnectedButton(existing) && existing.parentElement === host) {
     styleYoutubeScriptButton(existing);
     return;
   }
-  const button = existing?.isConnected ? existing : createScriptButton();
+  const button = acquireScriptButton(existing);
   styleYoutubeScriptButton(button);
   host.appendChild(button);
   bindPanelPreloadOnButton(button);
@@ -757,7 +857,10 @@ function bindPageEntryShortcuts(): void {
     return;
   }
   pageEntryShortcutsBound = true;
-  document.addEventListener("keydown", (event) => {
+  pageEntryKeydownHandler = (event: KeyboardEvent) => {
+    if (disposeIfContextInvalidated()) {
+      return;
+    }
     if (event.defaultPrevented || isShortcutRecordingActive() || isEditableKeyboardTarget(event.target)) {
       return;
     }
@@ -842,12 +945,13 @@ function bindPageEntryShortcuts(): void {
         withReader("toggle subtitle loop shortcut", (reader) => reader.toggleCurrentSubtitleLoop());
       }
     }
-  });
+  };
+  document.addEventListener("keydown", pageEntryKeydownHandler);
 }
 
 initSidePanelPageState();
 bindPageEntryShortcuts();
-watchVideoPageReaderButtonPreference();
+unwatchButtonPref = watchVideoPageReaderButtonPreference();
 syncScriptButton();
 setTickInterval(REINJECT_INTERVAL_MS);
 void hydrateVideoPageReaderButtonPreference();

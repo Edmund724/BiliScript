@@ -129,6 +129,7 @@ const RESIDENT_RT_EXPORTS = [
       "isSidePanelOpenForTab",
       "syncSidePanelModePreference",
       "setSidePanelOpenForTab",
+      "scheduleSidePanelStateReconcile",
       "initSidePanelPageState",
     ],
   },

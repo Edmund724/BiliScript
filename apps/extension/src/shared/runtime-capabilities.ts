@@ -18,6 +18,30 @@ export interface RuntimeCapabilities {
   readonly supportsBatchSummary?: boolean;
 }
 
+export function isExtensionContextInvalidated(): boolean {
+  if (typeof chrome === "undefined" || !chrome.runtime) {
+    return false;
+  }
+  try {
+    if (typeof chrome.runtime.id === "string" && chrome.runtime.id.length > 0) {
+      return false;
+    }
+    if (typeof chrome.runtime.getURL === "function") {
+      const rootUrl = chrome.runtime.getURL("");
+      if (
+        !rootUrl ||
+        rootUrl.startsWith("chrome-extension://invalid/") ||
+        rootUrl.startsWith("moz-extension://invalid/")
+      ) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export function isFirefoxRuntime(): boolean {
   try {
     const url = typeof chrome !== "undefined" ? chrome.runtime?.getURL?.("") : "";

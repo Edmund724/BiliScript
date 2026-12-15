@@ -32,7 +32,8 @@ export interface SidePanelHostHandle {
 
 export interface MountSidePanelHostOptions {
   doc?: Document;
-  win?: Pick<Window, "close" | "location">;
+  win?: Pick<Window, "close" | "location"> &
+    Partial<Pick<Window, "addEventListener" | "removeEventListener">>;
   connectPort?: (name: string) => chrome.runtime.Port;
   notifyTabClosed?: (tabId: number) => void;
   getCurrentWindow?: () => Promise<chrome.windows.Window | undefined>;
@@ -192,7 +193,6 @@ export async function mountSidePanelHost(
   let connectedAt = 0;
   let rapidDisconnectCount = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  let reconnectPendingOnVisible = false;
 
   function clearReconnectTimer(): void {
     if (reconnectTimer !== null) {
@@ -206,7 +206,6 @@ export async function mountSidePanelHost(
       return;
     }
     if (isDocumentHidden(targetDoc)) {
-      reconnectPendingOnVisible = true;
       return;
     }
     reconnectTimer = setTimeout(() => {
@@ -215,7 +214,6 @@ export async function mountSidePanelHost(
         return;
       }
       if (isDocumentHidden(targetDoc)) {
-        reconnectPendingOnVisible = true;
         return;
       }
       connect(true);
@@ -242,7 +240,6 @@ export async function mountSidePanelHost(
       return;
     }
     clearReconnectTimer();
-    reconnectPendingOnVisible = false;
 
     let currentPort: chrome.runtime.Port;
     if (isReconnect) {
@@ -352,19 +349,21 @@ export async function mountSidePanelHost(
     });
   }
 
-  const onVisibilityChange = () => {
+  const tryResumeDisconnectedPort = () => {
     if (disposed || isDocumentHidden(targetDoc)) {
       return;
     }
-    if (reconnectPendingOnVisible && port === null) {
-      reconnectPendingOnVisible = false;
+    if (port === null && reconnectTimer === null) {
       rapidDisconnectCount = 0;
       connect(true);
     }
   };
 
   if (tabId > 0 && targetDoc && typeof targetDoc.addEventListener === "function") {
-    targetDoc.addEventListener("visibilitychange", onVisibilityChange);
+    targetDoc.addEventListener("visibilitychange", tryResumeDisconnectedPort);
+  }
+  if (tabId > 0 && targetWin && typeof targetWin.addEventListener === "function") {
+    targetWin.addEventListener("focus", tryResumeDisconnectedPort);
   }
 
   if (tabId > 0 && typeof connectPort === "function") {
@@ -377,9 +376,11 @@ export async function mountSidePanelHost(
     }
     disposed = true;
     clearReconnectTimer();
-    reconnectPendingOnVisible = false;
     if (targetDoc && typeof targetDoc.removeEventListener === "function") {
-      targetDoc.removeEventListener("visibilitychange", onVisibilityChange);
+      targetDoc.removeEventListener("visibilitychange", tryResumeDisconnectedPort);
+    }
+    if (targetWin && typeof targetWin.removeEventListener === "function") {
+      targetWin.removeEventListener("focus", tryResumeDisconnectedPort);
     }
     intentListeners.clear();
     tabUpdatedListeners.clear();

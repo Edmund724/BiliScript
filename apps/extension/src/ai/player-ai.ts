@@ -12,6 +12,7 @@ import {
   initSidePanelPageState,
   isBrowserSidePanelModeEnabled
 } from "../shared/side-panel-page-state.js";
+import { isExtensionContextInvalidated } from "../shared/runtime-capabilities.js";
 import type { SidePanelIntent } from "../shared/side-panel-protocol.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { DEFAULT_SETTINGS, type PlayerAiActionMode } from "@biliscript/core/settings/defaults";
@@ -43,6 +44,7 @@ let playerAiQuickActionFrameRetriesLeft = PLAYER_AI_FRAME_RETRY_BUDGET;
 
 const MODULE_BOOT_AT = Date.now();
 let mountTimingLogged = false;
+let ownedPlayerAiButton: HTMLButtonElement | null = null;
 
 let playerAiObserverScope: DisposableContext | null = null;
 let playerAiLayoutScope: DisposableContext | null = null;
@@ -211,6 +213,37 @@ export function startPlayerAiQuickAction(): void {
   schedulePlayerAiQuickActionSync(0);
 }
 
+function disposePlayerAiIfContextInvalidated(): boolean {
+  if (!isExtensionContextInvalidated()) {
+    return false;
+  }
+  disposePlayerAiActionConfigCache();
+  sidePanelClickSuppressedUntil = 0;
+  if (playerAiObserverScope) {
+    playerAiObserverScope.dispose();
+    playerAiObserverScope = null;
+  }
+  playerAiState.setObserver(null);
+  unbindPlayerAiQuickActionLayoutEvents();
+  unbindPlayerAiQuickActionCursorSync();
+  cancelPlayerAiQuickActionSync();
+  resetPlayerAiQuickActionRetryCount();
+  if (playerAiState.playerAiQuickActionCursorHideTimer) {
+    window.clearTimeout(playerAiState.playerAiQuickActionCursorHideTimer);
+    playerAiState.setCursorHideTimer(0);
+  }
+  if (playerAiQuickActionMountedWrap?.isConnected) {
+    playerAiQuickActionMountedWrap.remove();
+  }
+  if (ownedPlayerAiButton?.isConnected) {
+    ownedPlayerAiButton.remove();
+  }
+  ownedPlayerAiButton = null;
+  clearPlayerAiQuickActionMountRecord();
+  playerAiSubtitleControlCalibrated = false;
+  return true;
+}
+
 export function stopPlayerAiQuickAction(): void {
   disposePlayerAiActionConfigCache();
   sidePanelClickSuppressedUntil = 0;
@@ -237,6 +270,9 @@ export function startPlayerAiQuickActionObserver(): void {
   }
 
   const sync = (records: MutationRecord[] = []) => {
+    if (disposePlayerAiIfContextInvalidated()) {
+      return;
+    }
     if (!records.some((record) => record.type === "childList") && tryRefreshPlayerAiQuickActionVisuals()) {
       return;
     }
@@ -267,7 +303,12 @@ export function bindPlayerAiQuickActionLayoutEvents(): void {
   }
   const scope = createDisposableContext();
   playerAiLayoutScope = scope;
-  const schedule = () => schedulePlayerAiQuickActionSync(80);
+  const schedule = () => {
+    if (disposePlayerAiIfContextInvalidated()) {
+      return;
+    }
+    schedulePlayerAiQuickActionSync(80);
+  };
   scope.addListener(window, "resize", schedule, { passive: true });
   scope.addListener(window, "scroll", schedule, { passive: true });
   scope.addListener(window, "pageshow", schedule, { passive: true });
@@ -330,9 +371,14 @@ function mountPlayerAiQuickActionButtonToHost(playerHost: HTMLElement): void {
   retainPlayerAiStyles(STYLE_OWNER);
   const existing = document.getElementById("biliscript-player-ai-quick-action");
   const existingWrap = existing?.closest(".biliscript-player-ai-wrap");
+  const isOwnedExisting = existing instanceof HTMLButtonElement && existing === ownedPlayerAiButton;
+  if (existing && !isOwnedExisting) {
+    existingWrap?.remove();
+    existing.remove();
+  }
 
-  let button: HTMLButtonElement | null = existing instanceof HTMLButtonElement ? existing : null;
-  let wrap = existingWrap instanceof HTMLElement ? existingWrap : null;
+  let button: HTMLButtonElement | null = isOwnedExisting ? existing : null;
+  let wrap = isOwnedExisting && existingWrap instanceof HTMLElement ? existingWrap : null;
   if (!wrap) {
     wrap = document.createElement("div");
     wrap.className = "biliscript-player-ai-wrap";
@@ -348,6 +394,7 @@ function mountPlayerAiQuickActionButtonToHost(playerHost: HTMLElement): void {
     button.innerHTML = buildPlayerAiQuickActionIconSvg();
     button.addEventListener("click", handlePlayerAiQuickActionClick, true);
     button.addEventListener("dblclick", stopPlayerAiButtonPropagation, true);
+    ownedPlayerAiButton = button;
   }
 
   if (button.parentElement !== wrap) {
@@ -373,6 +420,9 @@ function mountPlayerAiQuickActionButtonToHost(playerHost: HTMLElement): void {
 }
 
 function syncPlayerAiQuickActionButton(): void {
+  if (disposePlayerAiIfContextInvalidated()) {
+    return;
+  }
   const youtubeSite = isYoutubeActiveSite();
   const siteAllowed =
     getActivePlayerSiteCapabilities().supportsPlayerQuickAiButton &&
@@ -418,6 +468,7 @@ function syncPlayerAiQuickActionButton(): void {
 }
 
 export function removePlayerAiQuickActionButton(): void {
+  ownedPlayerAiButton = null;
   clearPlayerAiQuickActionMountRecord();
   if (playerAiState.playerAiQuickActionCursorHideTimer) {
     window.clearTimeout(playerAiState.playerAiQuickActionCursorHideTimer);

@@ -2,12 +2,13 @@ import { PRESETS, ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets
 import { isBuiltinOfflineAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
-import { openOnboardingPage, runOnInstalled } from "./on-installed.js";
+import { openOnboardingPage, reinjectOpenSupportedTabs, runOnInstalled } from "./on-installed.js";
 import { fetchGitHubLatestRelease } from "./release-check.js";
 import { sendMessageToTab, waitForTabComplete } from "../shared/tab-utils.js";
 import {
   createBackgroundContentOrchestrator,
-  isBenignTabUnavailableError
+  isBenignTabUnavailableError,
+  isTerminalTabError
 } from "../core/background-content-orchestration.js";
 import {
   applyUnsupportedPageFeedback,
@@ -855,6 +856,20 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     migrateLegacyStorage: () => migrateLegacyLocalStorageToIdb()
   });
   await sidePanelController.initialize();
+  const installReason = chrome.runtime.OnInstalledReason?.INSTALL ?? "install";
+  const updateReason = chrome.runtime.OnInstalledReason?.UPDATE ?? "update";
+  if (details?.reason === installReason || details?.reason === updateReason) {
+    await reinjectOpenSupportedTabs({
+      queryTabs: async () =>
+        typeof chrome.tabs?.query === "function" ? chrome.tabs.query({}) : [],
+      isSupportedPage,
+      probeContentScriptVersion,
+      injectReaderContent,
+      expectedVersion: EXPECTED_CONTENT_SCRIPT_VERSION,
+      isBenignTabError: isTerminalTabError,
+      logWarn
+    });
+  }
 });
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {

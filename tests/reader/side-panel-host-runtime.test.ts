@@ -1283,4 +1283,37 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       runtime.dispose();
     }
   });
+
+  it("beforeunload 与 pagehide 均触发幂等 dispose，确保 window.close 路径仅清理一次", async () => {
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    const mockHost = createMockHost(73, VIDEO_A_URL);
+    const contextA = makeContext();
+    const { startSidePanelRuntime } = await import(
+      "../../apps/extension/src/side-panel/side-panel-runtime.js"
+    );
+
+    const runtime = await startSidePanelRuntime({
+      host: mockHost.host,
+      sendTabMessage: async <M extends SidePanelBridgeContentMessage>(
+        _tabId: number,
+        _message: M
+      ): Promise<ResponseOf<M>> => ({ ok: true, context: contextA }) as ResponseOf<M>,
+      loadSettings: async () => ({ ...DEFAULT_SETTINGS }),
+      saveSettings: async () => {},
+      retryDelaysMs: [0],
+      bindSettingsWatcher: () => {},
+      applyPrePaintTheme: async () => {},
+      enterReaderShell: async () => {},
+      ensureReaderDomain: async () => ({ focusReadingView: vi.fn() })
+    });
+
+    window.dispatchEvent(new Event("beforeunload"));
+    expect(mockHost.isDisposed()).toBe(true);
+    expect(mockHost.host.dispose).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event("pagehide"));
+    expect(mockHost.host.dispose).toHaveBeenCalledTimes(1);
+
+    runtime.dispose();
+  });
 });

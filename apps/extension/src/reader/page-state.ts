@@ -1,4 +1,5 @@
 import { getReaderShellState, state, uiState } from "@biliscript/reader/core/state";
+import { isExtensionContextInvalidated } from "../shared/runtime-capabilities.js";
 import {
   computeCurrentClipSignature,
   isReaderMode,
@@ -84,6 +85,10 @@ export function bindNormalPageStateGuard() {
   uiState.setNormalPageStateGuardBound(true);
 
   const observer = new MutationObserver(() => {
+    if (isExtensionContextInvalidated()) {
+      observer.disconnect();
+      return;
+    }
     enforceNormalPageStateIfNeeded();
   });
   observer.observe(document.documentElement, {

@@ -1,5 +1,6 @@
 import { state, uiState } from "@biliscript/reader/core/state";
 import { contentEventBus } from "../shared/content-event-bus.js";
+import { isExtensionContextInvalidated } from "../shared/runtime-capabilities.js";
 
 let urlWatcherHistoryPatched = false;
 let urlWatcherPollStarted = false;
@@ -25,7 +26,21 @@ function emitUrlChange(): void {
   contentEventBus.emit("host:url-change", { url: location.href });
 }
 
+function teardownUrlWatcherOnInvalidation(): boolean {
+  if (!isExtensionContextInvalidated()) {
+    return false;
+  }
+  stopUrlPolling();
+  if (typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", handleUrlWatcherVisibility);
+  }
+  return true;
+}
+
 function pollUrlChange(): void {
+  if (teardownUrlWatcherOnInvalidation()) {
+    return;
+  }
   const nextKey = readObservationKey();
   if (nextKey === lastObservedKey) {
     return;
@@ -49,6 +64,9 @@ function stopUrlPolling(): void {
 }
 
 function handleUrlWatcherVisibility(): void {
+  if (teardownUrlWatcherOnInvalidation()) {
+    return;
+  }
   const hidden = typeof document.hidden === "boolean" ? document.hidden : false;
   if (hidden) {
     stopUrlPolling();

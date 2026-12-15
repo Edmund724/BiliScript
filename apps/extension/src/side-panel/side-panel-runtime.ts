@@ -1354,12 +1354,14 @@ export async function startSidePanelRuntime(
     })
   );
   if (typeof window !== "undefined") {
-    const onPageHide = () => {
+    const onUnloadDispose = () => {
       dispose();
     };
-    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("beforeunload", onUnloadDispose);
+    window.addEventListener("pagehide", onUnloadDispose);
     cleanups.push(() => {
-      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("beforeunload", onUnloadDispose);
+      window.removeEventListener("pagehide", onUnloadDispose);
     });
   }
 
