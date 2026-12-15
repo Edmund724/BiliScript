@@ -1,4 +1,6 @@
 import groovy.json.JsonSlurper
+import java.io.File
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -9,6 +11,61 @@ plugins {
 val workspace = rootDir.resolve("../../..")
 val appVersion = (JsonSlurper().parse(workspace.resolve("package.json")) as Map<*, *>)["version"] as String
 val (major, minor, patch) = appVersion.split('.').map(String::toInt)
+
+data class ResolvedReleaseSigning(
+    val storeFile: File,
+    val storePassword: String,
+    val keyAlias: String,
+    val keyPassword: String
+)
+
+fun resolveReleaseSigning(): ResolvedReleaseSigning? {
+    val envPath = System.getenv("BILISCRIPT_ANDROID_KEYSTORE_PATH")?.trim().orEmpty()
+    val envStorePassword = System.getenv("BILISCRIPT_ANDROID_KEYSTORE_STORE_PASSWORD").orEmpty()
+    val envKeyAlias = System.getenv("BILISCRIPT_ANDROID_KEYSTORE_KEY_ALIAS")?.trim().orEmpty()
+    val envKeyPassword = System.getenv("BILISCRIPT_ANDROID_KEYSTORE_KEY_PASSWORD").orEmpty()
+
+    if (envPath.isNotEmpty() || envStorePassword.isNotEmpty() || envKeyAlias.isNotEmpty() || envKeyPassword.isNotEmpty()) {
+        val resolvedStore = File(envPath)
+        if (envPath.isEmpty() || envStorePassword.isEmpty() || envKeyAlias.isEmpty() || !resolvedStore.isFile) {
+            return null
+        }
+        return ResolvedReleaseSigning(
+            storeFile = resolvedStore,
+            storePassword = envStorePassword,
+            keyAlias = envKeyAlias,
+            keyPassword = envKeyPassword.ifEmpty { envStorePassword }
+        )
+    }
+
+    val candidateProps = listOf(
+        rootDir.resolve("keystore.properties"),
+        File(System.getProperty("user.home"), ".biliscript-keys/keystore.properties")
+    )
+
+    for (propsFile in candidateProps) {
+        if (!propsFile.isFile) continue
+        val props = Properties()
+        propsFile.inputStream().use { props.load(it) }
+        val rawStore = props.getProperty("storeFile")?.trim().orEmpty()
+        val storePassword = props.getProperty("storePassword").orEmpty()
+        val keyAlias = props.getProperty("keyAlias")?.trim().orEmpty()
+        val keyPassword = props.getProperty("keyPassword").orEmpty().ifEmpty { storePassword }
+        if (rawStore.isEmpty() || storePassword.isEmpty() || keyAlias.isEmpty()) continue
+        val storeCandidate = File(rawStore)
+        val resolvedStore = if (storeCandidate.isAbsolute) storeCandidate else propsFile.parentFile.resolve(rawStore)
+        if (!resolvedStore.isFile) continue
+        return ResolvedReleaseSigning(
+            storeFile = resolvedStore,
+            storePassword = storePassword,
+            keyAlias = keyAlias,
+            keyPassword = keyPassword
+        )
+    }
+    return null
+}
+
+val releaseSigning = resolveReleaseSigning()
 
 android {
     namespace = "com.biliscript.android"
@@ -22,8 +79,41 @@ android {
         versionName = appVersion
         versionCode = major * 1_000_000 + minor * 1_000 + patch
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk {
-            abiFilters += setOf("arm64-v8a", "x86_64")
+    }
+
+    if (releaseSigning != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = releaseSigning.storeFile
+                storePassword = releaseSigning.storePassword
+                keyAlias = releaseSigning.keyAlias
+                keyPassword = releaseSigning.keyPassword
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            ndk {
+                abiFilters += setOf("arm64-v8a", "x86_64")
+            }
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            ndk {
+                abiFilters += setOf("arm64-v8a")
+            }
+            if (releaseSigning != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

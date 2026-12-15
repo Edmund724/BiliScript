@@ -571,6 +571,7 @@ internal data class ReleaseCheckCandidateModel(
     val version: String,
     val tagName: String,
     val title: String,
+    val summary: String = "",
     val publishedDate: String,
     val htmlUrl: String
 ) {
@@ -579,6 +580,7 @@ internal data class ReleaseCheckCandidateModel(
             version = json.optStringOrDefault("version", "").trim(),
             tagName = json.optStringOrDefault("tagName", "").trim(),
             title = json.optStringOrDefault("title", "").trim(),
+            summary = json.optStringOrDefault("summary", "").trim(),
             publishedDate = json.optStringOrDefault("publishedDate", "").trim(),
             htmlUrl = json.optStringOrDefault("htmlUrl", DEFAULT_RELEASES_URL).trim()
                 .ifEmpty { DEFAULT_RELEASES_URL }

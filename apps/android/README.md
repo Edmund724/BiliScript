@@ -4,17 +4,30 @@
 
 ```powershell
 pnpm install --frozen-lockfile
+pnpm build:android
+```
+
+首次在本机打正式签名包前，运行一次交互式签名初始化脚本（在仓库外的 `~/.biliscript-keys/` 生成 PKCS12 密钥库与 `keystore.properties` 并收紧文件权限；请及时离线备份该目录）：
+
+```powershell
+node apps/android/scripts/init-signing.mjs
+```
+
+也可通过环境变量 `BILISCRIPT_ANDROID_KEYSTORE_PATH`、`BILISCRIPT_ANDROID_KEYSTORE_STORE_PASSWORD`、`BILISCRIPT_ANDROID_KEYSTORE_KEY_ALIAS`（及可选 `BILISCRIPT_ANDROID_KEYSTORE_KEY_PASSWORD`）或未跟踪文件 `apps/android/android/keystore.properties` 注入签名凭据，严禁将任何密钥库或口令提交进版本库。日常构建调试包与仪器测试包：
+
+```powershell
 pnpm --dir apps/android build
 Set-Location apps/android/android
-.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 
 Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器（Compose 编译器与序列化插件 2.2.10），Java 和 Kotlin 均以 JVM 21 为目标。界面采用 Kotlin 与 Jetpack Compose（Compose BOM `2026.08.00`、Material 3、Navigation Compose 2.9.0），局部富媒体沙箱使用 AndroidX WebKit 1.18.0。`compileSdk` 和 `targetSdk` 均为 37，`minSdk` 保持 29。
 
-`preBuild` 自动执行 `bundleAndroidAssets` 任务并运行 `pnpm build`。仅构建 APK 时可省略单独的 pnpm 构建步骤。版本来自仓库根 `package.json`，以下产物均位于 `app/build/outputs/apk/`。
+`preBuild` 自动执行 `bundleAndroidAssets` 任务并运行 `pnpm build`。版本由根 `package.json` 单源派生（`pnpm version:check` 强校验四源一致），构建产物分工如下：
 
-- `debug/app-debug.apk` 和 `release/app-release-unsigned.apk` 均包含 `arm64-v8a` 和 `x86_64`。Release 默认未签名。
-- `androidTest/debug/app-debug-androidTest.apk` 为原版仪器包。若曾临时加入其他测试源，移除后用 `.\gradlew.bat :app:assembleDebugAndroidTest --rerun-tasks --no-build-cache` 重建并核对测试类。
+- `release/BiliScript-v<version>-Android.apk`：由 `pnpm build:android` 产出，启用 R8 压缩混淆与资源裁剪、仅打包 `arm64-v8a` 原生库，强制 V2/V3 正式签名并通过 `aapt2` / `apksigner` / 资产完整性产检。
+- `apps/android/android/app/build/outputs/apk/debug/app-debug.apk`：保留 `arm64-v8a` 与 `x86_64` 原生库，供桌面/CI 安卓模拟器调试与测试。
+- `apps/android/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` 为原版仪器包。若曾临时加入其他测试源，移除后用 `.\gradlew.bat :app:assembleDebugAndroidTest --rerun-tasks --no-build-cache` 重建并核对测试类。
 
 ## 宿主与资源
 

@@ -34,6 +34,7 @@ SOURCE_INCLUDED_FILES = {
     "scripts/build.js",
     "scripts/build-content.js",
     "scripts/build-guards.js",
+    "scripts/check-version-sync.mjs",
     "scripts/firefox-manifest.js",
     "scripts/vendor-mermaid-slim.mjs",
     "scripts/vendor-marked-stub.mjs",
@@ -218,7 +219,15 @@ def assert_chromium_core_zip_budget(zip_path: Path, max_bytes: int) -> int:
         )
     return core_bytes
 
+def run_version_sync_check():
+    subprocess.run(
+        ["node", str(ROOT / "scripts" / "check-version-sync.mjs")],
+        cwd=ROOT,
+        check=True,
+    )
+
 def main():
+    run_version_sync_check()
     manifest = load_manifest()
     version = str(manifest.get("version") or "").strip()
     if not version:

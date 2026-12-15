@@ -1,6 +1,6 @@
 ---
 name: release
-description: 执行 BiliScript 版本升级、文档同步、发布校验构建、发行说明审批门禁、GitHub Release 及 Chrome / Edge / Firefox AMO 商店提交流程。
+description: 执行 BiliScript 版本升级、文档同步、桌面三包与按需 Android 签名 APK 构建校验、发行说明审批门禁、GitHub Release 及 Chrome / Edge / Firefox AMO 商店提交流程。
 disable-model-invocation: true
 ---
 
@@ -26,20 +26,26 @@ gh release view $lastTag
 ## 2. 升级版本号并同步文档
 
 1. 确认目标版本号：仅含修复或小幅改进且未特别指定时默认递增补丁位（`+0.0.1`）；若包含多项用户可感知的新增主功能或重大交互改动，先向维护者确认升级次版本号（`+0.1.0`）还是补丁位。
-2. 同步更新三处版本定义：`package.json`、`apps/extension/public/manifest.json`、`packages/core/src/settings/version.ts`。
+2. 同步更新三处版本定义：`package.json`、`apps/extension/public/manifest.json`、`packages/core/src/settings/version.ts`（Android 的 `versionName` 与 `versionCode` 直接由根 `package.json` 单源自动派生，禁止手工写死），并运行 `pnpm version:check` 确认四源一致。
 3. 视变更范围同步更新 `README.md`（及受影响的用户使用文档），仅记录已确认的用户可感知能力。
 
-**完成条件**：三处版本号一致且面向用户的文档已同步。
+**完成条件**：`pnpm version:check` 四源校验通过且面向用户的文档已同步。
 
 ## 3. 校验、体积预算审计并打包发布归档
 
 ```powershell
-pnpm run typecheck && pnpm test && pnpm run build:release && pnpm dlx web-ext lint -s dist-firefox
+pnpm run version:check && pnpm run typecheck && pnpm test && pnpm run build:release && pnpm dlx web-ext lint -s dist-firefox
+```
+
+若本次变更涉及 `@biliscript/core`、`@biliscript/reader`（富媒体块渲染闭包）或 `apps/android`（纯桌面浏览器扩展热修可跳过），追加构建并校验正式签名 Android APK（确保本机已通过 `node apps/android/scripts/init-signing.mjs` 或 `BILISCRIPT_ANDROID_KEYSTORE_*` 环境变量配置签名）：
+
+```powershell
+pnpm run build:android
 ```
 
 发版前是字节级产物体积预算的统一校验闸口：`build:release` 会开启双端构建的严格字节预算校验（常驻壳、后台、`g-core`、跨分组重复字节、双端运行时总包体、ORT 资产及三份发布 ZIP）。若任一预算超限，先基于 `$lastTag` 运行 `pnpm run size:diff -- --base "$lastTag"`（需要排查 Firefox 时加 `--target firefox`）归因增量：优先消除意外拉入或跨包重复打包；确认属于合法功能增长后，按 `docs/rules/release.md` 统一上调对应预算阈值并重新执行上述命令。
 
-**完成条件**：类型检查、全量测试、发布打包（含全部字节级体积预算门禁）与 Firefox 静态校验全部退出码为 `0`，产出三份归档文件。
+**完成条件**：四源版本守卫、类型检查、全量测试、桌面发布打包（含全部字节级体积预算门禁）、Firefox 静态校验以及按需执行的 `pnpm build:android` 全部退出码为 `0`，产出三份桌面归档（及按需产出的 `release/BiliScript-v<version>-Android.apk`）。
 
 ## 4. 提交并推送 `main`
 
@@ -49,7 +55,7 @@ pnpm run typecheck && pnpm test && pnpm run build:release && pnpm dlx web-ext li
 
 ## 5. 审批门禁：起草发行说明并等待批准
 
-按 `docs/rules/release.md` 的 GitHub Release 口径起草完整中文发行说明（包含标签 `v<version>`、标题、核心摘要、主题变更条目与「升级方式」四项），呈现给维护者并**在此停止**。涉及计费变更、默认行为调整或需要用户手动迁移的高影响变更，须在摘要与正文首节置顶并给出明确行动提醒，其余主题按用户感知优先级排序。若维护者要求修改，应用修改（涉及代码/文档改动时推送至 `main`）后再次确认。
+按 `docs/rules/release.md` 的 GitHub Release 口径起草完整中文发行说明（包含标签 `v<version>`、标题、核心摘要、主题变更条目、本次附带归档清单及「升级方式」区块；附带 Android 安装包时明确列出 `BiliScript-v<version>-Android.apk` 及同签名覆盖安装说明），呈现给维护者并**在此停止**。涉及计费变更、默认行为调整或需要用户手动迁移的高影响变更，须在摘要与正文首节置顶并给出明确行动提醒，其余主题按用户感知优先级排序。若维护者要求修改，应用修改（涉及代码/文档改动时推送至 `main`）后再次确认。
 
 **完成条件**：维护者显式批准发行说明。
 
@@ -64,11 +70,13 @@ gh release create "v<version>" --title "<Release Title>" --notes-file "<github-n
 gh release upload "v<version>" "release/BiliScript-v<version>-Chromium.zip" --clobber
 gh release upload "v<version>" "release/BiliScript-v<version>-Firefox.zip" --clobber
 gh release upload "v<version>" "release/BiliScript-v<version>-Source.zip" --clobber
+# 本次发版包含 Android 安装包时追加上传：
+gh release upload "v<version>" "release/BiliScript-v<version>-Android.apk" --clobber
 ```
 
-通过 `gh release view "v<version>"` 核验发布链接与三份附件完整。若单份大归档在 CLI 上传持续超时，可终止卡住的上传并提示维护者在 Release 编辑页手动拖拽补传，不阻断下一阶段。
+通过 `gh release view "v<version>"` 核验发布链接与本次计划附件完整。若单份大归档在 CLI 上传持续超时，可终止卡住的上传并提示维护者在 Release 编辑页手动拖拽补传，不阻断下一阶段。
 
-**完成条件**：标签已推送，GitHub Release 页面已创建，且三份归档附件已核验完整（或已向维护者明确列出待手动补传的归档路径）。
+**完成条件**：标签已推送，GitHub Release 页面已创建，且本次计划的全部归档附件已核验完整（或已向维护者明确列出待手动补传的归档路径）。
 
 ## 7. 提交至三大浏览器商店
 

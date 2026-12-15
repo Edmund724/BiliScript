@@ -14,6 +14,9 @@ __pycache__/
 /apps/android/android/.kotlin/
 /apps/android/android/.idea/
 /apps/android/android/local.properties
+/apps/android/android/keystore.properties
+*.jks
+*.keystore
 /apps/android/android/**/build/
 /apps/android/android/app/src/main/assets/
 

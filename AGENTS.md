@@ -6,7 +6,7 @@
 
 以下命令代理可直接执行，无需逐次请示：
 
-- 检查与构建：`pnpm install`、`pnpm typecheck`、`pnpm lint:ts`、`pnpm lint:comments`、`pnpm icons:check`、`pnpm catalog:check`、`pnpm build`、`pnpm build:firefox`、`pnpm build:agent-bridge`
+- 检查与构建：`pnpm install`、`pnpm version:check`、`pnpm typecheck`、`pnpm lint:ts`、`pnpm lint:comments`、`pnpm icons:check`、`pnpm catalog:check`、`pnpm build`、`pnpm build:firefox`、`pnpm build:android`、`pnpm build:agent-bridge`
 - 测试：`pnpm exec vitest run <path>`、`pnpm test:unit`、`pnpm test:e2e`、`pnpm test`、`pnpm test:installer`（Windows 依赖 Git Bash，需在沙箱外跑）
 - 校验：`pnpm harness:browser`、`pnpm harness:scenario <name>`、`pnpm smoke:firefox`、`pnpm dlx web-ext lint -s dist-firefox`
 

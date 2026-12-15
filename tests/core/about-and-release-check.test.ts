@@ -9,11 +9,13 @@ import {
   getAboutPayload
 } from "@biliscript/core/shared/about";
 import {
+  GITHUB_RELEASES_LIST_API_URL,
   GITHUB_RELEASES_PAGE_URL,
   classifyGitHubReleaseFetchError,
   classifyGitHubReleaseHttpFailure,
   compareSemver,
   evaluateGitHubReleasesPayload,
+  extractReleaseSummary,
   parseSemver
 } from "@biliscript/core/shared/release-check";
 
@@ -84,10 +86,29 @@ describe("release-check 版本比较与 GitHub Releases 解析", () => {
         version: "2.10.0",
         tagName: "v2.10.0",
         title: "新增关于页面与手动检查更新",
+        summary: "",
         publishedDate: "2026-12-16",
         htmlUrl: "https://github.com/Edmund724/BiliScript/releases/tag/v2.10.0"
       }
     });
+  });
+
+  it("清洗 Release body 摘要、剔除升级方式尾节并按长度截断，列表请求拉取 30 条", () => {
+    expect(GITHUB_RELEASES_LIST_API_URL).toContain("per_page=30");
+
+    const fromBullets = extractReleaseSummary(
+      "## 新增\n\n- **R8 压缩混淆**：显著缩减 `arm64-v8a` 安装包体积\n- 补齐四源版本号强校验\n- 新增更新说明摘要\n- 第四条超出截断\n\n---\n## 升级方式\n\n下载安装包"
+    );
+    expect(fromBullets).toBe(
+      "• R8 压缩混淆：显著缩减 arm64-v8a 安装包体积\n• 补齐四源版本号强校验\n• 新增更新说明摘要"
+    );
+    expect(fromBullets).not.toContain("升级方式");
+    expect(fromBullets).not.toContain("第四条");
+
+    const longBody = "更新内容".repeat(80);
+    const truncated = extractReleaseSummary(longBody);
+    expect(truncated.endsWith("…")).toBe(true);
+    expect(truncated.length).toBeLessThanOrEqual(220);
   });
 
   it("当前版本等于或高于最新正式版时返回 up-to-date", () => {
@@ -131,6 +152,7 @@ describe("release-check 版本比较与 GitHub Releases 解析", () => {
       {
         tag_name: "v2.9.1",
         name: "v2.9.1 — 移动端正式发布",
+        body: "# v2.9.1 — 移动端正式发布\n\n新增 **Android 正式签名 APK** 与 [说明文档](https://example.com)。\n\n---\n\n## 升级方式\n\n- 下载覆盖安装。",
         draft: false,
         prerelease: false,
         published_at: "2026-12-17T00:00:00Z",
@@ -155,6 +177,7 @@ describe("release-check 版本比较与 GitHub Releases 解析", () => {
         version: "2.9.1",
         tagName: "v2.9.1",
         title: "移动端正式发布",
+        summary: "新增 Android 正式签名 APK 与 说明文档。",
         publishedDate: "2026-12-17",
         htmlUrl: "https://github.com/Edmund724/BiliScript/releases/tag/v2.9.1"
       }

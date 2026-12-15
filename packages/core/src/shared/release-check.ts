@@ -2,7 +2,7 @@ export const GITHUB_LATEST_RELEASE_API_URL =
   "https://api.github.com/repos/Edmund724/BiliScript/releases/latest";
 
 export const GITHUB_RELEASES_LIST_API_URL =
-  "https://api.github.com/repos/Edmund724/BiliScript/releases?per_page=10";
+  "https://api.github.com/repos/Edmund724/BiliScript/releases?per_page=30";
 
 export const GITHUB_RELEASES_PAGE_URL =
   "https://github.com/Edmund724/BiliScript/releases";
@@ -20,6 +20,7 @@ export interface ReleaseCheckCandidate {
   readonly version: string;
   readonly tagName: string;
   readonly title: string;
+  readonly summary: string;
   readonly publishedDate: string;
   readonly htmlUrl: string;
 }
@@ -66,6 +67,8 @@ export interface EvaluateReleasesOptions {
 
 const SEMVER_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/i;
 const ISO_DATE_PREFIX = /^(\d{4}-\d{2}-\d{2})/;
+const MAX_RELEASE_SUMMARY_CHARS = 220;
+const UPGRADE_SECTION_RE = /(?:^|\n)(?:[-*_]{3,}\s*\n+)?#{1,6}\s*(?:升级方式|安装与升级|如何升级)\b[\s\S]*$/i;
 
 export function parseSemver(raw: unknown): ParsedSemver | null {
   if (typeof raw !== "string") return null;
@@ -143,6 +146,84 @@ function sanitizeReleaseTitle(rawName: unknown, tagName: string, version: string
   return withoutPrefix;
 }
 
+function stripInlineMarkdown(line: string): string {
+  return line
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/~~([^~]+)~~/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function extractReleaseSummary(rawBody: unknown): string {
+  if (typeof rawBody !== "string") return "";
+  const normalized = rawBody.replace(/\r\n/g, "\n").replace(UPGRADE_SECTION_RE, "").trim();
+  if (!normalized) return "";
+
+  const introParagraphs: string[] = [];
+  const bulletLines: string[] = [];
+  let inIntro = true;
+  let currentParagraph: string[] = [];
+
+  const flushIntroParagraph = (): void => {
+    if (currentParagraph.length === 0) return;
+    const joined = stripInlineMarkdown(currentParagraph.join(" "));
+    if (joined) introParagraphs.push(joined);
+    currentParagraph = [];
+  };
+
+  for (const rawLine of normalized.split("\n")) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flushIntroParagraph();
+      continue;
+    }
+    if (/^(?:[-*_]\s*){3,}$/.test(trimmed)) {
+      flushIntroParagraph();
+      if (introParagraphs.length > 0) inIntro = false;
+      continue;
+    }
+    if (/^#\s+/.test(trimmed)) {
+      flushIntroParagraph();
+      continue;
+    }
+    if (/^#{2,6}\s+/.test(trimmed)) {
+      flushIntroParagraph();
+      inIntro = false;
+      continue;
+    }
+    const listMatch = /^[-*+]\s+(.+)$/.exec(trimmed);
+    if (listMatch) {
+      flushIntroParagraph();
+      inIntro = false;
+      const cleaned = stripInlineMarkdown(listMatch[1] ?? "");
+      if (cleaned && bulletLines.length < 3) {
+        bulletLines.push(`• ${cleaned}`);
+      }
+      continue;
+    }
+    const cleanedLine = stripInlineMarkdown(trimmed.replace(/^>\s*/, ""));
+    if (!cleanedLine) continue;
+    if (inIntro && introParagraphs.length < 2) {
+      currentParagraph.push(cleanedLine);
+    } else if (bulletLines.length < 3 && introParagraphs.length === 0) {
+      bulletLines.push(cleanedLine);
+    }
+  }
+  flushIntroParagraph();
+
+  const combined = (introParagraphs.length > 0 ? introParagraphs.slice(0, 2) : bulletLines)
+    .join("\n")
+    .trim();
+  if (!combined) return "";
+  if (combined.length <= MAX_RELEASE_SUMMARY_CHARS) return combined;
+  return `${combined.slice(0, MAX_RELEASE_SUMMARY_CHARS - 1).trimEnd()}…`;
+}
+
 function extractPublishedDate(rawDate: unknown): string {
   if (typeof rawDate !== "string") return "";
   const match = ISO_DATE_PREFIX.exec(rawDate.trim());
@@ -191,6 +272,7 @@ function extractCandidate(raw: unknown, requireApkAsset: boolean): ReleaseCheckC
     version,
     tagName,
     title: sanitizeReleaseTitle(raw.name, tagName, version),
+    summary: extractReleaseSummary(raw.body),
     publishedDate: extractPublishedDate(raw.published_at),
     htmlUrl: sanitizeGitHubHtmlUrl(raw.html_url)
   };

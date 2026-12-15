@@ -36,7 +36,6 @@ const enforceSizeBudget = shouldEnforceSizeBudget(process.argv, process.env);
 const extensionDir = path.join(__dirname, "..", "apps", "extension");
 const extensionRoot = path.join(extensionDir, "src");
 const extensionPublicRoot = path.join(extensionDir, "public");
-const coreSrcRoot = path.join(__dirname, "..", "packages", "core", "src");
 const vendorMermaidSlimScript = path.join(__dirname, "vendor-mermaid-slim.mjs");
 const slimMermaidEntry = path.join(
   __dirname,
@@ -246,20 +245,11 @@ const ACTIVE_GROUPS = Object.fromEntries(
 );
 
 const manifestPath = path.join(extensionPublicRoot, "manifest.json");
-const versionTsPath = path.join(coreSrcRoot, "settings", "version.ts");
-
-const manifestVersion = JSON.parse(fs.readFileSync(manifestPath, "utf8")).version;
-const versionTsText = fs.readFileSync(versionTsPath, "utf8");
-const versionTsMatch = /export const BILISCRIPT_VERSION = "([^"]+)"/.exec(versionTsText);
-const versionTsVersion = versionTsMatch ? versionTsMatch[1] : null;
-
-if (!versionTsVersion || versionTsVersion !== manifestVersion) {
-  console.error(
-    `Version mismatch: ${manifestPath} has "version": ${manifestVersion}, ` +
-      `but ${versionTsPath} declares BILISCRIPT_VERSION = ${versionTsVersion ?? "(unparseable)"}`
-  );
-  process.exit(1);
-}
+execFileSync(
+  process.execPath,
+  [path.join(__dirname, "check-version-sync.mjs"), "--allow-missing-android", "--quiet"],
+  { stdio: "inherit" }
+);
 
 if (targetPlatform === "chromium") {
   const manifestMinimumChromeVersion = JSON.parse(fs.readFileSync(manifestPath, "utf8")).minimum_chrome_version;

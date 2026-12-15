@@ -72,6 +72,7 @@ describe("Android core-worker about 服务", () => {
         {
           tag_name: "v2.9.1",
           name: "v2.9.1 — Android 与桌面端同步更新",
+          body: "优化 **Android** 签名包体积并修复偶发字幕同步问题。\n\n## 升级方式\n\n下载 APK 覆盖安装。",
           draft: false,
           prerelease: false,
           published_at: "2026-12-19T00:00:00Z",
@@ -102,6 +103,7 @@ describe("Android core-worker about 服务", () => {
         version: "2.9.1",
         tagName: "v2.9.1",
         title: "Android 与桌面端同步更新",
+        summary: "优化 Android 签名包体积并修复偶发字幕同步问题。",
         publishedDate: "2026-12-19",
         htmlUrl: "https://github.com/Edmund724/BiliScript/releases/tag/v2.9.1"
       }

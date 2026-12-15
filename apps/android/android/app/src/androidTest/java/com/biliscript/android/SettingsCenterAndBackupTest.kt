@@ -427,6 +427,7 @@ class SettingsCenterAndBackupTest {
               {
                 "tag_name": "v9.9.1",
                 "name": "v9.9.1 — Android 新版本",
+                "body": "# v9.9.1\n\n本次更新优化了**原生伴读性能**并缩减正式包体积。\n\n---\n\n## 升级方式\n\n下载 APK 覆盖安装。",
                 "draft": false,
                 "prerelease": false,
                 "published_at": "2026-12-19T00:00:00Z",
@@ -479,6 +480,9 @@ class SettingsCenterAndBackupTest {
             }
             composeRule.onNodeWithText("发现新版本 v9.9.1 · 2026-12-19").assertIsDisplayed()
             composeRule.onNodeWithText("Android 新版本").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_about_update_summary")
+                .assertIsDisplayed()
+                .assertTextContains("原生伴读性能", substring = true)
             composeRule.onNodeWithTag("settings_about_update_open_release").assertIsDisplayed()
 
             responseJson = """

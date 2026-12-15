@@ -428,8 +428,18 @@ private fun AboutUpdateFeedbackBlock(
                 if (result.latest.title.isNotBlank()) {
                     Text(
                         text = result.latest.title,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                         color = colors.textPrimary
+                    )
+                }
+                if (result.latest.summary.isNotBlank()) {
+                    Text(
+                        text = result.latest.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("settings_about_update_summary")
                     )
                 }
                 BiliPrimaryButton(

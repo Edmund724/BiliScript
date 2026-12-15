@@ -867,3 +867,81 @@ declare module "*/apps/android/scripts/run-android-tests.mjs" {
     message: string;
   };
 }
+
+declare module "*/scripts/check-version-sync.mjs" {
+  export interface ParsedStrictSemver {
+    major: number;
+    minor: number;
+    patch: number;
+    normalized: string;
+  }
+
+  export interface VersionSyncResult {
+    ok: boolean;
+    version: string | null;
+    expectedVersionCode: number | null;
+    checkedSources: 3 | 4;
+    androidChecked: boolean;
+    errors: string[];
+  }
+
+  export function parseStrictSemver(raw: unknown): ParsedStrictSemver | null;
+  export function deriveAndroidVersionCode(version: string): number;
+  export function checkVersionSync(options?: {
+    rootDir?: string;
+    allowMissingAndroid?: boolean;
+  }): VersionSyncResult;
+}
+
+declare module "*/apps/android/scripts/signing-config.mjs" {
+  export const SIGNING_ENV_KEYS: Readonly<{
+    storeFile: string;
+    storePassword: string;
+    keyAlias: string;
+    keyPassword: string;
+  }>;
+
+  export interface SigningConfigResolution {
+    ok: boolean;
+    source: "env" | "project-properties" | "user-properties" | "none";
+    configPath?: string;
+    storeFile?: string;
+    keyAlias?: string;
+    error?: string;
+  }
+
+  export function getDefaultUserSigningDir(homeDir?: string): string;
+  export function getDefaultUserSigningPropsPath(homeDir?: string): string;
+  export function getDefaultUserKeystorePath(homeDir?: string): string;
+  export function escapeJavaPropertiesValue(value: string): string;
+  export function formatKeystoreProperties(input: {
+    storeFile: string;
+    storePassword: string;
+    keyAlias: string;
+    keyPassword?: string;
+  }): string;
+  export function parseSimpleProperties(text: string): Record<string, string>;
+  export function resolveAndroidSigningConfig(options?: {
+    env?: Readonly<Record<string, string | undefined>>;
+    androidProjectDir?: string;
+    userPropsPath?: string;
+  }): SigningConfigResolution;
+}
+
+declare module "*/apps/android/scripts/build-release-apk.mjs" {
+  export interface ApkEntryInspection {
+    ok: boolean;
+    abis: string[];
+    errors: string[];
+  }
+
+  export interface Aapt2BadgingPackage {
+    name: string;
+    versionCode: number;
+    versionName: string;
+  }
+
+  export function listZipEntries(zipPath: string): string[];
+  export function inspectApkEntries(entries: readonly string[]): ApkEntryInspection;
+  export function parseAapt2BadgingPackage(output: string): Aapt2BadgingPackage | null;
+}
