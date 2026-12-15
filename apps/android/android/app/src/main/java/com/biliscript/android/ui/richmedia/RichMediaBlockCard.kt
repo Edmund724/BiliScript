@@ -46,6 +46,9 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.codeTextStyle
 
 const val TAG_RICH_MEDIA_SKELETON = "rich_media_skeleton"
@@ -66,8 +69,9 @@ fun RichMediaBlockCard(
     onOpenFullscreen: ((Bitmap, RichMediaBlockSpec) -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
-    val cardShape = RoundedCornerShape(BiliScriptRadius.md)
-    val cardBorder = BorderStroke(1.dp, colors.border)
+    val cardRadius = colors.cardRadius
+    val cardShape = RoundedCornerShape(cardRadius)
+    val cardBorder = biliSurfaceBorder(colors = colors)
 
     if (!spec.closed) {
         Box(modifier = modifier.fillMaxWidth()) {
@@ -153,6 +157,7 @@ fun RichMediaBlockCard(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .biliSurfaceShadow(cornerRadius = cardRadius)
                         .testTag("rich_media_card_${spec.kind.wireName()}"),
                     shape = cardShape,
                     color = colors.card,
@@ -207,6 +212,7 @@ fun RichMediaBlockCard(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .biliSurfaceShadow(cornerRadius = cardRadius)
                         .testTag(TAG_RICH_MEDIA_FALLBACK),
                     shape = cardShape,
                     color = colors.card,
@@ -252,7 +258,7 @@ fun RichMediaBlockCard(
 private fun StreamingRichMediaSkeleton(
     spec: RichMediaBlockSpec,
     shape: RoundedCornerShape,
-    border: BorderStroke,
+    border: BorderStroke?,
     modifier: Modifier = Modifier,
     statusLabel: String = "生成中"
 ) {
@@ -261,6 +267,7 @@ private fun StreamingRichMediaSkeleton(
         modifier = modifier
             .fillMaxWidth()
             .height(128.dp)
+            .biliSurfaceShadow(cornerRadius = colors.cardRadius)
             .testTag(TAG_RICH_MEDIA_SKELETON),
         shape = shape,
         color = colors.card,

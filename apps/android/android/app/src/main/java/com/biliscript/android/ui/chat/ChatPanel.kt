@@ -65,6 +65,8 @@ import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.android.ui.theme.biliSurfaceShadow
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -444,11 +446,12 @@ internal fun ChatPanel(
                     },
                     shape = CircleShape,
                     color = colors.card,
-                    border = BorderStroke(1.dp, colors.border),
+                    border = biliSurfaceBorder(colors = colors),
                     tonalElevation = 0.dp,
-                    shadowElevation = if (colors.isEditorial) 1.dp else 4.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .size(BiliScriptTouchMin)
+                        .biliSurfaceShadow(cornerRadius = 22.dp, elevated = true)
                         .testTag("chat_scroll_to_bottom")
                 ) {
                     Box(contentAlignment = Alignment.Center) {

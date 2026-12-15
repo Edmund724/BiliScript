@@ -43,7 +43,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,6 +82,10 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliStatusDot
+import com.biliscript.android.ui.theme.biliFormFieldColors
+import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.android.ui.theme.multilineInputRadius
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.codeTextStyle
@@ -164,28 +167,21 @@ internal fun ChatUserMessageView(
                 }
             }
 
-            val bubbleShape = RoundedCornerShape(if (colors.isEditorial) 18.dp else 20.dp)
+            val bubbleRadius = if (colors.isEditorial) 18.dp else 22.dp
+            val bubbleShape = RoundedCornerShape(bubbleRadius)
             val bubbleBg = if (colors.isEditorial) colors.surface2 else colors.card
-            val bubbleBorder = if (colors.isEditorial) {
-                null
-            } else {
-                BorderStroke(
-                    1.dp,
-                    if (colors.isDark) {
-                        androidx.compose.ui.graphics.Color.White.copy(alpha = 0.09f)
-                    } else {
-                        androidx.compose.ui.graphics.Color(0xFF0F172A).copy(alpha = 0.06f)
-                    }
-                )
-            }
+            val bubbleBorder = if (colors.isEditorial) null else biliSurfaceBorder(colors = colors)
 
             Surface(
-                modifier = if (editing) Modifier.fillMaxWidth() else Modifier.widthIn(max = bubbleMaxWidth),
+                modifier = (if (editing) Modifier.fillMaxWidth() else Modifier.widthIn(max = bubbleMaxWidth))
+                    .then(
+                        if (colors.isEditorial) Modifier else Modifier.biliSurfaceShadow(cornerRadius = bubbleRadius, subtle = true)
+                    ),
                 shape = bubbleShape,
                 color = bubbleBg,
                 border = bubbleBorder,
                 tonalElevation = 0.dp,
-                shadowElevation = if (!colors.isEditorial && !colors.isDark) 1.dp else 0.dp
+                shadowElevation = 0.dp
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -224,14 +220,8 @@ internal fun ChatUserMessageView(
                                 .testTag("chat_msg_edit_input_${message.id}"),
                             maxLines = 6,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                            shape = RoundedCornerShape(BiliScriptRadius.md),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = colors.card,
-                                unfocusedContainerColor = colors.card,
-                                focusedBorderColor = colors.accent,
-                                unfocusedBorderColor = colors.border,
-                                cursorColor = colors.accent
-                            )
+                            shape = RoundedCornerShape(colors.multilineInputRadius),
+                            colors = biliFormFieldColors(containerColor = colors.card)
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),

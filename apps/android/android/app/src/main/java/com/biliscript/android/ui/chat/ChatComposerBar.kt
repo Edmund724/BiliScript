@@ -231,12 +231,12 @@ internal fun ChatComposerBar(
 
     val cardRadius = if (colors.isEditorial) 20.dp else 24.dp
     val cardShape = RoundedCornerShape(cardRadius)
-    val cardBorderColor = when {
-        colors.isEditorial && inputFocused -> colors.accent
-        colors.isEditorial -> colors.border
-        inputFocused -> colors.accent.copy(alpha = if (colors.isDark) 0.42f else 0.30f)
-        colors.isDark -> Color.White.copy(alpha = 0.10f)
-        else -> Color(0xFF0F172A).copy(alpha = 0.08f)
+    val cardBorder: BorderStroke? = when {
+        colors.isEditorial && inputFocused -> BorderStroke(1.dp, colors.accent)
+        colors.isEditorial -> BorderStroke(1.dp, colors.border)
+        inputFocused -> BorderStroke(1.dp, colors.accent.copy(alpha = if (colors.isDark) 0.48f else 0.32f))
+        colors.isDark -> BorderStroke(0.5.dp, Color.White.copy(alpha = 0.09f))
+        else -> null
     }
 
     Column(
@@ -414,7 +414,7 @@ internal fun ChatComposerBar(
                     .testTag("chat_composer_card"),
                 shape = cardShape,
                 color = colors.card,
-                border = BorderStroke(if (inputFocused && !colors.isEditorial) 1.2.dp else 1.dp, cardBorderColor),
+                border = cardBorder,
                 tonalElevation = 0.dp,
                 shadowElevation = if (colors.isEditorial && !colors.isDark) 1.dp else 0.dp
             ) {

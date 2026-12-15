@@ -1,5 +1,7 @@
 package com.biliscript.android.ui.theme
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint as AndroidPaint
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,40 +18,429 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+internal fun biliSurfaceBorder(
+    colors: BiliScriptColors,
+    focused: Boolean = false,
+    isError: Boolean = false
+): BorderStroke? = when {
+    isError -> BorderStroke(1.dp, colors.danger)
+    colors.isEditorial -> BorderStroke(1.dp, if (focused) colors.accent else colors.border)
+    colors.isDark -> BorderStroke(
+        width = if (focused) 1.dp else 0.5.dp,
+        color = if (focused) colors.accent.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.09f)
+    )
+    focused -> BorderStroke(1.dp, colors.accent.copy(alpha = 0.36f))
+    else -> null
+}
+
+internal fun Modifier.biliSurfaceShadow(
+    cornerRadius: Dp,
+    elevated: Boolean = false,
+    focused: Boolean = false,
+    subtle: Boolean = false,
+    isError: Boolean = false
+): Modifier = composed {
+    val colors = BiliScriptTheme.colors
+    if (colors.isEditorial && colors.isDark) {
+        return@composed this
+    }
+    val density = LocalDensity.current
+    val cornerPx = with(density) { cornerRadius.toPx() }
+
+    if (colors.isEditorial) {
+        val shadowColorArgb = Color(0xFF141413).copy(alpha = 0.045f).toArgb()
+        val blurPx = with(density) { 2.5.dp.toPx() }
+        val offsetYPx = with(density) { 1.dp.toPx() }
+        val shadowPaint = remember(shadowColorArgb, blurPx) {
+            AndroidPaint().apply {
+                isAntiAlias = true
+                color = shadowColorArgb
+                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+            }
+        }
+        return@composed drawBehind {
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRoundRect(
+                    0f,
+                    offsetYPx,
+                    size.width,
+                    size.height + offsetYPx,
+                    cornerPx,
+                    cornerPx,
+                    shadowPaint
+                )
+            }
+        }
+    }
+
+    val ambientAlpha = when {
+        colors.isDark && elevated -> 0.40f
+        colors.isDark && subtle -> 0.24f
+        colors.isDark -> 0.30f
+        elevated -> 0.085f
+        subtle -> 0.05f
+        else -> 0.055f
+    }
+    val ambientColorArgb = (if (colors.isDark) Color.Black else Color(0xFF0F172A))
+        .copy(alpha = ambientAlpha)
+        .toArgb()
+    val ambientBlurPx = with(density) {
+        when {
+            elevated -> 16.dp
+            subtle -> 9.dp
+            else -> 12.dp
+        }.toPx()
+    }
+    val ambientOffsetYPx = with(density) {
+        when {
+            elevated -> 4.dp
+            subtle -> 2.dp
+            else -> 3.dp
+        }.toPx()
+    }
+    val ambientPaint = remember(ambientColorArgb, ambientBlurPx) {
+        AndroidPaint().apply {
+            isAntiAlias = true
+            color = ambientColorArgb
+            maskFilter = BlurMaskFilter(ambientBlurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+    }
+
+    val contactColorArgb = if (!colors.isDark) {
+        Color(0xFF0F172A).copy(alpha = if (elevated) 0.045f else 0.03f).toArgb()
+    } else {
+        0
+    }
+    val contactBlurPx = with(density) { (if (subtle) 2.5.dp else 3.5.dp).toPx() }
+    val contactOffsetYPx = with(density) { 1.dp.toPx() }
+    val contactPaint = remember(contactColorArgb, contactBlurPx) {
+        if (contactColorArgb == 0) {
+            null
+        } else {
+            AndroidPaint().apply {
+                isAntiAlias = true
+                color = contactColorArgb
+                maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
+            }
+        }
+    }
+
+    val haloColorArgb = when {
+        isError -> colors.danger.copy(alpha = 0.16f).toArgb()
+        focused -> colors.accent.copy(alpha = if (colors.isDark) 0.18f else 0.16f).toArgb()
+        else -> 0
+    }
+    val haloBlurPx = with(density) { 6.dp.toPx() }
+    val haloSpreadPx = with(density) { 1.5.dp.toPx() }
+    val haloPaint = remember(haloColorArgb, haloBlurPx) {
+        if (haloColorArgb == 0) {
+            null
+        } else {
+            AndroidPaint().apply {
+                isAntiAlias = true
+                color = haloColorArgb
+                maskFilter = BlurMaskFilter(haloBlurPx, BlurMaskFilter.Blur.NORMAL)
+            }
+        }
+    }
+
+    drawBehind {
+        drawIntoCanvas { canvas ->
+            if (haloPaint != null) {
+                canvas.nativeCanvas.drawRoundRect(
+                    -haloSpreadPx,
+                    -haloSpreadPx,
+                    size.width + haloSpreadPx,
+                    size.height + haloSpreadPx,
+                    cornerPx + haloSpreadPx,
+                    cornerPx + haloSpreadPx,
+                    haloPaint
+                )
+            }
+            canvas.nativeCanvas.drawRoundRect(
+                0f,
+                ambientOffsetYPx,
+                size.width,
+                size.height + ambientOffsetYPx,
+                cornerPx,
+                cornerPx,
+                ambientPaint
+            )
+            if (contactPaint != null) {
+                canvas.nativeCanvas.drawRoundRect(
+                    0f,
+                    contactOffsetYPx,
+                    size.width,
+                    size.height + contactOffsetYPx,
+                    cornerPx,
+                    cornerPx,
+                    contactPaint
+                )
+            }
+        }
+    }
+}
+
+private fun Modifier.biliAccentButtonShadow(
+    color: Color,
+    enabled: Boolean
+): Modifier = composed {
+    val colors = BiliScriptTheme.colors
+    if (!enabled || colors.isEditorial || colors.isDark) {
+        return@composed this
+    }
+    val density = LocalDensity.current
+    val shadowColorArgb = color.copy(alpha = 0.24f).toArgb()
+    val blurPx = with(density) { 10.dp.toPx() }
+    val offsetYPx = with(density) { 3.dp.toPx() }
+    val paint = remember(shadowColorArgb, blurPx) {
+        AndroidPaint().apply {
+            isAntiAlias = true
+            this.color = shadowColorArgb
+            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+    }
+    drawBehind {
+        val radius = size.height * 0.5f
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawRoundRect(
+                0f,
+                offsetYPx,
+                size.width,
+                size.height + offsetYPx,
+                radius,
+                radius,
+                paint
+            )
+        }
+    }
+}
+
+@Composable
+internal fun BiliSeamlessTopBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
+    titleTestTag: String? = null,
+    applyStatusBarPadding: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    val colors = BiliScriptTheme.colors
+    val hasActions = leading != null || trailing != null
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
+            .heightIn(min = BiliScriptTouchMin + BiliScriptSpacing.sm)
+            .padding(horizontal = BiliScriptSpacing.sm, vertical = BiliScriptSpacing.xs)
+    ) {
+        if (leading != null) {
+            Box(
+                modifier = Modifier.align(Alignment.CenterStart),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                leading()
+            }
+        }
+        Text(
+            text = title,
+            style = titleStyle,
+            color = colors.textPrimary,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .padding(horizontal = if (hasActions) 52.dp else BiliScriptSpacing.md)
+                .then(if (titleTestTag != null) Modifier.testTag(titleTestTag) else Modifier)
+        )
+        if (trailing != null) {
+            Box(
+                modifier = Modifier.align(Alignment.CenterEnd),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                trailing()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BiliInputField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    inputTestTag: String? = null,
+    enabled: Boolean = true,
+    isError: Boolean = false,
+    minHeight: Dp = 46.dp,
+    containerColor: Color = BiliScriptTheme.colors.card,
+    textStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+    placeholderStyle: TextStyle = textStyle,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    onFocusChanged: ((Boolean) -> Unit)? = null
+) {
+    val colors = BiliScriptTheme.colors
+    var focused by remember { mutableStateOf(false) }
+    val radius = colors.inputRadius
+    val shape = RoundedCornerShape(radius)
+    val resolvedBg = if (enabled) containerColor else colors.surface3
+    val resolvedTextStyle = textStyle.copy(color = if (enabled) colors.textPrimary else colors.textFaint)
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .biliSurfaceShadow(
+                cornerRadius = radius,
+                focused = focused,
+                subtle = true,
+                isError = isError
+            ),
+        shape = shape,
+        color = resolvedBg,
+        border = biliSurfaceBorder(colors = colors, focused = focused, isError = isError),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = minHeight)
+                .padding(
+                    start = if (leading != null) BiliScriptSpacing.md else BiliScriptSpacing.lg,
+                    end = if (trailing != null) BiliScriptSpacing.xs else BiliScriptSpacing.lg,
+                    top = BiliScriptSpacing.xs,
+                    bottom = BiliScriptSpacing.xs
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+        ) {
+            if (leading != null) {
+                leading()
+            }
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = placeholderStyle,
+                        color = colors.textFaint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    enabled = enabled,
+                    singleLine = true,
+                    textStyle = resolvedTextStyle,
+                    cursorBrush = SolidColor(colors.accent),
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { state ->
+                            focused = state.isFocused
+                            onFocusChanged?.invoke(state.isFocused)
+                        }
+                        .then(if (inputTestTag != null) Modifier.testTag(inputTestTag) else Modifier)
+                )
+            }
+            if (trailing != null) {
+                trailing()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun biliFormFieldColors(
+    containerColor: Color = BiliScriptTheme.colors.surface2
+): TextFieldColors {
+    val colors = BiliScriptTheme.colors
+    val unfocusedBorder = when {
+        colors.isEditorial -> colors.border
+        colors.isDark -> Color.White.copy(alpha = 0.09f)
+        else -> Color.Transparent
+    }
+    return OutlinedTextFieldDefaults.colors(
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        disabledTextColor = colors.textFaint,
+        focusedContainerColor = containerColor,
+        unfocusedContainerColor = containerColor,
+        disabledContainerColor = colors.surface3,
+        focusedBorderColor = colors.accent,
+        unfocusedBorderColor = unfocusedBorder,
+        disabledBorderColor = unfocusedBorder,
+        errorBorderColor = colors.danger,
+        cursorColor = colors.accent
+    )
+}
+
 @Composable
 internal fun BiliSurfaceCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = BiliScriptRadius.lg,
+    cornerRadius: Dp = BiliScriptTheme.colors.cardRadius,
     contentPadding: PaddingValues = PaddingValues(BiliScriptSpacing.lg),
     elevated: Boolean = false,
     onClick: (() -> Unit)? = null,
@@ -58,35 +449,32 @@ internal fun BiliSurfaceCard(
     val colors = BiliScriptTheme.colors
     val containerColor = if (elevated) colors.elevated else colors.card
     val shape = RoundedCornerShape(cornerRadius)
-    val border = BorderStroke(1.dp, colors.border)
-    val shadow = if (colors.isEditorial) {
-        0.dp
-    } else if (elevated && !colors.isDark) {
-        2.dp
-    } else {
-        0.dp
-    }
+    val border = biliSurfaceBorder(colors = colors)
+    val decoratedModifier = modifier.biliSurfaceShadow(
+        cornerRadius = cornerRadius,
+        elevated = elevated
+    )
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            modifier = modifier,
+            modifier = decoratedModifier,
             shape = shape,
             color = containerColor,
             contentColor = colors.textPrimary,
             tonalElevation = 0.dp,
-            shadowElevation = shadow,
+            shadowElevation = 0.dp,
             border = border
         ) {
             Column(modifier = Modifier.padding(contentPadding), content = content)
         }
     } else {
         Surface(
-            modifier = modifier,
+            modifier = decoratedModifier,
             shape = shape,
             color = containerColor,
             contentColor = colors.textPrimary,
             tonalElevation = 0.dp,
-            shadowElevation = shadow,
+            shadowElevation = 0.dp,
             border = border
         ) {
             Column(modifier = Modifier.padding(contentPadding), content = content)
@@ -101,6 +489,7 @@ internal fun BiliPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     busy: Boolean = false,
+    minHeight: Dp = BiliScriptTouchMin,
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
@@ -110,6 +499,8 @@ internal fun BiliPrimaryButton(
         activeContainer = colors.accent,
         activeContent = colors.onAccent,
         activeBorder = null,
+        elevateAccent = true,
+        minHeight = minHeight,
         modifier = modifier,
         enabled = enabled,
         busy = busy,
@@ -124,6 +515,7 @@ internal fun BiliSecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     busy: Boolean = false,
+    minHeight: Dp = BiliScriptTouchMin,
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
@@ -132,7 +524,9 @@ internal fun BiliSecondaryButton(
         onClick = onClick,
         activeContainer = colors.surface2,
         activeContent = colors.textPrimary,
-        activeBorder = BorderStroke(1.dp, colors.border),
+        activeBorder = biliSurfaceBorder(colors = colors),
+        elevateAccent = false,
+        minHeight = minHeight,
         modifier = modifier,
         enabled = enabled,
         busy = busy,
@@ -148,6 +542,7 @@ internal fun BiliDangerButton(
     enabled: Boolean = true,
     busy: Boolean = false,
     solid: Boolean = false,
+    minHeight: Dp = BiliScriptTouchMin,
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
@@ -157,13 +552,15 @@ internal fun BiliDangerButton(
     } else {
         colors.danger
     }
-    val border = if (solid) null else BorderStroke(1.dp, colors.danger.copy(alpha = 0.28f))
+    val border = if (solid) null else if (colors.isEditorial) BorderStroke(1.dp, colors.danger.copy(alpha = 0.28f)) else null
     BiliActionButton(
         text = text,
         onClick = onClick,
         activeContainer = container,
         activeContent = content,
         activeBorder = border,
+        elevateAccent = solid,
+        minHeight = minHeight,
         modifier = modifier,
         enabled = enabled,
         busy = busy,
@@ -181,6 +578,8 @@ private fun BiliActionButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     busy: Boolean = false,
+    elevateAccent: Boolean = false,
+    minHeight: Dp = BiliScriptTouchMin,
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
@@ -193,7 +592,7 @@ private fun BiliActionButton(
     Button(
         onClick = onClick,
         enabled = interactive,
-        shape = RoundedCornerShape(BiliScriptRadius.md),
+        shape = RoundedCornerShape(BiliScriptRadius.pill),
         border = resolvedBorder,
         contentPadding = PaddingValues(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.sm),
         elevation = ButtonDefaults.buttonElevation(
@@ -210,7 +609,11 @@ private fun BiliActionButton(
             disabledContentColor = resolvedContent
         ),
         modifier = modifier
-            .heightIn(min = BiliScriptTouchMin)
+            .biliAccentButtonShadow(
+                color = activeContainer,
+                enabled = elevateAccent && interactive
+            )
+            .heightIn(min = minHeight)
             .semantics {
                 if (busy) stateDescription = "处理中"
             }
@@ -458,7 +861,7 @@ internal fun BiliConfirmDialog(
     AlertDialog(
         modifier = modifier,
         onDismissRequest = { if (!busy) onDismiss() },
-        shape = RoundedCornerShape(BiliScriptRadius.xl),
+        shape = RoundedCornerShape(colors.cardRadius),
         containerColor = colors.elevated,
         titleContentColor = colors.textPrimary,
         textContentColor = colors.textSecondary,

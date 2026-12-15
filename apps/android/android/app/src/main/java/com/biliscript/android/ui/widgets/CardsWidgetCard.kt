@@ -57,6 +57,9 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
 import java.io.File
@@ -177,14 +180,16 @@ internal fun CardsWidgetCard(
         ?: NativeWidgetKind.CARDS.displayLabel()
     val deckSubtitle = data.deck?.takeIf { it.isNotBlank() && it != headingTitle }
 
+    val cardRadius = colors.cardRadius
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .biliSurfaceShadow(cornerRadius = cardRadius)
             .testTag(TAG_WIDGET_CARDS_CARD),
-        shape = RoundedCornerShape(BiliScriptRadius.md),
+        shape = RoundedCornerShape(cardRadius),
         color = colors.card,
         contentColor = colors.textPrimary,
-        border = BorderStroke(1.dp, colors.border),
+        border = biliSurfaceBorder(colors = colors),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +40,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -87,7 +85,11 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.android.ui.theme.biliFormFieldColors
+import com.biliscript.android.ui.theme.inputRadius
+import com.biliscript.android.ui.theme.multilineInputRadius
 import com.biliscript.android.ui.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
@@ -409,40 +411,21 @@ internal fun BiliAuthLoginContent(
         color = colors.canvas
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Surface(
-                color = colors.card,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp
-            ) {
-                Column(modifier = Modifier.statusBarsPadding()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = BiliScriptSpacing.sm, vertical = BiliScriptSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically
+            BiliSeamlessTopBar(
+                title = "登录 B 站账号",
+                leading = {
+                    BiliTouchIconButton(
+                        onClick = onBack,
+                        contentDescription = "返回",
+                        modifier = Modifier.testTag("auth_back_button")
                     ) {
-                        BiliTouchIconButton(
-                            onClick = onBack,
-                            contentDescription = "返回",
-                            modifier = Modifier.testTag("auth_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = null
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
-                        Text(
-                            text = "登录 B 站账号",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null
                         )
                     }
-                    HorizontalDivider(color = colors.border, thickness = 1.dp)
                 }
-            }
+            )
 
             Column(
                 modifier = Modifier
@@ -852,14 +835,8 @@ internal fun ManualCookieLoginDialog(
                             color = colors.textFaint
                         )
                     },
-                    shape = RoundedCornerShape(BiliScriptRadius.md),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surface2,
-                        unfocusedContainerColor = colors.surface2,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.border,
-                        cursorColor = colors.accent
-                    )
+                    shape = RoundedCornerShape(colors.multilineInputRadius),
+                    colors = biliFormFieldColors()
                 )
                 OutlinedTextField(
                     value = refreshTokenInput,
@@ -877,14 +854,8 @@ internal fun ManualCookieLoginDialog(
                             color = colors.textFaint
                         )
                     },
-                    shape = RoundedCornerShape(BiliScriptRadius.md),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surface2,
-                        unfocusedContainerColor = colors.surface2,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.border,
-                        cursorColor = colors.accent
-                    )
+                    shape = RoundedCornerShape(colors.inputRadius),
+                    colors = biliFormFieldColors()
                 )
                 if (!errorMessage.isNullOrBlank()) {
                     Text(

@@ -31,11 +31,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.ui.theme.BiliPrimaryButton
-import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -109,17 +111,22 @@ internal fun ChatHistorySubpage(
             ) { item ->
                 val isSelected = item.id == activeConversationId
                 val updatedLabel = remember(item.updatedAtMs) { formatConversationTime(item.updatedAtMs) }
+                val cardRadius = colors.cardRadius
                 Surface(
                     onClick = { onSelectConversation(item) },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(
+                            if (isSelected) Modifier else Modifier.biliSurfaceShadow(cornerRadius = cardRadius)
+                        )
                         .testTag("reader_conversation_item_${item.id}"),
-                    shape = RoundedCornerShape(BiliScriptRadius.lg),
+                    shape = RoundedCornerShape(cardRadius),
                     color = if (isSelected) colors.accentSoft else colors.card,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isSelected) colors.accent.copy(alpha = 0.25f) else colors.border
-                    ),
+                    border = if (isSelected) {
+                        if (colors.isEditorial) BorderStroke(1.dp, colors.accent.copy(alpha = 0.25f)) else null
+                    } else {
+                        biliSurfaceBorder(colors = colors)
+                    },
                     tonalElevation = 0.dp,
                     shadowElevation = 0.dp
                 ) {

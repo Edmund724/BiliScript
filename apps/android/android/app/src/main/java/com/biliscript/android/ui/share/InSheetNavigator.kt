@@ -22,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,6 +47,7 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliSegmentOption
@@ -199,38 +199,22 @@ internal fun InSheetSubpageScaffold(
         color = colors.canvas
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Surface(
-                color = colors.card,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp
-            ) {
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = BiliScriptSpacing.xs, vertical = BiliScriptSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically
+            BiliSeamlessTopBar(
+                title = title,
+                applyStatusBarPadding = false,
+                leading = {
+                    BiliTouchIconButton(
+                        onClick = onBack,
+                        contentDescription = "返回阅读",
+                        modifier = Modifier.testTag("in_sheet_back_button")
                     ) {
-                        BiliTouchIconButton(
-                            onClick = onBack,
-                            contentDescription = "返回阅读",
-                            modifier = Modifier.testTag("in_sheet_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = null
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = colors.textPrimary
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null
                         )
                     }
-                    HorizontalDivider(color = colors.border, thickness = 1.dp)
                 }
-            }
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)

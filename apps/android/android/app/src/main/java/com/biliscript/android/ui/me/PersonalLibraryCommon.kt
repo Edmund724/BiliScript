@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,12 +25,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -50,10 +45,12 @@ import com.biliscript.android.libraryIntent
 import com.biliscript.android.model.PersonalFolderItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
+import com.biliscript.android.ui.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
@@ -122,57 +119,41 @@ internal fun MeSubpageTopBar(
     refreshTestTag: String? = null
 ) {
     val colors = BiliScriptTheme.colors
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = colors.card,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Column(modifier = Modifier.statusBarsPadding()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.xs, vertical = BiliScriptSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically
+    BiliSeamlessTopBar(
+        title = title,
+        modifier = modifier,
+        leading = {
+            BiliTouchIconButton(
+                onClick = onBack,
+                contentDescription = "返回",
+                modifier = if (backTestTag != null) Modifier.testTag(backTestTag) else Modifier
             ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = null
+                )
+            }
+        },
+        trailing = if (onRefresh != null) {
+            {
                 BiliTouchIconButton(
-                    onClick = onBack,
-                    contentDescription = "返回",
-                    modifier = if (backTestTag != null) Modifier.testTag(backTestTag) else Modifier
+                    onClick = onRefresh,
+                    contentDescription = refreshContentDescription,
+                    busy = refreshing,
+                    tint = colors.textSecondary,
+                    modifier = if (refreshTestTag != null) Modifier.testTag(refreshTestTag) else Modifier
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = null
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (onRefresh != null) {
-                    BiliTouchIconButton(
-                        onClick = onRefresh,
-                        contentDescription = refreshContentDescription,
-                        busy = refreshing,
-                        tint = colors.textSecondary,
-                        modifier = if (refreshTestTag != null) Modifier.testTag(refreshTestTag) else Modifier
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
             }
-            HorizontalDivider(color = colors.border, thickness = 1.dp)
+        } else {
+            null
         }
-    }
+    )
 }
 
 @Composable
@@ -247,32 +228,22 @@ internal fun MeLibrarySearchField(
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
-    OutlinedTextField(
+    BiliInputField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag(inputTestTag),
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-        placeholder = {
-            Text(
-                text = placeholder,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textFaint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
-        leadingIcon = {
+        placeholder = placeholder,
+        inputTestTag = inputTestTag,
+        modifier = modifier,
+        minHeight = 46.dp,
+        leading = {
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
                 tint = colors.textFaint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         },
-        trailingIcon = if (value.isNotEmpty()) {
+        trailing = if (value.isNotEmpty()) {
             {
                 BiliTouchIconButton(
                     onClick = { onValueChange("") },
@@ -289,15 +260,7 @@ internal fun MeLibrarySearchField(
             }
         } else {
             null
-        },
-        shape = RoundedCornerShape(BiliScriptRadius.md),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = colors.card,
-            unfocusedContainerColor = colors.card,
-            focusedBorderColor = colors.accent,
-            unfocusedBorderColor = colors.border,
-            cursorColor = colors.accent
-        )
+        }
     )
 }
 

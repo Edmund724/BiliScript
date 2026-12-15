@@ -37,7 +37,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -88,7 +87,9 @@ import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.biliFormFieldColors
 import com.biliscript.android.ui.theme.editorialQuoteStyle
+import com.biliscript.android.ui.theme.multilineInputRadius
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -277,14 +278,8 @@ internal fun NotesPanel(
                                 color = colors.textFaint
                             )
                         },
-                        shape = RoundedCornerShape(BiliScriptRadius.md),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = colors.surface2,
-                            unfocusedContainerColor = colors.surface2,
-                            focusedBorderColor = colors.accent,
-                            unfocusedBorderColor = colors.border,
-                            cursorColor = colors.accent
-                        )
+                        shape = RoundedCornerShape(colors.multilineInputRadius),
+                        colors = biliFormFieldColors()
                     )
                     Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
                     BiliSecondaryButton(

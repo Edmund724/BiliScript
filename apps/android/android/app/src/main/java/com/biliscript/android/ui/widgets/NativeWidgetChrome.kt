@@ -36,6 +36,9 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
+import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.codeTextStyle
 import com.biliscript.android.ui.theme.tabularMonospaceStyle
 
@@ -49,14 +52,16 @@ internal fun NativeWidgetStreamingSkeleton(
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
+    val cardRadius = colors.cardRadius
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .biliSurfaceShadow(cornerRadius = cardRadius)
             .testTag(TAG_WIDGET_STREAMING_SKELETON),
-        shape = RoundedCornerShape(BiliScriptRadius.md),
+        shape = RoundedCornerShape(cardRadius),
         color = colors.card,
         contentColor = colors.textPrimary,
-        border = BorderStroke(1.dp, colors.border),
+        border = biliSurfaceBorder(colors = colors),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
@@ -119,14 +124,16 @@ internal fun NativeWidgetFallbackCard(
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
+    val cardRadius = colors.cardRadius
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .biliSurfaceShadow(cornerRadius = cardRadius)
             .testTag(TAG_WIDGET_FALLBACK_CARD),
-        shape = RoundedCornerShape(BiliScriptRadius.md),
+        shape = RoundedCornerShape(cardRadius),
         color = colors.card,
         contentColor = colors.textPrimary,
-        border = BorderStroke(1.dp, colors.border),
+        border = biliSurfaceBorder(colors = colors),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {

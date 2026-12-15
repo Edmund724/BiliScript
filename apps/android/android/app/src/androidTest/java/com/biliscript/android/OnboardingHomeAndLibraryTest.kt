@@ -232,6 +232,7 @@ class OnboardingHomeAndLibraryTest {
                 var input by remember { mutableStateOf("") }
                 var keyword by remember { mutableStateOf("") }
                 var items by remember { mutableStateOf(sampleItems) }
+                var errorMessage by remember { mutableStateOf<String?>(null) }
                 val filtered = remember(items, keyword) {
                     val q = keyword.trim().lowercase()
                     if (q.isEmpty()) items else items.filter {
@@ -244,11 +245,23 @@ class OnboardingHomeAndLibraryTest {
                 BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
                     CompanionTabContent(
                         videoInput = input,
-                        onVideoInputChange = { input = it },
+                        onVideoInputChange = {
+                            input = it
+                            errorMessage = null
+                        },
                         openingSource = null,
-                        errorMessage = null,
-                        onSubmitInput = { submittedInput = input },
-                        onPasteClipboard = {},
+                        errorMessage = errorMessage,
+                        onSubmitInput = {
+                            if (input.trim().isEmpty()) {
+                                errorMessage = "请输入 B 站视频链接、短链或 BV/av 号。"
+                            } else {
+                                submittedInput = input
+                            }
+                        },
+                        onPasteClipboard = {
+                            input = "https://b23.tv/BV1mAam6tEL8"
+                            errorMessage = null
+                        },
                         history = filtered,
                         historyKeyword = keyword,
                         onHistoryKeywordChange = { keyword = it },
@@ -260,9 +273,22 @@ class OnboardingHomeAndLibraryTest {
 
             composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
             composeRule.onNodeWithTag("companion_tab_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("home_brand_title").assertIsDisplayed()
+            composeRule.onNodeWithText("BiliScript").assertIsDisplayed()
+            composeRule.onNodeWithText("粘贴").assertIsDisplayed()
+            composeRule.onNodeWithText("文摘").assertIsDisplayed()
 
-            // Open button disabled until input is non-blank
-            composeRule.onNodeWithTag("home_open_button").assertIsNotEnabled()
+            // Accent "文摘" button stays clickable at rest and surfaces inline validation on empty submit
+            composeRule.onNodeWithTag("home_open_button").assertIsEnabled().performClick()
+            composeRule.onNodeWithTag("home_input_error").assertIsDisplayed()
+            assertNull(submittedInput)
+
+            // Inline right-side "粘贴" fills input only without auto-opening
+            composeRule.onNodeWithTag("home_paste_button").performClick()
+            composeRule.waitForIdle()
+            assertNull(submittedInput)
+            composeRule.onNodeWithContentDescription("清空输入").performClick()
+
             composeRule.onNodeWithTag("home_video_input").performTextInput("BV1mAam6tEL8")
             composeRule.onNodeWithTag("home_open_button").assertIsEnabled().performClick()
             assertEquals("BV1mAam6tEL8", submittedInput)

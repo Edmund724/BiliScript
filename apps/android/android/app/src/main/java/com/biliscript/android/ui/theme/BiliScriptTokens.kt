@@ -186,9 +186,19 @@ internal object BiliScriptRadius {
     val md: Dp = 12.dp
     val lg: Dp = 16.dp
     val xl: Dp = 20.dp
+    val xxl: Dp = 24.dp
     val panel: Dp = 28.dp
     val pill: Dp = 999.dp
 }
+
+internal val BiliScriptColors.cardRadius: Dp
+    get() = if (isEditorial) 18.dp else BiliScriptRadius.xxl
+
+internal val BiliScriptColors.inputRadius: Dp
+    get() = if (isEditorial) BiliScriptRadius.xl else BiliScriptRadius.xxl
+
+internal val BiliScriptColors.multilineInputRadius: Dp
+    get() = if (isEditorial) BiliScriptRadius.lg else BiliScriptRadius.xl
 
 internal object BiliScriptSpacing {
     val xs: Dp = 4.dp

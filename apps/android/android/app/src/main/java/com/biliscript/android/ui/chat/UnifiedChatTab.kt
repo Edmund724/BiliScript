@@ -31,13 +31,10 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
@@ -68,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.ui.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -76,6 +74,9 @@ import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -157,109 +158,84 @@ internal fun UnifiedChatTab(
                     .testTag("unified_chat_history_drawer")
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    Surface(
-                        color = colors.card,
-                        tonalElevation = 0.dp,
-                        shadowElevation = 0.dp
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(
+                                horizontal = BiliScriptSpacing.lg,
+                                vertical = BiliScriptSpacing.md
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .statusBarsPadding()
-                                .padding(
-                                    horizontal = BiliScriptSpacing.lg,
-                                    vertical = BiliScriptSpacing.md
-                                ),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-                        ) {
-                            BiliSectionHeader(
-                                title = "全部对话",
-                                trailing = if (filteredConversations.isNotEmpty()) {
-                                    {
-                                        Text(
-                                            text = "${filteredConversations.size}",
-                                            style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                            color = colors.textFaint
-                                        )
-                                    }
-                                } else {
-                                    null
-                                }
-                            )
-
-                            OutlinedTextField(
-                                value = uiState.conversationSearchQuery,
-                                onValueChange = controller::updateConversationSearchQuery,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("unified_chat_drawer_search"),
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                                placeholder = {
+                        BiliSectionHeader(
+                            title = "全部对话",
+                            trailing = if (filteredConversations.isNotEmpty()) {
+                                {
                                     Text(
-                                        text = "搜索对话或视频标题",
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        text = "${filteredConversations.size}",
+                                        style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
                                         color = colors.textFaint
                                     )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = null,
-                                        tint = colors.textFaint,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                trailingIcon = if (uiState.conversationSearchQuery.isNotEmpty()) {
-                                    {
-                                        BiliTouchIconButton(
-                                            onClick = { controller.updateConversationSearchQuery("") },
-                                            contentDescription = "清空搜索",
-                                            tint = colors.textSecondary,
-                                            modifier = Modifier.testTag("unified_chat_drawer_search_clear")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    null
-                                },
-                                shape = RoundedCornerShape(BiliScriptRadius.md),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = colors.surface2,
-                                    unfocusedContainerColor = colors.surface2,
-                                    focusedBorderColor = colors.accent,
-                                    unfocusedBorderColor = colors.border,
-                                    cursorColor = colors.accent
+                                }
+                            } else {
+                                null
+                            }
+                        )
+
+                        BiliInputField(
+                            value = uiState.conversationSearchQuery,
+                            onValueChange = controller::updateConversationSearchQuery,
+                            placeholder = "搜索对话或视频标题",
+                            inputTestTag = "unified_chat_drawer_search",
+                            minHeight = 46.dp,
+                            leading = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = colors.textFaint,
+                                    modifier = Modifier.size(19.dp)
                                 )
-                            )
+                            },
+                            trailing = if (uiState.conversationSearchQuery.isNotEmpty()) {
+                                {
+                                    BiliTouchIconButton(
+                                        onClick = { controller.updateConversationSearchQuery("") },
+                                        contentDescription = "清空搜索",
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.testTag("unified_chat_drawer_search_clear")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                null
+                            }
+                        )
 
-                            BiliPrimaryButton(
-                                text = "新建通用对话",
-                                onClick = {
-                                    keyboard?.hide()
-                                    scope.launch { drawerState.close() }
-                                    controller.startNewGeneralConversation()
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("drawer_new_general_chat_button")
-                            )
-                        }
+                        BiliPrimaryButton(
+                            text = "新建通用对话",
+                            onClick = {
+                                keyboard?.hide()
+                                scope.launch { drawerState.close() }
+                                controller.startNewGeneralConversation()
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("drawer_new_general_chat_button")
+                        )
                     }
-
-                    HorizontalDivider(color = colors.border, thickness = 1.dp)
 
                     LazyColumn(
                         modifier = Modifier
@@ -557,13 +533,15 @@ private fun UnifiedVideoContextBar(
     onExitVideoContext: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
+    val radius = colors.cardRadius
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs),
-        shape = RoundedCornerShape(BiliScriptRadius.md),
+            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+            .biliSurfaceShadow(cornerRadius = radius, subtle = true),
+        shape = RoundedCornerShape(radius),
         color = colors.card,
-        border = BorderStroke(1.dp, colors.border),
+        border = biliSurfaceBorder(colors = colors),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
@@ -679,17 +657,20 @@ private fun UnifiedConversationDrawerRow(
     val updatedLabel = remember(item.updatedAtMs) { formatUnifiedConversationTime(item.updatedAtMs) }
     val isVideo = item.isVideoContext && item.contextKey != GENERAL_CHAT_CONTEXT_KEY
 
+    val cardRadius = colors.cardRadius
     Surface(
         onClick = onSelect,
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (selected) Modifier else Modifier.biliSurfaceShadow(cornerRadius = cardRadius))
             .testTag("unified_chat_item_${item.id}"),
-        shape = RoundedCornerShape(BiliScriptRadius.lg),
+        shape = RoundedCornerShape(cardRadius),
         color = if (selected) colors.accentSoft else colors.card,
-        border = BorderStroke(
-            1.dp,
-            if (selected) colors.accent.copy(alpha = 0.25f) else colors.border
-        ),
+        border = if (selected) {
+            if (colors.isEditorial) BorderStroke(1.dp, colors.accent.copy(alpha = 0.25f)) else null
+        } else {
+            biliSurfaceBorder(colors = colors)
+        },
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {

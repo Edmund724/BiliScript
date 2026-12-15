@@ -35,6 +35,9 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.tabularMonospaceStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
 
@@ -89,14 +92,16 @@ internal fun ClipsWidgetCard(
     val colors = BiliScriptTheme.colors
     val haptic = LocalHapticFeedback.current
 
+    val cardRadius = colors.cardRadius
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .biliSurfaceShadow(cornerRadius = cardRadius)
             .testTag(TAG_WIDGET_CLIPS_CARD),
-        shape = RoundedCornerShape(BiliScriptRadius.md),
+        shape = RoundedCornerShape(cardRadius),
         color = colors.card,
         contentColor = colors.textPrimary,
-        border = BorderStroke(1.dp, colors.border),
+        border = biliSurfaceBorder(colors = colors),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {

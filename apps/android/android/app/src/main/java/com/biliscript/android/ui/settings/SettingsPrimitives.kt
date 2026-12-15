@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -42,7 +41,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -77,9 +75,13 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliSectionHeader
+import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.biliFormFieldColors
 import com.biliscript.android.ui.theme.codeTextStyle
+import com.biliscript.android.ui.theme.inputRadius
+import com.biliscript.android.ui.theme.multilineInputRadius
 import com.biliscript.android.ui.theme.tabularNumberStyle
 
 @Composable
@@ -90,47 +92,23 @@ internal fun SettingsTopBar(
     backTestTag: String? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    val colors = BiliScriptTheme.colors
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = colors.card,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Column(modifier = Modifier.statusBarsPadding()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.sm, vertical = BiliScriptSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically
+    BiliSeamlessTopBar(
+        title = title,
+        modifier = modifier,
+        leading = {
+            BiliTouchIconButton(
+                onClick = onBack,
+                contentDescription = "返回",
+                modifier = if (backTestTag != null) Modifier.testTag(backTestTag) else Modifier
             ) {
-                BiliTouchIconButton(
-                    onClick = onBack,
-                    contentDescription = "返回",
-                    modifier = if (backTestTag != null) Modifier.testTag(backTestTag) else Modifier
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = null
-                    )
-                }
-                Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = null
                 )
-                if (trailing != null) {
-                    Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
-                    trailing()
-                }
             }
-            HorizontalDivider(color = colors.border, thickness = 1.dp)
-        }
-    }
+        },
+        trailing = trailing
+    )
 }
 
 @Composable
@@ -696,20 +674,10 @@ internal fun SettingsTextField(
             } else {
                 null
             },
-            shape = RoundedCornerShape(BiliScriptRadius.md),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = colors.textPrimary,
-                unfocusedTextColor = colors.textPrimary,
-                disabledTextColor = colors.textFaint,
-                focusedContainerColor = colors.surface2,
-                unfocusedContainerColor = colors.surface2,
-                disabledContainerColor = colors.surface3,
-                focusedBorderColor = colors.accent,
-                unfocusedBorderColor = colors.border,
-                disabledBorderColor = colors.border,
-                errorBorderColor = colors.danger,
-                cursorColor = colors.accent
+            shape = RoundedCornerShape(
+                if (singleLine) colors.inputRadius else colors.multilineInputRadius
             ),
+            colors = biliFormFieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (fieldTestTag != null) Modifier.testTag(fieldTestTag) else Modifier)
@@ -799,17 +767,8 @@ internal fun SettingsMultilineEditor(
             } else {
                 null
             },
-            shape = RoundedCornerShape(BiliScriptRadius.md),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = colors.textPrimary,
-                unfocusedTextColor = colors.textPrimary,
-                focusedContainerColor = colors.surface2,
-                unfocusedContainerColor = colors.surface2,
-                focusedBorderColor = colors.accent,
-                unfocusedBorderColor = colors.border,
-                errorBorderColor = colors.danger,
-                cursorColor = colors.accent
-            ),
+            shape = RoundedCornerShape(colors.multilineInputRadius),
+            colors = biliFormFieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (fieldTestTag != null) Modifier.testTag(fieldTestTag) else Modifier)

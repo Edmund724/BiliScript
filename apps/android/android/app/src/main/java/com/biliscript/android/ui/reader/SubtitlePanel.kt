@@ -56,8 +56,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -109,6 +107,7 @@ import com.biliscript.android.ui.settings.SEGMENTATION_STRATEGY_OPTIONS
 import com.biliscript.android.ui.settings.SettingsOption
 import com.biliscript.android.ui.settings.TARGET_LANG_OPTIONS
 import com.biliscript.android.ui.theme.BiliDangerButton
+import com.biliscript.android.ui.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -736,25 +735,17 @@ internal fun SubtitlePanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
             ) {
-                OutlinedTextField(
+                BiliInputField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
-                    modifier = Modifier
-                        .weight(1f)
-                        .onFocusChanged { state ->
-                            if (state.isFocused) onRequestFullSheet()
-                        }
-                        .testTag("reader_subtitle_search"),
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                    placeholder = {
-                        Text(
-                            text = "搜索字幕关键词",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textFaint
-                        )
+                    placeholder = "搜索字幕关键词",
+                    inputTestTag = "reader_subtitle_search",
+                    modifier = Modifier.weight(1f),
+                    minHeight = 46.dp,
+                    onFocusChanged = { focused ->
+                        if (focused) onRequestFullSheet()
                     },
-                    leadingIcon = {
+                    leading = {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = null,
@@ -762,7 +753,7 @@ internal fun SubtitlePanel(
                             modifier = Modifier.size(18.dp)
                         )
                     },
-                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                    trailing = if (searchQuery.isNotEmpty()) {
                         {
                             BiliTouchIconButton(
                                 onClick = { onSearchQueryChange("") },
@@ -778,15 +769,7 @@ internal fun SubtitlePanel(
                         }
                     } else {
                         null
-                    },
-                    shape = RoundedCornerShape(BiliScriptRadius.md),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.border,
-                        cursorColor = colors.accent
-                    )
+                    }
                 )
 
                 if (searchQuery.isNotEmpty()) {

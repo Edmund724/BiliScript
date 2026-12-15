@@ -53,6 +53,9 @@ import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
+import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.tabularNumberStyle
 
 internal const val TAG_WIDGET_QUIZ_CARD = "widget_quiz_card"
@@ -123,14 +126,16 @@ internal fun QuizWidgetCard(
     val hasAnyActivity = submittedCount > 0 || selections.values.any { it.isNotEmpty() }
     val primaryUnsubmittedId = data.questions.firstOrNull { submitted[it.id] != true }?.id
 
+    val cardRadius = colors.cardRadius
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .biliSurfaceShadow(cornerRadius = cardRadius)
             .testTag(TAG_WIDGET_QUIZ_CARD),
-        shape = RoundedCornerShape(BiliScriptRadius.md),
+        shape = RoundedCornerShape(cardRadius),
         color = colors.card,
         contentColor = colors.textPrimary,
-        border = BorderStroke(1.dp, colors.border),
+        border = biliSurfaceBorder(colors = colors),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {

@@ -1,6 +1,5 @@
 package com.biliscript.android.ui.chat
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +32,8 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.android.ui.theme.biliSurfaceShadow
 
 internal val FEATURED_VIDEO_QUICK_PROMPTS: List<ChatQuickPromptItem> = listOf(
     ChatQuickPromptItem(
@@ -116,10 +117,11 @@ private fun ChatQuickPromptChip(
         onClick = { if (!busy) onSendQuickPrompt(item.prompt) },
         shape = RoundedCornerShape(BiliScriptRadius.pill),
         color = colors.card,
-        border = BorderStroke(1.dp, colors.border),
+        border = biliSurfaceBorder(colors = colors),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
         modifier = Modifier
+            .biliSurfaceShadow(cornerRadius = 22.dp, subtle = true)
             .heightIn(min = BiliScriptTouchMin)
             .semantics { if (busy) stateDescription = "处理中" }
             .testTag("chat_quick_prompt_$index")

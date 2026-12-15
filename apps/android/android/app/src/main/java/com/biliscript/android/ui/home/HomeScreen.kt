@@ -1,6 +1,7 @@
 package com.biliscript.android.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,15 +26,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,17 +49,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.android.ui.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
@@ -129,25 +134,16 @@ internal fun CompanionTabScreen(
         }
     }
 
-    fun pasteAndOpen() {
+    fun pasteFromClipboard() {
         if (openingSource != null) return
         openingSource = OpeningSource.CLIPBOARD
         errorMessage = null
         scope.launch {
             val pasted = store.pasteVideoFromClipboard()
+            openingSource = null
             pasted.onSuccess { value ->
                 videoInput = value
-                val opened = store.openVideo(value)
-                openingSource = null
-                opened.onSuccess { snapshot ->
-                    store.refreshHistory(historyKeyword)
-                    onOpenVideo(value, snapshot.clipKey)
-                }.onFailure { error ->
-                    errorMessage = error.message?.takeIf { it.isNotBlank() }
-                        ?: "无法打开剪贴板中的视频，请检查链接或网络后重试。"
-                }
             }.onFailure { error ->
-                openingSource = null
                 errorMessage = error.message?.takeIf { it.isNotBlank() }
                     ?: "剪贴板中未找到 B 站视频，请复制视频链接或编号后重试。"
             }
@@ -163,7 +159,7 @@ internal fun CompanionTabScreen(
         openingSource = openingSource,
         errorMessage = errorMessage,
         onSubmitInput = { openVideo(videoInput, OpeningSource.INPUT) },
-        onPasteClipboard = ::pasteAndOpen,
+        onPasteClipboard = ::pasteFromClipboard,
         history = history,
         historyKeyword = historyKeyword,
         onHistoryKeywordChange = { historyKeyword = it },
@@ -209,30 +205,15 @@ internal fun CompanionTabContent(
                 .fillMaxSize()
                 .testTag("companion_tab_screen")
         ) {
-            Surface(
-                color = colors.card,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp
-            ) {
-                Column(modifier = Modifier.statusBarsPadding()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = BiliScriptTouchMin + BiliScriptSpacing.sm)
-                            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "伴读",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    HorizontalDivider(color = colors.border, thickness = 1.dp)
-                }
-            }
+            BiliSeamlessTopBar(
+                title = "BiliScript",
+                titleStyle = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.02).em
+                ),
+                titleTestTag = "home_brand_title"
+            )
 
             BoxWithConstraints(
                 modifier = Modifier
@@ -393,52 +374,84 @@ private fun VideoInputCard(
     val colors = BiliScriptTheme.colors
     val keyboard = LocalSoftwareKeyboardController.current
     val busy = openingSource != null
+    val pasteBusy = openingSource == OpeningSource.CLIPBOARD
 
-    BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
+    Column(modifier = Modifier.fillMaxWidth()) {
+        BiliInputField(
             value = videoInput,
             onValueChange = onVideoInputChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("home_video_input"),
-            singleLine = true,
+            placeholder = "输入 B 站链接、短链或 BV/av 号",
+            inputTestTag = "home_video_input",
             enabled = !busy,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
-            placeholder = {
-                Text(
-                    text = "输入 B 站链接、短链或 BV/av 号",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textFaint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            trailingIcon = if (videoInput.isNotEmpty() && !busy) {
-                {
-                    BiliTouchIconButton(
-                        onClick = { onVideoInputChange("") },
-                        contentDescription = "清空输入",
-                        tint = colors.textSecondary
+            isError = errorMessage != null,
+            minHeight = 52.dp,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            placeholderStyle = MaterialTheme.typography.bodyMedium,
+            trailing = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (videoInput.isNotEmpty() && !busy) {
+                        BiliTouchIconButton(
+                            onClick = { onVideoInputChange("") },
+                            contentDescription = "清空输入",
+                            tint = colors.textSecondary
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .heightIn(min = BiliScriptTouchMin)
+                            .clip(RoundedCornerShape(BiliScriptRadius.pill))
+                            .semantics {
+                                if (pasteBusy) stateDescription = "处理中"
+                            }
+                            .clickable(
+                                enabled = !busy,
+                                role = Role.Button,
+                                onClick = {
+                                    keyboard?.hide()
+                                    onPasteClipboard()
+                                }
+                            )
+                            .padding(horizontal = BiliScriptSpacing.xs)
+                            .testTag("home_paste_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .heightIn(min = 32.dp)
+                                .clip(RoundedCornerShape(BiliScriptRadius.pill))
+                                .background(if (busy && !pasteBusy) colors.surface3 else colors.accentSoft)
+                                .padding(horizontal = BiliScriptSpacing.md)
+                        ) {
+                            if (pasteBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 1.8.dp,
+                                    color = colors.accent
+                                )
+                            } else {
+                                Text(
+                                    text = "粘贴",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = if (busy) colors.textFaint else colors.accent,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
-            } else {
-                null
             },
-            shape = RoundedCornerShape(BiliScriptRadius.md),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = colors.surface2,
-                unfocusedContainerColor = colors.surface2,
-                disabledContainerColor = colors.surface3,
-                focusedBorderColor = colors.accent,
-                unfocusedBorderColor = colors.border,
-                cursorColor = colors.accent
-            ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(
                 onDone = {
@@ -450,40 +463,29 @@ private fun VideoInputCard(
 
         Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
 
-        Row(
+        Box(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+            contentAlignment = Alignment.Center
         ) {
             BiliPrimaryButton(
-                text = "打开",
+                text = "文摘",
                 onClick = {
                     keyboard?.hide()
                     onSubmitInput()
                 },
-                enabled = videoInput.isNotBlank() && !busy,
-                busy = openingSource == OpeningSource.INPUT,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("home_open_button")
-            )
-            BiliSecondaryButton(
-                text = "剪贴板粘贴",
-                onClick = {
-                    keyboard?.hide()
-                    onPasteClipboard()
-                },
                 enabled = !busy,
-                busy = openingSource == OpeningSource.CLIPBOARD,
+                busy = openingSource == OpeningSource.INPUT,
+                minHeight = 42.dp,
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Rounded.ContentPaste,
+                        imageVector = Icons.AutoMirrored.Rounded.Article,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 },
                 modifier = Modifier
-                    .weight(1f)
-                    .testTag("home_paste_button")
+                    .fillMaxWidth(0.76f)
+                    .testTag("home_open_button")
             )
         }
 
@@ -492,7 +494,7 @@ private fun VideoInputCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(BiliScriptRadius.sm))
+                    .clip(RoundedCornerShape(BiliScriptRadius.md))
                     .background(colors.dangerSoft)
                     .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
                     .testTag("home_input_error")
@@ -530,30 +532,21 @@ private fun HistoryHeaderAndFilter(
                 null
             }
         )
-        OutlinedTextField(
+        BiliInputField(
             value = keyword,
             onValueChange = onKeywordChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("home_history_search_input"),
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-            placeholder = {
-                Text(
-                    text = "筛选最近伴读",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textFaint
-                )
-            },
-            leadingIcon = {
+            placeholder = "筛选最近伴读",
+            inputTestTag = "home_history_search_input",
+            minHeight = 46.dp,
+            leading = {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
                     tint = colors.textFaint,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             },
-            trailingIcon = if (keyword.isNotEmpty()) {
+            trailing = if (keyword.isNotEmpty()) {
                 {
                     BiliTouchIconButton(
                         onClick = { onKeywordChange("") },
@@ -570,15 +563,7 @@ private fun HistoryHeaderAndFilter(
                 }
             } else {
                 null
-            },
-            shape = RoundedCornerShape(BiliScriptRadius.md),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = colors.card,
-                unfocusedContainerColor = colors.card,
-                focusedBorderColor = colors.accent,
-                unfocusedBorderColor = colors.border,
-                cursorColor = colors.accent
-            )
+            }
         )
     }
 }
