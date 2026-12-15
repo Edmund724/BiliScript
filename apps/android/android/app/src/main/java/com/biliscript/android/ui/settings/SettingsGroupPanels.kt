@@ -54,7 +54,6 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.auth.AccountStatusCard
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -1209,7 +1208,7 @@ internal fun NotesSettingsPanel(
 
 @Composable
 internal fun StorageAccountSettingsPanel(
-    store: ReaderStore,
+    @Suppress("UNUSED_PARAMETER") store: ReaderStore,
     settings: MobileSettings,
     cacheBytes: Long,
     clearingCache: Boolean,
@@ -1220,7 +1219,7 @@ internal fun StorageAccountSettingsPanel(
     onShareRedactedBackup: () -> Unit,
     onSaveRedactedBackupToSaf: () -> Unit,
     onImportBackupJson: () -> Unit,
-    onOpenAuthLogin: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onOpenAuthLogin: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
@@ -1401,12 +1400,6 @@ internal fun StorageAccountSettingsPanel(
                 }
             }
         }
-
-        AccountStatusCard(
-            store = store,
-            onOpenAuthLogin = onOpenAuthLogin,
-            compact = false
-        )
     }
 
     if (showClearCacheDialog) {

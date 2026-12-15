@@ -14,7 +14,7 @@ import java.util.Locale
 internal enum class SettingsCategory(val title: String) {
     SERVICES("模型与扩展服务"),
     CONTENT("内容与阅读体验"),
-    SYSTEM("账号、数据与关于");
+    SYSTEM("数据与关于");
 }
 
 internal enum class SettingsSection(
@@ -61,8 +61,8 @@ internal enum class SettingsSection(
     ),
     STORAGE(
         wireKey = "storage",
-        title = "存储、备份与账号",
-        subtitle = "缓存上限 · 配置备份 · B 站账号",
+        title = "存储与备份",
+        subtitle = "缓存上限 · 配置备份",
         category = SettingsCategory.SYSTEM
     ),
     ABOUT(
