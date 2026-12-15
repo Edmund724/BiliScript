@@ -393,7 +393,7 @@
     border: 1px solid var(--pill-track-border, transparent);
     border-radius: var(--biliscript-radius-pill);
     background: var(--pill-track-bg, var(--biliscript-reader-pill-bg));
-    box-shadow: none;
+    box-shadow: var(--pill-track-shadow, none);
   }
 
   .agent-bridge-install-tab {

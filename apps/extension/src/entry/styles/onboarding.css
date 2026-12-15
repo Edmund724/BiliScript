@@ -147,6 +147,7 @@ body.onboarding-page {
   border-radius: var(--biliscript-radius-pill);
   background: var(--pill-track-bg, var(--biliscript-reader-pill-bg));
   border: 1px solid var(--pill-track-border, var(--biliscript-reader-border));
+  box-shadow: var(--pill-track-shadow, none);
 }
 
 .palette-btn {

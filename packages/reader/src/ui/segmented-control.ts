@@ -378,8 +378,8 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
         dark,
         font: "600 14px sans-serif",
         textColor: dark ? "rgb(234, 236, 239)" : "rgb(11, 12, 16)",
-        trackFill: dark ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.045)",
-        trackStroke: dark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.07)",
+        trackFill: dark ? "rgba(255, 255, 255, 0.06)" : "rgba(255, 255, 255, 0.85)",
+        trackStroke: dark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.08)",
         backdropColor: resolveBackdropColor(tablist, currentWin, dark),
         tabs: []
       };
@@ -402,13 +402,13 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
         ? trackStyle.backgroundColor
         : dark
           ? "rgba(255, 255, 255, 0.06)"
-          : "rgba(15, 23, 42, 0.045)";
+          : "rgba(255, 255, 255, 0.85)";
     const trackStroke =
       trackStyle.borderTopColor && trackStyle.borderTopWidth !== "0px"
         ? trackStyle.borderTopColor
         : dark
           ? "rgba(255, 255, 255, 0.09)"
-          : "rgba(15, 23, 42, 0.07)";
+          : "rgba(15, 23, 42, 0.08)";
     const parsedRadius = parseFloat(trackStyle.borderTopLeftRadius);
     const trackRadius = Number.isFinite(parsedRadius) && parsedRadius > 0
       ? Math.min(parsedRadius, m.trackHeight * 0.5)

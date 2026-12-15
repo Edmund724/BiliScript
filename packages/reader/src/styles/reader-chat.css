@@ -4535,6 +4535,7 @@
     border-radius: var(--biliscript-radius-pill);
     background: var(--pill-track-bg, var(--biliscript-reader-pill-bg));
     border: 1px solid var(--pill-track-border, transparent);
+    box-shadow: var(--pill-track-shadow, none);
   }
 
   .chat-note-draft-mode-group[data-seg-dragging="1"] {

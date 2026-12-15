@@ -91,20 +91,20 @@
   --bs-fine-border: inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-black-rgb), 0.12);
 
   --bs-pill-bg: light-dark(
-    rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.045),
+    rgba(var(--biliscript-primitive-color-white-rgb), 0.85),
     rgba(var(--biliscript-primitive-color-white-rgb), 0.06)
   );
   --bs-pill-track-border: light-dark(
-    rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.075),
+    rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.08),
     rgba(var(--biliscript-primitive-color-white-rgb), 0.09)
   );
   --bs-pill-indicator-bg: linear-gradient(
     180deg,
-    light-dark(rgba(var(--biliscript-primitive-color-white-rgb), 0.94), rgba(var(--biliscript-primitive-color-dark-gray-800-rgb), 0.92)) 0%,
-    light-dark(rgba(var(--biliscript-primitive-color-blue-card-tint-rgb), 0.86), rgba(var(--biliscript-primitive-color-dark-gray-900-rgb), 0.88)) 100%
+    light-dark(rgba(var(--biliscript-primitive-color-blue-card-tint-rgb), 0.96), rgba(var(--biliscript-primitive-color-dark-gray-800-rgb), 0.92)) 0%,
+    light-dark(rgba(var(--biliscript-primitive-color-blue-blob-l2-rgb), 0.42), rgba(var(--biliscript-primitive-color-dark-gray-900-rgb), 0.88)) 100%
   );
   --bs-pill-indicator-border: light-dark(
-    rgba(var(--biliscript-primitive-color-white-rgb), 0.88),
+    rgba(var(--biliscript-primitive-color-blue-reflection-light-rgb), 0.24),
     rgba(var(--biliscript-primitive-color-white-rgb), 0.16)
   );
 
@@ -139,12 +139,16 @@
     0 24px 60px -12px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.16),
     0 6px 18px -4px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.07),
     inset 0 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.85);
+  --bs-pill-track-shadow:
+    inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.92),
+    0 2px 8px -2px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.06),
+    0 1px 2px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.04);
   --bs-pill-indicator-shadow:
     inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.96),
-    inset 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.65),
-    inset -1px -1px 0 rgba(var(--biliscript-primitive-color-blue-reflection-light-rgb), 0.14),
-    0 4px 12px -2px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.10),
-    0 1px 3px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.07);
+    inset 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.72),
+    inset -1px -1px 0 rgba(var(--biliscript-primitive-color-blue-reflection-light-rgb), 0.22),
+    0 4px 12px -2px rgba(var(--biliscript-primitive-color-blue-500-rgb), 0.14),
+    0 1px 3px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.08);
 }
 
 :root[data-theme="dark"],
@@ -175,6 +179,7 @@
     0 28px 64px -14px rgba(var(--biliscript-primitive-color-black-rgb), 0.58),
     0 8px 20px -4px rgba(var(--biliscript-primitive-color-black-rgb), 0.36),
     inset 0 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.14);
+  --bs-pill-track-shadow: none;
   --bs-pill-indicator-shadow:
     inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.22),
     inset 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.10),
@@ -235,6 +240,7 @@
   );
   --bs-pill-bg: light-dark(var(--biliscript-primitive-color-paper-200), var(--biliscript-primitive-color-charcoal-900));
   --bs-pill-track-border: var(--bs-border-strong);
+  --bs-pill-track-shadow: none;
   --bs-pill-indicator-bg: light-dark(var(--biliscript-primitive-surface-paper-elevated), var(--biliscript-primitive-color-charcoal-800));
   --bs-pill-indicator-border: var(--bs-border-strong);
   --bs-pill-indicator-shadow: none;
@@ -465,7 +471,7 @@ body {
   border-radius: var(--bs-radius-pill);
   background: var(--bs-pill-bg);
   border: 1px solid var(--bs-pill-track-border);
-  box-shadow: none;
+  box-shadow: var(--bs-pill-track-shadow, none);
   touch-action: pan-y;
   user-select: none;
   overflow: visible;
@@ -3206,7 +3212,10 @@ body {
     --bs-card-border: 1px solid var(--bs-border-strong);
     --bs-card-shadow: none;
     --bs-gemini-glow: none;
-    --bs-pill-indicator-bg: var(--bs-surface);
+    --bs-pill-bg: light-dark(var(--bs-surface-3), var(--bs-surface-2));
+    --bs-pill-track-border: var(--bs-border-strong);
+    --bs-pill-track-shadow: none;
+    --bs-pill-indicator-bg: light-dark(var(--bs-surface), var(--bs-surface-3));
     --bs-pill-indicator-border: var(--bs-border-strong);
     --bs-pill-indicator-shadow: none;
   }

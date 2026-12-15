@@ -209,7 +209,7 @@
     padding: var(--biliscript-tab-pad-y) var(--biliscript-tab-pad-x);
     background: var(--pill-track-bg, var(--biliscript-reader-pill-bg));
     border: 1px solid var(--pill-track-border, transparent);
-    box-shadow: none;
+    box-shadow: var(--pill-track-shadow, none);
     border-radius: var(--biliscript-radius-pill);
   }
 

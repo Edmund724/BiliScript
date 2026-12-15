@@ -409,6 +409,7 @@
     background: var(--pill-track-bg, var(--biliscript-reader-pill-bg));
     border: 1px solid var(--pill-track-border, transparent);
     border-radius: var(--biliscript-radius-pill);
+    box-shadow: var(--pill-track-shadow, none);
   }
 
   .biliscript-reading-tab {
@@ -4373,6 +4374,7 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     background: var(--pill-track-bg, var(--biliscript-reader-surface-2, rgba(var(--biliscript-primitive-color-white-rgb), 0.04)));
     border: 1px solid var(--pill-track-border, var(--biliscript-reader-border, transparent));
+    box-shadow: var(--pill-track-shadow, none);
     overflow-x: auto;
     scroll-snap-type: x proximity;
   }
@@ -4412,8 +4414,8 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
 
   .biliscript-quote-pattern-btn[aria-pressed="true"],
   .biliscript-quote-pattern-btn.is-active {
-    background: var(--biliscript-reader-card);
-    border-color: var(--biliscript-reader-border);
+    background: var(--pill-indicator-glass-bg, var(--biliscript-reader-card));
+    border-color: var(--pill-indicator-border, var(--biliscript-reader-border));
     color: var(--pill-active-text, var(--biliscript-reader-text));
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;

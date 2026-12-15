@@ -349,21 +349,25 @@ body[data-biliscript-reader-mode="1"],
   --pill-text: var(--biliscript-reader-muted);
   --pill-radius: var(--biliscript-radius-md);
   --pill-radius-full: var(--biliscript-radius-pill);
-  --pill-track-bg: rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.045);
-  --pill-track-border: rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.075);
+  --pill-track-bg: rgba(var(--biliscript-primitive-color-white-rgb), 0.85);
+  --pill-track-border: rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.08);
+  --pill-track-shadow:
+    inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.92),
+    0 2px 8px -2px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.06),
+    0 1px 2px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.04);
   --pill-indicator-bg: var(--biliscript-reader-card);
   --pill-indicator-glass-bg: linear-gradient(
     180deg,
-    rgba(var(--biliscript-primitive-color-white-rgb), 0.94) 0%,
-    rgba(var(--biliscript-primitive-color-blue-card-tint-rgb), 0.86) 100%
+    rgba(var(--biliscript-primitive-color-blue-card-tint-rgb), 0.96) 0%,
+    rgba(var(--biliscript-primitive-color-blue-blob-l2-rgb), 0.42) 100%
   );
-  --pill-indicator-border: rgba(var(--biliscript-primitive-color-white-rgb), 0.88);
+  --pill-indicator-border: rgba(var(--biliscript-primitive-color-blue-reflection-light-rgb), 0.24);
   --pill-indicator-shadow:
     inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.96),
-    inset 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.65),
-    inset -1px -1px 0 rgba(var(--biliscript-primitive-color-blue-reflection-light-rgb), 0.14),
-    0 4px 12px -2px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.10),
-    0 1px 3px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.07);
+    inset 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.72),
+    inset -1px -1px 0 rgba(var(--biliscript-primitive-color-blue-reflection-light-rgb), 0.22),
+    0 4px 12px -2px rgba(var(--biliscript-primitive-color-blue-500-rgb), 0.14),
+    0 1px 3px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.08);
   --pill-active-text: var(--biliscript-reader-text);
   --pill-font-size: var(--biliscript-font-size-sm);
   --pill-gap: var(--biliscript-space-sm);
@@ -520,6 +524,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
 
   --pill-track-bg: rgba(var(--biliscript-primitive-color-white-rgb), 0.06);
   --pill-track-border: rgba(var(--biliscript-primitive-color-white-rgb), 0.09);
+  --pill-track-shadow: none;
   --pill-indicator-glass-bg: linear-gradient(
     180deg,
     rgba(var(--biliscript-primitive-color-dark-gray-800-rgb), 0.92) 0%,
@@ -581,6 +586,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"
   --biliscript-reader-glass-filter: none;
   --pill-track-bg: var(--biliscript-reader-pill-bg);
   --pill-track-border: var(--biliscript-reader-border);
+  --pill-track-shadow: none;
   --pill-indicator-glass-bg: var(--biliscript-reader-card);
   --pill-indicator-border: var(--biliscript-reader-border);
   --pill-indicator-shadow: none;
@@ -637,6 +643,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   --biliscript-reader-glass-filter: none;
   --pill-track-bg: var(--biliscript-reader-surface-2);
   --pill-track-border: var(--biliscript-reader-border);
+  --pill-track-shadow: none;
   --pill-indicator-glass-bg: var(--biliscript-reader-pill-bg);
   --pill-indicator-border: var(--biliscript-reader-border);
   --pill-indicator-shadow: none;
@@ -665,6 +672,21 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     --btn-tinted-text: color-mix(in oklab, var(--biliscript-reader-accent) 55%, var(--biliscript-reader-text));
     --biliscript-reader-topbar-bg: rgba(var(--biliscript-primitive-color-blue-mist-top-dark-rgb), 0.94);
     --biliscript-reader-mist-surface: linear-gradient(180deg, rgba(var(--biliscript-primitive-color-blue-mist-top-dark-rgb), 0.88), rgba(var(--biliscript-primitive-color-dark-gray-950-rgb), 0.84) 180px);
+    --pill-track-bg: rgba(var(--biliscript-primitive-color-white-rgb), 0.06);
+    --pill-track-border: rgba(var(--biliscript-primitive-color-white-rgb), 0.09);
+    --pill-track-shadow: none;
+    --pill-indicator-glass-bg: linear-gradient(
+      180deg,
+      rgba(var(--biliscript-primitive-color-dark-gray-800-rgb), 0.92) 0%,
+      rgba(var(--biliscript-primitive-color-dark-gray-900-rgb), 0.88) 100%
+    );
+    --pill-indicator-border: rgba(var(--biliscript-primitive-color-white-rgb), 0.16);
+    --pill-indicator-shadow:
+      inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.22),
+      inset 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.10),
+      inset -1px -1px 0 rgba(var(--biliscript-primitive-color-blue-reflection-dark-rgb), 0.18),
+      0 4px 14px -2px rgba(var(--biliscript-primitive-color-black-rgb), 0.44),
+      0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.32);
   }
 }
 
@@ -700,7 +722,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     background: var(--pill-track-bg, var(--biliscript-reader-pill-bg));
     border: 1px solid var(--pill-track-border, transparent);
     border-radius: var(--biliscript-radius-pill);
-    box-shadow: none;
+    box-shadow: var(--pill-track-shadow, none);
     touch-action: pan-y;
     user-select: none;
     overflow: visible;
@@ -1566,6 +1588,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     0 1px 3px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.06);
   --pill-track-bg: var(--biliscript-reader-surface-3);
   --pill-track-border: var(--biliscript-reader-border);
+  --pill-track-shadow: none;
   --pill-indicator-glass-bg: var(--biliscript-reader-surface);
   --pill-indicator-border: var(--biliscript-reader-border);
   --pill-indicator-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.08);
@@ -1584,6 +1607,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     0 1px 4px rgba(var(--biliscript-primitive-color-black-rgb), 0.28);
   --pill-track-bg: var(--biliscript-reader-surface-2);
   --pill-track-border: var(--biliscript-reader-border);
+  --pill-track-shadow: none;
   --pill-indicator-glass-bg: var(--biliscript-reader-surface-3);
   --pill-indicator-border: var(--biliscript-reader-border);
   --pill-indicator-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.32);
@@ -1649,6 +1673,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
       0 1px 3px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.06);
     --pill-track-bg: var(--biliscript-reader-surface-3);
     --pill-track-border: var(--biliscript-reader-border);
+    --pill-track-shadow: none;
     --pill-indicator-glass-bg: var(--biliscript-reader-surface);
     --pill-indicator-border: var(--biliscript-reader-border);
     --pill-indicator-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.08);
@@ -1670,6 +1695,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
       0 1px 4px rgba(var(--biliscript-primitive-color-black-rgb), 0.28);
     --pill-track-bg: var(--biliscript-reader-surface-2);
     --pill-track-border: var(--biliscript-reader-border);
+    --pill-track-shadow: none;
     --pill-indicator-glass-bg: var(--biliscript-reader-surface-3);
     --pill-indicator-border: var(--biliscript-reader-border);
     --pill-indicator-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.32);
