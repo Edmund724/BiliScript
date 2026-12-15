@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,16 +19,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,21 +43,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.libraryEntry
 import com.biliscript.android.libraryIntent
 import com.biliscript.android.model.PersonalFolderItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
+import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
 import com.biliscript.android.ui.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
+import com.biliscript.android.ui.theme.BiliSubpageScaffold
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.tabularNumberStyle
@@ -108,51 +114,71 @@ internal fun rememberOfficialLibraryLauncher(
 }
 
 @Composable
-internal fun MeSubpageTopBar(
+internal fun MeSubpageScaffold(
     title: String,
+    isScrolled: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     backTestTag: String? = null,
     onRefresh: (() -> Unit)? = null,
     refreshing: Boolean = false,
     refreshContentDescription: String = "刷新",
-    refreshTestTag: String? = null
+    refreshTestTag: String? = null,
+    content: @Composable (topOverlayPadding: Dp) -> Unit
 ) {
-    val colors = BiliScriptTheme.colors
-    BiliSeamlessTopBar(
+    BiliSubpageScaffold(
         title = title,
+        isScrolled = isScrolled,
         modifier = modifier,
-        leading = {
-            BiliTouchIconButton(
-                onClick = onBack,
-                contentDescription = "返回",
-                modifier = if (backTestTag != null) Modifier.testTag(backTestTag) else Modifier
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = null
-                )
-            }
-        },
+        onBack = onBack,
+        backButtonTestTag = backTestTag,
         trailing = if (onRefresh != null) {
             {
-                BiliTouchIconButton(
+                BiliFloatingNavCircleButton(
                     onClick = onRefresh,
                     contentDescription = refreshContentDescription,
+                    enabled = !refreshing,
                     busy = refreshing,
-                    tint = colors.textSecondary,
-                    modifier = if (refreshTestTag != null) Modifier.testTag(refreshTestTag) else Modifier
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                    icon = Icons.Outlined.Refresh,
+                    modifier = if (!refreshTestTag.isNullOrEmpty()) {
+                        Modifier.testTag(refreshTestTag)
+                    } else {
+                        Modifier
+                    }
+                )
             }
         } else {
             null
-        }
+        },
+        content = content
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MeLibraryPullToRefreshBox(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    topOverlayPadding: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val state = rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        state = state,
+        modifier = modifier,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = state,
+                isRefreshing = isRefreshing,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topOverlayPadding)
+            )
+        },
+        content = content
     )
 }
 

@@ -4,18 +4,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Surface
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +28,6 @@ import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.PersonalLibraryPage
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.theme.BiliScriptSpacing
-import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -178,7 +175,6 @@ internal fun WatchLaterScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WatchLaterContent(
     accountState: AuthAccountState,
@@ -197,146 +193,157 @@ internal fun WatchLaterContent(
     onOpenOfficialWeb: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = BiliScriptTheme.colors
     val authenticated = accountState is AuthAccountState.Authenticated
+    val listState = rememberLazyListState()
+    val isScrolled by remember(authenticated, listState) {
+        derivedStateOf {
+            authenticated && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+        }
+    }
 
-    Surface(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("watch_later_screen"),
-        color = colors.canvas
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            MeSubpageTopBar(
-                title = "稍后再看",
-                onBack = onBack,
-                backTestTag = "watch_later_back_button",
-                onRefresh = if (authenticated) onRefresh else null,
-                refreshing = loading,
-                refreshContentDescription = "刷新稍后再看",
-                refreshTestTag = "watch_later_refresh_button"
-            )
-
-            when (accountState) {
-                AuthAccountState.Anonymous -> {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(BiliScriptSpacing.lg)
-                    ) {
-                        MeLoginRequiredCard(
-                            title = "登录后查看 B 站稍后再看",
-                            officialButtonLabel = "在官方网页浏览稍后再看",
-                            onOpenAuthLogin = onOpenAuthLogin,
-                            onOpenOfficialWeb = onOpenOfficialWeb,
-                            officialError = officialError,
-                            loginButtonTestTag = "watch_later_login_button",
-                            officialButtonTestTag = "watch_later_official_web_button"
+    MeSubpageScaffold(
+        title = "稍后再看",
+        isScrolled = isScrolled,
+        onBack = onBack,
+        modifier = modifier.testTag("watch_later_screen"),
+        backTestTag = "watch_later_back_button",
+        onRefresh = if (authenticated) onRefresh else null,
+        refreshing = loading,
+        refreshContentDescription = "刷新稍后再看",
+        refreshTestTag = "watch_later_refresh_button"
+    ) { topOverlayPadding ->
+        when (accountState) {
+            AuthAccountState.Anonymous -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .padding(
+                            start = BiliScriptSpacing.lg,
+                            top = topOverlayPadding + BiliScriptSpacing.lg,
+                            end = BiliScriptSpacing.lg,
+                            bottom = BiliScriptSpacing.lg
                         )
-                    }
+                ) {
+                    MeLoginRequiredCard(
+                        title = "登录后查看 B 站稍后再看",
+                        officialButtonLabel = "在官方网页浏览稍后再看",
+                        onOpenAuthLogin = onOpenAuthLogin,
+                        onOpenOfficialWeb = onOpenOfficialWeb,
+                        officialError = officialError,
+                        loginButtonTestTag = "watch_later_login_button",
+                        officialButtonTestTag = "watch_later_official_web_button"
+                    )
                 }
+            }
 
-                AuthAccountState.Refreshing -> {
-                    Column(
+            AuthAccountState.Refreshing -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .padding(
+                            start = BiliScriptSpacing.lg,
+                            top = topOverlayPadding + BiliScriptSpacing.lg,
+                            end = BiliScriptSpacing.lg,
+                            bottom = BiliScriptSpacing.lg
+                        )
+                ) {
+                    MeAccountRefreshingCard()
+                }
+            }
+
+            is AuthAccountState.Authenticated -> {
+                MeLibraryPullToRefreshBox(
+                    isRefreshing = loading && pageState.items.isNotEmpty(),
+                    onRefresh = onRefresh,
+                    topOverlayPadding = topOverlayPadding,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    LazyColumn(
+                        state = listState,
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .navigationBarsPadding()
-                            .padding(BiliScriptSpacing.lg)
+                            .imePadding()
+                            .testTag("watch_later_list"),
+                        contentPadding = PaddingValues(
+                            start = BiliScriptSpacing.lg,
+                            top = topOverlayPadding + BiliScriptSpacing.lg,
+                            end = BiliScriptSpacing.lg,
+                            bottom = BiliScriptSpacing.lg
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
                     ) {
-                        MeAccountRefreshingCard()
-                    }
-                }
+                        item(key = "search") {
+                            MeLibrarySearchField(
+                                value = keyword,
+                                onValueChange = onKeywordChange,
+                                placeholder = "搜索稍后再看",
+                                clearContentDescription = "清空稍后再看搜索",
+                                inputTestTag = "watch_later_search_input",
+                                clearTestTag = "watch_later_search_clear",
+                                modifier = Modifier.padding(bottom = BiliScriptSpacing.xs)
+                            )
+                        }
 
-                is AuthAccountState.Authenticated -> {
-                    PullToRefreshBox(
-                        isRefreshing = loading && pageState.items.isNotEmpty(),
-                        onRefresh = onRefresh,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    ) {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .navigationBarsPadding()
-                                .imePadding()
-                                .testTag("watch_later_list"),
-                            contentPadding = PaddingValues(BiliScriptSpacing.lg),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-                        ) {
-                            item(key = "search") {
-                                MeLibrarySearchField(
-                                    value = keyword,
-                                    onValueChange = onKeywordChange,
-                                    placeholder = "搜索稍后再看",
-                                    clearContentDescription = "清空稍后再看搜索",
-                                    inputTestTag = "watch_later_search_input",
-                                    clearTestTag = "watch_later_search_clear",
-                                    modifier = Modifier.padding(bottom = BiliScriptSpacing.xs)
+                        if (!errorMessage.isNullOrBlank()) {
+                            item(key = "error") {
+                                MeLibraryErrorBanner(
+                                    message = errorMessage,
+                                    onRetry = onRefresh,
+                                    errorTestTag = "watch_later_error"
                                 )
                             }
+                        }
 
-                            if (!errorMessage.isNullOrBlank()) {
-                                item(key = "error") {
-                                    MeLibraryErrorBanner(
-                                        message = errorMessage,
-                                        onRetry = onRefresh,
-                                        errorTestTag = "watch_later_error"
+                        when {
+                            loading && pageState.items.isEmpty() -> {
+                                item(key = "loading") {
+                                    MeLibraryLoadingIndicator()
+                                }
+                            }
+
+                            pageState.items.isEmpty() && errorMessage.isNullOrBlank() -> {
+                                item(key = "empty") {
+                                    MeLibraryEmptyCard(
+                                        message = if (keyword.isNotBlank()) "未找到匹配视频" else "稍后再看暂无视频",
+                                        modifier = Modifier.testTag("watch_later_empty")
                                     )
                                 }
                             }
 
-                            when {
-                                loading && pageState.items.isEmpty() -> {
-                                    item(key = "loading") {
-                                        MeLibraryLoadingIndicator()
-                                    }
-                                }
-
-                                pageState.items.isEmpty() && errorMessage.isNullOrBlank() -> {
-                                    item(key = "empty") {
-                                        MeLibraryEmptyCard(
-                                            message = if (keyword.isNotBlank()) "未找到匹配视频" else "稍后再看暂无视频",
-                                            modifier = Modifier.testTag("watch_later_empty")
-                                        )
-                                    }
-                                }
-
-                                else -> {
-                                    items(
-                                        items = pageState.items,
-                                        key = { it.bvid }
-                                    ) { item ->
-                                        MeLibraryVideoCardRow(
-                                            title = item.title,
-                                            author = item.author,
-                                            durationSec = item.durationSec,
-                                            onClick = { onOpenVideo(item.input) },
-                                            modifier = Modifier.testTag("watch_later_item_${item.bvid}")
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (pageState.items.isNotEmpty() && (pageState.hasMore || pageState.page > 1)) {
-                                item(key = "load_more") {
-                                    val countLabel = if (pageState.totalCount != null && pageState.totalCount > 0) {
-                                        "已加载 ${pageState.items.size} / ${pageState.totalCount} · 第 ${pageState.page} 页"
-                                    } else {
-                                        "已加载 ${pageState.items.size} · 第 ${pageState.page} 页"
-                                    }
-                                    MeLibraryLoadMoreFooter(
-                                        statusLabel = countLabel,
-                                        hasMore = pageState.hasMore,
-                                        loadingMore = loadingMore,
-                                        onLoadMore = onLoadMore,
-                                        indicatorTestTag = "watch_later_page_indicator",
-                                        loadMoreTestTag = "watch_later_load_more"
+                            else -> {
+                                items(
+                                    items = pageState.items,
+                                    key = { it.bvid }
+                                ) { item ->
+                                    MeLibraryVideoCardRow(
+                                        title = item.title,
+                                        author = item.author,
+                                        durationSec = item.durationSec,
+                                        onClick = { onOpenVideo(item.input) },
+                                        modifier = Modifier.testTag("watch_later_item_${item.bvid}")
                                     )
                                 }
+                            }
+                        }
+
+                        if (pageState.items.isNotEmpty() && (pageState.hasMore || pageState.page > 1)) {
+                            item(key = "load_more") {
+                                val countLabel = if (pageState.totalCount != null && pageState.totalCount > 0) {
+                                    "已加载 ${pageState.items.size} / ${pageState.totalCount} · 第 ${pageState.page} 页"
+                                } else {
+                                    "已加载 ${pageState.items.size} · 第 ${pageState.page} 页"
+                                }
+                                MeLibraryLoadMoreFooter(
+                                    statusLabel = countLabel,
+                                    hasMore = pageState.hasMore,
+                                    loadingMore = loadingMore,
+                                    onLoadMore = onLoadMore,
+                                    indicatorTestTag = "watch_later_page_indicator",
+                                    loadMoreTestTag = "watch_later_load_more"
+                                )
                             }
                         }
                     }

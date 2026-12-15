@@ -15,15 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -276,7 +275,6 @@ internal fun FavoritesScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FavoritesContent(
     accountState: AuthAccountState,
@@ -302,197 +300,209 @@ internal fun FavoritesContent(
 ) {
     val colors = BiliScriptTheme.colors
     val authenticated = accountState is AuthAccountState.Authenticated
+    val listState = rememberLazyListState()
+    val isScrolled by remember(authenticated, listState) {
+        derivedStateOf {
+            authenticated && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+        }
+    }
 
-    Surface(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("favorites_screen"),
-        color = colors.canvas
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            MeSubpageTopBar(
-                title = "我的收藏",
-                onBack = onBack,
-                backTestTag = "favorites_back_button",
-                onRefresh = if (authenticated) onRefresh else null,
-                refreshing = loading,
-                refreshContentDescription = "刷新我的收藏",
-                refreshTestTag = "favorites_refresh_button"
-            )
-
-            when (accountState) {
-                AuthAccountState.Anonymous -> {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(BiliScriptSpacing.lg)
-                    ) {
-                        MeLoginRequiredCard(
-                            title = "登录后浏览收藏夹与订阅合集",
-                            officialButtonLabel = "在官方网页浏览收藏",
-                            onOpenAuthLogin = onOpenAuthLogin,
-                            onOpenOfficialWeb = onOpenOfficialWeb,
-                            officialError = officialError,
-                            loginButtonTestTag = "favorites_login_button",
-                            officialButtonTestTag = "favorites_official_web_button"
+    MeSubpageScaffold(
+        title = "我的收藏",
+        isScrolled = isScrolled,
+        onBack = onBack,
+        modifier = modifier.testTag("favorites_screen"),
+        backTestTag = "favorites_back_button",
+        onRefresh = if (authenticated) onRefresh else null,
+        refreshing = loading,
+        refreshContentDescription = "刷新我的收藏",
+        refreshTestTag = "favorites_refresh_button"
+    ) { topOverlayPadding ->
+        when (accountState) {
+            AuthAccountState.Anonymous -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .padding(
+                            start = BiliScriptSpacing.lg,
+                            top = topOverlayPadding + BiliScriptSpacing.lg,
+                            end = BiliScriptSpacing.lg,
+                            bottom = BiliScriptSpacing.lg
                         )
-                    }
+                ) {
+                    MeLoginRequiredCard(
+                        title = "登录后浏览收藏夹与订阅合集",
+                        officialButtonLabel = "在官方网页浏览收藏",
+                        onOpenAuthLogin = onOpenAuthLogin,
+                        onOpenOfficialWeb = onOpenOfficialWeb,
+                        officialError = officialError,
+                        loginButtonTestTag = "favorites_login_button",
+                        officialButtonTestTag = "favorites_official_web_button"
+                    )
                 }
+            }
 
-                AuthAccountState.Refreshing -> {
-                    Column(
+            AuthAccountState.Refreshing -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .padding(
+                            start = BiliScriptSpacing.lg,
+                            top = topOverlayPadding + BiliScriptSpacing.lg,
+                            end = BiliScriptSpacing.lg,
+                            bottom = BiliScriptSpacing.lg
+                        )
+                ) {
+                    MeAccountRefreshingCard()
+                }
+            }
+
+            is AuthAccountState.Authenticated -> {
+                MeLibraryPullToRefreshBox(
+                    isRefreshing = loading && pageState.items.isNotEmpty(),
+                    onRefresh = onRefresh,
+                    topOverlayPadding = topOverlayPadding,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    LazyColumn(
+                        state = listState,
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .navigationBarsPadding()
-                            .padding(BiliScriptSpacing.lg)
+                            .imePadding()
+                            .testTag("favorites_list"),
+                        contentPadding = PaddingValues(
+                            start = BiliScriptSpacing.lg,
+                            top = topOverlayPadding + BiliScriptSpacing.lg,
+                            end = BiliScriptSpacing.lg,
+                            bottom = BiliScriptSpacing.lg
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
                     ) {
-                        MeAccountRefreshingCard()
-                    }
-                }
+                        item(key = "segment") {
+                            BiliSegmentedControl(
+                                options = FavoritesTab.entries.map { BiliSegmentOption(it, it.label) },
+                                selected = selectedTab,
+                                onSelect = onSelectTab,
+                                modifier = Modifier.testTag("favorites_tabs")
+                            )
+                        }
 
-                is AuthAccountState.Authenticated -> {
-                    PullToRefreshBox(
-                        isRefreshing = loading && pageState.items.isNotEmpty(),
-                        onRefresh = onRefresh,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    ) {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .navigationBarsPadding()
-                                .imePadding()
-                                .testTag("favorites_list"),
-                            contentPadding = PaddingValues(BiliScriptSpacing.lg),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-                        ) {
-                            item(key = "segment") {
-                                BiliSegmentedControl(
-                                    options = FavoritesTab.entries.map { BiliSegmentOption(it, it.label) },
-                                    selected = selectedTab,
-                                    onSelect = onSelectTab,
-                                    modifier = Modifier.testTag("favorites_tabs")
-                                )
-                            }
-
-                            if (folders.isNotEmpty()) {
-                                item(key = "folders") {
-                                    LazyRow(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("favorites_folder_chips"),
-                                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-                                    ) {
-                                        items(items = folders, key = { "${it.kind}:${it.id}" }) { folder ->
-                                            val selected = folder.id == selectedFolderId
-                                            val chipShape = RoundedCornerShape(BiliScriptRadius.pill)
-                                            Row(
-                                                modifier = Modifier
-                                                    .heightIn(min = BiliScriptTouchMin)
-                                                    .clip(chipShape)
-                                                    .background(if (selected) colors.accentSoft else colors.surface2)
-                                                    .clickable(role = Role.Tab) { onSelectFolder(folder) }
-                                                    .padding(horizontal = BiliScriptSpacing.md)
-                                                    .testTag("favorites_folder_${folder.id}"),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
-                                            ) {
+                        if (folders.isNotEmpty()) {
+                            item(key = "folders") {
+                                LazyRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("favorites_folder_chips"),
+                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                ) {
+                                    items(items = folders, key = { "${it.kind}:${it.id}" }) { folder ->
+                                        val selected = folder.id == selectedFolderId
+                                        val chipShape = RoundedCornerShape(BiliScriptRadius.pill)
+                                        Row(
+                                            modifier = Modifier
+                                                .heightIn(min = BiliScriptTouchMin)
+                                                .clip(chipShape)
+                                                .background(if (selected) colors.accentSoft else colors.surface2)
+                                                .clickable(role = Role.Tab) { onSelectFolder(folder) }
+                                                .padding(horizontal = BiliScriptSpacing.md)
+                                                .testTag("favorites_folder_${folder.id}"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                                        ) {
+                                            Text(
+                                                text = folder.title,
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
+                                                ),
+                                                color = if (selected) colors.accent else colors.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (folder.count > 0) {
                                                 Text(
-                                                    text = folder.title,
-                                                    style = MaterialTheme.typography.labelLarge.copy(
-                                                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
-                                                    ),
-                                                    color = if (selected) colors.accent else colors.textSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    text = "${folder.count}",
+                                                    style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                                                    color = if (selected) colors.accent else colors.textFaint
                                                 )
-                                                if (folder.count > 0) {
-                                                    Text(
-                                                        text = "${folder.count}",
-                                                        style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                                        color = if (selected) colors.accent else colors.textFaint
-                                                    )
-                                                }
                                             }
                                         }
                                     }
                                 }
                             }
+                        }
 
-                            item(key = "search") {
-                                MeLibrarySearchField(
-                                    value = keyword,
-                                    onValueChange = onKeywordChange,
-                                    placeholder = "搜索${selectedTab.label}",
-                                    clearContentDescription = "清空收藏搜索",
-                                    inputTestTag = "favorites_search_input",
-                                    clearTestTag = "favorites_search_clear",
-                                    modifier = Modifier.padding(bottom = BiliScriptSpacing.xs)
+                        item(key = "search") {
+                            MeLibrarySearchField(
+                                value = keyword,
+                                onValueChange = onKeywordChange,
+                                placeholder = "搜索${selectedTab.label}",
+                                clearContentDescription = "清空收藏搜索",
+                                inputTestTag = "favorites_search_input",
+                                clearTestTag = "favorites_search_clear",
+                                modifier = Modifier.padding(bottom = BiliScriptSpacing.xs)
+                            )
+                        }
+
+                        if (!errorMessage.isNullOrBlank()) {
+                            item(key = "error") {
+                                MeLibraryErrorBanner(
+                                    message = errorMessage,
+                                    onRetry = onRefresh,
+                                    errorTestTag = "favorites_error"
                                 )
                             }
+                        }
 
-                            if (!errorMessage.isNullOrBlank()) {
-                                item(key = "error") {
-                                    MeLibraryErrorBanner(
-                                        message = errorMessage,
-                                        onRetry = onRefresh,
-                                        errorTestTag = "favorites_error"
+                        when {
+                            loading && pageState.items.isEmpty() -> {
+                                item(key = "loading") {
+                                    MeLibraryLoadingIndicator()
+                                }
+                            }
+
+                            pageState.items.isEmpty() && errorMessage.isNullOrBlank() -> {
+                                item(key = "empty") {
+                                    MeLibraryEmptyCard(
+                                        message = if (keyword.isNotBlank()) "未找到匹配视频" else "当前${selectedTab.label}暂无视频",
+                                        modifier = Modifier.testTag("favorites_empty")
                                     )
                                 }
                             }
 
-                            when {
-                                loading && pageState.items.isEmpty() -> {
-                                    item(key = "loading") {
-                                        MeLibraryLoadingIndicator()
-                                    }
-                                }
-
-                                pageState.items.isEmpty() && errorMessage.isNullOrBlank() -> {
-                                    item(key = "empty") {
-                                        MeLibraryEmptyCard(
-                                            message = if (keyword.isNotBlank()) "未找到匹配视频" else "当前${selectedTab.label}暂无视频",
-                                            modifier = Modifier.testTag("favorites_empty")
-                                        )
-                                    }
-                                }
-
-                                else -> {
-                                    items(
-                                        items = pageState.items,
-                                        key = { it.bvid }
-                                    ) { item ->
-                                        MeLibraryVideoCardRow(
-                                            title = item.title,
-                                            author = item.author,
-                                            durationSec = item.durationSec,
-                                            onClick = { onOpenVideo(item.input) },
-                                            modifier = Modifier.testTag("favorites_item_${item.bvid}")
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (pageState.items.isNotEmpty() && (pageState.hasMore || pageState.page > 1)) {
-                                item(key = "load_more") {
-                                    val countLabel = if (pageState.totalCount != null && pageState.totalCount > 0) {
-                                        "已加载 ${pageState.items.size} / ${pageState.totalCount} · 第 ${pageState.page} 页"
-                                    } else {
-                                        "已加载 ${pageState.items.size} · 第 ${pageState.page} 页"
-                                    }
-                                    MeLibraryLoadMoreFooter(
-                                        statusLabel = countLabel,
-                                        hasMore = pageState.hasMore,
-                                        loadingMore = loadingMore,
-                                        onLoadMore = onLoadMore,
-                                        indicatorTestTag = "favorites_page_indicator",
-                                        loadMoreTestTag = "favorites_load_more"
+                            else -> {
+                                items(
+                                    items = pageState.items,
+                                    key = { it.bvid }
+                                ) { item ->
+                                    MeLibraryVideoCardRow(
+                                        title = item.title,
+                                        author = item.author,
+                                        durationSec = item.durationSec,
+                                        onClick = { onOpenVideo(item.input) },
+                                        modifier = Modifier.testTag("favorites_item_${item.bvid}")
                                     )
                                 }
+                            }
+                        }
+
+                        if (pageState.items.isNotEmpty() && (pageState.hasMore || pageState.page > 1)) {
+                            item(key = "load_more") {
+                                val countLabel = if (pageState.totalCount != null && pageState.totalCount > 0) {
+                                    "已加载 ${pageState.items.size} / ${pageState.totalCount} · 第 ${pageState.page} 页"
+                                } else {
+                                    "已加载 ${pageState.items.size} · 第 ${pageState.page} 页"
+                                }
+                                MeLibraryLoadMoreFooter(
+                                    statusLabel = countLabel,
+                                    hasMore = pageState.hasMore,
+                                    loadingMore = loadingMore,
+                                    onLoadMore = onLoadMore,
+                                    indicatorTestTag = "favorites_page_indicator",
+                                    loadMoreTestTag = "favorites_load_more"
+                                )
                             }
                         }
                     }
