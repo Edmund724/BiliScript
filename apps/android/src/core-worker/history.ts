@@ -29,6 +29,7 @@ interface HistoryClip {
   input: string;
   title: string;
   author: string;
+  coverUrl?: string;
 }
 
 function normalizeHighlights(raw: unknown): NoteHighlightItem[] {
@@ -271,7 +272,8 @@ export function createHistory(storage: StoragePort) {
     const entry: HistoryClip = {
       input: clip.url!,
       title: [title, part].filter(Boolean).join(" · "),
-      author: clip.author ?? ""
+      author: clip.author ?? "",
+      ...(clip.coverUrl ? { coverUrl: clip.coverUrl } : {})
     };
     await storage.writeCacheEntry(historyFamily + clipKey, entry, { family: historyFamily, clipKey });
     const conversationId = (await listConversations(clipKey))[0]?.id;

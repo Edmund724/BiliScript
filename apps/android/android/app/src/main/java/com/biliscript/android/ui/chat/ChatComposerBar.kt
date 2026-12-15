@@ -229,14 +229,14 @@ internal fun ChatComposerBar(
         }
     }
 
-    val cardRadius = if (colors.isEditorial) 20.dp else 24.dp
+    val cardRadius = if (colors.isEditorial) 18.dp else 24.dp
     val cardShape = RoundedCornerShape(cardRadius)
     val cardBorder: BorderStroke? = when {
         colors.isEditorial && inputFocused -> BorderStroke(1.dp, colors.accent)
         colors.isEditorial -> BorderStroke(1.dp, colors.border)
-        inputFocused -> BorderStroke(1.dp, colors.accent.copy(alpha = if (colors.isDark) 0.48f else 0.32f))
+        inputFocused -> BorderStroke(1.dp, colors.accent.copy(alpha = if (colors.isDark) 0.48f else 0.36f))
         colors.isDark -> BorderStroke(0.5.dp, Color.White.copy(alpha = 0.09f))
-        else -> null
+        else -> BorderStroke(0.5.dp, Color(0xFF14171C).copy(alpha = 0.08f))
     }
 
     Column(
@@ -346,64 +346,28 @@ internal fun ChatComposerBar(
             }
         }
 
-        // Unified floating composer card matching web browser extension (.chat-input-card)
+        // Clean floating composer card with hairline border and subtle contact shadow
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .drawBehind {
-                    if (!colors.isEditorial) {
+                    if (!colors.isEditorial && !colors.isDark) {
                         val cornerPx = cardRadius.toPx()
                         drawIntoCanvas { canvas ->
-                            if (!colors.isDark) {
-                                val haloPaint = AndroidPaint().apply {
-                                    isAntiAlias = true
-                                    color = Color(0xFF006CD8)
-                                        .copy(alpha = if (inputFocused) 0.14f else 0.065f)
-                                        .toArgb()
-                                    maskFilter = BlurMaskFilter(
-                                        (if (inputFocused) 18.dp else 14.dp).toPx(),
-                                        BlurMaskFilter.Blur.NORMAL
-                                    )
-                                }
-                                canvas.nativeCanvas.drawRoundRect(
-                                    0f,
-                                    2.dp.toPx(),
-                                    size.width,
-                                    size.height + 2.dp.toPx(),
-                                    cornerPx,
-                                    cornerPx,
-                                    haloPaint
-                                )
-                                val shadowPaint = AndroidPaint().apply {
-                                    isAntiAlias = true
-                                    color = Color(0xFF0F172A).copy(alpha = 0.055f).toArgb()
-                                    maskFilter = BlurMaskFilter(8.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-                                }
-                                canvas.nativeCanvas.drawRoundRect(
-                                    0f,
-                                    3.dp.toPx(),
-                                    size.width,
-                                    size.height + 3.dp.toPx(),
-                                    cornerPx,
-                                    cornerPx,
-                                    shadowPaint
-                                )
-                            } else {
-                                val shadowPaint = AndroidPaint().apply {
-                                    isAntiAlias = true
-                                    color = (if (inputFocused) colors.accent.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.34f)).toArgb()
-                                    maskFilter = BlurMaskFilter(12.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-                                }
-                                canvas.nativeCanvas.drawRoundRect(
-                                    0f,
-                                    3.dp.toPx(),
-                                    size.width,
-                                    size.height + 3.dp.toPx(),
-                                    cornerPx,
-                                    cornerPx,
-                                    shadowPaint
-                                )
+                            val shadowPaint = AndroidPaint().apply {
+                                isAntiAlias = true
+                                color = Color(0xFF0F172A).copy(alpha = if (inputFocused) 0.055f else 0.035f).toArgb()
+                                maskFilter = BlurMaskFilter(4.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                             }
+                            canvas.nativeCanvas.drawRoundRect(
+                                0f,
+                                1.5.dp.toPx(),
+                                size.width,
+                                size.height + 1.5.dp.toPx(),
+                                cornerPx,
+                                cornerPx,
+                                shadowPaint
+                            )
                         }
                     }
                 }
@@ -756,11 +720,11 @@ internal fun ChatComposerBar(
                             contentAlignment = Alignment.CenterEnd
                         ) {
                             Box {
-                                Row(
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .heightIn(min = BiliScriptTouchMin)
                                         .clip(CircleShape)
-                                        .background(if (modelMenuOpen) colors.hoverFill else Color.Transparent)
                                         .semantics {
                                             contentDescription = "选择模型与思考强度"
                                             role = Role.Button
@@ -769,43 +733,51 @@ internal fun ChatComposerBar(
                                         .clickable(enabled = !busy, role = Role.Button) {
                                             modelMenuOpen = true
                                         }
-                                        .padding(horizontal = 8.dp)
-                                        .testTag("chat_model_selector"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        .padding(horizontal = 2.dp)
+                                        .testTag("chat_model_selector")
                                 ) {
-                                    Text(
-                                        text = activeModelLabel,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Normal
-                                        ),
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Text(
-                                        text = thinkingChipText,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Normal
-                                        ),
-                                        color = if (draft.overrideThinkingLevel != null && draft.overrideThinkingLevel != defaultThinkingLevel) {
-                                            colors.accent
-                                        } else {
-                                            colors.textSecondary
-                                        },
-                                        maxLines = 1
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Rounded.ExpandMore,
-                                        contentDescription = null,
-                                        tint = colors.textFaint,
+                                    Row(
                                         modifier = Modifier
-                                            .size(16.dp)
-                                            .rotate(if (modelMenuOpen) 180f else 0f)
-                                    )
+                                            .heightIn(min = 30.dp)
+                                            .clip(CircleShape)
+                                            .background(if (modelMenuOpen) colors.hoverFill else colors.surface2)
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = activeModelLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Text(
+                                            text = "·",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.textFaint,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = thinkingChipText,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (draft.overrideThinkingLevel != null && draft.overrideThinkingLevel != defaultThinkingLevel) {
+                                                colors.tintedAccentText
+                                            } else {
+                                                colors.textSecondary
+                                            },
+                                            maxLines = 1
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.ExpandMore,
+                                            contentDescription = null,
+                                            tint = colors.textFaint,
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .rotate(if (modelMenuOpen) 180f else 0f)
+                                        )
+                                    }
                                 }
 
                                 ChatFloatingMenu(
@@ -1044,7 +1016,7 @@ private val FloatingMenuShadowPadBottom = 26.dp
  * instead of Android's downward-only Material elevation spot shadow.
  */
 @Composable
-private fun ChatFloatingMenu(
+internal fun ChatFloatingMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,

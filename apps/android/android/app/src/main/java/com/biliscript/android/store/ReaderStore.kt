@@ -10,6 +10,7 @@ import com.biliscript.android.auth.parsePersonalFolders
 import com.biliscript.android.auth.parsePersonalLibraryPage
 import com.biliscript.android.auth.parseWatchHistoryPage
 import com.biliscript.android.export.ArtifactExporter
+import com.biliscript.android.ui.home.BiliCoverImageLoader
 import com.biliscript.android.model.AboutInfoModel
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AuthAccountState
@@ -65,6 +66,7 @@ internal class ReaderStore(
     private val _settingsLoaded = MutableStateFlow(false)
     private val _snapshot: MutableStateFlow<ReaderSnapshotModel?>
     private val _history = MutableStateFlow<List<HistoryItem>>(emptyList())
+    private val _homeBookshelfView = MutableStateFlow(bootstrapPrefs.readHomeBookshelfView())
     private val _cacheBytes = MutableStateFlow(0L)
     private val _uiEvents = MutableSharedFlow<ReaderUiEvent>(extraBufferCapacity = 64)
 
@@ -72,6 +74,7 @@ internal class ReaderStore(
     val settingsLoaded: StateFlow<Boolean> = _settingsLoaded.asStateFlow()
     val snapshot: StateFlow<ReaderSnapshotModel?>
     val history: StateFlow<List<HistoryItem>> = _history.asStateFlow()
+    val homeBookshelfView: StateFlow<Boolean> = _homeBookshelfView.asStateFlow()
     val cacheBytes: StateFlow<Long> = _cacheBytes.asStateFlow()
     val accountState: StateFlow<AuthAccountState> = authManager.accountState
     val uiEvents: SharedFlow<ReaderUiEvent> = _uiEvents.asSharedFlow()
@@ -236,6 +239,11 @@ internal class ReaderStore(
         ReleaseCheckResultModel.fromJson(JSONObject(raw))
     }
 
+    fun setHomeBookshelfView(enabled: Boolean) {
+        _homeBookshelfView.value = enabled
+        bootstrapPrefs.writeHomeBookshelfView(enabled)
+    }
+
     suspend fun refreshCacheBytes(): Result<Long> = safeCall {
         val bytes = host.dispatch("cacheBytes", JSONArray()).trim().toLong()
         _cacheBytes.value = bytes
@@ -246,6 +254,7 @@ internal class ReaderStore(
         host.dispatch("clearCache", JSONArray())
         withContext(Dispatchers.IO) {
             runCatching { ArtifactExporter.cleanExpiredExports(context) }
+            runCatching { BiliCoverImageLoader.clearCache(context) }
         }
         val bytes = host.dispatch("cacheBytes", JSONArray()).trim().toLong()
         _cacheBytes.value = bytes

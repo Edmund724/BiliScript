@@ -21,8 +21,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +40,7 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSecondaryButton
+import com.biliscript.android.ui.theme.BiliSwitch
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.codeTextStyle
 import java.util.Locale
@@ -138,20 +137,12 @@ internal fun SlashSkillsSection(
                             )
                         }
                     }
-                    Switch(
+                    BiliSwitch(
                         checked = skill.enabled,
                         onCheckedChange = { enabled ->
                             val next = skills.map { if (it.id == skill.id) it.copy(enabled = enabled) else it }
                             onUpdateSkills(next)
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.onAccent,
-                            checkedTrackColor = colors.accent,
-                            checkedBorderColor = Color.Transparent,
-                            uncheckedThumbColor = colors.textSecondary,
-                            uncheckedTrackColor = colors.surface3,
-                            uncheckedBorderColor = colors.border
-                        )
+                        }
                     )
                     BiliTouchIconButton(
                         onClick = { editingSkill = skill },

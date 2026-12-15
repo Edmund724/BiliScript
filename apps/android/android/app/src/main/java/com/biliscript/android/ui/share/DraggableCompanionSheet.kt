@@ -264,8 +264,16 @@ internal fun DraggableCompanionSheet(
             shape = RoundedCornerShape(topStart = topCornerDp, topEnd = topCornerDp),
             color = colors.canvas,
             contentColor = colors.textPrimary,
+            border = if (topCornerDp > 0.dp) {
+                androidx.compose.foundation.BorderStroke(
+                    0.5.dp,
+                    if (colors.isDark) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f) else colors.border
+                )
+            } else {
+                null
+            },
             tonalElevation = 0.dp,
-            shadowElevation = if (colors.isEditorial) 4.dp else 8.dp
+            shadowElevation = if (colors.isEditorial) 0.dp else 6.dp
         ) {
             Column(
                 modifier = Modifier
@@ -274,12 +282,11 @@ internal fun DraggableCompanionSheet(
                     .navigationBarsPadding()
                     .imePadding()
             ) {
-                // 44dp+ draggable header area with centered 36dp×4dp handle pill.
+                // 44dp+ draggable header area with centered 36dp×4dp handle pill fused into canvas.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = BiliScriptTouchMin)
-                        .background(colors.card)
                         .pointerInput(viewportHeightPx, halfOffsetPx, dismissThresholdPx) {
                             val tracker = VelocityTracker()
                             var trackedY = 0f

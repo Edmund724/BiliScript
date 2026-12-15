@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -232,6 +233,7 @@ class OnboardingHomeAndLibraryTest {
                 var input by remember { mutableStateOf("") }
                 var keyword by remember { mutableStateOf("") }
                 var items by remember { mutableStateOf(sampleItems) }
+                var isBookshelfView by remember { mutableStateOf(true) }
                 var errorMessage by remember { mutableStateOf<String?>(null) }
                 val filtered = remember(items, keyword) {
                     val q = keyword.trim().lowercase()
@@ -266,7 +268,9 @@ class OnboardingHomeAndLibraryTest {
                         historyKeyword = keyword,
                         onHistoryKeywordChange = { keyword = it },
                         onOpenHistoryItem = { openedHistoryClipKey = it.clipKey },
-                        onDeleteHistory = { key -> items = items.filterNot { it.clipKey == key } }
+                        onDeleteHistory = { key -> items = items.filterNot { it.clipKey == key } },
+                        isBookshelfView = isBookshelfView,
+                        onToggleBookshelfView = { isBookshelfView = it }
                     )
                 }
             }
@@ -274,29 +278,33 @@ class OnboardingHomeAndLibraryTest {
             composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
             composeRule.onNodeWithTag("companion_tab_screen").assertIsDisplayed()
             composeRule.onNodeWithTag("home_brand_title").assertIsDisplayed()
-            composeRule.onNodeWithText("BiliScript").assertIsDisplayed()
+            composeRule.onNodeWithText("伴读").assertIsDisplayed()
             composeRule.onNodeWithText("粘贴").assertIsDisplayed()
-            composeRule.onNodeWithText("文摘").assertIsDisplayed()
+            composeRule.onNodeWithTag("home_open_button").assertDoesNotExist()
 
-            // Accent "文摘" button stays clickable at rest and surfaces inline validation on empty submit
-            composeRule.onNodeWithTag("home_open_button").assertIsEnabled().performClick()
-            composeRule.onNodeWithTag("home_input_error").assertIsDisplayed()
-            assertNull(submittedInput)
-
-            // Inline right-side "粘贴" fills input only without auto-opening
+            // Inline right-side "粘贴" fills input without auto-opening and swaps trailing slot to submit arrow
             composeRule.onNodeWithTag("home_paste_button").performClick()
             composeRule.waitForIdle()
             assertNull(submittedInput)
+            composeRule.onNodeWithTag("home_open_button").assertIsDisplayed().assertIsEnabled()
             composeRule.onNodeWithContentDescription("清空输入").performClick()
+            composeRule.onNodeWithTag("home_paste_button").assertIsDisplayed()
 
             composeRule.onNodeWithTag("home_video_input").performTextInput("BV1mAam6tEL8")
             composeRule.onNodeWithTag("home_open_button").assertIsEnabled().performClick()
             assertEquals("BV1mAam6tEL8", submittedInput)
 
-            // Recent companion history renders inline and supports search/filter
+            // Bookshelf 2-column grid renders recent items and toggles to grouped list view
             composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1").assertIsDisplayed()
             composeRule.onNodeWithTag("home_history_item_bilibili|BV1bB2222222|2").assertIsDisplayed()
+            composeRule.onNodeWithTag("home_view_mode_toggle").assertHeightIsAtLeast(44.dp).performClick()
+            composeRule.onNodeWithTag("home_history_grouped_list").assertIsDisplayed()
+            composeRule.onNodeWithTag("home_view_mode_toggle").performClick()
+            composeRule.onNodeWithTag("home_history_grouped_list").assertDoesNotExist()
 
+            // Search bar expands on demand and filters items
+            composeRule.onNodeWithTag("home_history_search_input").assertDoesNotExist()
+            composeRule.onNodeWithTag("home_history_search_toggle").assertHeightIsAtLeast(44.dp).performClick()
             composeRule.onNodeWithTag("home_history_search_input").performTextInput("Kotlin")
             composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1").assertIsDisplayed()
             composeRule.onNodeWithTag("home_history_item_bilibili|BV1bB2222222|2").assertDoesNotExist()
@@ -320,15 +328,18 @@ class OnboardingHomeAndLibraryTest {
             composeRule.onNodeWithContentDescription("清空筛选").performClick()
             composeRule.waitForIdle()
 
-            // Delete both items explicitly -> distinct empty history state
-            composeRule.onNodeWithTag("home_history_delete_bilibili|BV1aA1111111|1")
-                .assertHeightIsAtLeast(44.dp)
-                .performClick()
+            // Long-press delete both items -> quiet unboxed empty state without search bar
+            composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1")
+                .performTouchInput { longClick() }
+            composeRule.onNodeWithTag("home_history_delete_confirm").performClick()
             composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1").assertDoesNotExist()
 
-            composeRule.onNodeWithTag("home_history_delete_bilibili|BV1bB2222222|2").performClick()
+            composeRule.onNodeWithTag("home_history_item_bilibili|BV1bB2222222|2")
+                .performTouchInput { longClick() }
+            composeRule.onNodeWithTag("home_history_delete_confirm").performClick()
             composeRule.onNodeWithTag("home_history_empty").assertIsDisplayed()
-            composeRule.onNodeWithText("暂无最近伴读").assertIsDisplayed()
+            composeRule.onNodeWithText("也可以在 B 站分享视频时选择 BiliScript").assertIsDisplayed()
+            composeRule.onNodeWithTag("home_history_search_input").assertDoesNotExist()
         }
     }
 

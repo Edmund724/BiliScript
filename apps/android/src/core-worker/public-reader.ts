@@ -265,6 +265,7 @@ export function createPublicReader(
       title: meta.title,
       author: meta.author,
       ...(meta.authorMid ? { authorMid: meta.authorMid } : {}),
+      ...(meta.coverUrl ? { coverUrl: meta.coverUrl } : {}),
       uploadDate: meta.uploadDate,
       description: meta.description,
       tags: meta.tags,

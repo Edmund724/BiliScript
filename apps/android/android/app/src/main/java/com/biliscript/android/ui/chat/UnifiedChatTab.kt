@@ -3,6 +3,7 @@ package com.biliscript.android.ui.chat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -24,13 +26,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.NorthEast
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -56,6 +60,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -65,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -397,6 +403,9 @@ internal fun UnifiedChatTab(
                 }
 
                 val snapshot = uiState.videoSnapshot
+                val density = LocalDensity.current
+                val effectiveImeVisible = imeVisibleOverride ?: (WindowInsets.ime.getBottom(density) > 0)
+                val bottomOverlayPadding = if (effectiveImeVisible) 0.dp else LocalBottomOverlayPadding.current
                 ChatPanel(
                     input = ChatPanelInput(
                         messages = uiState.messages,
@@ -443,6 +452,7 @@ internal fun UnifiedChatTab(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .padding(bottom = bottomOverlayPadding)
                         .imePadding()
                 )
             }
@@ -533,14 +543,18 @@ private fun UnifiedVideoContextBar(
     onExitVideoContext: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    val radius = colors.cardRadius
+    val radius = 16.dp
+    val surfaceColor = if (colors.isEditorial) {
+        colors.card
+    } else {
+        colors.card.copy(alpha = if (colors.isDark) 0.88f else 0.92f)
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
-            .biliSurfaceShadow(cornerRadius = radius, subtle = true),
+            .padding(horizontal = BiliScriptSpacing.md, vertical = 2.dp),
         shape = RoundedCornerShape(radius),
-        color = colors.card,
+        color = surfaceColor,
         border = biliSurfaceBorder(colors = colors),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
@@ -548,22 +562,17 @@ private fun UnifiedVideoContextBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = BiliScriptTouchMin)
+                .heightIn(min = 40.dp)
                 .clickable(enabled = canOpenDetails, role = Role.Button, onClick = onOpenDetails)
-                .padding(
-                    start = BiliScriptSpacing.md,
-                    end = BiliScriptSpacing.xs,
-                    top = 2.dp,
-                    bottom = 2.dp
-                )
+                .padding(start = 12.dp, end = 2.dp)
                 .testTag("unified_chat_video_bar"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             when {
                 loading -> {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp),
                         strokeWidth = 2.dp,
                         color = colors.accent
                     )
@@ -588,7 +597,7 @@ private fun UnifiedVideoContextBar(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .heightIn(min = BiliScriptTouchMin)
+                            .heightIn(min = 40.dp)
                             .clip(RoundedCornerShape(BiliScriptRadius.sm))
                             .clickable(role = Role.Button, onClick = onRetry)
                             .padding(horizontal = BiliScriptSpacing.sm)
@@ -597,35 +606,30 @@ private fun UnifiedVideoContextBar(
                         Text(
                             text = "重试",
                             style = MaterialTheme.typography.labelMedium,
-                            color = colors.accent
+                            color = colors.tintedAccentText
                         )
                     }
                 }
                 else -> {
                     Text(
                         text = videoTitle.ifBlank { "当前视频" },
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                         color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.testTag("unified_chat_video_details_entry")
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("unified_chat_video_details_entry")
                     ) {
-                        Text(
-                            text = "字幕 · 概览 · 笔记",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.accent,
-                            maxLines = 1
-                        )
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(18.dp)
+                            imageVector = Icons.Outlined.NorthEast,
+                            contentDescription = "打开视频详情",
+                            tint = colors.tintedAccentText,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -633,11 +637,11 @@ private fun UnifiedVideoContextBar(
             BiliTouchIconButton(
                 onClick = onExitVideoContext,
                 contentDescription = "返回通用对话",
-                tint = colors.textSecondary,
+                tint = colors.textFaint,
                 modifier = Modifier.testTag("unified_chat_video_close_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = Icons.Outlined.Close,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
@@ -657,32 +661,15 @@ private fun UnifiedConversationDrawerRow(
     val updatedLabel = remember(item.updatedAtMs) { formatUnifiedConversationTime(item.updatedAtMs) }
     val isVideo = item.isVideoContext && item.contextKey != GENERAL_CHAT_CONTEXT_KEY
 
-    val cardRadius = colors.cardRadius
-    Surface(
-        onClick = onSelect,
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (selected) Modifier else Modifier.biliSurfaceShadow(cornerRadius = cardRadius))
-            .testTag("unified_chat_item_${item.id}"),
-        shape = RoundedCornerShape(cardRadius),
-        color = if (selected) colors.accentSoft else colors.card,
-        border = if (selected) {
-            if (colors.isEditorial) BorderStroke(1.dp, colors.accent.copy(alpha = 0.25f)) else null
-        } else {
-            biliSurfaceBorder(colors = colors)
-        },
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    start = BiliScriptSpacing.md,
-                    end = BiliScriptSpacing.xs,
-                    top = BiliScriptSpacing.sm,
-                    bottom = BiliScriptSpacing.sm
-                ),
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (selected) colors.accentSoft else Color.Transparent)
+                .clickable(role = Role.Button, onClick = onSelect)
+                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
+                .testTag("unified_chat_item_${item.id}"),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
@@ -694,7 +681,7 @@ private fun UnifiedConversationDrawerRow(
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                     ),
-                    color = if (selected) colors.accent else colors.textPrimary,
+                    color = if (selected) colors.tintedAccentText else colors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -722,15 +709,22 @@ private fun UnifiedConversationDrawerRow(
             BiliTouchIconButton(
                 onClick = onDelete,
                 contentDescription = "删除对话：${item.title.ifBlank { item.id }}",
-                tint = colors.textSecondary,
+                tint = colors.textFaint,
                 modifier = Modifier.testTag("unified_chat_delete_${item.id}")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
+                    imageVector = Icons.Outlined.DeleteOutline,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
             }
+        }
+        if (!selected) {
+            HorizontalDivider(
+                color = colors.divider,
+                thickness = 0.5.dp,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
         }
     }
 }

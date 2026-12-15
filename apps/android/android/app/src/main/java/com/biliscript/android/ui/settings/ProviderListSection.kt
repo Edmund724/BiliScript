@@ -24,8 +24,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.android.ui.theme.BiliSwitch
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -204,18 +203,10 @@ private fun ProviderListRow(
                     )
                 }
             }
-            Switch(
+            BiliSwitch(
                 checked = item.enabled,
                 onCheckedChange = onToggleEnabled,
-                modifier = Modifier.testTag("provider_switch_${family.wireValue}_${item.id}"),
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = colors.onAccent,
-                    checkedTrackColor = colors.accent,
-                    checkedBorderColor = Color.Transparent,
-                    uncheckedThumbColor = colors.textSecondary,
-                    uncheckedTrackColor = colors.surface3,
-                    uncheckedBorderColor = colors.border
-                )
+                modifier = Modifier.testTag("provider_switch_${family.wireValue}_${item.id}")
             )
         }
 

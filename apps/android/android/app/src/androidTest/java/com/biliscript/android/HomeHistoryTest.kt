@@ -1,15 +1,24 @@
 package com.biliscript.android
 
+import android.content.ComponentCallbacks2
+import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.model.HistoryItem
+import com.biliscript.android.ui.home.BiliCoverImageLoader
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.Proxy
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,7 +32,7 @@ class HomeHistoryTest {
     private val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor { chain ->
         val request = chain.request()
         val data = when (request.url.encodedPath) {
-            "/x/web-interface/view" -> """{"bvid":"$video","aid":42,"title":"演示","pages":[
+            "/x/web-interface/view" -> """{"bvid":"$video","aid":42,"title":"演示","pic":"http://i0.hdslb.com/bfs/archive/demo.jpg","pages":[
                 {"page":1,"cid":101,"part":"第一段"},{"page":2,"cid":102,"part":"第二段"}]}"""
             "/x/tag/archive/tags" -> "[]"
             "/x/frontend/finger/spi" -> """{"b_3":"fixture3","b_4":"fixture4"}"""
@@ -76,8 +85,10 @@ class HomeHistoryTest {
         withReader {
             val result = JSONArray(dispatch("listHistory", JSONArray().put("复盘")))
             assertEquals(1, result.length())
-            assertTrue(result.getJSONObject(0).getBoolean("hasChat"))
-            assertTrue(result.getJSONObject(0).getBoolean("hasOverview"))
+            val first = result.getJSONObject(0)
+            assertTrue(first.getBoolean("hasChat"))
+            assertTrue(first.getBoolean("hasOverview"))
+            assertEquals("https://i0.hdslb.com/bfs/archive/demo.jpg", first.optString("coverUrl"))
         }
         assertEquals(before, inspect(metadata))
         withReader {
@@ -94,5 +105,57 @@ class HomeHistoryTest {
             assertEquals(2, JSONArray(dispatch("listHistory", JSONArray())).length())
         }
         assertEquals("追问", inspect("""return (await s.get("user-asset", "androidConversation:$key:1")).title;"""))
+    }
+
+    @Test
+    fun legacyHistoryWithoutCoverAndCoverImageLoaderCacheLifecycle() = runBlocking {
+        val legacy = HistoryItem.fromJson(
+            JSONObject("""{"input":"https://www.bilibili.com/video/BV1legacy","title":"旧记录","author":"UP","clipKey":"bilibili|BV1legacy|1"}""")
+        )
+        assertEquals("", legacy.coverUrl)
+
+        assertNotNull(BiliCoverImageLoader.normalizeCoverUrl("http://i0.hdslb.com/bfs/archive/a.jpg"))
+        assertNotNull(BiliCoverImageLoader.normalizeCoverUrl("//i1.hdslb.com/bfs/archive/b.png"))
+        assertNull(BiliCoverImageLoader.normalizeCoverUrl("https://evil.example.com/a.jpg"))
+        assertNull(BiliCoverImageLoader.normalizeCoverUrl("https://i0.hdslb.com:8443/bfs/archive/a.jpg"))
+
+        BiliCoverImageLoader.clearCache(context)
+        val pngBytes = ByteArrayOutputStream().use { out ->
+            Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
+        val hits = AtomicInteger(0)
+        var capturedReferer = ""
+        var capturedPath = ""
+        val imageClient = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor { chain ->
+            val request = chain.request()
+            hits.incrementAndGet()
+            capturedReferer = request.header("Referer").orEmpty()
+            capturedPath = request.url.encodedPath
+            request.reply(200, pngBytes, "Content-Type", "image/png")
+        }.build()
+
+        val coverUrl = "https://i0.hdslb.com/bfs/archive/test-cover.jpg"
+        val first = BiliCoverImageLoader.load(context, coverUrl, imageClient)
+        assertNotNull(first)
+        assertEquals(1, hits.get())
+        assertEquals("https://www.bilibili.com/", capturedReferer)
+        assertEquals("/bfs/archive/test-cover.jpg@480w_270h_1c.webp", capturedPath)
+
+        val fromMemory = BiliCoverImageLoader.load(context, coverUrl, imageClient)
+        assertNotNull(fromMemory)
+        assertEquals(1, hits.get())
+
+        BiliCoverImageLoader.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+        assertNull(BiliCoverImageLoader.peekMemory(coverUrl))
+        val fromDisk = BiliCoverImageLoader.load(context, coverUrl, imageClient)
+        assertNotNull(fromDisk)
+        assertEquals(1, hits.get())
+
+        val diskDir = File(context.cacheDir, "video-covers")
+        assertTrue(diskDir.listFiles()?.isNotEmpty() == true)
+        BiliCoverImageLoader.clearCache(context)
+        assertNull(BiliCoverImageLoader.peekMemory(coverUrl))
+        assertTrue(diskDir.listFiles().isNullOrEmpty())
     }
 }

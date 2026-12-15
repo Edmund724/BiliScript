@@ -2,9 +2,16 @@ package com.biliscript.android.ui.theme
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
+import android.provider.Settings
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +29,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -40,8 +49,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,17 +60,29 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -67,20 +90,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal fun biliSurfaceBorder(
     colors: BiliScriptColors,
     focused: Boolean = false,
     isError: Boolean = false
-): BorderStroke? = when {
+): BorderStroke = when {
     isError -> BorderStroke(1.dp, colors.danger)
     colors.isEditorial -> BorderStroke(1.dp, if (focused) colors.accent else colors.border)
     colors.isDark -> BorderStroke(
         width = if (focused) 1.dp else 0.5.dp,
         color = if (focused) colors.accent.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.09f)
     )
-    focused -> BorderStroke(1.dp, colors.accent.copy(alpha = 0.36f))
-    else -> null
+    focused -> BorderStroke(1.dp, colors.accent.copy(alpha = 0.45f))
+    else -> BorderStroke(0.5.dp, Color(0xFF14171C).copy(alpha = 0.08f))
 }
 
 internal fun Modifier.biliSurfaceShadow(
@@ -94,12 +119,15 @@ internal fun Modifier.biliSurfaceShadow(
     if (colors.isEditorial && colors.isDark) {
         return@composed this
     }
+    if (colors.isDark && !elevated) {
+        return@composed this
+    }
     val density = LocalDensity.current
     val cornerPx = with(density) { cornerRadius.toPx() }
 
     if (colors.isEditorial) {
-        val shadowColorArgb = Color(0xFF141413).copy(alpha = 0.045f).toArgb()
-        val blurPx = with(density) { 2.5.dp.toPx() }
+        val shadowColorArgb = Color(0xFF141413).copy(alpha = if (elevated) 0.05f else 0.03f).toArgb()
+        val blurPx = with(density) { (if (elevated) 3.dp else 2.dp).toPx() }
         val offsetYPx = with(density) { 1.dp.toPx() }
         val shadowPaint = remember(shadowColorArgb, blurPx) {
             AndroidPaint().apply {
@@ -123,31 +151,39 @@ internal fun Modifier.biliSurfaceShadow(
         }
     }
 
-    val ambientAlpha = when {
-        colors.isDark && elevated -> 0.40f
-        colors.isDark && subtle -> 0.24f
-        colors.isDark -> 0.30f
-        elevated -> 0.085f
-        subtle -> 0.05f
-        else -> 0.055f
+    if (!elevated) {
+        val contactAlpha = if (subtle) 0.03f else 0.04f
+        val contactColorArgb = Color(0xFF0F172A).copy(alpha = contactAlpha).toArgb()
+        val contactBlurPx = with(density) { (if (subtle) 2.dp else 2.5.dp).toPx() }
+        val contactOffsetYPx = with(density) { 1.dp.toPx() }
+        val contactPaint = remember(contactColorArgb, contactBlurPx) {
+            AndroidPaint().apply {
+                isAntiAlias = true
+                color = contactColorArgb
+                maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
+            }
+        }
+        return@composed drawBehind {
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRoundRect(
+                    0f,
+                    contactOffsetYPx,
+                    size.width,
+                    size.height + contactOffsetYPx,
+                    cornerPx,
+                    cornerPx,
+                    contactPaint
+                )
+            }
+        }
     }
+
+    val ambientAlpha = if (colors.isDark) 0.34f else 0.08f
     val ambientColorArgb = (if (colors.isDark) Color.Black else Color(0xFF0F172A))
         .copy(alpha = ambientAlpha)
         .toArgb()
-    val ambientBlurPx = with(density) {
-        when {
-            elevated -> 16.dp
-            subtle -> 9.dp
-            else -> 12.dp
-        }.toPx()
-    }
-    val ambientOffsetYPx = with(density) {
-        when {
-            elevated -> 4.dp
-            subtle -> 2.dp
-            else -> 3.dp
-        }.toPx()
-    }
+    val ambientBlurPx = with(density) { 10.dp.toPx() }
+    val ambientOffsetYPx = with(density) { 3.dp.toPx() }
     val ambientPaint = remember(ambientColorArgb, ambientBlurPx) {
         AndroidPaint().apply {
             isAntiAlias = true
@@ -157,11 +193,11 @@ internal fun Modifier.biliSurfaceShadow(
     }
 
     val contactColorArgb = if (!colors.isDark) {
-        Color(0xFF0F172A).copy(alpha = if (elevated) 0.045f else 0.03f).toArgb()
+        Color(0xFF0F172A).copy(alpha = 0.04f).toArgb()
     } else {
         0
     }
-    val contactBlurPx = with(density) { (if (subtle) 2.5.dp else 3.5.dp).toPx() }
+    val contactBlurPx = with(density) { 2.5.dp.toPx() }
     val contactOffsetYPx = with(density) { 1.dp.toPx() }
     val contactPaint = remember(contactColorArgb, contactBlurPx) {
         if (contactColorArgb == 0) {
@@ -175,38 +211,8 @@ internal fun Modifier.biliSurfaceShadow(
         }
     }
 
-    val haloColorArgb = when {
-        isError -> colors.danger.copy(alpha = 0.16f).toArgb()
-        focused -> colors.accent.copy(alpha = if (colors.isDark) 0.18f else 0.16f).toArgb()
-        else -> 0
-    }
-    val haloBlurPx = with(density) { 6.dp.toPx() }
-    val haloSpreadPx = with(density) { 1.5.dp.toPx() }
-    val haloPaint = remember(haloColorArgb, haloBlurPx) {
-        if (haloColorArgb == 0) {
-            null
-        } else {
-            AndroidPaint().apply {
-                isAntiAlias = true
-                color = haloColorArgb
-                maskFilter = BlurMaskFilter(haloBlurPx, BlurMaskFilter.Blur.NORMAL)
-            }
-        }
-    }
-
     drawBehind {
         drawIntoCanvas { canvas ->
-            if (haloPaint != null) {
-                canvas.nativeCanvas.drawRoundRect(
-                    -haloSpreadPx,
-                    -haloSpreadPx,
-                    size.width + haloSpreadPx,
-                    size.height + haloSpreadPx,
-                    cornerPx + haloSpreadPx,
-                    cornerPx + haloSpreadPx,
-                    haloPaint
-                )
-            }
             canvas.nativeCanvas.drawRoundRect(
                 0f,
                 ambientOffsetYPx,
@@ -227,41 +233,6 @@ internal fun Modifier.biliSurfaceShadow(
                     contactPaint
                 )
             }
-        }
-    }
-}
-
-private fun Modifier.biliAccentButtonShadow(
-    color: Color,
-    enabled: Boolean
-): Modifier = composed {
-    val colors = BiliScriptTheme.colors
-    if (!enabled || colors.isEditorial || colors.isDark) {
-        return@composed this
-    }
-    val density = LocalDensity.current
-    val shadowColorArgb = color.copy(alpha = 0.24f).toArgb()
-    val blurPx = with(density) { 10.dp.toPx() }
-    val offsetYPx = with(density) { 3.dp.toPx() }
-    val paint = remember(shadowColorArgb, blurPx) {
-        AndroidPaint().apply {
-            isAntiAlias = true
-            this.color = shadowColorArgb
-            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-        }
-    }
-    drawBehind {
-        val radius = size.height * 0.5f
-        drawIntoCanvas { canvas ->
-            canvas.nativeCanvas.drawRoundRect(
-                0f,
-                offsetYPx,
-                size.width,
-                size.height + offsetYPx,
-                radius,
-                radius,
-                paint
-            )
         }
     }
 }
@@ -609,10 +580,6 @@ private fun BiliActionButton(
             disabledContentColor = resolvedContent
         ),
         modifier = modifier
-            .biliAccentButtonShadow(
-                color = activeContainer,
-                enabled = elevateAccent && interactive
-            )
             .heightIn(min = minHeight)
             .semantics {
                 if (busy) stateDescription = "处理中"
@@ -707,7 +674,8 @@ internal fun <T> BiliSegmentedControl(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     fillWidth: Boolean = true,
-    compact: Boolean = false
+    compact: Boolean = false,
+    backdropColor: Color = BiliScriptTheme.colors.card
 ) {
     val colors = BiliScriptTheme.colors
     if (options.isEmpty()) return
@@ -729,21 +697,22 @@ internal fun <T> BiliSegmentedControl(
         outerPadding = if (compact) 3.dp else 4.dp,
         slotGap = if (compact) 2.dp else 4.dp,
         elevatedFloatingBar = false,
+        variant = LiquidGlassTrackVariant.INLINE_PILL,
         contentHalfHeight = if (compact) 7.5.dp else 9.dp,
-        backdropColor = if (colors.isDark) colors.surface2 else colors.canvas
+        backdropColor = backdropColor
     ) { index, visuallyActive, onTap ->
         val option = options[index]
         val isSelected = option.value == selected
         val textColor = when {
             !enabled -> colors.textFaint
-            visuallyActive -> colors.pillActiveText
-            else -> colors.pillInactiveText
+            visuallyActive -> colors.tintedAccentText
+            else -> colors.textSecondary
         }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
-                .heightIn(min = BiliScriptTouchMin)
+                .heightIn(min = if (compact) 38.dp else 36.dp)
                 .clip(itemShape)
                 .selectable(
                     selected = isSelected,
@@ -764,6 +733,320 @@ internal fun <T> BiliSegmentedControl(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+internal fun BiliSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    steps: Int = 0,
+    onValueChangeFinished: (() -> Unit)? = null
+) {
+    val colors = BiliScriptTheme.colors
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val reducedMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) <= 0.01f
+        }.getOrDefault(false)
+    }
+
+    val start = valueRange.start
+    val end = valueRange.endInclusive
+    val span = (end - start).coerceAtLeast(0.0001f)
+    val clamped = value.coerceIn(start, end)
+    val targetFraction = ((clamped - start) / span).coerceIn(0f, 1f)
+
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(targetFraction) }
+    var lastSnappedValue by remember { mutableFloatStateOf(clamped) }
+
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
+    val currentEnabled by rememberUpdatedState(enabled)
+
+    fun snapValue(rawFraction: Float): Float {
+        val f = rawFraction.coerceIn(0f, 1f)
+        val snappedFraction = if (steps > 0) {
+            val intervals = steps + 1
+            (f * intervals).roundToInt().toFloat() / intervals.toFloat()
+        } else {
+            f
+        }
+        return (start + snappedFraction * span).coerceIn(start, end)
+    }
+
+    val animatedFraction by animateFloatAsState(
+        targetValue = if (isDragging) dragFraction else targetFraction,
+        animationSpec = if (isDragging || reducedMotion) {
+            snap()
+        } else {
+            spring(dampingRatio = 0.88f, stiffness = 520f)
+        },
+        label = "bili_slider_fraction"
+    )
+
+    val trackBg = if (colors.isDark) colors.surface3 else colors.surface2
+    val fillBg = if (enabled) colors.accent else colors.textFaint.copy(alpha = 0.35f)
+    val dotColor = if (enabled) Color.White else colors.card.copy(alpha = 0.72f)
+    val trackHeightDp = 30.dp
+    val dotInsetDp = 4.dp
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = BiliScriptTouchMin)
+            .semantics(mergeDescendants = true) {
+                if (!enabled) disabled()
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = clamped,
+                    range = valueRange,
+                    steps = steps
+                )
+                setProgress { target ->
+                    if (!currentEnabled) return@setProgress false
+                    val targetFrac = ((target - start) / span).coerceIn(0f, 1f)
+                    val next = snapValue(targetFrac)
+                    if (abs(next - clamped) > 0.0001f) {
+                        currentOnValueChange(next)
+                        currentOnFinished?.invoke()
+                    }
+                    true
+                }
+            }
+            .pointerInput(start, end, steps, enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    val trackH = trackHeightDp.toPx()
+                    val usable = (size.width - trackH).coerceAtLeast(1f)
+                    val rawFrac = ((offset.x - trackH * 0.5f) / usable).coerceIn(0f, 1f)
+                    val next = snapValue(rawFrac)
+                    if (abs(next - lastSnappedValue) > 0.0001f) {
+                        lastSnappedValue = next
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    currentOnValueChange(next)
+                    currentOnFinished?.invoke()
+                }
+            }
+            .pointerInput(start, end, steps, enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        val trackH = trackHeightDp.toPx()
+                        val usable = (size.width - trackH).coerceAtLeast(1f)
+                        val rawFrac = ((offset.x - trackH * 0.5f) / usable).coerceIn(0f, 1f)
+                        val next = snapValue(rawFrac)
+                        dragFraction = ((next - start) / span).coerceIn(0f, 1f)
+                        if (abs(next - lastSnappedValue) > 0.0001f) {
+                            lastSnappedValue = next
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        currentOnValueChange(next)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val trackH = trackHeightDp.toPx()
+                        val usable = (size.width - trackH).coerceAtLeast(1f)
+                        val rawFrac = ((change.position.x - trackH * 0.5f) / usable).coerceIn(0f, 1f)
+                        val next = snapValue(rawFrac)
+                        dragFraction = ((next - start) / span).coerceIn(0f, 1f)
+                        if (abs(next - lastSnappedValue) > 0.0001f) {
+                            lastSnappedValue = next
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        currentOnValueChange(next)
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        currentOnFinished?.invoke()
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        currentOnFinished?.invoke()
+                    }
+                )
+            }
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(trackHeightDp)
+        ) {
+            val h = size.height
+            val w = size.width
+            if (w <= h || h <= 0f) return@Canvas
+            val radius = h * 0.5f
+            val frac = animatedFraction.coerceIn(0f, 1f)
+
+            drawRoundRect(
+                color = trackBg,
+                topLeft = Offset.Zero,
+                size = Size(w, h),
+                cornerRadius = CornerRadius(radius, radius)
+            )
+
+            val filledWidth = h + frac * (w - h)
+            drawRoundRect(
+                color = fillBg,
+                topLeft = Offset.Zero,
+                size = Size(filledWidth, h),
+                cornerRadius = CornerRadius(radius, radius)
+            )
+
+            val dotInsetPx = dotInsetDp.toPx()
+            val dotRadius = (radius - dotInsetPx).coerceAtLeast(2f)
+            val dotCenterX = filledWidth - radius
+            drawCircle(
+                color = dotColor,
+                radius = dotRadius,
+                center = Offset(dotCenterX, radius)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun BiliSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val colors = BiliScriptTheme.colors
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val reducedMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) <= 0.01f
+        }.getOrDefault(false)
+    }
+
+    val progress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.85f, stiffness = 520f),
+        label = "bili_switch_progress"
+    )
+
+    val trackBg = when {
+        !enabled && checked -> colors.surface3
+        !enabled -> colors.surface2
+        checked -> colors.accent
+        colors.isDark -> colors.surface2
+        else -> colors.card
+    }
+    val offBorderColor = when {
+        !enabled -> colors.border
+        colors.isDark -> Color.White.copy(alpha = 0.18f)
+        colors.isEditorial -> Color(0xFF141413).copy(alpha = 0.16f)
+        else -> Color(0xFF14171C).copy(alpha = 0.16f)
+    }
+    val thumbColor = when {
+        !enabled -> colors.textFaint
+        checked -> Color.White
+        colors.isDark -> Color(0xFFE2E6EC)
+        else -> Color.White
+    }
+    val thumbBorderColor = if (!colors.isDark) Color(0xFF0F172A).copy(alpha = 0.10f) else Color.Transparent
+    val drawThumbShadow = !colors.isEditorial && !colors.isDark && enabled
+    val shadowBlurPx = with(density) { 2.5.dp.toPx() }
+    val shadowOffsetYPx = with(density) { 1.dp.toPx() }
+    val shadowColorArgb = Color(0xFF0F172A).copy(alpha = 0.18f).toArgb()
+    val thumbShadowPaint = remember(shadowColorArgb, shadowBlurPx) {
+        AndroidPaint().apply {
+            isAntiAlias = true
+            color = shadowColorArgb
+            maskFilter = BlurMaskFilter(shadowBlurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+    }
+
+    val interactiveModifier = if (onCheckedChange != null) {
+        Modifier.toggleable(
+            value = checked,
+            enabled = enabled,
+            role = Role.Switch,
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onValueChange = onCheckedChange
+        )
+    } else {
+        Modifier
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .sizeIn(minWidth = 52.dp, minHeight = BiliScriptTouchMin)
+            .then(interactiveModifier)
+    ) {
+        Canvas(modifier = Modifier.size(width = 52.dp, height = 32.dp)) {
+            val h = size.height
+            val w = size.width
+            val radius = h * 0.5f
+            val strokePx = 1.dp.toPx()
+
+            drawRoundRect(
+                color = trackBg,
+                topLeft = Offset.Zero,
+                size = Size(w, h),
+                cornerRadius = CornerRadius(radius, radius)
+            )
+            if (!checked || !enabled) {
+                drawRoundRect(
+                    color = offBorderColor,
+                    topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
+                    size = Size(w - strokePx, h - strokePx),
+                    cornerRadius = CornerRadius(radius - strokePx * 0.5f, radius - strokePx * 0.5f),
+                    style = Stroke(width = strokePx)
+                )
+            }
+
+            val thumbRadius = 13.dp.toPx()
+            val inset = 3.dp.toPx()
+            val minCx = inset + thumbRadius
+            val maxCx = w - inset - thumbRadius
+            val cx = minCx + (maxCx - minCx) * progress.coerceIn(0f, 1f)
+            val cy = radius
+
+            if (drawThumbShadow) {
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawCircle(
+                        cx,
+                        cy + shadowOffsetYPx,
+                        thumbRadius,
+                        thumbShadowPaint
+                    )
+                }
+            }
+            drawCircle(
+                color = thumbColor,
+                radius = thumbRadius,
+                center = Offset(cx, cy)
+            )
+            if (thumbBorderColor.alpha > 0f && !checked) {
+                val hairlinePx = 0.5.dp.toPx()
+                drawCircle(
+                    color = thumbBorderColor,
+                    radius = thumbRadius - hairlinePx * 0.5f,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = hairlinePx)
+                )
+            }
         }
     }
 }

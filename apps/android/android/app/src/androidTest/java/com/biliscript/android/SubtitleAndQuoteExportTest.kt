@@ -538,8 +538,10 @@ class SubtitleAndQuoteExportTest {
         composeRule.onNodeWithTag("subtitle_search_next").assertIsNotEnabled()
         composeRule.onNodeWithTag("subtitle_search_prev").assertIsNotEnabled()
 
-        // Open Subtitle Export dialog and verify format & bilingual switching
-        composeRule.onNodeWithTag("subtitle_export_button").performScrollTo().performClick()
+        // Clear query so compact toolbar actions reappear, then open Subtitle Export dialog
+        composeRule.runOnUiThread { query = "" }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("subtitle_export_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("subtitle_export_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".zh-CN+en.srt", substring = true)

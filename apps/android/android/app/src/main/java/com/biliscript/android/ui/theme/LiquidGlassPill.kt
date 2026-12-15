@@ -4,6 +4,7 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
 import android.provider.Settings
 import androidx.annotation.RequiresApi
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +45,10 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,6 +58,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
@@ -284,6 +290,11 @@ private fun DrawScope.drawSoftCapsuleShadow(
     }
 }
 
+internal enum class LiquidGlassTrackVariant {
+    FLOATING_DOCK,
+    INLINE_PILL
+}
+
 @Composable
 internal fun BiliLiquidGlassPillTrack(
     count: Int,
@@ -295,8 +306,15 @@ internal fun BiliLiquidGlassPillTrack(
     outerPadding: Dp = 4.dp,
     slotGap: Dp = 2.dp,
     elevatedFloatingBar: Boolean = false,
+    variant: LiquidGlassTrackVariant = if (elevatedFloatingBar) {
+        LiquidGlassTrackVariant.FLOATING_DOCK
+    } else {
+        LiquidGlassTrackVariant.INLINE_PILL
+    },
     contentHalfHeight: Dp = 9.dp,
     backdropColor: Color = BiliScriptTheme.colors.canvas,
+    backdropLayer: GraphicsLayer? = null,
+    backdropOriginInRoot: Offset = Offset.Zero,
     itemContent: @Composable BoxScope.(index: Int, visuallyActive: Boolean, onTap: () -> Unit) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -573,55 +591,96 @@ internal fun BiliLiquidGlassPillTrack(
         Modifier
     }
 
+    val isFloatingDock = variant == LiquidGlassTrackVariant.FLOATING_DOCK
+    val canBlurLiveBackdrop = isFloatingDock &&
+        !colors.isEditorial &&
+        !reducedMotion &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        backdropLayer != null
+    var trackOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+
+    val resolvedTrackBg = when {
+        !isFloatingDock -> Color.Transparent
+        colors.isEditorial -> colors.pillTrackBg
+        canBlurLiveBackdrop -> colors.pillTrackBg
+        colors.isDark -> Color(0xFF181B1F).copy(alpha = 0.86f)
+        else -> Color(0xFFFFFFFF).copy(alpha = 0.84f)
+    }
+    val resolvedTrackBorder = if (isFloatingDock) colors.pillTrackBorder else colors.border
+    val resolvedIndicatorColor = if (isFloatingDock) colors.pillIndicatorTop else colors.accentSoft
+    val drawFloatingShadow = isFloatingDock && !colors.isEditorial
+    val blurRadiusPx = with(density) { 18.dp.toPx() }
+    val backdropBlurEffect = remember(canBlurLiveBackdrop, blurRadiusPx) {
+        if (canBlurLiveBackdrop && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                AndroidRenderEffect.createBlurEffect(
+                    blurRadiusPx,
+                    blurRadiusPx,
+                    Shader.TileMode.CLAMP
+                ).asComposeRenderEffect()
+            }.getOrNull()
+        } else {
+            null
+        }
+    }
+
     Box(
         modifier = modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInRoot()
+                if (abs(pos.x - trackOriginInRoot.x) > 0.5f || abs(pos.y - trackOriginInRoot.y) > 0.5f) {
+                    trackOriginInRoot = pos
+                }
+            }
             .onSizeChanged { trackSize = it }
             .drawBehind {
-                if (colors.pillTrackHasShadow) {
-                    if (elevatedFloatingBar) {
-                        drawSoftCapsuleShadow(
-                            left = 0f,
-                            top = 0f,
-                            width = size.width,
-                            height = size.height,
-                            offsetY = 6.dp.toPx(),
-                            blurRadius = 16.dp.toPx(),
-                            color = Color(0xFF0F172A).copy(alpha = 0.10f)
-                        )
-                        drawSoftCapsuleShadow(
-                            left = 0f,
-                            top = 0f,
-                            width = size.width,
-                            height = size.height,
-                            offsetY = 1.5.dp.toPx(),
-                            blurRadius = 4.dp.toPx(),
-                            color = Color(0xFF0F172A).copy(alpha = 0.05f)
-                        )
-                    } else {
-                        drawSoftCapsuleShadow(
-                            left = 0f,
-                            top = 0f,
-                            width = size.width,
-                            height = size.height,
-                            offsetY = 2.dp.toPx(),
-                            blurRadius = 7.dp.toPx(),
-                            color = Color(0xFF0F172A).copy(alpha = 0.06f)
-                        )
-                        drawSoftCapsuleShadow(
-                            left = 0f,
-                            top = 0f,
-                            width = size.width,
-                            height = size.height,
-                            offsetY = 1.dp.toPx(),
-                            blurRadius = 2.dp.toPx(),
-                            color = Color(0xFF0F172A).copy(alpha = 0.04f)
-                        )
-                    }
+                if (drawFloatingShadow) {
+                    val ambientAlpha = if (colors.isDark) 0.34f else 0.10f
+                    val contactAlpha = if (colors.isDark) 0.22f else 0.05f
+                    val shadowTint = if (colors.isDark) Color.Black else Color(0xFF0F172A)
+                    drawSoftCapsuleShadow(
+                        left = 0f,
+                        top = 0f,
+                        width = size.width,
+                        height = size.height,
+                        offsetY = 6.dp.toPx(),
+                        blurRadius = 16.dp.toPx(),
+                        color = shadowTint.copy(alpha = ambientAlpha)
+                    )
+                    drawSoftCapsuleShadow(
+                        left = 0f,
+                        top = 0f,
+                        width = size.width,
+                        height = size.height,
+                        offsetY = 1.5.dp.toPx(),
+                        blurRadius = 4.dp.toPx(),
+                        color = shadowTint.copy(alpha = contactAlpha)
+                    )
                 }
             }
             .then(dragModifier)
     ) {
+        if (backdropBlurEffect != null && backdropLayer != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        clip = true
+                        shape = CircleShape
+                        renderEffect = backdropBlurEffect
+                    }
+                    .drawBehind {
+                        if (backdropLayer.size.width > 0 && backdropLayer.size.height > 0) {
+                            val dx = trackOriginInRoot.x - backdropOriginInRoot.x
+                            val dy = trackOriginInRoot.y - backdropOriginInRoot.y
+                            translate(left = -dx, top = -dy) {
+                                drawLayer(backdropLayer)
+                            }
+                        }
+                    }
+            )
+        }
         val shaderEffect = if (canUseAgslNow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runtimeShader?.let { shader ->
                 buildLiquidGlassRenderEffect(
@@ -665,21 +724,24 @@ internal fun BiliLiquidGlassPillTrack(
                             val trackRadius = trackH * 0.5f
 
                             if (trackW > 0f && trackH > 0f) {
-                                drawRoundRect(
-                                    color = colors.pillTrackBg,
-                                    topLeft = Offset(trackLeft, trackTop),
-                                    size = Size(trackW, trackH),
-                                    cornerRadius = CornerRadius(trackRadius, trackRadius)
-                                )
-                                if (colors.pillTrackHasShadow) {
+                                if (resolvedTrackBg.alpha > 0f) {
+                                    drawRoundRect(
+                                        color = resolvedTrackBg,
+                                        topLeft = Offset(trackLeft, trackTop),
+                                        size = Size(trackW, trackH),
+                                        cornerRadius = CornerRadius(trackRadius, trackRadius)
+                                    )
+                                }
+                                if (drawFloatingShadow) {
+                                    val sheenAlpha = if (colors.isDark) 0.18f else 0.85f
                                     drawRoundRect(
                                         brush = Brush.verticalGradient(
                                             colors = listOf(
-                                                Color.White.copy(alpha = 0.92f),
+                                                Color.White.copy(alpha = sheenAlpha),
                                                 Color.Transparent
                                             ),
                                             startY = trackTop + strokePx,
-                                            endY = trackTop + trackH * 0.35f
+                                            endY = trackTop + trackH * 0.38f
                                         ),
                                         topLeft = Offset(trackLeft + strokePx, trackTop + strokePx),
                                         size = Size(
@@ -694,7 +756,7 @@ internal fun BiliLiquidGlassPillTrack(
                                     )
                                 }
                                 drawRoundRect(
-                                    color = colors.pillTrackBorder,
+                                    color = resolvedTrackBorder,
                                     topLeft = Offset(trackLeft + strokePx * 0.5f, trackTop + strokePx * 0.5f),
                                     size = Size(
                                         width = (trackW - strokePx).coerceAtLeast(0f),
@@ -722,21 +784,23 @@ internal fun BiliLiquidGlassPillTrack(
                                         val h = halfH * 2f
                                         val r = min(w, h) * 0.5f
                                         drawRoundRect(
-                                            color = colors.pillIndicatorTop,
+                                            color = resolvedIndicatorColor,
                                             topLeft = Offset(left, top),
                                             size = Size(w, h),
                                             cornerRadius = CornerRadius(r, r)
                                         )
-                                        drawRoundRect(
-                                            color = colors.pillIndicatorBorder,
-                                            topLeft = Offset(left + strokePx * 0.5f, top + strokePx * 0.5f),
-                                            size = Size((w - strokePx).coerceAtLeast(0f), (h - strokePx).coerceAtLeast(0f)),
-                                            cornerRadius = CornerRadius(
-                                                (r - strokePx * 0.5f).coerceAtLeast(0f),
-                                                (r - strokePx * 0.5f).coerceAtLeast(0f)
-                                            ),
-                                            style = Stroke(width = strokePx)
-                                        )
+                                        if (colors.pillIndicatorBorder.alpha > 0f) {
+                                            drawRoundRect(
+                                                color = colors.pillIndicatorBorder,
+                                                topLeft = Offset(left + strokePx * 0.5f, top + strokePx * 0.5f),
+                                                size = Size((w - strokePx).coerceAtLeast(0f), (h - strokePx).coerceAtLeast(0f)),
+                                                cornerRadius = CornerRadius(
+                                                    (r - strokePx * 0.5f).coerceAtLeast(0f),
+                                                    (r - strokePx * 0.5f).coerceAtLeast(0f)
+                                                ),
+                                                style = Stroke(width = strokePx)
+                                            )
+                                        }
                                     } else {
                                         val flatAlpha = if (useAgslNow) (1f - glassProgress).coerceIn(0f, 1f) else 1f
                                         if (flatAlpha > 0.004f) {
@@ -761,8 +825,8 @@ internal fun BiliLiquidGlassPillTrack(
                                             val h = halfH * 2f
                                             val r = min(w, h) * 0.5f
                                             drawRoundRect(
-                                                color = colors.pillIndicatorTop.copy(
-                                                    alpha = colors.pillIndicatorTop.alpha * flatAlpha
+                                                color = resolvedIndicatorColor.copy(
+                                                    alpha = resolvedIndicatorColor.alpha * flatAlpha
                                                 ),
                                                 topLeft = Offset(left, top),
                                                 size = Size(w, h),

@@ -9,7 +9,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,8 +30,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,9 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
@@ -64,6 +67,7 @@ import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliSegmentOption
 import com.biliscript.android.ui.theme.BiliSegmentedControl
+import com.biliscript.android.ui.theme.BiliSlider
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.codeTextStyle
@@ -310,6 +314,7 @@ internal fun VoiceSearchSettingsPanel(
             ),
             selected = activeSegment,
             onSelect = { activeSegment = it },
+            backdropColor = colors.canvas,
             modifier = Modifier.testTag("settings_voice_search_segment")
         )
 
@@ -446,11 +451,12 @@ internal fun VoiceSearchSettingsPanel(
                                     Text(
                                         text = "$localMaxToolCalls 次",
                                         style = tabularNumberStyle(MaterialTheme.typography.titleMedium),
-                                        color = colors.accent,
+                                        color = colors.tintedAccentText,
                                         modifier = Modifier.testTag("settings_max_tool_calls_value")
                                     )
                                 }
-                                Slider(
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                                BiliSlider(
                                     value = localMaxToolCalls.toFloat(),
                                     onValueChange = { value ->
                                         localMaxToolCalls = value.roundToInt().coerceIn(1, 20)
@@ -464,11 +470,6 @@ internal fun VoiceSearchSettingsPanel(
                                     },
                                     valueRange = 1f..20f,
                                     steps = 18,
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = colors.accent,
-                                        activeTrackColor = colors.accent,
-                                        inactiveTrackColor = colors.surface3
-                                    ),
                                     modifier = Modifier.testTag("settings_max_tool_calls_slider")
                                 )
                             }
@@ -540,6 +541,8 @@ internal fun AppearanceSettingsPanel(
         }
 
         SettingsGroupCard(title = "阅读字号") {
+            val scaleFactor = localFontScale / 100f
+            val canReset = localFontScale != 100 || settings.readerFontSizeScale != 100
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -550,15 +553,56 @@ internal fun AppearanceSettingsPanel(
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.textPrimary
                 )
-                Text(
-                    text = "$localFontScale%",
-                    style = tabularNumberStyle(MaterialTheme.typography.titleMedium),
-                    color = colors.accent,
-                    modifier = Modifier.testTag("settings_font_scale_value")
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                ) {
+                    if (canReset) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .heightIn(min = BiliScriptTouchMin)
+                                .clip(RoundedCornerShape(BiliScriptRadius.pill))
+                                .clickable(role = Role.Button) {
+                                    localFontScale = 100
+                                    onUpdateSettings(JSONObject().put("readerFontSizeScale", 100))
+                                }
+                                .padding(horizontal = BiliScriptSpacing.sm)
+                                .testTag("settings_font_scale_reset")
+                        ) {
+                            Text(
+                                text = "重置",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                                color = colors.tintedAccentText
+                            )
+                        }
+                    }
+                    Text(
+                        text = "$localFontScale%",
+                        style = tabularNumberStyle(MaterialTheme.typography.titleMedium).copy(
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = colors.tintedAccentText,
+                        modifier = Modifier.testTag("settings_font_scale_value")
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
-            Slider(
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "注意力机制把每个词映射为查询、键与值，通过缩放点积计算上下文权重，让长视频的核心推导更易浏览。",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = (15f * scaleFactor).sp,
+                    lineHeight = (23f * scaleFactor).sp
+                ),
+                color = colors.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_font_scale_preview")
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            BiliSlider(
                 value = localFontScale.toFloat(),
                 onValueChange = { value ->
                     localFontScale = value.roundToInt().coerceIn(70, 130)
@@ -570,13 +614,9 @@ internal fun AppearanceSettingsPanel(
                 },
                 valueRange = 70f..130f,
                 steps = 11,
-                colors = SliderDefaults.colors(
-                    thumbColor = colors.accent,
-                    activeTrackColor = colors.accent,
-                    inactiveTrackColor = colors.surface3
-                ),
                 modifier = Modifier.testTag("settings_font_scale_slider")
             )
+            Spacer(modifier = Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -586,15 +626,6 @@ internal fun AppearanceSettingsPanel(
                     text = "70%",
                     style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
                     color = colors.textFaint
-                )
-                BiliSecondaryButton(
-                    text = "重置为 100%",
-                    enabled = localFontScale != 100 || settings.readerFontSizeScale != 100,
-                    onClick = {
-                        localFontScale = 100
-                        onUpdateSettings(JSONObject().put("readerFontSizeScale", 100))
-                    },
-                    modifier = Modifier.testTag("settings_font_scale_reset")
                 )
                 Text(
                     text = "130%",

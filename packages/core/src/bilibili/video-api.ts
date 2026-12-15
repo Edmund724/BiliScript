@@ -84,6 +84,7 @@ export interface VideoMeta {
   title: string;
   author: string;
   authorMid?: string;
+  coverUrl?: string;
   description: string;
   uploadDate: string;
   defaultCid: string;
@@ -325,6 +326,28 @@ function normalizePositiveId(value: unknown): string {
   return /^[1-9]\d*$/.test(digits) ? digits : "";
 }
 
+export function normalizeBiliCoverUrl(raw: unknown): string {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (!text) return "";
+  const candidate = text.startsWith("//")
+    ? `https:${text}`
+    : /^http:\/\//i.test(text)
+      ? `https://${text.slice("http://".length)}`
+      : text;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) {
+      return "";
+    }
+    if (!/(^|\.)(?:bilibili|hdslb)\.com$/i.test(parsed.hostname)) {
+      return "";
+    }
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
 function buildUgcVideoMeta(
   data: Record<string, unknown>,
   fallbackBvid: string,
@@ -332,6 +355,7 @@ function buildUgcVideoMeta(
 ): VideoMeta {
   const owner = asRecord(data.owner);
   const authorMid = normalizePositiveId(owner?.mid);
+  const coverUrl = normalizeBiliCoverUrl(data.pic);
   const pubdate = Number(data.pubdate || 0);
   const pages = Array.isArray(data.pages) ? data.pages : [];
   const upowerBlocked = isUpowerBlockedPayload(data);
@@ -347,6 +371,7 @@ function buildUgcVideoMeta(
     title: String(data.title || ""),
     author: String(owner?.name || ""),
     ...(authorMid ? { authorMid } : {}),
+    ...(coverUrl ? { coverUrl } : {}),
     description: String(data.desc || ""),
     uploadDate: pubdate > 0 ? formatLocalDate(pubdate * 1000) : "",
     defaultCid: data.cid ? String(data.cid) : "",
@@ -531,6 +556,7 @@ interface NormalizedSeasonEp {
   cid: string;
   part: string;
   shareCopy: string;
+  coverUrl: string;
   duration: number;
   pubTime: unknown;
   isPreview: boolean;
@@ -591,6 +617,7 @@ async function fetchSeasonMeta(
       cid: normalizePositiveId(ep.cid),
       part: isBangumi ? formatPgcEpisodePart(ep) : String(ep.title || "").trim(),
       shareCopy: isBangumi ? String(ep.share_copy || "").trim() : "",
+      coverUrl: normalizeBiliCoverUrl(ep.cover),
       duration: isBangumi ? normalizePgcDurationSec(ep.duration) : Number(ep.duration || 0) || 0,
       pubTime: isBangumi ? ep.pub_time : ep.release_date,
       isPreview,
@@ -619,6 +646,7 @@ async function fetchSeasonMeta(
   }
 
   const storageBvid = encodeBiliEpisodeStorageKey(target.kind, matched.epId);
+  const coverUrl = matched.coverUrl || normalizeBiliCoverUrl(root.cover);
   return {
     aid: matched.aid,
     bvid: matched.bvid,
@@ -631,6 +659,7 @@ async function fetchSeasonMeta(
     title: combineSeasonEpisodeTitle(seasonTitle, matched.part, matched.shareCopy),
     author: String(upInfo?.uname || "").trim(),
     ...(authorMid ? { authorMid } : {}),
+    ...(coverUrl ? { coverUrl } : {}),
     description: String((isBangumi ? root.evaluate : root.subtitle || brief?.content) || "").trim(),
     uploadDate: parsePublishDateText(isBangumi ? publish?.pub_time : "", matched.pubTime),
     defaultCid: matched.cid,

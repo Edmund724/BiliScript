@@ -28,10 +28,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -231,12 +231,10 @@ internal fun OnboardingScreen(
                 )
             }
 
-            // Bottom action bar
-            HorizontalDivider(color = colors.border, thickness = 1.dp)
+            // Bottom action bar cleanly integrated on canvas
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.card)
                     .navigationBarsPadding()
                     .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md),
@@ -414,37 +412,37 @@ private fun ReadingWaysStep() {
 
     BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
         ReadingWayRow(
-            icon = Icons.Rounded.ContentPaste,
+            icon = Icons.Outlined.ContentPaste,
             title = "伴读解析",
             description = "在「伴读」页输入或粘贴 B 站链接、短链或 BV/av 号，或从最近伴读继续阅读。"
         )
         HorizontalDivider(
-            color = colors.border,
-            thickness = 1.dp,
+            color = colors.divider,
+            thickness = 0.5.dp,
             modifier = Modifier.padding(vertical = BiliScriptSpacing.md)
         )
         ReadingWayRow(
-            icon = Icons.Rounded.ChatBubbleOutline,
+            icon = Icons.Outlined.ChatBubbleOutline,
             title = "对话提问与工具",
             description = "在「对话」页直接提问，可联动搜索视频、查看片单与检索字幕。"
         )
         HorizontalDivider(
-            color = colors.border,
-            thickness = 1.dp,
+            color = colors.divider,
+            thickness = 0.5.dp,
             modifier = Modifier.padding(vertical = BiliScriptSpacing.md)
         )
         ReadingWayRow(
-            icon = Icons.Rounded.BookmarkBorder,
+            icon = Icons.Outlined.BookmarkBorder,
             title = "我的片单与观看历史",
             description = "在「我」页登录 B 站，浏览历史记录、我的收藏与稍后再看并直接打开伴读。"
         )
         HorizontalDivider(
-            color = colors.border,
-            thickness = 1.dp,
+            color = colors.divider,
+            thickness = 0.5.dp,
             modifier = Modifier.padding(vertical = BiliScriptSpacing.md)
         )
         ReadingWayRow(
-            icon = Icons.Rounded.Share,
+            icon = Icons.Outlined.Share,
             title = "B 站分享半屏浮层",
             description = "在 B 站客户端分享视频给 BiliScript，不离开原应用即可半屏伴读。"
         )

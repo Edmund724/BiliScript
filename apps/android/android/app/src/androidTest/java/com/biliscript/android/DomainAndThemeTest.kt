@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -18,8 +19,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -43,15 +47,19 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliSegmentOption
 import com.biliscript.android.ui.theme.BiliSegmentedControl
+import com.biliscript.android.ui.theme.BiliSlider
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
+import com.biliscript.android.ui.theme.BiliSwitch
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.EditorialDarkColors
 import com.biliscript.android.ui.theme.EditorialLightColors
 import com.biliscript.android.ui.theme.FlymeDarkColors
 import com.biliscript.android.ui.theme.FlymeLightColors
 import com.biliscript.android.ui.theme.buildBiliScriptTypography
+import com.biliscript.android.ui.theme.cardRadius
+import com.biliscript.android.ui.theme.concentricRadius
 import com.biliscript.android.ui.theme.editorialQuoteStyle
 import com.biliscript.android.ui.theme.resolveBiliScriptColors
 import com.biliscript.android.ui.theme.resolveDarkTheme
@@ -560,6 +568,29 @@ class DomainAndThemeTest {
         assertEquals(Color(0xFFF66C6D), EditorialDarkColors.danger)
         // Flyme Light warn token matches amber-600 for WCAG AA contrast on white surfaces
         assertEquals(Color(0xFF945D10), FlymeLightColors.warn)
+        // Preserve soft 24dp card radius in Flyme and concentric radius helper
+        assertEquals(24.dp, FlymeLightColors.cardRadius)
+        assertEquals(24.dp, FlymeDarkColors.cardRadius)
+        assertEquals(18.dp, EditorialLightColors.cardRadius)
+        assertEquals(16.dp, concentricRadius(24.dp, 8.dp))
+        assertEquals(0.dp, concentricRadius(8.dp, 12.dp))
+
+        // WCAG AA (>= 4.5:1) contrast for tintedAccentText over accentSoft on both card and canvas across all 4 quadrants
+        fun wcagContrast(fg: Color, bg: Color): Double {
+            val l1 = fg.luminance().toDouble()
+            val l2 = bg.luminance().toDouble()
+            val lighter = maxOf(l1, l2)
+            val darker = minOf(l1, l2)
+            return (lighter + 0.05) / (darker + 0.05)
+        }
+        for (q in quadrants) {
+            val onCardBg = q.accentSoft.compositeOver(q.card)
+            val onCanvasBg = q.accentSoft.compositeOver(q.canvas)
+            val cardRatio = wcagContrast(q.tintedAccentText, onCardBg)
+            val canvasRatio = wcagContrast(q.tintedAccentText, onCanvasBg)
+            assertTrue("Expected tintedAccentText AA >= 4.5 on card, got $cardRatio", cardRatio >= 4.5)
+            assertTrue("Expected tintedAccentText AA >= 4.5 on canvas, got $canvasRatio", canvasRatio >= 4.5)
+        }
 
         // Theme mode resolution orthogonality
         assertFalse(resolveDarkTheme(ReaderThemeMode.LIGHT, systemDark = true))
@@ -658,33 +689,50 @@ class DomainAndThemeTest {
 
     @Test
     fun flymeLightLiquidGlassSegmentedControlUsesFrostedWhiteTrackAndSupportsDragAndTap() {
-        assertEquals(Color(0xFFFFFFFF).copy(alpha = 0.85f), FlymeLightColors.pillTrackBg)
+        assertEquals(Color(0xFFFFFFFF).copy(alpha = 0.54f), FlymeLightColors.pillTrackBg)
         assertTrue(FlymeLightColors.pillTrackHasShadow)
         assertFalse(FlymeDarkColors.pillTrackHasShadow)
         assertFalse(EditorialLightColors.pillTrackHasShadow)
         assertFalse(EditorialDarkColors.pillTrackHasShadow)
-        assertEquals(Color(0xFF0F172A).copy(alpha = 0.08f), FlymeLightColors.pillIndicatorTop)
+        assertEquals(Color(0xFFFFFFFF), EditorialLightColors.pillTrackBg)
+        assertEquals(Color(0xFF0F172A).copy(alpha = 0.06f), FlymeLightColors.pillIndicatorTop)
         assertEquals(Color.Transparent, FlymeLightColors.pillIndicatorBorder)
-        assertEquals(Color(0xFFFFFFFF).copy(alpha = 0.13f), FlymeDarkColors.pillIndicatorTop)
+        assertEquals(Color(0xFFFFFFFF).copy(alpha = 0.12f), FlymeDarkColors.pillIndicatorTop)
         assertEquals(Color.Transparent, FlymeDarkColors.pillIndicatorBorder)
 
         var selectedTab by mutableStateOf("subtitles")
+        var sliderVal by mutableStateOf(100f)
+        var switchVal by mutableStateOf(false)
 
         composeRule.setContent {
             BiliScriptTheme(
                 mode = ReaderThemeMode.LIGHT,
                 palette = ReaderPalette.FLYME
             ) {
-                BiliSegmentedControl(
-                    options = listOf(
-                        BiliSegmentOption("subtitles", "字幕"),
-                        BiliSegmentOption("overview", "概览"),
-                        BiliSegmentOption("chat", "对话")
-                    ),
-                    selected = selectedTab,
-                    onSelect = { selectedTab = it },
-                    modifier = Modifier.testTag("liquid_glass_segmented")
-                )
+                Column {
+                    BiliSegmentedControl(
+                        options = listOf(
+                            BiliSegmentOption("subtitles", "字幕"),
+                            BiliSegmentOption("overview", "概览"),
+                            BiliSegmentOption("chat", "对话")
+                        ),
+                        selected = selectedTab,
+                        onSelect = { selectedTab = it },
+                        modifier = Modifier.testTag("liquid_glass_segmented")
+                    )
+                    BiliSlider(
+                        value = sliderVal,
+                        onValueChange = { sliderVal = it },
+                        valueRange = 70f..130f,
+                        steps = 11,
+                        modifier = Modifier.testTag("bili_slider_test")
+                    )
+                    BiliSwitch(
+                        checked = switchVal,
+                        onCheckedChange = { switchVal = it },
+                        modifier = Modifier.testTag("bili_switch_test")
+                    )
+                }
             }
         }
 
@@ -702,6 +750,20 @@ class DomainAndThemeTest {
         composeRule.onNodeWithText("概览").performClick()
         composeRule.waitForIdle()
         assertEquals("overview", selectedTab)
+
+        composeRule.onNodeWithTag("bili_slider_test")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(44.dp)
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(115f) }
+        composeRule.waitForIdle()
+        assertEquals(115f, sliderVal, 0.01f)
+
+        composeRule.onNodeWithTag("bili_switch_test")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+        composeRule.waitForIdle()
+        assertTrue(switchVal)
     }
 
     @Test

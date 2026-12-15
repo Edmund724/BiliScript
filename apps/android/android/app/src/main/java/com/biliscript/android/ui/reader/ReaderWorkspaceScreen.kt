@@ -27,8 +27,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.outlined.CloseFullscreen
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.History
@@ -37,6 +44,7 @@ import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +84,7 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.openPlayer
 import com.biliscript.android.playbackUri
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.chat.ChatFloatingMenu
 import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
@@ -780,7 +789,8 @@ internal fun ReaderWorkspaceContent(
                                 BiliSegmentedControl(
                                     options = stackedTabOptions,
                                     selected = stackedSelectedTab,
-                                    onSelect = onSelectTab
+                                    onSelect = onSelectTab,
+                                    backdropColor = colors.canvas
                                 )
                             }
                         }
@@ -1058,6 +1068,9 @@ private fun ReaderTopHeaderBar(
     applyStatusBarPadding: Boolean
 ) {
     val colors = BiliScriptTheme.colors
+    var moreMenuOpen by remember { mutableStateOf(false) }
+    val hasOverflowItems = showNotesAction || onToggleSheetFullscreen != null || onTransferToMain != null || true
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1076,15 +1089,15 @@ private fun ReaderTopHeaderBar(
                 modifier = Modifier.testTag("reader_back_button")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                     contentDescription = null
                 )
             }
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
-                textAlign = TextAlign.Center,
+                textAlign = TextAlign.Start,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -1102,41 +1115,112 @@ private fun ReaderTopHeaderBar(
                 onClick = onOpenBilibili,
                 contentDescription = "在 B 站打开",
                 enabled = canOpenBilibili,
-                tint = colors.accent,
+                tint = colors.tintedAccentText,
                 modifier = Modifier.testTag("reader_open_bilibili_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null
+                    imageVector = Icons.Outlined.SmartDisplay,
+                    contentDescription = null,
+                    modifier = Modifier.size(21.dp)
                 )
             }
-            if (showNotesAction) {
-                BiliTouchIconButton(
-                    onClick = onOpenNotes,
-                    contentDescription = "笔记",
-                    enabled = canOpenBilibili,
-                    modifier = Modifier.testTag("reader_notes_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.EditNote,
-                        contentDescription = null
-                    )
+            if (hasOverflowItems) {
+                Box {
+                    BiliTouchIconButton(
+                        onClick = { moreMenuOpen = true },
+                        contentDescription = "更多操作",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.testTag("reader_more_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreVert,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    ChatFloatingMenu(
+                        expanded = moreMenuOpen,
+                        onDismissRequest = { moreMenuOpen = false },
+                        preferEndAligned = true,
+                        cornerRadius = if (colors.isEditorial) 14.dp else 18.dp
+                    ) {
+                        if (showNotesAction) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "笔记与摘录",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (canOpenBilibili) colors.textPrimary else colors.textFaint
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.EditNote,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                enabled = canOpenBilibili,
+                                onClick = {
+                                    moreMenuOpen = false
+                                    onOpenNotes()
+                                },
+                                modifier = Modifier.testTag("reader_notes_button")
+                            )
+                        }
+                        if (onToggleSheetFullscreen != null || onTransferToMain != null) {
+                            val label = when {
+                                onToggleSheetFullscreen != null && sheetIsFullscreen -> "收起到 70%"
+                                onToggleSheetFullscreen != null -> "展开全屏"
+                                else -> "在主应用全屏打开"
+                            }
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (sheetIsFullscreen) Icons.Outlined.CloseFullscreen else Icons.Outlined.OpenInFull,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    moreMenuOpen = false
+                                    (onToggleSheetFullscreen ?: onTransferToMain)?.invoke()
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "设置",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textPrimary
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                moreMenuOpen = false
+                                onOpenSettings()
+                            },
+                            modifier = Modifier.testTag("reader_settings_button")
+                        )
+                    }
                 }
-            }
-            SheetFullscreenOrTransferButton(
-                sheetIsFullscreen = sheetIsFullscreen,
-                onToggleSheetFullscreen = onToggleSheetFullscreen,
-                onTransferToMain = onTransferToMain
-            )
-            BiliTouchIconButton(
-                onClick = onOpenSettings,
-                contentDescription = "设置",
-                modifier = Modifier.testTag("reader_settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = null
-                )
             }
         }
     }
@@ -1212,7 +1296,8 @@ private fun UltraShortMergedHeaderBar(
                     selected = activeTab,
                     onSelect = onSelectTab,
                     fillWidth = false,
-                    compact = true
+                    compact = true,
+                    backdropColor = colors.canvas
                 )
                 if (showTitle) {
                     Text(
@@ -1361,10 +1446,11 @@ private fun WideDualPaneBody(
                     .testTag("reader_wide_left_pane")
             ) {
                 if (includeChatTab) {
+                    val paneHeaderBg = if (!colors.isEditorial && !colors.isDark) colors.canvas else colors.card
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(if (!colors.isEditorial && !colors.isDark) colors.canvas else colors.card)
+                            .background(paneHeaderBg)
                             .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
                     ) {
                         BiliSegmentedControl(
@@ -1373,7 +1459,8 @@ private fun WideDualPaneBody(
                                 BiliSegmentOption(READER_TAB_OVERVIEW, "概览")
                             ),
                             selected = leftTab,
-                            onSelect = onSelectLeftTab
+                            onSelect = onSelectLeftTab,
+                            backdropColor = paneHeaderBg
                         )
                     }
                     HorizontalDivider(color = colors.border, thickness = 1.dp)
@@ -1434,10 +1521,11 @@ private fun WideDualPaneBody(
                     .fillMaxHeight()
                     .testTag("reader_wide_right_pane")
             ) {
+                val rightHeaderBg = if (!colors.isEditorial && !colors.isDark) colors.canvas else colors.card
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (!colors.isEditorial && !colors.isDark) colors.canvas else colors.card)
+                        .background(rightHeaderBg)
                         .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
                 ) {
                     BiliSegmentedControl(
@@ -1453,7 +1541,8 @@ private fun WideDualPaneBody(
                             )
                         },
                         selected = effectiveRightTab,
-                        onSelect = onSelectRightTab
+                        onSelect = onSelectRightTab,
+                        backdropColor = rightHeaderBg
                     )
                 }
                 HorizontalDivider(color = colors.border, thickness = 1.dp)

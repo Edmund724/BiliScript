@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.navigation
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,21 +29,34 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SmartDisplay
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -50,6 +64,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.UnifiedChatController
@@ -61,9 +76,13 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.android.ui.theme.LiquidGlassTrackVariant
+import kotlin.math.abs
 import org.json.JSONObject
 
 private val WIDE_NAVIGATION_BREAKPOINT = 600.dp
+
+internal val LocalBottomOverlayPadding = staticCompositionLocalOf<Dp> { 0.dp }
 
 @Composable
 internal fun MainTabShell(
@@ -142,22 +161,83 @@ internal fun MainTabShell(
                             .fillMaxHeight()
                             .navigationBarsPadding()
                     ) {
-                        ActiveTabBody()
+                        CompositionLocalProvider(LocalBottomOverlayPadding provides 0.dp) {
+                            ActiveTabBody()
+                        }
                     }
                 }
             } else {
-                Column(modifier = Modifier.fillMaxSize()) {
+                val contentLayer = rememberGraphicsLayer()
+                var shellOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+                var dockHeightPx by remember { mutableIntStateOf(0) }
+                val measuredDockDp = if (dockHeightPx > 0) {
+                    with(density) { dockHeightPx.toDp() }
+                } else {
+                    84.dp
+                }
+                val bottomOverlayPad = if (imeVisible) 0.dp else measuredDockDp
+                val recordLiveBackdrop = !colors.isEditorial &&
+                    !imeVisible &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { coords ->
+                            val pos = coords.positionInRoot()
+                            if (abs(pos.x - shellOriginInRoot.x) > 0.5f || abs(pos.y - shellOriginInRoot.y) > 0.5f) {
+                                shellOriginInRoot = pos
+                            }
+                        }
+                ) {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
+                            .drawWithContent {
+                                if (recordLiveBackdrop) {
+                                    contentLayer.record {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                    drawLayer(contentLayer)
+                                } else {
+                                    drawContent()
+                                }
+                            }
                     ) {
-                        ActiveTabBody()
+                        CompositionLocalProvider(LocalBottomOverlayPadding provides bottomOverlayPad) {
+                            ActiveTabBody()
+                        }
                     }
                     if (!imeVisible) {
+                        if (!colors.isEditorial) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .height(36.dp)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                colors.canvas.copy(alpha = 0.88f)
+                                            )
+                                        )
+                                    )
+                            )
+                        }
                         MainBottomNavigationBar(
                             selectedTab = selectedTab,
-                            onSelectTab = onSelectTab
+                            onSelectTab = onSelectTab,
+                            backdropLayer = if (recordLiveBackdrop) contentLayer else null,
+                            backdropOriginInRoot = shellOriginInRoot,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .onSizeChanged { size ->
+                                    if (size.height > 0 && size.height != dockHeightPx) {
+                                        dockHeightPx = size.height
+                                    }
+                                }
                         )
                     }
                 }
@@ -166,10 +246,10 @@ internal fun MainTabShell(
     }
 }
 
-private fun MainTab.icon(selected: Boolean): ImageVector = when (this) {
-    MainTab.COMPANION -> if (selected) Icons.Rounded.SmartDisplay else Icons.Outlined.SmartDisplay
-    MainTab.CHAT -> if (selected) Icons.Rounded.Forum else Icons.Outlined.Forum
-    MainTab.ME -> if (selected) Icons.Rounded.Person else Icons.Outlined.Person
+private fun MainTab.icon(): ImageVector = when (this) {
+    MainTab.COMPANION -> Icons.Outlined.SmartDisplay
+    MainTab.CHAT -> Icons.Outlined.Forum
+    MainTab.ME -> Icons.Outlined.Person
 }
 
 private fun MainTab.testTagName(): String = when (this) {
@@ -181,15 +261,25 @@ private fun MainTab.testTagName(): String = when (this) {
 @Composable
 private fun MainBottomNavigationBar(
     selectedTab: MainTab,
-    onSelectTab: (MainTab) -> Unit
+    onSelectTab: (MainTab) -> Unit,
+    backdropLayer: GraphicsLayer?,
+    backdropOriginInRoot: Offset,
+    modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
     val entries = MainTab.entries
     val selectedIndex = entries.indexOf(selectedTab).coerceAtLeast(0)
 
     BoxWithConstraints(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (colors.isEditorial) {
+                    Modifier.background(colors.canvas)
+                } else {
+                    Modifier
+                }
+            )
             .navigationBarsPadding()
             .padding(top = 6.dp, bottom = 10.dp)
             .testTag("main_bottom_nav"),
@@ -209,8 +299,11 @@ private fun MainBottomNavigationBar(
             outerPadding = 4.dp,
             slotGap = 2.dp,
             elevatedFloatingBar = true,
+            variant = LiquidGlassTrackVariant.FLOATING_DOCK,
             contentHalfHeight = 17.dp,
-            backdropColor = colors.canvas
+            backdropColor = colors.canvas,
+            backdropLayer = backdropLayer,
+            backdropOriginInRoot = backdropOriginInRoot
         ) { index, visuallyActive, onTap ->
             val tab = entries[index]
             val isSelected = tab == selectedTab
@@ -234,7 +327,11 @@ private fun FloatingBottomNavItem(
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
-    val iconTint = if (visuallyActive) colors.accent else colors.pillInactiveText
+    val iconTint = if (visuallyActive) {
+        if (colors.isEditorial) colors.tintedAccentText else colors.accent
+    } else {
+        colors.pillInactiveText
+    }
     val labelColor = if (visuallyActive) colors.pillActiveText else colors.pillInactiveText
 
     Column(
@@ -254,7 +351,7 @@ private fun FloatingBottomNavItem(
         verticalArrangement = Arrangement.Center
     ) {
         Icon(
-            imageVector = tab.icon(visuallyActive),
+            imageVector = tab.icon(),
             contentDescription = tab.label,
             tint = iconTint,
             modifier = Modifier.size(21.dp)
@@ -339,7 +436,7 @@ private fun MainTabNavItem(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = tab.icon(selected),
+                imageVector = tab.icon(),
                 contentDescription = tab.label,
                 tint = contentColor,
                 modifier = Modifier.size(22.dp)

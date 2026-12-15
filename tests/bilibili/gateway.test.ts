@@ -12,7 +12,10 @@ import {
   resolveVideoPageFromMeta
 } from "../../apps/extension/src/bilibili/gateway.js";
 import { buildSubtitleInfoRequests } from "@biliscript/core/bilibili/bili-api-shared";
-import { resolveBiliSubtitleAccessBlocker } from "@biliscript/core/bilibili/video-api";
+import {
+  normalizeBiliCoverUrl,
+  resolveBiliSubtitleAccessBlocker
+} from "@biliscript/core/bilibili/video-api";
 import { clipState } from "../../packages/reader/src/core/state.js";
 import { formatLocalDate } from "@biliscript/core/shared/utils";
 
@@ -896,5 +899,66 @@ describe("免 bvid 字幕请求与热评路由契约", () => {
     clipState.setEpId("");
     clipState.setBvid("BV17x411w7KC");
     expect(resolveCurrentHotCommentTarget()).toEqual({ oid: 170001, replyType: 1 });
+  });
+
+  it("视频封面 coverUrl：规范化 https 与白名单校验，兼容 UGC 与番剧/课程封面", async () => {
+    expect(normalizeBiliCoverUrl("http://i0.hdslb.com/bfs/archive/a.jpg")).toBe(
+      "https://i0.hdslb.com/bfs/archive/a.jpg"
+    );
+    expect(normalizeBiliCoverUrl("//i1.hdslb.com/bfs/archive/b.png")).toBe(
+      "https://i1.hdslb.com/bfs/archive/b.png"
+    );
+    expect(normalizeBiliCoverUrl("https://evil.example.com/a.jpg")).toBe("");
+    expect(normalizeBiliCoverUrl("https://i0.hdslb.com:8443/a.jpg")).toBe("");
+
+    const ugcTransport = fakeTransport([
+      [
+        "x/web-interface/view",
+        {
+          code: 0,
+          data: {
+            aid: 101,
+            bvid: "BV1cover0001",
+            title: "封面稿件",
+            pic: "http://i0.hdslb.com/bfs/archive/ugc.jpg",
+            owner: { name: "UP" }
+          }
+        }
+      ],
+      ["x/tag/archive/tags", { code: 0, data: [] }]
+    ]);
+    const ugcMeta = await fetchVideoMeta(ugcTransport, "BV1cover0001");
+    expect(ugcMeta.coverUrl).toBe("https://i0.hdslb.com/bfs/archive/ugc.jpg");
+
+    const seasonTransport = fakeTransport([
+      [
+        "pgc/view/web/season",
+        {
+          code: 0,
+          result: {
+            season_id: 200,
+            season_title: "测试番剧",
+            cover: "//i0.hdslb.com/bfs/bangumi/season.jpg",
+            episodes: [
+              { id: 301, aid: 1, cid: 2, title: "1", cover: "http://i1.hdslb.com/bfs/bangumi/ep1.jpg" },
+              { id: 302, aid: 3, cid: 4, title: "2", cover: "https://untrusted.test/x.jpg" }
+            ]
+          }
+        }
+      ]
+    ]);
+    const epCoverMeta = await fetchBiliTargetMeta(seasonTransport, {
+      kind: "bangumi",
+      targetType: "ep",
+      id: "301"
+    });
+    expect(epCoverMeta.coverUrl).toBe("https://i1.hdslb.com/bfs/bangumi/ep1.jpg");
+
+    const seasonFallbackMeta = await fetchBiliTargetMeta(seasonTransport, {
+      kind: "bangumi",
+      targetType: "ep",
+      id: "302"
+    });
+    expect(seasonFallbackMeta.coverUrl).toBe("https://i0.hdslb.com/bfs/bangumi/season.jpg");
   });
 });

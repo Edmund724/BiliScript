@@ -30,20 +30,18 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -76,7 +74,10 @@ import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliSeamlessTopBar
+import com.biliscript.android.ui.theme.BiliStatusDot
+import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
+import com.biliscript.android.ui.theme.BiliSwitch
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliFormFieldColors
 import com.biliscript.android.ui.theme.codeTextStyle
@@ -102,7 +103,7 @@ internal fun SettingsTopBar(
                 modifier = if (backTestTag != null) Modifier.testTag(backTestTag) else Modifier
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                     contentDescription = null
                 )
             }
@@ -136,8 +137,8 @@ internal fun SettingsGroupCard(
 @Composable
 internal fun SettingsDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
-        color = BiliScriptTheme.colors.border,
-        thickness = 1.dp,
+        color = BiliScriptTheme.colors.divider,
+        thickness = 0.5.dp,
         modifier = modifier.padding(vertical = BiliScriptSpacing.md)
     )
 }
@@ -145,12 +146,12 @@ internal fun SettingsDivider(modifier: Modifier = Modifier) {
 @Composable
 internal fun SettingsRowDivider(
     modifier: Modifier = Modifier,
-    startIndent: Dp = 58.dp,
-    endIndent: Dp = BiliScriptSpacing.xl
+    startIndent: Dp = 52.dp,
+    endIndent: Dp = BiliScriptSpacing.lg
 ) {
     HorizontalDivider(
-        color = BiliScriptTheme.colors.border,
-        thickness = 1.dp,
+        color = BiliScriptTheme.colors.divider,
+        thickness = 0.5.dp,
         modifier = modifier.padding(start = startIndent, end = endIndent)
     )
 }
@@ -170,22 +171,22 @@ internal fun SettingsEntryRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 76.dp)
+            .heightIn(min = 64.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = BiliScriptSpacing.xl, vertical = 18.dp),
+            .padding(horizontal = BiliScriptSpacing.lg, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (enabled) colors.textPrimary else colors.textFaint,
-            modifier = Modifier.size(22.dp)
+            tint = if (enabled) colors.textSecondary else colors.textFaint,
+            modifier = Modifier.size(21.dp)
         )
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
                 text = title,
@@ -209,17 +210,23 @@ internal fun SettingsEntryRow(
             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
         ) {
             if (statusText.isNotBlank()) {
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (enabled) colors.textSecondary else colors.textFaint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End
-                )
+                val showDot = statusText.startsWith("已") || statusText.startsWith("未")
+                if (showDot) {
+                    val tone = if (statusText.startsWith("已")) BiliStatusTone.SUCCESS else BiliStatusTone.NEUTRAL
+                    BiliStatusDot(label = statusText, tone = tone)
+                } else {
+                    Text(
+                        text = statusText,
+                        style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                        color = if (enabled) colors.textSecondary else colors.textFaint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End
+                    )
+                }
             }
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
                 tint = colors.textFaint,
                 modifier = Modifier.size(20.dp)
@@ -287,7 +294,7 @@ internal fun SettingsCollapsibleCard(
                     )
                 }
                 Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
                     contentDescription = null,
                     tint = colors.textFaint,
                     modifier = Modifier
@@ -302,7 +309,7 @@ internal fun SettingsCollapsibleCard(
             exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                HorizontalDivider(color = colors.border, thickness = 1.dp)
+                HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -353,22 +360,10 @@ internal fun SettingsToggleRow(
                 )
             }
         }
-        Switch(
+        BiliSwitch(
             checked = checked,
             onCheckedChange = null,
-            enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.onAccent,
-                checkedTrackColor = colors.accent,
-                checkedBorderColor = Color.Transparent,
-                uncheckedThumbColor = colors.textSecondary,
-                uncheckedTrackColor = colors.surface3,
-                uncheckedBorderColor = colors.border,
-                disabledCheckedThumbColor = colors.textFaint,
-                disabledCheckedTrackColor = colors.surface3,
-                disabledUncheckedThumbColor = colors.textFaint,
-                disabledUncheckedTrackColor = colors.surface2
-            )
+            enabled = enabled
         )
     }
 }
@@ -429,12 +424,12 @@ internal fun <T> SettingsPickerRow(
                 } else {
                     MaterialTheme.typography.bodyMedium
                 },
-                color = if (enabled) colors.accent else colors.textFaint,
+                color = if (enabled) colors.tintedAccentText else colors.textFaint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
                 tint = colors.textFaint,
                 modifier = Modifier.size(18.dp)
@@ -523,9 +518,9 @@ internal fun <T> SettingsOptionPickerDialog(
                         }
                         if (isSelected) {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
+                                imageVector = Icons.Outlined.Check,
                                 contentDescription = null,
-                                tint = colors.accent,
+                                tint = colors.tintedAccentText,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -665,7 +660,7 @@ internal fun SettingsTextField(
                         enabled = enabled
                     ) {
                         Icon(
-                            imageVector = if (secretVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            imageVector = if (secretVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )

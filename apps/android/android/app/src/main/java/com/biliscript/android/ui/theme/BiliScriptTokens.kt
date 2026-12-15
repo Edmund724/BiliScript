@@ -21,6 +21,7 @@ internal data class BiliScriptColors(
     val accent: Color,
     val onAccent: Color,
     val timeAccent: Color,
+    val tintedAccentText: Color,
     val accentSoft: Color,
     val success: Color,
     val warn: Color,
@@ -38,7 +39,10 @@ internal data class BiliScriptColors(
     val pillInactiveText: Color,
     val isEditorial: Boolean,
     val isDark: Boolean
-)
+) {
+    val divider: Color
+        get() = border.copy(alpha = (border.alpha * 0.78f).coerceAtLeast(0.06f))
+}
 
 internal val FlymeLightColors = BiliScriptColors(
     canvas = Color(0xFFF3F5F7),
@@ -54,18 +58,19 @@ internal val FlymeLightColors = BiliScriptColors(
     accent = Color(0xFF006CD8),
     onAccent = Color(0xFFFFFFFF),
     timeAccent = Color(0xFF185FB7),
-    accentSoft = Color(0xFF006CD8).copy(alpha = 0.10f),
+    tintedAccentText = Color(0xFF185FB7),
+    accentSoft = Color(0xFF006CD8).copy(alpha = 0.12f),
     success = Color(0xFF1A7533),
     warn = Color(0xFF945D10),
     warnSoft = Color(0xFF945D10).copy(alpha = 0.14f),
     danger = Color(0xFFBE2A27),
     dangerSoft = Color(0xFFBE2A27).copy(alpha = 0.14f),
     scrim = Color(0xFF14100C).copy(alpha = 0.28f),
-    pillTrackBg = Color(0xFFFFFFFF).copy(alpha = 0.85f),
+    pillTrackBg = Color(0xFFFFFFFF).copy(alpha = 0.54f),
     pillTrackBorder = Color(0xFF0F172A).copy(alpha = 0.08f),
     pillTrackHasShadow = true,
-    pillIndicatorTop = Color(0xFF0F172A).copy(alpha = 0.08f),
-    pillIndicatorBottom = Color(0xFF0F172A).copy(alpha = 0.08f),
+    pillIndicatorTop = Color(0xFF0F172A).copy(alpha = 0.06f),
+    pillIndicatorBottom = Color(0xFF0F172A).copy(alpha = 0.06f),
     pillIndicatorBorder = Color.Transparent,
     pillActiveText = Color(0xFF14171C),
     pillInactiveText = Color(0xFF4E5359),
@@ -87,6 +92,7 @@ internal val FlymeDarkColors = BiliScriptColors(
     accent = Color(0xFF3D9BFF),
     onAccent = Color(0xFF0F1215),
     timeAccent = Color(0xFF3D9BFF),
+    tintedAccentText = Color(0xFF8BBFF8),
     accentSoft = Color(0xFF3D9BFF).copy(alpha = 0.16f),
     success = Color(0xFF60BC71),
     warn = Color(0xFFEEA023),
@@ -94,11 +100,11 @@ internal val FlymeDarkColors = BiliScriptColors(
     danger = Color(0xFFF16461),
     dangerSoft = Color(0xFFF16461).copy(alpha = 0.20f),
     scrim = Color(0xFF14100C).copy(alpha = 0.44f),
-    pillTrackBg = Color(0xFFFFFFFF).copy(alpha = 0.06f),
-    pillTrackBorder = Color(0xFFFFFFFF).copy(alpha = 0.09f),
+    pillTrackBg = Color(0xFF181B1F).copy(alpha = 0.60f),
+    pillTrackBorder = Color(0xFFFFFFFF).copy(alpha = 0.12f),
     pillTrackHasShadow = false,
-    pillIndicatorTop = Color(0xFFFFFFFF).copy(alpha = 0.13f),
-    pillIndicatorBottom = Color(0xFFFFFFFF).copy(alpha = 0.13f),
+    pillIndicatorTop = Color(0xFFFFFFFF).copy(alpha = 0.12f),
+    pillIndicatorBottom = Color(0xFFFFFFFF).copy(alpha = 0.12f),
     pillIndicatorBorder = Color.Transparent,
     pillActiveText = Color(0xFFEAECEF),
     pillInactiveText = Color(0xFFABB0B6),
@@ -112,7 +118,7 @@ internal val EditorialLightColors = BiliScriptColors(
     surface3 = Color(0xFFE8E6DC),
     card = Color(0xFFFFFFFF),
     elevated = Color(0xFFFFFFFF),
-    border = Color(0xFF141413).copy(alpha = 0.09f),
+    border = Color(0xFF141413).copy(alpha = 0.10f),
     hoverFill = Color(20, 20, 19).copy(alpha = 0.06f),
     textPrimary = Color(0xFF141413),
     textSecondary = Color(0xFF4A4945),
@@ -120,20 +126,21 @@ internal val EditorialLightColors = BiliScriptColors(
     accent = Color(0xFFB85332),
     onAccent = Color(0xFFFFFFFF),
     timeAccent = Color(0xFFAE4D2E),
-    accentSoft = Color(0xFFB85332).copy(alpha = 0.12f),
+    tintedAccentText = Color(0xFFA64628),
+    accentSoft = Color(0xFFB85332).copy(alpha = 0.11f),
     success = Color(0xFF4B6B51),
     warn = Color(0xFF945D10),
     warnSoft = Color(0xFF945D10).copy(alpha = 0.16f),
     danger = Color(0xFFBE2A27),
     dangerSoft = Color(0xFFBE2A27).copy(alpha = 0.14f),
     scrim = Color(0xFF14100C).copy(alpha = 0.28f),
-    pillTrackBg = Color(0xFFE8E6DC),
-    pillTrackBorder = Color(0xFF141413).copy(alpha = 0.09f),
+    pillTrackBg = Color(0xFFFFFFFF),
+    pillTrackBorder = Color(0xFF141413).copy(alpha = 0.10f),
     pillTrackHasShadow = false,
-    pillIndicatorTop = Color(0xFFFFFFFF),
-    pillIndicatorBottom = Color(0xFFFFFFFF),
-    pillIndicatorBorder = Color(0xFF141413).copy(alpha = 0.09f),
-    pillActiveText = Color(0xFF141413),
+    pillIndicatorTop = Color(0xFFB85332).copy(alpha = 0.11f),
+    pillIndicatorBottom = Color(0xFFB85332).copy(alpha = 0.11f),
+    pillIndicatorBorder = Color.Transparent,
+    pillActiveText = Color(0xFFA64628),
     pillInactiveText = Color(0xFF4A4945),
     isEditorial = true,
     isDark = false
@@ -145,7 +152,7 @@ internal val EditorialDarkColors = BiliScriptColors(
     surface3 = Color(0xFF383733),
     card = Color(0xFF30302E),
     elevated = Color(0xFF383733),
-    border = Color(0xFFF0EEE6).copy(alpha = 0.11f),
+    border = Color(0xFFF0EEE6).copy(alpha = 0.12f),
     hoverFill = Color(240, 238, 230).copy(alpha = 0.08f),
     textPrimary = Color(0xFFF0EEE6),
     textSecondary = Color(0xFFC2C0B6),
@@ -153,6 +160,7 @@ internal val EditorialDarkColors = BiliScriptColors(
     accent = Color(0xFFE4886A),
     onAccent = Color(0xFF262624),
     timeAccent = Color(0xFFE4886A),
+    tintedAccentText = Color(0xFFE9B6A2),
     accentSoft = Color(0xFFE4886A).copy(alpha = 0.16f),
     success = Color(0xFF8FAE94),
     warn = Color(0xFFE4886A),
@@ -161,12 +169,12 @@ internal val EditorialDarkColors = BiliScriptColors(
     dangerSoft = Color(0xFFF66C6D).copy(alpha = 0.20f),
     scrim = Color(0xFF14100C).copy(alpha = 0.44f),
     pillTrackBg = Color(0xFF30302E),
-    pillTrackBorder = Color(0xFFF0EEE6).copy(alpha = 0.11f),
+    pillTrackBorder = Color(0xFFF0EEE6).copy(alpha = 0.12f),
     pillTrackHasShadow = false,
-    pillIndicatorTop = Color(0xFF383733),
-    pillIndicatorBottom = Color(0xFF383733),
-    pillIndicatorBorder = Color(0xFFF0EEE6).copy(alpha = 0.11f),
-    pillActiveText = Color(0xFFF0EEE6),
+    pillIndicatorTop = Color(0xFFE4886A).copy(alpha = 0.16f),
+    pillIndicatorBottom = Color(0xFFE4886A).copy(alpha = 0.16f),
+    pillIndicatorBorder = Color.Transparent,
+    pillActiveText = Color(0xFFE9B6A2),
     pillInactiveText = Color(0xFFC2C0B6),
     isEditorial = true,
     isDark = true
@@ -199,6 +207,9 @@ internal val BiliScriptColors.inputRadius: Dp
 
 internal val BiliScriptColors.multilineInputRadius: Dp
     get() = if (isEditorial) BiliScriptRadius.lg else BiliScriptRadius.xl
+
+internal fun concentricRadius(outer: Dp, inset: Dp): Dp =
+    (outer - inset).coerceAtLeast(0.dp)
 
 internal object BiliScriptSpacing {
     val xs: Dp = 4.dp

@@ -18,6 +18,12 @@ internal class UiBootstrapPrefs(context: Context) {
         onboarded = prefs.getBoolean(KEY_ONBOARDED, false)
     )
 
+    fun readHomeBookshelfView(): Boolean = prefs.getBoolean(KEY_HOME_BOOKSHELF_VIEW, true)
+
+    fun writeHomeBookshelfView(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HOME_BOOKSHELF_VIEW, enabled).apply()
+    }
+
     fun syncFromSettingsJson(json: String) {
         val obj = runCatching { JSONObject(json) }.getOrNull() ?: return
         syncFromSettings(obj)
@@ -59,5 +65,6 @@ internal class UiBootstrapPrefs(context: Context) {
         private const val KEY_THEME = "readerTheme"
         private const val KEY_PALETTE = "readerPalette"
         private const val KEY_ONBOARDED = "onboarded"
+        private const val KEY_HOME_BOOKSHELF_VIEW = "homeBookshelfView"
     }
 }

@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.material.icons.outlined.NorthEast
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,7 +33,6 @@ import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.biliSurfaceBorder
-import com.biliscript.android.ui.theme.biliSurfaceShadow
 
 internal val FEATURED_VIDEO_QUICK_PROMPTS: List<ChatQuickPromptItem> = listOf(
     ChatQuickPromptItem(
@@ -121,7 +120,6 @@ private fun ChatQuickPromptChip(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
         modifier = Modifier
-            .biliSurfaceShadow(cornerRadius = 22.dp, subtle = true)
             .heightIn(min = BiliScriptTouchMin)
             .semantics { if (busy) stateDescription = "处理中" }
             .testTag("chat_quick_prompt_$index")
@@ -139,9 +137,9 @@ private fun ChatQuickPromptChip(
                 overflow = TextOverflow.Ellipsis
             )
             Icon(
-                imageVector = Icons.Rounded.NorthEast,
+                imageVector = Icons.Outlined.NorthEast,
                 contentDescription = null,
-                tint = colors.accent,
+                tint = colors.tintedAccentText,
                 modifier = Modifier.size(14.dp)
             )
         }

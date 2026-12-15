@@ -35,8 +35,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkRemove
@@ -52,6 +58,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -92,6 +99,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.biliscript.android.export.ArtifactExporter
+import com.biliscript.android.ui.chat.ChatFloatingMenu
 import com.biliscript.android.export.QuoteCardLine
 import com.biliscript.android.export.QuoteCardRenderer
 import com.biliscript.android.export.QuoteCardSpec
@@ -347,6 +355,7 @@ internal fun SubtitlePanel(
     var showTrackPicker by remember { mutableStateOf(false) }
     var showTargetLangPicker by remember { mutableStateOf(false) }
     var showSegmentationPicker by remember { mutableStateOf(false) }
+    var showOptionsMenu by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var quoteCardSpec by remember { mutableStateOf<QuoteCardSpec?>(null) }
     var quoteCardStartSec by remember { mutableStateOf<Double?>(null) }
@@ -660,94 +669,27 @@ internal fun SubtitlePanel(
                 }
             }
 
-            if (cues.isNotEmpty() || clip.subtitleTracks.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .testTag("subtitle_controls_strip"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
-                ) {
-                    if (clip.subtitleTracks.size > 1) {
-                        val activeTrackLabel = clip.subtitleTracks
-                            .firstOrNull { it.id == clip.selectedSubtitleId }
-                            ?.let { it.label.ifBlank { it.language.ifBlank { it.id } } }
-                            ?: "字幕轨"
-                        SubtitleControlChip(
-                            label = activeTrackLabel,
-                            active = false,
-                            enabled = !toolbarLocked,
-                            busy = subtitleLoading,
-                            trailingChevron = true,
-                            onClick = { showTrackPicker = true },
-                            modifier = Modifier.testTag("subtitle_track_picker")
-                        )
-                    }
-
-                    SubtitleControlChip(
-                        label = if (busyTranslating) "停止翻译" else "双语",
-                        active = showBilingual || busyTranslating,
-                        enabled = busyTranslating || (cues.isNotEmpty() && !toolbarLocked),
-                        busy = busyTranslating,
-                        leadingIcon = Icons.Rounded.Translate,
-                        onClick = {
-                            if (busyTranslating) {
-                                activeTranslationTask?.let { onCancelTask(it.requestId) }
-                            } else {
-                                onToggleBilingual()
-                            }
-                        },
-                        modifier = Modifier.testTag("subtitle_bilingual_toggle")
-                    )
-
-                    SubtitleControlChip(
-                        label = "译至 ${targetLanguageLabel(effectiveTargetLang)}",
-                        active = false,
-                        enabled = cues.isNotEmpty() && !toolbarLocked && !busyTranslating,
-                        trailingChevron = true,
-                        onClick = { showTargetLangPicker = true },
-                        modifier = Modifier.testTag("subtitle_target_lang_picker")
-                    )
-
-                    SubtitleControlChip(
-                        label = segmentationStrategyShortLabel(segmentationStrategy),
-                        active = false,
-                        enabled = cues.isNotEmpty() && !toolbarLocked && !busyTranslating,
-                        trailingChevron = true,
-                        onClick = { showSegmentationPicker = true },
-                        modifier = Modifier.testTag("subtitle_segmentation_picker")
-                    )
-
-                    SubtitleControlChip(
-                        label = "导出",
-                        active = false,
-                        enabled = cues.isNotEmpty() && !subtitleLoading,
-                        leadingIcon = Icons.Rounded.Download,
-                        onClick = { showExportDialog = true },
-                        modifier = Modifier.testTag("subtitle_export_button")
-                    )
-                }
-            }
-
+            // Single-row compact search + icon toolbar (bilingual, export, overflow options)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("subtitle_controls_strip"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 BiliInputField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = "搜索字幕关键词",
+                    placeholder = "搜索字幕",
                     inputTestTag = "reader_subtitle_search",
                     modifier = Modifier.weight(1f),
-                    minHeight = 46.dp,
+                    minHeight = 42.dp,
                     onFocusChanged = { focused ->
                         if (focused) onRequestFullSheet()
                     },
                     leading = {
                         Icon(
-                            imageVector = Icons.Rounded.Search,
+                            imageVector = Icons.Outlined.Search,
                             contentDescription = null,
                             tint = colors.textFaint,
                             modifier = Modifier.size(18.dp)
@@ -761,7 +703,7 @@ internal fun SubtitlePanel(
                                 tint = colors.textSecondary
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Close,
+                                    imageVector = Icons.Outlined.Close,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -776,7 +718,7 @@ internal fun SubtitlePanel(
                     Text(
                         text = if (matchIndices.isEmpty()) "0/0" else "${safeMatchCursor + 1}/${matchIndices.size}",
                         style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
-                        color = if (matchIndices.isEmpty()) colors.textFaint else colors.accent,
+                        color = if (matchIndices.isEmpty()) colors.textFaint else colors.tintedAccentText,
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier
@@ -824,6 +766,116 @@ internal fun SubtitlePanel(
                             modifier = Modifier.size(22.dp)
                         )
                     }
+                } else if (cues.isNotEmpty() || clip.subtitleTracks.isNotEmpty()) {
+                    val bilingualActive = showBilingual || busyTranslating
+                    BiliTouchIconButton(
+                        onClick = {
+                            if (busyTranslating) {
+                                activeTranslationTask?.let { onCancelTask(it.requestId) }
+                            } else {
+                                onToggleBilingual()
+                            }
+                        },
+                        contentDescription = if (busyTranslating) "停止翻译" else "双语字幕",
+                        enabled = busyTranslating || (cues.isNotEmpty() && !toolbarLocked),
+                        busy = busyTranslating,
+                        active = bilingualActive,
+                        tint = if (bilingualActive) colors.tintedAccentText else colors.textSecondary,
+                        modifier = Modifier.testTag("subtitle_bilingual_toggle")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Translate,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    BiliTouchIconButton(
+                        onClick = { showExportDialog = true },
+                        contentDescription = "导出字幕",
+                        enabled = cues.isNotEmpty() && !subtitleLoading,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.testTag("subtitle_export_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Box {
+                        BiliTouchIconButton(
+                            onClick = { showOptionsMenu = true },
+                            contentDescription = "字幕选项",
+                            enabled = (cues.isNotEmpty() || clip.subtitleTracks.size > 1) && !toolbarLocked,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.testTag("subtitle_options_menu_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        ChatFloatingMenu(
+                            expanded = showOptionsMenu,
+                            onDismissRequest = { showOptionsMenu = false },
+                            preferEndAligned = true,
+                            cornerRadius = if (colors.isEditorial) 14.dp else 18.dp
+                        ) {
+                            if (clip.subtitleTracks.size > 1) {
+                                val activeTrackLabel = clip.subtitleTracks
+                                    .firstOrNull { it.id == clip.selectedSubtitleId }
+                                    ?.let { it.label.ifBlank { it.language.ifBlank { it.id } } }
+                                    ?: "字幕轨"
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "字幕轨 · $activeTrackLabel",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.textPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        showOptionsMenu = false
+                                        showTrackPicker = true
+                                    },
+                                    modifier = Modifier.testTag("subtitle_track_picker")
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "译至 ${targetLanguageLabel(effectiveTargetLang)}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary
+                                    )
+                                },
+                                enabled = cues.isNotEmpty() && !busyTranslating,
+                                onClick = {
+                                    showOptionsMenu = false
+                                    showTargetLangPicker = true
+                                },
+                                modifier = Modifier.testTag("subtitle_target_lang_picker")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "断句 · ${segmentationStrategyShortLabel(segmentationStrategy)}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary
+                                    )
+                                },
+                                enabled = cues.isNotEmpty() && !busyTranslating,
+                                onClick = {
+                                    showOptionsMenu = false
+                                    showSegmentationPicker = true
+                                },
+                                modifier = Modifier.testTag("subtitle_segmentation_picker")
+                            )
+                        }
+                    }
                 }
             }
 
@@ -868,7 +920,7 @@ internal fun SubtitlePanel(
             }
         }
 
-        HorizontalDivider(color = colors.border, thickness = 1.dp)
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
 
         Box(
             modifier = Modifier
@@ -884,12 +936,12 @@ internal fun SubtitlePanel(
                     .fillMaxSize()
                     .testTag("reader_subtitles_list"),
                 contentPadding = PaddingValues(
-                    start = BiliScriptSpacing.lg,
-                    end = BiliScriptSpacing.lg,
-                    top = BiliScriptSpacing.md,
+                    start = BiliScriptSpacing.sm,
+                    end = BiliScriptSpacing.sm,
+                    top = BiliScriptSpacing.xs,
                     bottom = listBottomPadding
                 ),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (displayCues.isEmpty()) {
                     item(key = "subtitle_empty_state") {
@@ -958,16 +1010,11 @@ internal fun SubtitlePanel(
                         val topRaw = if (secondary.isNotEmpty() && translationFirst) secondary else cue.content
                         val bottomRaw = if (secondary.isNotEmpty() && translationFirst) cue.content else secondary
 
-                        val rowShape = RoundedCornerShape(BiliScriptRadius.md)
+                        val rowShape = RoundedCornerShape(14.dp)
                         val rowBg = when {
                             isSelected -> colors.accentSoft
                             isActiveSearchMatch -> colors.surface2
-                            else -> colors.card
-                        }
-                        val rowBorder = when {
-                            isSelected -> BorderStroke(1.dp, colors.accent.copy(alpha = if (colors.isEditorial) 0.55f else 0.35f))
-                            isActiveSearchMatch -> BorderStroke(1.dp, colors.accent.copy(alpha = 0.28f))
-                            else -> null
+                            else -> Color.Transparent
                         }
 
                         Row(
@@ -977,7 +1024,6 @@ internal fun SubtitlePanel(
                                 .heightIn(min = BiliScriptTouchMin)
                                 .clip(rowShape)
                                 .background(rowBg, rowShape)
-                                .let { base -> if (rowBorder != null) base.border(rowBorder, rowShape) else base }
                                 .testTag(if (isStreamingPreview) "subtitle_asr_preview_cue_$index" else "reader_subtitle_cue_$index"),
                             verticalAlignment = Alignment.Top
                         ) {
@@ -1227,92 +1273,6 @@ private fun highlightQueryMatches(
                 end = end
             )
             start = end
-        }
-    }
-}
-
-@Composable
-private fun SubtitleControlChip(
-    label: String,
-    active: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    busy: Boolean = false,
-    leadingIcon: ImageVector? = null,
-    trailingChevron: Boolean = false
-) {
-    val colors = BiliScriptTheme.colors
-    val interactive = enabled && (!busy || active)
-    val trueDisabled = !enabled && !busy
-    val shape = RoundedCornerShape(BiliScriptRadius.pill)
-    val container = when {
-        trueDisabled -> colors.surface3
-        active -> colors.accentSoft
-        else -> colors.surface2
-    }
-    val content = when {
-        trueDisabled -> colors.textFaint
-        active -> colors.accent
-        else -> colors.textPrimary
-    }
-    val border = when {
-        trueDisabled -> null
-        active -> BorderStroke(1.dp, colors.accent.copy(alpha = 0.24f))
-        else -> BorderStroke(1.dp, colors.border)
-    }
-
-    Surface(
-        modifier = modifier
-            .heightIn(min = BiliScriptTouchMin)
-            .clip(shape)
-            .clickable(enabled = interactive, role = Role.Button, onClick = onClick)
-            .semantics {
-                if (busy) stateDescription = "处理中"
-            },
-        shape = shape,
-        color = container,
-        contentColor = content,
-        border = border,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = BiliScriptSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            if (busy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 2.dp,
-                    color = content
-                )
-            } else if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = content,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
-                ),
-                color = content,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (trailingChevron) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = content,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
         }
     }
 }
@@ -1658,6 +1618,7 @@ private fun SubtitleExportDialog(
                     selected = selectedFormat,
                     onSelect = { selectedFormat = it },
                     enabled = !busy,
+                    backdropColor = colors.elevated,
                     modifier = Modifier.testTag("subtitle_export_format_segment")
                 )
 
@@ -1670,6 +1631,7 @@ private fun SubtitleExportDialog(
                         selected = bilingualMode,
                         onSelect = { bilingualMode = it },
                         enabled = !busy,
+                        backdropColor = colors.elevated,
                         modifier = Modifier.testTag("subtitle_export_mode_segment")
                     )
                 }

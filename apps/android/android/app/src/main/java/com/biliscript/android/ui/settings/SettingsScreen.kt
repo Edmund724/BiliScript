@@ -32,14 +32,14 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -551,14 +551,14 @@ internal fun SettingsScreen(
 }
 
 private fun settingsSectionIcon(section: SettingsSection): ImageVector = when (section) {
-    SettingsSection.AI_PROVIDERS -> Icons.Rounded.AutoAwesome
-    SettingsSection.VOICE_SEARCH -> Icons.Rounded.GraphicEq
-    SettingsSection.APPEARANCE -> Icons.Rounded.Palette
-    SettingsSection.OVERVIEW_CHAT -> Icons.Rounded.Forum
-    SettingsSection.SUBTITLE -> Icons.Rounded.Subtitles
-    SettingsSection.NOTES -> Icons.Rounded.Description
-    SettingsSection.STORAGE -> Icons.Rounded.Storage
-    SettingsSection.ABOUT -> Icons.Rounded.Info
+    SettingsSection.AI_PROVIDERS -> Icons.Outlined.AutoAwesome
+    SettingsSection.VOICE_SEARCH -> Icons.Outlined.GraphicEq
+    SettingsSection.APPEARANCE -> Icons.Outlined.Palette
+    SettingsSection.OVERVIEW_CHAT -> Icons.Outlined.Forum
+    SettingsSection.SUBTITLE -> Icons.Outlined.Subtitles
+    SettingsSection.NOTES -> Icons.Outlined.Description
+    SettingsSection.STORAGE -> Icons.Outlined.Storage
+    SettingsSection.ABOUT -> Icons.Outlined.Info
 }
 
 @Composable
@@ -654,7 +654,7 @@ private fun SettingsMasterRail(
                     Icon(
                         imageVector = settingsSectionIcon(section),
                         contentDescription = null,
-                        tint = if (isSelected) colors.accent else colors.textSecondary,
+                        tint = if (isSelected) colors.tintedAccentText else colors.textSecondary,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
@@ -662,7 +662,7 @@ private fun SettingsMasterRail(
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
                         ),
-                        color = if (isSelected) colors.accent else colors.textPrimary,
+                        color = if (isSelected) colors.tintedAccentText else colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

@@ -37,7 +37,6 @@ import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -167,19 +166,14 @@ internal fun ChatUserMessageView(
                 }
             }
 
-            val bubbleRadius = if (colors.isEditorial) 18.dp else 22.dp
+            val bubbleRadius = if (colors.isEditorial) 18.dp else 20.dp
             val bubbleShape = RoundedCornerShape(bubbleRadius)
-            val bubbleBg = if (colors.isEditorial) colors.surface2 else colors.card
-            val bubbleBorder = if (colors.isEditorial) null else biliSurfaceBorder(colors = colors)
 
             Surface(
-                modifier = (if (editing) Modifier.fillMaxWidth() else Modifier.widthIn(max = bubbleMaxWidth))
-                    .then(
-                        if (colors.isEditorial) Modifier else Modifier.biliSurfaceShadow(cornerRadius = bubbleRadius, subtle = true)
-                    ),
+                modifier = if (editing) Modifier.fillMaxWidth() else Modifier.widthIn(max = bubbleMaxWidth),
                 shape = bubbleShape,
-                color = bubbleBg,
-                border = bubbleBorder,
+                color = colors.surface2,
+                border = null,
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp
             ) {
@@ -406,20 +400,19 @@ internal fun ChatAssistantMessageView(
                         onClick = { showCopyMenu = true },
                         contentDescription = copiedLabel ?: "复制回复",
                         active = copiedLabel != null,
-                        tint = colors.textSecondary,
+                        tint = colors.textFaint,
                         modifier = Modifier.testTag("chat_msg_copy_${message.id}")
                     ) {
                         Icon(
                             imageVector = if (copiedLabel != null) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
-                    DropdownMenu(
+                    ChatFloatingMenu(
                         expanded = showCopyMenu,
                         onDismissRequest = { showCopyMenu = false },
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = colors.elevated
+                        cornerRadius = if (colors.isEditorial) 14.dp else 18.dp
                     ) {
                         DropdownMenuItem(
                             text = {

@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.Refresh
@@ -476,68 +478,75 @@ internal fun OverviewPanel(
                         }
                     )
                 }
-                itemsIndexed(
-                    items = visibleChapters,
-                    key = { index, chapter -> "chapter_${index}_${chapter.timeSec}" }
-                ) { index, chapter ->
-                    val chapterSegments = remember(chapter.summary) {
-                        if (chapter.summary.isNotBlank()) {
-                            splitRichMediaSegments(chapter.summary, isStreaming = false)
-                        } else {
-                            emptyList()
-                        }
-                    }
-                    val chapterTexts = chapterSegments.filterIsInstance<RichMediaSegment.Text>()
-                    val chapterBlocks = chapterSegments.filterIsInstance<RichMediaSegment.Block>()
-
-                    Column(
+                item(key = "overview_chapters_card") {
+                    BiliSurfaceCard(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                        contentPadding = PaddingValues(0.dp)
                     ) {
-                        BiliSurfaceCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("reader_overview_chapter_$index"),
-                            contentPadding = PaddingValues(BiliScriptSpacing.md)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
-                            ) {
-                                OverviewTimestampPill(
-                                    seconds = chapter.timeSec,
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onJumpToBilibili(chapter.timeSec)
-                                    },
-                                    modifier = Modifier.testTag("reader_overview_chapter_jump_$index")
-                                )
-                                Text(
-                                    text = chapter.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = colors.textPrimary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (chapterTexts.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
-                                Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)) {
-                                    chapterTexts.forEach { textSeg ->
-                                        RichMediaInlineTextBlock(
-                                            text = textSeg.content,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = colors.textSecondary
-                                        )
-                                    }
+                        visibleChapters.forEachIndexed { index, chapter ->
+                            val chapterSegments = remember(chapter.summary) {
+                                if (chapter.summary.isNotBlank()) {
+                                    splitRichMediaSegments(chapter.summary, isStreaming = false)
+                                } else {
+                                    emptyList()
                                 }
                             }
-                        }
-                        chapterBlocks.forEach { blockSeg ->
-                            RichMediaBlockCard(
-                                spec = blockSeg.spec,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            val chapterTexts = chapterSegments.filterIsInstance<RichMediaSegment.Text>()
+                            val chapterBlocks = chapterSegments.filterIsInstance<RichMediaSegment.Block>()
+
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    color = colors.divider,
+                                    thickness = 0.5.dp,
+                                    modifier = Modifier.padding(horizontal = BiliScriptSpacing.lg)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md)
+                                    .testTag("reader_overview_chapter_$index")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                ) {
+                                    OverviewTimestampPill(
+                                        seconds = chapter.timeSec,
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onJumpToBilibili(chapter.timeSec)
+                                        },
+                                        modifier = Modifier.testTag("reader_overview_chapter_jump_$index")
+                                    )
+                                    Text(
+                                        text = chapter.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colors.textPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (chapterTexts.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)) {
+                                        chapterTexts.forEach { textSeg ->
+                                            RichMediaInlineTextBlock(
+                                                text = textSeg.content,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = colors.textSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                                chapterBlocks.forEach { blockSeg ->
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                    RichMediaBlockCard(
+                                        spec = blockSeg.spec,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -691,22 +700,34 @@ internal fun OverviewPanel(
             }
 
             item(key = "overview_regenerate") {
-                BiliSecondaryButton(
-                    text = "重新生成概览",
-                    onClick = onForceRefresh,
-                    busy = isBusy,
-                    enabled = !missingAiConfig && (hasSubtitles || asrEligible),
-                    leadingIcon = {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val canRefresh = !missingAiConfig && (hasSubtitles || asrEligible) && !isBusy
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .heightIn(min = BiliScriptTouchMin)
+                            .clip(CircleShape)
+                            .clickable(enabled = canRefresh, role = Role.Button, onClick = onForceRefresh)
+                            .padding(horizontal = BiliScriptSpacing.lg)
+                            .testTag("reader_overview_refresh")
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
+                            imageVector = Icons.Outlined.Refresh,
                             contentDescription = null,
+                            tint = if (canRefresh) colors.textSecondary else colors.textFaint,
                             modifier = Modifier.size(18.dp)
                         )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("reader_overview_refresh")
-                )
+                        Text(
+                            text = "重新生成概览",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (canRefresh) colors.textSecondary else colors.textFaint
+                        )
+                    }
+                }
             }
         }
     }
@@ -720,29 +741,28 @@ internal fun OverviewTimestampPill(
 ) {
     val colors = BiliScriptTheme.colors
     val label = formatTimestampSeconds(seconds)
-    val shape = RoundedCornerShape(BiliScriptRadius.pill)
-    Surface(
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
-            .clip(shape)
+            .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "跳转到 B 站 $label" },
-        shape = shape,
-        color = colors.accentSoft,
-        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.22f)),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+            .semantics { contentDescription = "跳转到 B 站 $label" }
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = BiliScriptSpacing.sm)
+            modifier = Modifier
+                .height(24.dp)
+                .clip(CircleShape)
+                .background(colors.accentSoft)
+                .padding(horizontal = 8.dp)
         ) {
             Text(
                 text = label,
-                style = tabularNumberStyle(MaterialTheme.typography.labelMedium).copy(
+                style = tabularNumberStyle(MaterialTheme.typography.labelSmall).copy(
                     fontWeight = FontWeight.Medium
                 ),
-                color = colors.timeAccent,
+                color = colors.tintedAccentText,
                 maxLines = 1
             )
         }
@@ -756,26 +776,24 @@ private fun QuoteSaveToNotesChip(
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
-    val shape = RoundedCornerShape(BiliScriptRadius.md)
     val bgColor = if (saved) colors.accentSoft else colors.surface2
-    val contentColor = if (saved) colors.accent else colors.textSecondary
-    val borderColor = if (saved) colors.accent.copy(alpha = 0.24f) else colors.border
+    val contentColor = if (saved) colors.tintedAccentText else colors.textSecondary
     val label = if (saved) "已存入笔记" else "存入笔记"
 
-    Surface(
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .heightIn(min = BiliScriptTouchMin)
-            .clip(shape)
+            .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
-        shape = shape,
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+            .semantics { contentDescription = label }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = BiliScriptSpacing.md),
+            modifier = Modifier
+                .height(32.dp)
+                .clip(CircleShape)
+                .background(bgColor)
+                .padding(horizontal = BiliScriptSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
         ) {

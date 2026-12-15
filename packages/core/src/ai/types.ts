@@ -204,6 +204,7 @@ export interface AiContext {
   url?: string;
   author?: string;
   authorMid?: string;
+  coverUrl?: string;
   uploadDate?: string;
   tags?: string[];
   tagsStatus?: VideoTagsStatus;

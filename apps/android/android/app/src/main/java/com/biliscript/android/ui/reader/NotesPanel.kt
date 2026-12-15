@@ -25,18 +25,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Launch
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.SaveAs
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.automirrored.outlined.Launch
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.SaveAs
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -87,9 +90,7 @@ import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.biliFormFieldColors
 import com.biliscript.android.ui.theme.editorialQuoteStyle
-import com.biliscript.android.ui.theme.multilineInputRadius
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -251,6 +252,7 @@ internal fun NotesPanel(
                     ),
                     selected = editorMode,
                     onSelect = { editorMode = it },
+                    backdropColor = colors.canvas,
                     modifier = Modifier.testTag("reader_notes_mode_toggle")
                 )
             }
@@ -259,7 +261,7 @@ internal fun NotesPanel(
         if (editorMode == NOTES_MODE_EDIT) {
             item(key = "notes_editor") {
                 BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
+                    BasicTextField(
                         value = noteDraft,
                         onValueChange = onNoteDraftChange,
                         modifier = Modifier
@@ -270,24 +272,35 @@ internal fun NotesPanel(
                             }
                             .testTag("reader_notes_input"),
                         minLines = 6,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                        placeholder = {
-                            Text(
-                                text = "记录视频要点与思考（支持 Markdown 与公式）...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textFaint
-                            )
-                        },
-                        shape = RoundedCornerShape(colors.multilineInputRadius),
-                        colors = biliFormFieldColors()
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
+                        cursorBrush = SolidColor(colors.accent),
+                        decorationBox = { innerTextField ->
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                if (noteDraft.isEmpty()) {
+                                    Text(
+                                        text = "记录视频要点与思考（支持 Markdown 与公式）...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textFaint
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        }
                     )
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                    HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
                     Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
-                    BiliSecondaryButton(
-                        text = "保存笔记",
-                        onClick = onSaveNow,
-                        busy = saving,
-                        modifier = Modifier.testTag("reader_notes_save_button")
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        BiliSecondaryButton(
+                            text = "保存笔记",
+                            onClick = onSaveNow,
+                            busy = saving,
+                            modifier = Modifier.testTag("reader_notes_save_button")
+                        )
+                    }
                 }
             }
         } else {
@@ -347,7 +360,7 @@ internal fun NotesPanel(
                 ) {
                     NotesExportActionChip(
                         label = "复制",
-                        icon = Icons.Rounded.ContentCopy,
+                        icon = Icons.Outlined.ContentCopy,
                         busy = exporting,
                         onClick = {
                             onSaveNow()
@@ -359,7 +372,7 @@ internal fun NotesPanel(
                     )
                     NotesExportActionChip(
                         label = "分享",
-                        icon = Icons.Rounded.Share,
+                        icon = Icons.Outlined.Share,
                         busy = exporting,
                         showSpinner = exportingAction == "share",
                         onClick = {
@@ -390,7 +403,7 @@ internal fun NotesPanel(
                     )
                     NotesExportActionChip(
                         label = "存入下载",
-                        icon = Icons.Rounded.Download,
+                        icon = Icons.Outlined.Download,
                         busy = exporting,
                         showSpinner = exportingAction == "downloads",
                         onClick = {
@@ -421,7 +434,7 @@ internal fun NotesPanel(
                     )
                     NotesExportActionChip(
                         label = "另存为",
-                        icon = Icons.Rounded.SaveAs,
+                        icon = Icons.Outlined.SaveAs,
                         busy = exporting,
                         showSpinner = exportingAction == "save_as",
                         onClick = {
@@ -442,7 +455,7 @@ internal fun NotesPanel(
                     if (isObsidianAvailable) {
                         NotesExportActionChip(
                             label = "Obsidian",
-                            icon = Icons.AutoMirrored.Rounded.Launch,
+                            icon = Icons.AutoMirrored.Outlined.Launch,
                             busy = exporting,
                             accent = true,
                             onClick = {
@@ -561,7 +574,7 @@ internal fun NotesPanel(
                             modifier = Modifier.testTag("reader_notes_highlight_delete_${highlight.id}")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
+                                imageVector = Icons.Outlined.DeleteOutline,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -596,67 +609,68 @@ private fun NotesExportActionChip(
     accent: Boolean = false
 ) {
     val colors = BiliScriptTheme.colors
-    val shape = RoundedCornerShape(BiliScriptRadius.md)
     val interactive = enabled && !busy
     val trueDisabled = !enabled && !busy
     val bgColor = when {
         trueDisabled -> colors.surface3
         accent -> colors.accentSoft
-        else -> colors.surface2
+        else -> colors.card
     }
     val contentColor = when {
         trueDisabled -> colors.textFaint
-        accent -> colors.accent
+        accent -> colors.tintedAccentText
         else -> colors.textPrimary
     }
-    val border = when {
-        trueDisabled -> null
-        accent -> BorderStroke(1.dp, colors.accent.copy(alpha = 0.24f))
-        else -> BorderStroke(1.dp, colors.border)
-    }
+    val border = if (!trueDisabled && !accent) BorderStroke(0.5.dp, colors.border) else null
 
-    Surface(
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .heightIn(min = BiliScriptTouchMin)
-            .clip(shape)
+            .clip(CircleShape)
             .clickable(enabled = interactive, role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = label
                 if (busy) stateDescription = "处理中"
-            },
-        shape = shape,
-        color = bgColor,
-        border = border,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+            }
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = BiliScriptSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+        Surface(
+            shape = CircleShape,
+            color = bgColor,
+            border = border,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
         ) {
-            if (busy && showSpinner) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 2.dp,
-                    color = contentColor
-                )
-            } else {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(16.dp)
+            Row(
+                modifier = Modifier
+                    .height(36.dp)
+                    .padding(horizontal = BiliScriptSpacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+            ) {
+                if (busy && showSpinner) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = contentColor
+                    )
+                } else {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (accent) FontWeight.Medium else FontWeight.Normal
+                    ),
+                    color = contentColor,
+                    maxLines = 1
                 )
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (accent) FontWeight.Medium else FontWeight.Normal
-                ),
-                color = contentColor,
-                maxLines = 1
-            )
         }
     }
 }
