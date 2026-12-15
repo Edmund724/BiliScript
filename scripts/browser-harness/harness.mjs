@@ -177,11 +177,12 @@ export async function launchBrowser({
   autoplay = false,
   sync = false,
   disableGpu = true,
+  loadExtension = true,
   viewport = DEFAULT_VIEWPORT,
   extraArgs = [],
   profilePrefix = "biliscript-harness-"
 } = {}) {
-  if (!existsSync(path.join(distDir, "manifest.json"))) {
+  if (loadExtension && !existsSync(path.join(distDir, "manifest.json"))) {
     throw new Error(`dist 里没有 manifest.json：${distDir}（先跑 pnpm build）`);
   }
   const port = await freePort();
@@ -195,8 +196,9 @@ export async function launchBrowser({
     "--no-first-run",
     "--no-default-browser-check",
     `--user-data-dir=${profileDir}`,
-    `--disable-extensions-except=${distDir}`,
-    `--load-extension=${distDir}`,
+    ...(loadExtension
+      ? [`--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`]
+      : []),
     `--remote-debugging-port=${port}`,
     `--window-size=${viewport.width},${viewport.height}`,
     ...extraArgs,
@@ -204,10 +206,10 @@ export async function launchBrowser({
   ];
   const exe = resolveEdgePath(edgePath);
   log(
-    `启动 ${headless ? "headless " : ""}Edge（${muted ? "静音" : "未静音"}${autoplay ? " / 允许自动播放" : ""} / 同步${sync ? "开" : "关"}）：port=${port} profile=${profileDir}`
+    `启动 ${headless ? "headless " : ""}Edge（${muted ? "静音" : "未静音"}${autoplay ? " / 允许自动播放" : ""} / 同步${sync ? "开" : "关"}${loadExtension ? "" : " / 不加载扩展"}）：port=${port} profile=${profileDir}`
   );
   const child = spawn(exe, args, { detached: false, stdio: ["ignore", "pipe", "pipe"] });
-  const browser = { child, pid: child.pid, exe, port, profileDir, version: null, args, muted, autoplay, sync };
+  const browser = { child, pid: child.pid, exe, port, profileDir, version: null, args, muted, autoplay, sync, loadExtension };
   child.stderr.on("data", (d) => {
     const s = String(d).trim();
     if (s && !/DevTools listening|GCM|Registration response|voice_transcription/i.test(s)) log(`[edge] ${s.slice(0, 200)}`);
@@ -257,6 +259,7 @@ export async function attachPage(browser, { viewport = DEFAULT_VIEWPORT } = {}) 
   await cdp.send("Network.enable");
   await cdp.send("Log.enable");
   await cdp.send("Emulation.setDeviceMetricsOverride", viewport);
+  await cdp.send("Page.bringToFront");
   return { cdp, target, viewport };
 }
 
