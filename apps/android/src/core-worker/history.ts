@@ -3,6 +3,7 @@ import type { OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { buildAiContextRef } from "@biliscript/core/ai/conversation";
 import {
+  type ChatConversationSummaryItem,
   type ChatSessionMessage,
   type OrdinaryConversation,
   toConversationSummaryItem
@@ -18,6 +19,7 @@ import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
 
 const historyFamily = "androidHistory:";
 export const overviewFamily = "androidOverview:";
+export const GENERAL_CHAT_CONTEXT_KEY = "general";
 export const draftKey = (clipKey: string) => `androidDraft:${clipKey}`;
 export const highlightsKey = (clipKey: string) => `androidHighlights:${clipKey}`;
 const conversationFamily = "androidConversation:";
@@ -108,10 +110,30 @@ export function createHistory(storage: StoragePort) {
 
   async function listConversations(clipKey: string) {
     const keys = await storage.listKeys("user-asset", conversationPrefix(clipKey));
-    const summaries = [];
+    const summaries: ChatConversationSummaryItem[] = [];
     for (const key of keys) {
       const summary = toConversationSummaryItem(await storage.get("user-asset", key));
       if (summary?.kind === "chat") summaries.push(summary);
+    }
+    return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  async function listAllConversations(keyword = "") {
+    const keys = await storage.listKeys("user-asset", conversationFamily);
+    if (!keys.length) return [];
+    const rows = await storage.getMany("user-asset", keys);
+    const query = keyword.trim().toLowerCase();
+    const summaries: ChatConversationSummaryItem[] = [];
+    for (const key of keys) {
+      const summary = toConversationSummaryItem(rows[key]);
+      if (summary?.kind !== "chat") continue;
+      if (query) {
+        const matched = [summary.title, summary.contextTitle, summary.contextUrl].some(text =>
+          text.toLowerCase().includes(query)
+        );
+        if (!matched) continue;
+      }
+      summaries.push(summary);
     }
     return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
   }
@@ -149,21 +171,49 @@ export function createHistory(storage: StoragePort) {
     let conversation: OrdinaryConversation | undefined;
     if (task.kind === "chat") {
       const { conversationId: id, messages } = task;
-      const previous = await loadConversation(clipKey, id);
+      const isGeneral = clipKey === GENERAL_CHAT_CONTEXT_KEY || clip.isVideoContext === false;
+      const effectiveClipKey = isGeneral ? GENERAL_CHAT_CONTEXT_KEY : clipKey;
+      const previous = await loadConversation(effectiveClipKey, id);
       const now = Date.now();
-      const previousDanmaku = compactDanmakuDigest(previous?.danmakuDigest);
+      const previousDanmaku = isGeneral ? null : compactDanmakuDigest(previous?.danmakuDigest);
+      const previousTranscriptMode = previous?.transcriptMode;
+      const previousSummaryAnchor = previous?.summaryAnchor;
       const firstUser = messages.find(item => item.role === "user");
       const rawTitle = (firstUser && "userInput" in firstUser && typeof firstUser.userInput === "string" && firstUser.userInput.trim())
         || firstUser?.content?.trim()
         || messages[0]?.content?.trim()
         || "新对话";
-      conversation = {
-        ...previous, kind: "chat", id, contextKey: clipKey, isVideoContext: true, messages,
-        contextRef: buildAiContextRef(clip), contextTitle: clip.title ?? "", contextUrl: clip.url ?? "",
-        title: previous?.title || rawTitle.slice(0, 48) || "新对话",
-        createdAt: previous?.createdAt ?? now, updatedAt: now,
-        ...(previousDanmaku ? { danmakuDigest: previousDanmaku } : {})
-      };
+      conversation = isGeneral
+        ? {
+            kind: "chat",
+            id,
+            contextKey: GENERAL_CHAT_CONTEXT_KEY,
+            isVideoContext: false,
+            messages,
+            contextRef: null,
+            contextTitle: "",
+            contextUrl: "",
+            title: previous?.title || rawTitle.slice(0, 48) || "新对话",
+            createdAt: previous?.createdAt ?? now,
+            updatedAt: now,
+            ...(previousTranscriptMode ? { transcriptMode: previousTranscriptMode } : {}),
+            ...(previousSummaryAnchor ? { summaryAnchor: previousSummaryAnchor } : {})
+          }
+        : {
+            ...previous,
+            kind: "chat",
+            id,
+            contextKey: clipKey,
+            isVideoContext: true,
+            messages,
+            contextRef: buildAiContextRef(clip),
+            contextTitle: clip.title ?? "",
+            contextUrl: clip.url ?? "",
+            title: previous?.title || rawTitle.slice(0, 48) || "新对话",
+            createdAt: previous?.createdAt ?? now,
+            updatedAt: now,
+            ...(previousDanmaku ? { danmakuDigest: previousDanmaku } : {})
+          };
     }
     pending.set(key, { lease: storage.acquireActiveClipLock(clipKey), conversation });
     return conversation?.transcriptMode;
@@ -187,9 +237,11 @@ export function createHistory(storage: StoragePort) {
         : ("role" in result ? [result] : null);
       if (job.conversation && appendedMessages && appendedMessages.length > 0) {
         const conversation = job.conversation;
-        const turnDanmaku = compactDanmakuDigest(danmakuDigest);
-        const nextDanmaku = turnDanmaku ?? compactDanmakuDigest(conversation.danmakuDigest);
-        await saveConversation(clipKey, {
+        const turnDanmaku = conversation.isVideoContext ? compactDanmakuDigest(danmakuDigest) : null;
+        const nextDanmaku = conversation.isVideoContext
+          ? (turnDanmaku ?? compactDanmakuDigest(conversation.danmakuDigest))
+          : null;
+        await saveConversation(conversation.contextKey, {
           ...conversation,
           ...(transcriptMode ? { transcriptMode } : {}),
           ...(nextDanmaku ? { danmakuDigest: nextDanmaku } : {}),
@@ -260,7 +312,7 @@ export function createHistory(storage: StoragePort) {
 
   return {
     record, list, remove, begin, finish, saveNoteDraft, saveHighlights,
-    listConversations, loadConversation, saveConversation, deleteConversation,
+    listConversations, listAllConversations, loadConversation, saveConversation, deleteConversation,
     async loadOverview(clipKey: string) {
       return await storage.get("cache", overviewFamily + clipKey) ?? null;
     }

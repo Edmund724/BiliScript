@@ -3,6 +3,11 @@ import {
   queryBiliCollections,
   type CollectionsQueryResult
 } from "@biliscript/core/bilibili/collections-api";
+import {
+  queryBiliWatchHistory,
+  type BiliWatchHistoryPage,
+  type BiliWatchHistoryQueryInput
+} from "@biliscript/core/bilibili/history-api";
 import { buildBiliJsonRequest, type JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import type { AndroidHttpPort } from "./http";
 
@@ -24,7 +29,7 @@ const MD5_K = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(
 
 const WBI_CACHE_TTL_MS = 30 * 60 * 1000;
 const WBI_FILTER_RE = /[!'()*]/g;
-const ANDROID_LOGIN_REQUIRED_ERROR = "当前未登录 B 站，请先登录账号后重试。";
+export const ANDROID_LOGIN_REQUIRED_ERROR = "当前未登录 B 站，请先登录账号后重试。";
 
 export interface WbiKeys {
   imgKey: string;
@@ -46,6 +51,38 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return isRecord(value) ? value : null;
+}
+
+function parseNumericInput(value: unknown): number {
+  if (typeof value === "number") return value;
+  if (typeof value === "string" && value.trim() !== "") return Number(value);
+  return Number.NaN;
+}
+
+function parseNonNegativeInt(value: unknown): number | undefined {
+  const num = parseNumericInput(value);
+  return Number.isFinite(num) && num >= 0 ? Math.floor(num) : undefined;
+}
+
+function parsePositiveInt(value: unknown): number | undefined {
+  const num = parseNumericInput(value);
+  return Number.isFinite(num) && num >= 1 ? Math.floor(num) : undefined;
+}
+
+function parseWatchHistoryQueryInput(raw?: Record<string, unknown>): BiliWatchHistoryQueryInput {
+  if (!raw) return {};
+  const input: BiliWatchHistoryQueryInput = {};
+  const max = parseNonNegativeInt(raw.max);
+  if (max !== undefined) input.max = max;
+  const viewAt = parseNonNegativeInt(raw.viewAt ?? raw.view_at);
+  if (viewAt !== undefined) input.viewAt = viewAt;
+  const business = typeof raw.business === "string" ? raw.business.trim() : "";
+  if (business) input.business = business;
+  const pageSize = parsePositiveInt(raw.pageSize ?? raw.ps);
+  if (pageSize !== undefined) input.pageSize = pageSize;
+  const keyword = typeof raw.keyword === "string" ? raw.keyword.trim() : "";
+  if (keyword) input.keyword = keyword;
+  return input;
 }
 
 function toLittleEndianHex(word: number): string {
@@ -279,11 +316,27 @@ export function createBiliAuthService(
     }
   }
 
+  async function queryWatchHistory(
+    rawInput: Record<string, unknown> = {}
+  ): Promise<BiliWatchHistoryPage> {
+    try {
+      return await queryBiliWatchHistory(transport, parseWatchHistoryQueryInput(rawInput));
+    } catch (error) {
+      if (error instanceof Error && error.message === BILI_LOGIN_REQUIRED_ERROR) {
+        throw new Error(ANDROID_LOGIN_REQUIRED_ERROR);
+      }
+      throw error;
+    }
+  }
+
   return {
     clearWbiCache,
     fetchWbiKeys,
     signUrl,
     probeAccount,
-    queryPersonalLibrary
+    queryPersonalLibrary,
+    queryWatchHistory
   };
 }
+
+export type BiliAuthService = ReturnType<typeof createBiliAuthService>;

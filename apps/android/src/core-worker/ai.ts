@@ -14,6 +14,12 @@ import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overv
 import type { ReaderStreamChatEvent, ReaderTask, ReaderTaskEvent } from "./host-contracts";
 import { createAiCache } from "./ai-cache";
 import { communityTools, webSearch, type SearchConfig } from "./ai-tools";
+import {
+  createBiliChatTools,
+  type BiliChatToolsAuthPort,
+  type BiliChatToolsHttpPort
+} from "./bili-chat-tools";
+import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
 
 declare function __aiEvent(json: string): void;
 
@@ -42,7 +48,10 @@ function chatEvent(message: ChatPortMessage): ReaderStreamChatEvent | undefined 
     case "done":
       return message;
     case "tool-status": {
-      const toolName = message.tool === "custom_tool" ? message.toolName : (message.tool ?? "web_search");
+      const toolName =
+        message.tool === "custom_tool"
+          ? (message.toolName || "custom_tool")
+          : (message.tool ?? "web_search");
       const query = message.query ?? "";
       if (message.status === "searching") {
         return {
@@ -79,7 +88,11 @@ function chatEvent(message: ChatPortMessage): ReaderStreamChatEvent | undefined 
 }
 
 export async function generate(
-  this: { http: HttpStreamPort; storage: StoragePort },
+  this: {
+    http: HttpStreamPort & Pick<BiliChatToolsHttpPort, "resolveShortLink">;
+    storage: StoragePort;
+    auth?: BiliChatToolsAuthPort;
+  },
   task: GenerationTask,
   clip: AiContext,
   config: GenerationConfig,
@@ -167,6 +180,7 @@ export async function generate(
     if (user?.role !== "user" || (!user.content.trim() && !hasImages && !hasAttachments)) {
       throw new Error("请输入提问内容后重试。");
     }
+    const isGeneral = clip.isVideoContext === false || clipKey === GENERAL_CHAT_CONTEXT_KEY;
     const explicitThinkingLevel = typeof task.thinkingLevel === "string" ? task.thinkingLevel.trim() : "";
     const effectiveThinkingLevel = explicitThinkingLevel.length > 0 ? explicitThinkingLevel : settings.aiThinkingLevel;
     const reportTurnDanmakuDigest = (digest: DanmakuDigest | null | undefined): void => {
@@ -176,7 +190,7 @@ export async function generate(
       }
     };
     let chatDanmakuDigest: DanmakuDigest | null = null;
-    if (settings.summaryIncludeDanmaku) {
+    if (!isGeneral && settings.summaryIncludeDanmaku) {
       const existing = compactDanmakuDigest(clip.danmakuDigest);
       if (existing) {
         chatDanmakuDigest = existing;
@@ -188,15 +202,29 @@ export async function generate(
     }
     let searchNotice: string | undefined;
     const search = webSearch(this.http, signal, settings, provider, searchProviders, data => { searchNotice = data; });
-    await runLadderChat({
-      msg: {
-        context: {
+    const biliTools = createBiliChatTools({
+      http: this.http,
+      storage: this.storage,
+      ...(this.auth ? { auth: this.auth } : {}),
+      signal
+    });
+    const chatContext: AiContext = isGeneral
+      ? {
+          isVideoContext: false,
+          subtitleBody: [],
+          hotComments: [],
+          aiSystemPrompt: settings.aiSystemPrompt
+        }
+      : {
           ...clip,
           summaryIncludeDanmaku: settings.summaryIncludeDanmaku === true,
           danmakuDigest: chatDanmakuDigest,
           danmakuStatus: chatDanmakuDigest ? "present" : "empty",
           aiSystemPrompt: settings.aiSystemPrompt
-        },
+        };
+    await runLadderChat({
+      msg: {
+        context: chatContext,
         prompt: user.content.trim() || "请分析附加内容。",
         images: user.images,
         attachments: user.attachments,
@@ -206,13 +234,18 @@ export async function generate(
       },
       provider,
       signal,
-      fetchHotComments: tools.fetchHotComments,
-      fetchDanmakuSummary: async () => {
-        const result = await loadOrFetchDanmaku(false);
-        const compact = result.status === "present" ? compactDanmakuDigest(result.digest) : null;
-        reportTurnDanmakuDigest(compact);
-        return result;
-      },
+      ...(isGeneral
+        ? {}
+        : {
+            fetchHotComments: tools.fetchHotComments,
+            fetchDanmakuSummary: async () => {
+              const result = await loadOrFetchDanmaku(false);
+              const compact = result.status === "present" ? compactDanmakuDigest(result.digest) : null;
+              reportTurnDanmakuDigest(compact);
+              return result;
+            }
+          }),
+      extraTools: biliTools,
       ...(search ? { webSearch: search } : {}),
       port: {
         postMessage(message) {
