@@ -40,6 +40,7 @@ import {
   copyQuoteCardBlobToClipboard,
   downloadQuoteCardBlob
 } from "./quote-share-export.js";
+import { stepSpringAnalytical } from "../ui/spring-motion.js";
 import { ids } from "./state.js";
 import { mountPanelModalShell, type PanelModalShell } from "../ui/focus-scope.js";
 import { bindSubpageScrollState, type SubpageScrollStateController } from "../ui/subpage-scroll-state.js";
@@ -99,65 +100,16 @@ const state: QuoteShareModalState = {
   feedbackTimers: new Set()
 };
 
-function solveSpring1D(
-  current: number,
-  velocity: number,
-  target: number,
-  dt: number,
-  stiffness = 70,
-  dampingRatio = 0.86
-): [newPos: number, newVel: number] {
-  if (dt <= 0) {
-    return [current, velocity];
-  }
-
-  const p0 = current - target;
-  const v0 = velocity;
-  const w0 = Math.sqrt(Math.max(0.0001, stiffness));
-  const alpha = dampingRatio * w0;
-
-  if (dampingRatio < 1) {
-    const wd = w0 * Math.sqrt(1 - dampingRatio * dampingRatio);
-    const decay = Math.exp(-alpha * dt);
-    const cosVal = Math.cos(wd * dt);
-    const sinVal = Math.sin(wd * dt);
-
-    const b = (v0 + alpha * p0) / wd;
-    const pNew = decay * (p0 * cosVal + b * sinVal);
-    const vNew = -alpha * pNew + decay * (-p0 * wd * sinVal + (v0 + alpha * p0) * cosVal);
-
-    return [target + pNew, vNew];
-  }
-
-  if (dampingRatio === 1) {
-    const decay = Math.exp(-alpha * dt);
-    const c1 = p0;
-    const c2 = v0 + alpha * p0;
-    const pNew = decay * (c1 + c2 * dt);
-    const vNew = decay * (v0 - alpha * c2 * dt);
-    return [target + pNew, vNew];
-  }
-
-  const w1 = w0 * Math.sqrt(dampingRatio * dampingRatio - 1);
-  const r1 = -alpha + w1;
-  const r2 = -alpha - w1;
-  const c2 = (v0 - r1 * p0) / (r2 - r1);
-  const c1 = p0 - c2;
-  const pNew = c1 * Math.exp(r1 * dt) + c2 * Math.exp(r2 * dt);
-  const vNew = c1 * r1 * Math.exp(r1 * dt) + c2 * r2 * Math.exp(r2 * dt);
-  return [target + pNew, vNew];
-}
-
 function createSpring2D(options: {
-  stiffness?: number;
-  dampingRatio?: number;
+  stiffness: number;
+  dampingRatio: number;
   precision?: number;
   velocityPrecision?: number;
   getWindow?: () => Window;
   onUpdate?: (pos: SpringPoint2D) => void;
 }): Spring2DInstance {
-  const stiffness = options.stiffness ?? 70;
-  const dampingRatio = options.dampingRatio ?? 0.86;
+  const { stiffness, dampingRatio } = options;
+  const spring = { stiffness, damping: 2 * dampingRatio * Math.sqrt(stiffness), mass: 1 };
   const precision = options.precision ?? 0.002;
   const velPrecision = options.velocityPrecision ?? 0.005;
 
@@ -177,13 +129,13 @@ function createSpring2D(options: {
     }
 
     const safeDt = Math.max(0.001, Math.min(0.064, dt));
-    const [nextX, nextVx] = solveSpring1D(currentX, velX, targetX, safeDt, stiffness, dampingRatio);
-    const [nextY, nextVy] = solveSpring1D(currentY, velY, targetY, safeDt, stiffness, dampingRatio);
+    const x = stepSpringAnalytical(currentX - targetX, velX, spring, safeDt);
+    const y = stepSpringAnalytical(currentY - targetY, velY, spring, safeDt);
 
-    currentX = nextX;
-    velX = nextVx;
-    currentY = nextY;
-    velY = nextVy;
+    currentX = targetX + x.displacement;
+    velX = x.velocity;
+    currentY = targetY + y.displacement;
+    velY = y.velocity;
 
     const diffX = Math.abs(currentX - targetX);
     const diffY = Math.abs(currentY - targetY);

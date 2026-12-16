@@ -211,7 +211,9 @@ afterEach(() => {
 });
 
 describe("Phase 4.2 输入区打字零延迟与多行程序化回缩", () => {
-  it("正常打字、删除与 focus/blur 保持零动画，仅在发送清空多行时触发约 180ms 临界阻尼回缩并在键入时即时打断", async () => {
+  it.each([true, false])("field-sizing 支持为 %s 时仅发送清空多行触发回缩，继续输入立即打断", async (supported) => {
+    vi.stubGlobal("CSS", { supports: (property: string, value: string) =>
+      supported && property === "field-sizing" && value === "content" });
     const animateMock = installAnimateMock();
     restoreAnimate = animateMock.restore;
     const { editor, input, sendBtn } = mountComposerTemplate();

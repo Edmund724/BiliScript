@@ -120,7 +120,7 @@ const activeFlipTokens = new WeakMap<Element, number>();
 const activeExitGhosts = new WeakMap<Element, Set<ActiveExitGhost>>();
 let nextFlipToken = 0;
 
-function isDocumentClosed(doc: Document | null): boolean {
+export function isDocumentClosed(doc: Document | null): boolean {
   if (!doc) {
     return true;
   }
@@ -135,8 +135,8 @@ function shouldSuppressFlip(el: Element): boolean {
   return prefersReducedMotion(el) || isPanelResizing(el);
 }
 
-function safeGetBoundingClientRect(el: Element): FlipRect | null {
-  if (typeof el.getBoundingClientRect !== "function") {
+export function safeGetBoundingClientRect(el: Element | null | undefined): FlipRect | null {
+  if (!el || typeof el.getBoundingClientRect !== "function") {
     return null;
   }
   try {
@@ -156,7 +156,7 @@ function safeGetBoundingClientRect(el: Element): FlipRect | null {
   }
 }
 
-function safeCancelAnimation(anim: Animation): void {
+export function safeCancelAnimation(anim: Animation): void {
   try {
     if (typeof anim.cancel === "function") {
       anim.cancel();
@@ -165,7 +165,7 @@ function safeCancelAnimation(anim: Animation): void {
   }
 }
 
-function formatPx(value: number): string {
+export function formatPx(value: number): string {
   const rounded = Math.round(value * 100) / 100;
   return `${Object.is(rounded, -0) ? 0 : rounded}px`;
 }
@@ -202,7 +202,7 @@ function resolveFlipTiming(options?: FlipPlayOptions): ResolvedFlipTiming {
   };
 }
 
-function attachAnimationCleanup(anim: Animation, cleanup: () => void): void {
+export function attachAnimationCleanup(anim: Animation, cleanup: () => void): void {
   if (typeof anim.addEventListener === "function") {
     try {
       anim.addEventListener("finish", cleanup, { once: true });

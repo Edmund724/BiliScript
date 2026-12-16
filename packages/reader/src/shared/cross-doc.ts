@@ -303,6 +303,40 @@ export function scheduleActiveAnimationFrame(
   };
 }
 
+export function scheduleNodeTimeout(node: Node, callback: () => void, delayMs: number): () => void {
+  let cancelTimer: (() => void) | undefined;
+  let active = true;
+  const run = () => {
+    if (!active) return;
+    active = false;
+    cancelTimer = undefined;
+    callback();
+  };
+
+  try {
+    const win = resolveNodeWindow(node);
+    if (isLiveWindow(win) && typeof win.setTimeout === "function") {
+      const id = win.setTimeout(run, delayMs);
+      cancelTimer = () => win.clearTimeout(id);
+    }
+  } catch {
+  }
+  if (!cancelTimer) {
+    const id = setTimeout(run, delayMs);
+    cancelTimer = () => clearTimeout(id);
+  }
+
+  return () => {
+    if (!active) return;
+    active = false;
+    try {
+      cancelTimer?.();
+    } catch {
+    }
+    cancelTimer = undefined;
+  };
+}
+
 function isLiveWindow(win: Window | null | undefined): win is Window {
   if (!win) {
     return false;

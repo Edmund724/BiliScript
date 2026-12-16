@@ -77,7 +77,6 @@ import {
   triggerAiRefineAction,
   triggerSecondaryAction,
   type BilingualPickerView,
-  type BilingualTranslationOption,
   type SecondaryEnsureOutcome
 } from "./secondary-subtitle.js";
 import { beginReaderAsrSetupFlow } from "./setup-resume.js";
@@ -155,7 +154,6 @@ function findTrackValueById(trackId: string): string {
 function buildSubtitleTrackOptionHtml(
   track: SubtitleTrack,
   marked: boolean,
-  selected: boolean,
   groupLabel = ""
 ): string {
   const bareLabel = resolveSubtitleTrackLabel(track);
@@ -166,7 +164,7 @@ function buildSubtitleTrackOptionHtml(
   const groupAttr = groupLabel ? ` data-group="${escapeHtml(groupLabel)}"` : "";
   return `<option value="${escapeHtml(track.subtitleUrl || "")}" data-lang="${escapeHtml(
     track.lan || ""
-  )}" data-label="${escapeHtml(bareLabel)}" data-id="${escapeHtml(track.id || "")}" data-origin="${escapeHtml(origin)}"${triggerAttr}${groupAttr} dir="auto"${selected ? " selected" : ""}>${escapeHtml(text)}</option>`;
+  )}" data-label="${escapeHtml(bareLabel)}" data-id="${escapeHtml(track.id || "")}" data-origin="${escapeHtml(origin)}"${triggerAttr}${groupAttr} dir="auto">${escapeHtml(text)}</option>`;
 }
 
 export interface SubtitleToolbarFacts {
@@ -213,6 +211,14 @@ export interface SubtitleToolbarContext {
 }
 
 const trackChangeHandlers = new WeakMap<HTMLSelectElement, (select: HTMLSelectElement) => void>();
+const renderedTrackOptions = new WeakMap<HTMLSelectElement, string>();
+
+function writeTrackOptions(select: HTMLSelectElement, html: string): void {
+  if (renderedTrackOptions.get(select) === html) return;
+  select.innerHTML = html;
+  renderedTrackOptions.set(select, html);
+  rebuildCustomSelectOptions(select);
+}
 
 export function renderReadingSubtitleTrackPicker(
   selectFacts: () => SubtitleToolbarFacts = selectSubtitleToolbarFacts,
@@ -238,13 +244,13 @@ export function renderReadingSubtitleTrackPicker(
       : loading
         ? SUBTITLE_TRACK_LOADING_TEXT
         : SUBTITLE_TRACK_EMPTY_TEXT;
-    select.innerHTML = `<option value="${SUBTITLE_TRACK_SENTINEL_VALUE}">${escapeHtml(sentinel)}</option>`;
+    writeTrackOptions(select, `<option value="${SUBTITLE_TRACK_SENTINEL_VALUE}">${escapeHtml(sentinel)}</option>`);
   } else {
-    const nativeOptionsHtml = tracks.map((track, index) => buildSubtitleTrackOptionHtml(track, marked, index === 0));
+    const nativeOptionsHtml = tracks.map((track) => buildSubtitleTrackOptionHtml(track, marked));
     const tlangOptionsHtml = singleLangTlangTracks.map((track) =>
-      buildSubtitleTrackOptionHtml(track, false, false, YOUTUBE_AUTO_TRANSLATE_GROUP_LABEL)
+      buildSubtitleTrackOptionHtml(track, false, YOUTUBE_AUTO_TRANSLATE_GROUP_LABEL)
     );
-    select.innerHTML = [...nativeOptionsHtml, ...tlangOptionsHtml].join("");
+    writeTrackOptions(select, [...nativeOptionsHtml, ...tlangOptionsHtml].join(""));
   }
 
   if (context?.onTrackChange) {
@@ -257,8 +263,6 @@ export function renderReadingSubtitleTrackPicker(
       }
     });
   }
-
-  rebuildCustomSelectOptions(select);
 
   projectBilingualPicker(facts, context);
 
@@ -806,22 +810,21 @@ function projectBilingualPicker(facts: SubtitleToolbarFacts, context?: SubtitleT
   nodes.footerNote.textContent = footerNoteText;
   nodes.secondaryHost.hidden = !dual;
 
-  if (dual && picker.mode === "translation") {
-    writeTranslationOptions(nodes.secondarySelect, picker.selectedValue, picker.translationOptions);
-    setCustomSelectValue(nodes.secondarySelect, picker.selectedValue);
-    setCustomSelectState(nodes.secondarySelect, {
-      disabled: picker.selectDisabled,
-      busy: picker.busy
-    });
-  } else if (dual) {
-    writeSecondaryOptions(nodes.secondarySelect, tracks, picker.selectedValue);
+  if (dual) {
+    const options = picker.mode === "translation"
+      ? picker.translationOptions.map(({ value, label }) => {
+          const lang = escapeHtml(value);
+          return `<option value="${lang}" data-lang="${lang}" data-id="translate-${lang}">${escapeHtml(label)}</option>`;
+        })
+      : buildSecondaryOptions(tracks);
+    writeTrackOptions(nodes.secondarySelect, options.join(""));
     setCustomSelectValue(nodes.secondarySelect, picker.selectedValue);
     setCustomSelectState(nodes.secondarySelect, {
       disabled: picker.selectDisabled,
       busy: picker.busy
     });
   } else {
-    writeSecondaryOptions(nodes.secondarySelect, [], "");
+    writeTrackOptions(nodes.secondarySelect, "");
     setCustomSelectState(nodes.secondarySelect, { disabled: true, busy: false });
   }
 
@@ -846,54 +849,10 @@ function projectBilingualPicker(facts: SubtitleToolbarFacts, context?: SubtitleT
   }
 }
 
-function writeSecondaryOptions(select: HTMLSelectElement | null, tracks: SubtitleTrack[], selectedUrl: string): void {
-  if (!select) {
-    return;
-  }
+function buildSecondaryOptions(tracks: SubtitleTrack[]): string[] {
   const secondaryTracks = loadableSecondaryTracks(tracks);
-  if (secondaryTracks.length === 0) {
-    select.innerHTML = "";
-  } else {
-    const marked = shouldMarkAiSubtitleTracks(secondaryTracks);
-    select.innerHTML = secondaryTracks
-      .map((track) => {
-        const url = String(track.subtitleUrl || "");
-        return buildSubtitleTrackOptionHtml(track, marked, Boolean(url) && url === selectedUrl);
-      })
-      .join("");
-  }
-  rebuildCustomSelectOptions(select);
-}
-
-function writeTranslationOptions(
-  select: HTMLSelectElement | null,
-  selectedLang: string,
-  options: ReadonlyArray<BilingualTranslationOption>
-): void {
-  if (!select) {
-    return;
-  }
-  const unchanged =
-    select.options.length === options.length &&
-    options.every((option, index) => {
-      const existing = select.options[index];
-      return (
-        existing !== undefined &&
-        existing.value === option.value &&
-        existing.dataset.id === `translate-${option.value}` &&
-        existing.textContent === option.label
-      );
-    });
-  if (unchanged) {
-    return;
-  }
-  select.innerHTML = options.map((option) => {
-    const selected = option.value === selectedLang ? " selected" : "";
-    return `<option value="${escapeHtml(option.value)}" data-lang="${escapeHtml(option.value)}" data-id="${escapeHtml(
-      `translate-${option.value}`
-    )}"${selected}>${escapeHtml(option.label)}</option>`;
-  }).join("");
-  rebuildCustomSelectOptions(select);
+  const marked = shouldMarkAiSubtitleTracks(secondaryTracks);
+  return secondaryTracks.map((track) => buildSubtitleTrackOptionHtml(track, marked));
 }
 
 function projectSecondaryLoad(outcome: SecondaryEnsureOutcome): void {

@@ -9,7 +9,7 @@ import {
   isHtmlElement,
   resolveCreationDocument,
   resolveNodeDocument,
-  resolveNodeWindow,
+  scheduleNodeTimeout,
   setInnerHtmlPreservingOpenerRealm
 } from "@biliscript/reader/shared/cross-doc";
 import { decodeBiliEpisodeStorageKey } from "@biliscript/reader/shared/site";
@@ -48,62 +48,6 @@ function isDocumentClosed(doc: Document | null): boolean {
   } catch {
     return true;
   }
-}
-
-function scheduleNodeTimeout(node: Node, callback: () => void, delayMs: number): () => void {
-  const win = resolveNodeWindow(node);
-  let active = true;
-  let winTimer: number | null = null;
-  let globalTimer: ReturnType<typeof setTimeout> | null = null;
-  let timerWin: Window | null = null;
-
-  const run = () => {
-    if (!active) return;
-    active = false;
-    winTimer = null;
-    globalTimer = null;
-    timerWin = null;
-    callback();
-  };
-
-  try {
-    if (win && win.closed !== true && typeof win.setTimeout === "function") {
-      timerWin = win;
-      winTimer = win.setTimeout(run, delayMs);
-    } else {
-      globalTimer = setTimeout(run, delayMs);
-    }
-  } catch {
-    timerWin = null;
-    winTimer = null;
-    globalTimer = setTimeout(run, delayMs);
-  }
-
-  return () => {
-    if (!active) return;
-    active = false;
-    const targetWin = timerWin;
-    const targetWinTimer = winTimer;
-    const targetGlobalTimer = globalTimer;
-    timerWin = null;
-    winTimer = null;
-    globalTimer = null;
-    if (targetWinTimer !== null && targetWin) {
-      try {
-        targetWin.clearTimeout(targetWinTimer);
-        return;
-      } catch {
-      }
-    }
-    try {
-      if (targetGlobalTimer !== null) {
-        clearTimeout(targetGlobalTimer);
-      } else if (targetWinTimer !== null) {
-        clearTimeout(targetWinTimer);
-      }
-    } catch {
-    }
-  };
 }
 
 const HERO_ICON_SVG =

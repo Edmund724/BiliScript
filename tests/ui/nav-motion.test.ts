@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, setLocationUrl } from "../setup.js";
+import { createDetachedRealm } from "../helpers/detached-realm.js";
+import { setActiveReaderHost, resetActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
+import { runHorizontalLayerTransition } from "../../packages/reader/src/ui/nav-motion.js";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 import {
   closeReaderSettingsMode,
@@ -89,6 +92,42 @@ describe("设置导航水平过渡（主视图 ↔ 设置面板 & 总览 ↔ 多
     window.matchMedia = origMatchMedia;
     vi.restoreAllMocks();
     document.body.innerHTML = "";
+  });
+
+  it("独立窗导航用本窗时钟收尾，归位时未完成的过渡只结算一次", () => {
+    const realm = createDetachedRealm();
+    const records = installFakeWaapi();
+    const scope = document.createElement("div");
+    const outgoing = document.createElement("div");
+    const incoming = document.createElement("div");
+    scope.append(outgoing, incoming);
+    realm.doc.body.append(scope);
+    const onExitDone = vi.fn();
+    const onAllDone = vi.fn();
+    const timers: VoidFunction[] = [];
+    realm.win.setTimeout = (callback: TimerHandler) => timers.push(callback as VoidFunction);
+    try {
+      setActiveReaderHost(realm.doc, realm.win);
+      runHorizontalLayerTransition({
+        scope, direction: "forward", outgoing: [{ el: outgoing }], incoming: [{ el: incoming }],
+        onExitDone, onAllDone
+      });
+      expect(timers).toHaveLength(2);
+      timers[0]!();
+      expect(onExitDone).toHaveBeenCalledOnce();
+      expect(onAllDone).not.toHaveBeenCalled();
+
+      document.body.append(scope);
+      resetActiveReaderHost();
+      expect(onAllDone).toHaveBeenCalledOnce();
+      timers[1]!();
+      records[1]?.finish();
+      expect(onAllDone).toHaveBeenCalledOnce();
+      expect(onExitDone).toHaveBeenCalledOnce();
+    } finally {
+      resetActiveReaderHost();
+      realm.close();
+    }
   });
 
   it("主视图 ↔ 设置面板走双向水平推入/退回，关闭离场期间延迟复位子页并在收尾清理状态属性", async () => {
