@@ -492,6 +492,9 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     expect(switchEvents).toHaveLength(0);
 
     activeContext = contextB;
+    await requestSubtitleRefresh();
+    expect(state.clip.bvid).toBe(contextA.bvid);
+    expect(state.clip.subtitleFetchState).toBe("ready");
     mockHost.emitTabEvent({
       kind: "clip-changed",
       url: VIDEO_B_URL,
@@ -506,6 +509,66 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     expect(urlChangeEvents).toEqual([VIDEO_B_URL]);
 
     runtime.dispose();
+  });
+
+  it.each([
+    { phase: "保存旧会话", fetchState: "idle", flush: (gate: Promise<void>) => gate },
+    { phase: "读取新字幕", fetchState: "loading", flush: () => undefined }
+  ])("稍后再看换片时，$phase期间的重复通知不打断对话切换", async ({ fetchState, flush }) => {
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    const list = "https://www.bilibili.com/list/watchlater?bvid=";
+    const video = (bvid: string, cid: string) => makeContext({
+      url: list + bvid, bvid, cid, clipKey: `${bvid}|1`, title: bvid
+    });
+    const first = video("BV1test00001", "2001");
+    const next = video("BV1test00002", "3002");
+    const mockHost = createMockHost(88, first.url);
+    let current = first;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const sendTabMessage = async (_tabId: number, message: SidePanelBridgeContentMessage) => {
+      if (message.type === "side-panel-bridge-get-context") return { ok: true, context: current };
+      if (message.type === "side-panel-bridge-fetch-subtitles") {
+        await gate;
+        return { ok: true, result: makeSubtitlesResult(current) };
+      }
+      return { ok: true };
+    };
+    const { startSidePanelRuntime } = await import("../../apps/extension/src/side-panel/side-panel-runtime.js");
+    const { registerSubtitleSessionBoundaryHooks, state } = await import("../../packages/reader/src/core/state.js");
+    const { chatSessionState } = await import("../../packages/reader/src/chat/chat-state.js");
+    const runtime = await startSidePanelRuntime({
+      host: mockHost.host,
+      sendTabMessage,
+      loadSettings: async () => ({ ...DEFAULT_SETTINGS }),
+      bindSettingsWatcher: () => {},
+      applyPrePaintTheme: async () => {},
+      enterReaderShell: async () => {
+        (await import("../../apps/extension/src/ui/ui-renderer.js")).ensureUiReady({ forceRecreate: true });
+      }
+    });
+    const { ensureReaderChatTab } = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+    const chat = await ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+    const unregister = registerSubtitleSessionBoundaryHooks({ flush: () => flush(gate) });
+    try {
+      expect(chatSessionState.contextData?.bvid).toBe(first.bvid);
+      current = next;
+      mockHost.emitTabUpdated({ url: next.url });
+      await vi.waitFor(() => {
+        expect(state.clip.bvid).toBe(next.bvid);
+        expect(state.clip.subtitleFetchState).toBe(fetchState);
+      });
+      mockHost.emitTabEvent({ kind: "clip-changed", url: next.url, clipKey: next.clipKey });
+      release();
+      await vi.waitFor(() => expect(chatSessionState.contextData?.bvid).toBe(next.bvid));
+      await vi.waitFor(() => expect(state.clip.subtitleFetchState).toBe("ready"));
+    } finally {
+      release();
+      unregister();
+      chat.closeChatSession();
+      runtime.dispose();
+    }
   });
 
   it("视频页刷新后 query-state 返回 open:true 时自动重新挂载 side-panel-tab-bridge 恢复播放推送", async () => {

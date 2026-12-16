@@ -1,5 +1,12 @@
-import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
-import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
+import { prefersActiveReducedMotion, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { isPanelResizing, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
+import {
+  animateNavFadeIn,
+  NAV_EXIT_DURATION_MS,
+  NAV_EXIT_EASING,
+  supportsWebAnimations
+} from "@biliscript/reader/ui/nav-motion";
+import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import {
   findDanmakuPreviewAtTime,
   findSubtitlePreviewAtTime,
@@ -252,6 +259,47 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   let contextLoadRenderSeq = 0;
   const syncDebounceMs = deps.syncDebounceMs ?? 120;
   const confirmPrompt = deps.view.confirmDialog ?? defaultConfirmDialog;
+  let clipExit: Animation | null = null;
+  let clipEnter: Animation | null = null;
+  let pendingClipEnter = false;
+
+  function finishClipExit(): void {
+    if (!clipExit) return;
+    clipExit.onfinish = clipExit.oncancel = null;
+    clipExit.cancel();
+    clipExit = null;
+    deps.messages.replaceChildren();
+    deps.messages.inert = false;
+  }
+
+  function cancelClipTransition(): void {
+    finishClipExit();
+    clipEnter?.cancel();
+    clipEnter = null;
+    pendingClipEnter = false;
+  }
+
+  function beginClipTransition(): void {
+    cancelClipTransition();
+    const { messages } = deps;
+    if (
+      !isNativeSidePanelHost() || !supportsWebAnimations(messages) ||
+      prefersActiveReducedMotion(messages) || isPanelResizing(messages)
+    ) return;
+    pendingClipEnter = true;
+    if (!messages.childElementCount) return;
+    replay.invalidate();
+    try {
+      clipExit = messages.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: NAV_EXIT_DURATION_MS, easing: NAV_EXIT_EASING, fill: "forwards"
+      });
+    } catch {
+      pendingClipEnter = false;
+      return;
+    }
+    messages.inert = true;
+    clipExit.onfinish = clipExit.oncancel = finishClipExit;
+  }
 
   function cancelPendingSync(): void {
     if (urlChangeSyncTimer) {
@@ -261,6 +309,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   }
 
   function resetConversationView(stateHtml = ""): void {
+    finishClipExit();
     runtime.invalidatePermissionRecovery();
     replay.invalidate();
     deps.ui.autosizeInput();
@@ -278,6 +327,11 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   }
 
   function renderInitialState(): void {
+    if (pendingClipEnter) {
+      finishClipExit();
+      pendingClipEnter = false;
+      clipEnter = animateNavFadeIn(deps.messages, 180);
+    }
     if (!chatSessionState.contextData) {
       resetConversationView("当前页面不是支持的视频页，无法读取视频信息。");
       sendGate.syncNoSubtitleNotice();
@@ -489,7 +543,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
         runtime.resetStreamState();
       }
       deps.ui.setStreamingUiState(false);
-      if (suppressInterruptViewResetDepth === 0) {
+      if (suppressInterruptViewResetDepth === 0 && !pendingClipEnter) {
         resetConversationView();
       }
     },
@@ -643,6 +697,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   function handleHostClipChanged(opts?: { preserveInput?: boolean }): void {
     runtime.invalidatePermissionRecovery();
     sendGate.cancel();
+    beginClipTransition();
     store.detachForRestart();
     scheduleLiveContextSync({ forceRefresh: true, preserveInput: Boolean(opts?.preserveInput) });
   }
@@ -654,6 +709,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
 
   function closeSession({ resetRuntime = true }: { resetRuntime?: boolean } = {}): void {
     cancelPendingSync();
+    cancelClipTransition();
     runtime.invalidatePermissionRecovery();
     if (!resetRuntime) {
       return;
@@ -672,7 +728,10 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   }
 
   return {
-    sendTurn: runtime.sendTurn,
+    sendTurn: (text, options) => {
+      cancelClipTransition();
+      return runtime.sendTurn(text, options);
+    },
     stopActiveStream: runtime.stopActiveStream,
     settleTurn: runtime.settleTurn,
     isTurnActive: runtime.isTurnActive,

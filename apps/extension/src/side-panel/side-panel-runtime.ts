@@ -302,23 +302,20 @@ function buildClipIdentity(context: SidePanelTabVideoContext): string {
 }
 
 function buildSubtitleSyncSignature(): string {
-  const primary = state.clip.subtitleBody;
-  const secondary = state.clip.secondarySubtitle;
-  const primaryTail = primary.length > 0 ? primary[primary.length - 1]?.content ?? "" : "";
-  const secondaryTail =
-    secondary.body.length > 0 ? secondary.body[secondary.body.length - 1]?.content ?? "" : "";
+  const { clip } = state;
+  const { subtitleBody: primary, secondarySubtitle: secondary } = clip;
   return [
-    state.clip.currentClipSignature,
-    state.clip.selectedSubtitleId,
-    state.clip.selectedSubtitleUrl,
-    state.clip.selectedSubtitleLang,
-    String(primary.length),
-    primaryTail,
+    clip.currentClipSignature,
+    clip.selectedSubtitleId,
+    clip.selectedSubtitleUrl,
+    clip.selectedSubtitleLang,
+    primary.length,
+    primary[primary.length - 1]?.content,
     secondary.state,
     secondary.id,
     secondary.url,
-    String(secondary.body.length),
-    secondaryTail
+    secondary.body.length,
+    secondary.body[secondary.body.length - 1]?.content
   ].join("|");
 }
 
@@ -442,12 +439,11 @@ export async function startSidePanelRuntime(
 
   let disposed = false;
   let currentContext: SidePanelTabVideoContext | null = null;
-  let currentClipIdentity = "";
   let playbackState: SidePanelPlaybackState = defaultPlaybackState();
   const playbackListeners = new Set<(playback: SidePanelPlaybackState) => void>();
   let liveStatus: SidePanelLiveStatusSnapshot = defaultLiveStatusSnapshot();
   const liveStatusListeners = new Set<(status: SidePanelLiveStatusSnapshot) => void>();
-  let switchSeq = 0;
+  let contextRequestSeq = 0;
 
   function clonePlaybackState(playback: SidePanelPlaybackState): SidePanelPlaybackState {
     return {
@@ -578,18 +574,16 @@ export async function startSidePanelRuntime(
     return null;
   }
 
+  function applyContext(context: SidePanelTabVideoContext): void {
+    currentContext = context;
+    playbackState = clonePlaybackState(context.playback);
+    applyContextToClipState(context);
+  }
+
   function applySubtitlesResult(result: SidePanelBridgeSubtitlesResult): void {
     applyingBridgeSnapshot = true;
     try {
-      currentContext = result.context;
-      currentClipIdentity = buildClipIdentity(result.context);
-      playbackState = {
-        ...result.context.playback,
-        loopRange: result.context.playback.loopRange
-          ? { ...result.context.playback.loopRange }
-          : null
-      };
-      applyContextToClipState(result.context);
+      applyContext(result.context);
       clipState.setSubtitles([...result.subtitles]);
       clipState.setSelectedSubtitleId(result.selectedSubtitleId || "");
       clipState.setSelectedSubtitleUrl(result.selectedSubtitleUrl || "");
@@ -598,22 +592,15 @@ export async function startSidePanelRuntime(
       clipState.setSubtitleBody([...result.subtitleBody]);
       clipState.setRawSubtitleBody([...result.rawSubtitleBody]);
       clipState.setAiSubtitleBody([...result.aiSubtitleBody]);
-      if (result.secondarySubtitle.state === "ready" && result.secondarySubtitle.body.length > 0) {
-        clipState.applySecondarySubtitle({
-          id: result.secondarySubtitle.id || "",
-          url: result.secondarySubtitle.url || "",
-          body: [...result.secondarySubtitle.body]
-        });
-      } else if (result.secondarySubtitle.state === "loading") {
-        clipState.markSecondarySubtitleLoading({
-          id: result.secondarySubtitle.id || "",
-          url: result.secondarySubtitle.url || ""
-        });
-      } else if (result.secondarySubtitle.state === "error") {
-        clipState.markSecondarySubtitleError({
-          id: result.secondarySubtitle.id || "",
-          url: result.secondarySubtitle.url || ""
-        });
+      const secondary = result.secondarySubtitle;
+      const target = { id: secondary.id || "", url: secondary.url || "" };
+      hadSyncedSecondaryTrack = secondary.state === "ready" && secondary.body.length > 0;
+      if (hadSyncedSecondaryTrack) {
+        clipState.applySecondarySubtitle({ ...target, body: [...secondary.body] });
+      } else if (secondary.state === "loading") {
+        clipState.markSecondarySubtitleLoading(target);
+      } else if (secondary.state === "error") {
+        clipState.markSecondarySubtitleError(target);
       } else {
         clipState.clearSecondarySubtitle();
       }
@@ -622,8 +609,6 @@ export async function startSidePanelRuntime(
       clipState.setNoSubtitleDetail(result.noSubtitleDetail ?? "");
       clipState.setSubtitleFetchState(result.subtitleFetchState);
       lastSyncedSubtitlesSignature = buildSubtitleSyncSignature();
-      hadSyncedSecondaryTrack =
-        result.secondarySubtitle.state === "ready" && result.secondarySubtitle.body.length > 0;
     } finally {
       applyingBridgeSnapshot = false;
     }
@@ -631,15 +616,12 @@ export async function startSidePanelRuntime(
     if (result.subtitleBody.length > 0) {
       publishSubtitleStatusPhase("ready");
       notifyReaderPresenter({ kind: "subtitle-ready" });
-    } else if (result.subtitleFetchState === "empty") {
-      publishSubtitleStatusPhase("empty");
-      notifyReaderPresenter({ kind: "rerender" });
-    } else if (result.subtitleFetchState === "error") {
-      publishSubtitleStatusPhase("error");
-      notifyReaderPresenter({ kind: "rerender" });
-    } else {
-      notifyReaderPresenter({ kind: "rerender" });
+      return;
     }
+    if (result.subtitleFetchState === "empty" || result.subtitleFetchState === "error") {
+      publishSubtitleStatusPhase(result.subtitleFetchState);
+    }
+    notifyReaderPresenter({ kind: "rerender" });
   }
 
   async function syncSubtitlesBackToTab(force = false): Promise<void> {
@@ -712,10 +694,7 @@ export async function startSidePanelRuntime(
           payload
         });
         if (isOkPlaybackResponse(resp)) {
-          playbackState = {
-            ...resp.playback,
-            loopRange: resp.playback.loopRange ? { ...resp.playback.loopRange } : null
-          };
+          playbackState = clonePlaybackState(resp.playback);
           return bridge.getPlaybackState();
         }
       } catch (error) {
@@ -818,7 +797,6 @@ export async function startSidePanelRuntime(
       if (disposed || opts.signal?.aborted) {
         return null;
       }
-      const seqAtStart = switchSeq;
       const runIdAtStart = clipState.fetchRunId;
       const fetchSeq = ++fetchSubtitlesSeq;
       const prevFetchState = clipState.subtitleFetchState;
@@ -835,25 +813,16 @@ export async function startSidePanelRuntime(
         ? String(opts.requestId || "").trim() || nextBridgeAsrRequestId()
         : undefined;
       const localAbort = new AbortController();
-      const isStaleOrAborted = (): boolean =>
+      const isStale = (): boolean =>
         disposed ||
-        localAbort.signal.aborted ||
-        Boolean(opts.signal?.aborted) ||
-        seqAtStart !== switchSeq ||
         runIdAtStart !== clipState.fetchRunId ||
         fetchSeq !== fetchSubtitlesSeq;
+      const isStaleOrAborted = (): boolean =>
+        isStale() || localAbort.signal.aborted || Boolean(opts.signal?.aborted);
 
       let fetchStateRestored = false;
       const restoreFetchStateIfCurrent = (): void => {
-        if (fetchStateRestored) {
-          return;
-        }
-        if (
-          disposed ||
-          seqAtStart !== switchSeq ||
-          runIdAtStart !== clipState.fetchRunId ||
-          fetchSeq !== fetchSubtitlesSeq
-        ) {
+        if (fetchStateRestored || isStale()) {
           return;
         }
         fetchStateRestored = true;
@@ -918,6 +887,10 @@ export async function startSidePanelRuntime(
           clipState.setSubtitleFetchState("error");
           publishSubtitleStatusPhase("error");
           notifyReaderPresenter({ kind: "rerender" });
+          return null;
+        }
+        if (currentContext?.clipKey && resp.result.context.clipKey !== currentContext.clipKey) {
+          restoreFetchStateIfCurrent();
           return null;
         }
         applySubtitlesResult(resp.result);
@@ -1092,40 +1065,31 @@ export async function startSidePanelRuntime(
     })
   );
 
-  async function handleVideoContextSwitch(trigger: {
-    url?: string;
-    clipKey?: string;
-    reloaded?: boolean;
-  }): Promise<void> {
-    const seq = ++switchSeq;
-    const resp = await requestTabWithRetry(
+  function requestContext(seq: number) {
+    return requestTabWithRetry(
       { type: "side-panel-bridge-get-context" },
       isOkContextResponse,
-      () => disposed || seq !== switchSeq
+      () => disposed || seq !== contextRequestSeq
     );
-    if (disposed || seq !== switchSeq || !resp) {
+  }
+
+  async function handleVideoContextSwitch(reloaded: boolean): Promise<void> {
+    const seq = ++contextRequestSeq;
+    const resp = await requestContext(seq);
+    if (disposed || seq !== contextRequestSeq || !resp) {
       return;
     }
 
     const nextContext = resp.context;
-    const nextIdentity = buildClipIdentity(nextContext);
-    const sameClip = Boolean(currentClipIdentity) && nextIdentity === currentClipIdentity;
-
-    playbackState = {
-      ...nextContext.playback,
-      loopRange: nextContext.playback.loopRange ? { ...nextContext.playback.loopRange } : null
-    };
-
-    if (sameClip) {
-      currentContext = nextContext;
-      applyContextToClipState(nextContext);
+    if (currentContext && buildClipIdentity(currentContext) === buildClipIdentity(nextContext)) {
+      applyContext(nextContext);
       if (isReaderViewOpen()) {
         try {
           readerPorts.syncReadingViewPlayback(false, playbackState.currentTime);
         } catch {
         }
       }
-      if (trigger.reloaded) {
+      if (reloaded) {
         if (state.clip.subtitleBody.length > 0) {
           void syncSubtitlesBackToTab(true);
         } else {
@@ -1140,14 +1104,12 @@ export async function startSidePanelRuntime(
     clipState.setFetchRunId(nextRunId);
     resetClipScope();
     resetClipSubtitlesAndCommunity();
-    currentContext = nextContext;
-    currentClipIdentity = nextIdentity;
     lastSyncedSubtitlesSignature = "";
     hadSyncedSecondaryTrack = false;
-    applyContextToClipState(nextContext);
+    applyContext(nextContext);
 
     await triggerSubtitleSessionBoundary("clip-switch");
-    if (disposed || seq !== switchSeq) {
+    if (disposed || nextRunId !== clipState.fetchRunId) {
       return;
     }
 
@@ -1269,10 +1231,7 @@ export async function startSidePanelRuntime(
         return;
       }
       if (event.kind === "clip-changed") {
-        void handleVideoContextSwitch({
-          url: event.url,
-          ...(event.clipKey ? { clipKey: event.clipKey } : {})
-        });
+        void handleVideoContextSwitch(false);
         return;
       }
       if (event.kind === "live-status-changed") {
@@ -1297,10 +1256,7 @@ export async function startSidePanelRuntime(
       if (!urlChanged && !reloaded) {
         return;
       }
-      void handleVideoContextSwitch({
-        url: event.url,
-        reloaded
-      });
+      void handleVideoContextSwitch(reloaded);
     })
   );
 
@@ -1309,7 +1265,6 @@ export async function startSidePanelRuntime(
       return;
     }
     disposed = true;
-    switchSeq += 1;
     cancelAllInFlightAsrRequests(true);
     try {
       contentEventBus.emit("side-panel:state-changed", { open: false });
@@ -1349,12 +1304,8 @@ export async function startSidePanelRuntime(
 
   readyPromise = (async () => {
     try {
-      const startupSeq = switchSeq;
-      const context = requestTabWithRetry(
-        { type: "side-panel-bridge-get-context" },
-        isOkContextResponse,
-        () => disposed || startupSeq !== switchSeq
-      );
+      const startupSeq = contextRequestSeq;
+      const context = requestContext(startupSeq);
       const settings = await loadSettings().catch(() => state.settings);
       if (disposed) {
         return;
@@ -1369,20 +1320,11 @@ export async function startSidePanelRuntime(
       if (disposed) {
         return;
       }
-      if (ctxResp && startupSeq === switchSeq) {
-        currentContext = ctxResp.context;
-        currentClipIdentity = buildClipIdentity(ctxResp.context);
-        playbackState = {
-          ...ctxResp.context.playback,
-          loopRange: ctxResp.context.playback.loopRange
-            ? { ...ctxResp.context.playback.loopRange }
-            : null
-        };
-        applyContextToClipState(ctxResp.context);
+      if (ctxResp && startupSeq === contextRequestSeq) {
+        applyContext(ctxResp.context);
       }
 
-      const initialUrl = currentContext?.url || host.getCurrentUrl() || "";
-      await enterShell({ readerUrl: initialUrl, intent: "open" });
+      await enterShell({ readerUrl: bridge.getVideoUrl(), intent: "open" });
       if (!disposed && host.root) {
         host.root.dataset.sidePanelState = "mounted";
       }
