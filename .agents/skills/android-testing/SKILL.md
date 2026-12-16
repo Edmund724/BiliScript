@@ -9,20 +9,21 @@ description: BiliScript Android 模拟器启动、APK 分阶段构建、流式�
 
 ## 1. 模拟器保活与图形加速
 
-- **优先复用已有在线设备**：用 `adb devices` 和 `adb -s <serial> emu avd name` 核对目标。Android 17 的 `test_phone_37` 专用于自动化，`medium_phone_37` 用于测试账号联调。两台设备共用系统镜像，数据与快照独立。同一设备串行使用，不同设备可以并行。用 `$serial` 保存本次核对的测试序列号，所有设备命令显式指定目标。
-- **持久守护启动**：在非守护命令退出后会清理子进程的环境中，以持久守护模式（`IsDaemon: true`）启动 `emulator.exe`，不要依赖普通前景命令退出后维持 VM 存活；新开命令中用 `adb devices` 与 `getprop sys.boot_completed` 确认就绪。
+- **默认自动选机**：直接运行 `test:instrument`，省略 `--serial`。脚本按 AVD 名称精确匹配 `test_phone_37`，未在线时后台启动，等待系统与包管理器就绪并检查负载、内存和 Swap。缺少 AVD 时用 `emulator -list-avds` 核对本机配置。禁止按端口或设备顺序猜测，禁止回退到登录联调设备 `medium_phone_37`。
+- **多会话共用设备**：所有 worktree 都通过包装脚本安装并运行。遇到同设备锁或活动仪器测试时等待排队完成，不手动删锁、覆盖安装、强停其他任务或使用 Gradle 连接测试。不同设备可以并行。
+- **手动选机**：指定真机或兼容性设备时，用 `adb devices -l` 核对在线序列号，模拟器再用 `adb -s $serial emu avd name` 确认名称。传 `--serial $serial` 仍走同一把设备锁。诊断命令显式指定设备。
 - **避免静默回退纯 CPU 软渲染**：Windows 下纯 `-no-window` 可能自动回退至 `swiftshader` / `lavapipe` 软渲染，长时间连续跑测易导致 guest 内核态 CPU 持续打满。优先启用宿主机硬件 GPU 加速（如 `-gpu host`），并在启动日志中核对所选图形后端。
 
 ## 2. 分阶段构建与流式仪器测试
 
 - **迭代期仅编调试产物**：修复验证循环中只构建受影响目标（`cd apps/android/android; .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest`），待仪器测试全部通过后再统一执行 `:app:assembleRelease`。
-- **优先使用仓库包装脚本单次合并执行**：
+- **在仓库根目录通过包装脚本合并执行**：
   ```powershell
-  pnpm --dir apps/android test:instrument -- --serial $serial --install --classes 'SubtitleAndQuoteExportTest,RichMediaSandboxTest'
+  pnpm --dir apps/android test:instrument -- --install --classes 'SubtitleAndQuoteExportTest,RichMediaSandboxTest'
   ```
   - 短类名自动补全 `com.biliscript.android.` 前缀；省略 `--classes` 时执行全量仪器套件；额外 runner 参数通过 `--arg key=value` 传入（如 `--arg readerService=denied`）。
-  - 在 PowerShell 中向 `--classes`、`adb -s $serial shell am instrument -e class` 或 `.\gradlew.bat -P...` 传递逗号分隔列表或含 `=`/`#` 的参数时，始终用单引号包裹参数值，防止 PowerShell 将逗号拆分为多个独立参数。
-  - 脚本会在运行前检查 `sys.boot_completed`、1 分钟负载与内存/Swap，合并单次调用 `adb -s $serial shell am instrument -r -w` 实时流式输出每条用例进度，并在无新进度超时（默认 `--idle-timeout 90`）时自动中止进程、`force-stop`、抓取过滤 `logcat` 并给出诊断结论。
+  - 在 PowerShell 中用单引号包裹含逗号、`=` 或 `#` 的参数值。
+  - 脚本绑定所选设备的 ADB 连接，单次调用 `am instrument -r -w` 实时输出每条用例进度。无新进度超时（默认 `--idle-timeout 90`）时自动中止进程、`force-stop`、抓取过滤后的 `logcat` 并给出诊断结论。排队时间不计入测试超时。
 - **禁止逐套件循环缓冲**：不要手写 `foreach` 为每个测试类单独冷启一次 `am instrument`，也不要用 `$var = & adb ...` 把整段 stdout 缓存在变量里掩盖实时进度。
 
 ## 3. 劣化恢复与故障熔断

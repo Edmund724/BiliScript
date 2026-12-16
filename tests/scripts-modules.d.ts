@@ -798,6 +798,7 @@ declare module "*/apps/android/scripts/run-android-tests.mjs" {
     online: string[];
     offline: string[];
     unauthorized: string[];
+    transports: ReadonlyMap<string, string>;
   }
 
   export interface DeviceHealthResult {
@@ -846,7 +847,13 @@ declare module "*/apps/android/scripts/run-android-tests.mjs" {
     existsFn?: (path: string) => boolean
   ): string;
   export function parseAdbDevices(stdout: string): ParsedAdbDevices;
-  export function selectDeviceSerial(devices: ParsedAdbDevices, requestedSerial?: string | null): string;
+  export function withAndroidTestLock<T>(directory: string, key: string, run: () => Promise<T>): Promise<T>;
+  export function selectDeviceSerial(devices: ParsedAdbDevices, requestedSerial: string): string;
+  export function selectDeviceSerial(
+    devices: ParsedAdbDevices,
+    requestedSerial: null,
+    readAvdName: (serial: string) => string | undefined
+  ): string | null;
   export function normalizeTestClasses(rawClasses: readonly string[], defaultPackage?: string): string[];
   export function parseDeviceHealth(
     shellOutput: string,

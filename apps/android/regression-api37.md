@@ -142,9 +142,9 @@ API 36 模拟器在中间包 `7e74a2b3` 取证时曾五次退出，其中三次�
 
 ## 复跑
 
-1. 按 [Android README](README.md) 构建并归档三包。以 `aapt dump badging`、`aapt dump permissions`、`apksigner verify --print-certs`（Debug）和 `zipalign -c -P 16 -v 4` 检查 APK，另查 QuickJS ELF 加载段。用 `adb shell pm path com.biliscript.android` 找到已装 APK，以 `sha256sum` 对照当轮本地主包。
-2. 每轮只连一台无个人数据的 AVD，记录初始设置。先装旧包，在默认库写入上述数据，保存字段值，强停应用，再用 `adb install -r` 覆盖。冷启动后依次检查覆盖、片单清除、删历史和清缓存。
-3. 独立首装前，在专用 AVD 卸载旧应用和仪器包，安装新主包，走完引导。安装原版仪器包，执行 `adb shell am instrument -w -r com.biliscript.android.test/androidx.test.runner.AndroidJUnitRunner`，再按 README 跑三个专项。补充界面测试后恢复原版仪器包、通知权限及标志、软键盘、旋转、挖孔、活动销毁和超时设置。关停并保留 AVD，再切换系统。
+1. 按 [Android README](README.md#仪器测试) 构建并归档三包。以 `aapt dump badging`、`aapt dump permissions`、`apksigner verify --print-certs`（Debug）和 `zipalign -c -P 16 -v 4` 检查 APK，另查 QuickJS ELF 加载段。核对专用 AVD 名称和当前序列号 `$serial`，用 `adb -s $serial shell pm path com.biliscript.android` 找到已装 APK，以 `sha256sum` 对照当轮本地主包。
+2. 升级和首装复跑需独占无个人数据的 AVD，禁止使用登录联调设备 `medium_phone_37`。记录初始设置，先装旧包，在默认库写入上述数据，保存字段值，强停应用，再用 `adb -s $serial install -r` 覆盖。冷启动后依次检查覆盖、片单清除、删历史和清缓存。
+3. 独立首装前，在专用 AVD 卸载旧应用和仪器包，安装新主包，走完引导。安装原版仪器包后，在仓库根目录执行 `pnpm --dir apps/android test:instrument`（默认 `test_phone_37`，其他专用设备追加 `-- --serial $serial`），再按 README 跑三个专项。补充界面测试后恢复原版仪器包、通知权限及标志、软键盘、旋转、挖孔、活动销毁和超时设置。关停并保留 AVD，再切换系统。
 4. 仓库根运行 `pnpm typecheck`、`pnpm lint:ts`、`pnpm lint:comments`、`pnpm test --maxWorkers=2`、`pnpm build`、`pnpm build:firefox`、`pnpm harness:browser`、`pnpm smoke:firefox` 和 `pnpm dlx web-ext lint -s dist-firefox`。按 `scripts/build_release.py` 的 `build_source_zip` 生成源码包并比对条目与内容。
 
 ### 用本机归档包复跑设备验收

@@ -1,13 +1,20 @@
 import { parseArgs as parseNodeArgs } from "node:util";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const DEFAULT_PACKAGE = "com.biliscript.android";
 const DEFAULT_RUNNER = `${DEFAULT_PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner`;
 const DEFAULT_IDLE_TIMEOUT_SEC = 90;
 const DEFAULT_LOAD_LIMIT = 12;
+const TEST_AVD = "test_phone_37";
+const BOOT_TIMEOUT_MS = 180_000;
+const SQLITE_BUSY = 5;
 
 export function parseArgs(argv) {
   const options = {
@@ -67,39 +74,42 @@ export function parseArgs(argv) {
   };
 }
 
-export function resolveAdbBinary(
-  env = process.env,
-  platform = process.platform,
-  existsFn = existsSync
-) {
-  const exe = platform === "win32" ? "adb.exe" : "adb";
+function resolveSdkTool(directory, name, env, platform, existsFn) {
+  const exe = platform === "win32" ? `${name}.exe` : name;
   for (const key of ["ANDROID_HOME", "ANDROID_SDK_ROOT"]) {
     const root = env[key];
     if (!root) continue;
-    const candidate = join(root, "platform-tools", exe);
+    const candidate = join(root, directory, exe);
     if (existsFn(candidate)) return candidate;
   }
   return exe;
+}
+
+export function resolveAdbBinary(env = process.env, platform = process.platform, existsFn = existsSync) {
+  return resolveSdkTool("platform-tools", "adb", env, platform, existsFn);
 }
 
 export function parseAdbDevices(stdout) {
   const online = [];
   const offline = [];
   const unauthorized = [];
+  const transports = new Map();
   for (const rawLine of stdout.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith("List of devices") || line.startsWith("*")) continue;
     const parts = line.split(/\s+/);
     if (parts.length < 2) continue;
     const [serial, state] = parts;
+    const transport = /\btransport_id:(\d+)\b/.exec(line);
+    if (transport) transports.set(serial, transport[1]);
     if (state === "device") online.push(serial);
     else if (state === "offline") offline.push(serial);
     else if (state === "unauthorized") unauthorized.push(serial);
   }
-  return { online, offline, unauthorized };
+  return { online, offline, unauthorized, transports };
 }
 
-export function selectDeviceSerial(devices, requestedSerial = null) {
+export function selectDeviceSerial(devices, requestedSerial, readAvdName) {
   if (requestedSerial) {
     if (devices.online.includes(requestedSerial)) return requestedSerial;
     if (devices.offline.includes(requestedSerial)) {
@@ -110,11 +120,9 @@ export function selectDeviceSerial(devices, requestedSerial = null) {
     }
     throw new Error(`未检测到目标设备 ${requestedSerial}（当前在线: ${devices.online.join(", ") || "无"}）。`);
   }
-  if (devices.online.length === 0) {
-    const extra = devices.offline.length > 0 ? `（发现 offline 设备: ${devices.offline.join(", ")}）` : "";
-    throw new Error(`未检测到在线 Android 设备${extra}，请先以持久守护模式启动模拟器。`);
-  }
-  throw new Error(`请核对测试设备后通过 --serial 指定目标，避免在联调设备上运行测试（在线：${devices.online.join(", ")}）。`);
+  const matches = devices.online.filter(serial => /^emulator-\d+$/.test(serial) && readAvdName(serial) === TEST_AVD);
+  if (matches.length > 1) throw new Error(`发现多个 ${TEST_AVD}（${matches.join(", ")}），请用 --serial 指定设备。`);
+  return matches[0] ?? null;
 }
 
 export function normalizeTestClasses(rawClasses, defaultPackage = DEFAULT_PACKAGE) {
@@ -368,20 +376,124 @@ export function diagnoseCrash(summary, logcatText = "") {
   };
 }
 
-function runAdbSync(adb, args, timeoutMs = 30_000) {
-  return spawnSync(adb, args, {
+function runSdkTool(binary, args, timeoutMs = 30_000) {
+  return spawnSync(binary, args, {
     encoding: "utf8",
     timeout: timeoutMs,
     windowsHide: true
   });
 }
 
-function captureDiagnosticLogcat(adb, serial) {
-  const res = runAdbSync(
+export async function withAndroidTestLock(directory, key, run) {
+  const lock = new DatabaseSync(join(directory, createHash("sha256").update(key).digest("hex") + ".sqlite"));
+  try {
+    let waiting = false;
+    for (;;) {
+      try {
+        lock.exec("BEGIN IMMEDIATE");
+        break;
+      } catch (error) {
+        if (error.errcode !== SQLITE_BUSY) throw error;
+        if (!waiting) process.stdout.write(`[android-test] ${key} 正由其他会话使用，排队等待。\n`);
+        waiting = true;
+        await delay(1000);
+      }
+    }
+    return await run();
+  } finally {
+    lock.close();
+  }
+}
+
+function checkedOutput(result, action) {
+  if (result.status !== 0) {
+    const detail = result.error?.message || result.stderr?.trim() || result.stdout?.trim() || `exit=${result.status}`;
+    throw new Error(`${action}失败，${detail}`);
+  }
+  return result.stdout.trim();
+}
+
+function readAvdName(adb, serial) {
+  const result = runSdkTool(adb, ["-s", serial, "emu", "avd", "name"], 5000);
+  return result.status === 0 ? result.stdout.split("\n")[0].trim() : null;
+}
+
+function findTarget(adb, requestedSerial) {
+  const devices = parseAdbDevices(checkedOutput(runSdkTool(adb, ["devices", "-l"]), "查询 adb 设备"));
+  const serial = selectDeviceSerial(devices, requestedSerial, id => readAvdName(adb, id));
+  if (!serial) return null;
+  const transport = devices.transports.get(serial);
+  if (!transport) throw new Error(`无法获取 ${serial} 的 transport_id，请更新 Android SDK Platform-Tools。`);
+  return { serial, transport };
+}
+
+async function ensureTestAvd(adb) {
+  const existing = findTarget(adb, null);
+  if (existing) return existing;
+
+  const emulator = resolveSdkTool("emulator", "emulator", process.env, process.platform, existsSync);
+  const list = checkedOutput(runSdkTool(emulator, ["-list-avds"]), "查询本机 AVD");
+  if (!list.split(/\s+/).includes(TEST_AVD)) throw new Error(`未找到 ${TEST_AVD}，请先创建该 AVD 或用 --serial 指定测试设备。`);
+  process.stdout.write(`[android-test] 正在后台启动 ${TEST_AVD}。\n`);
+  const child = spawn(emulator, ["-avd", TEST_AVD, "-no-window", "-gpu", "host"], {
+    detached: true, stdio: "ignore", windowsHide: true
+  });
+  let launchError;
+  child.once("error", error => { launchError = error; });
+  child.unref();
+  const deadline = Date.now() + BOOT_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await delay(1500);
+    const target = findTarget(adb, null);
+    if (target) return target;
+    if (launchError || child.exitCode || child.signalCode) {
+      throw new Error(`启动 ${TEST_AVD} 失败（${launchError?.message ?? child.signalCode ?? child.exitCode}），请检查模拟器日志。`);
+    }
+  }
+  throw new Error(`等待 ${TEST_AVD} 上线超时，请检查模拟器和 adb 连接。`);
+}
+
+async function waitUntilReady(adb, { serial, transport }, requestedSerial) {
+  const shell = command => runSdkTool(adb, ["-t", transport, "shell", command], 15_000);
+  const deadline = Date.now() + BOOT_TIMEOUT_MS;
+  let booting = false;
+  for (;;) {
+    const boot = shell("getprop sys.boot_completed; pm path android");
+    if (boot.status === 0 && /^1\s+package:/.test(boot.stdout.trim())) break;
+    if (boot.status !== 0 && findTarget(adb, serial).transport !== transport) {
+      throw new Error(`设备 ${serial} 的 ADB 连接已变化，请核对设备后重试。`);
+    }
+    if (Date.now() >= deadline) throw new Error(`设备 ${serial} 启动超时，请检查系统和包管理器状态。`);
+    if (!booting) process.stdout.write(`[android-test] 等待 ${serial} 系统和包管理器就绪。\n`);
+    booting = true;
+    await delay(1500);
+  }
+
+  let waiting = false;
+  for (;;) {
+    const activity = checkedOutput(shell(
+      "dumpsys activity processes | grep -E 'ACTIVITY MANAGER RUNNING PROCESSES|ActiveInstrumentation'"
+    ), `查询 ${serial} 的仪器测试状态`);
+    if (!activity.includes("ACTIVITY MANAGER RUNNING PROCESSES")) {
+      throw new Error(`无法确认 ${serial} 的仪器测试状态，请检查 dumpsys activity processes。`);
+    }
+    if (!activity.includes("ActiveInstrumentation")) break;
+    if (!waiting) process.stdout.write(`[android-test] ${serial} 上已有仪器测试，等待执行结束。\n`);
+    waiting = true;
+    await delay(2000);
+  }
+  const current = findTarget(adb, requestedSerial);
+  if (current?.serial !== serial || current.transport !== transport) {
+    throw new Error(`等待期间 ${requestedSerial ?? TEST_AVD} 的 ADB 连接已变化，请核对设备后重试。`);
+  }
+}
+
+function captureDiagnosticLogcat(adb, transport) {
+  const res = runSdkTool(
     adb,
     [
-      "-s",
-      serial,
+      "-t",
+      transport,
       "logcat",
       "-d",
       "-t",
@@ -404,7 +516,7 @@ function printHelp() {
       "Usage: node apps/android/scripts/run-android-tests.mjs [options]",
       "",
       "Options:",
-      "  --serial <id>           必填，指定测试设备的 adb 序列号",
+      `  --serial <id>           手动指定在线设备。默认按名称复用或后台启动 ${TEST_AVD}，同设备排队执行`,
       "  --classes <A,B,...>     指定一个或多个测试类/方法，支持逗号或空格分隔（短类名自动补全前缀；PowerShell 逗号请加单引号）",
       "  --arg <key=value>       追加 am instrument -e 参数（可重复，如 --arg readerService=denied）",
       "  --install               运行前安装 app-debug.apk 与 app-debug-androidTest.apk",
@@ -425,34 +537,31 @@ async function runCli(argv) {
   }
 
   const adb = resolveAdbBinary();
-  const devicesRes = runAdbSync(adb, ["devices"], 15_000);
-  if (devicesRes.error) {
-    throw new Error(`无法调用 adb（${adb}）：${devicesRes.error.message}`);
-  }
-  const devices = parseAdbDevices(devicesRes.stdout || "");
-  const serial = selectDeviceSerial(devices, options.serial);
-  process.stdout.write(`[android-test] target=${serial} adb=${adb}\n`);
+  const lockDir = join(homedir(), ".biliscript", "android-test-locks");
+  mkdirSync(lockDir, { recursive: true });
+  const target = options.serial
+    ? findTarget(adb, options.serial)
+    : await withAndroidTestLock(lockDir, TEST_AVD, () => ensureTestAvd(adb));
+  process.stdout.write(`[android-test] target=${target.serial} adb=${adb}\n`);
+  return withAndroidTestLock(lockDir, `device:${target.serial}`, async () => {
+    await waitUntilReady(adb, target, options.serial);
+    return runTests(adb, target.transport, options);
+  });
+}
 
-  // 覆盖安装会终止正在运行的仪器测试，包含从其他工作树启动的任务。
-  const active = runAdbSync(adb, [
-    "-s", serial, "shell", `dumpsys activity | grep -F ActiveInstrumentation | grep -Fc '${DEFAULT_PACKAGE}.test/'`
-  ], 15_000);
-  if (active.stdout?.trim() !== "0" || active.status !== 1) {
-    throw new Error(`设备 ${serial} 正在运行仪器测试或无法确认空闲，请检查设备后重试。`);
-  }
-
+async function runTests(adb, transport, options) {
   if (!options.skipHealth) {
-    const healthRes = runAdbSync(
+    const healthRes = runSdkTool(
       adb,
       [
-        "-s",
-        serial,
+        "-t",
+        transport,
         "shell",
         "echo BOOT_COMPLETED=$(getprop sys.boot_completed); uptime; free -m"
       ],
       15_000
     );
-    const healthOut = `${healthRes.stdout || ""}\n${healthRes.stderr || ""}`;
+    const healthOut = checkedOutput(healthRes, "设备健康预检");
     const health = parseDeviceHealth(healthOut, { loadLimit: options.loadLimit });
     const m = health.metrics;
     process.stdout.write(
@@ -481,17 +590,13 @@ async function runCli(argv) {
         throw new Error(`未找到 APK：${apkPath}，请先构建 :app:assembleDebug :app:assembleDebugAndroidTest。`);
       }
       process.stdout.write(`[android-test] installing ${apkPath}\n`);
-      const installRes = runAdbSync(adb, ["-s", serial, "install", "-r", "-t", apkPath], 120_000);
-      if (installRes.status !== 0) {
-        throw new Error(
-          `安装失败（${apkPath}）：${(installRes.stderr || installRes.stdout || "").trim()}`
-        );
-      }
+      const installRes = runSdkTool(adb, ["-t", transport, "install", "-r", "-t", apkPath], 120_000);
+      checkedOutput(installRes, `安装 ${apkPath}`);
     }
   }
 
   const normalizedClasses = normalizeTestClasses(options.classes);
-  const instrumentArgs = ["-s", serial, "shell", "am", "instrument", "-r", "-w"];
+  const instrumentArgs = ["-t", transport, "shell", "am", "instrument", "-r", "-w"];
   if (normalizedClasses.length > 0) {
     instrumentArgs.push("-e", "class", normalizedClasses.join(","));
   }
@@ -599,9 +704,9 @@ async function runCli(argv) {
   }
 
   if (stalled) {
-    runAdbSync(adb, ["-s", serial, "shell", "am", "force-stop", DEFAULT_PACKAGE], 10_000);
+    runSdkTool(adb, ["-t", transport, "shell", "am", "force-stop", DEFAULT_PACKAGE], 10_000);
   }
-  const logcatText = captureDiagnosticLogcat(adb, serial);
+  const logcatText = captureDiagnosticLogcat(adb, transport);
   const diagnosis = diagnoseCrash(summary, `${stderrText}\n${logcatText}`);
   process.stderr.write(`\n[android-test] DIAGNOSIS (${diagnosis.category}): ${diagnosis.message}\n`);
   if (logcatText) {
