@@ -20,6 +20,7 @@ import {
   type VideoSendGainState,
   type VideoSendGainTransition
 } from "./pcm-capture-core.js";
+import { contentEventBus } from "../shared/content-event-bus.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 
 export type VideoAudioTrackStatus = "已获取音轨" | "未检测到音轨" | "视频已静音" | "未开启";
@@ -391,41 +392,52 @@ function createVideoAudioPipeline(deps: VideoAudioPipelineDeps): VideoAudioPipel
     }
   }
 
+  const videoEvents = ["volumechange", "play", "pause", "loadedmetadata"] as const;
+
   function detachVideoAudio(): void {
     disconnectSource();
-    activeVideoStream = null;
-    activeVideoEl = null;
+    if (activeVideoStream) {
+      activeVideoStream.removeEventListener("addtrack", onTracksChanged);
+      activeVideoStream.removeEventListener("removetrack", onTracksChanged);
+      stopStreamTracks(activeVideoStream);
+      activeVideoStream = null;
+    }
+    if (activeVideoEl) {
+      for (const event of videoEvents) activeVideoEl.removeEventListener(event, sync);
+      activeVideoEl = null;
+    }
   }
 
   function evaluateStatus(): VideoAudioTrackStatus {
     if (!deps.isSharing()) return "未开启";
-    const video = deps.getVideo();
-    if (!video || !activeVideoStream) return "未检测到音轨";
-    const audioTracks = activeVideoStream.getAudioTracks();
-    if (audioTracks.length === 0) return "未检测到音轨";
-    if (video.muted || video.volume === 0 || audioTracks.every((t) => !t.enabled)) {
+    if (!activeVideoEl || !activeVideoStream) return "未检测到音轨";
+    const tracks = activeVideoStream.getAudioTracks().filter((track) => track.readyState !== "ended");
+    if (!tracks.length) return "未检测到音轨";
+    if (activeVideoEl.muted || activeVideoEl.volume === 0 || tracks.every((track) => !track.enabled)) {
       return "视频已静音";
     }
     return "已获取音轨";
   }
 
+  function onTracksChanged(): void {
+    disconnectSource();
+    sync();
+  }
+
   function sync(): void {
     if (deps.isStopped()) return;
-    const video = deps.getVideo();
+    const video = deps.isSharing() ? deps.getVideo() : null;
     if (video !== activeVideoEl) {
       detachVideoAudio();
-      if (video && deps.isSharing()) {
-        activeVideoEl = video;
-        const stream = deps.captureStreamFn(video);
-        if (stream && stream.getAudioTracks().length > 0) {
-          activeVideoStream = stream;
-        }
+      activeVideoEl = video;
+      if (video) {
+        for (const event of videoEvents) video.addEventListener(event, sync);
       }
-    } else if (video && !activeVideoStream && deps.isSharing()) {
-      const stream = deps.captureStreamFn(video);
-      if (stream && stream.getAudioTracks().length > 0) {
-        activeVideoStream = stream;
-      }
+    }
+    if (video && !activeVideoStream) {
+      activeVideoStream = deps.captureStreamFn(video);
+      activeVideoStream?.addEventListener("addtrack", onTracksChanged);
+      activeVideoStream?.addEventListener("removetrack", onTracksChanged);
     }
 
     const nextStatus = evaluateStatus();
@@ -446,31 +458,22 @@ function createVideoAudioPipeline(deps: VideoAudioPipelineDeps): VideoAudioPipel
     }
   }
 
-  const onVideoStateChange = () => {
-    sync();
-  };
-  const videoInterval = setInterval(sync, 1000);
-  sync();
-
-  const boundVideo = deps.getVideo();
-  if (boundVideo) {
-    boundVideo.addEventListener("volumechange", onVideoStateChange);
-    boundVideo.addEventListener("play", onVideoStateChange);
-    boundVideo.addEventListener("pause", onVideoStateChange);
-    boundVideo.addEventListener("loadedmetadata", onVideoStateChange);
+  function onVideoReady(event: Event): void {
+    if (event.target !== activeVideoEl && event.target instanceof HTMLVideoElement) sync();
   }
+
+  const unsubscribe = contentEventBus.on("host:url-change", sync);
+  globalThis.document?.addEventListener("loadedmetadata", onVideoReady, true);
+  globalThis.document?.addEventListener("play", onVideoReady, true);
+  sync();
 
   return {
     sync,
     getStatus: () => status,
     stop() {
-      clearInterval(videoInterval);
-      if (boundVideo) {
-        boundVideo.removeEventListener("volumechange", onVideoStateChange);
-        boundVideo.removeEventListener("play", onVideoStateChange);
-        boundVideo.removeEventListener("pause", onVideoStateChange);
-        boundVideo.removeEventListener("loadedmetadata", onVideoStateChange);
-      }
+      unsubscribe();
+      globalThis.document?.removeEventListener("loadedmetadata", onVideoReady, true);
+      globalThis.document?.removeEventListener("play", onVideoReady, true);
       detachVideoAudio();
     }
   };

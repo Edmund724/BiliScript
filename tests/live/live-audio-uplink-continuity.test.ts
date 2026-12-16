@@ -56,10 +56,11 @@ class FakeMediaStreamTrack {
   }
 }
 
-class FakeMediaStream {
+class FakeMediaStream extends EventTarget {
   readonly tracks: FakeMediaStreamTrack[];
 
   constructor(tracks = [new FakeMediaStreamTrack()]) {
+    super();
     this.tracks = tracks;
   }
 
