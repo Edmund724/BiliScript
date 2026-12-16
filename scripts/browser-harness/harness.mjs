@@ -169,6 +169,21 @@ export async function waitFor(label, fn, { timeoutMs = 20000, intervalMs = 200 }
 
 export const DEFAULT_VIEWPORT = { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false };
 
+async function closeInstallPage(browser) {
+  const cdp = await CDP.connect(browser.version.webSocketDebuggerUrl);
+  try {
+    // 每个临时配置都会触发首次安装，先关闭欢迎页再让场景选择测试页面。
+    const pages = async () => (await cdp.send("Target.getTargets")).targetInfos;
+    const welcome = await waitFor("临时配置的安装欢迎页", async () =>
+      (await pages()).find(t => t.type === "page" && /^chrome-extension:\/\/[a-p]{32}\/onboarding\.html(?:[?#]|$)/.test(t.url))
+    );
+    await cdp.send("Target.closeTarget", { targetId: welcome.targetId });
+    await waitFor("安装欢迎页关闭", async () => !(await pages()).some(t => t.targetId === welcome.targetId));
+  } finally {
+    cdp.close();
+  }
+}
+
 export async function launchBrowser({
   distDir = DEFAULT_DIST,
   edgePath,
@@ -178,6 +193,7 @@ export async function launchBrowser({
   sync = false,
   disableGpu = true,
   loadExtension = true,
+  keepOnboarding = false,
   viewport = DEFAULT_VIEWPORT,
   extraArgs = [],
   profilePrefix = "biliscript-harness-"
@@ -216,21 +232,22 @@ export async function launchBrowser({
   });
   child.on("exit", (code) => log(`Edge 退出 code=${code}`));
 
-  browser.version = await waitFor(
-    "CDP /json/version",
-    async () => {
-      try {
+  try {
+    browser.version = await waitFor(
+      "CDP /json/version",
+      async () => {
         const res = await fetch(`http://127.0.0.1:${port}/json/version`);
-        if (!res.ok) return null;
-        return await res.json();
-      } catch {
-        return null;
-      }
-    },
-    { timeoutMs: 30000, intervalMs: 300 }
-  );
-  log(`引擎：${browser.version.Browser}`);
-  return browser;
+        return res.ok ? res.json() : null;
+      },
+      { timeoutMs: 30000, intervalMs: 300 }
+    );
+    log(`引擎：${browser.version.Browser}`);
+    if (loadExtension && !keepOnboarding) await closeInstallPage(browser);
+    return browser;
+  } catch (error) {
+    await teardown({ browser });
+    throw error;
+  }
 }
 
 export async function listTargets(port) {
@@ -433,13 +450,13 @@ export async function teardown({ browser, cdps = [] } = {}) {
   try {
     for (const cdp of cdps) cdp?.close?.();
   } catch {}
-  if (browser?.child && browser.pid) {
+  if (browser?.child?.exitCode === null && browser.pid && !browser.child.signalCode) {
     log(`清理：taskkill /PID ${browser.pid} /T /F`);
     await new Promise((resolve) => {
       const k = spawn("taskkill", ["/PID", String(browser.pid), "/T", "/F"], { stdio: "ignore" });
       k.on("exit", resolve);
       k.on("error", resolve);
-      setTimeout(resolve, 8000);
+      setTimeout(resolve, 8000).unref();
     });
   }
   if (browser?.profileDir) {

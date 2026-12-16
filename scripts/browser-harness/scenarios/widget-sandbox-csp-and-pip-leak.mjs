@@ -632,13 +632,6 @@ async function main() {
     await waitFor("script button mounted on YouTube", async () =>
       page.cdp.evaluate("Boolean(document.getElementById('biliscript-script-button'))")
     );
-    await worker.evaluate(`(async () => {
-      const tabs = await chrome.tabs.query({ url: chrome.runtime.getURL("onboarding.html") });
-      const ids = tabs.map((t) => t.id).filter((id) => typeof id === "number");
-      if (ids.length) await chrome.tabs.remove(ids);
-      return ids.length;
-    })()`).catch(() => {});
-
     await page.cdp.send("Page.bringToFront").catch(() => {});
     const openClick = await clickOpenerSelector(page.cdp, "open-reader", "#biliscript-script-button");
     await waitFor("reader open", async () =>
@@ -647,6 +640,7 @@ async function main() {
         return Boolean(
           v &&
           v.classList.contains("open") &&
+          !v.getAnimations().some(animation => animation.playState === "running") &&
           v.getAttribute("data-biliscript-reader-ready") === "1" &&
           document.getElementById("biliscript-reading-tab-chat")
         );
@@ -667,7 +661,13 @@ async function main() {
     );
 
     const openerSandboxInfo = await tracker.inspectSandboxFrame(beforeOpenerFrames, "opener sandbox probe populated");
-    const openerIframeRect = await getIframeHostRect(page.cdp, null);
+    let previousRect;
+    const openerIframeRect = await waitFor("opener widget position stable", async () => {
+      const rect = await getIframeHostRect(page.cdp, null);
+      const stable = rect && rect.left === previousRect?.left && rect.top === previousRect?.top;
+      previousRect = rect;
+      return stable ? rect : null;
+    });
     const openerProbe = openerSandboxInfo?.probe;
     check(
       "W2-sandbox-exec-isolation-and-auto-resize",

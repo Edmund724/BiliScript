@@ -97,7 +97,7 @@ async function listPageTargets(port) {
 }
 
 async function clickCenter(cdp, selector) {
-  const rect = await cdp.evaluate(`(() => {
+  const rect = await waitFor(`点击目标可达：${selector}`, () => cdp.evaluate(`(() => {
     const el = document.querySelector(${JSON.stringify(selector)});
     if (!el) return null;
     el.scrollIntoView({ block: "center", inline: "center" });
@@ -105,17 +105,8 @@ async function clickCenter(cdp, selector) {
     const x = r.left + r.width / 2;
     const y = r.top + r.height / 2;
     const hit = document.elementFromPoint(x, y);
-    return {
-      width: r.width,
-      height: r.height,
-      x,
-      y,
-      hitOk: Boolean(hit && (hit === el || el.contains(hit)))
-    };
-  })()`);
-  if (!rect || rect.width <= 0 || rect.height <= 0 || !rect.hitOk) {
-    throw new Error(`点击目标不可达：${selector} -> ${JSON.stringify(rect)}`);
-  }
+    return r.width > 0 && r.height > 0 && hit && el.contains(hit) ? { x, y } : null;
+  })()`));
   await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: rect.x, y: rect.y, button: "left", clickCount: 1 });
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: rect.x, y: rect.y, button: "left", clickCount: 1 });
   return rect;
@@ -167,7 +158,7 @@ const evidence = { meta: { distDir: DEFAULT_DIST, repoRoot: REPO_ROOT }, checks 
 const t0 = Date.now();
 
 try {
-  browser = await launchBrowser({ distDir: DEFAULT_DIST, headless: true });
+  browser = await launchBrowser({ distDir: DEFAULT_DIST, headless: true, keepOnboarding: true });
 
   const onboardingTarget = await waitFor(
     "首次安装自动打开 onboarding.html",
