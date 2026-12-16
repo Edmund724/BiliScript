@@ -27,12 +27,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -42,6 +46,7 @@ import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
 
 internal val FEATURED_VIDEO_QUICK_PROMPTS: List<ChatQuickPromptItem> = listOf(
     ChatQuickPromptItem(
@@ -84,11 +89,30 @@ internal fun ChatQuickPromptsBar(
         label = "quick_prompt_reflow"
     )
 
+    val scroll = rememberScrollState()
+    val highContrast = rememberBiliHighContrastEnabled()
     Layout(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.canvas)
-            .horizontalScroll(rememberScrollState())
+            .drawWithCache {
+                val fadeWidth = minOf(BiliScriptSpacing.section.toPx(), size.width / 2)
+                val transparent = colors.canvas.copy(alpha = 0f)
+                val leftFade = Brush.horizontalGradient(listOf(colors.canvas, transparent))
+                val rightFade = Brush.horizontalGradient(listOf(transparent, colors.canvas))
+                val rtl = layoutDirection == LayoutDirection.Rtl
+                onDrawWithContent {
+                    drawContent()
+                    if (highContrast || scroll.maxValue == 0) return@onDrawWithContent
+                    val start = minOf(scroll.value.toFloat(), fadeWidth)
+                    val end = minOf((scroll.maxValue - scroll.value).toFloat(), fadeWidth)
+                    val left = if (rtl) end else start
+                    val right = if (rtl) start else end
+                    if (left > 0f) inset(0f, 0f, size.width - left, 0f) { drawRect(leftFade) }
+                    if (right > 0f) inset(size.width - right, 0f, 0f, 0f) { drawRect(rightFade) }
+                }
+            }
+            .horizontalScroll(scroll)
             .padding(horizontal = BiliScriptSpacing.item)
             .testTag(if (imeVisible) "chat_quick_prompts_row" else "chat_quick_prompts_column"),
         content = {

@@ -959,7 +959,7 @@ private fun ShareFocusChatHeaderBar(
                     )
                 }
             }
-            if (hasMultiPages) {
+            if (sheetIsFullscreen && hasMultiPages) {
                 MultiPageChip(label = multiPageLabel, onClick = onOpenMultiPagePicker)
             }
         }

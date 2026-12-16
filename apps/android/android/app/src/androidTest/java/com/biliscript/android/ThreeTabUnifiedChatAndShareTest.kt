@@ -38,6 +38,7 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
+import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.chat.ChatPanel
@@ -363,13 +364,17 @@ class ThreeTabUnifiedChatAndShareTest {
             .put("title", "分享浮层测试视频")
         val snapshot = ReaderSnapshotModel(
             clipKey = "bilibili|BV1share00001|101",
+            pages = listOf(
+                VideoPageItem("上集", "https://www.bilibili.com/video/BV1share00001?p=1", 1, 101L),
+                VideoPageItem("下集", "https://www.bilibili.com/video/BV1share00001?p=2", 2, 102L)
+            ),
             clip = VideoClip(
                 clipKey = "bilibili|BV1share00001|101",
                 bvid = "BV1share00001",
                 aid = 123L,
                 cid = 101L,
                 pageIndex = 1,
-                totalPages = 1,
+                totalPages = 2,
                 title = "分享浮层测试视频",
                 author = "测试UP",
                 url = "https://www.bilibili.com/video/BV1share00001",
@@ -432,6 +437,7 @@ class ThreeTabUnifiedChatAndShareTest {
         assertTrue(entering.top > settled.top && entering.top < settled.bottom)
         composeRule.onNodeWithTag("reader_title").assertDoesNotExist()
         composeRule.onNodeWithTag("reader_chat_history_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_multip_button").assertDoesNotExist()
         val close = composeRule.onNodeWithTag("share_close_button").assertIsDisplayed()
         val handle = composeRule.onNodeWithTag("companion_sheet_handle").getUnclippedBoundsInRoot()
         val closeBounds = close.getUnclippedBoundsInRoot()
@@ -442,6 +448,7 @@ class ThreeTabUnifiedChatAndShareTest {
         assertTrue(fullscreen)
         composeRule.onNodeWithContentDescription("恢复半屏").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_chat_history_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_multip_button").assertIsDisplayed()
 
         // Tap details icon -> shows Subtitle / Overview / Notes without duplicate Chat tab
         composeRule.onNodeWithTag("share_open_details_button").performClick()
@@ -452,6 +459,7 @@ class ThreeTabUnifiedChatAndShareTest {
         composeRule.onNodeWithContentDescription("返回对话").performClick()
         composeRule.onNodeWithContentDescription("恢复半屏").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reader_multip_button").assertDoesNotExist()
         composeRule.mainClock.autoAdvance = false
         close.performClick()
         composeRule.mainClock.advanceTimeBy(112L)
