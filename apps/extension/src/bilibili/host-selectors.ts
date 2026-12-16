@@ -60,6 +60,7 @@ export const BILI_HOST_SELECTORS = freeze({
     ".action-list-item",
     ".player-auxiliary-playlist-item"
   ] as const),
+  watchLaterDeleteButton: ".del-btn",
   playerIframes: freeze([
     `${BILI_PLAYER} iframe`,
     `${BPX} iframe`,

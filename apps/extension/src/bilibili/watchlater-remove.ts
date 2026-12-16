@@ -15,10 +15,11 @@ import {
   releasePlayerAiStyles,
   retainPlayerAiStyles
 } from "../ui/player-host-probe.js";
-import { BILI_HOST_SELECTORS, isPlayerHostElement } from "./host-adapter.js";
+import { BILI_HOST_SELECTORS, biliHostAdapter, isPlayerHostElement } from "./host-adapter.js";
 import { observePlayerControls } from "./player-control-mount.js";
 import {
   WATCHLATER_REMOVE_SETTING_KEY,
+  avToBvid,
   bvidToAid,
   extractAid,
   extractBvid,
@@ -33,6 +34,7 @@ const STYLE_OWNER = "watchlater-remove";
 const DEFAULT_BUTTON_LABEL = "从稍后再看移除当前视频";
 const REMOVED_BUTTON_LABEL = "当前视频已从稍后再看移除";
 const CURSOR_IDLE_HIDE_MS = 1900;
+const NATIVE_REMOVE_TIMEOUT_MS = 5000;
 const FRAME_RETRY_BUDGET = 20;
 const ACTIVE_CLASS_RE = /(?:^|[\s_-])(?:active|playing)(?:$|[\s_-])|\bon\b/i;
 const DELETE_ACTION_RE = /delete|remove|del|移除|删除/i;
@@ -319,6 +321,31 @@ function collectWatchLaterPlaylistItems(): HTMLElement[] {
   return [];
 }
 
+function removeViaPlaylist(aid: string): Promise<void> | null {
+  const bvid = avToBvid(aid);
+  if (!bvid) return null;
+  const item = collectWatchLaterPlaylistItems().find((row) => row.dataset.key === bvid);
+  const list = item?.parentElement;
+  const control = item?.querySelector<HTMLElement>(BILI_HOST_SELECTORS.watchLaterDeleteButton);
+  if (!item || !list || !control || isControlDisabled(control)) return null;
+
+  const scope = createDisposableContext(observerScope?.signal);
+  return new Promise<void>((resolve) => {
+    scope.track(resolve);
+    biliHostAdapter.observeElement(list, {
+      signal: scope.signal,
+      observeOptions: { childList: true },
+      onMutations: () => {
+        if (list.contains(item)) return;
+        if (list.isConnected && !list.querySelector(`[data-key="${bvid}"]`)) removedAids.add(aid);
+        scope.dispose();
+      }
+    });
+    scope.setTimeout(scope.dispose, NATIVE_REMOVE_TIMEOUT_MS);
+    control.click();
+  });
+}
+
 function findWatchLaterPlaylistContext(currentAid: string): WatchLaterPlaylistContext {
   const items = collectWatchLaterPlaylistItems();
   if (items.length === 0) {
@@ -507,15 +534,6 @@ async function handleWatchLaterRemoveClick(event: MouseEvent): Promise<void> {
     syncButtonActionState(button);
     return;
   }
-  const csrf = extractBiliCsrfFromCookie(document.cookie);
-  if (!csrf) {
-    const message = "移除失败：未检测到 B 站登录凭据（bili_jct）";
-    button.classList.add("is-error");
-    button.title = message;
-    button.setAttribute("aria-label", message);
-    return;
-  }
-
   submitting = true;
   const activeGeneration = sessionGeneration;
   button.disabled = true;
@@ -524,6 +542,15 @@ async function handleWatchLaterRemoveClick(event: MouseEvent): Promise<void> {
   const host = mountedHost ?? resolveWatchLaterPlayerHost();
 
   try {
+    const nativeRemoval = removeViaPlaylist(aid);
+    if (nativeRemoval) {
+      await nativeRemoval;
+      return;
+    }
+    const csrf = extractBiliCsrfFromCookie(document.cookie);
+    if (!csrf) {
+      throw new Error("未检测到 B 站登录凭据（bili_jct），请登录后重试");
+    }
     const http = createBrowserHttpStreamPort({ cache: "no-store" });
     await removeFromBiliWatchLater({ aid, csrf }, { http });
     if (activeGeneration !== sessionGeneration) {

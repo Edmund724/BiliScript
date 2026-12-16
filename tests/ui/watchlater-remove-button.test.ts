@@ -95,6 +95,24 @@ function mountWatchLaterPlayerDom(options: {
   };
 }
 
+function mountNativePlaylist() {
+  const { nextBtn } = mountWatchLaterPlayerDom({ includePlaylist: false });
+  document.body.insertAdjacentHTML("beforeend", `
+    <aside id="playlist-video-action-list">
+      <div class="action-list-content">
+        <div class="action-list-item-wrap" data-key="BV17x411w7KC">
+          <div class="action-list-item"><div class="del-btn">删除</div></div>
+        </div>
+        <div class="action-list-item-wrap" data-key="BV1oi4y1x7j3">
+          <div class="action-list-item"><div class="del-btn">删除</div></div>
+        </div>
+      </div>
+    </aside>
+  `);
+  const items = document.querySelectorAll<HTMLElement>(".action-list-item-wrap");
+  return { nextBtn: nextBtn!, first: items[0]!, second: items[1]! };
+}
+
 describe("B 站稍后再看播放器右侧移除当前视频快捷按钮", () => {
   beforeEach(async () => {
     resetModuleState();
@@ -183,7 +201,60 @@ describe("B 站稍后再看播放器右侧移除当前视频快捷按钮", () =>
     }
   );
 
-  it("普通模式下单击直接调用移除接口并触发原生下一集切换，无确认弹窗或撤销提示", async () => {
+  it("播放器移除后原视频从网站列表消失，下一条保留并播放", async () => {
+    const fetchMock = vi.fn(async () => createFetchJsonResponse({ code: 0 }));
+    vi.stubGlobal("fetch", fetchMock);
+    setWatchLaterSetting(true);
+    setLocationUrl(WATCHLATER_V1_URL);
+    const { nextBtn, first, second } = mountNativePlaylist();
+    const advance = vi.fn(() => setLocationUrl(WATCHLATER_V2_URL));
+    nextBtn.addEventListener("click", advance);
+    first.querySelector(".del-btn")!.addEventListener("click", () => {
+      first.remove();
+      advance();
+    });
+
+    removeMod.startWatchLaterRemoveButton();
+    vi.advanceTimersToNextFrame();
+    const button = document.getElementById(removeMod.WATCHLATER_REMOVE_BUTTON_ID)!;
+    button.click();
+    await vi.waitFor(() => expect(button.getAttribute("aria-busy")).toBeNull());
+
+    expect(location.href).toBe(WATCHLATER_V2_URL);
+    expect(first.isConnected).toBe(false);
+    expect(second.isConnected).toBe(true);
+    expect(advance).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("按当前 BV 定位删除控件，原生删除未完成时不重复提交或自行切集", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    setWatchLaterSetting(true);
+    setLocationUrl(WATCHLATER_V2_URL);
+    const { nextBtn, first, second } = mountNativePlaylist();
+    first.classList.add("action-list-item-active");
+    const wrongTarget = vi.fn();
+    const remove = vi.fn();
+    first.querySelector(".del-btn")!.addEventListener("click", wrongTarget);
+    second.querySelector(".del-btn")!.addEventListener("click", remove);
+    nextBtn.addEventListener("click", wrongTarget);
+
+    removeMod.startWatchLaterRemoveButton();
+    vi.advanceTimersToNextFrame();
+    const button = document.getElementById(removeMod.WATCHLATER_REMOVE_BUTTON_ID)!;
+    button.click();
+    button.click();
+    await vi.runAllTimersAsync();
+
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(wrongTarget).not.toHaveBeenCalled();
+    expect(button.getAttribute("aria-busy")).toBeNull();
+    expect(button.dataset.watchlaterRemoved).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("无原生删除控件时调用移除接口并触发原生下一集切换，无确认弹窗或撤销提示", async () => {
     const fetchMock = vi.fn(async () => createFetchJsonResponse({ code: 0, message: "0", ttl: 1 }));
     vi.stubGlobal("fetch", fetchMock);
     setWatchLaterSetting(true);
