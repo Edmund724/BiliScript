@@ -16,9 +16,7 @@ node apps/android/scripts/init-signing.mjs
 也可通过环境变量 `BILISCRIPT_ANDROID_KEYSTORE_PATH`、`BILISCRIPT_ANDROID_KEYSTORE_STORE_PASSWORD`、`BILISCRIPT_ANDROID_KEYSTORE_KEY_ALIAS`（及可选 `BILISCRIPT_ANDROID_KEYSTORE_KEY_PASSWORD`）或未跟踪文件 `apps/android/android/keystore.properties` 注入签名凭据，严禁将任何密钥库或口令提交进版本库。日常构建调试包与仪器测试包：
 
 ```powershell
-pnpm --dir apps/android build
-Set-Location apps/android/android
-.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
+pnpm --dir apps/android build:instrument
 ```
 
 Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器（Compose 编译器与序列化插件 2.2.10），Java 和 Kotlin 均以 JVM 21 为目标。界面采用 Kotlin 与 Jetpack Compose（Compose BOM `2026.08.00`、Material 3、Navigation Compose 2.9.0），局部富媒体沙箱使用 AndroidX WebKit 1.18.0。`compileSdk` 和 `targetSdk` 均为 37，`minSdk` 保持 29。
@@ -77,13 +75,17 @@ Android 17 复用同一份系统镜像，`medium_phone_37` 用于需要测试账
 在仓库根目录构建调试包并运行全套仪器测试。默认使用固定 HTTP 响应。
 
 ```powershell
-.\apps\android\android\gradlew.bat -p apps/android/android :app:assembleDebug :app:assembleDebugAndroidTest
+pnpm --dir apps/android build:instrument
 pnpm --dir apps/android test:instrument -- --install
 ```
 
 脚本从 `adb devices -l` 枚举模拟器，用 `emu avd name` 精确匹配 `test_phone_37`。未在线时在后台无窗口启动，等待系统启动完成和包管理器可用，再检查负载、内存与 Swap。缺少 AVD 时先用 `emulator -list-avds` 核对配置。启动失败或超时会退出，即使仅有登录联调设备 `medium_phone_37` 在线也不会回退。不要固定端口。
 
+`build:instrument` 使用单次 Gradle 进程，在进程内编译 Kotlin。构建结束后进程退出，重复构建需重新启动 JVM。发布构建沿用原有配置。
+
 同一用户的所有会话和 worktree 共用启动锁和按设备序列号区分的测试锁。脚本等待已有仪器测试结束，在锁内预检、安装两个 APK、运行测试和收集诊断。各步绑定原 ADB 连接的 `transport_id`，避免端口复用导致误装。不同设备可并行。
+
+脚本在排队前登记对自动启动实例的使用。正常结束、失败、超时或收到可处理的中断信号时，最后一个任务核对原连接和 AVD 名称，关闭该实例并等待离线。手动启动的设备和 ADB 服务保持运行。强制结束测试脚本可能跳过清理，需核对设备占用和名称后手动关闭残留实例。
 
 锁由 Node 内置 SQLite 在 `~/.biliscript/android-test-locks/` 持有，进程退出时释放，无需删除文件。请统一使用 `test:instrument`，不要直接调用 `adb install`、`am instrument` 或 Gradle 连接测试。
 

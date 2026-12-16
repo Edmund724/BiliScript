@@ -2,6 +2,8 @@ import { parseArgs as parseNodeArgs } from "node:util";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
+import { once } from "node:events";
+import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -384,8 +386,12 @@ function runSdkTool(binary, args, timeoutMs = 30_000) {
   });
 }
 
-export async function withAndroidTestLock(directory, key, run) {
-  const lock = new DatabaseSync(join(directory, createHash("sha256").update(key).digest("hex") + ".sqlite"));
+function openLock(directory, key) {
+  return new DatabaseSync(join(directory, createHash("sha256").update(key).digest("hex") + ".sqlite"));
+}
+
+export async function withAndroidTestLock(directory, key, run, signal) {
+  const lock = openLock(directory, key);
   try {
     let waiting = false;
     for (;;) {
@@ -396,9 +402,10 @@ export async function withAndroidTestLock(directory, key, run) {
         if (error.errcode !== SQLITE_BUSY) throw error;
         if (!waiting) process.stdout.write(`[android-test] ${key} 正由其他会话使用，排队等待。\n`);
         waiting = true;
-        await delay(1000);
+        await delay(1000, undefined, { signal });
       }
     }
+    signal?.throwIfAborted();
     return await run();
   } finally {
     lock.close();
@@ -427,33 +434,60 @@ function findTarget(adb, requestedSerial) {
   return { serial, transport };
 }
 
-async function ensureTestAvd(adb) {
-  const existing = findTarget(adb, null);
-  if (existing) return existing;
-
+async function launchTestAvd(adb, signal) {
   const emulator = resolveSdkTool("emulator", "emulator", process.env, process.platform, existsSync);
   const list = checkedOutput(runSdkTool(emulator, ["-list-avds"]), "查询本机 AVD");
   if (!list.split(/\s+/).includes(TEST_AVD)) throw new Error(`未找到 ${TEST_AVD}，请先创建该 AVD 或用 --serial 指定测试设备。`);
   process.stdout.write(`[android-test] 正在后台启动 ${TEST_AVD}。\n`);
-  const child = spawn(emulator, ["-avd", TEST_AVD, "-no-window", "-gpu", "host"], {
+  // 由启动的实例回报端口，避免把同时上线的手动实例认作脚本所有。
+  let serial;
+  const server = createServer(socket => {
+    let port = "";
+    socket.setTimeout(5000, () => socket.destroy());
+    socket.on("error", () => socket.destroy());
+    socket.on("data", chunk => { port += chunk; });
+    socket.on("end", () => {
+      if (/^\d+$/.test(port.trim())) serial ??= `emulator-${port.trim()}`;
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const child = spawn(emulator, ["-avd", TEST_AVD, "-no-window", "-gpu", "host",
+    "-report-console", `tcp:${server.address().port}`], {
     detached: true, stdio: "ignore", windowsHide: true
   });
   let launchError;
   child.once("error", error => { launchError = error; });
   child.unref();
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    await delay(1500);
-    const target = findTarget(adb, null);
-    if (target) return target;
-    if (launchError || child.exitCode || child.signalCode) {
-      throw new Error(`启动 ${TEST_AVD} 失败（${launchError?.message ?? child.signalCode ?? child.exitCode}），请检查模拟器日志。`);
+  try {
+    while (Date.now() < deadline) {
+      await delay(1500, undefined, { signal });
+      if (launchError || child.exitCode !== null || child.signalCode) {
+        throw new Error(`启动 ${TEST_AVD} 失败（${launchError?.message ?? child.signalCode ?? child.exitCode}），请检查模拟器日志。`);
+      }
+      if (!serial) continue;
+      const target = findTarget(adb, null);
+      if (target?.serial === serial) return target;
     }
+    throw new Error(`等待 ${TEST_AVD} 上线超时，请检查模拟器和 adb 连接。`);
+  } catch (error) {
+    // ADB 尚未就绪时，Windows 的 emulator.exe 可能已派生 QEMU 子进程。
+    if (child.pid && child.exitCode === null && !child.signalCode) {
+      if (process.platform === "win32") {
+        const stopped = runSdkTool("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"]);
+        if (stopped.status !== 0) process.stderr.write(`[android-test] 请检查启动进程 ${child.pid} 是否已退出。\n`);
+      } else {
+        child.kill();
+      }
+    }
+    throw error;
+  } finally {
+    server.close();
   }
-  throw new Error(`等待 ${TEST_AVD} 上线超时，请检查模拟器和 adb 连接。`);
 }
 
-async function waitUntilReady(adb, { serial, transport }, requestedSerial) {
+async function waitUntilReady(adb, { serial, transport }, requestedSerial, signal) {
   const shell = command => runSdkTool(adb, ["-t", transport, "shell", command], 15_000);
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
   let booting = false;
@@ -466,7 +500,7 @@ async function waitUntilReady(adb, { serial, transport }, requestedSerial) {
     if (Date.now() >= deadline) throw new Error(`设备 ${serial} 启动超时，请检查系统和包管理器状态。`);
     if (!booting) process.stdout.write(`[android-test] 等待 ${serial} 系统和包管理器就绪。\n`);
     booting = true;
-    await delay(1500);
+    await delay(1500, undefined, { signal });
   }
 
   let waiting = false;
@@ -480,7 +514,7 @@ async function waitUntilReady(adb, { serial, transport }, requestedSerial) {
     if (!activity.includes("ActiveInstrumentation")) break;
     if (!waiting) process.stdout.write(`[android-test] ${serial} 上已有仪器测试，等待执行结束。\n`);
     waiting = true;
-    await delay(2000);
+    await delay(2000, undefined, { signal });
   }
   const current = findTarget(adb, requestedSerial);
   if (current?.serial !== serial || current.transport !== transport) {
@@ -529,6 +563,56 @@ function printHelp() {
   );
 }
 
+function hasReaders(db) {
+  try {
+    db.exec("BEGIN EXCLUSIVE; ROLLBACK");
+    return false;
+  } catch (error) {
+    if (error.errcode === SQLITE_BUSY) return true;
+    throw error;
+  }
+}
+
+async function acquireTarget(adb, directory, serial, signal) {
+  const existing = findTarget(adb, serial);
+  if (existing && !existing.serial.startsWith("emulator-")) return { target: existing };
+  const target = existing ?? await launchTestAvd(adb, signal);
+  // 仅脚本启动的实例持有读锁。排队前加入，进程退出时 SQLite 自动释放。
+  const lease = openLock(directory, `avd:${target.serial}:${target.transport}`);
+  if (existing && !hasReaders(lease)) {
+    lease.close();
+    return { target };
+  }
+  lease.exec("BEGIN; SELECT * FROM sqlite_schema");
+  return { target, lease };
+}
+
+async function releaseTarget(adb, { serial, transport }, lease) {
+  try {
+    lease.exec("ROLLBACK");
+    if (hasReaders(lease)) {
+      process.stdout.write(`[android-test] ${serial} 仍有其他任务，交由最后一个任务关闭。\n`);
+      return;
+    }
+    if (findTarget(adb, serial).transport !== transport || readAvdName(adb, serial) !== TEST_AVD) {
+      throw new Error(`${serial} 的连接或 AVD 已变化，已跳过关机，请核对设备。`);
+    }
+    checkedOutput(runSdkTool(adb, ["-s", serial, "emu", "kill"]), `关闭 ${serial}`);
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      const devices = parseAdbDevices(checkedOutput(runSdkTool(adb, ["devices", "-l"]), "查询 adb 设备"));
+      if (!devices.online.includes(serial) && !devices.offline.includes(serial)) {
+        process.stdout.write(`[android-test] 已关闭 ${TEST_AVD} (${serial})。\n`);
+        return;
+      }
+      await delay(500);
+    }
+    throw new Error(`等待 ${serial} 离线超时，请检查模拟器进程。`);
+  } finally {
+    lease.close();
+  }
+}
+
 async function runCli(argv) {
   const options = parseArgs(argv);
   if (options.help) {
@@ -539,17 +623,30 @@ async function runCli(argv) {
   const adb = resolveAdbBinary();
   const lockDir = join(homedir(), ".biliscript", "android-test-locks");
   mkdirSync(lockDir, { recursive: true });
-  const target = options.serial
-    ? findTarget(adb, options.serial)
-    : await withAndroidTestLock(lockDir, TEST_AVD, () => ensureTestAvd(adb));
-  process.stdout.write(`[android-test] target=${target.serial} adb=${adb}\n`);
-  return withAndroidTestLock(lockDir, `device:${target.serial}`, async () => {
-    await waitUntilReady(adb, target, options.serial);
-    return runTests(adb, target.transport, options);
-  });
+  const controller = new AbortController();
+  const { signal } = controller;
+  const interrupt = name => controller.abort(new Error(`收到 ${name}，测试已中断。`));
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", interrupt);
+  try {
+    const { target, lease } = await withAndroidTestLock(lockDir, TEST_AVD,
+      () => acquireTarget(adb, lockDir, options.serial, signal), signal);
+    try {
+      process.stdout.write(`[android-test] target=${target.serial} adb=${adb}\n`);
+      return await withAndroidTestLock(lockDir, `device:${target.serial}`, async () => {
+        await waitUntilReady(adb, target, options.serial, signal);
+        return runTests(adb, target.transport, options, signal);
+      }, signal);
+    } finally {
+      if (lease) await withAndroidTestLock(lockDir, TEST_AVD, () => releaseTarget(adb, target, lease));
+    }
+  } finally {
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
+  }
 }
 
-async function runTests(adb, transport, options) {
+async function runTests(adb, transport, options, signal) {
   if (!options.skipHealth) {
     const healthRes = runSdkTool(
       adb,
@@ -678,11 +775,19 @@ async function runTests(adb, transport, options) {
     process.stderr.write(chunk);
   });
 
-  const exitCode = await new Promise((resolveExit, rejectExit) => {
-    child.on("error", rejectExit);
-    child.on("close", (code) => resolveExit(code ?? 1));
-  });
-  if (watchdog) clearTimeout(watchdog);
+  const cancel = () => child.kill();
+  signal.addEventListener("abort", cancel);
+  let exitCode;
+  try {
+    [exitCode] = await once(child, "close");
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    if (watchdog) clearTimeout(watchdog);
+  }
+  if (signal.aborted) {
+    runSdkTool(adb, ["-t", transport, "shell", "am", "force-stop", DEFAULT_PACKAGE], 10_000);
+    signal.throwIfAborted();
+  }
   if (lineBuffer) parser.feedLine(lineBuffer);
 
   const summary = parser.getSummary();

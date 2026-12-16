@@ -16,7 +16,7 @@ description: BiliScript Android 模拟器启动、APK 分阶段构建、流式�
 
 ## 2. 分阶段构建与流式仪器测试
 
-- **迭代期仅编调试产物**：修复验证循环中只构建受影响目标（`cd apps/android/android; .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest`），待仪器测试全部通过后再统一执行 `:app:assembleRelease`。
+- **迭代期仅编调试产物**：在仓库根目录运行 `pnpm --dir apps/android build:instrument`，使用单次 Gradle 进程和进程内 Kotlin 编译。待仪器测试全部通过后再统一执行 `:app:assembleRelease`。
 - **在仓库根目录通过包装脚本合并执行**：
   ```powershell
   pnpm --dir apps/android test:instrument -- --install --classes 'SubtitleAndQuoteExportTest,RichMediaSandboxTest'

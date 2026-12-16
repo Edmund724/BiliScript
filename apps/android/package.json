@@ -10,6 +10,7 @@
     "build": "pnpm typecheck && pnpm typecheck:rich-media && node scripts/build-core-worker.mjs && pnpm build:rich-media",
     "build:rich-media": "node scripts/build-rich-media.mjs",
     "check:rich-media": "node scripts/check-rich-media.mjs",
+    "build:instrument": "node scripts/build-instrument.mjs",
     "test:instrument": "node scripts/run-android-tests.mjs",
     "typecheck": "tsc --noEmit",
     "typecheck:rich-media": "tsc -p tsconfig.rich-media.json --noEmit"
