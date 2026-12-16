@@ -30,12 +30,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.NorthEast
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
@@ -203,7 +202,7 @@ internal fun UnifiedChatTab(
                             minHeight = 46.dp,
                             leading = {
                                 Icon(
-                                    imageVector = Icons.Rounded.Search,
+                                    imageVector = Icons.Outlined.Search,
                                     contentDescription = null,
                                     tint = colors.textFaint,
                                     modifier = Modifier.size(19.dp)
@@ -218,7 +217,7 @@ internal fun UnifiedChatTab(
                                         modifier = Modifier.testTag("unified_chat_drawer_search_clear")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Close,
+                                            imageVector = Icons.Outlined.Close,
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -238,7 +237,7 @@ internal fun UnifiedChatTab(
                             },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Rounded.Add,
+                                    imageVector = Icons.Outlined.Add,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )

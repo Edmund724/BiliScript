@@ -40,15 +40,15 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -282,7 +282,7 @@ internal fun ChatComposerBar(
                                 tint = colors.textFaint
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Close,
+                                    imageVector = Icons.Outlined.Close,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -400,7 +400,7 @@ internal fun ChatComposerBar(
                                 modifier = Modifier.testTag("chat_selected_slash_clear")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Close,
+                                    imageVector = Icons.Outlined.Close,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -440,7 +440,7 @@ internal fun ChatComposerBar(
                                     modifier = Modifier.testTag("chat_composer_image_remove_${img.id}")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
+                                        imageVector = Icons.Outlined.Close,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -481,7 +481,7 @@ internal fun ChatComposerBar(
                                     modifier = Modifier.testTag("chat_composer_file_remove_${file.id}")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
+                                        imageVector = Icons.Outlined.Close,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -576,7 +576,7 @@ internal fun ChatComposerBar(
                                     .background(if (toolsMenuOpen) colors.hoverFill else Color.Transparent)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Add,
+                                    imageVector = Icons.Outlined.Add,
                                     contentDescription = null,
                                     tint = when {
                                         hasActiveTools -> colors.accent
@@ -724,7 +724,7 @@ internal fun ChatComposerBar(
                                     maxLines = 1
                                 )
                                 Icon(
-                                    imageVector = Icons.Rounded.ExpandMore,
+                                    imageVector = Icons.Outlined.ExpandMore,
                                     contentDescription = null,
                                     tint = colors.textFaint,
                                     modifier = Modifier
@@ -789,7 +789,7 @@ internal fun ChatComposerBar(
                                                         )
                                                         if (isSelected) {
                                                             Icon(
-                                                                imageVector = Icons.Rounded.Check,
+                                                                imageVector = Icons.Outlined.Check,
                                                                 contentDescription = null,
                                                                 tint = colors.accent,
                                                                 modifier = Modifier
@@ -910,7 +910,7 @@ internal fun ChatComposerBar(
                                     .background(colors.dangerSoft)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Stop,
+                                    imageVector = Icons.Outlined.Stop,
                                     contentDescription = null,
                                     tint = colors.danger,
                                     modifier = Modifier.size(18.dp)
@@ -943,7 +943,7 @@ internal fun ChatComposerBar(
                                     .background(circleBg)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.ArrowUpward,
+                                    imageVector = Icons.Outlined.ArrowUpward,
                                     contentDescription = null,
                                     tint = iconTint,
                                     modifier = Modifier.size(18.dp)

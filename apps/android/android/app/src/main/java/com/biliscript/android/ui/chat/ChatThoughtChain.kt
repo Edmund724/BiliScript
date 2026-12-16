@@ -13,13 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircleOutline
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -121,9 +121,9 @@ internal fun ChatThoughtChain(
             )
             Icon(
                 imageVector = if (expanded) {
-                    Icons.Rounded.ExpandMore
+                    Icons.Outlined.ExpandMore
                 } else {
-                    Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                    Icons.AutoMirrored.Outlined.KeyboardArrowRight
                 },
                 contentDescription = if (expanded) "收起" else "展开",
                 tint = colors.textFaint,
@@ -192,7 +192,7 @@ internal fun ChatThoughtChain(
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Public,
+                    imageVector = Icons.Outlined.Public,
                     contentDescription = null,
                     tint = colors.textFaint,
                     modifier = Modifier.size(15.dp)
@@ -206,9 +206,9 @@ internal fun ChatThoughtChain(
                 )
                 Icon(
                     imageVector = if (sourcesExpanded) {
-                        Icons.Rounded.ExpandMore
+                        Icons.Outlined.ExpandMore
                     } else {
-                        Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                        Icons.AutoMirrored.Outlined.KeyboardArrowRight
                     },
                     contentDescription = null,
                     tint = colors.textFaint,
@@ -254,13 +254,13 @@ private fun ToolStepRow(step: ChatToolStep) {
                 color = colors.accent
             )
             "failed" -> Icon(
-                imageVector = Icons.Rounded.ErrorOutline,
+                imageVector = Icons.Outlined.ErrorOutline,
                 contentDescription = "失败",
                 tint = colors.danger,
                 modifier = Modifier.size(15.dp)
             )
             else -> Icon(
-                imageVector = Icons.Rounded.CheckCircleOutline,
+                imageVector = Icons.Outlined.CheckCircleOutline,
                 contentDescription = "完成",
                 tint = colors.success,
                 modifier = Modifier.size(15.dp)
@@ -327,7 +327,7 @@ private fun SearchSourceRow(
             }
             if (source.url.isNotBlank()) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                     contentDescription = null,
                     tint = colors.textFaint,
                     modifier = Modifier.size(13.dp)

@@ -23,9 +23,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -845,7 +845,7 @@ internal fun ProviderEditorScreenContent(
                                         busy = fetchingModels,
                                         leadingIcon = {
                                             Icon(
-                                                imageVector = Icons.Rounded.Refresh,
+                                                imageVector = Icons.Outlined.Refresh,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -880,7 +880,7 @@ internal fun ProviderEditorScreenContent(
                                         },
                                         leadingIcon = {
                                             Icon(
-                                                imageVector = Icons.Rounded.Add,
+                                                imageVector = Icons.Outlined.Add,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -942,7 +942,7 @@ internal fun ProviderEditorScreenContent(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Icon(
-                                                        imageVector = Icons.Rounded.Close,
+                                                        imageVector = Icons.Outlined.Close,
                                                         contentDescription = "移除 $modelId",
                                                         tint = colors.textSecondary,
                                                         modifier = Modifier.size(16.dp)

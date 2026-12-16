@@ -37,24 +37,20 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.BookmarkRemove
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -747,7 +743,7 @@ internal fun SubtitlePanel(
                         modifier = Modifier.testTag("subtitle_search_prev")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            imageVector = Icons.Outlined.KeyboardArrowUp,
                             contentDescription = null,
                             modifier = Modifier.size(22.dp)
                         )
@@ -766,7 +762,7 @@ internal fun SubtitlePanel(
                         modifier = Modifier.testTag("subtitle_search_next")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
                             contentDescription = null,
                             modifier = Modifier.size(22.dp)
                         )
@@ -916,7 +912,7 @@ internal fun SubtitlePanel(
                         tint = colors.accent
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = Icons.Outlined.Close,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -1353,7 +1349,7 @@ private fun SubtitleSelectionCapsule(
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Link,
+                            imageVector = Icons.Outlined.Link,
                             contentDescription = null,
                             tint = colors.accent,
                             modifier = Modifier.size(16.dp)
@@ -1372,7 +1368,7 @@ private fun SubtitleSelectionCapsule(
                         modifier = Modifier.testTag("subtitle_selection_clear")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = Icons.Outlined.Close,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1388,7 +1384,7 @@ private fun SubtitleSelectionCapsule(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CapsuleActionButton(
-                    icon = if (allHighlighted) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd,
+                    icon = if (allHighlighted) Icons.Outlined.BookmarkRemove else Icons.Outlined.BookmarkAdd,
                     label = if (allHighlighted) "取消高亮" else "高亮入笔记",
                     highlighted = allHighlighted,
                     onClick = onToggleHighlight,
@@ -1397,7 +1393,7 @@ private fun SubtitleSelectionCapsule(
                         .testTag("subtitle_action_highlight")
                 )
                 CapsuleActionButton(
-                    icon = Icons.Rounded.AutoAwesome,
+                    icon = Icons.Outlined.AutoAwesome,
                     label = "引用问 AI",
                     highlighted = false,
                     onClick = onQuoteToChat,
@@ -1406,7 +1402,7 @@ private fun SubtitleSelectionCapsule(
                         .testTag("subtitle_action_ask_ai")
                 )
                 CapsuleActionButton(
-                    icon = Icons.Rounded.ContentCopy,
+                    icon = Icons.Outlined.ContentCopy,
                     label = "复制",
                     highlighted = false,
                     onClick = onCopySubtitle,
@@ -1415,7 +1411,7 @@ private fun SubtitleSelectionCapsule(
                         .testTag("subtitle_action_copy")
                 )
                 CapsuleActionButton(
-                    icon = Icons.Rounded.Image,
+                    icon = Icons.Outlined.Image,
                     label = "金句卡",
                     highlighted = false,
                     onClick = onOpenQuoteCard,
@@ -1687,7 +1683,7 @@ private fun SubtitleExportDialog(
                         busy = busy,
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.Share,
+                                imageVector = Icons.Outlined.Share,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1902,7 +1898,7 @@ private fun QuoteCardPreviewDialog(
                         busy = busy,
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.Share,
+                                imageVector = Icons.Outlined.Share,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )

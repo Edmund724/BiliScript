@@ -24,11 +24,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.BookmarkAdded
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -334,7 +333,7 @@ internal fun OverviewPanel(
                         onClick = onOpenAiSettings,
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.Settings,
+                                imageVector = Icons.Outlined.Settings,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -803,7 +802,7 @@ private fun QuoteSaveToNotesChip(
             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
             Icon(
-                imageVector = if (saved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+                imageVector = if (saved) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
                 contentDescription = null,
                 tint = contentColor,
                 modifier = Modifier.size(16.dp)

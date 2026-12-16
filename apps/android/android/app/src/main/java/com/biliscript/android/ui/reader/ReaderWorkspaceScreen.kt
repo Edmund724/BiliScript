@@ -29,22 +29,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartDisplay
-import androidx.compose.material.icons.rounded.CloseFullscreen
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.OpenInFull
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -956,7 +951,7 @@ private fun ShareFocusChatHeaderBar(
                     modifier = Modifier.testTag("reader_chat_history_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.History,
+                        imageVector = Icons.Outlined.History,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp)
                     )
@@ -979,7 +974,7 @@ private fun ShareFocusChatHeaderBar(
                 modifier = Modifier.testTag("share_open_details_button")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Article,
+                    imageVector = Icons.AutoMirrored.Outlined.Article,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp)
                 )
@@ -1008,9 +1003,9 @@ private fun SheetFullscreenOrTransferButton(
         ) {
             Icon(
                 imageVector = if (sheetIsFullscreen) {
-                    Icons.Rounded.CloseFullscreen
+                    Icons.Outlined.CloseFullscreen
                 } else {
-                    Icons.Rounded.OpenInFull
+                    Icons.Outlined.OpenInFull
                 },
                 contentDescription = null,
                 modifier = Modifier.size(iconSize)
@@ -1023,7 +1018,7 @@ private fun SheetFullscreenOrTransferButton(
             modifier = Modifier.testTag("reader_transfer_main_button")
         ) {
             Icon(
-                imageVector = Icons.Rounded.OpenInFull,
+                imageVector = Icons.Outlined.OpenInFull,
                 contentDescription = null,
                 modifier = Modifier.size(iconSize)
             )
@@ -1261,7 +1256,7 @@ private fun UltraShortMergedHeaderBar(
                 modifier = Modifier.testTag("reader_back_button")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp)
                 )
@@ -1309,7 +1304,7 @@ private fun UltraShortMergedHeaderBar(
                 modifier = Modifier.testTag("reader_open_bilibili_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    imageVector = Icons.Outlined.PlayArrow,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp)
                 )
@@ -1321,7 +1316,7 @@ private fun UltraShortMergedHeaderBar(
                 modifier = Modifier.testTag("reader_notes_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.EditNote,
+                    imageVector = Icons.Outlined.EditNote,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp)
                 )
@@ -1338,7 +1333,7 @@ private fun UltraShortMergedHeaderBar(
                 modifier = Modifier.testTag("reader_settings_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Settings,
+                    imageVector = Icons.Outlined.Settings,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp)
                 )
@@ -1378,7 +1373,7 @@ private fun MultiPageChip(
                 maxLines = 1
             )
             Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
+                imageVector = Icons.Outlined.KeyboardArrowDown,
                 contentDescription = null,
                 tint = colors.accent,
                 modifier = Modifier.size(16.dp)

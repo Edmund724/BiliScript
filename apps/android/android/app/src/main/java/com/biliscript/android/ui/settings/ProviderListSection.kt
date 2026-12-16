@@ -17,9 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,7 +82,7 @@ internal fun ProviderListSection(
                 onClick = { showAddDialog = true },
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Rounded.Add,
+                        imageVector = Icons.Outlined.Add,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -251,7 +251,7 @@ private fun ProviderListRow(
                     modifier = Modifier.testTag("provider_edit_${family.wireValue}_${item.id}")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Edit,
+                        imageVector = Icons.Outlined.Edit,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -263,7 +263,7 @@ private fun ProviderListRow(
                     modifier = Modifier.testTag("provider_delete_${family.wireValue}_${item.id}")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
+                        imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )

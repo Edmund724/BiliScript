@@ -27,12 +27,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -483,7 +483,7 @@ internal fun BiliAuthLoginContent(
                                     modifier = Modifier.testTag("auth_refresh_qr_icon")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Refresh,
+                                        imageVector = Icons.Outlined.Refresh,
                                         contentDescription = null,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -564,7 +564,7 @@ internal fun BiliAuthLoginContent(
                                     busy = savingQr,
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Rounded.QrCodeScanner,
+                                            imageVector = Icons.Outlined.QrCodeScanner,
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -628,7 +628,7 @@ internal fun BiliAuthLoginContent(
                                             onClick = { onOpenRiskVerify(qrState.verifyUrl) },
                                             leadingIcon = {
                                                 Icon(
-                                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(16.dp)
                                                 )
@@ -690,7 +690,7 @@ internal fun BiliAuthLoginContent(
                             subtitle = "在隔离进程打开 B 站官方登录页，凭据直存系统密钥库并清除临时缓存",
                             icon = {
                                 Icon(
-                                    imageVector = Icons.Rounded.Language,
+                                    imageVector = Icons.Outlined.Language,
                                     contentDescription = null,
                                     tint = colors.accent,
                                     modifier = Modifier.size(20.dp)
@@ -710,7 +710,7 @@ internal fun BiliAuthLoginContent(
                             subtitle = "粘贴 SESSDATA、bili_jct、DedeUserID 及可选 ac_time_value",
                             icon = {
                                 Icon(
-                                    imageVector = Icons.Rounded.Code,
+                                    imageVector = Icons.Outlined.Code,
                                     contentDescription = null,
                                     tint = colors.accent,
                                     modifier = Modifier.size(20.dp)
@@ -771,7 +771,7 @@ private fun AuthFallbackRow(
             )
         } else {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
                 tint = colors.textFaint,
                 modifier = Modifier.size(20.dp)

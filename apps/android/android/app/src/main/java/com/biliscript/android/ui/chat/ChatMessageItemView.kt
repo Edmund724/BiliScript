@@ -30,12 +30,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -549,7 +549,7 @@ internal fun ChatQuoteCapsule(
                 modifier = Modifier.testTag("reader_chat_quote_clear")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = Icons.Outlined.Close,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -802,7 +802,7 @@ internal fun ChatImagePreviewDialog(
                         contentDescription = "关闭图片预览",
                         modifier = Modifier.testTag("chat_image_preview_close")
                     ) {
-                        Icon(imageVector = Icons.Rounded.Close, contentDescription = null)
+                        Icon(imageVector = Icons.Outlined.Close, contentDescription = null)
                     }
                 }
                 HorizontalDivider(color = colors.border, thickness = 1.dp)

@@ -22,10 +22,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -232,7 +232,7 @@ internal fun ChatPanel(
                     modifier = Modifier.testTag("reader_chat_history_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.History,
+                        imageVector = Icons.Outlined.History,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp)
                     )
@@ -248,7 +248,7 @@ internal fun ChatPanel(
                     modifier = Modifier.testTag("reader_chat_new_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Add,
+                        imageVector = Icons.Outlined.Add,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp)
                     )
@@ -371,7 +371,7 @@ internal fun ChatPanel(
                                         modifier = Modifier.testTag("reader_chat_cancel")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Stop,
+                                            imageVector = Icons.Outlined.Stop,
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -437,7 +437,7 @@ internal fun ChatPanel(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
                             contentDescription = "回到底部",
                             tint = colors.textSecondary,
                             modifier = Modifier.size(22.dp)

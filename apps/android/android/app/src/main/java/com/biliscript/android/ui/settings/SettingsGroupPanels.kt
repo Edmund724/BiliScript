@@ -23,10 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -1342,7 +1342,7 @@ internal fun StorageAccountSettingsPanel(
                 busy = clearingCache,
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteSweep,
+                        imageVector = Icons.Outlined.DeleteSweep,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1364,7 +1364,7 @@ internal fun StorageAccountSettingsPanel(
                 busy = backupBusy,
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Rounded.Share,
+                        imageVector = Icons.Outlined.Share,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1384,7 +1384,7 @@ internal fun StorageAccountSettingsPanel(
                     enabled = !backupBusy,
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.FileDownload,
+                            imageVector = Icons.Outlined.FileDownload,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1399,7 +1399,7 @@ internal fun StorageAccountSettingsPanel(
                     enabled = !backupBusy,
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.FileUpload,
+                            imageVector = Icons.Outlined.FileUpload,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
