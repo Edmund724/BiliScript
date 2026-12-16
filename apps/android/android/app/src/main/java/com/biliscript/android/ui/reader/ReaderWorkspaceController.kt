@@ -7,8 +7,6 @@ import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatQuoteAttachment
-import com.biliscript.android.model.ChatSearchSourceItem
-import com.biliscript.android.model.ChatToolStep
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.MobileSettings
@@ -22,6 +20,7 @@ import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.chat.ChatModelChoice
+import com.biliscript.android.ui.chat.GenerationStream
 import com.biliscript.android.ui.chat.expandSlashSkillPrompt
 import com.biliscript.android.ui.chat.resolveModelChoices
 import com.biliscript.android.ui.chat.toMeta
@@ -72,8 +71,6 @@ internal data class ReaderWorkspaceUiState(
     val asrPreview: AsrPreviewSnapshot? = null,
     val asrError: String? = null,
     val translationError: String? = null,
-    val overviewStreamingText: String = "",
-    val overviewStreamingProgress: String = "",
     val overviewError: String? = null,
     val overviewCostGuardMessage: String? = null,
     val chainingAsrForOverview: Boolean = false,
@@ -85,10 +82,6 @@ internal data class ReaderWorkspaceUiState(
     val activeConversationTitle: String = "",
     val currentChatDraft: ChatComposerDraft = ChatComposerDraft(),
     val chatFocusNonce: Int = 0,
-    val chatStreamingText: String = "",
-    val chatStreamingThinking: String = "",
-    val chatStreamingProgress: String = "",
-    val chatStreamingToolSteps: List<ChatToolStep> = emptyList(),
     val chatError: String? = null,
     val chatCostGuardMessage: String? = null,
     val noteDraft: String = "",
@@ -164,8 +157,8 @@ internal class ReaderWorkspaceController(
     private var translationError: String? = null
     private var latestTranslationRequestId: String? = null
 
-    private var overviewStreamingText: String = ""
-    private var overviewStreamingProgress: String = ""
+    private val overviewPreview = GenerationStream(scope)
+    val overviewStream = overviewPreview.state
     private var overviewError: String? = null
     private var overviewCostGuardMessage: String? = null
     private var latestOverviewRequestId: String? = null
@@ -183,10 +176,8 @@ internal class ReaderWorkspaceController(
     private val chatDraftsByClip = mutableMapOf<String, ChatComposerDraft>()
     private var savedChatDraftText: String = initialSavedChatDraftText
     private var chatFocusNonce: Int = 0
-    private var chatStreamingText: String = ""
-    private var chatStreamingThinking: String = ""
-    private var chatStreamingProgress: String = ""
-    private var chatStreamingToolSteps: List<ChatToolStep> = emptyList()
+    private val chatPreview = GenerationStream(scope)
+    val chatStream = chatPreview.state
     private var chatError: String? = null
     private var chatCostGuardMessage: String? = null
     private var latestChatRequestId: String? = null
@@ -562,7 +553,6 @@ internal class ReaderWorkspaceController(
 
     fun cancelAsrChainForOverview() {
         pendingOverviewAfterAsr = null
-        overviewStreamingProgress = ""
         publishState()
         activeTasks.firstOrNull { it.kind == "asr" }?.let { cancelTask(it.requestId) }
     }
@@ -1023,6 +1013,12 @@ internal class ReaderWorkspaceController(
             }
         }
         activeTasks = current.activeTasks + preservedNonAsrTasks
+        if (chatStream.value == null) {
+            current.activeTasks.firstOrNull { it.kind == "chat" }?.let(chatPreview::replace)
+        }
+        if (overviewStream.value == null) {
+            current.activeTasks.firstOrNull { it.kind == "overview" }?.let(overviewPreview::replace)
+        }
         current.activeTasks.firstOrNull { it.kind == "asr" }?.let { asrTask ->
             if (latestAsrRequestId == null) latestAsrRequestId = asrTask.requestId
         }
@@ -1202,22 +1198,18 @@ internal class ReaderWorkspaceController(
                 val chatTask = event.snapshot.activeTasks.firstOrNull { it.kind == "chat" }
                 if (chatTask != null) {
                     latestChatRequestId = chatTask.requestId
-                    chatStreamingText = chatTask.partialText
-                    chatStreamingThinking = chatTask.partialThinking
-                    chatStreamingProgress = chatTask.progress
-                    chatStreamingToolSteps = chatTask.partialToolSteps
+                    chatPreview.replace(chatTask)
                 }
-                val ovTask = event.snapshot.activeTasks.firstOrNull { it.kind == "overview" }
-                if (ovTask != null) {
-                    overviewStreamingText = ovTask.partialText
-                    overviewStreamingProgress = ovTask.progress
+                event.snapshot.activeTasks.firstOrNull { it.kind == "overview" }?.let { ovTask ->
+                    latestOverviewRequestId = ovTask.requestId
+                    overviewPreview.replace(ovTask)
                 }
             }
             is ReaderUiEvent.Progress -> {
                 val task = activeTasks.firstOrNull { it.requestId == event.requestId }
                 when {
-                    task?.kind == "overview" -> overviewStreamingProgress = event.message
-                    task?.kind == "chat" -> chatStreamingProgress = event.message
+                    task?.kind == "overview" -> return overviewPreview.progress(event.message)
+                    task?.kind == "chat" -> return chatPreview.progress(event.message)
                     else -> {
                         val currentAsrId = latestAsrRequestId
                         if (currentAsrId == null || event.requestId == currentAsrId) {
@@ -1294,94 +1286,46 @@ internal class ReaderWorkspaceController(
                 translationError = null
                 activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "translation" }
             }
-            is ReaderUiEvent.OverviewDelta -> {
-                overviewStreamingText += event.text
-            }
+            is ReaderUiEvent.OverviewDelta -> return overviewPreview.appendOverview(event)
             is ReaderUiEvent.OverviewReady -> {
+                if (overviewStream.value?.let { it.requestId != event.requestId } == true) return
+                overviewPreview.flush()
                 liveOverview = event.analysis
-                overviewStreamingText = ""
-                overviewStreamingProgress = ""
+                overviewPreview.replace(null)
                 overviewError = null
                 overviewCostGuardMessage = null
                 activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "overview" }
             }
             is ReaderUiEvent.ChatStream -> {
-                when (event.eventType) {
-                    "reasoning" -> {
-                        chatStreamingProgress = "正在思考"
-                        chatStreamingThinking += event.data
+                if (event.eventType != "done") {
+                    chatPreview.acceptChat(event) { _, query ->
+                        query?.let { "正在检索：$it" } ?: "正在查询资料"
                     }
-                    "token" -> {
-                        chatStreamingProgress = "正在生成内容"
-                        chatStreamingText += event.data
+                    return
+                }
+                if (chatStream.value?.let { it.requestId != event.requestId } == true) return
+                chatPreview.flush()
+                chatError = null
+                chatCostGuardMessage = null
+                pendingChatTaskForCostRetry = null
+                activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "chat" }
+                val convId = event.conversationId.ifBlank { session.conversationId }
+                if (convId.isNotBlank()) {
+                    session = session.copy(conversationId = convId, isNewConversation = false)
+                    lastConversationLoadKey = Triple(clipKey, convId, false)
+                    publishState()
+                    store.loadConversation(convId).onSuccess { json ->
+                        if (session.conversationId != convId || currentMatchedSnapshot()?.clipKey != clipKey) return@onSuccess
+                        val record = json?.let(ChatConversationRecord::fromJson)
+                        chatConversation = record
+                        chatMessages = record?.messages.orEmpty()
+                        activeConversationJson = json?.toString().orEmpty()
                     }
-                    "tool-call" -> {
-                        val toolName = event.toolName ?: "web_search"
-                        val query = event.toolQuery?.takeIf { it.isNotBlank() }
-                        val label = query?.let { "正在检索：$it" } ?: "正在查询资料"
-                        chatStreamingProgress = label
-                        chatStreamingToolSteps = upsertLiveToolStep(
-                            existing = chatStreamingToolSteps,
-                            id = event.toolId,
-                            name = toolName,
-                            query = query,
-                            status = event.toolStatus ?: "searching",
-                            sources = emptyList()
-                        )
-                    }
-                    "tool-result" -> {
-                        val toolName = event.toolName ?: "web_search"
-                        val query = event.toolQuery?.takeIf { it.isNotBlank() }
-                        val status = event.toolStatus ?: "done"
-                        chatStreamingProgress = when {
-                            status == "done" && event.toolSources.isNotEmpty() -> "已检索 ${event.toolSources.size} 条资料"
-                            status == "failed" -> "资料检索失败"
-                            else -> "正在整理资料"
-                        }
-                        chatStreamingToolSteps = upsertLiveToolStep(
-                            existing = chatStreamingToolSteps,
-                            id = event.toolId,
-                            name = toolName,
-                            query = query,
-                            status = status,
-                            sources = event.toolSources
-                        )
-                    }
-                    "notice" -> {
-                        if (event.data.isNotBlank()) {
-                            chatStreamingProgress = event.data
-                        }
-                    }
-                    "stream-reset" -> {
-                        chatStreamingThinking = ""
-                        chatStreamingText = ""
-                    }
-                    "done" -> {
-                        chatStreamingText = ""
-                        chatStreamingThinking = ""
-                        chatStreamingProgress = ""
-                        chatStreamingToolSteps = emptyList()
-                        chatError = null
-                        chatCostGuardMessage = null
-                        pendingChatTaskForCostRetry = null
-                        activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "chat" }
-                        val convId = event.conversationId.ifBlank { session.conversationId }
-                        if (convId.isNotBlank()) {
-                            session = session.copy(conversationId = convId, isNewConversation = false)
-                            lastConversationLoadKey = Triple(clipKey, convId, false)
-                            publishState()
-                            store.loadConversation(convId).onSuccess { json ->
-                                val record = json?.let(ChatConversationRecord::fromJson)
-                                chatConversation = record
-                                chatMessages = record?.messages.orEmpty()
-                                activeConversationJson = json?.toString().orEmpty()
-                            }
-                            store.listConversations().onSuccess { list ->
-                                conversations = list
-                            }
-                        }
+                    store.listConversations().onSuccess { list ->
+                        conversations = list
                     }
                 }
+                if (chatStream.value?.requestId == event.requestId) chatPreview.replace(null)
             }
             is ReaderUiEvent.Cancelled -> {
                 val cancelledTask = activeTasks.firstOrNull { it.requestId == event.requestId }
@@ -1391,24 +1335,22 @@ internal class ReaderWorkspaceController(
                     event.requestId.startsWith("overview-")
                 when {
                     isOverviewCancelled -> {
-                        overviewStreamingText = ""
-                        overviewStreamingProgress = ""
+                        overviewPreview.replace(null)
                     }
                     cancelledTask?.kind == "chat" || event.requestId == latestChatRequestId || event.requestId.startsWith("chat-") -> {
-                        chatStreamingText = ""
-                        chatStreamingThinking = ""
-                        chatStreamingProgress = ""
-                        chatStreamingToolSteps = emptyList()
+                        chatPreview.flush()
                         val convId = cancelledTask?.conversationId ?: session.conversationId
                         if (convId.isNotBlank()) {
                             publishState()
                             store.loadConversation(convId).onSuccess { json ->
+                                if (session.conversationId != convId || currentMatchedSnapshot()?.clipKey != clipKey) return@onSuccess
                                 val record = json?.let(ChatConversationRecord::fromJson)
                                 chatConversation = record
                                 chatMessages = record?.messages.orEmpty()
                                 activeConversationJson = json?.toString().orEmpty()
                             }
                         }
+                        if (chatStream.value?.requestId == event.requestId) chatPreview.replace(null)
                     }
                     cancelledTask?.kind == "translation" || event.requestId == latestTranslationRequestId || event.requestId.startsWith("translation-") -> {
                         if (latestTranslationRequestId == null || event.requestId == latestTranslationRequestId) {
@@ -1422,7 +1364,6 @@ internal class ReaderWorkspaceController(
                             asrPreview = null
                             if (pendingOverviewAfterAsr?.clipKey == clipKey) {
                                 pendingOverviewAfterAsr = null
-                                overviewStreamingProgress = ""
                             }
                         }
                     }
@@ -1442,8 +1383,7 @@ internal class ReaderWorkspaceController(
                     event.requestId.startsWith("translation-")
                 when {
                     isOverviewFailure -> {
-                        overviewStreamingText = ""
-                        overviewStreamingProgress = ""
+                        overviewPreview.replace(null)
                         if (event.isCostGuardError) {
                             overviewCostGuardMessage = event.error
                             overviewError = null
@@ -1452,10 +1392,7 @@ internal class ReaderWorkspaceController(
                         }
                     }
                     failedTask?.kind == "chat" || event.requestId == latestChatRequestId || event.requestId.startsWith("chat-") -> {
-                        chatStreamingText = ""
-                        chatStreamingThinking = ""
-                        chatStreamingProgress = ""
-                        chatStreamingToolSteps = emptyList()
+                        chatPreview.replace(null)
                         if (event.isCostGuardError) {
                             chatCostGuardMessage = event.error
                             chatError = null
@@ -1502,12 +1439,11 @@ internal class ReaderWorkspaceController(
         }
         overviewError = null
         overviewCostGuardMessage = null
-        overviewStreamingText = ""
-        overviewStreamingProgress = "正在启动概览生成..."
         latestOverviewForceRefresh = forceRefresh
         val requestId = "overview-${UUID.randomUUID()}"
         latestOverviewRequestId = requestId
-        val task = ActiveTaskItem(requestId = requestId, kind = "overview", progress = overviewStreamingProgress)
+        val task = ActiveTaskItem(requestId = requestId, kind = "overview", progress = "正在启动概览生成...")
+        overviewPreview.replace(task)
         activeTasks = activeTasks.filterNot { it.kind == "overview" } + task
         publishState()
         val currentSettings = settings
@@ -1530,7 +1466,7 @@ internal class ReaderWorkspaceController(
                 if (error is CancellationException) throw error
                 if (currentMatchedSnapshot()?.clipKey == clipKey && latestOverviewRequestId == requestId) {
                     activeTasks = activeTasks.filterNot { it.requestId == requestId }
-                    overviewStreamingProgress = ""
+                    overviewPreview.replace(null)
                     val msg = error.message?.takeIf { it.isNotBlank() }
                         ?: "无法启动章节概览生成，请在设置中检查 AI 平台配置。"
                     if (msg.startsWith("费用确认：")) {
@@ -1644,10 +1580,6 @@ internal class ReaderWorkspaceController(
         onRequestNotificationPermission()
         chatError = null
         chatCostGuardMessage = null
-        chatStreamingText = ""
-        chatStreamingThinking = ""
-        chatStreamingProgress = "正在思考"
-        chatStreamingToolSteps = emptyList()
         val requestId = "chat-${UUID.randomUUID()}"
         latestChatRequestId = requestId
         session = session.copy(conversationId = convId, isNewConversation = false)
@@ -1671,9 +1603,10 @@ internal class ReaderWorkspaceController(
         val task = ActiveTaskItem(
             requestId = requestId,
             kind = "chat",
-            progress = chatStreamingProgress,
+            progress = "正在思考",
             conversationId = convId
         )
+        chatPreview.replace(task)
         activeTasks = activeTasks.filterNot { it.kind == "chat" } + task
         publishState()
         scope.launch {
@@ -1681,8 +1614,7 @@ internal class ReaderWorkspaceController(
                 if (error is CancellationException) throw error
                 if (currentMatchedSnapshot()?.clipKey == clipKey && latestChatRequestId == requestId) {
                     activeTasks = activeTasks.filterNot { it.requestId == requestId }
-                    chatStreamingProgress = ""
-                    chatStreamingToolSteps = emptyList()
+                    chatPreview.replace(null)
                     val msg = error.message?.takeIf { it.isNotBlank() }
                         ?: "无法发送对话请求，请在设置中检查 AI 平台配置。"
                     if (msg.startsWith("费用确认：")) {
@@ -1768,8 +1700,7 @@ internal class ReaderWorkspaceController(
         translationError = null
         latestTranslationRequestId = null
 
-        overviewStreamingText = ""
-        overviewStreamingProgress = ""
+        overviewPreview.replace(null)
         overviewError = null
         overviewCostGuardMessage = null
         latestOverviewRequestId = null
@@ -1781,10 +1712,7 @@ internal class ReaderWorkspaceController(
         conversations = emptyList()
         conversationsLoading = false
         savedChatDraftText = ""
-        chatStreamingText = ""
-        chatStreamingThinking = ""
-        chatStreamingProgress = ""
-        chatStreamingToolSteps = emptyList()
+        chatPreview.replace(null)
         chatError = null
         chatCostGuardMessage = null
         latestChatRequestId = null
@@ -1859,8 +1787,6 @@ internal class ReaderWorkspaceController(
             asrPreview = asrPreview,
             asrError = asrError,
             translationError = translationError,
-            overviewStreamingText = overviewStreamingText,
-            overviewStreamingProgress = overviewStreamingProgress,
             overviewError = overviewError,
             overviewCostGuardMessage = overviewCostGuardMessage,
             chainingAsrForOverview = pendingOverviewAfterAsr?.clipKey == matched?.clipKey && matched != null,
@@ -1872,10 +1798,6 @@ internal class ReaderWorkspaceController(
             activeConversationTitle = conversations.firstOrNull { it.id == session.conversationId }?.title.orEmpty(),
             currentChatDraft = currentChatDraft(),
             chatFocusNonce = chatFocusNonce,
-            chatStreamingText = chatStreamingText,
-            chatStreamingThinking = chatStreamingThinking,
-            chatStreamingProgress = chatStreamingProgress,
-            chatStreamingToolSteps = chatStreamingToolSteps,
             chatError = chatError,
             chatCostGuardMessage = chatCostGuardMessage,
             noteDraft = noteDraft,
@@ -1884,40 +1806,6 @@ internal class ReaderWorkspaceController(
             highlights = highlights,
             activeConversationJson = activeConversationJson,
             autoOverviewAttemptedKeys = autoOverviewAttemptedKeys.toSet()
-        )
-    }
-}
-
-private fun upsertLiveToolStep(
-    existing: List<ChatToolStep>,
-    id: String?,
-    name: String,
-    query: String?,
-    status: String,
-    sources: List<ChatSearchSourceItem>
-): List<ChatToolStep> {
-    val idx = existing.indexOfFirst { step ->
-        if (!id.isNullOrBlank() && step.id == id) {
-            true
-        } else {
-            step.name == name && step.query == query && step.status == "searching"
-        }
-    }
-    return if (idx >= 0) {
-        val current = existing[idx]
-        val updated = current.copy(
-            status = status,
-            query = query ?: current.query,
-            sources = if (sources.isNotEmpty()) sources else current.sources
-        )
-        existing.toMutableList().apply { set(idx, updated) }
-    } else {
-        existing + ChatToolStep(
-            id = id?.takeIf { it.isNotBlank() } ?: "live_tool_${existing.size}_$name",
-            name = name,
-            query = query,
-            status = status,
-            sources = sources
         )
     }
 }

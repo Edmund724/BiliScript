@@ -6,7 +6,6 @@ import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatQuoteAttachment
-import com.biliscript.android.model.ChatSearchSourceItem
 import com.biliscript.android.model.ChatToolStep
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
@@ -55,10 +54,6 @@ internal data class UnifiedChatUiState(
     val conversationSearchQuery: String = "",
     val currentDraft: ChatComposerDraft = ChatComposerDraft(),
     val activeChatTask: ActiveTaskItem? = null,
-    val streamingText: String = "",
-    val streamingThinking: String = "",
-    val streamingProgress: String = "",
-    val streamingToolSteps: List<ChatToolStep> = emptyList(),
     val errorMessage: String? = null,
     val costGuardMessage: String? = null,
     val noteSavedNotice: String? = null
@@ -99,10 +94,8 @@ internal class UnifiedChatController(
 
     private var activeChatTask: ActiveTaskItem? = null
     private var activeChatTaskContextKey: String? = null
-    private var streamingText: String = ""
-    private var streamingThinking: String = ""
-    private var streamingProgress: String = ""
-    private var streamingToolSteps: List<ChatToolStep> = emptyList()
+    private val chatPreview = GenerationStream(scope)
+    val chatStream = chatPreview.state
     private var errorMessage: String? = null
     private var costGuardMessage: String? = null
     private var noteSavedNotice: String? = null
@@ -880,8 +873,9 @@ internal class UnifiedChatController(
             }
             is ReaderUiEvent.Progress -> {
                 if (activeChatTask?.requestId == event.requestId || latestChatRequestId == event.requestId) {
-                    streamingProgress = event.message
+                    chatPreview.progress(event.message)
                 }
+                return
             }
             is ReaderUiEvent.ChatStream -> {
                 val matchesTask = event.requestId == latestChatRequestId ||
@@ -889,81 +883,36 @@ internal class UnifiedChatController(
                     (activeChatTask == null && !isNewConversation &&
                         event.conversationId.isNotBlank() && event.conversationId == activeConversationId)
                 if (!matchesTask) return
-                when (event.eventType) {
-                    "reasoning" -> {
-                        streamingProgress = "正在思考"
-                        streamingThinking += event.data
+                if (event.eventType != "done") {
+                    chatPreview.acceptChat(event) { name, query ->
+                        val label = ChatToolStep(id = "", name = name).displayName
+                        query?.let { "正在$label：$it" } ?: "正在$label"
                     }
-                    "token" -> {
-                        streamingProgress = "正在生成内容"
-                        streamingText += event.data
-                    }
-                    "tool-call" -> {
-                        val toolName = event.toolName ?: "web_search"
-                        val query = event.toolQuery?.takeIf { it.isNotBlank() }
-                        val stepLabel = ChatToolStep(id = event.toolId.orEmpty(), name = toolName).displayName
-                        streamingProgress = query?.let { "正在$stepLabel：$it" } ?: "正在$stepLabel"
-                        streamingToolSteps = upsertUnifiedLiveToolStep(
-                            existing = streamingToolSteps,
-                            id = event.toolId,
-                            name = toolName,
-                            query = query,
-                            status = event.toolStatus ?: "searching",
-                            sources = emptyList()
-                        )
-                    }
-                    "tool-result" -> {
-                        val toolName = event.toolName ?: "web_search"
-                        val query = event.toolQuery?.takeIf { it.isNotBlank() }
-                        val status = event.toolStatus ?: "done"
-                        streamingProgress = when {
-                            status == "done" && event.toolSources.isNotEmpty() -> "已检索 ${event.toolSources.size} 条资料"
-                            status == "failed" -> "资料检索失败"
-                            else -> "正在整理资料"
-                        }
-                        streamingToolSteps = upsertUnifiedLiveToolStep(
-                            existing = streamingToolSteps,
-                            id = event.toolId,
-                            name = toolName,
-                            query = query,
-                            status = status,
-                            sources = event.toolSources
-                        )
-                    }
-                    "notice" -> {
-                        if (event.data.isNotBlank()) {
-                            streamingProgress = event.data
-                        }
-                    }
-                    "stream-reset" -> {
-                        streamingThinking = ""
-                        streamingText = ""
-                    }
-                    "done" -> {
-                        clearStreamingState()
-                        errorMessage = null
-                        costGuardMessage = null
-                        pendingChatTaskForCostRetry = null
-                        val convId = event.conversationId.ifBlank { activeConversationId }
-                        if (convId.isNotBlank()) {
-                            activeConversationId = convId
-                            isNewConversation = false
-                            publishState()
-                            store.loadConversation(convId, eventContextKey).onSuccess { json ->
-                                if (contextKey == eventContextKey && activeConversationId == convId) {
-                                    val record = json?.let(ChatConversationRecord::fromJson)
-                                    if (record != null) {
-                                        chatConversation = record
-                                        messages = record.messages
-                                    }
-                                }
+                    return
+                }
+                chatPreview.flush()
+                errorMessage = null
+                costGuardMessage = null
+                pendingChatTaskForCostRetry = null
+                val convId = event.conversationId.ifBlank { activeConversationId }
+                if (convId.isNotBlank()) {
+                    activeConversationId = convId
+                    isNewConversation = false
+                    publishState()
+                    store.loadConversation(convId, eventContextKey).onSuccess { json ->
+                        if (contextKey == eventContextKey && activeConversationId == convId) {
+                            val record = json?.let(ChatConversationRecord::fromJson)
+                            if (record != null) {
+                                chatConversation = record
+                                messages = record.messages
                             }
-                        }
-                        store.listAllConversations("").onSuccess { list ->
-                            allConversations = list.sortedByDescending { it.updatedAtMs }
                         }
                     }
                 }
+                store.listAllConversations("").onSuccess { list ->
+                    allConversations = list.sortedByDescending { it.updatedAtMs }
+                }
+                if (chatStream.value?.requestId == event.requestId) clearStreamingState()
             }
             is ReaderUiEvent.Cancelled -> {
                 val isOurChat = activeChatTask?.requestId == event.requestId ||
@@ -971,7 +920,7 @@ internal class UnifiedChatController(
                     (activeChatTask == null && latestChatRequestId == null && !isNewConversation && event.requestId.startsWith("chat-"))
                 if (!isOurChat) return
                 val convId = activeChatTask?.conversationId ?: activeConversationId
-                clearStreamingState()
+                chatPreview.flush()
                 if (convId.isNotBlank() && convId == activeConversationId) {
                     publishState()
                     store.loadConversation(convId, eventContextKey).onSuccess { json ->
@@ -987,6 +936,7 @@ internal class UnifiedChatController(
                 store.listAllConversations("").onSuccess { list ->
                     allConversations = list.sortedByDescending { it.updatedAtMs }
                 }
+                if (chatStream.value?.requestId == event.requestId) clearStreamingState()
             }
             is ReaderUiEvent.Failed -> {
                 val isOurChat = activeChatTask?.requestId == event.requestId ||
@@ -1019,10 +969,6 @@ internal class UnifiedChatController(
         ensureContextEventSubscription(targetContextKey)
         errorMessage = null
         costGuardMessage = null
-        streamingText = ""
-        streamingThinking = ""
-        streamingProgress = "正在思考"
-        streamingToolSteps = emptyList()
         val requestId = "chat-${UUID.randomUUID()}"
         latestChatRequestId = requestId
         activeConversationId = convId
@@ -1047,10 +993,11 @@ internal class UnifiedChatController(
         activeChatTask = ActiveTaskItem(
             requestId = requestId,
             kind = "chat",
-            progress = streamingProgress,
+            progress = "正在思考",
             conversationId = convId
         )
         activeChatTaskContextKey = targetContextKey
+        chatPreview.replace(activeChatTask)
         publishState()
 
         scope.launch {
@@ -1188,20 +1135,14 @@ internal class UnifiedChatController(
         activeChatTask = preview
         activeChatTaskContextKey = targetContextKey
         latestChatRequestId = preview.requestId
-        streamingText = preview.partialText
-        streamingThinking = preview.partialThinking
-        streamingProgress = preview.progress
-        streamingToolSteps = preview.partialToolSteps
+        chatPreview.replace(preview)
     }
 
     private fun clearStreamingState() {
         activeChatTask = null
         activeChatTaskContextKey = null
         latestChatRequestId = null
-        streamingText = ""
-        streamingThinking = ""
-        streamingProgress = ""
-        streamingToolSteps = emptyList()
+        chatPreview.replace(null)
     }
 
     private fun showTransientNoteSavedNotice(notice: String) {
@@ -1256,46 +1197,8 @@ internal class UnifiedChatController(
         conversationSearchQuery = conversationSearchQuery,
         currentDraft = currentDraft(),
         activeChatTask = activeChatTask,
-        streamingText = streamingText,
-        streamingThinking = streamingThinking,
-        streamingProgress = streamingProgress,
-        streamingToolSteps = streamingToolSteps,
         errorMessage = errorMessage,
         costGuardMessage = costGuardMessage,
         noteSavedNotice = noteSavedNotice
     )
-}
-
-private fun upsertUnifiedLiveToolStep(
-    existing: List<ChatToolStep>,
-    id: String?,
-    name: String,
-    query: String?,
-    status: String,
-    sources: List<ChatSearchSourceItem>
-): List<ChatToolStep> {
-    val idx = existing.indexOfFirst { step ->
-        if (!id.isNullOrBlank() && step.id == id) {
-            true
-        } else {
-            step.name == name && step.query == query && step.status == "searching"
-        }
-    }
-    return if (idx >= 0) {
-        val current = existing[idx]
-        val updated = current.copy(
-            status = status,
-            query = query ?: current.query,
-            sources = if (sources.isNotEmpty()) sources else current.sources
-        )
-        existing.toMutableList().apply { set(idx, updated) }
-    } else {
-        existing + ChatToolStep(
-            id = id?.takeIf { it.isNotBlank() } ?: "live_tool_${existing.size}_$name",
-            name = name,
-            query = query,
-            status = status,
-            sources = sources
-        )
-    }
 }

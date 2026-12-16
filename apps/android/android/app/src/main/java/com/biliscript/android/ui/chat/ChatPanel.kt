@@ -34,12 +34,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,7 +55,6 @@ import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
-import com.biliscript.android.model.ChatToolStep
 import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.ui.markdown.MarkdownView
 import com.biliscript.android.ui.markdown.isSafeMarkdownUrl
@@ -67,6 +68,8 @@ import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -75,10 +78,7 @@ internal data class ChatPanelInput(
     val activeConversationTitle: String,
     val videoTitle: String = "",
     val activeChatTask: ActiveTaskItem? = null,
-    val streamingText: String = "",
-    val streamingThinking: String = "",
-    val streamingProgress: String = "",
-    val streamingToolSteps: List<ChatToolStep> = emptyList(),
+    val chatStream: StateFlow<ActiveTaskItem?>? = null,
     val draft: ChatComposerDraft = ChatComposerDraft(),
     val onDraftChange: (ChatComposerDraft) -> Unit = {},
     val slashSkills: List<SlashSkillItem> = emptyList(),
@@ -118,14 +118,15 @@ internal fun ChatPanel(
     val listState = rememberLazyListState()
 
     val busy = input.activeChatTask != null
-    val effectiveStreamingText = input.streamingText.ifBlank { input.activeChatTask?.partialText.orEmpty() }
-    val effectiveStreamingThinking = input.streamingThinking.ifBlank { input.activeChatTask?.partialThinking.orEmpty() }
-    val effectiveProgress = input.streamingProgress.ifBlank { input.activeChatTask?.progress.orEmpty() }
-    val effectiveStreamingToolSteps = input.streamingToolSteps.ifEmpty { input.activeChatTask?.partialToolSteps.orEmpty() }
-    val hasStreamingItem = busy ||
-        effectiveStreamingText.isNotBlank() ||
-        effectiveStreamingThinking.isNotBlank() ||
-        effectiveStreamingToolSteps.isNotEmpty()
+    val stream = input.chatStream?.collectAsState()
+    val hasPreview by remember(stream) {
+        derivedStateOf {
+            val preview = stream?.value
+            preview != null && (preview.partialText.isNotBlank() ||
+                preview.partialThinking.isNotBlank() || preview.partialToolSteps.isNotEmpty())
+        }
+    }
+    val hasStreamingItem = busy || hasPreview
 
     val displayMessages = remember(input.messages) {
         ChatMessageRecord.buildDisplayMessages(input.messages)
@@ -173,14 +174,13 @@ internal fun ChatPanel(
         displayMessages.size + if (hasStreamingItem) 1 else 0
     }
 
-    LaunchedEffect(
-        expectedItemCount,
-        effectiveStreamingText.length,
-        effectiveStreamingThinking.length,
-        effectiveStreamingToolSteps.size
-    ) {
-        if (autoFollow && expectedItemCount > 0 && (displayMessages.isNotEmpty() || hasStreamingItem)) {
-            listState.scrollToItem(expectedItemCount - 1, 10_000)
+    LaunchedEffect(expectedItemCount, hasStreamingItem, stream, displayMessages.isEmpty()) {
+        if (displayMessages.isEmpty() && !hasStreamingItem) return@LaunchedEffect
+        snapshotFlow {
+            val preview = stream?.value
+            Triple(preview?.partialText?.length, preview?.partialThinking?.length, preview?.partialToolSteps?.size)
+        }.collectLatest {
+            if (autoFollow) listState.scrollToItem(expectedItemCount - 1, 10_000)
         }
     }
 
@@ -346,6 +346,7 @@ internal fun ChatPanel(
 
                 if (hasStreamingItem) {
                     item(key = "chat_streaming") {
+                        val preview = stream?.value ?: input.activeChatTask ?: return@item
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -359,7 +360,7 @@ internal fun ChatPanel(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 BiliStatusDot(
-                                    label = effectiveProgress.ifBlank { "正在生成回答..." },
+                                    label = preview.progress.ifBlank { "正在生成回答..." },
                                     tone = BiliStatusTone.ACCENT,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -379,18 +380,18 @@ internal fun ChatPanel(
                                 }
                             }
 
-                            if (effectiveStreamingThinking.isNotBlank() || effectiveStreamingToolSteps.isNotEmpty()) {
+                            if (preview.partialThinking.isNotBlank() || preview.partialToolSteps.isNotEmpty()) {
                                 ChatThoughtChain(
-                                    thinking = effectiveStreamingThinking,
-                                    toolSteps = effectiveStreamingToolSteps,
+                                    thinking = preview.partialThinking,
+                                    toolSteps = preview.partialToolSteps,
                                     isStreaming = true,
                                     onOpenUrl = openUrlHandler
                                 )
                             }
 
-                            if (effectiveStreamingText.isNotBlank()) {
+                            if (preview.partialText.isNotBlank()) {
                                 MarkdownView(
-                                    markdown = effectiveStreamingText,
+                                    markdown = preview.partialText,
                                     isStreaming = true,
                                     videoTitle = input.videoTitle,
                                     onJumpToTime = input.onJumpToTime,

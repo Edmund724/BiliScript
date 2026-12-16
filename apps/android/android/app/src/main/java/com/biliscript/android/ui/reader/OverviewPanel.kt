@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +80,7 @@ import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.editorialQuoteStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -133,8 +135,7 @@ internal fun isOverviewQuoteSaved(
 internal fun OverviewPanel(
     overview: OverviewAnalysisModel?,
     activeOverviewTask: ActiveTaskItem?,
-    streamingOverviewText: String,
-    streamingProgress: String,
+    overviewStream: StateFlow<ActiveTaskItem?>? = null,
     errorMessage: String?,
     onGenerateOverview: () -> Unit,
     onCancelTask: (String) -> Unit,
@@ -187,7 +188,8 @@ internal fun OverviewPanel(
     val isBusy = activeOverviewTask != null || isChainingAsr
     val missingAiConfig = !aiProviderConfigured || isAiConfigMissingError(errorMessage)
     val anySubmoduleEnabled = overviewAiSummary || overviewAiChapters || overviewAiQuotes
-    val effectiveStreamingText = streamingOverviewText.ifBlank { activeOverviewTask?.partialText.orEmpty() }
+    val preview = overviewStream?.collectAsState()?.value ?: activeOverviewTask
+    val effectiveStreamingText = preview?.partialText.orEmpty()
     val streamingSegments = remember(effectiveStreamingText, activeOverviewTask != null) {
         if (activeOverviewTask != null && effectiveStreamingText.isNotBlank()) {
             splitRichMediaSegments(effectiveStreamingText, isStreaming = true)
@@ -241,7 +243,7 @@ internal fun OverviewPanel(
             item(key = "overview_active_task") {
                 val statusLabel = when {
                     isChainingAsr -> asrProgress.ifBlank { "无公开字幕，正在语音转写后生成概览..." }
-                    streamingProgress.isNotBlank() -> streamingProgress
+                    !preview?.progress.isNullOrBlank() -> preview!!.progress
                     !activeOverviewTask?.progress.isNullOrBlank() -> activeOverviewTask!!.progress
                     else -> "正在生成章节概览..."
                 }
