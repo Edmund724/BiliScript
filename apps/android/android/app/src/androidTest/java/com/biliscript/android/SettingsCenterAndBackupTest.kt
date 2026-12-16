@@ -11,7 +11,9 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -97,6 +99,55 @@ class SettingsCenterAndBackupTest {
                 load(null)
                 if (containsAlias(database)) deleteEntry(database)
             }
+        }
+    }
+
+    @Test
+    fun longDefaultModelDoesNotOverlapItsTitleOrHintOnCompactScreens() = runBlocking {
+        withIsolatedEnvironment { _, _, store ->
+            val model = "deepseek-ai/DeepSeek-V3.2-Speciale"
+            store.saveProviders(
+                ProviderFamily.AI,
+                listOf(
+                    ProviderInput(
+                        id = "demo",
+                        name = "Demo",
+                        baseUrl = "https://api.example.com/v1",
+                        models = listOf("short", model),
+                        protocol = "openai"
+                    )
+                )
+            ).getOrThrow()
+            store.updateSettings(JSONObject().put("defaultModel", "demo").put("defaultAiModel", "short")).getOrThrow()
+
+            composeRule.setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(360.dp, 800.dp))) {
+                    BiliScriptTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, fontSizeScale = 130) {
+                        SettingsScreen(
+                            route = SettingsRoute(initialGroup = "ai"),
+                            store = store,
+                            onBack = {},
+                            onOpenProviderEditor = { _, _ -> },
+                            onOpenAuthLogin = {}
+                        )
+                    }
+                }
+            }
+
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("provider_row_ai_demo").fetchSemanticsNodes().isNotEmpty()
+            }
+            val picker = composeRule.onNodeWithTag("settings_default_model_picker")
+            picker.performScrollTo().performClick()
+            composeRule.onNodeWithText(model, substring = true).performClick()
+            composeRule.waitUntil(5_000) { store.settings.value.defaultAiModel == model }
+            picker.performScrollTo()
+            val title = composeRule.onNodeWithText("默认对话模型", useUnmergedTree = true)
+            val value = composeRule.onNodeWithText(model, substring = true, useUnmergedTree = true)
+            val hint = composeRule.onNodeWithText("用于视频概览", substring = true, useUnmergedTree = true)
+            val modelBounds = value.assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(title.getUnclippedBoundsInRoot().bottom <= modelBounds.top)
+            assertTrue(modelBounds.bottom <= hint.getUnclippedBoundsInRoot().top)
         }
     }
 

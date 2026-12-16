@@ -159,9 +159,8 @@ internal fun AiProvidersSettingsPanel(
                 subtitle = "用于视频概览、对话与笔记生成",
                 options = modelOptions,
                 selected = selectedComposite,
-                selectedDisplayOverride = activeDisplay,
+                valueBelowTitle = activeDisplay,
                 enabled = modelOptions.isNotEmpty(),
-                monospaceValue = selectedComposite.isNotBlank(),
                 onSelect = { composite ->
                     val providerId = composite.substringBefore("::")
                     val modelId = composite.substringAfter("::", "")
@@ -950,9 +949,8 @@ internal fun SubtitleSettingsPanel(
                     title = "翻译模型",
                     options = translateModels.map { SettingsOption(it, it) },
                     selected = settings.subtitleTranslateModel,
-                    selectedDisplayOverride = settings.subtitleTranslateModel.ifBlank { "未选择模型" },
+                    valueBelowTitle = settings.subtitleTranslateModel.ifBlank { "未选择模型" },
                     enabled = translateModels.isNotEmpty(),
-                    monospaceValue = true,
                     onSelect = { modelId ->
                         scope.launch { onUpdateSettings(JSONObject().put("subtitleTranslateModel", modelId)) }
                     },

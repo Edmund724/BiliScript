@@ -378,17 +378,14 @@ internal fun <T> SettingsPickerRow(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    selectedDisplayOverride: String? = null,
+    valueBelowTitle: String? = null,
     subtitle: String? = null,
     enabled: Boolean = true,
-    monospaceValue: Boolean = false,
     testTag: String? = null
 ) {
     val colors = BiliScriptTheme.colors
     var expanded by remember { mutableStateOf(false) }
-    val currentLabel = selectedDisplayOverride
-        ?: options.firstOrNull { it.value == selected }?.label
-        ?: selected.toString()
+    val valueColor = if (enabled) colors.tintedAccentText else colors.textFaint
 
     Row(
         modifier = modifier
@@ -401,14 +398,25 @@ internal fun <T> SettingsPickerRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+        ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (enabled) colors.textPrimary else colors.textFaint
             )
+            if (valueBelowTitle != null) {
+                Text(
+                    text = valueBelowTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = valueColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (!subtitle.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -420,17 +428,15 @@ internal fun <T> SettingsPickerRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
-            Text(
-                text = currentLabel,
-                style = if (monospaceValue) {
-                    codeTextStyle(MaterialTheme.typography.bodySmall)
-                } else {
-                    MaterialTheme.typography.bodyMedium
-                },
-                color = if (enabled) colors.tintedAccentText else colors.textFaint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (valueBelowTitle == null) {
+                Text(
+                    text = options.firstOrNull { it.value == selected }?.label ?: selected.toString(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = valueColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
