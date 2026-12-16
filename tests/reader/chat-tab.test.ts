@@ -1075,6 +1075,23 @@ describe("联网搜索回放重建（spec §4：tool 消息 → 时间线卡 + �
     expect((card.querySelector(".chat-thought-chain-summary") as HTMLElement).textContent).toBe("联网检索 1 条");
     expect(messages.textContent).not.toContain('{"title"');
     expect(messages.querySelectorAll("sup.chat-cite")).toHaveLength(1);
+    const runtime = window.chrome.runtime as unknown as { sendMessage: Sendstub };
+    runtime.sendMessage = callbackStyleSendMessage({
+      "ai-providers-list": () => ({ ok: true, providers: providerList }),
+      "get-settings": () => ({ ok: true, settings: {
+        webSearchEnabled: false, aiSystemPrompt: "简洁", aiThinkingLevel: "high"
+      } })
+    });
+    fireStorageChange({
+      webSearchEnabled: { newValue: false },
+      aiSystemPrompt: { newValue: "简洁" },
+      aiThinkingLevel: { newValue: "high" }
+    }, "sync");
+    await waitFor(() => !chatSessionState.webSearchEnabled);
+    expect(chatSessionState.aiThinkingLevel).toBe("high");
+    expect(chatSessionState.aiPrefs.aiSystemPrompt).toBe("简洁");
+    expect(card.isConnected).toBe(true);
+    expect(card.classList.contains("chat-thought-chain-collapsed")).toBe(false);
   });
 });
 
@@ -2053,6 +2070,21 @@ describe("外部设置变更与在途回合（refreshProviders 守卫）", () =>
       }
     ]);
   }
+
+  it("离屏预热未完成也能先查看对话", async () => {
+    seedReadyContext();
+    const chat = await lazyChat.ensureReaderChatTab();
+    const release = holdOffscreenEnsure();
+    const activated = vi.fn();
+    const activation = chat.ensureChatTabActivated().then(activated);
+    try {
+      await vi.waitFor(() => expect(activated).toHaveBeenCalledOnce());
+      expect(chatSessionState.contextData?.title).toBe("测试视频");
+    } finally {
+      release();
+      await activation;
+    }
+  });
 
   it("在途未流式（待发 prompt 窗口）：不重建视图，历史列表照刷", async () => {
     seedReadyContext();

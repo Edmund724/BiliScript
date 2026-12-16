@@ -1038,6 +1038,7 @@ describe("配置备份与迁移：跨存储域（sync + local）失败快照原�
       document.body.innerHTML =
         '<div id="biliscript-reading-view" class="open" data-theme="dark"><div id="biliscript-reading-settings-host"></div></div>';
       await renderReaderSettingsPanel();
+      document.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
 
       const host = document.getElementById("biliscript-reading-settings-host")!;
       const elements = collectElements(host);

@@ -32,6 +32,7 @@ import { LIVE_PROVIDER_PRESETS, resolveActiveLiveProviderId } from "../live/live
 import { normalizeSearchProviderOrder, providerOrderRank } from "@biliscript/core/search/search-order";
 import { SEARCH_PROVIDER_ORDER_STORAGE } from "../search/search-provider-store.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { logWarn } from "@biliscript/core/shared/logging";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import {
   DEEPSEEK_ASR_ACTIVE_TEXT,
@@ -298,7 +299,8 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
               ? await sendRuntimeMessage({ type: "asr-providers-list" })
               : await sendRuntimeMessage({ type: "search-providers-list" });
       return response?.ok && Array.isArray(response.providers) ? response.providers : [];
-    } catch {
+    } catch (error) {
+      logWarn(`[BILISCRIPT] load ${kind} providers failed`, error);
       return [];
     }
   }

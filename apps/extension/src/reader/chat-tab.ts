@@ -1,6 +1,7 @@
 import { state } from "@biliscript/reader/core/state";
 import { toPermissionMatchPattern } from "../core/host-permissions.js";
 import { normalizeSettingField } from "../core/settings-store.js";
+import { AI_PROVIDER_MODELS_LOCAL_KEY } from "@biliscript/core/settings/defaults";
 import {
   normalizeBatchSummaryAdvanceMode,
   normalizeNoteExportTarget
@@ -1363,24 +1364,21 @@ function activateSessionTriggers(): void {
     );
   }
 
-  const unwatchProviders = watchStorageKeys(() => {
-    void refreshProvidersAndPrefsAfterExternalChange();
-    if (isLiveCompanionAllowed()) {
-      void liveBridge.refreshTarget();
-    }
+  scope.track(watchStorageKeys(modelPanel.applyPreferenceChanges, {
+    sync: ["aiSystemPrompt", "aiThinkingLevel", "webSearchEnabled"]
+  }));
+  scope.track(watchStorageKeys(() => {
+    void refreshProvidersAfterExternalChange();
   }, {
-    sync: [
-      "aiProviders",
-      "aiSystemPrompt",
-      "defaultModel",
-      "defaultAiModel",
-      "aiThinkingLevel",
-      "liveProviders",
-      "activeLiveProviderId",
-      "webSearchEnabled"
-    ],
-    local: ["aiProviderKeys"]
-  });
+    sync: ["aiProviders", "defaultModel", "defaultAiModel"],
+    local: ["aiProviderKeys", AI_PROVIDER_MODELS_LOCAL_KEY]
+  }));
+  scope.track(watchStorageKeys(() => {
+    if (isLiveCompanionAllowed()) void liveBridge.refreshTarget();
+  }, {
+    sync: ["aiProviders", "liveProviders", "activeLiveProviderId"],
+    local: ["aiProviderKeys", "liveProviderKeys"]
+  }));
   const unwatchPresentation = watchChatDisplaySettings((patch) => {
     syncMoreMenuSlidersPatch(patch);
   });
@@ -1509,7 +1507,6 @@ function activateSessionTriggers(): void {
     unwatchNoteSettings();
     unwatchConversations();
     unwatchPresentation();
-    unwatchProviders();
   });
 
   scope.track(subscribeQuickPromptsChange(() => {
@@ -1588,11 +1585,11 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   const isStale = () => sessionClosed || generation !== sessionGeneration;
   bindEvents();
   activateSessionTriggers();
+  void sendRuntimeMessage({ type: "ensure-offscreen-chat" }).catch(() => null);
   await Promise.all([
-    sendRuntimeMessage({ type: "ensure-offscreen-chat" }).catch(() => null),
     modelPanel.reload(),
     chatDomain.loadConversations(),
-    chatDomain.loadContextState(),
+    chatDomain.loadContextState({ deferRestore: true }),
     slashSkillsUi.reloadCustomSkills(),
     chatMcpMenu.reloadPrefs(),
     isLiveCompanionAllowed() ? liveBridge.refreshTarget() : Promise.resolve(),
@@ -1624,24 +1621,25 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
 async function restoreChatSession(): Promise<void> {
   const generation = ++sessionGeneration;
   const isStale = () => sessionClosed || generation !== sessionGeneration;
-  if (isLiveCompanionAllowed()) {
+  const liveAllowed = isLiveCompanionAllowed();
+  if (liveAllowed) {
     liveBridge.bindHooksIfSupported();
+    void liveBridge.refreshTarget();
   }
-  await modelPanel.reload().catch(() => null);
   void chatMcpMenu.reloadPrefs();
+  const [ok, ready] = await Promise.all([
+    chatDomain.loadContextState({ silent: true, deferRestore: true }).catch(() => false),
+    liveAllowed ? readLiveCredentialReady() : false,
+    modelPanel.reload().catch(() => null)
+  ]);
   if (isStale()) {
     return;
   }
-  if (isLiveCompanionAllowed()) {
-    void liveBridge.refreshTarget();
-    liveCredentialReady = await readLiveCredentialReady();
-    if (isStale()) {
-      return;
-    }
+  if (liveAllowed) {
+    liveCredentialReady = ready;
     composer.updateSendBtnState();
   }
-  const ok = await chatDomain.loadContextState({ forceRefresh: false, silent: true }).catch(() => false);
-  if (!ok || isStale()) {
+  if (!ok) {
     return;
   }
   const restored = await chatDomain.restoreLatestConversation();
@@ -2008,10 +2006,6 @@ function bindEvents(): void {
   fileIntake.bind();
 }
 
-function isConversationViewActive(): boolean {
-  return chatDomain.isTurnActive();
-}
-
 async function resolveCurrentChatProviderOrigin(): Promise<string | null | undefined> {
   const currentSelected = String(modelPanel.getSelectedValue() || "").trim();
   const currentProviderId = parseModelOptionValue(currentSelected).providerId;
@@ -2046,7 +2040,7 @@ async function resolveCurrentChatProviderOrigin(): Promise<string | null | undef
   return fallbackOrigin;
 }
 
-async function refreshProvidersAndPrefsAfterExternalChange(): Promise<void> {
+async function refreshProvidersAfterExternalChange(): Promise<void> {
   const previousProviderId = modelPanel.isFollowingDefault()
     ? ""
     : String(modelPanel.getSelectedValue() || "").trim();
@@ -2057,10 +2051,12 @@ async function refreshProvidersAndPrefsAfterExternalChange(): Promise<void> {
   refreshChatNativeVideoEligibility();
   lists.renderHistoryList();
   noteBar.refresh();
+  const hasModels = modelPanel.hasSelectableModels();
   if (
-    isConversationViewActive() ||
+    chatDomain.isTurnActive() ||
     setupFlow.isViewHeld() ||
-    (chatDomain.hasPendingPermissionRecovery() && modelPanel.hasSelectableModels())
+    (hasModels && chatSessionState.chatHistory.length > 0 && !activeById(ids.readingChatOpenSettings)) ||
+    (hasModels && chatDomain.hasPendingPermissionRecovery())
   ) {
     return;
   }

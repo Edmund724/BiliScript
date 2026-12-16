@@ -211,6 +211,7 @@ export interface ConversationMeta {
 }
 
 export interface LoadContextStateOptions {
+  deferRestore?: boolean;
   forceRefresh?: boolean;
   silent?: boolean;
   preserveInput?: boolean;

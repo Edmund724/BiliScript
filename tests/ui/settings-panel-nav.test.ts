@@ -4,6 +4,7 @@ import { state } from "../../packages/reader/src/core/state.js";
 import * as siteModule from "../../packages/reader/src/shared/site.js";
 import { installSettingsPanelBus, type BusResponder } from "../helpers/settings-panel-bus.js";
 import {
+  disposeReaderSettingsPanel,
   openAgentAddressSettings,
   openAgentSettings,
   openAppearanceSettings,
@@ -48,6 +49,16 @@ const ROOT_SUBPAGE_CASES = [
 ] as const;
 
 describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
+  it("同一宿主销毁后重开，设置页导航仍能进入与返回", async () => {
+    const host = await mountPanel();
+    disposeReaderSettingsPanel();
+    await renderReaderSettingsPanel();
+    host.querySelector<HTMLButtonElement>("#openAboutSettingsBtn")!.click();
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAbout")!.hidden).toBe(false);
+    host.querySelector<HTMLButtonElement>("#biliscript-reading-settings-back-btn")!.click();
+    expect(host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!.hidden).toBe(false);
+  });
+
   it("首次渲染默认停在设置总览，3 张卡片共 9 行全实名入口（8 子页 + 新手引导），无「进阶/高级」黑盒词", async () => {
     const host = await mountPanel();
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
@@ -631,6 +642,8 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
       })
     });
 
+    expect(host.querySelectorAll("#slashSkillsList .biliscript-slash-skill-row")).toHaveLength(0);
+    host.querySelector<HTMLButtonElement>("#openAiPromptBtn")!.click();
     await waitForFast(() => {
       expect(host.querySelectorAll("#slashSkillsList .biliscript-slash-skill-row")).toHaveLength(2);
     });

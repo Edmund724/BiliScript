@@ -201,6 +201,41 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     expect(document.getElementById("biliscript-reading-chat-batch-popover")).not.toBeNull();
   });
 
+  it("设置读取期间预取侧栏上下文，切换视频后保留新上下文并先应用主题", async () => {
+    document.documentElement.dataset.biliscriptSidePanel = "1";
+    const mockHost = createMockHost(77);
+    const next = makeContext({ url: VIDEO_B_URL, bvid: "BV1test000002", clipKey: "bilibili:BV1test000002:p2" });
+    const sendTabMessage = vi.fn()
+      .mockResolvedValueOnce({ ok: true, context: makeContext() })
+      .mockResolvedValueOnce({ ok: true, context: next })
+      .mockResolvedValue({ ok: true, result: makeSubtitlesResult(next) });
+    const applyPrePaintTheme = vi.fn(async () => {});
+    const enterReaderShell = vi.fn(async () => {});
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { startSidePanelRuntime } = await import("../../apps/extension/src/side-panel/side-panel-runtime.js");
+    const mounting = startSidePanelRuntime({
+      host: mockHost.host,
+      loadSettings: async () => { await gate; return { ...DEFAULT_SETTINGS }; },
+      sendTabMessage,
+      bindSettingsWatcher: () => {},
+      applyPrePaintTheme,
+      enterReaderShell
+    });
+    expect(sendTabMessage).toHaveBeenCalledWith(77, { type: "side-panel-bridge-get-context" });
+    await flushMicrotasks();
+    mockHost.emitTabUpdated({ url: VIDEO_B_URL });
+    await vi.waitFor(() => expect(sendTabMessage).toHaveBeenCalledWith(77,
+      expect.objectContaining({ type: "side-panel-bridge-fetch-subtitles" })));
+    expect(enterReaderShell).not.toHaveBeenCalled();
+    release();
+    const runtime = await mounting;
+    expect(applyPrePaintTheme).toHaveBeenCalledBefore(enterReaderShell);
+    expect(runtime.getContext()?.url).toBe(VIDEO_B_URL);
+    expect(enterReaderShell).toHaveBeenCalledWith(expect.objectContaining({ readerUrl: VIDEO_B_URL }));
+    runtime.dispose();
+  });
+
   it("侧栏绑定 tabId 上下文（含有限重试）、消费 playback-update 跟随、发 seek/setLoopRange/sync-player-subtitles", async () => {
     document.documentElement.dataset.biliscriptSidePanel = "1";
     const mockHost = createMockHost(77, VIDEO_A_URL);
