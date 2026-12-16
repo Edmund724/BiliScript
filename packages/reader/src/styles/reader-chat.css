@@ -1459,7 +1459,7 @@
     white-space: pre-wrap;
     word-wrap: break-word;
     padding: var(--biliscript-space-sm) var(--biliscript-space-md);
-    background: var(--biliscript-reader-surface-2);
+    background: var(--biliscript-reader-accent-soft);
     color: var(--biliscript-reader-text);
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-panel);
@@ -5991,7 +5991,7 @@
   }
 
   .chat-msg-user-skill-cmd {
-    color: var(--biliscript-reader-accent);
+    color: var(--btn-tinted-text);
     font-family: var(--biliscript-reader-font-mono);
     font-weight: 600;
   }
@@ -6026,6 +6026,7 @@
     position: relative;
     box-sizing: border-box;
     width: 100%;
+    background: var(--biliscript-reader-surface-2);
     white-space: normal;
   }
 

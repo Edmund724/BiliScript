@@ -890,7 +890,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   }
 
   :scope#biliscript-reading-view .chat-msg-user-body {
-    background: var(--biliscript-reader-surface-2);
     border: none;
     box-shadow: none;
   }
