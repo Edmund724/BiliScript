@@ -355,6 +355,23 @@ describe("双语量：bilingual × switchDisabled", () => {
 });
 
 describe("副列：六态模型的事实投影", () => {
+  it("只更新选中轨与加载状态时保留主副列选项和键盘焦点", () => {
+    mountAnchor();
+    render(makeFacts(dualBase({ selectedValue: SAMPLE_TRACKS[1].subtitleUrl })));
+    trigger().click();
+    const row = mainRows()[2];
+    const secondary = col("sub")?.querySelector(".custom-select-option");
+    expect(secondary).toBeTruthy();
+    row.focus();
+    render(makeFacts(dualBase({ selectedValue: SAMPLE_TRACKS[2].subtitleUrl, busy: true })));
+
+    expect(document.activeElement).toBe(row);
+    expect(col("sub")?.querySelector(".custom-select-option")).toBe(secondary);
+    expect(secondarySelect().value).toBe(SAMPLE_TRACKS[2].subtitleUrl);
+    expect(secondaryTrigger().getAttribute("aria-busy")).toBe("true");
+    trigger().click();
+  });
+
   it("note / footerNote 逐字落位：说明进副列列首、页脚提示进页脚", () => {
     mountAnchor();
     render(makeFacts(dualBase({ note: "列首说明探针", footerNote: "页脚提示探针" })));

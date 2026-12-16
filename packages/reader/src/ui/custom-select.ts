@@ -8,6 +8,8 @@ import {
   resolveNodeDocument,
   resolveNodeWindow,
   safeRemoveListener,
+  scheduleMigratingFrame,
+  type MigratingFrameHandle
 } from "../shared/cross-doc.js";
 import { READING_CHEVRON_DOWN_ICON } from "./reading-icons.js";
 import {
@@ -123,11 +125,14 @@ export function createFloatingDropdownPositioner({
   let listenersBound = false;
   let boundDoc: Document | null = null;
   let boundWin: Window | null = null;
+  let scrollFrame: MigratingFrameHandle | null = null;
   let disposed = false;
 
   const detachListeners = (): void => {
     if (!listenersBound) return;
-    safeRemoveListener(boundDoc, "scroll", onViewportChange, true);
+    scrollFrame?.cancel();
+    scrollFrame = null;
+    safeRemoveListener(boundDoc, "scroll", onScroll, true);
     safeRemoveListener(boundWin, "resize", onViewportChange);
     boundDoc = null;
     boundWin = null;
@@ -142,11 +147,19 @@ export function createFloatingDropdownPositioner({
     reposition();
   };
 
+  const onScroll = (event: Event): void => {
+    if (scrollFrame || (isElementNode(event.target) && dropdown.contains(event.target))) return;
+    scrollFrame = scheduleMigratingFrame(() => {
+      scrollFrame = null;
+      onViewportChange();
+    }, { targetNode: dropdown });
+  };
+
   const attachListeners = (): void => {
     if (listenersBound) return;
     const doc = resolveNodeDocument(dropdown);
     const currentWin = resolveNodeWindow(dropdown);
-    doc.addEventListener("scroll", onViewportChange, { capture: true, passive: true });
+    doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
     currentWin?.addEventListener("resize", onViewportChange, { passive: true });
     boundDoc = doc;
     boundWin = currentWin;
@@ -171,6 +184,7 @@ export function createFloatingDropdownPositioner({
         dropdown.showPopover();
       }
       dropdown.dataset.floating = "true";
+      dropdown.style.right = "auto";
       attachListeners();
       return true;
     } catch {
@@ -222,29 +236,24 @@ export function createFloatingDropdownPositioner({
 
     const spaceBelow = Math.max(0, clipBottom - anchorRect.bottom - FLOATING_DROPDOWN_EDGE_MARGIN);
     const spaceAbove = Math.max(0, anchorRect.top - clipTop - FLOATING_DROPDOWN_EDGE_MARGIN);
+    const anchorWidth = Math.max(0, Math.round(anchorRect.width));
+    if (isFloating) {
+      const widthProperty = matchAnchorWidth ? "width" : "minWidth";
+      const width = `${anchorWidth}px`;
+      if (dropdown.style[widthProperty] !== width) dropdown.style[widthProperty] = width;
+    }
     const naturalHeight = Math.min(FLOATING_DROPDOWN_MAX_HEIGHT, Math.max(dropdown.scrollHeight, 0));
+    const measuredWidth = isFloating && !matchAnchorWidth
+      ? Math.max(anchorWidth, Math.round(dropdown.getBoundingClientRect().width || dropdown.offsetWidth || 0))
+      : anchorWidth;
+    const wantsRight = isFloating && alignRight?.();
 
     const fitsBelow = naturalHeight > 0 && spaceBelow >= naturalHeight;
     const shouldFlipTop = !fitsBelow && spaceBelow < FLOATING_DROPDOWN_FLIP_THRESHOLD && spaceAbove > spaceBelow;
     const placement = shouldFlipTop ? "top" : "bottom";
-    dropdown.dataset.placement = placement;
+    if (dropdown.dataset.placement !== placement) dropdown.dataset.placement = placement;
 
     if (isFloating) {
-      const anchorWidth = Math.max(0, Math.round(anchorRect.width));
-      dropdown.style.right = "auto";
-      if (matchAnchorWidth) {
-        dropdown.style.width = `${anchorWidth}px`;
-        dropdown.style.removeProperty("min-width");
-      } else {
-        dropdown.style.removeProperty("width");
-        dropdown.style.minWidth = `${anchorWidth}px`;
-      }
-
-      const measuredWidth = Math.max(
-        anchorWidth,
-        Math.round(dropdown.getBoundingClientRect().width || dropdown.offsetWidth || 0)
-      );
-      const wantsRight = alignRight ? alignRight() : false;
       const preferredLeft = wantsRight ? anchorRect.right - measuredWidth : anchorRect.left;
       const maxLeft = viewportWidth > 0
         ? Math.max(FLOATING_DROPDOWN_VIEWPORT_GUTTER, viewportWidth - measuredWidth - FLOATING_DROPDOWN_VIEWPORT_GUTTER)

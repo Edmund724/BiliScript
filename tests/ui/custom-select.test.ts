@@ -840,6 +840,44 @@ describe("内嵌模式（initCustomSelect inline: true）", () => {
 });
 
 describe("顶层 Popover 浮层定位", () => {
+  it("下拉内滚动不移动浮层，外层滚动按下一帧的锚点定位，关闭时取消待处理的定位", () => {
+    const anchor = document.createElement("div");
+    const dropdown = document.createElement("div");
+    const list = document.createElement("div");
+    dropdown.append(list);
+    anchor.append(dropdown);
+    document.body.append(anchor);
+    dropdown.showPopover = vi.fn();
+    const rect = vi.spyOn(anchor, "getBoundingClientRect").mockReturnValue(new DOMRect(12, 32, 100, 24));
+    const floating = customSelectMod.createFloatingDropdownPositioner({ dropdown, getAnchor: () => anchor });
+    vi.useFakeTimers();
+    try {
+      floating.open();
+      rect.mockReturnValue(new DOMRect(12, 50, 100, 24));
+      list.dispatchEvent(new Event("scroll"));
+      vi.advanceTimersToNextFrame();
+      expect(dropdown.style.top).toBe("62px");
+
+      anchor.dispatchEvent(new Event("scroll"));
+      document.dispatchEvent(new Event("scroll"));
+      expect(dropdown.style.top).toBe("62px");
+      rect.mockReturnValue(new DOMRect(12, 72, 100, 24));
+      vi.advanceTimersToNextFrame();
+      expect(dropdown.style.top).toBe("102px");
+      expect(rect).toHaveBeenCalledTimes(2);
+
+      document.dispatchEvent(new Event("scroll"));
+      floating.close();
+      vi.advanceTimersToNextFrame();
+      expect(dropdown.style.top).toBe("");
+      expect(rect).toHaveBeenCalledTimes(2);
+    } finally {
+      floating.dispose();
+      anchor.remove();
+      vi.useRealTimers();
+    }
+  });
+
   it("弹窗滚动容器底部的自定义下拉使用顶层 Popover 越出容器向下展开", () => {
     const scrollHost = document.createElement("div");
     scrollHost.style.overflowY = "auto";
