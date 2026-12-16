@@ -540,6 +540,8 @@ internal fun AppearanceSettingsPanel(
             )
         }
 
+        QuickCompanionSettings()
+
         SettingsGroupCard(title = "阅读字号") {
             val scaleFactor = localFontScale / 100f
             val canReset = localFontScale != 100 || settings.readerFontSizeScale != 100
