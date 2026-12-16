@@ -36,7 +36,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +49,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,18 +86,24 @@ internal fun MarkdownView(
     onOpenUrl: (String) -> Unit = {},
     selectable: Boolean = false
 ) {
-    val blocks = remember(markdown, isStreaming) {
-        parseMarkdownBlocks(markdown = markdown, isStreaming = isStreaming)
+    val parser = remember(isStreaming) { if (isStreaming) StreamingMarkdownParser() else null }
+    val blocks = remember(markdown, parser) {
+        parser?.parse(markdown) ?: parseMarkdownBlocks(markdown)
     }
     if (blocks.isEmpty()) return
+
+    val currentJump by rememberUpdatedState(onJumpToTime)
+    val currentOpen by rememberUpdatedState(onOpenUrl)
+    val jump = remember { { seconds: Double -> currentJump(seconds) } }
+    val open = remember { { url: String -> currentOpen(url) } }
 
     val content: @Composable () -> Unit = {
         MarkdownBlocksColumn(
             blocks = blocks,
             isStreaming = isStreaming,
             videoTitle = videoTitle,
-            onJumpToTime = onJumpToTime,
-            onOpenUrl = onOpenUrl,
+            onJumpToTime = jump,
+            onOpenUrl = open,
             mutedTone = false,
             modifier = modifier
                 .fillMaxWidth()
@@ -153,7 +162,7 @@ private fun MarkdownBlocksColumn(
                     val headingInlineStyle = remember(inlineStyle, headingColor) {
                         inlineStyle.copy(textColor = headingColor)
                     }
-                    val annotated = remember(block.text, headingInlineStyle, onJumpToTime, onOpenUrl) {
+                    val annotated = remember(block.text, headingInlineStyle) {
                         parseMarkdownInline(
                             text = block.text,
                             style = headingInlineStyle,
@@ -172,7 +181,7 @@ private fun MarkdownBlocksColumn(
                 }
 
                 is MarkdownBlock.Paragraph -> {
-                    val annotated = remember(block.text, inlineStyle, onJumpToTime, onOpenUrl) {
+                    val annotated = remember(block.text, inlineStyle) {
                         parseMarkdownInline(
                             text = block.text,
                             style = inlineStyle,
@@ -232,7 +241,7 @@ private fun MarkdownBlocksColumn(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         block.items.forEach { item ->
-                            val annotated = remember(item, inlineStyle, onJumpToTime, onOpenUrl) {
+                            val annotated = remember(item, inlineStyle) {
                                 parseMarkdownInline(
                                     text = item,
                                     style = inlineStyle,
@@ -269,7 +278,7 @@ private fun MarkdownBlocksColumn(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         block.items.forEachIndexed { idx, item ->
-                            val annotated = remember(item, inlineStyle, onJumpToTime, onOpenUrl) {
+                            val annotated = remember(item, inlineStyle) {
                                 parseMarkdownInline(
                                     text = item,
                                     style = inlineStyle,
@@ -310,7 +319,7 @@ private fun MarkdownBlocksColumn(
                             val taskInlineStyle = remember(inlineStyle, taskColor) {
                                 inlineStyle.copy(textColor = taskColor)
                             }
-                            val annotated = remember(task.text, taskInlineStyle, onJumpToTime, onOpenUrl) {
+                            val annotated = remember(task.text, taskInlineStyle) {
                                 parseMarkdownInline(
                                     text = task.text,
                                     style = taskInlineStyle,
@@ -426,8 +435,24 @@ internal fun CodeBlockView(
         }
     }
 
-    val highlighted = remember(code, language, colors) {
-        highlightCodeSyntax(code = code, language = language, colors = colors)
+    val highlighted = if (closed) {
+        remember(code, language, colors) { highlightCodeSyntax(code, language, colors) }
+    } else {
+        val latest by rememberUpdatedState(code)
+        var prefix by remember(language, colors) { mutableStateOf(highlightCodeSyntax(code, language, colors)) }
+        LaunchedEffect(language, colors) {
+            snapshotFlow { latest }.collect { text ->
+                if (text != prefix.text) prefix = highlightCodeSyntax(text, language, colors)
+                delay(100)
+            }
+        }
+        remember(code, prefix) {
+            when {
+                code == prefix.text -> prefix
+                code.startsWith(prefix.text) -> prefix + AnnotatedString(code.substring(prefix.length))
+                else -> AnnotatedString(code)
+            }
+        }
     }
     val languageBadge = remember(language) {
         language.trim().takeIf { it.isNotEmpty() }?.uppercase() ?: "CODE"
@@ -573,7 +598,7 @@ private fun MarkdownTableView(
                 ) {
                     table.headers.forEachIndexed { colIndex, header ->
                         val align = table.alignments.getOrElse(colIndex) { TableAlignment.LEFT }.toTextAlign()
-                        val annotated = remember(header, inlineStyle, onJumpToTime, onOpenUrl) {
+                        val annotated = remember(header, inlineStyle) {
                             parseMarkdownInline(
                                 text = header,
                                 style = inlineStyle,
@@ -615,7 +640,7 @@ private fun MarkdownTableView(
                         for (colIndex in 0 until colCount) {
                             val cellText = rowCells.getOrElse(colIndex) { "" }
                             val align = table.alignments.getOrElse(colIndex) { TableAlignment.LEFT }.toTextAlign()
-                            val annotated = remember(cellText, inlineStyle, onJumpToTime, onOpenUrl) {
+                            val annotated = remember(cellText, inlineStyle) {
                                 parseMarkdownInline(
                                     text = cellText,
                                     style = inlineStyle,

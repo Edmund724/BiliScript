@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -36,6 +37,7 @@ import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.markdown.MarkdownBlock
 import com.biliscript.android.ui.markdown.MarkdownInlineStyle
 import com.biliscript.android.ui.markdown.MarkdownView
+import com.biliscript.android.ui.markdown.StreamingMarkdownParser
 import com.biliscript.android.ui.markdown.TAG_MARKDOWN_BLOCKQUOTE
 import com.biliscript.android.ui.markdown.TAG_MARKDOWN_CODE_BLOCK
 import com.biliscript.android.ui.markdown.TAG_MARKDOWN_CODE_COPY
@@ -102,6 +104,37 @@ class MarkdownAndNativeWidgetsTest {
     val composeRule = createComposeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun streamingMarkdownKeepsBlockBoundariesAcrossChunksAndRetries() {
+        val parser = StreamingMarkdownParser()
+        val header = "# 标题\r\n\r\n正文\r\n甲 | 乙\r\n-"
+        val table = "$header--|---\r\n一 | 二\r"
+        val fence = "$table\n\n> 引用\n> - 列表\n\n~~~js\nlet a = 1\n\n# 代码"
+        val math = "$fence\n~~~\n\n$$\nx\n\ny"
+        val answer = "$math\n$$\n\n末段"
+        assertEquals(parseMarkdownBlocks(header, true), parser.parse(header))
+        assertEquals(parseMarkdownBlocks(table, true), parser.parse(table))
+        assertEquals(parseMarkdownBlocks(fence, true), parser.parse(fence))
+        assertEquals(parseMarkdownBlocks(math, true), parser.parse(math))
+        assertEquals(parseMarkdownBlocks(answer, true), parser.parse(answer))
+        assertEquals(listOf(MarkdownBlock.Paragraph("重新生成")), parser.parse("重新生成"))
+    }
+
+    @Test
+    fun retainedMarkdownLinksUseTheCurrentVideo() {
+        val video = mutableStateOf("A")
+        val jumps = mutableListOf<Pair<String, Double>>()
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                val id = video.value
+                MarkdownView("[01:25]", onJumpToTime = { jumps.add(id to it) })
+            }
+        }
+        composeRule.runOnIdle { video.value = "B" }
+        composeRule.onNodeWithText("[01:25]").performFirstLinkClick()
+        assertEquals(listOf("B" to 85.0), jumps)
+    }
 
     @Test
     fun markdownParserParsesGfmBlocksRichMediaAndNativeWidgets() {

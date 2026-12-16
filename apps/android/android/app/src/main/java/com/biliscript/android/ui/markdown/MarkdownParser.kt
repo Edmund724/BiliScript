@@ -334,20 +334,50 @@ private fun splitComplexInlineMathBlocks(line: String): List<MarkdownBlock>? {
 internal fun parseMarkdownBlocks(
     markdown: String,
     isStreaming: Boolean = false
-): List<MarkdownBlock> = parseMarkdownBlocksInternal(markdown, isStreaming, depth = 0)
+): List<MarkdownBlock> = parseMarkdownBlocksInternal(markdown.lines(), isStreaming, depth = 0)
+
+internal class StreamingMarkdownParser {
+    private var previous = ""
+    private var tailStart = 0
+    private val stable = mutableListOf<MarkdownBlock>()
+
+    fun parse(markdown: String): List<MarkdownBlock> {
+        if (!markdown.startsWith(previous)) {
+            tailStart = 0
+            stable.clear()
+        }
+        previous = markdown
+        val lines = markdown.substring(tailStart).lines()
+        var boundary = 0
+        var count = 0
+        val tail = parseMarkdownBlocksInternal(lines, isStreaming = true, depth = 0) { index, size ->
+            // 表格分隔行会改变前一行的块类型，必须等边界行和它的下一行都已结束。
+            if (index + 2 < lines.size) {
+                boundary = index
+                count = size
+            }
+        }
+        val blocks = stable + tail
+        stable.addAll(tail.subList(0, count))
+        for (i in 0 until boundary) {
+            tailStart += lines[i].length
+            tailStart += if (markdown.startsWith("\r\n", tailStart)) 2 else 1
+        }
+        return blocks
+    }
+}
 
 private fun parseMarkdownBlocksInternal(
-    markdown: String,
+    lines: List<String>,
     isStreaming: Boolean,
-    depth: Int
+    depth: Int,
+    onBoundary: ((Int, Int) -> Unit)? = null
 ): List<MarkdownBlock> {
-    if (markdown.isEmpty()) return emptyList()
-    val normalized = markdown.replace("\r\n", "\n").replace("\r", "\n")
-    val lines = normalized.split("\n")
     val blocks = mutableListOf<MarkdownBlock>()
 
     var index = 0
     while (index < lines.size) {
+        onBoundary?.invoke(index, blocks.size)
         val line = lines[index]
         if (line.isBlank()) {
             index += 1
@@ -503,11 +533,10 @@ private fun parseMarkdownBlocksInternal(
                 quoteLines.add(qMatch.groupValues[1])
                 index += 1
             }
-            val innerText = quoteLines.joinToString("\n")
             val innerBlocks = if (depth < MAX_BLOCKQUOTE_DEPTH) {
-                parseMarkdownBlocksInternal(innerText, isStreaming, depth + 1)
+                parseMarkdownBlocksInternal(quoteLines, isStreaming, depth + 1)
             } else {
-                listOf(MarkdownBlock.Paragraph(innerText))
+                listOf(MarkdownBlock.Paragraph(quoteLines.joinToString("\n")))
             }
             blocks.add(MarkdownBlock.BlockQuote(innerBlocks))
             continue
