@@ -118,7 +118,7 @@ internal class CompanionBall(
             return true
         }
     }.apply {
-        setImageResource(R.drawable.ic_launcher_foreground)
+        setImageResource(R.drawable.ic_companion_ball)
         background = window.getDrawable(R.drawable.companion_ball_background)
         contentDescription = "打开 BiliScript 伴读"
         filterTouchesWhenObscured = true
