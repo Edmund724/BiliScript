@@ -7,6 +7,7 @@ import type {
   L0ContextWindow,
   L0SemanticChunk,
   L0SubtitleLine,
+  L1ChapterNode,
   RetrievalTimeRange
 } from "./long-video-hybrid-types.js";
 
@@ -964,10 +965,10 @@ export function createL0ContextualBm25Index(
 }
 
 interface CachedContextualBm25Entry {
-  cacheKey: string;
   subtitleKey: string;
   lines: readonly L0SubtitleLine[];
-  index: L0ContextualBm25Index;
+  index?: L0ContextualBm25Index;
+  fallback?: { fingerprint: string; chapters: L1ChapterNode[] };
 }
 
 let contextualBm25Cache: Map<string, CachedContextualBm25Entry> | null = null;
@@ -1081,42 +1082,47 @@ export interface GetOrCreateL0ContextualBm25IndexInput extends CreateL0Contextua
   lines: readonly L0SubtitleLine[];
 }
 
+function getOrCreateL0Entry(input: GetOrCreateL0ContextualBm25IndexInput): CachedContextualBm25Entry {
+  const cacheKey = `${input.subtitleKey}::${computeDirectoryFingerprint(input.chapters)}`;
+  const cache = getContextualBm25Cache();
+  const entry = cache.get(cacheKey) ?? { subtitleKey: input.subtitleKey, lines: input.lines };
+  cache.delete(cacheKey);
+  cache.set(cacheKey, entry);
+  if (cache.size > MAX_CACHED_BM25_VIDEOS) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  return entry;
+}
+
+export function getOrCreateL0FallbackChapters(
+  subtitleKey: string,
+  lines: readonly L0SubtitleLine[],
+  fingerprint: string,
+  build: () => L1ChapterNode[]
+): L1ChapterNode[] {
+  const cache = getContextualBm25Cache();
+  for (const [key, entry] of cache) {
+    if (entry.subtitleKey === subtitleKey && entry.fallback?.fingerprint === fingerprint) {
+      cache.delete(key);
+      cache.set(key, entry);
+      return entry.fallback.chapters;
+    }
+  }
+  const chapters = build();
+  const entry = getOrCreateL0Entry({ subtitleKey, lines, chapters });
+  entry.fallback = { fingerprint, chapters };
+  return chapters;
+}
+
 export function getOrCreateL0ContextualBm25Index(
   input: GetOrCreateL0ContextualBm25IndexInput
 ): L0ContextualBm25Index {
-  const dirFp = computeDirectoryFingerprint(input.chapters);
-  const cacheKey = `${input.subtitleKey}::${dirFp}`;
-  const cache = getContextualBm25Cache();
-  const hit = cache.get(cacheKey);
-  if (hit) {
-    cache.delete(cacheKey);
-    cache.set(cacheKey, hit);
-    return hit.index;
-  }
-
-  const index = createL0ContextualBm25Index(input.lines, {
-    ...(input.k1 !== undefined ? { k1: input.k1 } : {}),
-    ...(input.b !== undefined ? { b: input.b } : {}),
-    ...(input.chapters !== undefined ? { chapters: input.chapters } : {}),
-    ...(input.chunkOptions !== undefined ? { chunkOptions: input.chunkOptions } : {})
-  });
-
-  cache.set(cacheKey, {
-    cacheKey,
-    subtitleKey: input.subtitleKey,
-    lines: input.lines,
-    index
-  });
-
-  while (cache.size > MAX_CACHED_BM25_VIDEOS) {
-    const oldestKey = cache.keys().next().value;
-    if (oldestKey === undefined) {
-      break;
-    }
-    cache.delete(oldestKey);
-  }
-
-  return index;
+  const entry = getOrCreateL0Entry(input);
+  entry.index ??= createL0ContextualBm25Index(entry.lines, input);
+  return entry.index;
 }
 
 export function clearL0Bm25Cache(): void {

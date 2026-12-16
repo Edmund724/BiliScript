@@ -1,28 +1,17 @@
-import {
-  detectSiteFromUrl,
-  normalizeSiteId,
-  type SiteId
-} from "@biliscript/reader/shared/site";
-import {
-  fromLegacyVideoStoragePair,
-  toVideoStorageIdentity,
-  type VideoRef
-} from "@biliscript/core/shared/video-ref";
-import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
+import type { SiteId } from "@biliscript/core/shared/site";
+import { toVideoStorageIdentity, type VideoRef } from "@biliscript/core/shared/video-ref";
 import { fetchSubtitleBodyJson, type SubtitleTrack } from "@biliscript/core/bilibili/video-api";
 import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
-import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
+import {
+  loadPreferredNativeSubtitleCore,
+  type LoadedNativeSubtitle,
+  type SubtitleTrackCandidate
+} from "@biliscript/core/subtitle/body";
+import type { PreferredNativeSubtitleRequest } from "./body.js";
 import { resolveDirectSubtitleStore } from "./direct-store.js";
 import { resolveVideoStorageIdentity, sanitizeMonolingualItems } from "./idb-store.js";
 import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "@biliscript/core/subtitle/legacy-key";
-import { buildSubtitleCandidates } from "@biliscript/core/subtitle/signature";
-import { subtitleSourceKey, trackIdentity, type TrackIdentity } from "@biliscript/core/subtitle/source-key";
-import {
-  normalizeSubtitleTracks,
-  pickPreferredSubtitle,
-  resolveTrackTarget,
-  type SubtitleTrackCandidate
-} from "@biliscript/core/subtitle/track-selection-core";
+import { subtitleSourceKey, type TrackIdentity } from "@biliscript/core/subtitle/source-key";
 
 export function buildDirectSubtitleCacheKey({
   videoRef,
@@ -128,114 +117,27 @@ export async function persistDirectAsrSubtitleToCache({
   });
 }
 
-function resolveDirectBodyIdentity({
-  videoRef,
-  site,
-  bvid,
-  cid,
-  url
-}: {
-  videoRef?: VideoRef;
-  site?: SiteId;
-  bvid: string;
-  cid: string;
-  url: string;
-}) {
-  const parsedRef =
-    videoRef ??
-    fromLegacyVideoStoragePair({
-      bvid,
-      cid,
-      ...(site !== undefined ? { site: normalizeSiteId(site) } : {})
-    });
-  if (parsedRef) {
-    return toVideoStorageIdentity(parsedRef);
-  }
-  const activeSite = site !== undefined ? normalizeSiteId(site) : detectSiteFromUrl(url);
-  return resolveVideoStorageIdentity(bvid, cid, activeSite);
-}
-
-export async function loadDirectPreferredNativeSubtitle<
+export function loadDirectPreferredNativeSubtitle<
   TBody = unknown,
   TTrack extends SubtitleTrackCandidate = SubtitleTrack
->({
-  videoRef,
-  site,
-  tracks,
-  bvid,
-  cid,
-  videoDuration,
-  isPreview = false,
-  transport
-}: {
-  videoRef?: VideoRef;
-  site?: SiteId;
-  tracks: TTrack[] | null | undefined;
-  bvid: string;
-  cid: string;
-  videoDuration: number;
-  isPreview?: boolean;
-  transport: JsonTransport;
-}): Promise<{ tracks: TTrack[]; track: TTrack; body: TBody[] } | null> {
-  const normalizedTracks = normalizeSubtitleTracks(tracks);
-  if (normalizedTracks.length === 0) {
-    return null;
-  }
-  const preferredTrack = pickPreferredSubtitle(normalizedTracks);
-  const candidates = buildSubtitleCandidates(normalizedTracks, preferredTrack);
-  if (candidates.length === 0) {
-    return null;
-  }
-
-  let lastError: unknown = null;
-  const store = resolveDirectSubtitleStore();
-  for (const track of candidates) {
-    try {
-      const target = resolveTrackTarget(track);
-      if (!target.url) {
-        throw new Error("字幕 URL 为空。");
-      }
-      const trackSite = track.site ?? site;
-      const resolved = resolveDirectBodyIdentity({
-        ...(videoRef !== undefined ? { videoRef } : {}),
-        ...(trackSite !== undefined ? { site: trackSite } : {}),
-        bvid,
-        cid,
-        url: target.url
-      });
-      const trackKey = subtitleSourceKey(trackIdentity(target.id, target.url, target.lang));
-      const cacheKey = `${SUBTITLE_CACHE_KEY_PREFIX}${resolved.bvid}_${resolved.cid}_${trackKey}`;
-
-      const cachedBody = await store.getRawTrack(resolved.bvid, resolved.cid, trackKey).catch(() => null);
-      if (Array.isArray(cachedBody) && cachedBody.length > 0) {
-        if (validateSubtitleByDuration(cachedBody, videoDuration).ok) {
-          return { tracks: normalizedTracks, track, body: cachedBody as TBody[] };
+>({ transport, ...request }: PreferredNativeSubtitleRequest<TTrack>): Promise<LoadedNativeSubtitle<TBody, TTrack> | null> {
+  return loadPreferredNativeSubtitleCore<TBody, TTrack>({
+    ...request,
+    fetchBodyForUrl: (url) => fetchSubtitleBodyJson<TBody>(transport, url),
+    cache: {
+      getCacheKey: buildDirectSubtitleCacheKey,
+      load: async (key) => (await loadDirectSubtitleFromCache(key)) as TBody[] | null,
+      clear: clearDirectSubtitleCacheByKey,
+      save: async (key, body) => {
+        const parsed = parseSubtitleCacheKey(key);
+        if (parsed?.kind !== "raw") {
+          return { ok: false };
         }
-        await clearDirectSubtitleCacheByKey(cacheKey);
+        const { bvid, cid, trackKey } = parsed;
+        return resolveDirectSubtitleStore()
+          .putRawTrack({ bvid, cid, trackKey, items: sanitizeMonolingualItems(body) })
+          .catch(() => ({ ok: false }));
       }
-
-      const body = await fetchSubtitleBodyJson<TBody>(transport, target.url);
-      if (!Array.isArray(body) || body.length === 0) {
-        throw new Error("字幕文件为空。");
-      }
-      if (!validateSubtitleByDuration(body, videoDuration).ok) {
-        throw new Error("字幕时长与当前视频不匹配。");
-      }
-      if (!isPreview) {
-        await store
-          .putRawTrack({
-            bvid: resolved.bvid,
-            cid: resolved.cid,
-            trackKey,
-            items: sanitizeMonolingualItems(body)
-          })
-          .catch(() => {});
-      }
-      return { tracks: normalizedTracks, track, body };
-    } catch (error) {
-      lastError = error;
     }
-  }
-
-  throw lastError || new Error("这个视频暂时没有可用字幕。");
+  });
 }

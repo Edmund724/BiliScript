@@ -979,6 +979,59 @@ describe("意图感知分流、纯本地伪目录、单次归一化、指代扩�
     expect(String(capturedContexts[0].hybridRetrievalMarkdown).length).toBeLessThan(withChapters.totalChars / 3);
   });
 
+  it("本地目录保留重叠章节、跳过空档，末章包含结束时刻", () => {
+    const lines = normalizeL0SubtitleLines([
+      { from: 0, to: 4, content: "start" },
+      { from: 10, to: 12, content: "shared" },
+      { from: 15, to: 16, content: "middle" },
+      { from: 20, to: 21, content: "gap" },
+      { from: 30, to: 32, content: "finish" }
+    ]);
+    const chapters = [
+      { from: 0, to: 15, title: "A" },
+      { from: 10, to: 20, title: "B" },
+      { from: 25, to: 30, title: "C" }
+    ];
+    const result = buildLocalFallbackDirectory({ lines, context: { chapters } });
+    expect(result?.chapters).toMatchObject([
+      { startLineNumber: 0, endLineNumber: 1, keyEntities: ["start", "shared"] },
+      { startLineNumber: 1, endLineNumber: 2, keyEntities: ["shared", "middle"] },
+      { startLineNumber: 4, endLineNumber: 4, keyEntities: ["finish"] }
+    ]);
+  });
+
+  it("重复检索复用本地目录，分桶变化和清空 L0 后重新生成", () => {
+    const lines = normalizeL0SubtitleLines([
+      { from: 0, to: 5, content: "开头" },
+      { from: 90, to: 105, content: "结尾" }
+    ]);
+    const input = { lines, subtitleCacheKey: "fallback-buckets", bucketSeconds: 60 };
+    const first = buildLocalFallbackDirectory(input);
+    expect(first?.chapters).toHaveLength(2);
+    expect(buildLocalFallbackDirectory(input)?.chapters).toBe(first?.chapters);
+    expect(buildLocalFallbackDirectory({ ...input, bucketSeconds: 120 })?.chapters).toHaveLength(1);
+    clearL0Bm25Cache();
+    expect(buildLocalFallbackDirectory(input)?.chapters).not.toBe(first?.chapters);
+  });
+
+  it("字幕不变时，热评时间轴变化仍刷新静态目录", async () => {
+    const context = {
+      subtitleBody: [
+        { from: 1, to: 5, content: "小麦" },
+        { from: 10, to: 20, content: "面粉" }
+      ],
+      hotComments: [{ message: "00:00 播种\n00:10 收获" }]
+    };
+    const first = await resolveLongVideoHybridContext({ context, userPrompt: "你好" });
+    expect(first.staticDirectoryMarkdown).toContain("收获");
+    const changed = await resolveLongVideoHybridContext({
+      context: { ...context, hotComments: [{ message: "00:00 耕种\n00:08 加工" }] },
+      userPrompt: "你好"
+    });
+    expect(changed.staticDirectoryMarkdown).toContain("加工");
+    expect(changed.staticDirectoryMarkdown).not.toContain("收获");
+  });
+
   it("单次归一化与缓存复用：单轮内跨模块复用同一份归一化行引用，同片二次追问直接命中缓存与 BM25 索引", async () => {
     clearL0Bm25Cache();
     const fixture = buildSixtyKVideoFixture({ withChapters: true, bvid: "BV1singleNorm" });
