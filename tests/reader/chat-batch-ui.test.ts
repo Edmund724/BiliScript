@@ -128,13 +128,8 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
 
     machine.beginVideo(
       { bvid: "BV1one000001", pageIndex: 1, title: "第一期视频", url: "https://www.bilibili.com/video/BV1one000001/" },
-      "waiting-next"
+      "summarizing"
     );
-    ui.render(machine.getSnapshot());
-    expect(barEl.dataset.stage).toBe("waiting-next");
-    expect(barEl.textContent).toContain("等待切换下一集 · 第一期视频");
-
-    machine.setStage("summarizing");
     ui.render(machine.getSnapshot());
     expect(barEl.hidden).toBe(false);
     expect(barEl.dataset.stage).toBe("summarizing");
@@ -182,6 +177,13 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     expect(barEl.textContent).toContain("已完成 1/3 · 成功 0 · 跳过 1 · 失败 1");
 
     machine.recordOutcome({ outcome: "success", conversationId: "conv-3" });
+    machine.setStage("waiting-next");
+    ui.render(machine.getSnapshot());
+    expect(barEl.querySelector('[role="status"]')?.textContent?.trim()).toBe("已完成 2/3 · 等待切换");
+    expect(barEl.querySelector('[title*="第三期视频"]')).toBeNull();
+    expect(barEl.querySelector('[data-batch-bar-action="pause"]')).not.toBeNull();
+    expect(barEl.querySelector('[data-batch-bar-action="stop"]')).not.toBeNull();
+
     ui.render(machine.finish("no-next-video"));
 
     expect(triggerBtn.classList.contains("is-batch-active")).toBe(false);

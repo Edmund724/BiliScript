@@ -269,8 +269,10 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
     state.clip.subtitleBody = [{ from: 0, to: 20, content: "第一集字幕内容" }];
 
     let nextClickCount = 0;
+    let switchingStatus = "";
     nextBtn.addEventListener("click", () => {
       nextClickCount += 1;
+      switchingStatus = bar.querySelector('[role="status"]')?.textContent?.trim() ?? "";
       scheduleAsyncClipSwitch({
         nextUrl: "https://www.bilibili.com/video/BV1batch00002/?biliscript_reader=1",
         nextSignature: "BV1batch00002|1",
@@ -314,6 +316,7 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
     });
 
     expect(nextClickCount).toBe(1);
+    expect(switchingStatus).toBe("已完成 1 · 切换下一集");
     expect(pauseSpy).not.toHaveBeenCalled();
     expect(document.getElementById("biliscript-host-confirm-portal")).toBeNull();
     expect(chatInput.value).toBe("用户未发送草稿");
@@ -713,7 +716,8 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
     });
     expect(nextClickSpy).not.toHaveBeenCalled();
     expect(sentTurns).toEqual([]);
-    expect(bar.textContent).toContain("等待切换下一集 · 第一集");
+    expect(bar.textContent).toContain("等待切换");
+    expect(bar.textContent).not.toContain("第一集");
 
     scheduleAsyncClipSwitch({
       nextUrl: "https://www.bilibili.com/video/BV1man0000002/?biliscript_reader=1",
@@ -728,7 +732,8 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
     await vi.waitFor(() => {
       expect(sentTurns.map((t) => t.bvid)).toEqual(["BV1man0000002"]);
       expect(bar.dataset.stage).toBe("waiting-next");
-      expect(bar.textContent).toContain("等待切换下一集 · 第二集");
+      expect(bar.querySelector('[role="status"]')?.textContent?.trim()).toBe("已完成 1 · 等待切换");
+      expect(bar.textContent).not.toContain("第二集");
     });
     expect(nextClickSpy).not.toHaveBeenCalled();
   });

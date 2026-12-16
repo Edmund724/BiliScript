@@ -120,6 +120,14 @@ function formatItemTitle(item: BatchSummaryItem): string {
   return base;
 }
 
+function buildBarInfoHtml(label: string, detail: string, compact = false): string {
+  const escapedDetail = escapeHtml(detail);
+  return `<div class="chat-batch-bar-info" role="status" title="${escapedDetail}">
+    <span class="chat-batch-bar-count">${escapeHtml(label)}</span>
+    ${compact ? "" : `<span class="chat-batch-bar-detail">${escapedDetail}</span>`}
+  </div>`;
+}
+
 function buildRunningBarHtml(snapshot: BatchSummarySnapshot): string {
   const isPaused = snapshot.status === "paused";
   const hasMaxCount = snapshot.config.maxCount !== null;
@@ -143,16 +151,16 @@ function buildRunningBarHtml(snapshot: BatchSummarySnapshot): string {
     : current
       ? BATCH_STAGE_LABELS[current.stage]
       : "准备中";
-  const currentTitle = current?.title || "";
-  const statusLine = currentTitle ? `${stageLabel} · ${currentTitle}` : stageLabel;
+  const counts = metaParts.join(" · ");
+  const switching = current?.stage === "waiting-next" || current?.stage === "advancing";
+  const info = switching
+    ? buildBarInfoHtml(`${countText} · ${stageLabel}`, counts, true)
+    : buildBarInfoHtml(counts, current?.title ? `${stageLabel} · ${current.title}` : stageLabel);
 
   return `
     <div class="chat-batch-bar-row">
       <span class="chat-batch-dot ${isPaused ? "is-paused" : "is-running"}" aria-hidden="true"></span>
-      <div class="chat-batch-bar-info" role="status" aria-live="polite">
-        <span class="chat-batch-bar-count">${escapeHtml(metaParts.join(" · "))}</span>
-        <span class="chat-batch-bar-detail" title="${escapeHtml(statusLine)}">${escapeHtml(statusLine)}</span>
-      </div>
+      ${info}
       <div class="chat-batch-bar-actions">
         <button type="button" class="chat-batch-bar-btn" data-batch-bar-action="${isPaused ? "resume" : "pause"}">${isPaused ? "继续" : "暂停"}</button>
         <button type="button" class="chat-batch-bar-btn is-danger" data-batch-bar-action="stop">停止</button>
@@ -192,10 +200,7 @@ function buildSummaryBarHtml(snapshot: BatchSummarySnapshot): string {
 
   return `
     <div class="chat-batch-bar-row">
-      <div class="chat-batch-bar-info" role="status" aria-live="polite">
-        <span class="chat-batch-bar-count">${escapeHtml(stopLabel)}</span>
-        <span class="chat-batch-bar-detail">${escapeHtml(stats)}</span>
-      </div>
+      ${buildBarInfoHtml(stopLabel, stats)}
       <div class="chat-batch-bar-actions">
         <button type="button" class="chat-batch-bar-btn" data-batch-bar-action="dismiss">关闭</button>
       </div>

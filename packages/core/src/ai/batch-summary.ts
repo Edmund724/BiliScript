@@ -110,7 +110,7 @@ export const BATCH_STAGE_LABELS: Readonly<Record<BatchItemStage, string>> = Obje
   transcribing: "语音转写中",
   summarizing: "总结中",
   advancing: "切换下一集",
-  "waiting-next": "等待切换下一集"
+  "waiting-next": "等待切换"
 });
 
 const RAW_BVID_RE = /^bv([0-9A-Za-z]{6,})$/i;

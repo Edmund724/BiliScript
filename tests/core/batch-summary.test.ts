@@ -197,7 +197,7 @@ describe("batch-summary 状态机：上限、截止 BV、循环检测与暂停�
       title: "稍后再看"
     });
     expect(machine.hasVisited(preview.videoKey)).toBe(false);
-    expect(BATCH_STAGE_LABELS["waiting-next"]).toBe("等待切换下一集");
+    expect(BATCH_STAGE_LABELS["waiting-next"]).toBe("等待切换");
     const waitingPreview = machine.previewLoadingVideo(
       { bvid: "BV1first0001", pageIndex: 1, title: "第一集", url: "" },
       "waiting-next"
