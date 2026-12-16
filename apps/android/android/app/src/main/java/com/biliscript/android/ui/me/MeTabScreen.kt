@@ -49,7 +49,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +57,7 @@ import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.auth.AccountIdentity
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliMenuIconSize
@@ -68,7 +68,6 @@ import com.biliscript.android.ui.theme.BiliSeamlessTopBar
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
-import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
 
 @Composable
@@ -265,61 +264,13 @@ private fun MeAccountHeader(
     ) {
         when (accountState) {
             is AuthAccountState.Authenticated -> {
-                val badgeText = accountState.uname.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "B"
-                Row(
+                AccountIdentity(
+                    account = accountState,
                     modifier = Modifier
-                        .fillMaxWidth()
                         .heightIn(min = 72.dp)
                         .padding(horizontal = BiliScriptSpacing.detail, vertical = BiliScriptSpacing.related),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(colors.accentSoft),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.tintedAccentText
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                    ) {
-                        Text(
-                            text = accountState.uname,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .semantics(mergeDescendants = true) {}
-                                .testTag("account_uname")
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-                        ) {
-                            BiliStatusDot(label = "已登录", tone = BiliStatusTone.SUCCESS)
-                            Text(
-                                text = "UID ${accountState.mid}",
-                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                color = colors.textFaint,
-                                modifier = Modifier
-                                    .semantics(mergeDescendants = true) {}
-                                    .testTag("account_mid")
-                            )
-                        }
-                    }
-                }
+                    avatarSize = 56.dp
+                )
             }
 
             AuthAccountState.Refreshing -> {

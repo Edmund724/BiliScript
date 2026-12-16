@@ -1,5 +1,6 @@
 package com.biliscript.android
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,9 +39,11 @@ import com.biliscript.android.model.PersonalLibraryPage
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.auth.AccountStatusCardContent
 import com.biliscript.android.ui.auth.BiliAuthLoginContent
 import com.biliscript.android.ui.auth.QrLoginUiState
 import com.biliscript.android.model.WatchHistoryItem
+import com.biliscript.android.ui.home.BiliCoverImageLoader
 import com.biliscript.android.ui.me.FavoritesContent
 import com.biliscript.android.ui.me.WatchHistoryContent
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -66,6 +69,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.net.Proxy
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -251,8 +255,38 @@ class BiliAuthTest {
             assertEquals("auto_b3", auth.credentials.buvid3)
             assertEquals("auto_b4", auth.credentials.buvid4)
             assertEquals("扫码用户", auth.account.uname)
+            assertEquals("https://i0.hdslb.com/face.png", auth.account.faceUrl)
             assertEquals(7788L, auth.account.mid)
             assertEquals(sessdata, credStore.read()?.sessdata)
+        }
+    }
+
+    @Test
+    fun accountCardShowsAvatarAndFallsBackToInitialWhenProfileChanges() {
+        val url = "https://i0.hdslb.com/bfs/face/${UUID.randomUUID()}.png"
+        val png = ByteArrayOutputStream().use { output ->
+            Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, output)
+            output.toByteArray()
+        }
+        val client = scriptedClient { request ->
+            assertEquals(url, request.url.toString())
+            request.reply(200, png, "Content-Type", "image/png")
+        }
+        var account by mutableStateOf(AuthAccountState.Authenticated(42L, "小明", url))
+        try {
+            assertNotNull(runBlocking { BiliCoverImageLoader.load(context, url, client) })
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AccountStatusCardContent(account, compact = true, onOpenAuthLogin = {}, onRequestLogout = {})
+                }
+            }
+            composeRule.onNodeWithTag("account_avatar").assertIsDisplayed()
+            composeRule.onNodeWithText("已登录").assertDoesNotExist()
+            composeRule.runOnIdle { account = AuthAccountState.Authenticated(43L, "阿青") }
+            composeRule.onNodeWithTag("account_avatar").assertDoesNotExist()
+            composeRule.onNodeWithText("阿").assertIsDisplayed()
+        } finally {
+            BiliCoverImageLoader.clearCache(context)
         }
     }
 

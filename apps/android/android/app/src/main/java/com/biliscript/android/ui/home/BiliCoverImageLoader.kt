@@ -93,7 +93,7 @@ internal object BiliCoverImageLoader {
     internal fun buildPreferredUrl(url: HttpUrl): HttpUrl {
         if (!url.belongsTo("hdslb.com") || url.encodedQuery != null) return url
         val path = url.encodedPath
-        if (path.isBlank() || path.endsWith("/") || path.contains("@")) return url
+        if (path.isBlank() || path.endsWith("/") || path.contains("@") || path.startsWith("/bfs/face/")) return url
         return url.newBuilder().encodedPath("$path$THUMB_SUFFIX").build()
     }
 

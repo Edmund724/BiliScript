@@ -2,6 +2,7 @@ package com.biliscript.android.ui.auth
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,15 +25,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.home.rememberBiliCoverBitmap
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -89,6 +94,60 @@ internal fun AccountStatusCard(
 }
 
 @Composable
+internal fun AccountIdentity(
+    account: AuthAccountState.Authenticated,
+    modifier: Modifier = Modifier,
+    avatarSize: Dp = 40.dp
+) {
+    val colors = BiliScriptTheme.colors
+    val avatar = rememberBiliCoverBitmap(account.faceUrl.orEmpty())
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
+    ) {
+        Box(
+            modifier = Modifier.size(avatarSize).clip(CircleShape).background(colors.accentSoft),
+            contentAlignment = Alignment.Center
+        ) {
+            if (avatar != null) {
+                Image(
+                    bitmap = avatar,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize().testTag("account_avatar")
+                )
+            } else {
+                Text(
+                    text = account.uname.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "B",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.tintedAccentText
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+        ) {
+            Text(
+                text = account.uname,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics(mergeDescendants = true) {}.testTag("account_uname")
+            )
+            Text(
+                text = "UID ${account.mid}",
+                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                color = colors.textFaint,
+                modifier = Modifier.semantics(mergeDescendants = true) {}.testTag("account_mid")
+            )
+        }
+    }
+}
+
+@Composable
 internal fun AccountStatusCardContent(
     accountState: AuthAccountState,
     compact: Boolean,
@@ -107,49 +166,7 @@ internal fun AccountStatusCardContent(
 
         when (accountState) {
             is AuthAccountState.Authenticated -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-                ) {
-                    val badgeText = accountState.uname.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "B"
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(colors.accentSoft),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.accent
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = accountState.uname,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("account_uname")
-                        )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-                        ) {
-                            BiliStatusDot(label = "已登录", tone = BiliStatusTone.SUCCESS)
-                            Text(
-                                text = "UID ${accountState.mid}",
-                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                color = colors.textFaint,
-                                modifier = Modifier.testTag("account_mid")
-                            )
-                        }
-                    }
-                }
+                AccountIdentity(accountState)
                 Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                 BiliDangerButton(
                     text = "退出登录",

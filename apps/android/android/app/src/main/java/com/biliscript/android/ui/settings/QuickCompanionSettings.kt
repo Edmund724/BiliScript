@@ -74,7 +74,7 @@ internal fun QuickCompanionSettings() {
             title = "伴读悬浮球",
             subtitle = when {
                 enabled && canShowBall -> "播放 B 站视频时显示，拖到底部的 × 可关闭"
-                !media && !overlay -> "开启时依次申请通知使用权和悬浮窗权限"
+                !media && !overlay -> "通知使用权用于识别 B 站播放状态，悬浮窗权限用于显示悬浮球"
                 !media -> "开启时申请通知使用权，用于识别 B 站视频"
                 !overlay -> "在「显示在其他应用上层」中选择 BiliScript"
                 else -> "在播放视频时点按悬浮球打开伴读"
@@ -86,7 +86,7 @@ internal fun QuickCompanionSettings() {
         )
         SettingsRowDivider()
         Text(
-            text = "系统通知使用权允许访问各应用的通知。BiliScript 仅用它识别 B 站播放的视频，不读取通知正文。",
+            text = "通知使用权允许访问各应用的通知。BiliScript 仅用它识别 B 站播放的视频，不读取通知正文。未授权也可从 B 站分享视频，或通过快捷设置选择观看历史。",
             color = BiliScriptTheme.colors.textSecondary,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(start = spacing, end = spacing, top = spacing)
