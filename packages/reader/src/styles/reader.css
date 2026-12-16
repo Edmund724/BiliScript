@@ -3686,23 +3686,25 @@
   backdrop-filter: none;
 }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) :is(.biliscript-reading-icon-btn, .biliscript-reading-ov-quote-copy, .biliscript-reading-ov-quote-share, .biliscript-quote-share-close, .biliscript-asr-billing-warning-action, .biliscript-reading-explain-card-close, .biliscript-md-graphic-copy, .biliscript-md-graphic-expand, .biliscript-nw-btn, .biliscript-reading-ov-chapter, .biliscript-reading-ov-quote) {
-  transition: none;
-}
+:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) {
+  & :is(.biliscript-reading-icon-btn, .biliscript-reading-ov-quote-copy, .biliscript-reading-ov-quote-share, .biliscript-quote-share-close, .biliscript-asr-billing-warning-action, .biliscript-reading-explain-card-close, .biliscript-md-graphic-copy, .biliscript-md-graphic-expand, .biliscript-nw-btn, .biliscript-reading-ov-chapter, .biliscript-reading-ov-quote) {
+    transition: none;
+  }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-tabs > .biliscript-seg-indicator {
-  transition: none;
-}
+  & .biliscript-reading-tabs > .biliscript-seg-indicator {
+    transition: none;
+  }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-tabs > .biliscript-seg-glass {
-  display: none;
-}
+  & .biliscript-reading-tabs > .biliscript-seg-glass {
+    display: none;
+  }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-tab-body[data-biliscript-closing="1"] {
-  animation: none;
-  transition: none;
-  transform: none;
-  filter: none;
+  & .biliscript-reading-tab-body[data-biliscript-closing="1"] {
+    animation: none;
+    transition: none;
+    transform: none;
+    filter: none;
+  }
 }
 
 :is(#biliscript-reading-view:is([data-biliscript-script-resizing="1"], [data-resizing="1"]), html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) :is(.biliscript-reading-follow-btn, .chat-player-loop-bar, .biliscript-reading-subtitle-notice, .biliscript-reading-asr-billing-warning, .biliscript-reading-asr-banner, .biliscript-reading-ov-toolbar) {
@@ -5438,9 +5440,10 @@ body:has(#movie_player.ytp-fullscreen) #biliscript-reading-view:not([data-bilisc
     .biliscript-reading-overview[data-scroll-top="1"] > .biliscript-reading-ov-section > :not(ul),
     .biliscript-reading-overview[data-scroll-top="1"] .biliscript-reading-ov-community-item,
     .biliscript-reading-explain-card-content[data-scroll-top="1"] > :not(.markdown-body),
-    :is(.biliscript-reading-explain-card-content, .chat-messages)[data-scroll-top="1"] .markdown-body > :is(p, h1, h2, h3, h4, h5, h6):not(:has(.biliscript-md-math-block, .biliscript-md-mermaid, .biliscript-md-svg, .biliscript-md-widget, .biliscript-md-native, .biliscript-md-code, .biliscript-md-table, pre, table)),
-    :is(.biliscript-reading-explain-card-content, .chat-messages)[data-scroll-top="1"] .markdown-body blockquote > :is(p, h1, h2, h3, h4, h5, h6):not(:has(.biliscript-md-math-block, .biliscript-md-mermaid, .biliscript-md-svg, .biliscript-md-widget, .biliscript-md-native, .biliscript-md-code, .biliscript-md-table, pre, table)),
-    :is(.biliscript-reading-explain-card-content, .chat-messages)[data-scroll-top="1"] .markdown-body :is(ul, ol) > li:not(:has(li, blockquote, .biliscript-md-math-block, .biliscript-md-mermaid, .biliscript-md-svg, .biliscript-md-widget, .biliscript-md-native, .biliscript-md-code, .biliscript-md-table, pre, table))
+    :is(.biliscript-reading-explain-card-content, .chat-messages)[data-scroll-top="1"] :is(
+      :is(.markdown-body, .markdown-body blockquote) > :is(p, h1, h2, h3, h4, h5, h6),
+      .markdown-body :is(ul, ol) > li:not(:has(li, blockquote))
+    ):not(:has(.biliscript-md-math-block, .biliscript-md-mermaid, .biliscript-md-svg, .biliscript-md-widget, .biliscript-md-native, .biliscript-md-code, .biliscript-md-table, pre, table))
   ) {
     transform-origin: 50% 100%;
     animation: var(--bs-exit-anim, none) linear both;

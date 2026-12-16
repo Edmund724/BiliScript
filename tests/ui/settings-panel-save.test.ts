@@ -89,16 +89,11 @@ describe("设置分区渲染隔离与外点关闭委托（M15 INP）", () => {
     expect(clickRemoveCalls).toHaveLength(1);
   });
 
-  it("分区挂载即套 containment：contain: layout style（无 paint——弹层溢出分区边界不可裁）", async () => {
-    installMessageBus();
-    const host = await mountPanel();
-
-    const groups = host.querySelectorAll<HTMLElement>(".biliscript-set-group");
-    expect(groups.length).toBeGreaterThan(0);
-    groups.forEach((group) => {
-      expect(group.style.contain).toBe("layout style");
-      expect(group.style.contentVisibility).toBe("");
-    });
+  it("分区只隔离布局与样式，允许弹层溢出", () => {
+    const css = readFileSync(join(process.cwd(), "packages/reader/src/styles/reader-settings-shell.css"), "utf8");
+    const group = css.match(/\.biliscript-set-group\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(group).toMatch(/contain:\s*layout style;/);
+    expect(group).not.toContain("content-visibility");
   });
 
   it("分区含展开中的下拉时整区抬升（:has 配对 layout containment 的堆叠上下文）", () => {

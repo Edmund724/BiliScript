@@ -63,7 +63,6 @@ import {
 import { buildSettingsHtml } from "./settings-panel-html.js";
 import { animateNavFadeIn } from "@biliscript/reader/ui/nav-motion";
 import {
-  applySectionContainment,
   collectElements,
   resolveSettingsCapabilities,
   setStatus,
@@ -728,7 +727,6 @@ export function renderReaderSettingsPanel(): Promise<void> {
     const shouldRestoreBackFocus = getActiveReaderDocument().activeElement?.id === ids.readingSettingsBackBtn;
     const wrappedSettingsNodes = setInnerHtmlPreservingOpenerRealm(host, buildSettingsHtml());
     pinOpenerRealmWrappers(wrappedSettingsNodes);
-    applySectionContainment(host);
     const ctx = mountSettingsHost(host);
     if (shouldRestoreBackFocus) {
       activeById(ids.readingSettingsBackBtn)?.focus({ preventScroll: true });

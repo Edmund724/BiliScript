@@ -18,11 +18,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view.closing {
   display: block;
 }
 
-body:has(.bpx-player-container[data-screen="web"]) #biliscript-reading-view:not([data-biliscript-detached="1"]),
-body:has(.bpx-player-container[data-screen="full"]) #biliscript-reading-view:not([data-biliscript-detached="1"]),
-body:has(.bpx-player-container[data-screen="fullscreen"]) #biliscript-reading-view:not([data-biliscript-detached="1"]),
-body:has(.bpx-player-container.bpx-state-web-fullscreen) #biliscript-reading-view:not([data-biliscript-detached="1"]),
-body:has(.bpx-player-container.bpx-state-fullscreen) #biliscript-reading-view:not([data-biliscript-detached="1"]),
+body:has(.bpx-player-container:is([data-screen="web"], [data-screen="full"], [data-screen="fullscreen"], .bpx-state-web-fullscreen, .bpx-state-fullscreen)) #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body.player-mode-webfullscreen #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body.player-full-win #biliscript-reading-view:not([data-biliscript-detached="1"]) {
   display: none !important;
@@ -54,23 +50,17 @@ body[data-biliscript-reader-mode="1"]:has(
 }
 
 html:not([data-biliscript-bili-wide-dock="1"]) body[data-biliscript-reader-mode="1"]:has(
-  .video-toolbar-right:hover,
-  .video-toolbar-right:has(:focus-visible),
-  .video-tool-more-popover[aria-hidden="false"],
-  .bpx-player-control-bottom-right:hover,
-  .bpx-player-control-bottom-right:has(:focus-visible)
-) .left-container {
-  z-index: 1001 !important;
-}
+  :is(.video-toolbar-right, .bpx-player-control-bottom-right):hover,
+  :is(.video-toolbar-right, .bpx-player-control-bottom-right) :focus-visible,
+  .video-tool-more-popover[aria-hidden="false"]
+) {
+  & .left-container {
+    z-index: 1001 !important;
+  }
 
-html:not([data-biliscript-bili-wide-dock="1"]) body[data-biliscript-reader-mode="1"]:has(
-  .video-toolbar-right:hover,
-  .video-toolbar-right:has(:focus-visible),
-  .video-tool-more-popover[aria-hidden="false"],
-  .bpx-player-control-bottom-right:hover,
-  .bpx-player-control-bottom-right:has(:focus-visible)
-) #biliscript-reading-view {
-  z-index: 1000;
+  & #biliscript-reading-view {
+    z-index: 1000;
+  }
 }
 
 body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-dock="below"] {
@@ -1843,11 +1833,7 @@ body[data-biliscript-detached="1"] {
 html[data-biliscript-bili-wide-dock="1"]:not(
   :fullscreen,
   :has(:fullscreen),
-  :has(.bpx-player-container[data-screen="web"]),
-  :has(.bpx-player-container[data-screen="full"]),
-  :has(.bpx-player-container[data-screen="fullscreen"]),
-  :has(.bpx-player-container.bpx-state-web-fullscreen),
-  :has(.bpx-player-container.bpx-state-fullscreen),
+  :has(.bpx-player-container:is([data-screen="web"], [data-screen="full"], [data-screen="fullscreen"], .bpx-state-web-fullscreen, .bpx-state-fullscreen)),
   :has(body.player-mode-webfullscreen),
   :has(body.player-full-win)
 ) :is(.video-container-v1, .playlist-container):has(

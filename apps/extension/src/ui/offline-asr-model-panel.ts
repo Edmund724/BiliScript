@@ -122,7 +122,6 @@ export function mountOfflineAsrModelPanel(
 
   const section = mk("section", "biliscript-set-group");
   section.dataset.settingsSection = "offline-asr-model";
-  section.style.contain = "layout style";
   const card = mk("div", "biliscript-set-card");
   section.append(mk("div", "biliscript-set-h", "离线语音模型"), card);
 
