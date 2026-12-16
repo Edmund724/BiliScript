@@ -18,6 +18,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
 import com.biliscript.android.auth.BiliCredentials
+import com.biliscript.android.auth.QrGenerateResult
 import com.biliscript.android.auth.QrPollResult
 import com.biliscript.android.auth.SessionRefreshResult
 import com.biliscript.android.auth.buildBiliQrDeepLink
@@ -482,12 +483,25 @@ class BiliAuthTest {
     }
 
     @Test
+    fun qrHandoffRejectsRedirectsWrongOriginsAndSessionSubstitution() {
+        val target = "https://account.bilibili.com/h5/account-h5/auth/scan-web"
+        val url = "$target?navhide=1&callback=close&qrcode_key=abc123&from="
+        val session = requireNotNull(QrGenerateResult.parse(url, "abc123"))
+        assertEquals(url, session.buildBiliQrDeepLink().getQueryParameter("url"))
+        assertNull(QrGenerateResult.parse(url.replace("account.bilibili.com", "account.bilibili.com.invalid"), "abc123"))
+        assertNull(QrGenerateResult.parse(url.replace("close", "https://example.org"), "abc123"))
+        assertNull(QrGenerateResult.parse(url, "abc456"))
+        assertNull(QrGenerateResult.parse("$url&qrcode_key=abc456", "abc123"))
+        assertNull(QrGenerateResult.parse("$url&redirect=https://example.org", "abc123"))
+    }
+
+    @Test
     fun qrBitmapDeepLinkAndLoginWebViewHelpersWork() {
         val qrUrl = "https://passport.bilibili.com/h5-app/passport/login/scan?navhide=1&qrcode_key=abc123"
         val bitmap = generateQrBitmap(qrUrl, sizePx = 256)
         assertEquals(256, bitmap.width)
         assertEquals(256, bitmap.height)
-        val deepLink = buildBiliQrDeepLink(qrUrl)
+        val deepLink = requireNotNull(QrGenerateResult.parse(qrUrl, "abc123")).buildBiliQrDeepLink()
         assertEquals("bilibili", deepLink.scheme)
         assertEquals("browser", deepLink.host)
 
@@ -591,6 +605,9 @@ class BiliAuthTest {
             assertEquals(AuthAccountState.Anonymous, manager.accountState.value)
 
             navResponse = """{"code":0,"data":{"isLogin":true,"mid":999,"uname":"手动登录用户","face":"https://i0.hdslb.com/f.png"}}"""
+            val mismatched = manager.loginWithManualCookie("SESSDATA=good%2Cval; bili_jct=good_jct; DedeUserID=888")
+            assertTrue(mismatched.isFailure)
+            assertNull(credStore.read())
             val accepted = manager.loginWithManualCookie("SESSDATA=good%2Cval; bili_jct=good_jct; DedeUserID=999")
             assertTrue(accepted.isSuccess)
             assertEquals("手动登录用户", accepted.getOrThrow().uname)
@@ -854,7 +871,8 @@ class BiliAuthTest {
         }
 
         composeRule.onNodeWithTag("auth_risk_verification_banner").assertIsDisplayed()
-        composeRule.onNodeWithTag("auth_risk_verify_url").assertIsDisplayed()
+        composeRule.onNodeWithText("passport.bilibili.com").assertIsDisplayed()
+        composeRule.onNodeWithText(url).assertDoesNotExist()
         composeRule.onNodeWithTag("auth_risk_verify_action")
             .assertHeightIsAtLeast(44.dp)
             .performClick()
