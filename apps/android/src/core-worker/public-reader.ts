@@ -7,11 +7,12 @@ import {
   fetchBiliTargetUnit,
   fetchSubtitleBodyJson,
   fetchSubtitleBundle,
+  fetchVideoMetaByAid,
   resolveBiliSubtitleAccessBlocker,
   type ResolvedBiliTargetUnit,
   type SubtitleTrack
 } from "@biliscript/core/bilibili/video-api";
-import { buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
+import { avToBvid, buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { isCid } from "@biliscript/core/shared/brand";
 import { createDanmakuDigestCache } from "@biliscript/core/shared/danmaku-digest";
@@ -196,6 +197,36 @@ function videoTransport(http: AndroidHttpPort, referrer: string): JsonTransport 
     await response.cancel();
     throw new Error(`B 站请求失败，HTTP ${response.status}`);
   };
+}
+
+export interface PlaybackLookup {
+  mediaId: string;
+  title: string;
+  durationMs: number;
+}
+
+export async function resolvePlayback(http: AndroidHttpPort, { mediaId, title, durationMs }: PlaybackLookup) {
+  // B 站客户端的媒体编号格式不是公开契约，末位 0 也不代表分 P。
+  if (!/^[1-9]\d{0,15}0$/.test(mediaId) || !Number.isSafeInteger(durationMs) || durationMs <= 0) return [];
+  const aid = mediaId.slice(0, -1);
+  const bvid = avToBvid(aid);
+  const sessionTitle = title.trim();
+  if (!bvid || !sessionTitle) return [];
+
+  const transport = videoTransport(http, buildCanonicalVideoUrl(bvid, 1, "bilibili"));
+  const meta = await fetchVideoMetaByAid(transport, aid);
+  if (meta.aid !== aid || meta.bvid !== bvid) return [];
+
+  if (meta.pages.some((page, index) => page.page !== index + 1 || !isCid(page.cid) ||
+      !Number.isFinite(page.duration) || page.duration <= 0)) return [];
+  const sameVideoTitle = meta.title.trim() === sessionTitle;
+  return meta.pages.filter(page =>
+    (sameVideoTitle || page.part === sessionTitle) &&
+    Math.abs(page.duration * 1000 - durationMs) <= 1000
+  ).map(page => ({
+    input: buildCanonicalVideoUrl(bvid, page.page, "bilibili"),
+    title: `P${page.page} ${page.part || meta.title}`
+  }));
 }
 
 export function createPublicReader(

@@ -2,6 +2,7 @@ package com.biliscript.android
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.store.ReaderStore
 import java.io.IOException
 import java.net.Proxy
 import java.security.KeyStore
@@ -89,6 +90,12 @@ internal class PublicVideoServer {
         "/x/frontend/finger/spi" -> json("""{"code":0,"data":{"b_3":"fixture3","b_4":"fixture4"}}""")
         "/x/tag/archive/tags" -> json("""{"code":0,"data":[]}""")
         "/x/web-interface/view" -> when (url.query) {
+            "aid=117370433574329" -> json("""
+                {"code":0,"data":{"aid":117370433574329,"bvid":"BV1mAam6tELb","title":"选集演示","pages":[
+                  {"page":1,"part":"开场","cid":111,"duration":100},
+                  {"page":2,"part":"正文","cid":112,"duration":200},
+                  {"page":3,"part":"结尾","cid":113,"duration":100}]}}
+            """)
             "bvid=$VIDEO", "aid=42" -> json("""
                 {"code":0,"data":{"aid":42,"bvid":"$VIDEO","title":"公开演示","owner":{"name":"作者"},
                   "desc":"00:00 开场\n00:20 讲解\n00:40 结尾","pages":[
@@ -256,6 +263,29 @@ class ReaderHostTest {
         assertTrue(runCatching { open("https://b23.tv/foreign") }.isFailure)
         assertTrue(runCatching { open("https://b23.tv/insecure") }.isFailure)
         assertEquals(0, server.unexpectedReads.get())
+    }
+
+    @Test
+    fun mediaLookupChecksLongIdsAndPartsWithoutReplacingTheOpenReader() = exercise {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val active = open(VIDEO)
+        val store = ReaderStore(context, this, UiBootstrapPrefs(context))
+        val playback = BiliPlayback("1173704335743290", "选集演示", 199400L)
+        val url = "https://www.bilibili.com/video/BV1mAam6tELb/"
+        try {
+            assertEquals(listOf(PlaybackChoice("$url?p=2", "P2 正文")), store.resolvePlayback(playback))
+            assertEquals(
+                listOf(PlaybackChoice(url, "P1 开场"), PlaybackChoice("$url?p=3", "P3 结尾")),
+                store.resolvePlayback(playback.copy(durationMs = 100000L))
+            )
+            assertTrue(store.resolvePlayback(playback.copy(title = "其他视频")).isEmpty())
+            assertTrue(store.resolvePlayback(playback.copy(durationMs = 250000L)).isEmpty())
+            assertTrue(store.resolvePlayback(BiliPlayback("420", "公开演示", 60000L)).isEmpty())
+            assertEquals(active, state.value)
+            assertEquals("12", JSONObject(loadSubtitles(PRIMARY_KEY, "12")).getString("trackId"))
+        } finally {
+            store.close()
+        }
     }
 
     @Test

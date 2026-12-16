@@ -145,6 +145,20 @@ internal class ReaderHost(
         registerMobileCommands(application, storage, current) { expression, message -> evaluate(expression, message) }
         registerHistoryCommands(runtimeAccess, current, ::evaluate)
         registerAuthCommands()
+        register("resolvePlayback") { args ->
+            // 取消 QuickJS 求值会销毁引擎，识别任务不能连带销毁当前阅读器的字幕会话。
+            http.fork().use { network ->
+                val lookup = CoreRuntime(application) { network.bind(this) }
+                try {
+                    lookup.evaluate(
+                        "biliscriptCore.resolvePlayback(JSON.parse(__winterInput())).then(JSON.stringify)",
+                        args.getJSONObject(0).toString()
+                    )
+                } finally {
+                    lookup.close()
+                }
+            }
+        }
         register("startTask") { args ->
             val task = args.taskArgument()
             when (task.opt("kind")) {

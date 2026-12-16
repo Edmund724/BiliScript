@@ -11,7 +11,7 @@ import { createBiliAuthService } from "./auth";
 import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { createHttpPort } from "./http";
 import { createSettings, generationConfig } from "./settings";
-import { createPublicReader, saveAsr } from "./public-reader";
+import { createPublicReader, resolvePlayback, saveAsr, type PlaybackLookup } from "./public-reader";
 import { createStoragePort } from "./storage";
 
 declare function __asrBeginSave(): boolean;
@@ -66,6 +66,9 @@ const biliscriptCore = {
     return {
       query: (rawInput?: Record<string, unknown>) => this.auth.queryWatchHistory(rawInput)
     };
+  },
+  resolvePlayback(input: PlaybackLookup) {
+    return resolvePlayback(this.http, input);
   },
   get reader() {
     return reader ??= createPublicReader(this.http, this.storage, url => this.auth.signUrl(url));
