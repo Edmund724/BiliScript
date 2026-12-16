@@ -374,11 +374,13 @@ function tokenizeCliCommand(command, args) {
   const times = [];
   let port;
   let out;
-  for (const token of tokens) {
-    if (token.kind === "positional") {
+  for (const [index, token] of tokens.entries()) {
+    const raw = args[token.index + 1];
+    if (token.kind === "positional" || !raw.startsWith("--")) {
       if (command !== "open") return null;
+      if (tokens[index - 1]?.index === token.index) continue;
       if (rawArgs.video !== undefined) return { error: "open 只能指定一个目标视频" };
-      rawArgs.video = token.value;
+      rawArgs.video = raw;
       continue;
     }
     if (token.kind !== "option" || token.inlineValue || !Object.hasOwn(options, token.name)) return null;

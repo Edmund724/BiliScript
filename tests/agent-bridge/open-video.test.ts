@@ -489,6 +489,10 @@ describe("multi-instance daemon routing, MCP, DSH & CLI for open", () => {
       command: "open",
       options: { video: "BV1xx411c7mD" }
     });
+    expect(parseCliArgs(["open", "-Qw4w9WgXcQ"])).toEqual({
+      command: "open",
+      options: { video: "-Qw4w9WgXcQ" }
+    });
     expect(parseCliArgs(["open"])?.error).toContain("目标视频");
     expect(parseCliArgs(["open", "BV1xx411c7mD", "--background", "--active", "true"])?.error).toContain("--background");
     expect(parseCliArgs(["open", "https://www.bilibili.com/medialist/play/watchlater", "--time", "30"])).toEqual({

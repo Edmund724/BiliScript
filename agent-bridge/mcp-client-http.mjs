@@ -284,48 +284,47 @@ export function createHttpMcpClient(
     const baseOrigin = new URL(serverConfig.url).origin;
     const streamController = new AbortController();
     sseStreamController = streamController;
-    const response = await fetchImpl(serverConfig.url, {
-      method: "GET",
-      headers: buildHeaders({ accept: "text/event-stream" }),
-      signal: streamController.signal
-    });
-    if (!response.ok) {
-      await response.body?.cancel?.().catch(() => {});
-      throw new Error(`MCP SSE 连接失败（HTTP ${response.status}）`);
-    }
-    let resolveEndpoint;
+    const deadline = AbortSignal.timeout(Math.trunc(timeoutMs));
+    const handshake = signal ? AbortSignal.any([signal, deadline]) : deadline;
     let rejectEndpoint;
+    const onAbort = () => {
+      const error = signal?.aborted
+        ? createAbortError(signal)
+        : new Error(`等待 MCP SSE endpoint 事件超时（${timeoutMs}ms）`);
+      streamController.abort(error);
+      rejectEndpoint?.(error);
+    };
+    handshake.addEventListener("abort", onAbort, { once: true });
+    const finishEndpointWait = () => handshake.removeEventListener("abort", onAbort);
+    let response;
+    try {
+      response = await fetchImpl(serverConfig.url, {
+        method: "GET",
+        headers: buildHeaders({ accept: "text/event-stream" }),
+        signal: streamController.signal
+      });
+      streamController.signal.throwIfAborted();
+      if (!response.ok) {
+        await response.body?.cancel?.().catch(() => {});
+        throw new Error(`MCP SSE 连接失败（HTTP ${response.status}）`);
+      }
+    } catch (error) {
+      finishEndpointWait();
+      if (sseStreamController === streamController) sseStreamController = null;
+      throw streamController.signal.reason ?? error;
+    }
+
+    let resolveEndpoint;
     let endpointResolved = false;
     const endpointPromise = new Promise((resolve, reject) => {
       resolveEndpoint = resolve;
       rejectEndpoint = reject;
     });
 
-    const onAbort = () => {
-      if (!endpointResolved) {
-        streamController.abort();
-        rejectEndpoint(createAbortError(signal));
-      }
-    };
-    if (signal) {
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
-    const timer = setTimeout(() => {
-      if (!endpointResolved) {
-        streamController.abort();
-        rejectEndpoint(new Error(`等待 MCP SSE endpoint 事件超时（${timeoutMs}ms）`));
-      }
-    }, timeoutMs);
-    timer.unref?.();
-
-    const finishEndpointWait = () => {
-      clearTimeout(timer);
-      if (signal) signal.removeEventListener("abort", onAbort);
-    };
-
     void consumeSseStream(
       response,
       (event) => {
+        if (streamController.signal.aborted) return true;
         if (event.event === "endpoint") {
           const rawEndpoint = event.data.trim();
           let resolvedUrl;

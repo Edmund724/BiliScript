@@ -1480,46 +1480,44 @@ function createHttpMcpClient(serverConfig, {
     const baseOrigin = new URL(serverConfig.url).origin;
     const streamController = new AbortController();
     sseStreamController = streamController;
-    const response = await fetchImpl(serverConfig.url, {
-      method: "GET",
-      headers: buildHeaders({ accept: "text/event-stream" }),
-      signal: streamController.signal
-    });
-    if (!response.ok) {
-      await response.body?.cancel?.().catch(() => {
+    const deadline = AbortSignal.timeout(Math.trunc(timeoutMs));
+    const handshake = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    let rejectEndpoint;
+    const onAbort = () => {
+      const error = signal?.aborted ? createAbortError(signal) : new Error(`\u7B49\u5F85 MCP SSE endpoint \u4E8B\u4EF6\u8D85\u65F6\uFF08${timeoutMs}ms\uFF09`);
+      streamController.abort(error);
+      rejectEndpoint?.(error);
+    };
+    handshake.addEventListener("abort", onAbort, { once: true });
+    const finishEndpointWait = () => handshake.removeEventListener("abort", onAbort);
+    let response;
+    try {
+      response = await fetchImpl(serverConfig.url, {
+        method: "GET",
+        headers: buildHeaders({ accept: "text/event-stream" }),
+        signal: streamController.signal
       });
-      throw new Error(`MCP SSE \u8FDE\u63A5\u5931\u8D25\uFF08HTTP ${response.status}\uFF09`);
+      streamController.signal.throwIfAborted();
+      if (!response.ok) {
+        await response.body?.cancel?.().catch(() => {
+        });
+        throw new Error(`MCP SSE \u8FDE\u63A5\u5931\u8D25\uFF08HTTP ${response.status}\uFF09`);
+      }
+    } catch (error) {
+      finishEndpointWait();
+      if (sseStreamController === streamController) sseStreamController = null;
+      throw streamController.signal.reason ?? error;
     }
     let resolveEndpoint;
-    let rejectEndpoint;
     let endpointResolved = false;
     const endpointPromise = new Promise((resolve, reject) => {
       resolveEndpoint = resolve;
       rejectEndpoint = reject;
     });
-    const onAbort = () => {
-      if (!endpointResolved) {
-        streamController.abort();
-        rejectEndpoint(createAbortError(signal));
-      }
-    };
-    if (signal) {
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
-    const timer = setTimeout(() => {
-      if (!endpointResolved) {
-        streamController.abort();
-        rejectEndpoint(new Error(`\u7B49\u5F85 MCP SSE endpoint \u4E8B\u4EF6\u8D85\u65F6\uFF08${timeoutMs}ms\uFF09`));
-      }
-    }, timeoutMs);
-    timer.unref?.();
-    const finishEndpointWait = () => {
-      clearTimeout(timer);
-      if (signal) signal.removeEventListener("abort", onAbort);
-    };
     void consumeSseStream(
       response,
       (event) => {
+        if (streamController.signal.aborted) return true;
         if (event.event === "endpoint") {
           const rawEndpoint = event.data.trim();
           let resolvedUrl;
