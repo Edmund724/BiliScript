@@ -37,7 +37,7 @@ import {
   type ChatDisplaySettingsPatch
 } from "./chat-display-settings.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import {
   CONVERSATIONS_STORAGE_KEY,
   CONVERSATIONS_SYNC_SIGNAL_KEY,

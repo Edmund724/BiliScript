@@ -3,7 +3,7 @@ import type { KnownSettings, Settings } from "@biliscript/core/settings/defaults
 import { getReaderShellState, state, transitionReaderShell } from "@biliscript/reader/core/state";
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import {
   activeById,
   getOpenerDocument,

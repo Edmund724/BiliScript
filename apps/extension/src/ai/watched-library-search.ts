@@ -1,4 +1,5 @@
 import { formatClock, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
+import { createLruCache } from "@biliscript/core/shared/lru-cache";
 import { fnv1a32 } from "@biliscript/core/shared/text-primitives";
 import {
   decodeVideoStorageBvid,
@@ -73,7 +74,7 @@ const DEFAULT_LIMIT = 8;
 const MAX_LIMIT = 15;
 const MAX_HITS_PER_VIDEO = 3;
 const DEFAULT_MAX_CHARS = 10_000;
-const MAX_VECTOR_CACHE_ENTRIES = 128;
+const MAX_VECTOR_CACHE_ENTRIES = 2048;
 
 interface VideoMetadataEntry {
   site: SiteId;
@@ -106,21 +107,10 @@ interface CandidateDocument {
   docLength: number;
 }
 
-const vectorCache = new Map<string, Float32Array>();
+const vectorCache = createLruCache<string, Float32Array>(MAX_VECTOR_CACHE_ENTRIES);
 
 export function clearWatchedLibraryVectorCacheForTests(): void {
   vectorCache.clear();
-}
-
-function cacheVector(key: string, vec: Float32Array): Float32Array {
-  if (vectorCache.size >= MAX_VECTOR_CACHE_ENTRIES) {
-    const oldest = vectorCache.keys().next().value;
-    if (oldest !== undefined) {
-      vectorCache.delete(oldest);
-    }
-  }
-  vectorCache.set(key, vec);
-  return vec;
 }
 
 export function embedTextToContinuousVector(text: string): Float32Array {
@@ -181,7 +171,9 @@ function getOrComputeVector(cacheKey: string, text: string): Float32Array {
   if (hit) {
     return hit;
   }
-  return cacheVector(cacheKey, embedTextToContinuousVector(text));
+  const vector = embedTextToContinuousVector(text);
+  vectorCache.set(cacheKey, vector);
+  return vector;
 }
 
 function resolveSiteAndIds(bvid: string, cid?: string, explicitSite?: SiteId): {
