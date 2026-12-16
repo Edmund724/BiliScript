@@ -1259,6 +1259,23 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
     expect(getScrollHeight).toHaveBeenCalledTimes(1);
   });
 
+  it("思考流跨帧续写末行并保留连续空行、末尾换行与已写文本节点", async () => {
+    const { deps, runtime } = await makeRuntime();
+    const raf = holdRaf();
+    feed(runtime, { type: "reasoning", data: "首行\n半" });
+    raf.mock.calls[0][0](0);
+    const text = assistantNode(deps).querySelector(".chat-thinking-text")!;
+    const tailText = text.lastElementChild!.firstChild;
+    feed(runtime, { type: "reasoning", data: "行\n\n" });
+    raf.mock.calls[1][0](0);
+    expect(text.textContent).toBe("首行\n半行\n\n");
+    expect(text.children[1].firstChild).toBe(tailText);
+    expect(tailText?.textContent).toBe("半行");
+    feed(runtime, { type: "reasoning", data: "末行\n" });
+    raf.mock.calls[2][0](0);
+    expect(Array.from(text.children, (line) => line.textContent)).toEqual(["首行", "半行", "", "末行", ""]);
+  });
+
   it("08 终态前最后一帧同步冲刷：未跑 rAF 时，done/stop/fail/首token折叠同步冲刷待写文本不丢最后一段", async () => {
     const { deps: deps1, runtime: rt1 } = await makeRuntime("问题1");
     const node1 = assistantNode(deps1);

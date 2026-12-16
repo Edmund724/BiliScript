@@ -1869,17 +1869,24 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         });
       }),
 
+    listPageHeaders: () =>
+      enqueue(() =>
+        withTx([SUBTITLE_IDB_STORE], "readonly", (tx) =>
+          collectCursor(tx.objectStore(SUBTITLE_IDB_STORE), undefined, normalizePageHeader)
+        )
+      ),
+
     listPageRecords: () =>
       enqueue(() =>
         withTx([SUBTITLE_IDB_STORE, SUBTITLE_TRACKS_IDB_STORE], "readonly", async (tx) => {
           const headers = await collectCursor(tx.objectStore(SUBTITLE_IDB_STORE), undefined, normalizePageHeader);
-          const idx = tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).index(SUBTITLE_TRACKS_INDEX_PAGE_ID);
-          const pages: SubtitlePageRecord[] = [];
-          for (const h of headers) {
-            const tracks = await collectCursor(idx, h.id, (v) => (isSubtitleTrackRow(v) ? v : null));
-            pages.push(assemblePageRecord(h, tracks));
-          }
-          return pages;
+          if (!headers.length) return [];
+          const tracks = new Map<string, SubtitleTrackRow[]>();
+          for (const header of headers) tracks.set(header.id, []);
+          await walkCursor(tx.objectStore(SUBTITLE_TRACKS_IDB_STORE), undefined, ({ value }) => {
+            if (isSubtitleTrackRow(value)) tracks.get(value.pageId)?.push(value);
+          });
+          return headers.map((header) => assemblePageRecord(header, tracks.get(header.id) ?? []));
         })
       ),
 

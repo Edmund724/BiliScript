@@ -111,7 +111,7 @@ describe("bilibili/host-adapter（BiliHostAdapter）", () => {
     const firstContainer = document.createElement("div");
     firstContainer.className = "bpx-player-container";
     document.body.appendChild(firstContainer);
-    await Promise.resolve();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
     expect(cb1).toHaveBeenCalledTimes(1);
     expect(cb2).toHaveBeenCalledTimes(1);
@@ -121,7 +121,6 @@ describe("bilibili/host-adapter（BiliHostAdapter）", () => {
     secondContainer.className = "bpx-player-container";
     firstContainer.remove();
     document.body.appendChild(secondContainer);
-    firstContainer.appendChild(document.createElement("i"));
     await Promise.resolve();
 
     secondContainer.appendChild(document.createElement("b"));

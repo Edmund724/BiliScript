@@ -19,10 +19,9 @@ import { watchLiveCredentialReady } from "../shared/live-credential-ready.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import {
-  DEFAULT_PLAYER_CONTAINER_SELECTOR,
   applyControlBarPlacement,
   isControlBarItemMounted,
-  observePlayerContainer,
+  observePlayerControls,
   resolveControlBarPlacement
 } from "../bilibili/player-control-mount.js";
 import { isYoutubeBroadcastRestricted, isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
@@ -538,16 +537,8 @@ function startControlBarRuntime(): void {
   contentEventBus.on("host:url-change", () => schedulePlayerControlBarSync(0), { signal: scope.signal });
   contentEventBus.on("clip:switch-start", () => schedulePlayerControlBarSync(0), { signal: scope.signal });
 
-  observePlayerContainer({
-    containerSelector: isYoutubeActiveSite()
-      ? YOUTUBE_PLAYER_SELECTORS
-      : DEFAULT_PLAYER_CONTAINER_SELECTOR,
-    containerObserveOptions: {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["style", "class"]
-    },
+  observePlayerControls({
+    youtubeSelectors: isYoutubeActiveSite() ? YOUTUBE_PLAYER_SELECTORS : undefined,
     signal: scope.signal,
     onMutations: () => {
       schedulePlayerControlBarSync(0);

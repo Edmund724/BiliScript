@@ -5,7 +5,6 @@ import {
   BILI_HOST_SELECTORS,
   LIVE_ROOM_PLAYER_HOST_SELECTOR,
   LIVE_ROOM_VIDEO_SELECTOR,
-  PLAYBACK_RATE_CONTAINER_SELECTOR,
   PLAYER_CONTROL_BAR_SELECTOR,
   PLAYER_PRIMARY_SELECTOR,
   PLAYER_SUBTITLE_CONTROL_ROOTS_SELECTOR,
@@ -30,7 +29,6 @@ export {
   BILI_HOST_SELECTORS,
   LIVE_ROOM_PLAYER_HOST_SELECTOR,
   LIVE_ROOM_VIDEO_SELECTOR,
-  PLAYBACK_RATE_CONTAINER_SELECTOR,
   PLAYER_CONTROL_BAR_SELECTOR,
   PLAYER_PRIMARY_SELECTOR,
   PLAYER_SUBTITLE_CONTROL_ROOTS_SELECTOR,
@@ -55,7 +53,7 @@ export interface HostObserverHandle {
 }
 
 export interface ObserveHostContainerOptions {
-  containerSelector?: string | readonly string[];
+  containerSelector?: string | readonly string[] | (() => Element | null);
   containerObserveOptions?: MutationObserverInit;
   onMutations: (records: MutationRecord[]) => void;
   onObserverChange?: (observer: MutationObserver | null) => void;
@@ -84,6 +82,7 @@ interface Subscription {
   onObserverChange?: (observer: MutationObserver | null) => void;
   target: Element | null;
   disposed: boolean;
+  waitDeadline?: number;
   signal?: AbortSignal;
   abortHandler?: () => void;
 }
@@ -184,7 +183,8 @@ function recordMatchesSubscription(
   return false;
 }
 
-function createContainerResolver(selector?: string | readonly string[]): () => Element | null {
+function createContainerResolver(selector: ObserveHostContainerOptions["containerSelector"]): () => Element | null {
+  if (typeof selector === "function") return selector;
   if (!selector) {
     return () => document.querySelector(PLAYER_PRIMARY_SELECTOR);
   }
@@ -215,40 +215,56 @@ export function createBiliHostAdapter(): BiliHostAdapter {
   const targetWatches = new Map<Element, TargetWatch>();
   const waitingSubscribers = new Set<Subscription>();
   let bodyObserver: MutationObserver | null = null;
+  let waitFrame = 0;
+  let waitTimer = 0;
+  let waitDelay = 32;
+
+  function scheduleWaitCheck(): void {
+    if (!waitingSubscribers.size || waitFrame) return;
+    waitFrame = window.requestAnimationFrame(checkWaitingContainers);
+  }
+
+  function checkWaitingContainers(): void {
+    waitFrame = 0;
+    window.clearTimeout(waitTimer);
+    for (const sub of [...waitingSubscribers]) {
+      if (sub.disposed || !sub.resolveContainer) continue;
+      const next = sub.resolveContainer();
+      if (!next) {
+        if (Date.now() >= (sub.waitDeadline ?? 0)) detachSubscription(sub);
+        continue;
+      }
+      waitingSubscribers.delete(sub);
+      attachToTarget(next, sub);
+      try {
+        sub.onMutations([]);
+      } catch {
+      }
+    }
+    teardownBodyObserverIfIdle();
+    if (waitingSubscribers.size) {
+      waitTimer = window.setTimeout(scheduleWaitCheck, waitDelay);
+      waitDelay = Math.min(waitDelay * 2, 500);
+    }
+  }
 
   function ensureBodyObserver(): MutationObserver | null {
     if (typeof MutationObserver === "undefined" || typeof document === "undefined" || !document.body) {
       return null;
     }
     if (!bodyObserver) {
-      bodyObserver = new MutationObserver(() => {
-        for (const sub of [...waitingSubscribers]) {
-          if (sub.disposed || !sub.resolveContainer) {
-            waitingSubscribers.delete(sub);
-            continue;
-          }
-          const nextContainer = sub.resolveContainer();
-          if (!nextContainer) {
-            continue;
-          }
-          waitingSubscribers.delete(sub);
-          const watch = attachToTarget(nextContainer, sub);
-          if (watch) {
-            try {
-              sub.onMutations([]);
-            } catch {
-            }
-          }
-        }
-        teardownBodyObserverIfIdle();
-      });
-      bodyObserver.observe(document.body, { childList: true, subtree: true });
+      bodyObserver = new MutationObserver(scheduleWaitCheck);
+      bodyObserver.observe(document.body, { childList: true });
     }
     return bodyObserver;
   }
 
   function teardownBodyObserverIfIdle(): void {
     if (waitingSubscribers.size === 0 && bodyObserver) {
+      if (waitFrame) window.cancelAnimationFrame(waitFrame);
+      window.clearTimeout(waitTimer);
+      waitFrame = 0;
+      waitDelay = 32;
       bodyObserver.disconnect();
       bodyObserver = null;
     }
@@ -260,13 +276,21 @@ export function createBiliHostAdapter(): BiliHostAdapter {
       targetWatches.delete(watch.target);
       return;
     }
-    const { init, key } = mergeObserveOptions(watch.subscribers);
+    const { init, key: optionsKey } = mergeObserveOptions(watch.subscribers);
+    const trackReplacement = [...watch.subscribers].some((sub) => sub.resolveContainer);
+    const key = optionsKey + (trackReplacement ? "|container" : "");
     if (key === watch.mergedKey) {
       return;
     }
     watch.mergedKey = key;
     watch.observer.disconnect();
     watch.observer.observe(watch.target, init);
+    if (trackReplacement) {
+      for (let parent = watch.target.parentElement; parent; parent = parent.parentElement) {
+        watch.observer.observe(parent, { childList: true });
+        if (parent === document.body) break;
+      }
+    }
   }
 
   function attachToTarget(target: Element, sub: Subscription): TargetWatch | null {
@@ -292,6 +316,10 @@ export function createBiliHostAdapter(): BiliHostAdapter {
             }
             if (detachedSub.resolveContainer) {
               bindContainerSubscription(detachedSub);
+              try {
+                detachedSub.onMutations([]);
+              } catch {
+              }
             } else {
               detachedSub.onObserverChange?.(null);
             }
@@ -299,11 +327,13 @@ export function createBiliHostAdapter(): BiliHostAdapter {
           return;
         }
 
+        const localRecords = records.filter((record) => target.contains(record.target));
+        if (!localRecords.length) return;
         for (const subscriber of [...currentWatch.subscribers]) {
           if (subscriber.disposed) {
             continue;
           }
-          const matched = records.filter((record) =>
+          const matched = localRecords.filter((record) =>
             recordMatchesSubscription(record, target, subscriber.options)
           );
           if (matched.length === 0) {
@@ -342,8 +372,10 @@ export function createBiliHostAdapter(): BiliHostAdapter {
     }
     const fallback = ensureBodyObserver();
     if (fallback) {
+      sub.waitDeadline = Date.now() + 10_000;
       waitingSubscribers.add(sub);
       sub.onObserverChange?.(fallback);
+      scheduleWaitCheck();
     }
   }
 

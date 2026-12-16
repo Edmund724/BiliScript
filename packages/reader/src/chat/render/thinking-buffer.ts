@@ -1,4 +1,5 @@
 import {
+  isTextNode,
   resolveNodeDocument,
   scheduleMigratingFrame,
   type MigratingFrameHandle,
@@ -10,7 +11,7 @@ export const THINKING_LINE_CLASS = "chat-thinking-line";
 
 export interface ThinkingDisplayState {
   text: string;
-  renderedText: string;
+  pendingText: string;
   lineNodes: HTMLDivElement[];
   scrollFrame: MigratingFrameHandle | null;
   pinned: boolean;
@@ -28,16 +29,23 @@ export interface ThinkingBufferController {
   cancelFrame: (textNode: Element | null) => void;
 }
 
-function rebuildThinkingLines(textNode: Element, nextText: string, lineNodes: HTMLDivElement[]): void {
-  lineNodes.length = 0;
-  if (nextText.length === 0) {
-    textNode.replaceChildren();
+function appendThinkingLines(textNode: Element, delta: string, lineNodes: HTMLDivElement[]): void {
+  const doc = resolveNodeDocument(textNode);
+  const lines = delta.split("\n");
+  const tail = lineNodes.at(-1);
+  const continuation = lines[0];
+  if (tail && continuation) {
+    if (isTextNode(tail.lastChild)) {
+      tail.lastChild.appendData(continuation);
+    } else {
+      tail.appendChild(doc.createTextNode(continuation));
+    }
+  }
+  if (tail && lines.length === 1) {
     return;
   }
-  const doc = resolveNodeDocument(textNode);
-  const lines = nextText.split("\n");
   const frag = doc.createDocumentFragment();
-  for (let i = 0; i < lines.length; i += 1) {
+  for (let i = tail ? 1 : 0; i < lines.length; i += 1) {
     if (i > 0) {
       frag.appendChild(doc.createTextNode("\n"));
     }
@@ -47,56 +55,35 @@ function rebuildThinkingLines(textNode: Element, nextText: string, lineNodes: HT
     frag.appendChild(lineEl);
     lineNodes.push(lineEl);
   }
-  textNode.replaceChildren(frag);
+  if (tail) {
+    textNode.appendChild(frag);
+  } else {
+    textNode.replaceChildren(frag);
+  }
 }
 
 export function renderThinkingTextLines(textNode: Element, raw: string): HTMLDivElement[] {
   const lineNodes: HTMLDivElement[] = [];
-  rebuildThinkingLines(textNode, raw, lineNodes);
+  if (raw) {
+    appendThinkingLines(textNode, raw, lineNodes);
+  } else {
+    textNode.replaceChildren();
+  }
   return lineNodes;
 }
 
 function flushThinkingText(textNode: Element, state: ThinkingDisplayState): void {
-  if (state.renderedText === state.text) {
+  const delta = state.pendingText;
+  if (!delta) {
     return;
   }
-  const prevText = state.renderedText;
-  const nextText = state.text;
-  const prevCount = state.lineNodes.length;
-
-  if (
-    prevText.length > 0 &&
-    prevCount > 0 &&
-    nextText.startsWith(prevText) &&
-    state.lineNodes[prevCount - 1]?.parentElement === textNode
-  ) {
-    const lines = nextText.split("\n");
-    if (lines.length >= prevCount) {
-      const tailEl = state.lineNodes[prevCount - 1];
-      const updatedTail = lines[prevCount - 1] ?? "";
-      if (tailEl && tailEl.textContent !== updatedTail) {
-        tailEl.textContent = updatedTail;
-      }
-      if (lines.length > prevCount) {
-        const doc = resolveNodeDocument(textNode);
-        const frag = doc.createDocumentFragment();
-        for (let i = prevCount; i < lines.length; i += 1) {
-          frag.appendChild(doc.createTextNode("\n"));
-          const lineEl = doc.createElement("div");
-          lineEl.className = THINKING_LINE_CLASS;
-          lineEl.textContent = lines[i] ?? "";
-          frag.appendChild(lineEl);
-          state.lineNodes.push(lineEl);
-        }
-        textNode.appendChild(frag);
-      }
-      state.renderedText = nextText;
-      return;
-    }
+  state.text += delta;
+  state.pendingText = "";
+  if (state.lineNodes.at(-1)?.parentElement !== textNode) {
+    state.lineNodes = renderThinkingTextLines(textNode, state.text);
+  } else {
+    appendThinkingLines(textNode, delta, state.lineNodes);
   }
-
-  rebuildThinkingLines(textNode, nextText, state.lineNodes);
-  state.renderedText = nextText;
 }
 
 export function createThinkingBufferController(deps: ThinkingBufferDeps): ThinkingBufferController {
@@ -160,7 +147,7 @@ export function createThinkingBufferController(deps: ThinkingBufferDeps): Thinki
     if (!state) {
       state = {
         text: "",
-        renderedText: "",
+        pendingText: "",
         lineNodes: [],
         scrollFrame: null,
         pinned: true,
@@ -182,9 +169,9 @@ export function createThinkingBufferController(deps: ThinkingBufferDeps): Thinki
           st.pinned = top + textNode.clientHeight >= textNode.scrollHeight - THINKING_NEAR_BOTTOM_PX;
         }
         st.lastTop = top;
-      });
+      }, { passive: true });
     }
-    state.text += String(text || "");
+    state.pendingText += String(text || "");
     scheduleThinkingScroll(textNode, state);
   }
 

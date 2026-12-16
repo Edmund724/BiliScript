@@ -344,14 +344,16 @@ describe("player-ai 启停守卫", () => {
     expect(windowAddSpy.mock.calls.some(([type]) => type === "resize")).toBe(true);
   });
 
-  it("body 回退观察器带 subtree：播放器深层挂载可发现", async () => {
+  it("无需观察 body 子树也能发现延后挂载的嵌套播放器", async () => {
+    const wrapper = document.createElement("div");
+    document.body.appendChild(wrapper);
     const observeSpy = vi.spyOn(MutationObserver.prototype, "observe");
     await loadContentScript({ enablePlayerAiQuickAction: true });
 
-    const bodyObserveCall = observeSpy.mock.calls.find(
-      ([target, options]) => target === document.body && options?.childList === true
-    );
-    expect(bodyObserveCall?.[1]).toMatchObject({ childList: true, subtree: true });
+    wrapper.innerHTML = '<div class="bpx-player-container"></div>';
+    await vi.advanceTimersByTimeAsync(40);
+    expect(wrapper.querySelector("#biliscript-player-ai-quick-action")).not.toBeNull();
+    expect(observeSpy.mock.calls.some(([target, options]) => target === document.body && options?.subtree)).toBe(false);
   });
 
   it("storage.onChanged：enablePlayerAiQuickAction true→false→true 正确启停", async () => {

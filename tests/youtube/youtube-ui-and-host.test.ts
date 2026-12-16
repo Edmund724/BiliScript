@@ -339,7 +339,7 @@ describe("YouTube script-button 挂载、明暗外观与 SPA 离开卸载", () =
     contentEventBus.emit("host:url-change", { url: YOUTUBE_HOME });
     expect(document.getElementById("biliscript-script-button")).toBeNull();
 
-    scriptBtnMod.removeScriptButton();
+    scriptBtnMod.disposeScriptButton();
   });
 
   it("Polymer 延迟水合出 #actions 时通过 MutationObserver 自动挂载按钮", async () => {
@@ -357,7 +357,7 @@ describe("YouTube script-button 挂载、明暗外观与 SPA 离开卸载", () =
       expect(document.getElementById("biliscript-script-button")).not.toBeNull();
     });
     expect(actions.contains(document.getElementById("biliscript-script-button"))).toBe(true);
-    scriptBtnMod.removeScriptButton();
+    scriptBtnMod.disposeScriptButton();
   });
 });
 
@@ -756,7 +756,7 @@ describe("YouTube 视频绑定、PageContext、独立窗口 SPA 换片保持与�
     expect(location.href).toBe(YOUTUBE_HOME);
     expect(location.href).not.toContain("biliscript_reader");
 
-    scriptBtnMod.removeScriptButton();
+    scriptBtnMod.disposeScriptButton();
   });
 
   it("无 biliscript_reader 参数的 YouTube /watch 在 bindNormalPageStateGuard 下打开阅读器异步等待期间保留 data-biliscript-reader-mode=1 且退出后清除", async () => {
@@ -805,7 +805,7 @@ describe("YouTube 视频绑定、PageContext、独立窗口 SPA 换片保持与�
     expect(document.documentElement.getAttribute("data-biliscript-reader-mode")).toBeNull();
     expect(document.body.getAttribute("data-biliscript-reader-mode")).toBeNull();
 
-    scriptBtnMod.removeScriptButton();
+    scriptBtnMod.disposeScriptButton();
   });
 });
 

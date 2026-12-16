@@ -113,26 +113,27 @@ export function joinSubtitleText(prev: string, next: string, lang?: string): str
     return a;
   }
 
+  return needsSubtitleSpace(a, b, lang) ? `${a} ${b}` : `${a}${b}`;
+}
+
+export function needsSubtitleSpace(a: string, b: string, lang?: string): boolean {
   if (LEADING_NO_SPACE_PUNCT_RE.test(b) || TRAILING_NO_SPACE_PUNCT_RE.test(a)) {
-    return `${a}${b}`;
+    return false;
   }
 
   const lastChar = a.charAt(a.length - 1);
   const firstChar = b.charAt(0);
 
   if (NO_SPACE_SCRIPT_RE.test(lastChar) || NO_SPACE_SCRIPT_RE.test(firstChar)) {
-    return `${a}${b}`;
+    return false;
   }
 
   const normalizedLang = String(lang ?? "").trim().toLowerCase();
   if (normalizedLang && normalizedLang !== "auto" && isNoSpaceLanguage(normalizedLang)) {
-    if (LATIN_TAIL_RE.test(lastChar) && LATIN_HEAD_RE.test(firstChar)) {
-      return `${a} ${b}`;
-    }
-    return `${a}${b}`;
+    return LATIN_TAIL_RE.test(lastChar) && LATIN_HEAD_RE.test(firstChar);
   }
 
-  return `${a} ${b}`;
+  return true;
 }
 
 export function countEffectiveChars(text: string): number {

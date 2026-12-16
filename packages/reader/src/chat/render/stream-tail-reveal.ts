@@ -37,7 +37,6 @@ export interface StreamTailRevealState {
 }
 
 export interface ApplyStreamTailRevealOptions {
-  tailText: string;
   stableCut: number;
   prevStableCut: number;
   deltaLength: number;
@@ -127,76 +126,6 @@ export function clearStreamTailReveal(
   state.lastPlainText = "";
   state.lastStableCut = -2;
   state.segments = [];
-}
-
-export function hasUnclosedStructuredMarkdown(tailText: string): boolean {
-  if (!tailText) {
-    return false;
-  }
-  const lines = tailText.split(/\r?\n/);
-  let openFenceChar = "";
-  let openFenceLen = 0;
-  const nonFenceLines: string[] = [];
-
-  for (const line of lines) {
-    const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
-    if (fenceMatch) {
-      const marker = fenceMatch[1] ?? "";
-      const rest = fenceMatch[2] ?? "";
-      const ch = marker[0] ?? "";
-      if (!openFenceChar && ch) {
-        if (ch !== "`" || !rest.includes("`")) {
-          openFenceChar = ch;
-          openFenceLen = marker.length;
-          continue;
-        }
-      } else if (ch === openFenceChar && marker.length >= openFenceLen && /^[ \t]*$/.test(rest)) {
-        openFenceChar = "";
-        openFenceLen = 0;
-        continue;
-      }
-    }
-    if (!openFenceChar) {
-      nonFenceLines.push(line);
-    }
-  }
-
-  if (openFenceChar) {
-    return true;
-  }
-
-  const prose = nonFenceLines.join("\n").replace(/`[^`]*`/g, "");
-  let dollarBlockCount = 0;
-  for (let i = 0; i < prose.length - 1; i += 1) {
-    if (prose[i] === "\\") {
-      i += 1;
-      continue;
-    }
-    if (prose[i] === "$" && prose[i + 1] === "$") {
-      dollarBlockCount += 1;
-      i += 1;
-    }
-  }
-  if (dollarBlockCount % 2 === 1) {
-    return true;
-  }
-
-  let openDisplayBracket = 0;
-  for (let i = 0; i < prose.length - 1; i += 1) {
-    if (prose[i] === "\\") {
-      const next = prose[i + 1];
-      if (next === "[") {
-        openDisplayBracket += 1;
-        i += 1;
-      } else if (next === "]") {
-        openDisplayBracket = Math.max(0, openDisplayBracket - 1);
-        i += 1;
-      } else if (next === "\\") {
-        i += 1;
-      }
-    }
-  }
-  return openDisplayBracket > 0;
 }
 
 function hasActiveSelectionInside(tailEl: HTMLElement): boolean {
@@ -315,7 +244,7 @@ export function applyStreamTailReveal(
     return;
   }
 
-  if (hasUnclosedStructuredMarkdown(opts.tailText) || hasActiveSelectionInside(tailEl)) {
+  if (tailEl.querySelector("[data-streaming-open]") || hasActiveSelectionInside(tailEl)) {
     state.lastPlainText = "";
     state.lastStableCut = opts.stableCut;
     state.segments = [];

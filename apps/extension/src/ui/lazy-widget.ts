@@ -50,16 +50,17 @@ export function hydrateWidget(
   if (pendingBlocks.length === 0) {
     return;
   }
-  onActiveHostChange(handleWidgetHostChange);
   viewportHydrator.schedule(pendingBlocks);
 }
 
 export function resetWidgetHydratorForTests(): void {
   viewportHydrator.reset();
+  stopHostWatch();
+  stopHostWatch = onActiveHostChange(handleWidgetHostChange);
 }
 
 const handleWidgetHostChange = ({ doc }: { doc: Document }): void => {
   hydrateWidget(doc);
 };
 
-onActiveHostChange(handleWidgetHostChange);
+let stopHostWatch = onActiveHostChange(handleWidgetHostChange);

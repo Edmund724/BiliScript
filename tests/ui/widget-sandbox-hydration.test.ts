@@ -974,6 +974,7 @@ describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆
     triggerObserversFor(blocks[2]!, false);
 
     setRect(blocks[0]!, 80);
+    const listenerCount = globalThis.__BILISCRIPT_ACTIVE_HOST__?.listeners.size;
     blocks[0]!.querySelector<HTMLButtonElement>(".biliscript-md-widget-wake-btn")!.click();
 
     expect(countMountedWidgets()).toBe(3);
@@ -998,6 +999,7 @@ describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆
     setRect(blocks[2]!, 120);
     triggerObserversFor(blocks[2]!, true);
 
+    expect(globalThis.__BILISCRIPT_ACTIVE_HOST__?.listeners.size).toBe(listenerCount);
     expect(blocks[2]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("loading");
     expect(blocks[2]!.querySelector<HTMLIFrameElement>("iframe")?.style.height).toBe("210px");
     expect(blocks[1]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("hibernated");

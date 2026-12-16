@@ -42,7 +42,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   if (loadedScriptButton) {
-    loadedScriptButton.removeScriptButton();
+    loadedScriptButton.disposeScriptButton();
     const { disposeEnhancedSubtitleControl } = await import(
       "../../apps/extension/src/bilibili/enhanced-subtitle-control.js"
     );
@@ -458,7 +458,7 @@ describe("script-button 幂等与自查", () => {
   });
 
   it("健康态自查零扫描：按钮就位时一拍只 getElementById 一次，不寻锚", async () => {
-    document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
+    document.body.innerHTML = `${makeToolbarHtml()}${makePlayerHtml()}<video src="blob:test"></video>`;
 
     await loadModule();
 
@@ -505,7 +505,7 @@ describe("script-button 失锚期事件化（02）", () => {
     ).toBe(true);
   });
 
-  it("宿主晚出现：稳定祖先观察器微任务感知，0ms 落①位不等 200ms 节拍", async () => {
+  it("宿主晚出现时在下一帧落①位，不等 200ms 节拍", async () => {
     document.body.innerHTML = `${makePlayerHtml()}<video src="blob:test"></video>`;
 
     await loadModule();
@@ -522,7 +522,7 @@ describe("script-button 失锚期事件化（02）", () => {
     host.appendChild(right);
     document.body.appendChild(host);
 
-    await vi.advanceTimersByTimeAsync(0);
+    vi.advanceTimersToNextFrame();
 
     const button = document.getElementById("biliscript-script-button")!;
     expect(button).not.toBeNull();

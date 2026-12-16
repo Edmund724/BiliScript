@@ -1,12 +1,10 @@
 import {
   BILI_HOST_SELECTORS,
-  PLAYER_PRIMARY_SELECTOR,
   biliHostAdapter,
   querySelectorFallback,
   type HostObserverHandle
 } from "./host-adapter.js";
-
-export const DEFAULT_PLAYER_CONTAINER_SELECTOR = PLAYER_PRIMARY_SELECTOR;
+import { contentEventBus } from "../shared/content-event-bus.js";
 
 const LIVE_ROOM_EXT_NODES_SELECTOR = BILI_HOST_SELECTORS.liveRoomExtNodes;
 const QUALITY_LABEL_PATTERN = /清晰度|4K|1080P|720P|480P|360P|超清|高清|高码率/i;
@@ -73,16 +71,6 @@ export interface ResolveControlBarPlacementOptions {
   fallbackToHost?: boolean;
   allowDocumentFallback?: boolean;
 }
-
-export interface ObservePlayerContainerOptions {
-  containerSelector?: string | readonly string[];
-  containerObserveOptions?: MutationObserverInit;
-  onMutations: (records: MutationRecord[]) => void;
-  onObserverChange?: (observer: MutationObserver | null) => void;
-  signal?: AbortSignal;
-}
-
-export type PlayerContainerObserverHandle = HostObserverHandle;
 
 export function findControlBottomRightNode(
   host?: ParentNode | null,
@@ -229,16 +217,54 @@ export function applyControlBarPlacement(node: Node, placement: ControlBarPlacem
   }
 }
 
-export function observePlayerContainer(
-  options: ObservePlayerContainerOptions
-): PlayerContainerObserverHandle {
-  return biliHostAdapter.observeContainer({
-    containerSelector: options.containerSelector ?? DEFAULT_PLAYER_CONTAINER_SELECTOR,
-    ...(options.containerObserveOptions !== undefined
-      ? { containerObserveOptions: options.containerObserveOptions }
-      : {}),
-    onMutations: options.onMutations,
-    ...(options.onObserverChange !== undefined ? { onObserverChange: options.onObserverChange } : {}),
-    ...(options.signal !== undefined ? { signal: options.signal } : {})
-  });
+export const observePlayerContainer = biliHostAdapter.observeContainer;
+
+export function observePlayerControls(options: {
+  youtubeSelectors?: readonly string[] | undefined;
+  signal: AbortSignal;
+  onMutations: (records: MutationRecord[]) => void;
+  onObserverChange?: (observer: MutationObserver | null) => void;
+  floatingAction?: string;
+}): void {
+  const { signal, onMutations, youtubeSelectors, floatingAction } = options;
+  let player: HostObserverHandle | undefined;
+  let controls: HostObserverHandle | undefined;
+
+  function bind(): void {
+    player?.disconnect();
+    controls?.disconnect();
+    player = biliHostAdapter.observeContainer({
+      containerSelector: youtubeSelectors ?? BILI_HOST_SELECTORS.playerPrimary,
+      containerObserveOptions: {
+        attributes: true,
+        attributeFilter: ["class", "data-screen"],
+        childList: Boolean(floatingAction)
+      },
+      ...(options.onObserverChange && { onObserverChange: options.onObserverChange }),
+      signal,
+      onMutations: (records) => {
+        if (!records.length || records.some((record) =>
+          record.type === "attributes" ||
+          Array.from(record.removedNodes).some((node) =>
+            node instanceof HTMLElement && node.dataset.biliscriptExtensionNode === floatingAction
+          )
+        )) onMutations(records);
+      }
+    });
+    controls = biliHostAdapter.observeContainer({
+      containerSelector: youtubeSelectors ? ".ytp-right-controls" : BILI_HOST_SELECTORS.playerControlBottomRight,
+      containerObserveOptions: { childList: true },
+      signal,
+      onMutations
+    });
+  }
+
+  function rebind(): void {
+    bind();
+    onMutations([]);
+  }
+
+  bind();
+  contentEventBus.on("host:url-change", rebind, { signal });
+  document.addEventListener("loadedmetadata", rebind, { capture: true, signal });
 }

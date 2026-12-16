@@ -290,6 +290,14 @@ function makeToolbarHtml() {
 }
 
 describe("工具栏载荷与页内 文摘按钮的进入事务等价", () => {
+  let disposeButton: (() => void) | undefined;
+
+  async function loadPageButton(): Promise<void> {
+    const lazy = await import("../../apps/extension/src/ui/lazy-script-button.js");
+    await lazy.loadScriptButton();
+    disposeButton = (await import("../../apps/extension/src/ui/script-button.js")).disposeScriptButton;
+  }
+
   beforeEach(() => {
     resetModuleState();
     setLocationUrl(NORMAL_PAGE_URL);
@@ -298,6 +306,8 @@ describe("工具栏载荷与页内 文摘按钮的进入事务等价", () => {
   });
 
   afterEach(() => {
+    disposeButton?.();
+    disposeButton = undefined;
     document.body.innerHTML = "";
   });
 
@@ -324,8 +334,7 @@ describe("工具栏载荷与页内 文摘按钮的进入事务等价", () => {
 
     const handler = await import("../../apps/extension/src/entry/message-handler.js");
     handler.bindRuntimeEvents();
-    const lazy = await import("../../apps/extension/src/ui/lazy-script-button.js");
-    await lazy.loadScriptButton();
+    await loadPageButton();
 
     const button = document.getElementById("biliscript-script-button");
     expect(button).not.toBeNull();
@@ -345,8 +354,7 @@ describe("工具栏载荷与页内 文摘按钮的进入事务等价", () => {
     shellMocks.enterReaderShell.mockRejectedValueOnce(new Error("enter failed"));
     const handler = await import("../../apps/extension/src/entry/message-handler.js");
     handler.bindRuntimeEvents();
-    const lazy = await import("../../apps/extension/src/ui/lazy-script-button.js");
-    await lazy.loadScriptButton();
+    await loadPageButton();
     const button = document.getElementById("biliscript-script-button") as HTMLButtonElement;
 
     button.click();

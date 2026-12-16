@@ -38,14 +38,12 @@ describe("@ 引用查询检测、四类资产收集与静态 system 前缀保活
       currentBvid: "BV1curr123456",
       currentCid: "1001",
       currentPageIndex: 1,
-      listPageRecords: async () => [
+      listPageHeaders: async () => [
         {
           id: "BV1curr123456:1001",
           bvid: "BV1curr123456",
           cid: "1001",
-          rawTracks: { r: { trackKey: "r", items: [{ from: 0, to: 1, content: "curr" }], updatedAt: 10 } },
-          segmentedTracks: {},
-          translatedTracks: {},
+          trackIndex: { "BV1curr123456:1001::raw::r": 100 },
           estimatedBytes: 100,
           createdAt: 10,
           updatedAt: 10,
@@ -55,9 +53,7 @@ describe("@ 引用查询检测、四类资产收集与静态 system 前缀保活
           id: "BV1hist123456:2002",
           bvid: "BV1hist123456",
           cid: "2002",
-          rawTracks: { r: { trackKey: "r", items: [{ from: 0, to: 1, content: "hist" }], updatedAt: 20 } },
-          segmentedTracks: {},
-          translatedTracks: {},
+          trackIndex: { "BV1hist123456:2002::raw::r": 100 },
           estimatedBytes: 100,
           createdAt: 20,
           updatedAt: 20,

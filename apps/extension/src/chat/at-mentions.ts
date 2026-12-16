@@ -10,11 +10,12 @@ import {
   YOUTUBE_UNIT_CID,
   type SiteId
 } from "@biliscript/reader/shared/site";
-import type {
-  ConversationMetaRecord,
-  NoteHighlightBucketRecord,
-  SubtitlePageRecord
-} from "../subtitle/idb-store.js";
+import {
+  hasSubtitleTrackTier,
+  type ConversationMetaRecord,
+  type NoteHighlightBucketRecord,
+  type SubtitlePageHeaderRecord
+} from "../subtitle/idb-leaf.js";
 import { detectLeadingSlashQuery } from "./slash-skills.js";
 
 export type AtMentionCategory = "cached-video" | "highlights" | "open-tab" | "bili-part";
@@ -52,7 +53,7 @@ export interface CollectAtMentionCandidatesDeps {
   currentPageIndex?: number;
   currentTitle?: string;
   subtitleSegmentationStrategy?: string;
-  listPageRecords?: () => Promise<SubtitlePageRecord[]>;
+  listPageHeaders?: () => Promise<SubtitlePageHeaderRecord[]>;
   listConversationMetas?: () => Promise<ConversationMetaRecord[]>;
   listNoteHighlights?: () => Promise<NoteHighlightBucketRecord[]>;
   listOpenTabs?: () => Promise<AgentBridgeTabSnapshot[]>;
@@ -262,7 +263,7 @@ export async function collectAtMentionCandidates(
   deps: CollectAtMentionCandidatesDeps
 ): Promise<AtMentionItem[]> {
   const [pages, conversations, highlights, openTabs, biliParts] = await Promise.all([
-    deps.listPageRecords ? deps.listPageRecords().catch(() => [] as SubtitlePageRecord[]) : Promise.resolve([]),
+    deps.listPageHeaders?.().catch(() => []) ?? [],
     deps.listConversationMetas ? deps.listConversationMetas().catch(() => [] as ConversationMetaRecord[]) : Promise.resolve([]),
     deps.listNoteHighlights ? deps.listNoteHighlights().catch(() => [] as NoteHighlightBucketRecord[]) : Promise.resolve([]),
     deps.listOpenTabs ? deps.listOpenTabs().catch(() => [] as AgentBridgeTabSnapshot[]) : Promise.resolve([]),
@@ -428,8 +429,8 @@ export async function collectAtMentionCandidates(
   const sortedPages = pages.slice().sort((a, b) => Number(b.lastUsed || b.updatedAt || 0) - Number(a.lastUsed || a.updatedAt || 0));
   for (const page of sortedPages) {
     const hasTracks =
-      Object.keys(page.rawTracks || {}).length > 0 ||
-      (!strategyOff && Object.keys(page.segmentedTracks || {}).length > 0);
+      hasSubtitleTrackTier(page, "raw") ||
+      (!strategyOff && hasSubtitleTrackTier(page, "segmented"));
     if (!hasTracks) continue;
     const site: SiteId = isEncodedYoutubeStorageBvid(page.bvid) || page.cid === YOUTUBE_UNIT_CID ? "youtube" : "bilibili";
     if (isSameVideoIdentity({ site, bvid: page.bvid, cid: page.cid }, currentIdentity)) {

@@ -128,7 +128,7 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
   let rootResizeObserver: ResizeObserver | null = null;
   let observedRoot: HTMLElement | null = null;
   const overlayScope = createDisposableContext();
-  let mountObserverHandle: HostObserverHandle | null = null;
+  let mountObserver: HostObserverHandle | null = null;
   let mountSyncQueued = false;
   let disposed = false;
 
@@ -140,7 +140,7 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
     const fullscreenHost = getFullscreenHost();
     if (fullscreenHost) return fullscreenHost;
     const playerHost = deps.getPlayerHost();
-    if (playerHost) {
+    if (playerHost?.isConnected) {
       return resolveBpxPlayerContainer(playerHost) || playerHost;
     }
     return document.querySelector<HTMLElement>(BILI_HOST_SELECTORS.playerBpxContainer) || document.body;
@@ -152,13 +152,34 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
 
   function observeHostResize(host: HTMLElement): void {
     if (observedHost === host) return;
-    hostResizeObserver?.disconnect();
-    hostResizeObserver = null;
+    disconnectMountHost();
     observedHost = host;
+    mountObserver = biliHostAdapter.observeContainer({
+      containerSelector: () => {
+        const player = getMountHost();
+        return player === document.body ? null : player;
+      },
+      containerObserveOptions: { attributes: true, attributeFilter: ["class", "data-screen"], childList: true },
+      signal: overlayScope.signal,
+      onMutations: (records) => {
+        if (!records.length || records.some((record) => record.type === "attributes") ||
+            rootEl?.parentElement !== host || miniCapsuleEl?.parentElement !== host) {
+          scheduleMountSync();
+        }
+      }
+    });
     if (typeof ResizeObserver !== "undefined") {
       hostResizeObserver = new ResizeObserver(scheduleMountSync);
       hostResizeObserver.observe(host);
     }
+  }
+
+  function disconnectMountHost(): void {
+    mountObserver?.disconnect();
+    mountObserver = null;
+    hostResizeObserver?.disconnect();
+    hostResizeObserver = null;
+    observedHost = null;
   }
 
   function observeRootResize(overlay: HTMLElement): void {
@@ -180,11 +201,7 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
     if (disposed || !rootEl || typeof document === "undefined") return;
     const host = getMountHost();
     if (!rootEl.isConnected && !host.isConnected) {
-      mountObserverHandle?.disconnect();
-      mountObserverHandle = null;
-      hostResizeObserver?.disconnect();
-      hostResizeObserver = null;
-      observedHost = null;
+      disconnectMountHost();
       return;
     }
     observeHostResize(host);
@@ -213,15 +230,6 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
     queueMicrotask(() => {
       mountSyncQueued = false;
       syncMountedHost();
-    });
-  }
-
-  function observeMountHost(): void {
-    if (mountObserverHandle || disposed || typeof document === "undefined" || !document.body) return;
-    mountObserverHandle = biliHostAdapter.observeElement(document.body, {
-      observeOptions: { childList: true, subtree: true },
-      signal: overlayScope.signal,
-      onMutations: scheduleMountSync
     });
   }
 
@@ -291,7 +299,6 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
   function ensureMounted(): HTMLElement {
     const host = getMountHost();
     if (rootEl) {
-      observeMountHost();
       syncMountedHost();
       return rootEl;
     }
@@ -308,7 +315,6 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
         miniCapsuleMicIconEl = miniCapsuleEl.querySelector(".live-overlay-mini-mic-icon, svg");
       }
       bindDomReferences(rootEl);
-      observeMountHost();
       observeHostResize(host);
       observeRootResize(rootEl);
       return rootEl;
@@ -445,7 +451,6 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
     bindEvents(overlay);
     bindCapsuleEvents(miniCapsule);
     glassLens.observeResize(overlay);
-    observeMountHost();
     observeHostResize(host);
     observeRootResize(overlay);
     return overlay;
@@ -1265,11 +1270,7 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
     if (interpretNoticeTimer !== null) clearTimeout(interpretNoticeTimer);
     interpretNoticeTimer = null;
     interpretNoticeEl = null;
-    mountObserverHandle?.disconnect();
-    mountObserverHandle = null;
-    hostResizeObserver?.disconnect();
-    hostResizeObserver = null;
-    observedHost = null;
+    disconnectMountHost();
     rootResizeObserver?.disconnect();
     rootResizeObserver = null;
     observedRoot = null;

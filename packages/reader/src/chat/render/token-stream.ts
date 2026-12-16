@@ -204,7 +204,6 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
     if (state.tailEl) {
       if (deps.isSmoothStream()) {
         applyStreamTailReveal(state.tailEl, state.reveal, {
-          tailText: session.tailText,
           stableCut: session.stableCut,
           prevStableCut,
           deltaLength: delta.length

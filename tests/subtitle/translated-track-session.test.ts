@@ -400,6 +400,52 @@ describe("TranslatedTrackSession deepened interface", () => {
     await pending;
   });
 
+  it("慢提交期间乱序到达的译文即时可查，只提交最新预览且终态覆盖预览", async () => {
+    let emit!: NonNullable<TranslatedTrackTranslateInput["onCueReady"]>;
+    let finish!: (result: TranslateSubtitleTrackResult) => void;
+    let release!: () => void;
+    let entered!: () => void;
+    const firstAccept = new Promise<void>((resolve) => { entered = resolve; });
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const accepted: string[][] = [];
+    const session = createTranslatedTrackSession(
+      {
+        bvid: "BV1session01",
+        cid: "100",
+        primaryItems: [{ from: 0, to: 4, content: "hello" }, { from: 60, to: 64, content: "world" }],
+        source: resolveTranslatedTrackSource({ isAsrSource: true }, "zh")
+      },
+      {
+        loadCustomCache: async () => [{ from: 60, to: 64, content: "后片" }],
+        translateTrack: async (input) => {
+          emit = input.onCueReady!;
+          return new Promise<TranslateSubtitleTrackResult>((resolve) => { finish = resolve; });
+        },
+        acceptSecondary: async ({ body }) => {
+          accepted.push(body.map((item) => item.content));
+          entered();
+          await blocked;
+        }
+      }
+    );
+    await session.hydrate({ mode: "cache-only", acceptOnHit: false });
+    const pending = session.translateChunk({ chunkIndex: 0, chunkFromSec: 0, chunkToSec: 60 });
+    const preview = (from: number, translation: string) => emit({
+      startIndex: from, endIndex: from, from, to: from + 1, text: "word", translation
+    });
+    preview(3, "三");
+    await firstAccept;
+    preview(0, "零");
+    preview(3, "新三");
+    expect(session.querySecondaryLine(3.5)).toBe("新三");
+    release();
+    await session.flush();
+    expect(accepted).toEqual([["三", "后片"], ["零", "新三", "后片"]]);
+    finish(asTrackResult([{ from: 0, to: 4, content: "终态" }]));
+    await pending;
+    expect(accepted.at(-1)).toEqual(["终态", "后片"]);
+  });
+
   it("invalidateChunk 与 setPrimaryChunk 递增修订版，拦截旧版流式与完成写入", async () => {
     let emitCue!: NonNullable<TranslatedTrackTranslateInput["onCueReady"]>;
     let resolveFirst!: (result: TranslateSubtitleTrackResult) => void;

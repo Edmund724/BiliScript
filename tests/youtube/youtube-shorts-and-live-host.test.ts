@@ -92,12 +92,12 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
   afterEach(async () => {
     const { setShortsOverlaySessionEnabled } = await import("../../apps/extension/src/live/player-interpret.js");
     const { stopReadingViewSync } = await import("../../apps/extension/src/reader/sync.js");
-    const { removeScriptButton } = await import("../../apps/extension/src/ui/script-button.js");
+    const { disposeScriptButton } = await import("../../apps/extension/src/ui/script-button.js");
     const { stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
     const { stopPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
     setShortsOverlaySessionEnabled(false);
     stopReadingViewSync();
-    removeScriptButton();
+    disposeScriptButton();
     stopPlayerControlBar();
     stopPlayerAiQuickAction();
     setTestUrl(NORMAL_PAGE_URL);

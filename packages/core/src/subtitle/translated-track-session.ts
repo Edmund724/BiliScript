@@ -294,7 +294,7 @@ export interface TranslatedTrackSessionDepsCore<
   loadCustomCache?: (cacheKey: string) => Promise<unknown[] | null>;
   saveCustomCache?: (cacheKey: string, items: SubtitleBodyItem[]) => Promise<unknown>;
   onStreamingUpdate?: (update: {
-    items: SubtitleBodyItem[];
+    items: readonly SubtitleBodyItem[];
     cue: { from: number; to: number; content: string };
   }) => void;
   onAfterStreamingAccept?: () => void;
@@ -492,17 +492,10 @@ function getTranslatableSpeechItems(items: readonly SubtitleBodyItem[]): Subtitl
 
 function isChunkSpeechCovered(
   chunkPrimaryItems: readonly SubtitleBodyItem[],
-  secondaryItems: readonly SubtitleBodyItem[]
+  alignment: SecondaryAlignment
 ): boolean {
   const speechItems = getTranslatableSpeechItems(chunkPrimaryItems);
-  if (speechItems.length === 0) {
-    return true;
-  }
-  if (secondaryItems.length === 0) {
-    return false;
-  }
-  const alignment = buildSecondaryAlignment(secondaryItems);
-  return speechItems.every((item) => Boolean(alignment.query({ from: item.from, to: item.to })));
+  return speechItems.every((item) => Boolean(alignment.query(item)));
 }
 
 function computeItemsRange(
@@ -597,19 +590,25 @@ export function createTranslatedTrackSessionCore<
   const primaryByChunk = new Map<number, SubtitleBodyItem[]>();
   const primaryRevisionByChunk = new Map<number, number>();
   const completedSecondaryByChunk = new Map<number, SubtitleBodyItem[]>();
-  const streamingCuesByChunk = new Map<number, Map<string, SubtitleBodyItem>>();
+  const streamingCuesByChunk = new Map<number, {
+    cues: Map<string, SubtitleBodyItem>;
+    sorted: SubtitleBodyItem[] | null;
+  }>();
   const doneChunks = new Set<number>();
 
+  let displayChunkOrder: number[] | null = null;
   let cachedDisplaySecondary: SubtitleBodyItem[] | null = null;
   let cachedSecondaryAlignment: SecondaryAlignment | null = null;
   let hasUnflushedStreamingCues = false;
   let persistenceLockedForMixedFallback = false;
   let persistQueue: Promise<void> = Promise.resolve();
+  let pendingPreview: Promise<void> | null = null;
   let needsColdStartProtocolCalibration =
     !Array.isArray(options.primaryItems) ||
     getTranslatableSpeechItems(options.primaryItems).length === 0;
 
-  function invalidateSecondaryCache(): void {
+  function invalidateSecondaryCache(chunksChanged = true): void {
+    if (chunksChanged) displayChunkOrder = null;
     cachedDisplaySecondary = null;
     cachedSecondaryAlignment = null;
   }
@@ -722,34 +721,37 @@ export function createTranslatedTrackSessionCore<
     return options.isStale?.() === true;
   }
 
-  function collectCompletedSecondary(): SubtitleBodyItem[] {
-    return Array.from(completedSecondaryByChunk.entries())
-      .sort(([a], [b]) => a - b)
-      .flatMap(([, items]) => items)
-      .sort((a, b) => Number(a.from) - Number(b.from));
+  function collectSecondary(mode: "display" | "completed"): SubtitleBodyItem[] {
+    const indices = mode === "display" && displayChunkOrder
+      ? displayChunkOrder
+      : Array.from(completedSecondaryByChunk.keys());
+    if (mode === "display" && !displayChunkOrder) {
+      for (const idx of streamingCuesByChunk.keys()) {
+        if (!completedSecondaryByChunk.has(idx)) indices.push(idx);
+      }
+      displayChunkOrder = indices.sort((a, b) => a - b);
+    } else if (mode === "completed") {
+      indices.sort((a, b) => a - b);
+    }
+    const merged: SubtitleBodyItem[] = [];
+    let crossesBoundary = false;
+    for (const idx of indices) {
+      const streaming = mode === "display" && streamingCuesByChunk.get(idx);
+      let items = completedSecondaryByChunk.get(idx);
+      if (streaming) {
+        streaming.sorted ??= Array.from(streaming.cues.values()).sort((a, b) => a.from - b.from);
+        items = streaming.sorted;
+      }
+      if (!items?.length) continue;
+      const last = merged.at(-1);
+      if (last && items[0] && last.from > items[0].from) crossesBoundary = true;
+      merged.push(...items);
+    }
+    return crossesBoundary ? merged.sort((a, b) => a.from - b.from) : merged;
   }
 
   function getDisplaySecondary(): SubtitleBodyItem[] {
-    if (cachedDisplaySecondary !== null) {
-      return cachedDisplaySecondary;
-    }
-    const merged: SubtitleBodyItem[] = [];
-    const allChunks = new Set<number>([
-      ...completedSecondaryByChunk.keys(),
-      ...streamingCuesByChunk.keys()
-    ]);
-    for (const idx of Array.from(allChunks).sort((a, b) => a - b)) {
-      const streaming = streamingCuesByChunk.get(idx);
-      if (streaming && streaming.size > 0) {
-        merged.push(...streaming.values());
-      } else {
-        const completed = completedSecondaryByChunk.get(idx);
-        if (completed) {
-          merged.push(...completed);
-        }
-      }
-    }
-    cachedDisplaySecondary = sortSubtitleItemsByFrom(merged);
+    cachedDisplaySecondary ??= collectSecondary("display");
     return cachedDisplaySecondary;
   }
 
@@ -766,14 +768,13 @@ export function createTranslatedTrackSessionCore<
     return Array.isArray(raw) ? sortSubtitleItemsByFrom(raw.filter(isUsableSubtitleItem)) : [];
   }
 
-  function seedSecondaryInternal(items: readonly unknown[]): SubtitleBodyItem[] {
+  function seedSecondaryInternal(sorted: SubtitleBodyItem[]): void {
     completedSecondaryByChunk.clear();
     streamingCuesByChunk.clear();
     doneChunks.clear();
     hasUnflushedStreamingCues = false;
     invalidateSecondaryCache();
 
-    const sorted = sortSubtitleItemsByFrom(items.filter(isUsableSubtitleItem));
     for (const item of sorted) {
       const idx = chunkIndexForTimeSec(item.from);
       const list = completedSecondaryByChunk.get(idx);
@@ -783,13 +784,15 @@ export function createTranslatedTrackSessionCore<
         completedSecondaryByChunk.set(idx, [item]);
       }
     }
+    const alignment = buildSecondaryAlignment(sorted);
     for (const idx of completedSecondaryByChunk.keys()) {
       const primaryChunkItems = primaryByChunk.get(idx);
-      if (!primaryChunkItems || isChunkSpeechCovered(primaryChunkItems, sorted)) {
+      if (!primaryChunkItems || isChunkSpeechCovered(primaryChunkItems, alignment)) {
         doneChunks.add(idx);
       }
     }
-    return sorted;
+    cachedDisplaySecondary = sorted;
+    cachedSecondaryAlignment = alignment;
   }
 
   async function acceptCurrentSecondaryInternal(): Promise<void> {
@@ -860,6 +863,25 @@ export function createTranslatedTrackSessionCore<
     });
     persistQueue = next;
     return next;
+  }
+
+  function enqueuePreview(chunkIndex: number): void {
+    if (pendingPreview === persistQueue) return;
+    const preview = enqueuePersist(async () => {
+      if (preview !== persistQueue) return;
+      pendingPreview = null;
+      if (streamingCuesByChunk.size === 0) return;
+      await acceptCurrentSecondaryInternal();
+      if (!isStale()) deps.onAfterStreamingAccept?.();
+    });
+    pendingPreview = preview;
+    void preview.catch((err) => {
+      warnUnlessStaleRun(
+        "[BILISCRIPT] failed to accept streaming secondary subtitle",
+        { bvid, cid, chunkIndex },
+        err
+      );
+    });
   }
 
   async function persistSecondarySnapshot(
@@ -1157,7 +1179,10 @@ export function createTranslatedTrackSessionCore<
       if (sortedItems.length > 0) {
         calibrateColdStartProtocolIfNeeded(getPrimaryItems());
       }
-      if (doneChunks.has(chunkIndex) && !isChunkSpeechCovered(sortedItems, collectCompletedSecondary())) {
+      if (
+        doneChunks.has(chunkIndex) &&
+        !isChunkSpeechCovered(sortedItems, buildSecondaryAlignment(collectSecondary("completed")))
+      ) {
         doneChunks.delete(chunkIndex);
       }
     },
@@ -1252,9 +1277,8 @@ export function createTranslatedTrackSessionCore<
 
       const revisionAtStart = primaryRevisionByChunk.get(chunkIndex) ?? 0;
       const allPrimary = getPrimaryItems();
-      const completedSecondary = collectCompletedSecondary();
       const previousLines = runtime.extractPreviousLines
-        ? runtime.extractPreviousLines(allPrimary, completedSecondary, chunkFromSec, 2)
+        ? runtime.extractPreviousLines(allPrimary, collectSecondary("completed"), chunkFromSec, 2)
         : [];
       const resolvedGlossary = baseContext?.glossary ?? activeGlossary;
       const chunkL1 =
@@ -1318,54 +1342,34 @@ export function createTranslatedTrackSessionCore<
             if (!text || !(cue.to > cue.from)) {
               return;
             }
-            let cueMap = streamingCuesByChunk.get(chunkIndex);
-            if (!cueMap) {
-              cueMap = new Map<string, SubtitleBodyItem>();
-              streamingCuesByChunk.set(chunkIndex, cueMap);
+            let streaming = streamingCuesByChunk.get(chunkIndex);
+            invalidateSecondaryCache(!streaming);
+            if (!streaming) {
+              streaming = { cues: new Map(), sorted: null };
+              streamingCuesByChunk.set(chunkIndex, streaming);
             }
             const cueItem: SubtitleBodyItem = {
               from: cue.from,
               to: cue.to,
               content: text
             };
-            cueMap.set(buildCueDedupeKey(cue), cueItem);
-            invalidateSecondaryCache();
+            streaming.cues.set(buildCueDedupeKey(cue), cueItem);
+            streaming.sorted = null;
 
-            const previewBody = getDisplaySecondary().slice();
-            if (previewBody.length > 0) {
-              hasUnflushedStreamingCues = true;
-              if (bvid && cid && !persistenceLockedForMixedFallback) {
-                storage.scheduleWrite({
-                  bvid,
-                  cid,
-                  sourceTrackKey: sourceKey,
-                  targetLang: canonicalTargetLang,
-                  translationSig,
-                  mode: protocolMode,
-                  items: previewBody
-                });
-              }
-              deps.onStreamingUpdate?.({ items: previewBody, cue: cueItem });
-              void enqueuePersist(async () => {
-                if (commitSecondary) {
-                  await commitSecondary({
-                    body: previewBody,
-                    subtitleId: slotId,
-                    subtitleUrl: "",
-                    ...(runId !== undefined ? { runId } : {})
-                  });
-                }
-                if (!isStale()) {
-                  deps.onAfterStreamingAccept?.();
-                }
-              }).catch((err) => {
-                warnUnlessStaleRun(
-                  "[BILISCRIPT] failed to accept streaming secondary subtitle",
-                  { bvid, cid, chunkIndex },
-                  err
-                );
+            hasUnflushedStreamingCues = true;
+            if (bvid && cid && !persistenceLockedForMixedFallback) {
+              storage.scheduleWrite({
+                bvid,
+                cid,
+                sourceTrackKey: sourceKey,
+                targetLang: canonicalTargetLang,
+                translationSig,
+                mode: protocolMode,
+                items: [cueItem]
               });
             }
+            deps.onStreamingUpdate?.({ items: getDisplaySecondary(), cue: cueItem });
+            enqueuePreview(chunkIndex);
           }
         });
 
@@ -1399,7 +1403,7 @@ export function createTranslatedTrackSessionCore<
         if (speechItems.length > 0 && usable.length === 0) {
           throw new Error("字幕翻译未返回有效译文");
         }
-        const isComplete = isChunkSpeechCovered(items, usable);
+        const isComplete = isChunkSpeechCovered(items, buildSecondaryAlignment(usable));
         if (usable.length > 0) {
           completedSecondaryByChunk.set(chunkIndex, usable);
           invalidateSecondaryCache();
@@ -1411,13 +1415,13 @@ export function createTranslatedTrackSessionCore<
         }
 
         const displayBody = getDisplaySecondary().slice();
-        const completedBody = collectCompletedSecondary();
+        const completedBody = collectSecondary("completed");
         const updatedRange = computeItemsRange(usable.length > 0 ? usable : items);
         const chunkReplaceRange =
           chunkToSec > chunkFromSec ? { from: chunkFromSec, to: chunkToSec } : undefined;
         if (usable.length > 0 || deps.onBeforePersistChunk) {
+          hasUnflushedStreamingCues = false;
           await enqueuePersist(async () => {
-            hasUnflushedStreamingCues = false;
             await deps.onBeforePersistChunk?.({ chunkIndex, displayBody, completedBody });
             if (isStale()) {
               return;
@@ -1493,9 +1497,9 @@ export function createTranslatedTrackSessionCore<
 
     async persistCurrent(): Promise<void> {
       const displayBody = getDisplaySecondary().slice();
-      const completedBody = collectCompletedSecondary();
+      const completedBody = collectSecondary("completed");
+      hasUnflushedStreamingCues = false;
       await enqueuePersist(async () => {
-        hasUnflushedStreamingCues = false;
         await deps.onBeforePersistChunk?.({ chunkIndex: -1, displayBody, completedBody });
         if (isStale()) {
           return;

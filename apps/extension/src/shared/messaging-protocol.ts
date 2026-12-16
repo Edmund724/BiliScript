@@ -33,6 +33,7 @@ import type {
   NoteHighlightBucketRecord,
   PersistedConversationRecord,
   PutChatImageInput,
+  SubtitlePageHeaderRecord,
   SubtitlePageRecord,
   SubtitleTrackStorageKind,
   VideoCacheUsage
@@ -660,6 +661,7 @@ export type WireChatImageRecord = Omit<ChatImageRecord, "blob" | "data"> & {
 
 export type SubtitleCacheRequestPayloadMap = {
   "get-page": { bvid: string; cid: string };
+  "list-page-headers": Record<never, never>;
   "list-pages": Record<never, never>;
   "get-raw": { bvid: string; cid: string; trackKey: string };
   "put-raw": {
@@ -784,6 +786,7 @@ export type SubtitleCacheMessage = {
 
 export type SubtitleCacheResponsePayloadMap = {
   "get-page": { page: SubtitlePageRecord | null };
+  "list-page-headers": { headers: SubtitlePageHeaderRecord[] };
   "list-pages": { pages: SubtitlePageRecord[] };
   "get-raw": { items: SubtitleBodyItem[] | null };
   "put-raw": { evictedIds: string[]; estimatedBytes?: number };

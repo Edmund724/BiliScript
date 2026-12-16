@@ -38,7 +38,7 @@
     "otherAs": 1
   },
   "apps/extension/src/chat/at-mentions.ts": {
-    "literalAs": 5,
+    "literalAs": 4,
     "otherAs": 1
   },
   "apps/extension/src/chat/chat-runtime.ts": {

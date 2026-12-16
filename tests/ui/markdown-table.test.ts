@@ -12,8 +12,11 @@ describe("Markdown 表格横滑容器", () => {
     root.innerHTML = renderMarkdown(tableMarkdown(["| A | B |"]));
 
     enhanceMarkdownTables(root);
+    const label = root.querySelector(".biliscript-md-table-cell-label")!;
+    const text = label.firstChild;
     enhanceMarkdownTables(root);
 
+    expect(label.firstChild).toBe(text);
     expect(root.querySelectorAll(".biliscript-md-table")).toHaveLength(1);
     expect(root.querySelectorAll(".biliscript-md-table-scroll")).toHaveLength(1);
     expect(root.querySelector(".biliscript-md-table-scroll")?.getAttribute("role")).toBe("region");

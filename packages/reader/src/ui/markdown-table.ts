@@ -1,5 +1,5 @@
 import { onActiveHostChange } from "../shared/active-host.js";
-import { isHtmlElement } from "../shared/cross-doc.js";
+import { isHtmlElement, isTagElement } from "../shared/cross-doc.js";
 import {
   animateTriggerEnter,
   animateTriggerExit,
@@ -21,6 +21,7 @@ const TABLE_COL_MAX_WIDTH_VAR = "--biliscript-table-col-max-width";
 const TABLE_COL_MIN_WRAP_EM = 18;
 const EXPAND_ICON = renderUiIcon("expand");
 const CLOSE_ICON = renderUiIcon("close");
+const syncedTables = new WeakMap<HTMLTableElement, { shell: HTMLElement; rows: number; columns: number }>();
 let activeDialog: HTMLDialogElement | null = null;
 
 onActiveHostChange(() => {
@@ -112,10 +113,15 @@ function computeOutlierColumnCapEm(units: number[], baseCapEm: number): number |
 }
 
 function syncTable(table: HTMLTableElement, shell: HTMLElement): void {
+  const rowCount = table.rows.length;
+  const columnCount = table.tHead?.rows[0]?.cells.length ?? 0;
+  const previous = syncedTables.get(table);
+  if (previous?.shell === shell && previous.rows === rowCount && previous.columns === columnCount) {
+    return;
+  }
   shell.classList.toggle(TABLE_CARDS_CLASS, shouldUseCards(table));
   const headerCells = Array.from(table.tHead?.rows[0]?.cells || []);
   const headers = headerCells.map((cell) => cell.textContent?.trim() || "");
-  const columnCount = headers.length;
   const columnUnits: number[][] = Array.from({ length: columnCount }, () => []);
   const bodyRows = Array.from(table.tBodies).flatMap((tbody) => Array.from(tbody.rows));
 
@@ -154,6 +160,7 @@ function syncTable(table: HTMLTableElement, shell: HTMLElement): void {
       }
     });
   }
+  syncedTables.set(table, { shell, rows: rowCount, columns: columnCount });
 }
 
 function closeTableDialog(
@@ -273,7 +280,8 @@ function createExpandButton(doc: Document, table: HTMLTableElement): HTMLButtonE
 }
 
 export function enhanceMarkdownTables(root: ParentNode): void {
-  const tables = Array.from(root.querySelectorAll("table"));
+  const ownerTable = isTagElement(root, "tr") ? root.closest("table") : null;
+  const tables = isTagElement(root, "table") ? [root] : ownerTable ? [ownerTable] : root.querySelectorAll("table");
   for (const table of tables) {
     if (table.closest(`.${TABLE_DIALOG_CLASS}`)) {
       continue;

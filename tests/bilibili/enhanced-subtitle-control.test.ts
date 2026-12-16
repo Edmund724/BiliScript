@@ -92,6 +92,7 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
     expect(rightBar.querySelector('[data-biliscript-extension-node="enhanced-subtitle-host"]')).toBeNull();
 
     nativeSubtitle!.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+    await vi.dynamicImportSettled();
     await vi.waitFor(() => {
       const menu = document.getElementById("biliscript-interpret-menu");
       expect(menu).not.toBeNull();
@@ -211,7 +212,7 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
     createBiliControlBarDom({ withNativeSubtitle: true });
     mod.initEnhancedSubtitleControl();
     await vi.advanceTimersByTimeAsync(0);
-    expect(biliHostAdapter.getActiveObserverCount()).toBe(1);
+    expect(biliHostAdapter.getActiveObserverCount()).toBe(2);
 
     mod.disposeEnhancedSubtitleControl();
     expect(biliHostAdapter.getActiveObserverCount()).toBe(0);

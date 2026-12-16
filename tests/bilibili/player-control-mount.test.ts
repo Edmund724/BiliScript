@@ -4,6 +4,7 @@ import {
   applyControlBarPlacement,
   isControlBarItemMounted,
   observePlayerContainer,
+  observePlayerControls,
   resolveControlBarPlacement
 } from "../../apps/extension/src/bilibili/player-control-mount.js";
 
@@ -88,6 +89,37 @@ describe("bilibili/player-control-mount 控制栏锚点解析与两段式局部�
     expect(insertSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("忽略弹幕与进度条更新，响应屏幕切换和控制栏替换，解绑后停止响应", async () => {
+    const player = document.createElement("div");
+    player.className = "bpx-player-container";
+    player.innerHTML = '<div class="danmaku"></div><div class="bpx-player-control-bottom-right"></div>';
+    document.body.appendChild(player);
+    const scope = new AbortController();
+    const onMutations = vi.fn();
+    observePlayerControls({ signal: scope.signal, onMutations });
+    const danmaku = player.querySelector<HTMLElement>(".danmaku")!;
+    danmaku.appendChild(document.createElement("span"));
+    danmaku.classList.add("playing");
+    danmaku.style.left = "10px";
+    await Promise.resolve();
+    expect(onMutations).not.toHaveBeenCalled();
+    player.dataset.screen = "full";
+    await Promise.resolve();
+    expect(onMutations).toHaveBeenCalledTimes(1);
+    const nextBar = document.createElement("div");
+    nextBar.className = "bpx-player-control-bottom-right";
+    player.lastElementChild!.replaceWith(nextBar);
+    await Promise.resolve();
+    expect(onMutations).toHaveBeenCalledTimes(2);
+    nextBar.appendChild(document.createElement("button"));
+    await Promise.resolve();
+    expect(onMutations).toHaveBeenCalledTimes(3);
+    scope.abort();
+    nextBar.replaceChildren();
+    await Promise.resolve();
+    expect(onMutations).toHaveBeenCalledTimes(3);
+  });
+
   it("observePlayerContainer：容器迟到时由 body 回退观察自动切换到局部容器观察", async () => {
     const observeSpy = vi.spyOn(MutationObserver.prototype, "observe");
     const onMutations = vi.fn();
@@ -105,10 +137,9 @@ describe("bilibili/player-control-mount 控制栏锚点解析与两段式局部�
     const container = document.createElement("div");
     container.className = "bpx-player-container";
     document.body.appendChild(container);
-    await Promise.resolve();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
-    expect(observeSpy).toHaveBeenCalledTimes(2);
-    expect(observeSpy.mock.calls[1]?.[0]).toBe(container);
+    expect(observeSpy).toHaveBeenCalledWith(container, expect.objectContaining({ childList: true }));
     expect(onMutations).toHaveBeenCalledTimes(1);
 
     const child = document.createElement("span");

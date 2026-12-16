@@ -16,7 +16,7 @@ import {
   retainPlayerAiStyles
 } from "../ui/player-host-probe.js";
 import { BILI_HOST_SELECTORS, isPlayerHostElement } from "./host-adapter.js";
-import { DEFAULT_PLAYER_CONTAINER_SELECTOR, observePlayerContainer } from "./player-control-mount.js";
+import { observePlayerControls } from "./player-control-mount.js";
 import {
   WATCHLATER_REMOVE_SETTING_KEY,
   bvidToAid,
@@ -649,14 +649,8 @@ function startObserver(): void {
   }
   const scope = createDisposableContext();
   observerScope = scope;
-  observePlayerContainer({
-    containerSelector: DEFAULT_PLAYER_CONTAINER_SELECTOR,
-    containerObserveOptions: {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["style", "class", "data-screen"]
-    },
+  observePlayerControls({
+    floatingAction: "watchlater-remove",
     signal: scope.signal,
     onMutations: () => {
       syncWatchLaterRemoveButton(0);

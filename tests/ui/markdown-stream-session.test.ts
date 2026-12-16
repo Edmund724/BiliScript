@@ -68,6 +68,34 @@ describe("MarkdownStreamSession 双容器流式会话", () => {
     expect(session.rawText).toContain("<think>");
   });
 
+  it("稳定区标题跨帧抑制相邻分隔线，提交后保留原始分段文本", () => {
+    const stable = document.createElement("div");
+    const tail = document.createElement("div");
+    const session = createMarkdownStreamSession(stable, tail, { dropHeadingAdjacentHr: true });
+    session.flush("前言\n\n## 标题\n\n---");
+    expect(tail.querySelector("hr")).toBeNull();
+    session.flush("\n\n正文");
+    expect(stable.querySelector("hr")).toBeNull();
+    expect(session.stableText).toBe("前言\n\n## 标题\n\n---");
+    session.flush("\n\n---\n\n后文");
+    expect(stable.querySelectorAll("hr")).toHaveLength(1);
+  });
+
+  it("仅增强新增的代码与表格，单独追加的行也能同步字段标签", () => {
+    const stable = document.createElement("div");
+    const session = createMarkdownStreamSession(stable, document.createElement("div"));
+    const scan = vi.spyOn(stable, "querySelectorAll");
+    session.flush("```js\nlet a\n```\n\n| 名称 | 内容 |\n| --- | --- |\n| A | 1 |\n\n| B | 2 |");
+    expect(stable.querySelector(".biliscript-md-code pre")?.textContent).toContain("let a");
+    const table = stable.querySelector(".biliscript-md-table table")!;
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(1);
+    session.flush("\n\n后文");
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(table.querySelector("tbody tr:last-child td:last-child .biliscript-md-table-cell-label")?.textContent).toBe("内容");
+    session.flush("\n\n尾段");
+    expect(scan).not.toHaveBeenCalled();
+  });
+
   it("表格增量续接并保持 .biliscript-md-table 结构完整", () => {
     const stableEl = document.createElement("div");
     const tailEl = document.createElement("div");

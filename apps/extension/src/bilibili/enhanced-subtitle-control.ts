@@ -1,9 +1,9 @@
 import {
   isControlBarElementVisible,
   isControlBarReady,
-  observePlayerContainer
+  observePlayerControls
 } from "./player-control-mount.js";
-import { BILI_HOST_SELECTORS, PLAYBACK_RATE_CONTAINER_SELECTOR } from "./host-adapter.js";
+import { BILI_HOST_SELECTORS } from "./host-adapter.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { state } from "@biliscript/reader/core/state";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
@@ -257,6 +257,8 @@ function unbindHost(binding: SubtitleHostBinding): void {
   hostBindings.delete(binding.host);
 }
 
+let nativeVisibilityObserver: MutationObserver | null = null;
+
 function syncHosts(): void {
   if (!isRunning) {
     return;
@@ -265,8 +267,15 @@ function syncHosts(): void {
     document.querySelectorAll<HTMLElement>(BILI_HOST_SELECTORS.playerControlBottomRight)
   );
   const desiredHosts = new Set<HTMLElement>();
+  nativeVisibilityObserver?.disconnect();
 
   for (const bar of controlBars) {
+    for (const anchor of bar.querySelectorAll(".bpx-player-ctrl-btn:not([data-biliscript-extension-node])")) {
+      nativeVisibilityObserver?.observe(anchor, {
+        attributes: true,
+        attributeFilter: ["class", "hidden", "style"]
+      });
+    }
     const nativeSubtitles = Array.from(
       bar.querySelectorAll<HTMLElement>(
         ".bpx-player-ctrl-subtitle:not([data-biliscript-extension-node])"
@@ -334,19 +343,15 @@ export function startEnhancedSubtitleControl(): void {
 
   retainPlayerAiStyles("enhanced-subtitle");
   ensureInterpretSubtitleStyles();
+  if (typeof MutationObserver !== "undefined") {
+    nativeVisibilityObserver = new MutationObserver(scheduleSync);
+  }
   syncHosts();
 
   scope.addListener(document, "fullscreenchange", handleFullscreenChange);
   scope.addListener(document, "webkitfullscreenchange", handleFullscreenChange);
 
-  observePlayerContainer({
-    containerSelector: PLAYBACK_RATE_CONTAINER_SELECTOR,
-    containerObserveOptions: {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["style", "class", "hidden"]
-    },
+  observePlayerControls({
     signal: scope.signal,
     onMutations: () => {
       scheduleSync();
@@ -360,6 +365,8 @@ export function stopEnhancedSubtitleControl(): void {
     return;
   }
   isRunning = false;
+  nativeVisibilityObserver?.disconnect();
+  nativeVisibilityObserver = null;
   rAFScheduled = false;
   fullscreenTimer = 0;
 

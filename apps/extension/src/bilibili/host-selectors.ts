@@ -134,11 +134,6 @@ export const ANY_PLAYER_HOST_SELECTOR = join([
   ...BILI_HOST_SELECTORS.playerContainers,
   ...BILI_HOST_SELECTORS.liveRoomPlayers
 ]);
-export const PLAYBACK_RATE_CONTAINER_SELECTOR = join([
-  ...BILI_HOST_SELECTORS.playerPrimary,
-  BILI_HOST_SELECTORS.playerControlWrap,
-  BILI_HOST_SELECTORS.playerControlBottomRight
-]);
 export const PLAYER_CONTROL_BAR_SELECTOR = join(BILI_HOST_SELECTORS.playerControlBars);
 export const PLAYER_SUBTITLE_CONTROL_ROOTS_SELECTOR = join(BILI_HOST_SELECTORS.playerSubtitleControlRoots);
 export const PLAYER_WEB_FULLSCREEN_SELECTOR = join(BILI_HOST_SELECTORS.playerWebFullscreen);

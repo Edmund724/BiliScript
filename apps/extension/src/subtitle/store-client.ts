@@ -313,6 +313,13 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
         (fallbackStore) => fallbackStore.getPageRecord(bvid, cid),
         "读取字幕页缓存失败"
       ),
+    listPageHeaders: () =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "list-page-headers" },
+        (response) => (Array.isArray(response.headers) ? response.headers : []),
+        (fallbackStore) => fallbackStore.listPageHeaders(),
+        "读取字幕页头列表失败"
+      ),
     listPageRecords: () =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "list-pages" },

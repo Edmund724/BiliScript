@@ -444,7 +444,7 @@ const atMentionsUi = createChatAtMentionsUi({
       currentPageIndex: state.clip.pageIndex,
       currentTitle: state.clip.title,
       subtitleSegmentationStrategy: state.settings?.subtitleSegmentationStrategy,
-      listPageRecords: () => store.listPageRecords(),
+      listPageHeaders: () => store.listPageHeaders(),
       listConversationMetas: () => store.listConversationMetas(),
       listNoteHighlights: () => store.listNoteHighlights(),
       listOpenTabs: async () => {

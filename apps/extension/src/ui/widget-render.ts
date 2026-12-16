@@ -638,7 +638,6 @@ function mountWidgetSandbox(block: Element): void {
   };
 
   mountedInstances.set(widgetId, record);
-  onActiveHostChange(handleActiveHostChange);
   attachWidgetInteractionListener(record);
   ensureWindowMessageListener(win);
   observeWidgetLifecycle(block);
@@ -714,7 +713,7 @@ registerDetachedDocumentCleanup((targetDoc) => {
   cleanupWidgetResourcesForDocument(targetDoc);
 });
 
-onActiveHostChange(handleActiveHostChange);
+let stopHostWatch = onActiveHostChange(handleActiveHostChange);
 
 export function forEachMountedWidget(visitor: (record: MountedWidgetRecord) => void): void {
   pruneDisconnectedInstances();
@@ -761,4 +760,6 @@ export function hydrateWidgetPlaceholders(root: ParentNode): void {
 export function resetWidgetBridgeForTests(): void {
   disposeAllWidgets();
   widgetSeekHandler = null;
+  stopHostWatch();
+  stopHostWatch = onActiveHostChange(handleActiveHostChange);
 }

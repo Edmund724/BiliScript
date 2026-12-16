@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
+import { createMarkdownStreamSession } from "../../packages/reader/src/ui/markdown.js";
 import {
-  hasUnclosedStructuredMarkdown,
+  applyStreamTailReveal,
+  freshStreamTailRevealState,
   STREAM_REVEAL_CLASS,
   STREAM_REVEAL_DURATION_MS
 } from "../../packages/reader/src/chat/render/stream-tail-reveal.js";
@@ -209,13 +211,26 @@ describe("stream-tail-reveal：流式尾部文字柔化浮现与 DOM 清理", ()
     expect(messages.querySelectorAll(`span.${STREAM_REVEAL_CLASS}`)).toHaveLength(0);
   });
 
-  it("未闭合代码块、未闭合公式块、行内 code 节点与用户划词选择时安全退化", async () => {
-    expect(hasUnclosedStructuredMarkdown("```ts\nconst x = 1")).toBe(true);
-    expect(hasUnclosedStructuredMarkdown("```ts\nconst x = 1\n```")).toBe(false);
-    expect(hasUnclosedStructuredMarkdown("$$\nE = mc^2")).toBe(true);
-    expect(hasUnclosedStructuredMarkdown("$$\nE = mc^2\n$$")).toBe(false);
-    expect(hasUnclosedStructuredMarkdown("行内 `$$` 不算未闭合")).toBe(false);
+  it.each([
+    ["说明\n```ts\nconst x = 1", true],
+    ["说明\n```ts\nconst x = 1\n```", false],
+    ["说明\n$$\nE = mc^2", true],
+    ["说明\n$$\nE = mc^2\n$$", false],
+    ["行内 `$$` 不算未闭合", false]
+  ])("根据流式渲染标记决定是否柔化同段正文 %s", (markdown, open) => {
+    const { messages } = setupReaderContainer();
+    const session = createMarkdownStreamSession(document.createElement("div"), messages);
+    session.flush(markdown);
+    expect(Boolean(messages.querySelector("[data-streaming-open]"))).toBe(open);
+    applyStreamTailReveal(messages, freshStreamTailRevealState(), {
+      stableCut: session.stableCut,
+      prevStableCut: session.stableCut,
+      deltaLength: markdown.length
+    });
+    expect(Boolean(messages.querySelector(`.${STREAM_REVEAL_CLASS}`))).toBe(!open);
+  });
 
+  it("未闭合代码块、行内 code 节点与用户划词选择时安全退化", async () => {
     const rafCallbacks: Array<() => void> = [];
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
       rafCallbacks.push(cb as () => void);

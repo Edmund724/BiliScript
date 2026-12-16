@@ -1,6 +1,5 @@
 import { getRuntimeVideoElement } from "./video-probe.js";
 import { observePlayerContainer } from "./player-control-mount.js";
-import { PLAYBACK_RATE_CONTAINER_SELECTOR } from "./host-adapter.js";
 import { prefersActiveReducedMotion } from "@biliscript/reader/shared/cross-doc";
 import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
 import { ensurePlaybackRateStyles, removePlaybackRateStyles } from "../shared/style-injector.js";
@@ -1025,8 +1024,10 @@ export function startPlaybackRateButtons(): void {
   scope.addListener(document, "fullscreenchange", handleFullscreenChange);
   scope.addListener(document, "webkitfullscreenchange", handleFullscreenChange);
 
+  scope.addListener(document, "loadedmetadata", scheduleSync, { capture: true });
   observePlayerContainer({
-    containerSelector: PLAYBACK_RATE_CONTAINER_SELECTOR,
+    containerSelector: ".bpx-player-ctrl-playbackrate",
+    containerObserveOptions: { childList: true },
     signal: scope.signal,
     onMutations: () => {
       scheduleSync();

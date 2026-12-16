@@ -27,10 +27,7 @@ import { isReaderDetached } from "@biliscript/reader/shared/active-host";
 import { state } from "@biliscript/reader/core/state";
 import { playerAiState } from "./player-ai-state.js";
 import { logInfoAlways } from "@biliscript/core/shared/logging";
-import {
-  DEFAULT_PLAYER_CONTAINER_SELECTOR,
-  observePlayerContainer
-} from "../bilibili/player-control-mount.js";
+import { observePlayerControls } from "../bilibili/player-control-mount.js";
 import { PLAYER_SUBTITLE_CONTROL_ROOTS_SELECTOR } from "../bilibili/host-adapter.js";
 import { isYoutubeBroadcastRestricted, isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { YOUTUBE_PLAYER_SELECTORS, isYoutubeWatchDocument } from "../youtube/host-adapter.js";
@@ -281,14 +278,9 @@ export function startPlayerAiQuickActionObserver(): void {
 
   const scope = createDisposableContext();
   playerAiObserverScope = scope;
-  observePlayerContainer({
-    containerSelector: isYoutubeActiveSite() ? YOUTUBE_PLAYER_SELECTORS : DEFAULT_PLAYER_CONTAINER_SELECTOR,
-    containerObserveOptions: {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["style", "class"]
-    },
+  observePlayerControls({
+    youtubeSelectors: isYoutubeActiveSite() ? YOUTUBE_PLAYER_SELECTORS : undefined,
+    floatingAction: "ai-quick-action",
     signal: scope.signal,
     onMutations: sync,
     onObserverChange: (observer) => {

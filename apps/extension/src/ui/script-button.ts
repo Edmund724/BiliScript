@@ -201,20 +201,25 @@ function watchVideoPageReaderButtonPreference(): () => void {
 
 const MODULE_BOOT_AT = Date.now();
 let mountTimingLogged = false;
-let contextInvalidated = false;
+let disposed = false;
 let ownedButton: HTMLButtonElement | null = null;
 let unwatchButtonPref: (() => void) | null = null;
 let pageEntryKeydownHandler: ((event: KeyboardEvent) => void) | null = null;
 const moduleCleanupCallbacks: Array<() => void> = [];
 
 function disposeIfContextInvalidated(): boolean {
-  if (contextInvalidated) {
+  if (disposed) {
     return true;
   }
   if (!isExtensionContextInvalidated()) {
     return false;
   }
-  contextInvalidated = true;
+  disposeScriptButton();
+  return true;
+}
+
+export function disposeScriptButton(): void {
+  disposed = true;
   if (tickTimer) {
     window.clearInterval(tickTimer);
     tickTimer = 0;
@@ -242,7 +247,6 @@ function disposeIfContextInvalidated(): boolean {
     ownedButton.remove();
   }
   ownedButton = null;
-  return true;
 }
 
 function onDocumentVisibilityChange(): void {
@@ -275,6 +279,7 @@ moduleCleanupCallbacks.push(
     if (disposeIfContextInvalidated()) {
       return;
     }
+    unbindToolbarObserver();
     setTickInterval(REINJECT_INTERVAL_MS);
     syncScriptButton();
   }),
@@ -420,14 +425,16 @@ export function injectScriptButton(): void {
     return;
   }
   const existing = document.getElementById(SCRIPT_BUTTON_ID);
-  if (isOwnedConnectedButton(existing) && anchorSeat && existing.nextElementSibling === anchorSeat) {
+  if (isOwnedConnectedButton(existing) && anchorSeat && existing.nextElementSibling === anchorSeat && isToolbarObserverActive()) {
     anchorPhase = "anchor";
     anchorGraceBeats = 0;
     anchorGraceWaitLogged = false;
     return;
   }
   const hostPresent = document.querySelector(TOOLBAR_HOST_SELECTOR) !== null;
-  if (!isToolbarObserverActive() || toolbarObserverExpectsHost !== hostPresent) {
+  if (!hostPresent) {
+    waitForToolbarHost();
+  } else if (!isToolbarObserverActive()) {
     bindToolbarObserver();
   }
   const complaint = hostPresent ? findComplaintNode() : null;
@@ -542,72 +549,47 @@ export function removeScriptButton(): void {
 
 let toolbarObserver: MutationObserver | null = null;
 let toolbarObserverTargets: Element[] = [];
-let toolbarObserverExpectsHost = false;
-let toolbarObserverSite: "bilibili" | "youtube" | null = null;
+let toolbarFrame = 0;
+let toolbarWaitFrames = 0;
+const TOOLBAR_WAIT_FRAMES = 8;
 
 function onToolbarMutation(): void {
-  if (typeof document === "undefined" || disposeIfContextInvalidated()) {
-    return;
-  }
+  if (typeof document === "undefined" || disposeIfContextInvalidated()) return;
+  if (ownedButton?.isConnected && anchorSeat && ownedButton.nextElementSibling === anchorSeat) return;
   syncScriptButton();
+}
+
+function waitForToolbarHost(): void {
+  if (toolbarObserver) unbindToolbarObserver();
+  if (toolbarWaitFrames >= TOOLBAR_WAIT_FRAMES || toolbarFrame) return;
+  toolbarWaitFrames += 1;
+  toolbarFrame = window.requestAnimationFrame(() => {
+    toolbarFrame = 0;
+    if (isYoutubeSiteActive() || document.querySelector(TOOLBAR_HOST_SELECTOR)) {
+      syncScriptButton();
+    } else {
+      waitForToolbarHost();
+    }
+  });
 }
 
 function bindYoutubeObserver(host: HTMLElement | null): void {
   if (typeof MutationObserver === "undefined") {
     return;
   }
-  const onShorts = isYoutubeShortsPage(location.href);
-  if (onShorts) {
-    if (!host) {
-      toolbarObserver?.disconnect();
-      toolbarObserverTargets = [];
-      toolbarObserverSite = "youtube";
-      toolbarObserverExpectsHost = false;
-      return;
-    }
-    if (!toolbarObserver) {
-      toolbarObserver = new MutationObserver(onToolbarMutation);
-    }
-    if (
-      toolbarObserverSite === "youtube" &&
-      toolbarObserverExpectsHost === true &&
-      isToolbarObserverActive() &&
-      toolbarObserverTargets.includes(host)
-    ) {
-      return;
-    }
-    toolbarObserver.disconnect();
-    toolbarObserverTargets = [host];
-    toolbarObserverSite = "youtube";
-    toolbarObserverExpectsHost = true;
+  if (!host) {
+    waitForToolbarHost();
+    return;
+  }
+  if (toolbarObserverTargets[0] === host && isToolbarObserverActive()) return;
+  unbindToolbarObserver();
+  toolbarObserver = new MutationObserver(onToolbarMutation);
+  toolbarObserverTargets = [host];
+  if (isYoutubeShortsPage(location.href)) {
     toolbarObserver.observe(host, { childList: true });
     return;
   }
-  if (!toolbarObserver) {
-    toolbarObserver = new MutationObserver(onToolbarMutation);
-  }
-  const expectedHost = Boolean(host);
-  if (
-    toolbarObserverSite === "youtube" &&
-    toolbarObserverExpectsHost === expectedHost &&
-    isToolbarObserverActive() &&
-    (!host || toolbarObserverTargets.includes(host))
-  ) {
-    return;
-  }
-  toolbarObserver.disconnect();
-  toolbarObserverTargets = [];
-  toolbarObserverSite = "youtube";
-  toolbarObserverExpectsHost = expectedHost;
-  if (!host) {
-    if (document.body) {
-      toolbarObserver.observe(document.body, { childList: true, subtree: true });
-      toolbarObserverTargets = [document.body];
-    }
-    return;
-  }
   toolbarObserver.observe(host, { childList: true, subtree: true });
-  toolbarObserverTargets.push(host);
   if (host.parentElement) {
     toolbarObserver.observe(host.parentElement, { childList: true });
     toolbarObserverTargets.push(host.parentElement);
@@ -657,19 +639,9 @@ function bindToolbarObserver(): void {
   if (typeof MutationObserver === "undefined") {
     return;
   }
-  if (!toolbarObserver) {
-    toolbarObserver = new MutationObserver(onToolbarMutation);
-  }
-  toolbarObserver.disconnect();
-  toolbarObserverTargets = [];
-  toolbarObserverSite = "bilibili";
+  unbindToolbarObserver();
+  toolbarObserver = new MutationObserver(onToolbarMutation);
   const hosts = document.querySelectorAll(TOOLBAR_HOST_SELECTOR);
-  toolbarObserverExpectsHost = hosts.length > 0;
-  if (!toolbarObserverExpectsHost) {
-    toolbarObserver.observe(document.body, { childList: true, subtree: true });
-    toolbarObserverTargets = [document.body];
-    return;
-  }
   for (const host of hosts) {
     toolbarObserver.observe(host, { childList: true, subtree: true });
     toolbarObserverTargets.push(host);
@@ -677,14 +649,16 @@ function bindToolbarObserver(): void {
 }
 
 function isToolbarObserverActive(): boolean {
-  return toolbarObserverTargets.some((target) => target.isConnected);
+  return toolbarObserverTargets.length > 0 && toolbarObserverTargets.every((target) => target.isConnected);
 }
 
 function unbindToolbarObserver(): void {
+  if (toolbarFrame) window.cancelAnimationFrame(toolbarFrame);
+  toolbarFrame = 0;
+  toolbarWaitFrames = 0;
   toolbarObserver?.disconnect();
   toolbarObserver = null;
   toolbarObserverTargets = [];
-  toolbarObserverSite = null;
 }
 
 const COMPLAINT_CLASS_SIGNAL = /complaint/i;

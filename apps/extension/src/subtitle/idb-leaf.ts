@@ -671,6 +671,7 @@ export interface SubtitleIdbStoreOptions {
 
 export interface SubtitleIdbStore {
   getPageRecord(bvid: string, cid: string, site?: SiteId): Promise<SubtitlePageRecord | null>;
+  listPageHeaders(): Promise<SubtitlePageHeaderRecord[]>;
   listPageRecords(): Promise<SubtitlePageRecord[]>;
   getRawTrack(bvid: string, cid: string, trackKey: string, site?: SiteId): Promise<SubtitleBodyItem[] | null>;
   putRawTrack(input: PutRawTrackInput): Promise<SubtitleStoreWriteResult>;
@@ -770,8 +771,17 @@ export function buildSubtitlePageId(
   return isVideoKey(pageId) ? pageId : "";
 }
 
+function trackIdPrefix(pageId: string, tier: SubtitleTrackTier): string {
+  return `${pageId}::${tier}::`;
+}
+
+export function hasSubtitleTrackTier(header: SubtitlePageHeaderRecord, tier: SubtitleTrackTier): boolean {
+  const prefix = trackIdPrefix(header.id, tier);
+  return Object.keys(header.trackIndex).some((id) => id.startsWith(prefix));
+}
+
 export function buildSubtitleTrackId(pageId: string, tier: SubtitleTrackTier, trackKey: string): TrackKey {
-  const trackId = `${pageId}::${tier}::${trackKey}`;
+  const trackId = trackIdPrefix(pageId, tier) + trackKey;
   if (!isTrackKey(trackId)) {
     throw new Error("Invalid subtitle track id");
   }

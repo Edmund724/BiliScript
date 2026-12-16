@@ -13,7 +13,8 @@ import { SEGMENTATION_ALGORITHM_VERSION } from "./source-key.js";
 import {
   isNonSpeechSegment,
   isNoSpaceLanguage,
-  joinSubtitleText,
+  hasNoSpaceScript,
+  needsSubtitleSpace,
   mergePunctuationIntoWordList,
   splitTextIntoSentences
 } from "./text-classification.js";
@@ -511,27 +512,11 @@ function distributeTimeWindow(
   return out;
 }
 
-function segmentCjkWords(text: string): string[] {
-  const wordSegmenter = getSharedZhWordSegmenter();
-  if (!wordSegmenter) {
-    return Array.from(text);
-  }
-  const words: string[] = [];
-  for (const seg of wordSegmenter.segment(text)) {
-    if (seg.segment) {
-      words.push(seg.segment);
-    }
-  }
-  return words.length > 0 ? words : Array.from(text);
-}
-
-function splitLongCjkPiece(piece: string): string[] {
+function appendCjkPiece(out: string[], piece: string, words: readonly string[]): void {
   if (piece.length <= CJK_MAX_ATOMIC_CHARS) {
-    return [piece];
+    out.push(piece);
+    return;
   }
-
-  const words = segmentCjkWords(piece);
-  const out: string[] = [];
   let current = "";
 
   for (const word of words) {
@@ -558,79 +543,49 @@ function splitLongCjkPiece(piece: string): string[] {
   if (current) {
     out.push(current);
   }
-
-  return out;
 }
 
-function splitCjkClauseOnPauseWords(clause: string): string[] {
-  const wordSegmenter = getSharedZhWordSegmenter();
-  if (!wordSegmenter) {
-    const matches = [...clause.matchAll(ZH_PAUSE_BOUNDARY_RE)];
-    if (matches.length === 0) {
-      return [clause];
+function appendCjkClause(out: string[], clause: string): void {
+  const segmenter = getSharedZhWordSegmenter();
+  if (!segmenter) {
+    let start = 0;
+    for (const { index } of clause.matchAll(ZH_PAUSE_BOUNDARY_RE)) {
+      if (index <= start) continue;
+      const piece = clause.slice(start, index);
+      appendCjkPiece(out, piece, Array.from(piece));
+      start = index;
     }
-    const out: string[] = [];
-    let lastIndex = 0;
-    for (const match of matches) {
-      const idx = match.index ?? 0;
-      if (idx > lastIndex) {
-        const before = clause.slice(lastIndex, idx);
-        if (before) {
-          out.push(before);
-        }
-        lastIndex = idx;
-      }
-    }
-    const tail = clause.slice(lastIndex);
-    if (tail) {
-      out.push(tail);
-    }
-    return out;
+    const tail = clause.slice(start);
+    appendCjkPiece(out, tail, Array.from(tail));
+    return;
   }
 
-  const boundaries = new Set<number>([0, clause.length]);
-  const wordStarts: number[] = [];
-  for (const seg of wordSegmenter.segment(clause)) {
-    if (seg.segment) {
-      boundaries.add(seg.index);
-      boundaries.add(seg.index + seg.segment.length);
-      wordStarts.push(seg.index);
-    }
+  const words: string[] = [];
+  const boundaries = new Set<number>([clause.length]);
+  for (const { segment, index } of segmenter.segment(clause)) {
+    if (!segment) continue;
+    words.push(segment);
+    boundaries.add(index);
+  }
+  if (words.length === 0) {
+    appendCjkPiece(out, clause, Array.from(clause));
+    return;
   }
 
-  const splitPoints: number[] = [];
-  for (const start of wordStarts) {
-    if (start <= 0) {
-      continue;
+  let start = 0;
+  let firstWord = 0;
+  let offset = 0;
+  for (const [i, word] of words.entries()) {
+    if (offset > 0 && ZH_PAUSE_WORDS.some((pause) =>
+      clause.startsWith(pause, offset) && boundaries.has(offset + pause.length)
+    )) {
+      appendCjkPiece(out, clause.slice(start, offset), words.slice(firstWord, i));
+      start = offset;
+      firstWord = i;
     }
-    const matched = ZH_PAUSE_WORDS.find(
-      (word) => clause.startsWith(word, start) && boundaries.has(start + word.length)
-    );
-    if (matched) {
-      splitPoints.push(start);
-    }
+    offset += word.length;
   }
-
-  if (splitPoints.length === 0) {
-    return [clause];
-  }
-
-  const out: string[] = [];
-  let lastIndex = 0;
-  for (const idx of splitPoints) {
-    if (idx > lastIndex) {
-      const before = clause.slice(lastIndex, idx);
-      if (before) {
-        out.push(before);
-      }
-      lastIndex = idx;
-    }
-  }
-  const tail = clause.slice(lastIndex);
-  if (tail) {
-    out.push(tail);
-  }
-  return out;
+  appendCjkPiece(out, clause.slice(start), words.slice(firstWord));
 }
 
 function splitCjkTextIntoFragments(text: string): string[] {
@@ -648,14 +603,9 @@ function splitCjkTextIntoFragments(text: string): string[] {
     }
   }
 
-  const pauseSplit: string[] = [];
-  for (const clause of punctClauses) {
-    pauseSplit.push(...splitCjkClauseOnPauseWords(clause));
-  }
-
   const fragments: string[] = [];
-  for (const piece of pauseSplit) {
-    fragments.push(...splitLongCjkPiece(piece));
+  for (const clause of punctClauses) {
+    appendCjkClause(fragments, clause);
   }
 
   return fragments.filter(Boolean);
@@ -1061,28 +1011,58 @@ export function expandCoarseEvents(
   return expandCoarseEventsWithBoundaries(items, lang).events;
 }
 
-function joinEventBuffer(events: readonly AtomicSubtitleEvent[], lang?: string): string {
-  let acc = "";
-  for (const ev of events) {
-    acc = joinSubtitleText(acc, ev.text, lang);
-  }
-  return acc;
-}
+class SubtitleBuffer {
+  readonly events: BrandedAtomicSubtitleEvent[] = [];
+  private readonly parts: string[] = [];
+  private readonly lang: string | undefined;
+  private readonly noSpaceLang: boolean;
+  private containsNoSpaceScript = false;
+  private trailingWord = false;
+  isCjk = false;
+  wordCount = 0;
+  cjkChars = 0;
+  length = 0;
 
-function measureBuffer(events: readonly AtomicSubtitleEvent[], lang?: string): {
-  joinedText: string;
-  isCjk: boolean;
-  wordCount: number;
-  cjkChars: number;
-} {
-  const joinedText = joinEventBuffer(events, lang);
-  const isCjk = isNoSpaceLanguage(lang) || isNoSpaceLanguage(joinedText);
-  return {
-    joinedText,
-    isCjk,
-    wordCount: isCjk ? 0 : countWesternWords(joinedText),
-    cjkChars: isCjk ? countCompactChars(joinedText) : 0
-  };
+  constructor(lang: string | undefined, events: readonly BrandedAtomicSubtitleEvent[] = []) {
+    this.lang = lang;
+    this.noSpaceLang = isNoSpaceLanguage(lang);
+    for (const event of events) this.push(event);
+  }
+
+  get text(): string {
+    return this.parts.join("");
+  }
+
+  needsSpace(text: string): boolean {
+    const prev = this.events.at(-1);
+    return !!prev && needsSubtitleSpace(prev.text, text, this.lang);
+  }
+
+  push(event: BrandedAtomicSubtitleEvent): void {
+    const { text } = event;
+    if (this.needsSpace(text)) {
+      this.parts.push(" ");
+      this.length++;
+      this.trailingWord = false;
+    }
+    this.events.push(event);
+    this.parts.push(text);
+    this.length += text.length;
+    this.cjkChars += countCompactChars(text);
+    this.containsNoSpaceScript ||= hasNoSpaceScript(text);
+    this.isCjk = this.noSpaceLang || this.containsNoSpaceScript ||
+      (this.events.length === 1 && isNoSpaceLanguage(text));
+    if (this.noSpaceLang || this.containsNoSpaceScript) return;
+
+    const tokens = text.split(/\s+/);
+    for (const [i, token] of tokens.entries()) {
+      if (i > 0) this.trailingWord = false;
+      if (!this.trailingWord && NORM_CHAR_RE.test(token)) {
+        this.wordCount++;
+        this.trailingWord = true;
+      }
+    }
+  }
 }
 
 interface SoftSplitCandidate {
@@ -1257,62 +1237,29 @@ function mergeSubtitlesByRuleInternal(
   const lang = options.lang;
 
   const result: BrandedAtomicSubtitleEvent[] = [];
-  let buffer: BrandedAtomicSubtitleEvent[] = [];
+  let buffer = new SubtitleBuffer(lang);
 
-  const flushBuffer = () => {
-    if (buffer.length === 0) {
-      return;
-    }
-    const { joinedText, isCjk, wordCount, cjkChars } = measureBuffer(buffer, lang);
+  const flushBuffer = (splitLen = buffer.events.length) => {
+    if (!splitLen) return;
+    const full = splitLen === buffer.events.length;
+    const head = full ? buffer : new SubtitleBuffer(lang, buffer.events.slice(0, splitLen));
+    buffer = new SubtitleBuffer(lang, full ? [] : buffer.events.slice(splitLen));
+    const { events: chunk, isCjk, wordCount, cjkChars } = head;
     const threshold =
       options.longSentenceThreshold ??
       (isCjk ? DEFAULT_CJK_LONG_SENTENCE_THRESHOLD : DEFAULT_EN_LONG_SENTENCE_THRESHOLD);
     const exceedsRuleLimit = isCjk ? cjkChars > maxCjkChars : wordCount > maxWords;
 
-    if (
-      allowSecondaryResplit &&
-      !usePause &&
-      buffer.length > 1 &&
-      (joinedText.length > threshold || exceedsRuleLimit)
-    ) {
-      const resplit = mergeSubtitlesByRuleInternal(
-        buffer,
-        { ...options, usePause: true },
-        false
-      );
-      result.push(...resplit);
-      buffer = [];
+    if (allowSecondaryResplit && !usePause && chunk.length > 1 && (head.length > threshold || exceedsRuleLimit)) {
+      result.push(...mergeSubtitlesByRuleInternal(chunk, { ...options, usePause: true }, false));
       return;
     }
 
-    const firstBuf = buffer[0];
-    const lastBuf = buffer[buffer.length - 1];
-    if (!firstBuf || !lastBuf) {
-      buffer = [];
-      return;
+    const first = chunk[0];
+    const last = chunk.at(-1);
+    if (first && last) {
+      result.push({ text: head.text, startMs: first.startMs, endMs: last.endMs });
     }
-    result.push({
-      text: joinedText,
-      startMs: firstBuf.startMs,
-      endMs: lastBuf.endMs
-    });
-    buffer = [];
-  };
-
-  const flushBufferSoft = (nextEv: BrandedAtomicSubtitleEvent, isCjk: boolean) => {
-    if (buffer.length === 0) {
-      return;
-    }
-    const splitLen = pickSoftSplitIndex(buffer, nextEv, {
-      isCjk,
-      maxWords,
-      maxCjkChars
-    });
-    const head = buffer.slice(0, splitLen);
-    const tail = buffer.slice(splitLen);
-    buffer = head;
-    flushBuffer();
-    buffer = tail;
   };
 
   for (let eventIdx = 0; eventIdx < events.length; eventIdx += 1) {
@@ -1346,12 +1293,12 @@ function mergeSubtitlesByRuleInternal(
       continue;
     }
 
-    const firstBuf = buffer[0];
-    const prev = buffer[buffer.length - 1];
+    const firstBuf = buffer.events[0];
+    const prev = buffer.events.at(-1);
     if (firstBuf && prev) {
       const gapMs = ev.startMs - prev.endMs;
       const durationMs = ev.endMs - firstBuf.startMs;
-      const { joinedText, isCjk, wordCount, cjkChars } = measureBuffer(buffer, lang);
+      const { isCjk, wordCount, cjkChars } = buffer;
       const reachedLimit = isCjk ? cjkChars >= maxCjkChars : wordCount >= maxWords;
       const nextMetricExceedsLimit = isCjk
         ? cjkChars + countCompactChars(ev.text) > maxCjkChars
@@ -1360,7 +1307,7 @@ function mergeSubtitlesByRuleInternal(
         options.longSentenceThreshold ??
         (isCjk ? DEFAULT_CJK_LONG_SENTENCE_THRESHOLD : DEFAULT_EN_LONG_SENTENCE_THRESHOLD);
       const wouldExceedCharLimit =
-        usePause && !isCjk && joinSubtitleText(joinedText, ev.text, lang).length > threshold;
+        usePause && !isCjk && buffer.length + ev.text.length + Number(buffer.needsSpace(ev.text)) > threshold;
       const pauseWordMeetsMin = isCjk
         ? cjkChars >= DEFAULT_MIN_PAUSE_CJK_CHARS
         : wordCount >= DEFAULT_MIN_PAUSE_WORDS;
@@ -1389,7 +1336,7 @@ function mergeSubtitlesByRuleInternal(
         durationMs > maxDurationMs ||
         (usePause && (reachedLimit || nextMetricExceedsLimit || wouldExceedCharLimit))
       ) {
-        flushBufferSoft(ev, isCjk);
+        flushBuffer(pickSoftSplitIndex(buffer.events, ev, { isCjk, maxWords, maxCjkChars }));
       }
     } else if (checkpointCollector && boundaryRawIdx > 0) {
       checkpointCollector.checkpoints.push({
@@ -1486,21 +1433,20 @@ export function breakSubtitlesByStats(
   const scale = mad > 0 ? 1.4826 * mad : Math.max(100, median * 0.5);
 
   const result: BrandedAtomicSubtitleEvent[] = [];
-  let buffer: BrandedAtomicSubtitleEvent[] = [];
+  let buffer = new SubtitleBuffer(lang);
 
   const flushBuffer = () => {
-    const firstBuf = buffer[0];
-    const lastBuf = buffer[buffer.length - 1];
+    const firstBuf = buffer.events[0];
+    const lastBuf = buffer.events.at(-1);
     if (!firstBuf || !lastBuf) {
-      buffer = [];
       return;
     }
     result.push({
-      text: joinEventBuffer(buffer, lang),
+      text: buffer.text,
       startMs: firstBuf.startMs,
       endMs: lastBuf.endMs
     });
-    buffer = [];
+    buffer = new SubtitleBuffer(lang);
   };
 
   for (const curr of normalized) {
@@ -1510,8 +1456,8 @@ export function breakSubtitlesByStats(
       continue;
     }
 
-    const firstBuf = buffer[0];
-    const prev = buffer[buffer.length - 1];
+    const firstBuf = buffer.events[0];
+    const prev = buffer.events.at(-1);
     if (firstBuf && prev) {
       const totalDurationWithCurr = curr.endMs - firstBuf.startMs;
 
@@ -1531,7 +1477,7 @@ export function breakSubtitlesByStats(
           punctScore = 1.0;
         }
 
-        const { isCjk, wordCount, cjkChars } = measureBuffer(buffer, lang);
+        const { isCjk, wordCount, cjkChars } = buffer;
         const hintScore = isCjk
           ? (isPauseWord(curr.text, true) ? 0.5 : 0)
           : (/^[A-Z]/u.test(curr.text) ? 0.5 : 0);

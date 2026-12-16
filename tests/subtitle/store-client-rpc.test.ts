@@ -326,6 +326,11 @@ describe("subtitle store-client SW RPC 错误语义与类型对齐", () => {
     await expect(rpcStore.getSegmentedTrack(BVID, CID, TRACK_KEY, SEG_SIG)).resolves.toEqual(
       READONLY_RAW_ITEMS
     );
+    const headers = await rpcStore.listPageHeaders();
+    expect(sendMessage).toHaveBeenLastCalledWith({ type: "subtitle-cache", op: "list-page-headers" }, expect.any(Function));
+    expect(headers).toMatchObject([{ bvid: BVID, cid: CID }]);
+    expect(Object.keys(headers[0]!.trackIndex)).toHaveLength(3);
+    expect(JSON.stringify(headers)).not.toMatch(/rawTracks|segmentedTracks|translatedTracks|Hello world/);
     await expect(
       rpcStore.getTranslatedTrack(BVID, CID, TRACK_KEY, "zh-CN", TR_SIG)
     ).resolves.toEqual(READONLY_TRANSLATED_ITEMS);

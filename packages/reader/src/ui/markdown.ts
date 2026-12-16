@@ -184,7 +184,7 @@ export function isTimestampOnlyInlineCode(value: unknown): boolean {
   return !rest || TIMESTAMP_INLINE_CODE_REST_PATTERN.test(rest);
 }
 
-function nearestNonBlankLine(lines: string[], from: number, step: -1 | 1): string | null {
+function nearestNonBlankLine(lines: readonly string[], from: number, step: -1 | 1): string | null {
   for (let index = from; index >= 0 && index < lines.length; index += step) {
     const line = lines[index];
     if (line === undefined) {
@@ -1123,7 +1123,7 @@ export interface MarkdownStreamSession {
 }
 
 export function enhanceMarkdownCodeBlocks(root: ParentNode): void {
-  const preNodes = Array.from(root.querySelectorAll<HTMLPreElement>("pre"));
+  const preNodes = isTagElement(root, "pre") ? [root] : root.querySelectorAll("pre");
   for (const pre of preNodes) {
     if (
       pre.classList.contains(MERMAID_SOURCE_CLASS) ||
@@ -1195,7 +1195,7 @@ export function createMarkdownStreamSession(
   const commitCursor = createMarkdownCommitCursor();
 
   let rawText = "";
-  let stableText = "";
+  let lastStableNonBlankLine = "";
   let tailText = "";
   let stableCut = -2;
   let committedCut = 0;
@@ -1209,60 +1209,34 @@ export function createMarkdownStreamSession(
   }
 
   function commitStable(toCut: number, fromCut: number, lines: readonly string[], currentTailText: string): void {
-    if (toCut > fromCut) {
-      const deltaText = lines.slice(fromCut, toCut).join("\n");
+    const rollback = toCut < fromCut || toCut === 0;
+    if (rollback) {
+      stableEl.replaceChildren();
+      commitCursor.reset();
+    }
+    const start = rollback ? 0 : fromCut;
+    if (toCut > start) {
+      const deltaText = lines.slice(start, toCut).join("\n");
       const deltaHtml = render(deltaText, {
         ...options,
-        hrAdjacentBefore: stableText,
+        hrAdjacentBefore: rollback ? "" : lastStableNonBlankLine,
         hrAdjacentAfter: currentTailText
       });
       const { newNodes } = commitCursor.commit(deltaHtml, stableEl);
-      enhanceMarkdownCodeBlocks(stableEl);
-      enhanceMarkdownTables(stableEl);
       for (const newNode of newNodes) {
-        hydrateMermaid(newNode);
-        hydrateSvg(newNode);
-        widgetHost?.hydrateWidget?.(newNode);
-        hydrateNativeWidgets(newNode);
-        hydrateMath(newNode);
+        hydrateMarkdownContent(newNode);
       }
       options.onCommitNodes?.(newNodes);
-      committedCut = toCut;
-    } else if (toCut < fromCut) {
-      stableEl.innerHTML = "";
-      commitCursor.reset();
-      if (toCut > 0) {
-        const rollbackText = lines.slice(0, toCut).join("\n");
-        const deltaHtml = render(rollbackText, {
-          ...options,
-          hrAdjacentBefore: "",
-          hrAdjacentAfter: currentTailText
-        });
-        const { newNodes } = commitCursor.commit(deltaHtml, stableEl);
-        enhanceMarkdownCodeBlocks(stableEl);
-        enhanceMarkdownTables(stableEl);
-        for (const newNode of newNodes) {
-          hydrateMermaid(newNode);
-          hydrateSvg(newNode);
-          widgetHost?.hydrateWidget?.(newNode);
-          hydrateNativeWidgets(newNode);
-          hydrateMath(newNode);
-        }
-        options.onCommitNodes?.(newNodes);
-      }
-      committedCut = toCut;
-    } else if (toCut === 0 && stableEl.innerHTML !== "") {
-      stableEl.innerHTML = "";
-      commitCursor.reset();
-      committedCut = 0;
     }
+    committedCut = toCut;
+    lastStableNonBlankLine = nearestNonBlankLine(lines, toCut - 1, -1) ?? "";
   }
 
   function renderTail(currentTailText: string, cursor?: HTMLElement | null): void {
     const html = render(currentTailText, {
       ...options,
       streaming: true,
-      hrAdjacentBefore: stableText
+      hrAdjacentBefore: lastStableNonBlankLine
     });
     if (cursor && cursor.parentNode === tailEl) {
       while (tailEl.firstChild && tailEl.firstChild !== cursor) {
@@ -1312,12 +1286,9 @@ export function createMarkdownStreamSession(
     tailCursor.update(lines);
     const cut = tailCursor.cut;
     const stableChanged = !(cut >= 0 && cut === stableCut);
-    if (stableChanged) {
-      stableText = cut < 0 ? "" : lines.slice(0, cut).join("\n");
-    }
     tailText = (cut < 0 ? lines.join("\n") : lines.slice(cut).join("\n")).trimEnd();
 
-    const needStableCommit = stableChanged && (stableText !== "" || stableEl.innerHTML !== "");
+    const needStableCommit = stableChanged && (cut > 0 || stableEl.hasChildNodes());
     const toCut = cut < 0 ? 0 : cut;
     const fromCut = committedCut < 0 ? 0 : committedCut;
 
@@ -1358,7 +1329,7 @@ export function createMarkdownStreamSession(
 
   function reset(): void {
     rawText = "";
-    stableText = "";
+    lastStableNonBlankLine = "";
     tailText = "";
     stableCut = -2;
     committedCut = 0;
@@ -1377,7 +1348,7 @@ export function createMarkdownStreamSession(
       return stripCursor.lines.join("\n").trimEnd();
     },
     get stableText() {
-      return stableText;
+      return stripCursor.lines.slice(0, committedCut).join("\n");
     },
     get tailText() {
       return tailText;

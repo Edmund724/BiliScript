@@ -530,7 +530,7 @@ describe("Issue #188: 字幕原始轴与阅读断句双轨分离及在线联动"
 
     const mentionsOff = await collectAtMentionCandidates({
       subtitleSegmentationStrategy: "off",
-      listPageRecords: () => store.listPageRecords(),
+      listPageHeaders: () => store.listPageHeaders(),
       listConversationMetas: () => store.listConversationMetas(),
       listNoteHighlights: () => store.listNoteHighlights()
     });
