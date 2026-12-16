@@ -122,6 +122,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
   setCrossOriginLocation(NORMAL_PAGE_URL);
   document.body.innerHTML = "";
   vi.restoreAllMocks();
@@ -184,7 +185,8 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
     transitionReaderShell("open");
     bindUrlChangeHandler();
 
-    history.pushState({}, "", "https://www.youtube.com/");
+    setCrossOriginLocation("https://www.youtube.com/");
+    document.dispatchEvent(new Event("yt-navigate-finish"));
 
     await vi.waitFor(() => {
       expect(mocks.exitReaderShell).toHaveBeenCalledTimes(1);
@@ -194,30 +196,57 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
   });
 
   it("停留在 B 站番剧 ss 路由页内切集时，url-watcher 观测到分集签名变化并触发换片重置", async () => {
-    vi.useFakeTimers();
-    try {
-      setCrossOriginLocation("https://www.bilibili.com/bangumi/play/ss28281");
-      document.body.innerHTML = `<div class="ep-item on"><a href="/bangumi/play/ep229832" data-cid="101">第1集</a></div>`;
-      vi.resetModules();
+    setCrossOriginLocation("https://www.bilibili.com/bangumi/play/ss28281");
+    document.body.innerHTML = `<div class="ep-item on"><a href="/bangumi/play/ep229832" data-cid="101">第1集</a></div>`;
+    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { bindUrlChangeHandler } = await import("../../apps/extension/src/entry/message-handler.js");
+    clipState.setSite("bilibili");
+    clipState.setContentKind("bangumi");
+    clipState.setSeasonId("28281");
+    clipState.setEpId("229832");
+    clipState.setCid("101");
+    clipState.setCurrentClipSignature("bangumi|ss|28281|229832|101");
+    bindUrlChangeHandler();
 
-      const { clipState } = await import("../../packages/reader/src/core/state.js");
-      const { bindUrlChangeHandler } = await import("../../apps/extension/src/entry/message-handler.js");
+    document.body.innerHTML = `<div class="ep-item on"><a href="/bangumi/play/ep229833" data-cid="102">第2集</a></div>`;
+    await vi.waitFor(() => expect(mocks.resetClipState).toHaveBeenCalledTimes(1));
+    expect(clipState.currentClipSignature).toBe("bangumi|ss|28281|229833|102");
+  });
 
-      clipState.setSite("bilibili");
-      clipState.setContentKind("bangumi");
-      clipState.setSeasonId("28281");
-      clipState.setEpId("229832");
-      clipState.setCid("101");
-      clipState.setCurrentClipSignature("bangumi|ss|28281|229832|101");
-      bindUrlChangeHandler();
+  it("课程列表晚挂载后切换 active 项，离开课程后列表变化不再换片", async () => {
+    setCrossOriginLocation("https://www.bilibili.com/cheese/play/ss42");
+    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { bindUrlChangeHandler, dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
+    clipState.setCurrentClipSignature("cheese|ss|42|1|101");
+    bindUrlChangeHandler();
+    document.body.innerHTML = `<div class="ep-list-wrapper"><div data-ep-id="1" data-cid="101"></div><div class="active" data-ep-id="2" data-cid="102"></div></div>`;
+    await vi.waitFor(() => expect(clipState.currentClipSignature).toBe("cheese|ss|42|2|102"));
+    document.querySelector(".active")?.classList.remove("active");
+    document.querySelector("[data-ep-id='1']")?.classList.add("active");
+    await vi.waitFor(() => expect(clipState.currentClipSignature).toBe("cheese|ss|42|1|101"));
+    setCrossOriginLocation(NORMAL_PAGE_URL);
+    dispatchContentScriptMessage({ type: "host-url-changed" }, vi.fn());
+    setCrossOriginLocation("https://www.bilibili.com/video/BV1test999999/");
+    document.querySelector(".active")?.setAttribute("data-cid", "103");
+    await Promise.resolve();
+    expect(clipState.currentClipSignature).toBe("BV1test000000|1");
+  });
 
-      document.body.innerHTML = `<div class="ep-item on"><a href="/bangumi/play/ep229833" data-cid="102">第2集</a></div>`;
-      await vi.advanceTimersByTimeAsync(1100);
-
-      expect(clipState.currentClipSignature).toBe("bangumi|ss|28281|229833|102");
-      expect(mocks.resetClipState).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
+  it("后台通知、YouTube 导航完成和浏览器前进后退只触发一次换片", async () => {
+    setCrossOriginLocation(YT_WATCH_URL);
+    const { bindUrlChangeHandler, dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
+    const { contentEventBus } = await import("../../apps/extension/src/shared/content-event-bus.js");
+    const { BILISCRIPT_VERSION } = await import("@biliscript/core/settings/defaults");
+    const changed = vi.fn();
+    const respond = vi.fn();
+    contentEventBus.on("host:url-change", changed);
+    bindUrlChangeHandler();
+    setCrossOriginLocation("https://www.youtube.com/shorts/abcdefghijk");
+    dispatchContentScriptMessage({ type: "host-url-changed" }, respond);
+    expect(respond).toHaveBeenCalledWith({ ok: true, version: BILISCRIPT_VERSION });
+    expect(changed).toHaveBeenCalledWith({ url: location.href });
+    document.dispatchEvent(new Event("yt-navigate-finish"));
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 });

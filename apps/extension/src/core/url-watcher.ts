@@ -1,122 +1,102 @@
-import { state, uiState } from "@biliscript/reader/core/state";
+import { uiState } from "@biliscript/reader/core/state";
+import { parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { isExtensionContextInvalidated } from "../shared/runtime-capabilities.js";
 
-let urlWatcherHistoryPatched = false;
-let urlWatcherPollStarted = false;
-let urlWatcherPollId: ReturnType<typeof setInterval> | null = null;
-let lastObservedKey = "";
-let observationKeyReader: () => string = () => location.href;
+function watchEpisodes(checkUrl: () => void): () => void {
+  let list: Element | null = null;
+  let retry = 0;
+  let delay = 64;
+  const observer = new MutationObserver(() => {
+    if (!list?.isConnected) bind();
+    checkUrl();
+  });
 
-const URL_POLL_INTERVAL_MS = 1000;
+  function bind(): void {
+    observer.disconnect();
+    clearTimeout(retry);
+    const item = document.querySelector(".ep-item, [data-ep-id], a[href*='/play/ep']");
+    list = document.querySelector(".ep-list-wrapper, .cheese-right-container") ??
+      item?.closest(".ep-item, [data-ep-id], [class*='active'], [class*='cursor']")?.parentElement ??
+      item?.parentElement?.parentElement ?? null;
+    if (list === document.body || list === document.documentElement) list = item;
+    if (list) {
+      observer.observe(list, {
+        childList: true,
+        subtree: true,
+        attributeFilter: ["class", "href", "data-ep-id", "data-cid"]
+      });
+      for (let parent = list.parentElement; parent && parent !== document.documentElement; parent = parent.parentElement) {
+        observer.observe(parent, { childList: true });
+      }
+      delay = 64;
+    } else {
+      observer.observe(document.body, { childList: true });
+      if (delay <= 4096) {
+        retry = window.setTimeout(() => {
+          bind();
+          checkUrl();
+        }, delay);
+        delay *= 2;
+      }
+    }
+    observer.observe(document.head, { childList: true, subtree: true, attributeFilter: ["href"] });
+  }
 
-export interface UrlWatcherOptions {
-  getObservationKey?: () => string;
+  bind();
+  return () => {
+    clearTimeout(retry);
+    observer.disconnect();
+  };
 }
 
-function readObservationKey(): string {
-  try {
-    return observationKeyReader();
-  } catch {
-    return location.href;
-  }
-}
-
-function emitUrlChange(): void {
-  contentEventBus.emit("host:url-change", { url: location.href });
-}
-
-function teardownUrlWatcherOnInvalidation(): boolean {
-  if (!isExtensionContextInvalidated()) {
-    return false;
-  }
-  stopUrlPolling();
-  if (typeof document !== "undefined") {
-    document.removeEventListener("visibilitychange", handleUrlWatcherVisibility);
-  }
-  return true;
-}
-
-function pollUrlChange(): void {
-  if (teardownUrlWatcherOnInvalidation()) {
-    return;
-  }
-  const nextKey = readObservationKey();
-  if (nextKey === lastObservedKey) {
-    return;
-  }
-  lastObservedKey = nextKey;
-  emitUrlChange();
-}
-
-function startUrlPolling(): void {
-  if (urlWatcherPollId !== null) {
-    return;
-  }
-  urlWatcherPollId = window.setInterval(pollUrlChange, URL_POLL_INTERVAL_MS);
-}
-
-function stopUrlPolling(): void {
-  if (urlWatcherPollId !== null) {
-    clearInterval(urlWatcherPollId);
-    urlWatcherPollId = null;
-  }
-}
-
-function handleUrlWatcherVisibility(): void {
-  if (teardownUrlWatcherOnInvalidation()) {
-    return;
-  }
-  const hidden = typeof document.hidden === "boolean" ? document.hidden : false;
-  if (hidden) {
-    stopUrlPolling();
-    return;
-  }
-  pollUrlChange();
-  startUrlPolling();
-}
-
-export function startUrlWatcher(options?: UrlWatcherOptions): void {
-  if (options?.getObservationKey) {
-    observationKeyReader = options.getObservationKey;
-    lastObservedKey = readObservationKey();
-  }
-  if (state.ui.urlWatcherStarted) {
-    return;
-  }
+export function startUrlWatcher(readSignature: () => string, onChange: () => void): () => void {
   uiState.setUrlWatcherStarted(true);
 
-  if (!urlWatcherHistoryPatched) {
-    const originalPushState = history.pushState;
-    const originalReplaceState = history.replaceState;
-    history.pushState = function pushState(
-      this: History,
-      ...args: Parameters<typeof history.pushState>
-    ): void {
-      const result = originalPushState.apply(this, args);
-      lastObservedKey = readObservationKey();
-      emitUrlChange();
-      return result;
-    };
-    history.replaceState = function replaceState(
-      this: History,
-      ...args: Parameters<typeof history.replaceState>
-    ): void {
-      const result = originalReplaceState.apply(this, args);
-      lastObservedKey = readObservationKey();
-      emitUrlChange();
-      return result;
-    };
-    urlWatcherHistoryPatched = true;
+  const controller = new AbortController();
+  const { signal } = controller;
+  let lastUrl = location.href;
+  let lastSignature = readSignature();
+  let stopEpisodes: (() => void) | undefined;
+
+  function bindRoute(): void {
+    stopEpisodes?.();
+    const target = parseBiliUrlTarget(location.href);
+    stopEpisodes = target && "targetType" in target && target.targetType === "ss"
+      ? watchEpisodes(checkUrl)
+      : undefined;
   }
 
-  if (!urlWatcherPollStarted) {
-    urlWatcherPollStarted = true;
-    lastObservedKey = readObservationKey();
-    document.addEventListener("visibilitychange", handleUrlWatcherVisibility);
-    const hidden = typeof document.hidden === "boolean" && document.hidden;
-    if (!hidden) {
-      startUrlPolling();
-    }
+  function stop(): void {
+    controller.abort();
+    stopEpisodes?.();
+    uiState.setUrlWatcherStarted(false);
   }
+
+  function checkUrl(): void {
+    if (signal.aborted) return;
+    if (isExtensionContextInvalidated()) return stop();
+    const url = location.href;
+    const signature = readSignature();
+    if (lastUrl === url && lastSignature === signature) return;
+    if (lastUrl !== url) bindRoute();
+    lastUrl = url;
+    lastSignature = signature;
+    contentEventBus.emit("host:url-change", { url });
+  }
+
+  contentEventBus.on("host:url-change", onChange, { signal });
+  window.addEventListener("popstate", checkUrl, { signal });
+  window.addEventListener("hashchange", checkUrl, { signal });
+  window.addEventListener("pagehide", (event) => {
+    if (!event.persisted) stop();
+  }, { signal });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) checkUrl();
+  }, { signal });
+  if (location.hostname === "www.youtube.com") {
+    document.addEventListener("yt-navigate-finish", checkUrl, { capture: true, signal });
+  }
+  bindRoute();
+  return checkUrl;
 }

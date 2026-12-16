@@ -29,6 +29,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
@@ -39,6 +40,7 @@ describe("URL 变化的 fetchRunId 同步递增（M23 runId 协调）", () => {
     messageHandler.bindUrlChangeHandler();
 
     history.replaceState(history.state, "", OTHER_VIDEO_URL);
+    messageHandler.dispatchContentScriptMessage({ type: "host-url-changed" }, vi.fn());
     expect(clipState.fetchRunId).toBe(6);
   });
 
@@ -48,6 +50,7 @@ describe("URL 变化的 fetchRunId 同步递增（M23 runId 协调）", () => {
     messageHandler.bindUrlChangeHandler();
 
     history.replaceState(history.state, "", SAME_VIDEO_NOISY_URL);
+    messageHandler.dispatchContentScriptMessage({ type: "host-url-changed" }, vi.fn());
     expect(clipState.fetchRunId).toBe(5);
   });
 
@@ -57,6 +60,7 @@ describe("URL 变化的 fetchRunId 同步递增（M23 runId 协调）", () => {
     messageHandler.bindUrlChangeHandler();
 
     history.replaceState(history.state, "", OTHER_VIDEO_URL);
+    messageHandler.dispatchContentScriptMessage({ type: "host-url-changed" }, vi.fn());
     expect(clipState.fetchRunId).toBe(6);
 
     await vi.waitFor(() => {

@@ -1,4 +1,5 @@
 import { state, uiState, clipState, isReaderViewOpen, getReaderShellState, triggerSubtitleSessionBoundary } from "@biliscript/reader/core/state";
+import { BILISCRIPT_VERSION } from "@biliscript/core/settings/defaults";
 
 import { startUrlWatcher } from "../core/url-watcher.js";
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
@@ -214,6 +215,11 @@ type SidePanelContentMessageType =
 type BaseContentMessageType = Exclude<ContentScriptMessageType, SidePanelContentMessageType>;
 
 const baseContentMessageHandlers = {
+  "host-url-changed": (_message, sendResponse) => {
+    checkHostUrl?.();
+    sendResponse({ ok: true, version: BILISCRIPT_VERSION });
+    return false;
+  },
   "reader-enter": handleReaderShellEnter,
   "reader-restore": handleReaderShellEnter,
   "reader-close": (_message, sendResponse) =>
@@ -385,17 +391,15 @@ function readActiveEpisodeHint(url: string): ClipSignatureEpisodeHint | undefine
     : undefined;
 }
 
-let urlChangeHandlerBound = false;
+let checkHostUrl: (() => void) | undefined;
 
 export function bindUrlChangeHandler() {
-  if (urlChangeHandlerBound) {
-    return;
-  }
-  urlChangeHandlerBound = true;
+  if (state.ui.urlWatcherStarted) return;
 
+  const computeSignature = () => computeCurrentClipSignature(location.href, readActiveEpisodeHint(location.href));
   const transaction = createClipSwitchTransaction({
     readUrl: () => location.href,
-    computeSignature: () => computeCurrentClipSignature(location.href, readActiveEpisodeHint(location.href)),
+    computeSignature,
     readSignature: () => state.clip.currentClipSignature,
     writeIdentity: (url, signature) => {
       clipState.setSite(detectSiteFromUrl(url));
@@ -458,15 +462,8 @@ export function bindUrlChangeHandler() {
     logWarn
   });
 
-  const handleUrlChange = () => {
+  checkHostUrl = startUrlWatcher(computeSignature, () => {
     transaction.handleUrlChange();
     void syncWatchLaterRemoveForCurrentRoute();
-  };
-  window.addEventListener("popstate", handleUrlChange);
-  window.addEventListener("hashchange", handleUrlChange);
-  contentEventBus.on("host:url-change", handleUrlChange);
-  startUrlWatcher({
-    getObservationKey: () =>
-      `${location.href}|${computeCurrentClipSignature(location.href, readActiveEpisodeHint(location.href))}`
   });
 }
