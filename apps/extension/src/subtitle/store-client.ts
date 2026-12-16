@@ -306,6 +306,7 @@ function toWireLiveTextToolRecord(record: LiveTextToolRecord): Record<string, un
 
 function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
   return {
+    viaBackground: true,
     getPageRecord: (bvid, cid) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-page", bvid, cid },

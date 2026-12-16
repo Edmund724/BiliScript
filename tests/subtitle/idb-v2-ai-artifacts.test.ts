@@ -280,6 +280,24 @@ describe("Origin 隔离与内容脚本 SW RPC（禁止网页源直连 indexedDB�
 });
 
 describe("先写后删懒迁移与启动/更新分批幂等迁移", () => {
+  it("仅在标记完成后停止访问旧字幕和概览缓存，换库后独立判断", async () => {
+    const store = createSubtitleIdbStore({ indexedDB: null });
+    configureSubtitleCacheStoreForTests(store);
+    const clip = { bvid: "BV1miss", cid: "7", selectedSubtitleId: "sub-1", subtitleBody: [] };
+    const track = { bvid: clip.bvid, cid: clip.cid, trackKey: "id_1", legacyCacheKey: "biliscript_sub_BV1miss_7_id_1" };
+    await loadRawSubtitleTrack(track);
+    expect(chromeHost.local.get).toHaveBeenCalledWith(track.legacyCacheKey);
+    await store.putStoreMeta(STORAGE_TO_IDB_MIGRATION_DONE_KEY, { version: 2 });
+    chromeHost.local.get.mockClear();
+    await loadRawSubtitleTrack(track);
+    await loadAnalysisFinal(buildAnalysisFinalCacheKey(clip, "miss"));
+    await readCachedClipOverviewArtifacts(clip);
+    expect(chromeHost.local.get).not.toHaveBeenCalled();
+    configureSubtitleCacheStoreForTests(createSubtitleIdbStore({ indexedDB: null, dbName: "independent" }));
+    await loadRawSubtitleTrack(track);
+    expect(chromeHost.local.get).toHaveBeenCalledWith(track.legacyCacheKey);
+  });
+
   it("读路径懒迁移：IDB 写失败时保留旧键及分键 LRU 索引并优雅返回旧数据；写成功后才删旧键", async () => {
     const store = createSubtitleIdbStore({ indexedDB: null });
     configureSubtitleCacheStoreForTests(store);

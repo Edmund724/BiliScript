@@ -378,7 +378,11 @@ export type SidePanelBridgeContentMessage =
   | SidePanelBridgeLiveActionMessage
   | SidePanelBridgeSetAutoAsrSuppressedMessage;
 
+export type HostUrlChangedMessage = { type: "host-url-changed" };
+export type HostUrlChangedResponse = { ok: true; version: string } | { ok: false };
+
 export type ContentScriptMessage =
+  | HostUrlChangedMessage
   | ReaderEnterMessage
   | ReaderCloseMessage
   | ReaderToggleMessage
@@ -486,10 +490,10 @@ export type DownloadNoteArtifactMessage = {
 export type DownloadNoteArtifactResponse =
   | { ok: true; downloadId: number }
   | { ok: false; fallbackRequired?: boolean; error?: string };
-export type EnsureOffscreenChatMessage = { type: "ensure-offscreen-chat" };
+export type EnsureOffscreenChatMessage = { type: "ensure-offscreen-chat"; origin?: string };
 export type EnsureOffscreenChatResponse =
-  | { ok: true; ensured: boolean }
-  | { ok: false; error?: string };
+  | { ok: true; ensured: boolean; granted?: true }
+  | { ok: false; error?: string; granted?: false; status?: Exclude<CheckProviderOriginStatus, "granted"> };
 export type PlayerAiQuickActionMessage = {
   type: "player-ai-quick-action";
   tabId?: number;
@@ -961,6 +965,9 @@ export type LiveProvidersDeleteMessage = {
 export type LiveProvidersDeleteResponse =
   | { ok: true; providers: LiveProviderListEntry[] }
   | { ok: false; error?: string };
+export type LiveVoiceFallbackMessage = { type: "live-voice-fallback"; op: "take" | "record" };
+export type LiveVoiceFallbackResponse = { ok: true; pending: boolean } | { ok: false; error?: string };
+
 export type LiveSessionPrepareMessage = {
   type: "live-session-prepare";
   sessionId?: string;
@@ -1304,6 +1311,7 @@ export type BackgroundMessage =
   | LiveProvidersListMessage
   | LiveProvidersSaveMessage
   | LiveProvidersDeleteMessage
+  | LiveVoiceFallbackMessage
   | LiveSessionPrepareMessage
   | LiveSessionCleanupMessage
   | ResolveSearchProviderMessage
@@ -1714,7 +1722,8 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     EnsureOffscreenChatMessage,
     EnsureOffscreenChatResponse
   >({
-    reply: "async"
+    reply: "async",
+    shape: hasOptOrigin
   }),
   "player-ai-quick-action": registerBackgroundMessage<
     PlayerAiQuickActionMessage,
@@ -1872,6 +1881,10 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   >({
     reply: "async",
     shape: hasOptProviderId
+  }),
+  "live-voice-fallback": registerBackgroundMessage<LiveVoiceFallbackMessage, LiveVoiceFallbackResponse>({
+    reply: "async",
+    shape: (message) => message.op === "take" || message.op === "record"
   }),
   "live-session-prepare": registerBackgroundMessage<
     LiveSessionPrepareMessage,
@@ -2084,6 +2097,7 @@ export type BackgroundResponseOf<K extends BackgroundMessageType> =
   NonNullable<BackgroundMessageRegistry[K]["__response"]>;
 
 export type ResponseOf<M> = M extends ReaderEnterMessage ? ReaderEnterResponse
+  : M extends HostUrlChangedMessage ? HostUrlChangedResponse
   : M extends ReaderCloseMessage ? ReaderCloseResponse
   : M extends ReaderToggleMessage ? ReaderToggleResponse
   : M extends ReaderRestoreMessage ? ReaderRestoreResponse

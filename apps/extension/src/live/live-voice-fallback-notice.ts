@@ -1,38 +1,8 @@
-export const LIVE_VOICE_FALLBACK_NOTICE_STORAGE = "liveVoiceFallbackNotice";
-
-export interface LiveVoiceFallbackNotice {
-  voiceId: string;
-}
+import { sendRuntimeMessage } from "../shared/messaging.js";
 
 export const LIVE_VOICE_FALLBACK_NOTICE_TEXT = "所选音色已不可用，伴看已回退默认音色。";
 
-function normalizeNotice(value: unknown): LiveVoiceFallbackNotice | null {
-  if (!value || typeof value !== "object" || !("voiceId" in value)) return null;
-  const voiceId = String(value.voiceId || "").trim();
-  if (!voiceId) return null;
-  return {
-    voiceId
-  };
-}
-
-export async function recordLiveVoiceFallbackNotice(notice: LiveVoiceFallbackNotice): Promise<void> {
-  try {
-    await chrome.storage.local.set({
-      [LIVE_VOICE_FALLBACK_NOTICE_STORAGE]: normalizeNotice(notice)
-    });
-  } catch {
-  }
-}
-
-export async function takeLiveVoiceFallbackNotice(): Promise<LiveVoiceFallbackNotice | null> {
-  try {
-    const stored = await chrome.storage.local.get([LIVE_VOICE_FALLBACK_NOTICE_STORAGE]);
-    const notice = normalizeNotice(stored?.[LIVE_VOICE_FALLBACK_NOTICE_STORAGE]);
-    if (notice) {
-      await chrome.storage.local.remove?.(LIVE_VOICE_FALLBACK_NOTICE_STORAGE);
-    }
-    return notice;
-  } catch {
-    return null;
-  }
+export async function takeLiveVoiceFallbackNotice(): Promise<boolean> {
+  const reply = await sendRuntimeMessage({ type: "live-voice-fallback", op: "take" }).catch(() => null);
+  return reply?.ok === true && reply.pending;
 }

@@ -285,6 +285,15 @@ describe("search-health 薄 storage 层（§12.4 第 6–7、10 条）", () => {
     expect(Object.keys(stored.tavily.attempts[0] as object)).toEqual(["ok", "latencyMs"]);
   });
 
+  it("同一引擎并发失败三次也触发冷却", async () => {
+    stubLocalStorage();
+    const attempt = { presetId: "tavily", ok: false, latencyMs: 1, now: T0 };
+    await Promise.all([recordSearchAttempt(attempt), recordSearchAttempt(attempt), recordSearchAttempt(attempt)]);
+    const { tavily } = await readSearchHealth();
+    expect(tavily.attempts).toHaveLength(3);
+    expect(tavily.cooldownUntil).toBe(T0 + SEARCH_COOLDOWN_BASE_MS);
+  });
+
   it("引擎级聚合：同一 presetId 的多次尝试落同一个 key（与记录 id 无关）", async () => {
     stubLocalStorage();
 

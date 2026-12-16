@@ -339,50 +339,27 @@ async function checkProviderOriginViaSW(target: unknown, send: CheckProviderOrig
   if (!origin) {
     return { granted: false, status: "invalid-origin" };
   }
-  try {
-    const resp = await send({ type: "check-provider-origin", origin });
-    if (resp?.granted === true) {
-      return { granted: true, status: "granted" };
-    }
-    if (resp?.granted === false) {
-      if (resp.status === "invalid-origin") {
-        return { granted: false, status: "invalid-origin" };
-      }
-      if (resp.status === "ipc-error") {
-        return { granted: false, status: "ipc-error" };
-      }
-      return { granted: false, status: "denied" };
-    }
-    return { granted: false, status: "ipc-error" };
-  } catch {
-    return { granted: false, status: "ipc-error" };
-  }
-}
-
-export async function checkHostPermissionViaBackground(target: unknown): Promise<HostPermissionResult> {
-  if (!toPermissionMatchPattern(target)) {
-    return { granted: false, status: "invalid-origin" };
-  }
-  if (typeof globalThis.chrome?.permissions?.contains === "function") {
-    return checkHostPermission(target);
-  }
   if (typeof globalThis.chrome?.runtime?.sendMessage !== "function") {
     return { granted: true, status: "granted" };
   }
-  return checkProviderOriginViaSW(target, sendRuntimeMessage);
+  const resp = await send({ type: "check-provider-origin", origin }).catch(() => null);
+  if (resp?.granted === true) return { granted: true, status: "granted" };
+  if (resp?.granted !== false) return { granted: false, status: "ipc-error" };
+  const status = resp.status;
+  return { granted: false, status: status === "invalid-origin" || status === "ipc-error" ? status : "denied" };
+}
+
+export function checkHostPermissionViaBackground(target: unknown): Promise<HostPermissionResult> {
+  return typeof globalThis.chrome?.permissions?.contains === "function"
+    ? checkHostPermission(target)
+    : checkProviderOriginViaSW(target, sendRuntimeMessage);
 }
 
 export async function hasHostPermissionViaBackground(target: unknown): Promise<boolean> {
   return (await checkHostPermissionViaBackground(target)).granted;
 }
 
-export async function checkHostPermissionFromOffscreen(target: unknown): Promise<HostPermissionResult> {
-  if (!toPermissionMatchPattern(target)) {
-    return { granted: false, status: "invalid-origin" };
-  }
-  if (typeof globalThis.chrome?.runtime?.sendMessage !== "function") {
-    return { granted: true, status: "granted" };
-  }
+export function checkHostPermissionFromOffscreen(target: unknown): Promise<HostPermissionResult> {
   return checkProviderOriginViaSW(target, sendRuntimeMessagePromise);
 }
 

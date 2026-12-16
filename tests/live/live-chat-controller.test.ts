@@ -1953,26 +1953,6 @@ describe("LiveChatController video context and page tools", () => {
 
 describe("LiveChatController 音色选择", () => {
   function setupVoiceController(initialVoiceId: string) {
-    const localStore: Record<string, unknown> = {};
-    vi.stubGlobal("chrome", {
-      storage: {
-        local: {
-          get: vi.fn(async (keys: unknown) => {
-            const names = Array.isArray(keys) ? keys : typeof keys === "string" ? [keys] : Object.keys(localStore);
-            const out: Record<string, unknown> = {};
-            for (const key of names) {
-              if (key in localStore) out[key] = localStore[key];
-            }
-            return out;
-          }),
-          set: vi.fn(async (items: Record<string, unknown>) => Object.assign(localStore, items)),
-          remove: vi.fn(async (key: string) => {
-            delete localStore[key];
-          })
-        }
-      }
-    });
-
     let liveProviders: Array<Record<string, unknown>> = [
       {
         id: "live_moss",
@@ -2015,7 +1995,6 @@ describe("LiveChatController 音色选择", () => {
       controller,
       fakePort,
       showNotice,
-      localStore,
       sendRuntimeMessage,
       getProviders: () => liveProviders,
       setProviders: (next: Array<Record<string, unknown>>) => {
@@ -2049,7 +2028,7 @@ describe("LiveChatController 音色选择", () => {
   });
 
   it("音色失效时回退默认音色、清掉选择并留下一次性设置提示", async () => {
-    const { controller, fakePort, showNotice, localStore, getProviders } =
+    const { controller, fakePort, showNotice, sendRuntimeMessage, getProviders } =
       setupVoiceController("deleted-voice");
     await controller.refreshTarget();
     await controller.start();
@@ -2059,8 +2038,9 @@ describe("LiveChatController 音色选择", () => {
 
     expect(showNotice).toHaveBeenCalledWith(LIVE_VOICE_FALLBACK_NOTICE_TEXT, 6000);
     await vi.waitFor(() => {
-      expect(localStore.liveVoiceFallbackNotice).toMatchObject({
-        voiceId: "deleted-voice"
+      expect(sendRuntimeMessage).toHaveBeenCalledWith({
+        type: "live-voice-fallback",
+        op: "record"
       });
     });
     await vi.waitFor(() => {

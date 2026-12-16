@@ -416,6 +416,8 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
     expect(chSubpage.hidden).toBe(false);
     expect(chLivePanel.hidden).toBe(false);
     expect(chHost.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("语音、搜索与伴看");
+    expect(chHost.querySelector('[data-settings-section="offline-asr-model"]')).toBeNull();
+    chHost.querySelector<HTMLButtonElement>("#voiceSearchLiveTabAsr")!.click();
     expect(chHost.querySelector('[data-settings-section="offline-asr-model"]')).not.toBeNull();
   });
 

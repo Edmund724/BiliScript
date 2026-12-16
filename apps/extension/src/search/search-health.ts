@@ -1,5 +1,7 @@
 import { RETIRED_SEARCH_PRESET_IDS } from "@biliscript/core/settings/presets";
+import { createSerialQueue } from "../shared/serial-queue.js";
 
+const healthWrites = createSerialQueue();
 const RETIRED_HEALTH_PRESET_SET = new Set<string>(RETIRED_SEARCH_PRESET_IDS);
 
 export interface SearchAttempt {
@@ -123,13 +125,13 @@ export function cooldownUntilByPresetId(
   return map;
 }
 
-export async function readSearchHealth(): Promise<SearchHealthMap> {
-  try {
-    const raw = await chrome.storage.local.get(SEARCH_HEALTH_KEY);
-    return normalizeSearchHealthMap(raw?.[SEARCH_HEALTH_KEY]);
-  } catch {
-    return {};
-  }
+export async function readStoredSearchHealth(): Promise<SearchHealthMap> {
+  const raw = await chrome.storage.local.get(SEARCH_HEALTH_KEY);
+  return normalizeSearchHealthMap(raw?.[SEARCH_HEALTH_KEY]);
+}
+
+export function readSearchHealth(): Promise<SearchHealthMap> {
+  return readStoredSearchHealth().catch(() => ({}));
 }
 
 export interface RecordSearchAttemptInput {
@@ -148,11 +150,9 @@ export async function recordSearchAttempt({
   const id = presetId.trim();
   if (!id || RETIRED_HEALTH_PRESET_SET.has(id)) return;
   const at = now !== undefined && Number.isFinite(now) ? now : Date.now();
-  try {
-    const raw = await chrome.storage.local.get(SEARCH_HEALTH_KEY);
-    const map = normalizeSearchHealthMap(raw?.[SEARCH_HEALTH_KEY]);
+  await healthWrites.enqueue(async () => {
+    const map = await readStoredSearchHealth();
     map[id] = applySearchAttempt({ current: map[id], ok, latencyMs, now: at });
     await chrome.storage.local.set({ [SEARCH_HEALTH_KEY]: map });
-  } catch {
-  }
+  }).catch(() => {});
 }

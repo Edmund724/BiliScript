@@ -11,6 +11,7 @@ export const SETTINGS_PANEL_BUS_REPLIES: RuntimeReplies = {
   "ai-providers-list": () => ({ ok: true, providers: [] }),
   "asr-providers-list": () => ({ ok: true, providers: [] }),
   "search-providers-list": () => ({ ok: true, providers: [] }),
+  "live-voice-fallback": () => ({ ok: true, pending: false }),
   "live-providers-list": () => ({ ok: true, providers: [] }),
   "agent-bridge-status": () => ({ ok: true, connected: false }),
   "agent-bridge-connect": () => ({ ok: true, connected: false }),

@@ -1,4 +1,7 @@
 import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
+import { createSerialQueue } from "../shared/serial-queue.js";
+
+const cacheWrites = createSerialQueue();
 
 export const SEARCH_CACHE_KEY = "biliscript_search_cache";
 export const SEARCH_CACHE_TTL_MS = 300000;
@@ -84,7 +87,7 @@ export async function getSearchCacheEntry(query: unknown): Promise<SearchCacheEn
   const key = searchCacheKey(query);
   let raw: unknown = null;
   try {
-    raw = await chrome.storage.local.get(SEARCH_CACHE_KEY);
+    raw = await (chrome.storage.session ?? chrome.storage.local).get(SEARCH_CACHE_KEY);
   } catch {
     return null;
   }
@@ -99,22 +102,21 @@ export async function putSearchCacheEntry(
 ): Promise<void> {
   const key = searchCacheKey(query);
   const now = Date.now();
-  try {
-    const raw: unknown = await chrome.storage.local.get(SEARCH_CACHE_KEY);
+  await cacheWrites.enqueue(async () => {
+    const storage = chrome.storage.session ?? chrome.storage.local;
+    const raw: unknown = await storage.get(SEARCH_CACHE_KEY);
     const map = readCacheMap(isPlainObject(raw) ? raw[SEARCH_CACHE_KEY] : undefined);
     map[key] = {
       results: Array.isArray(value?.results) ? value.results : [],
       platform: String(value?.platform ?? ""),
       ts: now
     };
-    await chrome.storage.local.set({ [SEARCH_CACHE_KEY]: normalizeCacheMap(map, now) });
-  } catch {
-  }
+    await storage.set({ [SEARCH_CACHE_KEY]: normalizeCacheMap(map, now) });
+  }).catch(() => {});
 }
 
-export async function clearSearchCache(): Promise<void> {
-  try {
-    await chrome.storage.local.remove(SEARCH_CACHE_KEY);
-  } catch {
-  }
+export function clearSearchCache(): Promise<void> {
+  return cacheWrites.enqueue(() =>
+    (chrome.storage.session ?? chrome.storage.local).remove(SEARCH_CACHE_KEY)
+  ).catch(() => {});
 }

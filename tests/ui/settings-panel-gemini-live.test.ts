@@ -287,18 +287,16 @@ describe("MOSS Live 音色选择器与回退提示", () => {
   });
 
   it("音色回退提示在设置里只出现一次（读取即清除）", async () => {
-    await chrome.storage.local.set({
-      liveVoiceFallbackNotice: { voiceId: "voice-1" }
-    });
+    const notices = [true];
     const { host } = await mountPanel({
+      "live-voice-fallback": () => ({ ok: true, pending: notices.shift() ?? false }),
       "live-providers-list": () => ({ ok: true, providers: [MOSS_LIVE] })
     });
 
     const hint = host.querySelector<HTMLElement>("#liveVoiceFallbackHint")!;
     expect(hint.hidden).toBe(false);
     expect(hint.textContent).toBe("所选音色已不可用，伴看已回退默认音色。");
-    const stored = await chrome.storage.local.get(["liveVoiceFallbackNotice"]);
-    expect(stored.liveVoiceFallbackNotice).toBeUndefined();
+    expect(notices).toHaveLength(0);
 
     const panel = settingsPanel;
     panel.renderReaderSettingsPanel();

@@ -16,8 +16,7 @@ import {
   type RunLadderChatDeps,
   type RunLadderChatResult,
   type StreamChatArgs,
-  type StreamChatFn,
-  type SwKeepaliveHandle
+  type StreamChatFn
 } from "@biliscript/core/ai/ladder";
 import type { CompactionPlan } from "@biliscript/core/ai/compaction";
 import type { AiProvider, ConversationSummaryAnchor } from "@biliscript/core/ai/types";
@@ -29,7 +28,6 @@ import { chatCompletion } from "./completion.js";
 import { resolveFollowupContext } from "./followup-context.js";
 import { orchestrateMapReduce } from "./map-reduce.js";
 import { loadL1IndexViaProxy, segmentCacheProxy } from "./segment-cache-proxy.js";
-import { acquireSwKeepalive } from "./sw-keepalive.js";
 
 export { clearL0Bm25Cache, MAX_TURN_IMAGES };
 
@@ -48,7 +46,6 @@ export type {
   RunLadderChatResult,
   StreamChatArgs,
   StreamChatFn,
-  SwKeepaliveHandle,
   WebSearchRuntime
 };
 
@@ -75,7 +72,6 @@ export function runLadderChat(
     streamChat: deps.streamChat ?? streamChat,
     orchestrateMapReduce: deps.orchestrateMapReduce ?? orchestrateMapReduce,
     resolveFollowupContext: deps.resolveFollowupContext ?? resolveFollowupContext,
-    acquireSwKeepalive: deps.acquireSwKeepalive ?? acquireSwKeepalive,
     loadL1Index:
       deps.loadL1Index ??
       ((context) => {

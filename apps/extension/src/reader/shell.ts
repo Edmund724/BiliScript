@@ -9,7 +9,7 @@ import {
 } from "../bilibili/video-id-shared.js";
 import { ensureReaderChatTab } from "./lazy-chat-tab.js";
 import { activateScriptTab } from "./script-tab-activation.js";
-import { createSerialQueue } from "./serial-queue.js";
+import { createSerialQueue } from "../shared/serial-queue.js";
 import { ensureUiReady } from "../ui/lazy-ui.js";
 import { SCROLL_TOP_ACTIVE_ATTR, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { loadPlayerAi, isPlayerAiLoaded } from "../ai/lazy-player-ai.js";

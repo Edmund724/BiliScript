@@ -5,7 +5,8 @@ import type {
   KeepAliveRequest,
   KeepAliveTaskKind
 } from "@biliscript/core/ports/keep-alive";
-import { acquireSwKeepalive, type SwKeepaliveHandle } from "../ai/sw-keepalive.js";
+
+export type KeepAliveBackend = Pick<KeepAliveLease, "release">;
 
 export interface KeepAliveTaskSnapshot {
   readonly taskId: string;
@@ -25,7 +26,7 @@ export interface ExtensionKeepAlivePort extends KeepAlivePort {
 }
 
 export interface ExtensionKeepAlivePortOptions {
-  readonly acquireBackend?: () => SwKeepaliveHandle | null | Promise<SwKeepaliveHandle | null>;
+  readonly acquireBackend?: () => KeepAliveBackend | null | Promise<KeepAliveBackend | null>;
   readonly onStateChange?: (snapshot: readonly KeepAliveTaskSnapshot[]) => void;
   readonly onTaskProgress?: (task: KeepAliveTaskSnapshot) => void;
 }
@@ -52,7 +53,7 @@ function toTaskSnapshot(entry: InternalTaskEntry): KeepAliveTaskSnapshot {
   };
 }
 
-function safeReleaseBackend(handle: SwKeepaliveHandle | null): void {
+function safeReleaseBackend(handle: KeepAliveBackend | null): void {
   if (!handle) {
     return;
   }
@@ -65,11 +66,10 @@ function safeReleaseBackend(handle: SwKeepaliveHandle | null): void {
 export function createExtensionKeepAlivePort(
   options: ExtensionKeepAlivePortOptions = {}
 ): ExtensionKeepAlivePort {
-  const acquireBackend = options.acquireBackend ?? acquireSwKeepalive;
   const tasks = new Map<string, InternalTaskEntry>();
   let totalActiveLeases = 0;
-  let backendHandle: SwKeepaliveHandle | null = null;
-  let pendingBackendAcquire: Promise<SwKeepaliveHandle | null> | null = null;
+  let backendHandle: KeepAliveBackend | null = null;
+  let pendingBackendAcquire: Promise<KeepAliveBackend | null> | null = null;
   let backendGeneration = 0;
 
   function listActiveTasks(): readonly KeepAliveTaskSnapshot[] {
@@ -100,10 +100,10 @@ export function createExtensionKeepAlivePort(
       return;
     }
     const startGeneration = backendGeneration;
-    const promise = (async (): Promise<SwKeepaliveHandle | null> => {
-      let handle: SwKeepaliveHandle | null = null;
+    const promise = (async (): Promise<KeepAliveBackend | null> => {
+      let handle: KeepAliveBackend | null = null;
       try {
-        handle = await acquireBackend();
+        handle = await options.acquireBackend?.() ?? null;
       } catch {
         handle = null;
       }

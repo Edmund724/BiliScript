@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
-import { getMergedSettings } from "./settings-store.js";
+import { readMergedSettings, mergeSettingsWithDefaults } from "./settings-store.js";
 import type { ProviderBase, ProviderKeys } from "./provider-store.js";
 import {
   aiProviderStore,
@@ -11,13 +11,13 @@ import {
 import { asrProviderStore, ASR_PROVIDERS_STORAGE, ASR_PROVIDER_KEYS_STORAGE, type AsrProvider } from "../asr/asr-provider-store.js";
 import {
   TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE,
-  readTencentFlashExhaustedMonthFromStorage
+  readStoredTencentFlashMonth
 } from "../asr/tencent-flash-quota.js";
 import { searchProviderStore, SEARCH_PROVIDER_ORDER_STORAGE, SEARCH_PROVIDERS_STORAGE, SEARCH_PROVIDER_KEYS_STORAGE } from "../search/search-provider-store.js";
 import { liveProviderStore, LIVE_PROVIDERS_STORAGE, LIVE_PROVIDER_KEYS_STORAGE, type LiveProvider } from "../live/live-provider-store.js";
 import type { SearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import { normalizeSearchProviderOrder } from "@biliscript/core/search/search-order";
-import { SEARCH_HEALTH_KEY, readSearchHealth, type SearchHealthMap } from "../search/search-health.js";
+import { SEARCH_HEALTH_KEY, readStoredSearchHealth, type SearchHealthMap } from "../search/search-health.js";
 import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 
@@ -111,21 +111,17 @@ type FamilyStoreReader<T extends ProviderBase> = {
   loadKeys: () => Promise<ProviderKeys>;
 };
 
-interface FamilyCacheSlot<T extends ProviderBase> {
-  get(): Promise<ProviderStoreSnapshot<T>>;
+interface CacheSlot<T> {
+  get(): Promise<T>;
   invalidate(): void;
 }
 
-function createFamilyCacheSlot<T extends ProviderBase>(
-  store: FamilyStoreReader<T>
-): FamilyCacheSlot<T> {
-  let cached: Promise<ProviderStoreSnapshot<T>> | null = null;
+function createCacheSlot<T>(load: () => Promise<T>): CacheSlot<T> {
+  let cached: Promise<T> | null = null;
   return {
     get() {
       if (cached) return cached;
-      const read = Promise.all([store.loadProviders(), store.loadKeys()]).then(
-        ([providers, keys]) => ({ providers, keys })
-      );
+      const read = load();
       read.catch(() => {
         if (cached === read) cached = null;
       });
@@ -138,20 +134,34 @@ function createFamilyCacheSlot<T extends ProviderBase>(
   };
 }
 
-let settingsCache: Promise<Settings> | null = null;
-const familyCacheSlots: { [F in ProviderFamily]: FamilyCacheSlot<ProviderFamilyMap[F]> } = {
+function createFamilyCacheSlot<T extends ProviderBase>(
+  store: FamilyStoreReader<T>
+): CacheSlot<ProviderStoreSnapshot<T>> {
+  return createCacheSlot(async () => {
+    const [providers, keys] = await Promise.all([store.loadProviders(), store.loadKeys()]);
+    return { providers, keys };
+  });
+}
+
+const settingsCache = createCacheSlot(() => readMergedSettings(5000));
+const familyCacheSlots: { [F in ProviderFamily]: CacheSlot<ProviderStoreSnapshot<ProviderFamilyMap[F]>> } = {
   ai: createFamilyCacheSlot(aiProviderStore),
   asr: createFamilyCacheSlot(asrProviderStore),
   search: createFamilyCacheSlot(searchProviderStore),
   live: createFamilyCacheSlot(liveProviderStore)
 };
-let searchOrderCache: Promise<Record<string, unknown> | undefined> | null = null;
-let searchHealthCache: Promise<SearchHealthMap> | null = null;
-let tencentFlashQuotaCache: Promise<string> | null = null;
+const searchOrderCache = createCacheSlot(async () =>
+  withTimeout(chrome.storage.sync.get([SEARCH_PROVIDER_ORDER_STORAGE]), 5000, new Error("storage timeout"))
+);
+const searchHealthCache = createCacheSlot(() =>
+  withTimeout(readStoredSearchHealth(), 5000, new Error("storage timeout"))
+);
+const tencentFlashQuotaCache = createCacheSlot(() =>
+  withTimeout(readStoredTencentFlashMonth(), 5000, new Error("storage timeout"))
+);
 
 export function getSettingsSnapshot(): Promise<Settings> {
-  settingsCache ??= getMergedSettings();
-  return settingsCache;
+  return settingsCache.get().catch(() => mergeSettingsWithDefaults({}));
 }
 
 export function getProviderStore<F extends ProviderFamily>(
@@ -162,12 +172,7 @@ export function getProviderStore<F extends ProviderFamily>(
 
 export async function getSearchProviderOrder(): Promise<string[]> {
   try {
-    searchOrderCache ??= withTimeout(
-      chrome.storage.sync.get([SEARCH_PROVIDER_ORDER_STORAGE]),
-      5000,
-      new Error("storage timeout")
-    ).catch(() => undefined);
-    const stored = await searchOrderCache;
+    const stored = await searchOrderCache.get();
     const { providers } = await getProviderStore("search");
     return normalizeSearchProviderOrder(
       stored?.[SEARCH_PROVIDER_ORDER_STORAGE],
@@ -178,43 +183,25 @@ export async function getSearchProviderOrder(): Promise<string[]> {
   }
 }
 
-export async function getSearchHealth(): Promise<SearchHealthMap> {
-  try {
-    searchHealthCache ??= withTimeout(
-      readSearchHealth(),
-      5000,
-      new Error("storage timeout")
-    ).catch(() => ({}));
-    return await searchHealthCache;
-  } catch {
-    return {};
-  }
+export function getSearchHealth(): Promise<SearchHealthMap> {
+  return searchHealthCache.get().catch(() => ({}));
 }
 
-export async function getTencentFlashExhaustedMonthSnapshot(): Promise<string> {
-  try {
-    tencentFlashQuotaCache ??= withTimeout(
-      readTencentFlashExhaustedMonthFromStorage(),
-      5000,
-      new Error("storage timeout")
-    ).catch(() => "");
-    return await tencentFlashQuotaCache;
-  } catch {
-    return "";
-  }
+export function getTencentFlashExhaustedMonthSnapshot(): Promise<string> {
+  return tencentFlashQuotaCache.get().catch(() => "");
 }
 
 export function invalidate(storageKeys: readonly string[]): void {
   for (const key of storageKeys) {
     const domain = SNAPSHOT_DOMAIN_BY_KEY.get(key);
     if (domain === "settings") {
-      settingsCache = null;
+      settingsCache.invalidate();
     } else if (domain === "searchOrder") {
-      searchOrderCache = null;
+      searchOrderCache.invalidate();
     } else if (domain === "searchHealth") {
-      searchHealthCache = null;
+      searchHealthCache.invalidate();
     } else if (domain === "tencentFlashQuota") {
-      tencentFlashQuotaCache = null;
+      tencentFlashQuotaCache.invalidate();
     } else if (domain) {
       familyCacheSlots[domain].invalidate();
     }

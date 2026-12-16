@@ -53,16 +53,13 @@ export function resetTencentFlashExhaustedMonthMemory(): void {
   memoryExhaustedMonth = null;
 }
 
-export async function readTencentFlashExhaustedMonthFromStorage(): Promise<string> {
-  if (!hasLocalStorageAccess()) {
-    return "";
-  }
-  try {
-    const raw = await chrome.storage.local.get([TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE]);
-    return normalizeTencentFlashExhaustedMonth(raw?.[TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE]);
-  } catch {
-    return "";
-  }
+export async function readStoredTencentFlashMonth(): Promise<string> {
+  const raw = await chrome.storage.local.get([TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE]);
+  return normalizeTencentFlashExhaustedMonth(raw?.[TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE]);
+}
+
+export function readTencentFlashExhaustedMonthFromStorage(): Promise<string> {
+  return readStoredTencentFlashMonth().catch(() => "");
 }
 
 export async function writeTencentFlashExhaustedMonthToStorage(month: string): Promise<void> {
@@ -135,9 +132,13 @@ export async function getTencentFlashExhaustedMonth(): Promise<string> {
   if (!hasLocalStorageAccess()) {
     return "";
   }
-  const stored = await readTencentFlashExhaustedMonthFromStorage();
-  memoryExhaustedMonth = stored;
-  return stored;
+  try {
+    const stored = await readStoredTencentFlashMonth();
+    memoryExhaustedMonth = stored;
+    return stored;
+  } catch {
+    return "";
+  }
 }
 
 export async function markTencentFlashExhaustedMonth(month: string): Promise<void> {

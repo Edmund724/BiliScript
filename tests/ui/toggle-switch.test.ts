@@ -381,7 +381,7 @@ describe("拖拽：位置过半 + 松手速度决定吸附侧", () => {
 });
 
 describe("设置面板集成：接线与水合", () => {
-  it("renderReaderSettingsPanel 后所有开关全部被 init，水合滑块吸附现值", async () => {
+  it("进入系统设置时初始化备份开关，水合滑块吸附现值", async () => {
     stubReducedMotion();
     document.body.innerHTML = '<div id="biliscript-reading-settings-host"></div>';
     const host = document.getElementById("biliscript-reading-settings-host")!;
@@ -398,6 +398,8 @@ describe("设置面板集成：接线与水合", () => {
     await renderReaderSettingsPanel();
     expect(sent.some((m) => m.type === "asr-providers-list")).toBe(true);
 
+    expect(host.querySelector<HTMLInputElement>("#configBackupIncludeSecrets")!.dataset.toggleSwitchInitialized).toBeUndefined();
+    host.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
     TOGGLE_IDS.forEach((id) => {
       const input = host.querySelector<HTMLInputElement>(`#${id}`)!;
       expect(input.dataset.toggleSwitchInitialized, `${id} 已被 initToggleSwitch 接线`).toBe("1");

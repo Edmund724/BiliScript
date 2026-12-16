@@ -1,3 +1,11 @@
+import { SEARCH_CACHE_KEY } from "../search/search-cache.js";
+import { LIVE_VOICE_FALLBACK_NOTICE_STORAGE } from "../live/live-voice-fallback-handler.js";
+
+export async function clearLegacySessionData(): Promise<void> {
+  if (!chrome.storage.session) return;
+  await chrome.storage.local.remove([SEARCH_CACHE_KEY, LIVE_VOICE_FALLBACK_NOTICE_STORAGE]).catch(() => {});
+}
+
 export const ONBOARDING_PAGE_PATH = "onboarding.html" as const;
 
 export interface OpenOnboardingPageDeps {

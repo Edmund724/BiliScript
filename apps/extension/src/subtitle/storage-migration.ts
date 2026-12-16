@@ -17,8 +17,9 @@ import {
   type SubtitleIdbStore
 } from "./idb-store.js";
 import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "@biliscript/core/subtitle/legacy-key";
+import { LEGACY_LOCAL_MIGRATION_DONE_META_KEY as STORAGE_TO_IDB_MIGRATION_DONE_KEY } from "./idb-leaf.js";
 
-export const STORAGE_TO_IDB_MIGRATION_DONE_KEY = "biliscript_idb_v2_migration_done";
+export { STORAGE_TO_IDB_MIGRATION_DONE_KEY };
 export const DEFAULT_MIGRATION_BATCH_SIZE = 20;
 
 const LEGACY_RAW_PREFIX = "biliscript_lvs_raw_";

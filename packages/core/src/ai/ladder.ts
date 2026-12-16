@@ -61,10 +61,6 @@ import type { HttpStreamPort } from "../ports/http-stream.js";
 import type { ProviderStreamTransport } from "../settings/provider-http-shared.js";
 import type { SegmentCacheOps } from "./segment-cache-key-fields.js";
 
-export interface SwKeepaliveHandle {
-  release(): void;
-}
-
 export interface WebSearchRuntime {
   maxToolCalls: number;
   nativeOnly?: boolean;
@@ -125,7 +121,6 @@ export interface RunLadderChatDeps {
   onTranscriptMode?: (mode: ChatTranscriptMode) => void;
   onActivity?: () => void;
   pauseIdleTimeout?: () => void;
-  acquireSwKeepalive?: () => SwKeepaliveHandle | null;
   loadL1Index?: (context: AiContext) => Promise<L1VideoIndexCacheRecord | null>;
   routeChatCompletion?: typeof ChatCompletionFn;
   routerTimeoutMs?: number;
@@ -324,92 +319,150 @@ export async function runLadderChat(
     return mode;
   };
 
-  const keepalive = deps.acquireSwKeepalive ? deps.acquireSwKeepalive() : null;
-  try {
-    const site = normalizeSiteId(
-      msg.context?.site ?? (msg.context?.url ? detectSiteFromUrl(msg.context.url) : undefined)
-    );
-    const capabilities = getSiteCapabilities(site);
-    const effectiveCaptureFrame = capabilities.supportsCurrentFrameCapture ? captureCurrentVideoFrame : undefined;
-    const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
-    const effectiveFetchDanmakuSummary = capabilities.supportsDanmaku ? fetchDanmakuSummary : undefined;
+  const site = normalizeSiteId(
+    msg.context?.site ?? (msg.context?.url ? detectSiteFromUrl(msg.context.url) : undefined)
+  );
+  const capabilities = getSiteCapabilities(site);
+  const effectiveCaptureFrame = capabilities.supportsCurrentFrameCapture ? captureCurrentVideoFrame : undefined;
+  const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
+  const effectiveFetchDanmakuSummary = capabilities.supportsDanmaku ? fetchDanmakuSummary : undefined;
 
-    const userImages = normalizeImageParts(msg.images);
-    const userAttachments = normalizeTextAttachmentParts(msg.attachments);
-    const interactionAnchor = asInteractionAnchorHint(msg.interactionAnchor);
-    const playbackCursorSeconds =
-      typeof msg.playbackCursorSeconds === "number" && Number.isFinite(msg.playbackCursorSeconds) && msg.playbackCursorSeconds >= 0
-        ? msg.playbackCursorSeconds
-        : undefined;
-    const rawHistory = Array.isArray(msg.history) ? msg.history : [];
-    const userPrompt = msg.prompt || "";
-    const promptAndHistoryChars =
-      userPrompt.length +
-      rawHistory.reduce((sum, item) => sum + String(item?.content ?? "").length, 0);
-    const guardChatCost = (estimatedCalls: number, estimatedTokens: number, taskLabel: string) =>
-      runCostGuard({
-        estimatedCalls,
-        estimatedTokens,
-        taskLabel,
-        ask: async (message) => {
-          pauseIdleTimeout?.();
-          const ok = Boolean(await askCostGuard(port, message));
-          if (ok) {
-            onActivity?.();
-          }
-          return ok;
-        },
-        onDecline: () => {
-          port.postMessage({ type: "stopped", reason: "已取消" });
+  const userImages = normalizeImageParts(msg.images);
+  const userAttachments = normalizeTextAttachmentParts(msg.attachments);
+  const interactionAnchor = asInteractionAnchorHint(msg.interactionAnchor);
+  const playbackCursorSeconds =
+    typeof msg.playbackCursorSeconds === "number" && Number.isFinite(msg.playbackCursorSeconds) && msg.playbackCursorSeconds >= 0
+      ? msg.playbackCursorSeconds
+      : undefined;
+  const rawHistory = Array.isArray(msg.history) ? msg.history : [];
+  const userPrompt = msg.prompt || "";
+  const promptAndHistoryChars =
+    userPrompt.length +
+    rawHistory.reduce((sum, item) => sum + String(item?.content ?? "").length, 0);
+  const guardChatCost = (estimatedCalls: number, estimatedTokens: number, taskLabel: string) =>
+    runCostGuard({
+      estimatedCalls,
+      estimatedTokens,
+      taskLabel,
+      ask: async (message) => {
+        pauseIdleTimeout?.();
+        const ok = Boolean(await askCostGuard(port, message));
+        if (ok) {
+          onActivity?.();
         }
-      });
-
-    const nativeVideoRun = resolveNativeVideoRun({
-      purpose: "chat",
-      site,
-      provider,
-      ...(msg.nativeVideo !== undefined ? { nativeVideo: msg.nativeVideo } : {}),
-      contextUrl: msg.context?.url,
-      durationSeconds: msg.context?.videoDuration,
-      ...(deps.agenticUnsupportedModels !== undefined
-        ? { agenticUnsupportedModels: deps.agenticUnsupportedModels }
-        : {})
+        return ok;
+      },
+      onDecline: () => {
+        port.postMessage({ type: "stopped", reason: "已取消" });
+      }
     });
-    if (nativeVideoRun.status === "rejected") {
-      port.postMessage({ type: "error", error: nativeVideoRun.error });
+
+  const nativeVideoRun = resolveNativeVideoRun({
+    purpose: "chat",
+    site,
+    provider,
+    ...(msg.nativeVideo !== undefined ? { nativeVideo: msg.nativeVideo } : {}),
+    contextUrl: msg.context?.url,
+    durationSeconds: msg.context?.videoDuration,
+    ...(deps.agenticUnsupportedModels !== undefined
+      ? { agenticUnsupportedModels: deps.agenticUnsupportedModels }
+      : {})
+  });
+  if (nativeVideoRun.status === "rejected") {
+    port.postMessage({ type: "error", error: nativeVideoRun.error });
+    return {};
+  }
+
+  const sharedAgentToolOpts = {
+    ...(extraTools?.length ? { extraTools } : {}),
+    ...(requestApproval !== undefined ? { requestApproval } : {}),
+    ...(sessionApprovedKeys !== undefined ? { sessionApprovedKeys } : {}),
+    ...(maxToolHops !== undefined ? { maxToolHops } : {}),
+    ...(pauseIdleTimeout !== undefined ? { onApprovalPause: pauseIdleTimeout } : {}),
+    ...(onActivity !== undefined ? { onApprovalResume: onActivity } : {})
+  };
+
+  if (nativeVideoRun.status === "active") {
+    const nativeTokens = estimateNativeVideoInputTokens(
+      nativeVideoRun.plan,
+      nativeVideoRun.payload.durationSeconds ?? msg.context?.videoDuration
+    );
+    const nativeDeclined = await guardChatCost(
+      1,
+      nativeTokens + estimateTokensFromChars(provider, promptAndHistoryChars),
+      "当前视频较长，进行「AI 对话」原生看片分析"
+    );
+    if (nativeDeclined) {
       return {};
     }
+    await streamChat({
+      provider,
+      context: msg.context || {},
+      nativeVideo: nativeVideoRun.payload,
+      ...(deps.agenticUnsupportedModels !== undefined
+        ? { agenticUnsupportedModels: deps.agenticUnsupportedModels }
+        : {}),
+      ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
+      userPrompt,
+      ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
+      history: rawHistory,
+      ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
+      ...(userImages !== undefined ? { userImages } : {}),
+      ...(userAttachments !== undefined ? { userAttachments } : {}),
+      ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
+      port,
+      ...(signal !== undefined ? { signal } : {}),
+      ...(onActivity !== undefined ? { onActivity } : {}),
+      ...(webSearch !== undefined ? { webSearch } : {}),
+      ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+      ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
+      ...sharedAgentToolOpts,
+      ...transportOpts
+    });
+    return {};
+  }
 
-    const sharedAgentToolOpts = {
-      ...(extraTools?.length ? { extraTools } : {}),
-      ...(requestApproval !== undefined ? { requestApproval } : {}),
-      ...(sessionApprovedKeys !== undefined ? { sessionApprovedKeys } : {}),
-      ...(maxToolHops !== undefined ? { maxToolHops } : {}),
-      ...(pauseIdleTimeout !== undefined ? { onApprovalPause: pauseIdleTimeout } : {}),
-      ...(onActivity !== undefined ? { onApprovalResume: onActivity } : {})
-    };
+  const rawBody = Array.isArray(msg.context?.subtitleBody) ? msg.context.subtitleBody : [];
+  const readTranscriptRange =
+    customReadTranscriptRange ?? (rawBody.length > 0 ? createTranscriptRangeReader(rawBody) : undefined);
+  const plan = buildBudgetPlan({
+    body: rawBody,
+    chapters: Array.isArray(msg.context?.chapters) ? msg.context.chapters : []
+  });
 
-    if (nativeVideoRun.status === "active") {
-      const nativeTokens = estimateNativeVideoInputTokens(
-        nativeVideoRun.plan,
-        nativeVideoRun.payload.durationSeconds ?? msg.context?.videoDuration
-      );
-      const nativeDeclined = await guardChatCost(
-        1,
-        nativeTokens + estimateTokensFromChars(provider, promptAndHistoryChars),
-        "当前视频较长，进行「AI 对话」原生看片分析"
-      );
-      if (nativeDeclined) {
-        return {};
-      }
+  const isFirstTurn = rawHistory.length === 0;
+  const explicitTranscriptMode: ChatTranscriptMode | undefined =
+    msg.transcriptMode === "full" || msg.transcriptMode === "hybrid" ? msg.transcriptMode : undefined;
+  const firstUserMsg = rawHistory.find((m) => m?.role === "user");
+  const historyStartedWithMacroSummary =
+    !isFirstTurn &&
+    Boolean(firstUserMsg && isMacroSummaryTurn({ userPrompt: firstUserMsg.content, isFirstTurn: true }));
+  const currentIsMacroSummary = isMacroSummaryTurn({
+    ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
+    userPrompt,
+    isFirstTurn
+  });
+  const withinFullBudget = plan.mode !== "map-reduce" && plan.totalChars <= MATERIAL_BUDGET_CHARS;
+  const isProtectedFullSession =
+    withinFullBudget &&
+    (currentIsMacroSummary ||
+      explicitTranscriptMode === "full" ||
+      (explicitTranscriptMode === undefined && historyStartedWithMacroSummary));
+
+  const runFullStreamTurn = async (): Promise<RunLadderChatResult> => {
+    const singleTurnDeclined = await guardChatCost(
+      1,
+      estimateTokensFromChars(provider, plan.totalChars + promptAndHistoryChars),
+      "当前视频较长，进行「AI 对话」全片分析"
+    );
+    if (singleTurnDeclined) {
+      return {};
+    }
+    const mode = reportTranscriptMode("full");
+    try {
       await streamChat({
         provider,
         context: msg.context || {},
-        nativeVideo: nativeVideoRun.payload,
-        ...(deps.agenticUnsupportedModels !== undefined
-          ? { agenticUnsupportedModels: deps.agenticUnsupportedModels }
-          : {}),
-        ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         userPrompt,
         ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
         history: rawHistory,
@@ -421,278 +474,31 @@ export async function runLadderChat(
         ...(signal !== undefined ? { signal } : {}),
         ...(onActivity !== undefined ? { onActivity } : {}),
         ...(webSearch !== undefined ? { webSearch } : {}),
+        ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
         ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
         ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
+        ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
         ...sharedAgentToolOpts,
         ...transportOpts
       });
-      return {};
-    }
-
-    const rawBody = Array.isArray(msg.context?.subtitleBody) ? msg.context.subtitleBody : [];
-    const readTranscriptRange =
-      customReadTranscriptRange ?? (rawBody.length > 0 ? createTranscriptRangeReader(rawBody) : undefined);
-    const plan = buildBudgetPlan({
-      body: rawBody,
-      chapters: Array.isArray(msg.context?.chapters) ? msg.context.chapters : []
-    });
-
-    const isFirstTurn = rawHistory.length === 0;
-    const explicitTranscriptMode: ChatTranscriptMode | undefined =
-      msg.transcriptMode === "full" || msg.transcriptMode === "hybrid" ? msg.transcriptMode : undefined;
-    const firstUserMsg = rawHistory.find((m) => m?.role === "user");
-    const historyStartedWithMacroSummary =
-      !isFirstTurn &&
-      Boolean(firstUserMsg && isMacroSummaryTurn({ userPrompt: firstUserMsg.content, isFirstTurn: true }));
-    const currentIsMacroSummary = isMacroSummaryTurn({
-      ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
-      userPrompt,
-      isFirstTurn
-    });
-    const withinFullBudget = plan.mode !== "map-reduce" && plan.totalChars <= MATERIAL_BUDGET_CHARS;
-    const isProtectedFullSession =
-      withinFullBudget &&
-      (currentIsMacroSummary ||
-        explicitTranscriptMode === "full" ||
-        (explicitTranscriptMode === undefined && historyStartedWithMacroSummary));
-
-    const runFullStreamTurn = async (): Promise<RunLadderChatResult> => {
-      const singleTurnDeclined = await guardChatCost(
-        1,
-        estimateTokensFromChars(provider, plan.totalChars + promptAndHistoryChars),
-        "当前视频较长，进行「AI 对话」全片分析"
-      );
-      if (singleTurnDeclined) {
-        return {};
+    } catch (e) {
+      if (!isOverflowError(e)) {
+        throw e;
       }
-      const mode = reportTranscriptMode("full");
-      try {
-        await streamChat({
-          provider,
-          context: msg.context || {},
-          userPrompt,
-          ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
-          history: rawHistory,
-          ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
-          ...(userImages !== undefined ? { userImages } : {}),
-          ...(userAttachments !== undefined ? { userAttachments } : {}),
-          ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
-          port,
-          ...(signal !== undefined ? { signal } : {}),
-          ...(onActivity !== undefined ? { onActivity } : {}),
-          ...(webSearch !== undefined ? { webSearch } : {}),
-          ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
-          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
-          ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
-          ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
-          ...sharedAgentToolOpts,
-          ...transportOpts
-        });
-      } catch (e) {
-        if (!isOverflowError(e)) {
-          throw e;
-        }
-        const overflowEstimatedCalls =
-          plan.estimatedCalls > 1
-            ? plan.estimatedCalls
-            : plan.totalChars > 0
-              ? Math.max(2, Math.ceil(plan.totalChars / SEGMENT_INPUT_CHARS) + 1)
-              : 1;
-        const overflowDeclined = await guardChatCost(
-          overflowEstimatedCalls,
-          estimateTokensFromChars(provider, plan.totalChars),
-          "当前内容超出模型上下文，转入「AI 对话」分段归并分析"
-        );
-        if (overflowDeclined) {
-          return {};
-        }
-        pauseIdleTimeout?.();
-        if (webSearch) {
-          port.postMessage({ type: "notice", data: "超长内容归约中，本轮不联网" });
-        }
-        await orchestrateMapReduce({
-          provider,
-          context: msg.context || {},
-          plan: null,
-          port,
-          ...(signal !== undefined ? { signal } : {}),
-          ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
-          ...(deps.segmentCache !== undefined ? { segmentCache: deps.segmentCache } : {}),
-          ...transportOpts,
-          onProgress: function (notice: string) {
-            port.postMessage({ type: "notice", data: notice });
-          }
-        });
-      }
-      return { transcriptMode: mode };
-    };
-
-    if (isProtectedFullSession) {
-      return await runFullStreamTurn();
-    }
-
-    const { subtitleKey: subtitleCacheKey, lines: l0Lines } = resolveCachedL0SubtitleLines(rawBody, {
-      signature: msg.context?.signature ?? msg.context?.l1Index?.subtitleSignature,
-      bvid: msg.context?.bvid ?? msg.context?.l1Index?.bvid,
-      cid: msg.context?.cid ?? msg.context?.l1Index?.cid
-    });
-    const l0TotalChars = l0Lines.reduce((sum, line) => sum + line.content.length, 0);
-    const isLongVideo = plan.mode === "map-reduce" || isLongVideoForHybridChat(l0Lines, msg.context);
-    const isLocalHybridCandidate =
-      plan.totalChars >= LOCAL_HYBRID_MIN_CHARS ||
-      l0TotalChars >= LOCAL_HYBRID_MIN_CHARS ||
-      explicitTranscriptMode === "hybrid";
-
-    const runHybridStreamTurn = async (args: {
-      baseContext: ChatContext;
-      l1Index: L1VideoIndexCacheRecord | null;
-      compressedSummaryMarkdown?: string;
-    }): Promise<RunLadderChatResult> => {
-      const mode = reportTranscriptMode("hybrid");
-      const staticProvenance = resolveStaticEvidenceProvenance(
-        Array.isArray(args.baseContext.subtitleBody) && args.baseContext.subtitleBody.length > 0
-          ? args.baseContext
-          : msg.context ?? args.baseContext
-      );
-      const resolution = await resolveLongVideoHybridContext({
-        context: {
-          ...args.baseContext,
-          subtitleSource: staticProvenance.subtitleSource,
-          timestampsReliable: staticProvenance.timestampsReliable
-        },
-        userPrompt,
-        history: rawHistory,
-        l1Index: args.l1Index,
-        preNormalizedLines: l0Lines,
-        subtitleCacheKey,
-        ...(args.compressedSummaryMarkdown !== undefined ? { compressedSummaryMarkdown: args.compressedSummaryMarkdown } : {}),
-        ...(interactionAnchor !== undefined ? { interactionAnchor } : {}),
-        ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
-        provider,
-        ...(signal !== undefined ? { signal } : {}),
-        ...(deps.routeChatCompletion !== undefined ? { routeChatCompletion: deps.routeChatCompletion } : {}),
-        ...(deps.routerTimeoutMs !== undefined ? { routerTimeoutMs: deps.routerTimeoutMs } : {}),
-        ...transportOpts
-      });
-      const coreTimestamp =
-        resolution.mode === "direct-answer" || !staticProvenance.timestampsReliable
-          ? undefined
-          : resolution.coreTimestamp;
-      const visual = capabilities.supportsHistoricalFrameCapture
-        ? await preCaptureVisualFramesIfNeeded({
-            userPrompt,
-            ...(coreTimestamp !== undefined ? { coreTimestamp } : {}),
-            ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
-            ...(userImages !== undefined ? { userImages } : {}),
-            port,
-            signal: signal ?? null,
-            ...(onActivity !== undefined ? { onActivity } : {})
-          })
-        : {
-            ...(userImages !== undefined ? { finalUserImages: userImages } : {}),
-            ...(effectiveCaptureFrame !== undefined ? { remainingCaptureFn: effectiveCaptureFrame } : {}),
-            initialFramesUsed: 0
-          };
-      const resolvedContextSite = args.baseContext.site ?? msg.context?.site;
-      const { compressedSummaryMarkdown: existingSummary, ...baseWithoutSummary } = args.baseContext;
-      const hybridContext: ChatContext = {
-        ...baseWithoutSummary,
-        ...(resolvedContextSite !== undefined ? { site: resolvedContextSite } : {}),
-        subtitleSource: staticProvenance.subtitleSource,
-        timestampsReliable: staticProvenance.timestampsReliable,
-        ...(resolution.staticDirectoryMarkdown ? { staticDirectoryMarkdown: resolution.staticDirectoryMarkdown } : {}),
-        hybridRetrievalMarkdown: resolution.hybridRetrievalMarkdown,
-        ...(visual.frameContextNote ? { frameContextNote: visual.frameContextNote } : {}),
-        ...(!resolution.hybridRetrievalMarkdown && existingSummary !== undefined
-          ? { compressedSummaryMarkdown: existingSummary }
-          : {}),
-        subtitleBody: []
-      };
-      try {
-        await streamChat({
-          provider,
-          context: hybridContext,
-          userPrompt,
-          ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
-          history: rawHistory,
-          ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
-          ...(visual.finalUserImages !== undefined ? { userImages: visual.finalUserImages } : {}),
-          ...(userAttachments !== undefined ? { userAttachments } : {}),
-          ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
-          port,
-          ...(signal !== undefined ? { signal } : {}),
-          ...(onActivity !== undefined ? { onActivity } : {}),
-          ...(webSearch !== undefined ? { webSearch } : {}),
-          ...(visual.remainingCaptureFn !== undefined ? { captureCurrentVideoFrame: visual.remainingCaptureFn } : {}),
-          ...(visual.initialFramesUsed > 0 ? { initialFramesUsed: visual.initialFramesUsed } : {}),
-          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
-          ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
-          ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
-          ...sharedAgentToolOpts,
-          ...transportOpts
-        });
-      } catch (e) {
-        if (!isOverflowError(e)) {
-          throw e;
-        }
-        port.postMessage({ type: "error", error: "追问内容仍超出上下文预算，请换个更具体的问题重试" });
-      }
-      return { transcriptMode: mode };
-    };
-
-    if ((isLongVideo || isLocalHybridCandidate) && l0Lines.length > 0) {
-      const fastPathPlan = detectInteractionAnchorPlan({
-        userPrompt,
-        ...(interactionAnchor !== undefined ? { interactionAnchor } : {}),
-        ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
-        chapters: Array.isArray(msg.context?.chapters) ? msg.context.chapters : []
-      });
-      if (fastPathPlan) {
-        const l1Index = await loadL1Index(msg.context || {}).catch(() => null);
-        return await runHybridStreamTurn({
-          baseContext: msg.context || {},
-          l1Index
-        });
-      }
-    }
-
-    if (plan.mode === "map-reduce") {
-      if (l0Lines.length > 0) {
-        const [l1Index, followupContext] = await Promise.all([
-          loadL1Index(msg.context || {}).catch(() => null),
-          rawHistory.length > 0
-            ? resolveFollowupContext({
-                context: msg.context || {},
-                plan,
-                history: rawHistory
-              })
-            : Promise.resolve(null)
-        ]);
-        if (
-          l1Index ||
-          followupContext ||
-          explicitTranscriptMode === "hybrid" ||
-          (!currentIsMacroSummary && l0TotalChars > MATERIAL_BUDGET_CHARS)
-        ) {
-          return await runHybridStreamTurn({
-            baseContext: followupContext ?? (msg.context || {}),
-            l1Index,
-            compressedSummaryMarkdown: followupContext
-              ? String(followupContext.compressedSummaryMarkdown || "")
-              : ""
-          });
-        }
-      }
-
-      const declined = await guardChatCost(
-        plan.estimatedCalls,
+      const overflowEstimatedCalls =
+        plan.estimatedCalls > 1
+          ? plan.estimatedCalls
+          : plan.totalChars > 0
+            ? Math.max(2, Math.ceil(plan.totalChars / SEGMENT_INPUT_CHARS) + 1)
+            : 1;
+      const overflowDeclined = await guardChatCost(
+        overflowEstimatedCalls,
         estimateTokensFromChars(provider, plan.totalChars),
-        "当前视频较长，进行「AI 对话」全片分析"
+        "当前内容超出模型上下文，转入「AI 对话」分段归并分析"
       );
-      if (declined) {
+      if (overflowDeclined) {
         return {};
       }
-
       pauseIdleTimeout?.();
       if (webSearch) {
         port.postMessage({ type: "notice", data: "超长内容归约中，本轮不联网" });
@@ -700,7 +506,7 @@ export async function runLadderChat(
       await orchestrateMapReduce({
         provider,
         context: msg.context || {},
-        plan,
+        plan: null,
         port,
         ...(signal !== undefined ? { signal } : {}),
         ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
@@ -710,21 +516,205 @@ export async function runLadderChat(
           port.postMessage({ type: "notice", data: notice });
         }
       });
-      return {};
     }
+    return { transcriptMode: mode };
+  };
 
-    if ((isLongVideo || isLocalHybridCandidate) && l0Lines.length > 0) {
+  if (isProtectedFullSession) {
+    return await runFullStreamTurn();
+  }
+
+  const { subtitleKey: subtitleCacheKey, lines: l0Lines } = resolveCachedL0SubtitleLines(rawBody, {
+    signature: msg.context?.signature ?? msg.context?.l1Index?.subtitleSignature,
+    bvid: msg.context?.bvid ?? msg.context?.l1Index?.bvid,
+    cid: msg.context?.cid ?? msg.context?.l1Index?.cid
+  });
+  const l0TotalChars = l0Lines.reduce((sum, line) => sum + line.content.length, 0);
+  const isLongVideo = plan.mode === "map-reduce" || isLongVideoForHybridChat(l0Lines, msg.context);
+  const isLocalHybridCandidate =
+    plan.totalChars >= LOCAL_HYBRID_MIN_CHARS ||
+    l0TotalChars >= LOCAL_HYBRID_MIN_CHARS ||
+    explicitTranscriptMode === "hybrid";
+
+  const runHybridStreamTurn = async (args: {
+    baseContext: ChatContext;
+    l1Index: L1VideoIndexCacheRecord | null;
+    compressedSummaryMarkdown?: string;
+  }): Promise<RunLadderChatResult> => {
+    const mode = reportTranscriptMode("hybrid");
+    const staticProvenance = resolveStaticEvidenceProvenance(
+      Array.isArray(args.baseContext.subtitleBody) && args.baseContext.subtitleBody.length > 0
+        ? args.baseContext
+        : msg.context ?? args.baseContext
+    );
+    const resolution = await resolveLongVideoHybridContext({
+      context: {
+        ...args.baseContext,
+        subtitleSource: staticProvenance.subtitleSource,
+        timestampsReliable: staticProvenance.timestampsReliable
+      },
+      userPrompt,
+      history: rawHistory,
+      l1Index: args.l1Index,
+      preNormalizedLines: l0Lines,
+      subtitleCacheKey,
+      ...(args.compressedSummaryMarkdown !== undefined ? { compressedSummaryMarkdown: args.compressedSummaryMarkdown } : {}),
+      ...(interactionAnchor !== undefined ? { interactionAnchor } : {}),
+      ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
+      provider,
+      ...(signal !== undefined ? { signal } : {}),
+      ...(deps.routeChatCompletion !== undefined ? { routeChatCompletion: deps.routeChatCompletion } : {}),
+      ...(deps.routerTimeoutMs !== undefined ? { routerTimeoutMs: deps.routerTimeoutMs } : {}),
+      ...transportOpts
+    });
+    const coreTimestamp =
+      resolution.mode === "direct-answer" || !staticProvenance.timestampsReliable
+        ? undefined
+        : resolution.coreTimestamp;
+    const visual = capabilities.supportsHistoricalFrameCapture
+      ? await preCaptureVisualFramesIfNeeded({
+          userPrompt,
+          ...(coreTimestamp !== undefined ? { coreTimestamp } : {}),
+          ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
+          ...(userImages !== undefined ? { userImages } : {}),
+          port,
+          signal: signal ?? null,
+          ...(onActivity !== undefined ? { onActivity } : {})
+        })
+      : {
+          ...(userImages !== undefined ? { finalUserImages: userImages } : {}),
+          ...(effectiveCaptureFrame !== undefined ? { remainingCaptureFn: effectiveCaptureFrame } : {}),
+          initialFramesUsed: 0
+        };
+    const resolvedContextSite = args.baseContext.site ?? msg.context?.site;
+    const { compressedSummaryMarkdown: existingSummary, ...baseWithoutSummary } = args.baseContext;
+    const hybridContext: ChatContext = {
+      ...baseWithoutSummary,
+      ...(resolvedContextSite !== undefined ? { site: resolvedContextSite } : {}),
+      subtitleSource: staticProvenance.subtitleSource,
+      timestampsReliable: staticProvenance.timestampsReliable,
+      ...(resolution.staticDirectoryMarkdown ? { staticDirectoryMarkdown: resolution.staticDirectoryMarkdown } : {}),
+      hybridRetrievalMarkdown: resolution.hybridRetrievalMarkdown,
+      ...(visual.frameContextNote ? { frameContextNote: visual.frameContextNote } : {}),
+      ...(!resolution.hybridRetrievalMarkdown && existingSummary !== undefined
+        ? { compressedSummaryMarkdown: existingSummary }
+        : {}),
+      subtitleBody: []
+    };
+    try {
+      await streamChat({
+        provider,
+        context: hybridContext,
+        userPrompt,
+        ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
+        history: rawHistory,
+        ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
+        ...(visual.finalUserImages !== undefined ? { userImages: visual.finalUserImages } : {}),
+        ...(userAttachments !== undefined ? { userAttachments } : {}),
+        ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
+        port,
+        ...(signal !== undefined ? { signal } : {}),
+        ...(onActivity !== undefined ? { onActivity } : {}),
+        ...(webSearch !== undefined ? { webSearch } : {}),
+        ...(visual.remainingCaptureFn !== undefined ? { captureCurrentVideoFrame: visual.remainingCaptureFn } : {}),
+        ...(visual.initialFramesUsed > 0 ? { initialFramesUsed: visual.initialFramesUsed } : {}),
+        ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+        ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
+        ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
+        ...sharedAgentToolOpts,
+        ...transportOpts
+      });
+    } catch (e) {
+      if (!isOverflowError(e)) {
+        throw e;
+      }
+      port.postMessage({ type: "error", error: "追问内容仍超出上下文预算，请换个更具体的问题重试" });
+    }
+    return { transcriptMode: mode };
+  };
+
+  if ((isLongVideo || isLocalHybridCandidate) && l0Lines.length > 0) {
+    const fastPathPlan = detectInteractionAnchorPlan({
+      userPrompt,
+      ...(interactionAnchor !== undefined ? { interactionAnchor } : {}),
+      ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
+      chapters: Array.isArray(msg.context?.chapters) ? msg.context.chapters : []
+    });
+    if (fastPathPlan) {
       const l1Index = await loadL1Index(msg.context || {}).catch(() => null);
-      if (l1Index || isLocalHybridCandidate) {
+      return await runHybridStreamTurn({
+        baseContext: msg.context || {},
+        l1Index
+      });
+    }
+  }
+
+  if (plan.mode === "map-reduce") {
+    if (l0Lines.length > 0) {
+      const [l1Index, followupContext] = await Promise.all([
+        loadL1Index(msg.context || {}).catch(() => null),
+        rawHistory.length > 0
+          ? resolveFollowupContext({
+              context: msg.context || {},
+              plan,
+              history: rawHistory
+            })
+          : Promise.resolve(null)
+      ]);
+      if (
+        l1Index ||
+        followupContext ||
+        explicitTranscriptMode === "hybrid" ||
+        (!currentIsMacroSummary && l0TotalChars > MATERIAL_BUDGET_CHARS)
+      ) {
         return await runHybridStreamTurn({
-          baseContext: msg.context || {},
-          l1Index
+          baseContext: followupContext ?? (msg.context || {}),
+          l1Index,
+          compressedSummaryMarkdown: followupContext
+            ? String(followupContext.compressedSummaryMarkdown || "")
+            : ""
         });
       }
     }
 
-    return await runFullStreamTurn();
-  } finally {
-    keepalive?.release();
+    const declined = await guardChatCost(
+      plan.estimatedCalls,
+      estimateTokensFromChars(provider, plan.totalChars),
+      "当前视频较长，进行「AI 对话」全片分析"
+    );
+    if (declined) {
+      return {};
+    }
+
+    pauseIdleTimeout?.();
+    if (webSearch) {
+      port.postMessage({ type: "notice", data: "超长内容归约中，本轮不联网" });
+    }
+    await orchestrateMapReduce({
+      provider,
+      context: msg.context || {},
+      plan,
+      port,
+      ...(signal !== undefined ? { signal } : {}),
+      ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
+      ...(deps.segmentCache !== undefined ? { segmentCache: deps.segmentCache } : {}),
+      ...transportOpts,
+      onProgress: function (notice: string) {
+        port.postMessage({ type: "notice", data: notice });
+      }
+    });
+    return {};
   }
+
+  if ((isLongVideo || isLocalHybridCandidate) && l0Lines.length > 0) {
+    const l1Index = await loadL1Index(msg.context || {}).catch(() => null);
+    if (l1Index || isLocalHybridCandidate) {
+      return await runHybridStreamTurn({
+        baseContext: msg.context || {},
+        l1Index
+      });
+    }
+  }
+
+  return await runFullStreamTurn();
 }

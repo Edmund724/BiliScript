@@ -12,7 +12,7 @@ import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { fetchSubtitleBodyJson, type SubtitleTrack } from "@biliscript/core/bilibili/video-api";
 import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
-import { resolveDirectSubtitleStore } from "./direct-store.js";
+import { isLegacyLocalMigrationDone, resolveDirectSubtitleStore } from "./direct-store.js";
 import { resolveVideoStorageIdentity, sanitizeMonolingualItems } from "./idb-store.js";
 import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "@biliscript/core/subtitle/legacy-key";
 import { buildSubtitleCandidates } from "@biliscript/core/subtitle/signature";
@@ -74,7 +74,7 @@ export async function clearDirectSubtitleCacheByKey(cacheKey: string): Promise<v
         });
       }
     }
-    if (globalThis.chrome?.storage?.local) {
+    if (globalThis.chrome?.storage?.local && !(await isLegacyLocalMigrationDone(resolveDirectSubtitleStore()))) {
       await chrome.storage.local.remove(cacheKey);
     }
   } catch {

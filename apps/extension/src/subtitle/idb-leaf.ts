@@ -670,6 +670,7 @@ export interface SubtitleIdbStoreOptions {
 }
 
 export interface SubtitleIdbStore {
+  readonly viaBackground?: true;
   getPageRecord(bvid: string, cid: string, site?: SiteId): Promise<SubtitlePageRecord | null>;
   listPageHeaders(): Promise<SubtitlePageHeaderRecord[]>;
   listPageRecords(): Promise<SubtitlePageRecord[]>;

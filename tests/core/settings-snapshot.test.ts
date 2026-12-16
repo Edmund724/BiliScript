@@ -107,6 +107,39 @@ beforeEach(() => {
 });
 
 describe("命中断言：快照建立后二次读取零 storage 调用", () => {
+  it("同步区短暂超时仅回退本次，并发请求共用重试后的快照", async () => {
+    const host = makeStub({ syncFixture: { defaultModel: "recovered" } });
+    vi.stubGlobal("chrome", host);
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
+    host.storage.sync.get.mockImplementationOnce(() => new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      const read = snapshot.getSettingsSnapshot();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect((await read).defaultModel).toBe(DEFAULT_SETTINGS.defaultModel);
+      const [first, second] = await Promise.all([snapshot.getSettingsSnapshot(), snapshot.getSettingsSnapshot()]);
+      expect(first.defaultModel).toBe("recovered");
+      expect(second).toBe(first);
+      expect(host.storage.sync.get).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("本地读取失败后重新加载搜索冷却和转写配额", async () => {
+    const host = makeStub({ localFixture: {
+      [SEARCH_HEALTH_KEY]: { tavily: { attempts: [], cooldownUntil: 12345 } },
+      [TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE]: "2026-12"
+    } });
+    vi.stubGlobal("chrome", host);
+    const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
+    host.storage.local.get.mockRejectedValueOnce(new Error("temporary")).mockRejectedValueOnce(new Error("temporary"));
+    expect(await snapshot.getSearchHealth()).toEqual({});
+    expect(await snapshot.getTencentFlashExhaustedMonthSnapshot()).toBe("");
+    expect((await snapshot.getSearchHealth()).tavily.cooldownUntil).toBe(12345);
+    expect(await snapshot.getTencentFlashExhaustedMonthSnapshot()).toBe("2026-12");
+  });
+
   it("getSettingsSnapshot 二次读取零 storage 调用，归一化产物一致", async () => {
     vi.stubGlobal("chrome", makeStub({
       syncFixture: { defaultModel: "openai", webSearchMaxToolCalls: 7 }
@@ -221,10 +254,11 @@ describe("order 快照位：searchProviderOrder（spec §12.3 / §12.5 第 9 行
 
   it("读失败 → []（快照不抛，顺序读失败按无自定义顺序）", async () => {
     stubWithOrder(["tavily"]);
-    vi.mocked(chrome.storage.sync.get).mockRejectedValue(new Error("storage down"));
+    vi.mocked(chrome.storage.sync.get).mockRejectedValueOnce(new Error("storage down"));
     const snapshot = await import("../../apps/extension/src/core/settings-snapshot.js");
 
     await expect(snapshot.getSearchProviderOrder()).resolves.toEqual([]);
+    await expect(snapshot.getSearchProviderOrder()).resolves.toEqual(["tavily"]);
   });
 
   it("二次读取零 storage 调用；invalidate 该键后重读", async () => {

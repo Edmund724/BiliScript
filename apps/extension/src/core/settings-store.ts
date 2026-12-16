@@ -408,12 +408,16 @@ export function normalizeSettingsPatch(settings: unknown): Partial<KnownSettings
   return normalized as Partial<KnownSettings>;
 }
 
-export async function getMergedSettings(timeoutMs = 5000): Promise<Settings> {
+export function getMergedSettings(timeoutMs = 5000): Promise<Settings> {
+  return readMergedSettings(timeoutMs).catch(() => mergeSettingsWithDefaults({}));
+}
+
+export async function readMergedSettings(timeoutMs: number): Promise<Settings> {
   const syncSettings = await withTimeout(
     chrome.storage.sync.get(SYNC_SETTINGS_READ_DEFAULTS),
     timeoutMs,
     new Error("storage timeout")
-  ).catch((): Record<string, unknown> => ({}));
+  );
 
   return mergeSettingsWithDefaults(syncSettings);
 }

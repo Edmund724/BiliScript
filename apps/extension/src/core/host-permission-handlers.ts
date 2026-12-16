@@ -483,7 +483,10 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
       ...(host.staticHostPermissions !== undefined
         ? { staticHostPermissions: host.staticHostPermissions }
         : {})
-    }).then(sendResponse, () => {
+    }).then((result) => {
+      if (result.revoked && grantedOrigins) grantedOrigins = new Set();
+      sendResponse(result);
+    }, () => {
       const pattern = toPermissionMatchPattern(message.origin);
       sendResponse({ origins: pattern ? [pattern] : [], revoked: false });
     });

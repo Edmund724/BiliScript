@@ -1,3 +1,4 @@
+import { createMemoryStorageArea } from "../helpers/memory-storage-area.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { sendMessageToTab } from "../../apps/extension/src/shared/tab-utils.js";
@@ -45,7 +46,6 @@ async function importBackground() {
     },
     tabs: { ...globalThis.chrome.tabs, onUpdated: { addListener: vi.fn() } },
     storage: {
-      ...globalThis.chrome.storage,
       local: {
         get: vi.fn(async (keys: unknown) => readFixture(localFixture, keys)),
         set: vi.fn(async (items: Record<string, unknown>) => {
@@ -76,6 +76,21 @@ beforeEach(() => {
 });
 
 describe("查询缓存消息族：来源守卫（spec §5 / §10 第 39 行）", () => {
+  it("伴看音色提示跨标签页并发领取时只返回一次，存储限于当前会话", async () => {
+    const listener = await importBackground();
+    const session = createMemoryStorageArea();
+    vi.stubGlobal("chrome", { ...chrome, storage: { ...chrome.storage, session } });
+    const send = (id: number, message: object) =>
+      new Promise((resolve) => listener({ type: "live-voice-fallback", ...message }, TAB_SENDER(id), resolve));
+    await send(1, { op: "record" });
+    expect(await session.get("liveVoiceFallbackNotice")).toMatchObject({ liveVoiceFallbackNotice: true });
+    expect(localFixture.liveVoiceFallbackNotice).toBeUndefined();
+    expect(await Promise.all([send(2, { op: "take" }), send(3, { op: "take" })])).toEqual([
+      { ok: true, pending: true },
+      { ok: true, pending: false }
+    ]);
+  });
+
   it("search-cache 由 tab 来源发送：不得回「仅接受 offscreen 文档发送」（发送者含 content）", async () => {
     const listener = await importBackground();
 

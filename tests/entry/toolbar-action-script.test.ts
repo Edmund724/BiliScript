@@ -245,7 +245,7 @@ describe("SW 半边：action onClicked → 同一 reader-enter 事务", () => {
     }
   );
 
-  it("YouTube 首页 SPA changeInfo.url 切入 /watch 且非 loading 时兜底注入；status=loading 带 url 不提前注入", async () => {
+  it("SPA 换片在 loading 时携带 URL 仍通知常驻脚本，仅在加载结束后兜底注入", async () => {
     const executeScriptMock = vi.mocked(chrome.scripting.executeScript);
     executeScriptMock.mockClear();
     executeScriptMock.mockImplementation(async () => []);
@@ -265,7 +265,8 @@ describe("SW 半边：action onClicked → 同一 reader-enter 事务", () => {
     );
     expect(executeScriptMock).not.toHaveBeenCalled();
 
-    expect(sendMessageToTab).not.toHaveBeenCalled();
+    expect(sendMessageToTab).toHaveBeenCalledTimes(2);
+    expect(sendMessageToTab).toHaveBeenCalledWith(17, { type: "host-url-changed" });
     vi.mocked(sendMessageToTab).mockRejectedValueOnce(new Error("Receiving end does not exist."));
     await onUpdatedReinjectListener(
       17,

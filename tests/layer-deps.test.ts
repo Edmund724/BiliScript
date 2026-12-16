@@ -38,7 +38,6 @@ const LAYERS = [
 ];
 
 const HOST_ADAPTER_ALLOWED_TARGET_LAYERS = new Set(["host-adapters", "shared"]);
-const HOST_ADAPTER_ALLOWED_LEAF_MODULES = new Set(["ai/sw-keepalive"]);
 const HOST_ADAPTER_FORBIDDEN_IMPORTERS = new Set(["shared", "ai"]);
 
 const GENERATED_DIRS = new Set(["icons"]);
@@ -343,13 +342,7 @@ describe("分层依赖守卫", () => {
     const outboundViolations = edges
       .filter((edge) => layerOf(edge.importer) === "host-adapters")
       .filter((edge) => !edge.typeOnly)
-      .filter((edge) => {
-        const targetLayer = layerOf(edge.target);
-        if (HOST_ADAPTER_ALLOWED_TARGET_LAYERS.has(targetLayer)) {
-          return false;
-        }
-        return !HOST_ADAPTER_ALLOWED_LEAF_MODULES.has(normalizedModuleId(edge.target));
-      })
+      .filter((edge) => !HOST_ADAPTER_ALLOWED_TARGET_LAYERS.has(layerOf(edge.target)))
       .map((edge) => `${relative(EXTENSION_ROOT, edge.importer)} -> ${edge.spec}`);
     expect(outboundViolations, `host-adapters 越界依赖：\n  ${outboundViolations.join("\n  ")}`).toEqual([]);
 

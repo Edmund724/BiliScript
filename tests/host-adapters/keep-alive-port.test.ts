@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createExtensionKeepAlivePort,
+  type KeepAliveBackend,
   type KeepAliveTaskSnapshot
 } from "../../apps/extension/src/host-adapters/keep-alive-port.js";
-import type { SwKeepaliveHandle } from "../../apps/extension/src/ai/sw-keepalive.js";
 
 function createDeferred<T>(): {
   promise: Promise<T>;
@@ -19,7 +19,7 @@ function createDeferred<T>(): {
 describe("host-adapters/keep-alive-port", () => {
   it("多任务并发租约共享单一底层保活并在计数归零时立即释放，后续任务可重新获取", async () => {
     const releaseFns: Array<ReturnType<typeof vi.fn>> = [];
-    const acquireBackend = vi.fn((): SwKeepaliveHandle => {
+    const acquireBackend = vi.fn((): KeepAliveBackend => {
       const release = vi.fn();
       releaseFns.push(release);
       return { release };
@@ -72,7 +72,7 @@ describe("host-adapters/keep-alive-port", () => {
 
   it("重复释放同一租约保持幂等，同 taskId 重入租约按独立句柄计数", async () => {
     const backendRelease = vi.fn();
-    const acquireBackend = vi.fn((): SwKeepaliveHandle => ({ release: backendRelease }));
+    const acquireBackend = vi.fn((): KeepAliveBackend => ({ release: backendRelease }));
     const port = createExtensionKeepAlivePort({ acquireBackend });
 
     const first = await port.acquire({
@@ -149,7 +149,7 @@ describe("host-adapters/keep-alive-port", () => {
   });
 
   it("异步获取底层保活句柄期间若租约已全部释放则立即回收晚到句柄", async () => {
-    const deferred = createDeferred<SwKeepaliveHandle>();
+    const deferred = createDeferred<KeepAliveBackend>();
     const lateRelease = vi.fn();
     const acquireBackend = vi.fn(() => deferred.promise);
     const port = createExtensionKeepAlivePort({ acquireBackend });

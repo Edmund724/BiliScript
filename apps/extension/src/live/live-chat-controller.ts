@@ -33,10 +33,7 @@ import { createLiveToolsBridge, type LiveToolResult } from "./live-tools-bridge.
 import type { LiveAudioSettingsPatch } from "./live-audio-settings.js";
 import { normalizeLiveVoiceSpeed } from "@biliscript/core/settings/live-voice-speed";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
-import {
-  LIVE_VOICE_FALLBACK_NOTICE_TEXT,
-  recordLiveVoiceFallbackNotice
-} from "./live-voice-fallback-notice.js";
+import { LIVE_VOICE_FALLBACK_NOTICE_TEXT } from "./live-voice-fallback-notice.js";
 import {
   VideoBackendTaskManager,
   type VideoBackendTaskOptions,
@@ -632,7 +629,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
   }
 
   async function clearFallbackVoiceSelection(voiceId: string): Promise<void> {
-    await recordLiveVoiceFallbackNotice({ voiceId });
+    await sendRuntimeMessage({ type: "live-voice-fallback", op: "record" }).catch(() => {});
     try {
       const providers = await loadLiveProvidersList();
       const index = providers.findIndex((provider) => provider.id === activeTargetProviderId);

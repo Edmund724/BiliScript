@@ -361,6 +361,15 @@ describe("check-provider-origin 与 revoke-provider-origin", () => {
     expect((await h.checkOrigin(origin)).granted).toBe(true);
   });
 
+  it("主动撤权成功后，即使权限事件尚未送达也不复用旧授权", async () => {
+    const h = createHarness();
+    const origin = "https://relay.example.com/*";
+    h.containsMock.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    expect((await h.checkOrigin(origin)).granted).toBe(true);
+    expect((await h.revokeOrigin(origin)).revoked).toBe(true);
+    expect((await h.checkOrigin(origin)).status).toBe("denied");
+  });
+
   it("在途验权遇到撤权后复核，旧结果不放行也不回填", async () => {
     const h = createHarness();
     const origin = "https://relay.example.com/*";

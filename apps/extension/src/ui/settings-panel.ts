@@ -153,22 +153,22 @@ interface MountedSettingsHost {
   readonly elements: SettingsElements;
   capabilities: SettingsCapabilities;
   settings: Settings | null;
-  agentBridge: AgentBridgeSettingsController | null;
-  agentMcp: AgentMcpSettingsController | null;
-  liveRoomPermission: LiveRoomPermissionSettingsController | null;
-  offlineAsrModel: OfflineAsrModelPanelController | null;
-  dataRetention: DataRetentionSettingsController | null;
-  configBackup: ConfigBackupSettingsController | null;
-  shortcuts: ShortcutsSettingsController | null;
-  slashSkills: SlashSkillsSettingsController | null;
-  collapsibles: SettingsCollapsiblesController | null;
-  aboutSettings: AboutSettingsController | null;
-  providerHost: ProviderSettingsHost | null;
-  lastProviderSnapshot: ProviderSummarySnapshot | null;
-  lastAgentBridgeState: AgentBridgeSettingsState | null;
-  unwatchStorageSync: (() => void) | null;
-  unwatchChatDisplay: (() => void) | null;
-  unwatchLiveCredentialReady: (() => void) | null;
+  agentBridge?: AgentBridgeSettingsController;
+  agentMcp?: AgentMcpSettingsController;
+  liveRoomPermission?: LiveRoomPermissionSettingsController;
+  offlineAsrModel?: OfflineAsrModelPanelController;
+  dataRetention?: DataRetentionSettingsController;
+  configBackup?: ConfigBackupSettingsController;
+  shortcuts?: ShortcutsSettingsController;
+  slashSkills?: SlashSkillsSettingsController;
+  collapsibles?: SettingsCollapsiblesController;
+  aboutSettings?: AboutSettingsController;
+  providerHost?: ProviderSettingsHost;
+  lastProviderSnapshot?: ProviderSummarySnapshot;
+  lastAgentBridgeState?: AgentBridgeSettingsState;
+  unwatchStorageSync?: (() => void);
+  unwatchChatDisplay?: (() => void);
+  unwatchLiveCredentialReady?: (() => void);
 }
 
 let mounted: MountedSettingsHost | null = null;
@@ -177,7 +177,7 @@ let renderSettingsHost: HTMLElement | null = null;
 
 function syncSummaries(ctx: MountedSettingsHost): void {
   syncAllSummaries(ctx.elements, {
-    providerSnapshot: ctx.lastProviderSnapshot,
+    providerSnapshot: ctx.lastProviderSnapshot ?? null,
     agentBridgeState: ctx.lastAgentBridgeState ?? ctx.agentBridge?.getSummaryState() ?? null,
     shortcutsBindings: ctx.shortcuts?.getBindings() ?? null,
     capabilities: ctx.capabilities
@@ -273,8 +273,9 @@ function applySiteSettingsGating(
   capabilities: SettingsCapabilities
 ): void {
   const { siteCaps, sidePanelAvailable, liveAvailable, asrAvailable, agentAvailable } = capabilities;
+  const toggleRow = (input: HTMLElement) => input.closest<HTMLElement>(".biliscript-toggle-row");
 
-  const sidePanelRow = elements.readerSplitLayout.closest<HTMLElement>(".biliscript-toggle-row");
+  const sidePanelRow = toggleRow(elements.readerSplitLayout);
   setElementGated(sidePanelRow, !sidePanelAvailable);
   if (!sidePanelAvailable) {
     setElementGated(elements.sidePanelOverlayOnlyHint, true);
@@ -309,7 +310,7 @@ function applySiteSettingsGating(
   }
   navigator.syncCapabilities(capabilities);
 
-  const aiQuickActionRow = elements.enablePlayerAiQuickAction.closest<HTMLElement>(".biliscript-toggle-row");
+  const aiQuickActionRow = toggleRow(elements.enablePlayerAiQuickAction);
   const aiQuickActionGated = !siteCaps.supportsPlayerQuickAiButton;
   setElementGated(aiQuickActionRow, aiQuickActionGated);
   const aiActionModeRow = elements.playerAiActionMode.closest<HTMLElement>(".biliscript-set-row");
@@ -322,7 +323,7 @@ function applySiteSettingsGating(
     syncPlayerQuickPromptVisibility(elements);
   }
 
-  const liveQuickActionRow = elements.enablePlayerLiveQuickAction.closest<HTMLElement>(".biliscript-toggle-row");
+  const liveQuickActionRow = toggleRow(elements.enablePlayerLiveQuickAction);
   setElementGated(liveQuickActionRow, !liveAvailable);
   if (!liveAvailable) {
     setElementGated(elements.enablePlayerLiveQuickActionHint, true);
@@ -330,15 +331,15 @@ function applySiteSettingsGating(
     elements.enablePlayerLiveQuickActionHint.removeAttribute("aria-hidden");
   }
 
-  const extraRatesRow = elements.enableExtraPlaybackRates.closest<HTMLElement>(".biliscript-toggle-row");
+  const extraRatesRow = toggleRow(elements.enableExtraPlaybackRates);
   setElementGated(extraRatesRow, !siteCaps.supportsExtraPlaybackRates);
 
   const watchLaterRemoveRow =
-    elements.enableWatchLaterRemoveButton.closest<HTMLElement>(".biliscript-toggle-row");
+    toggleRow(elements.enableWatchLaterRemoveButton);
   setElementGated(watchLaterRemoveRow, !capabilities.watchLaterRemoveAvailable);
 
   const enhancedSubtitlesRow =
-    elements.enableEnhancedPlayerSubtitles.closest<HTMLElement>(".biliscript-toggle-row");
+    toggleRow(elements.enableEnhancedPlayerSubtitles);
   setElementGated(enhancedSubtitlesRow, !siteCaps.supportsPlayerInterpretOverlay);
 }
 
@@ -526,35 +527,15 @@ function teardownMountedHost(): void {
   if (!prev) return;
   delete prev.host.dataset.biliscriptSettingsRendered;
   prev.unwatchChatDisplay?.();
-  prev.unwatchChatDisplay = null;
   prev.unwatchStorageSync?.();
-  prev.unwatchStorageSync = null;
   prev.unwatchLiveCredentialReady?.();
-  prev.unwatchLiveCredentialReady = null;
-  prev.agentBridge?.dispose();
-  prev.agentBridge = null;
-  prev.agentMcp?.dispose();
-  prev.agentMcp = null;
-  prev.liveRoomPermission?.dispose();
-  prev.liveRoomPermission = null;
-  prev.offlineAsrModel?.dispose();
-  prev.offlineAsrModel = null;
-  prev.dataRetention?.dispose();
-  prev.dataRetention = null;
-  prev.configBackup?.dispose();
-  prev.configBackup = null;
-  prev.shortcuts?.dispose();
-  prev.shortcuts = null;
-  prev.slashSkills?.dispose();
-  prev.slashSkills = null;
-  prev.collapsibles?.dispose();
-  prev.collapsibles = null;
-  prev.aboutSettings?.dispose();
-  prev.aboutSettings = null;
-  prev.providerHost?.dispose();
-  prev.providerHost = null;
-  prev.lastProviderSnapshot = null;
-  prev.lastAgentBridgeState = null;
+  for (const controller of [
+    prev.agentBridge, prev.agentMcp, prev.liveRoomPermission, prev.offlineAsrModel,
+    prev.dataRetention, prev.configBackup, prev.shortcuts, prev.slashSkills,
+    prev.collapsibles, prev.aboutSettings, prev.providerHost
+  ]) {
+    controller?.dispose();
+  }
 }
 
 function ensureAgentBridge(ctx: MountedSettingsHost): void {
@@ -620,28 +601,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
 
   const elements = collectElements(host);
   const capabilities = resolveSettingsCapabilities();
-  const ctx: MountedSettingsHost = {
-    host,
-    elements,
-    capabilities,
-    settings: null,
-    agentBridge: null,
-    agentMcp: null,
-    liveRoomPermission: null,
-    offlineAsrModel: null,
-    dataRetention: null,
-    configBackup: null,
-    shortcuts: null,
-    slashSkills: null,
-    collapsibles: null,
-    aboutSettings: null,
-    providerHost: null,
-    lastProviderSnapshot: null,
-    lastAgentBridgeState: null,
-    unwatchStorageSync: null,
-    unwatchChatDisplay: null,
-    unwatchLiveCredentialReady: null
-  };
+  const ctx: MountedSettingsHost = { host, elements, capabilities, settings: null };
   mounted = ctx;
 
   ctx.collapsibles = bindSettingsCollapsibles(elements);

@@ -66,9 +66,9 @@ import {
   resetSubtitleStoreClientForTests,
   resolveActiveSubtitleStore,
   runVideoCacheClearHooks,
-  setSubtitleCacheWriteInterceptorForTests,
-  shouldRouteViaBackground
+  setSubtitleCacheWriteInterceptorForTests
 } from "./store-client.js";
+import { isLegacyLocalMigrationDone } from "./direct-store.js";
 import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "@biliscript/core/subtitle/legacy-key";
 import type { SiteId } from "@biliscript/reader/shared/site";
 import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
@@ -803,7 +803,7 @@ export async function getSubtitlePageCacheRecord(
 }
 
 async function readLegacyChromeStorageEntry(cacheKey: string): Promise<SubtitleBodyItem[] | null> {
-  if (!globalThis.chrome?.storage?.local) {
+  if (!globalThis.chrome?.storage?.local || await isLegacyLocalMigrationDone(resolveActiveStore())) {
     return null;
   }
   try {
@@ -917,23 +917,6 @@ export async function saveSubtitleToCache(cacheKey: string, body: unknown[]): Pr
   });
 }
 
-async function isLegacyLocalStorageMigrated(): Promise<boolean> {
-  try {
-    if (shouldRouteViaBackground()) {
-      if (!globalThis.chrome?.storage?.local) return false;
-      const marker = await chrome.storage.local.get(LEGACY_LOCAL_MIGRATION_DONE_META_KEY);
-      const done = marker?.[LEGACY_LOCAL_MIGRATION_DONE_META_KEY];
-      return Boolean(done && typeof done === "object" && "version" in done && Number(done.version) >= 2);
-    }
-    const done = await resolveActiveStore().getStoreMeta<{ version?: unknown }>(
-      LEGACY_LOCAL_MIGRATION_DONE_META_KEY
-    );
-    return Boolean(done && Number(done.version) >= 2);
-  } catch {
-    return false;
-  }
-}
-
 async function removeLegacyStorageByPrefix(
   keyPrefix: string,
   excludeKey?: string
@@ -941,7 +924,7 @@ async function removeLegacyStorageByPrefix(
   if (!globalThis.chrome?.storage?.local) {
     return [];
   }
-  if (await isLegacyLocalStorageMigrated()) {
+  if (await isLegacyLocalMigrationDone(resolveActiveStore())) {
     return [];
   }
   try {
@@ -1158,7 +1141,7 @@ export async function findCachedAsrSubtitleTrack({
     });
   }
 
-  if (globalThis.chrome?.storage?.local && !(await isLegacyLocalStorageMigrated())) {
+  if (globalThis.chrome?.storage?.local && !(await isLegacyLocalMigrationDone(resolveActiveStore()))) {
     try {
       const prefix = `${CACHE_KEY_PREFIX}${cleanBvid}_${cleanCid}_${ASR_SOURCE_KEY_PREFIX}`;
       const legacyKeys = await listStorageKeysByPrefix(prefix);
@@ -1233,7 +1216,7 @@ export async function clearSubtitleCacheByKey(cacheKey: string): Promise<void> {
         });
       }
     }
-    if (globalThis.chrome?.storage?.local) {
+    if (globalThis.chrome?.storage?.local && !(await isLegacyLocalMigrationDone(resolveActiveStore()))) {
       await chrome.storage.local.remove(cacheKey);
     }
   } catch (error) {
@@ -1276,7 +1259,7 @@ export async function clearVideoCache(
   }
 
   const removedLegacyKeys: string[] = [];
-  if (globalThis.chrome?.storage?.local && !(await isLegacyLocalStorageMigrated())) {
+  if (globalThis.chrome?.storage?.local && !(await isLegacyLocalMigrationDone(resolveActiveStore()))) {
     try {
       const allKeys = await listStorageKeysByPrefix("");
       const dataPrefixes = CACHE_FAMILIES.map((family) =>

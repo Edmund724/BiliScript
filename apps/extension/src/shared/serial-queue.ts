@@ -7,11 +7,7 @@ export function createSerialQueue(): SerialQueue {
 
   return {
     enqueue<T = void>(task: () => Promise<T> | T): Promise<T> {
-      const settled = chain.catch(() => {});
-      const next = (async () => {
-        await settled;
-        return await task();
-      })();
+      const next = chain.then(task);
       chain = next.then(
         () => {},
         () => {}

@@ -2,7 +2,7 @@ import { PRESETS, ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets
 import { isBuiltinOfflineAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
-import { openOnboardingPage, reinjectOpenSupportedTabs, runOnInstalled } from "./on-installed.js";
+import { clearLegacySessionData, openOnboardingPage, reinjectOpenSupportedTabs, runOnInstalled } from "./on-installed.js";
 import { fetchGitHubLatestRelease } from "./release-check.js";
 import { sendMessageToTab, waitForTabComplete } from "../shared/tab-utils.js";
 import {
@@ -85,7 +85,7 @@ import { createSegmentCacheHandler } from "../ai/segment-cache-handler.js";
 import { createSubtitleCacheHandler } from "../subtitle/subtitle-cache-handler.js";
 import { defaultSubtitleIdbStore } from "../subtitle/idb-store.js";
 import { migrateLegacyLocalStorageToIdb } from "../subtitle/storage-migration.js";
-import { isSwKeepalivePort } from "../ai/sw-keepalive.js";
+import { handleLiveVoiceFallback } from "../live/live-voice-fallback-handler.js";
 import { bgFetchJson, isBiliUrl } from "../bilibili/bg-transport.js";
 import { createHostPermissionHandlers } from "../core/host-permission-handlers.js";
 import {
@@ -424,13 +424,17 @@ const handleCaptureVisibleTab = createScreenshotCaptureHandler({
     })
 });
 
-function handleEnsureOffscreenChat(_message: Msg<"ensure-offscreen-chat">, _sender: MessageSender, sendResponse: Reply<"ensure-offscreen-chat">): void {
+function handleEnsureOffscreenChat(message: Msg<"ensure-offscreen-chat">, _sender: MessageSender, sendResponse: Reply<"ensure-offscreen-chat">): void {
   withOkResponse(
-    (async () => {
+    (async (): Promise<BackgroundResponseOf<"ensure-offscreen-chat">> => {
+      const permission = message.origin === undefined ? undefined : await hostPermissionHandlers.checkOrigin(message.origin);
+      if (permission && !permission.granted) {
+        return { ok: false, granted: false, status: permission.status };
+      }
       await ensureIndexTranslateSessionRule().catch((error) => {
         logWarn("[BILISCRIPT] ensureIndexTranslateSessionRule failed", error);
       });
-      return { ok: true, ensured: await ensureOffscreenDocument() };
+      return { ok: true, ensured: await ensureOffscreenDocument(), ...(permission ? { granted: true } : {}) };
     })(),
     sendResponse
   );
@@ -807,6 +811,7 @@ const messageHandlerTable = {
   "live-providers-list": liveProviderHandlers.list,
   "live-providers-save": liveProviderHandlers.save,
   "live-providers-delete": liveProviderHandlers.remove,
+  "live-voice-fallback": (message, _sender, reply) => withOkResponse(handleLiveVoiceFallback(message), reply),
   "live-session-prepare": handleLiveSessionPrepare,
   "live-session-cleanup": handleLiveSessionCleanup,
 
@@ -853,7 +858,10 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     },
     initializeSettingsStorage,
     autoActivateSearchPresets,
-    migrateLegacyStorage: () => migrateLegacyLocalStorageToIdb()
+    migrateLegacyStorage: async () => {
+      await clearLegacySessionData();
+      await migrateLegacyLocalStorageToIdb();
+    }
   });
   await sidePanelController.initialize();
   const installReason = chrome.runtime.OnInstalledReason?.INSTALL ?? "install";
@@ -873,12 +881,14 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 });
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  const isComplete = changeInfo.status === "complete";
-  const isSpaNavigation =
-    Boolean(changeInfo.url) && changeInfo.status !== "loading" && tab.status !== "loading";
-  if (!isComplete && !isSpaNavigation) return;
+  if (!changeInfo.url && changeInfo.status !== "complete") return;
   const candidateUrl = changeInfo.url || tab.url;
   if (!candidateUrl) return;
+  if (changeInfo.url && /^https:\/\/www\.(?:bilibili|youtube)\.com\//.test(candidateUrl)) {
+    const reply = await sendMessageToTab(tabId, { type: "host-url-changed" }).catch(() => null);
+    if (reply?.ok && reply.version === EXPECTED_CONTENT_SCRIPT_VERSION) return;
+  }
+  if (changeInfo.status === "loading" || tab.status === "loading") return;
   if (!isSupportedPage(candidateUrl)) return;
 
   try {
@@ -953,12 +963,7 @@ chrome.runtime.onConnect.addListener((port) => {
   if (sidePanelController.attachPort(port)) {
     return;
   }
-  if (hostPermissionHandlers.attachKeepalivePort(port)) {
-    return;
-  }
-  if (!isSwKeepalivePort(port)) {
-    return;
-  }
+  hostPermissionHandlers.attachKeepalivePort(port);
 });
 
 const syncVideoCacheQuotaFromSettings = (): void => {

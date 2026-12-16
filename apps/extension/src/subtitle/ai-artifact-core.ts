@@ -14,13 +14,12 @@ import {
   type VideoRef
 } from "@biliscript/core/shared/video-ref";
 import {
-  LEGACY_LOCAL_MIGRATION_DONE_META_KEY,
   parseAiArtifactKey,
   resolveVideoStorageIdentity,
   type AiArtifactFamily,
   type SubtitleIdbStore
 } from "./idb-leaf.js";
-import { registerSubtitleStoreResetHookForTests } from "./direct-store.js";
+import { isLegacyLocalMigrationDone, registerSubtitleStoreResetHookForTests } from "./direct-store.js";
 
 export interface AiArtifactKeyFields extends CacheFamilyKeyFields {
   site?: SiteId | unknown;
@@ -186,50 +185,35 @@ async function removeLegacyKeysSafe(keys: string[]): Promise<void> {
   }
 }
 
-export async function loadAiArtifactsBatchWithStore(
-  specs: readonly AiArtifactBatchSpec[],
+export async function loadAiArtifactsBatchWithStore<TValue = unknown>(
+  specs: readonly AiArtifactBatchSpec<TValue>[],
   store: SubtitleIdbStore
-): Promise<Array<unknown | null>> {
-  if (!Array.isArray(specs) || specs.length === 0) {
-    return [];
-  }
+): Promise<Array<TValue | null>> {
+  const first = specs[0];
+  if (!first) return [];
   const keys = specs.map((spec) => spec.key);
-  const results: Array<unknown | null> = specs.map(() => null);
-  const missedIndices: number[] = [];
+  const hits = await (keys.length === 1
+    ? store.getAiArtifact(first.key).then((hit) => [hit])
+    : store.getAiArtifactsMany(keys)
+  ).catch(() => []);
+  const misses: Array<{ index: number; spec: AiArtifactBatchSpec<TValue> }> = [];
+  const results = specs.map<TValue | null>((spec, index) => {
+    const value = hits[index]?.payload;
+    if (value != null && spec.validate(value)) return value;
+    misses.push({ index, spec });
+    return null;
+  });
 
-  try {
-    const idbHits = await store.getAiArtifactsMany(keys);
-    for (let i = 0; i < specs.length; i += 1) {
-      const hit = idbHits[i];
-      const spec = specs[i];
-      if (
-        hit &&
-        hit.payload !== undefined &&
-        hit.payload !== null &&
-        spec.validate(hit.payload)
-      ) {
-        results[i] = hit.payload;
-      } else {
-        missedIndices.push(i);
-      }
-    }
-  } catch {
-    for (let i = 0; i < specs.length; i += 1) {
-      missedIndices.push(i);
-    }
-  }
-
-  if (missedIndices.length === 0 || !globalThis.chrome?.storage?.local) {
+  if (!misses.length || !globalThis.chrome?.storage?.local || await isLegacyLocalMigrationDone(store)) {
     return results;
   }
 
   try {
-    const missedKeys = missedIndices.map((idx) => specs[idx].key);
+    const missedKeys = misses.map(({ spec }) => spec.key);
     const legacyStored = (await chrome.storage.local.get(missedKeys)) || {};
     const keysToRemove: string[] = [];
 
-    for (const idx of missedIndices) {
-      const spec = specs[idx];
+    for (const { index, spec } of misses) {
       const extracted = readLegacyEnvelope(legacyStored[spec.key], spec.payloadField, spec.validate);
       if (!extracted) {
         continue;
@@ -240,17 +224,12 @@ export async function loadAiArtifactsBatchWithStore(
         spec.key,
         extracted.value,
         extracted.timestamp,
-        {
-          ...(spec.videoRef ? { videoRef: spec.videoRef } : {}),
-          bvid: spec.bvid,
-          cid: spec.cid,
-          site: spec.site
-        }
+        spec
       );
       if (migrated.ok) {
         keysToRemove.push(...legacyCleanupKeys(spec.family, spec.key, migrated.bvid));
       }
-      results[idx] = extracted.value;
+      results[index] = extracted.value;
     }
 
     if (keysToRemove.length > 0) {
@@ -267,8 +246,11 @@ export function createAiArtifactFamilyWithStore<TValue>(
 ): AiArtifactFamilyClient<TValue> {
   const { family, payloadField, toSourceKey, validate, logFailure, getStore } = options;
 
-  function isValidPayload(value: unknown): value is TValue {
-    return value !== undefined && value !== null && validate(value);
+  function loadMany(keys: string[]) {
+    return loadAiArtifactsBatchWithStore(
+      keys.map((key) => ({ key, family, payloadField, validate })),
+      getStore()
+    );
   }
 
   return {
@@ -292,60 +274,11 @@ export function createAiArtifactFamilyWithStore<TValue>(
 
     async load(key) {
       const cleanKey = String(key || "").trim();
-      if (!cleanKey) {
-        return null;
-      }
-      const store = getStore();
-      try {
-        const hit = await store.getAiArtifact<TValue>(cleanKey);
-        if (hit && isValidPayload(hit.payload)) {
-          return hit.payload;
-        }
-      } catch {
-      }
-
-      if (!globalThis.chrome?.storage?.local) {
-        return null;
-      }
-      try {
-        const stored = (await chrome.storage.local.get(cleanKey)) || {};
-        const extracted = readLegacyEnvelope<TValue>(stored[cleanKey], payloadField, validate);
-        if (!extracted) {
-          return null;
-        }
-        const migrated = await tryWriteArtifactToIdb(
-          store,
-          family,
-          cleanKey,
-          extracted.value,
-          extracted.timestamp
-        );
-        if (migrated.ok) {
-          await removeLegacyKeysSafe(legacyCleanupKeys(family, cleanKey, migrated.bvid));
-        }
-        return extracted.value;
-      } catch {
-        return null;
-      }
+      return cleanKey ? (await loadMany([cleanKey]))[0] ?? null : null;
     },
 
-    async loadMany(keys) {
-      const list = (Array.isArray(keys) ? keys : []).filter(
-        (key): key is string => typeof key === "string" && Boolean(key)
-      );
-      if (list.length === 0) {
-        return [];
-      }
-      const batch = await loadAiArtifactsBatchWithStore(
-        list.map((key) => ({
-          key,
-          family,
-          payloadField,
-          validate
-        })),
-        getStore()
-      );
-      return batch.map((item) => (isValidPayload(item) ? item : null));
+    loadMany(keys) {
+      return loadMany((Array.isArray(keys) ? keys : []).filter((key) => typeof key === "string" && key !== ""));
     },
 
     async loadByPrefix(bvid, keyPrefix, site) {
@@ -371,7 +304,7 @@ export function createAiArtifactFamilyWithStore<TValue>(
       try {
         const idbRecords = await store.listAiArtifactsByFamilyBvid(family, cleanBvid, prefix);
         for (const record of idbRecords) {
-          if (isValidPayload(record.payload)) {
+          if (record.payload != null && validate(record.payload)) {
             byKey.set(record.key, {
               key: record.key,
               payload: record.payload,
@@ -382,14 +315,8 @@ export function createAiArtifactFamilyWithStore<TValue>(
       } catch {
       }
 
-      if (globalThis.chrome?.storage?.local) {
+      if (globalThis.chrome?.storage?.local && !(await isLegacyLocalMigrationDone(store))) {
         try {
-          const done = await store
-            .getStoreMeta<{ version?: unknown }>(LEGACY_LOCAL_MIGRATION_DONE_META_KEY)
-            .catch(() => null);
-          if (done && Number(done.version) >= 2) {
-            return Array.from(byKey.values());
-          }
           const matchedLegacyKeys = (await listStorageKeysByPrefix(prefix)).filter((k) =>
             k.startsWith(prefix)
           );
@@ -470,10 +397,12 @@ export function createAiArtifactFamilyWithStore<TValue>(
       if (!cleanKey) {
         return;
       }
+      const store = getStore();
       try {
-        await getStore().deleteAiArtifact(cleanKey);
+        await store.deleteAiArtifact(cleanKey);
       } catch {
       }
+      if (!globalThis.chrome?.storage?.local || await isLegacyLocalMigrationDone(store)) return;
       const { bvid } = resolveArtifactWriteTarget(cleanKey, meta);
       await removeLegacyKeysSafe(legacyCleanupKeys(family, cleanKey, bvid));
     }

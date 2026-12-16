@@ -1,3 +1,4 @@
+import { createMemoryStorageArea } from "../helpers/memory-storage-area.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SEARCH_CACHE_KEY,
@@ -71,6 +72,19 @@ describe("search-cache 键与归一（§5 / §10 第 37 行）", () => {
 });
 
 describe("search-cache 叶：读写 / TTL / 上限（§5 / §10 第 38 行）", () => {
+  it("并发写入保留两条会话结果，清空等待在途写入", async () => {
+    const local = createMemoryStorageArea();
+    const session = createMemoryStorageArea();
+    vi.stubGlobal("chrome", { storage: { local, session } });
+    const value = { results: [RESULT], platform: "Tavily" };
+    await Promise.all([putSearchCacheEntry("a", value), putSearchCacheEntry("b", value)]);
+    expect(await getSearchCacheEntry("a")).toMatchObject(value);
+    expect(await getSearchCacheEntry("b")).toMatchObject(value);
+    await Promise.all([putSearchCacheEntry("c", value), clearSearchCache()]);
+    expect(await getSearchCacheEntry("c")).toBeNull();
+    expect(local.set).not.toHaveBeenCalled();
+  });
+
   it("put → get 回原值（results / platform / ts），单键存整张映射、键名哈希", async () => {
     stubLocalStorage();
     vi.useFakeTimers();

@@ -208,6 +208,28 @@ describe("background 消息入口：offscreen-request-close 的来源守卫", ()
 });
 
 describe("ensure-offscreen-chat：创建失败沿消息通道上抛为 ok:false", () => {
+  it("流式请求先校验目标权限，拒绝时不创建离屏文档，获准后才确认准备完成", async () => {
+    stubSwEnv();
+    const createDocument = vi.fn(async () => {});
+    const contains = vi.fn(async () => false);
+    vi.stubGlobal("chrome", {
+      ...chrome,
+      permissions: { contains },
+      runtime: { ...chrome.runtime, getContexts: vi.fn(async () => []) },
+      offscreen: { ...chrome.offscreen, createDocument }
+    });
+    await import("../../apps/extension/src/entry/background.js");
+    const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
+    const request = () => new Promise((resolve) => listener(
+      { type: "ensure-offscreen-chat", origin: "https://example.org/*" }, tabSender, resolve
+    ));
+    expect(await request()).toEqual({ ok: false, granted: false, status: "denied" });
+    expect(createDocument).not.toHaveBeenCalled();
+    contains.mockResolvedValue(true);
+    expect(await request()).toEqual({ ok: true, granted: true, ensured: true });
+    expect(createDocument).toHaveBeenCalledTimes(1);
+  });
+
   it("createDocument 真实失败 → { ok:false, error } 带原始错误", async () => {
     stubSwEnv();
     chrome.runtime.getContexts = vi.fn(async () => []);
