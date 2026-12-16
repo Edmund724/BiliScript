@@ -1,5 +1,6 @@
 package com.biliscript.android.auth
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -14,10 +15,14 @@ import com.biliscript.android.EXTRA_RESULT_DEDE_USER_ID
 import com.biliscript.android.EXTRA_RESULT_DEDE_USER_ID_CK_MD5
 import com.biliscript.android.EXTRA_RESULT_REFRESH_TOKEN
 import com.biliscript.android.EXTRA_RESULT_SESSDATA
+import com.biliscript.android.biliClientPackages
 import com.biliscript.android.clearAuthWebDataIntent
+import com.biliscript.android.isTrustedBiliClient
 import com.biliscript.android.model.AuthAccountState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,12 +61,6 @@ nzPjfdTcqMz7djHum0qSZA0AyCBDABUqCrfNgCiJ00Ra7GmRj+YCK1NJEuewlb40
 JNrRuoEUXpabUzGB8QIDAQAB
 -----END PUBLIC KEY-----"""
 
-private val BILI_CLIENT_PACKAGES = listOf(
-    "tv.danmaku.bili",
-    "com.bilibili.app.in",
-    "tv.danmaku.bilibilihd"
-)
-
 private const val REFRESH_CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
 private const val QR_GENERATE_URL = "https://passport.bilibili.com/x/passport-login/web/qrcode/generate"
 private const val QR_POLL_URL = "https://passport.bilibili.com/x/passport-login/web/qrcode/poll"
@@ -73,10 +72,34 @@ private const val FINGER_SPI_URL = "https://api.bilibili.com/x/frontend/finger/s
 private const val NAV_URL = "https://api.bilibili.com/x/web-interface/nav"
 private val REFRESH_CSRF_REGEX = Regex("""<div\s+id=["']1-name["'][^>]*>([^<]+)</div>""")
 
-internal data class QrGenerateResult(
-    val url: String,
-    val qrcodeKey: String
-)
+internal class QrGenerateResult private constructor(val url: String, val qrcodeKey: String) {
+    companion object {
+        fun parse(url: String, key: String): QrGenerateResult? {
+            if (url.substringBefore('?') !in setOf(
+                    "https://account.bilibili.com/h5/account-h5/auth/scan-web",
+                    "https://passport.bilibili.com/h5-app/passport/login/scan"
+                )
+            ) return null
+            if (!key.matches(Regex("[a-zA-Z0-9_-]+"))) return null
+            val parameters = url.substringAfter('?', "").split('&')
+            val names = mutableSetOf<String>()
+            for (parameter in parameters) {
+                val name = parameter.substringBefore('=')
+                if ('=' !in parameter || !names.add(name)) return null
+                val value = parameter.substringAfter('=')
+                when (name) {
+                    "qrcode_key" -> if (value != key) return null
+                    "callback" -> if (value != "close") return null
+                    "navhide" -> if (value != "1") return null
+                    "from" -> if (!value.matches(Regex("[a-zA-Z0-9_-]*"))) return null
+                    else -> return null
+                }
+            }
+            if ("qrcode_key" !in names) return null
+            return QrGenerateResult(url, key)
+        }
+    }
+}
 
 internal sealed interface QrPollResult {
     data object WaitingScan : QrPollResult
@@ -126,8 +149,8 @@ internal fun computeCorrespondPath(
 internal fun extractRefreshCsrf(html: String): String? =
     REFRESH_CSRF_REGEX.find(html)?.groupValues?.get(1)?.trim()?.ifEmpty { null }
 
-internal fun buildBiliQrDeepLink(qrUrl: String): Uri =
-    Uri.parse("bilibili://browser?url=${URLEncoder.encode(qrUrl, "UTF-8")}")
+internal fun QrGenerateResult.buildBiliQrDeepLink(): Uri =
+    Uri.parse("bilibili://browser?url=${URLEncoder.encode(url, "UTF-8")}")
 
 internal fun isSafeOfficialHttpsUrl(raw: String?): Boolean {
     if (raw.isNullOrBlank()) return false
@@ -141,15 +164,14 @@ internal fun isSafeOfficialHttpsUrl(raw: String?): Boolean {
         host == "biligame.com" || host.endsWith(".biligame.com")
 }
 
-internal fun launchBiliAppConfirm(context: Context, qrUrl: String): Boolean {
-    val deepLink = buildBiliQrDeepLink(qrUrl)
-    for (pkg in BILI_CLIENT_PACKAGES) {
-        val intent = Intent(Intent.ACTION_VIEW, deepLink)
-            .setPackage(pkg)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (intent.resolveActivity(context.packageManager) == null) continue
+internal fun launchBiliAppConfirm(activity: Activity, session: QrGenerateResult): Boolean {
+    val deepLink = session.buildBiliQrDeepLink()
+    for (pkg in biliClientPackages) {
+        if (!isTrustedBiliClient(activity, pkg)) continue
+        val intent = Intent(Intent.ACTION_VIEW, deepLink).setPackage(pkg)
+        if (intent.resolveActivity(activity.packageManager) == null) continue
         try {
-            context.startActivity(intent)
+            activity.startActivity(intent)
             return true
         } catch (_: ActivityNotFoundException) {
             continue
@@ -162,7 +184,7 @@ internal fun launchBiliAppConfirm(context: Context, qrUrl: String): Boolean {
 
 internal fun launchBiliAppScanner(context: Context): Boolean {
     val scanUri = Uri.parse("bilibili://qrcode")
-    for (pkg in BILI_CLIENT_PACKAGES) {
+    for (pkg in biliClientPackages) {
         val scanIntent = Intent(Intent.ACTION_VIEW, scanUri)
             .setPackage(pkg)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -272,10 +294,8 @@ internal class BiliAuthManager(
                 val code = json.optInt("code", -1)
                 if (code != 0) error(json.optString("message").ifBlank { "二维码获取失败（$code）" })
                 val data = json.getJSONObject("data")
-                val url = data.optString("url").trim()
-                val key = data.optString("qrcode_key").trim()
-                require(url.isNotEmpty() && key.isNotEmpty()) { "B 站未返回有效的二维码登录地址。" }
-                QrGenerateResult(url = url, qrcodeKey = key)
+                QrGenerateResult.parse(data.optString("url"), data.optString("qrcode_key"))
+                    ?: error("B 站返回的登录地址无效，请刷新二维码或使用官方网页登录。")
             }
         }.onFailure { if (it is CancellationException) throw it }
     }
@@ -286,7 +306,7 @@ internal class BiliAuthManager(
         runCatching {
             val pollUrl = "$QR_POLL_URL?qrcode_key=${URLEncoder.encode(qrcodeKey, "UTF-8")}"
             val request = biliRequest(pollUrl).build()
-            secureClient.newCall(request).execute().use { response ->
+            secureClient.executeCancellable(request).use { response ->
                 if (!response.isSuccessful) {
                     return@runCatching QrPollResult.Failed("轮询登录状态失败，HTTP ${response.code}")
                 }
@@ -318,7 +338,11 @@ internal class BiliAuthManager(
                     86038 -> QrPollResult.Expired
                     0 -> {
                         val refreshToken = data.optString("refresh_token").trim().ifEmpty { null }
-                        val extracted = extractCredentialsFromResponse(setCookies, callbackUrl, refreshToken)
+                        val extracted = extractCredentialsFromResponse(
+                            setCookies,
+                            callbackUrl?.takeIf(::isSafeOfficialHttpsUrl),
+                            refreshToken
+                        )
                         if (extracted == null) {
                             val looksLikeRisk = callbackUrl != null && (
                                 callbackUrl.contains("risk", ignoreCase = true) ||
@@ -333,7 +357,7 @@ internal class BiliAuthManager(
                             }
                             return@runCatching QrPollResult.Failed("扫码已确认，但未收到完整的登录凭据，请刷新二维码或改用官方网页登录。")
                         }
-                        val (saved, account) = completeLogin(extracted, rejectIfUnauthenticated = false)
+                        val (saved, account) = completeLogin(extracted, rejectIfUnauthenticated = true)
                         QrPollResult.Authenticated(saved, account)
                     }
                     else -> QrPollResult.Failed(
@@ -383,7 +407,7 @@ internal class BiliAuthManager(
         }.onFailure { if (it is CancellationException) throw it }
     }
 
-    private fun completeLogin(
+    private suspend fun completeLogin(
         initial: BiliCredentials,
         rejectIfUnauthenticated: Boolean
     ): Pair<BiliCredentials, AuthAccountState.Authenticated> {
@@ -400,10 +424,13 @@ internal class BiliAuthManager(
 
         val probed = probeNavOutcome(withBuvid)
         if (rejectIfUnauthenticated && probed is NavProbeOutcome.Unauthenticated) {
-            throw IllegalArgumentException("Cookie 无效或已过期，请重新复制有效的 B 站登录 Cookie。")
+            throw IllegalArgumentException("B 站登录凭据无效或已过期，请重新登录。")
         }
 
         val verifiedAccount = (probed as? NavProbeOutcome.Authenticated)?.account
+        require(verifiedAccount == null || verifiedAccount.mid == initial.midOrZero()) {
+            "B 站返回的登录账号与凭据不一致，请重新登录。"
+        }
         val candidate = if (verifiedAccount != null) {
             withBuvid.copy(
                 uname = verifiedAccount.uname.ifBlank { withBuvid.uname },
@@ -413,7 +440,9 @@ internal class BiliAuthManager(
             withBuvid
         }
 
+        val loginContext = currentCoroutineContext()
         val (saved, account) = synchronized(stateLock) {
+            loginContext.ensureActive()
             if (sessionEpoch.get() != startEpoch) {
                 error("登录状态已变更，请重试。")
             }

@@ -73,10 +73,12 @@ import com.biliscript.android.auth.isSafeOfficialHttpsUrl
 import com.biliscript.android.auth.launchBiliAppConfirm
 import com.biliscript.android.auth.launchBiliAppScanner
 import com.biliscript.android.auth.saveQrBitmapToGallery
+import com.biliscript.android.auth.showLoginReturnNotification
 import com.biliscript.android.authLoginIntent
 import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.navigation.findActivity
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -97,10 +99,11 @@ import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.codeTextStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal sealed interface QrLoginUiState {
     data object Loading : QrLoginUiState
@@ -141,7 +144,8 @@ internal fun BiliAuthLoginScreen(
     var manualError by remember { mutableStateOf<String?>(null) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
     var qrReloadToken by remember { mutableIntStateOf(0) }
-    var resumePollTick by remember { mutableIntStateOf(0) }
+    val resumePoll = remember { Channel<Unit>(Channel.CONFLATED) }
+    var launchedSession by remember { mutableStateOf<QrGenerateResult?>(null) }
 
     LaunchedEffect(authManager) {
         authManager.initialize()
@@ -173,6 +177,7 @@ internal fun BiliAuthLoginScreen(
 
     LaunchedEffect(accountState, qrReloadToken) {
         if (accountState is AuthAccountState.Authenticated) return@LaunchedEffect
+        launchedSession = null
         qrState = QrLoginUiState.Loading
         actionNotice = null
         actionIsError = false
@@ -194,8 +199,8 @@ internal fun BiliAuthLoginScreen(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                resumePollTick++
+            if (event == Lifecycle.Event.ON_RESUME && qrState is QrLoginUiState.Ready) {
+                resumePoll.trySend(Unit)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -221,6 +226,11 @@ internal fun BiliAuthLoginScreen(
                 false
             }
             is QrPollResult.Authenticated -> {
+                if (launchedSession?.qrcodeKey == qrcodeKey &&
+                    !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) {
+                    showLoginReturnNotification(context)
+                }
                 onBack()
                 false
             }
@@ -233,20 +243,13 @@ internal fun BiliAuthLoginScreen(
     }
 
     val activeQrKey = (qrState as? QrLoginUiState.Ready)?.session?.qrcodeKey
-    LaunchedEffect(activeQrKey, accountState) {
+    LaunchedEffect(activeQrKey, webLoginBusy, manualSubmitting) {
         val key = activeQrKey ?: return@LaunchedEffect
-        if (accountState is AuthAccountState.Authenticated) return@LaunchedEffect
+        if (webLoginBusy || manualSubmitting) return@LaunchedEffect
         while (isActive) {
-            delay(2500L)
-            if (!pollOnce(key)) break
+            withTimeoutOrNull(2500L) { resumePoll.receive() }
+            if (accountState is AuthAccountState.Authenticated || !pollOnce(key)) break
         }
-    }
-
-    LaunchedEffect(resumePollTick) {
-        if (resumePollTick == 0) return@LaunchedEffect
-        val key = (qrState as? QrLoginUiState.Ready)?.session?.qrcodeKey ?: return@LaunchedEffect
-        if (accountState is AuthAccountState.Authenticated) return@LaunchedEffect
-        pollOnce(key)
     }
 
     BiliAuthLoginContent(
@@ -258,15 +261,16 @@ internal fun BiliAuthLoginScreen(
         webLoginBusy = webLoginBusy,
         onBack = onBack,
         onRefreshQr = { qrReloadToken++ },
-        onOneTapConfirm = { qrUrl ->
+        onOneTapConfirm = { session ->
             actionNotice = null
             actionIsError = false
-            val launched = launchBiliAppConfirm(context, qrUrl)
+            val launched = context.findActivity()?.let { launchBiliAppConfirm(it, session) } == true
             if (!launched) {
-                actionNotice = "未检测到 B 站客户端，请使用下方「官方网页登录」或「手动粘贴 Cookie」。"
+                actionNotice = "无法打开已验证的 B 站客户端，请用其他设备扫码或选择官方网页登录。"
                 actionIsError = true
             } else {
-                actionNotice = "已跳转 B 站客户端，确认后返回本页将自动完成登录。"
+                launchedSession = session
+                actionNotice = "请在 B 站确认登录。如未自动返回，请切回 BiliScript。"
                 actionIsError = false
             }
         },
@@ -394,7 +398,7 @@ internal fun BiliAuthLoginContent(
     webLoginBusy: Boolean,
     onBack: () -> Unit,
     onRefreshQr: () -> Unit,
-    onOneTapConfirm: (qrUrl: String) -> Unit,
+    onOneTapConfirm: (QrGenerateResult) -> Unit,
     onSaveAndScan: (bitmap: Bitmap) -> Unit,
     onOpenRiskVerify: (verifyUrl: String?) -> Unit,
     onOpenOfficialWebLogin: () -> Unit,
@@ -546,7 +550,7 @@ internal fun BiliAuthLoginContent(
 
                                 BiliPrimaryButton(
                                     text = "一键唤起 B 站客户端确认登录",
-                                    onClick = { onOneTapConfirm(qrState.session.url) },
+                                    onClick = { onOneTapConfirm(qrState.session) },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("auth_one_tap_bili_button")
@@ -605,7 +609,7 @@ internal fun BiliAuthLoginContent(
                                     )
                                     if (!qrState.verifyUrl.isNullOrBlank()) {
                                         Text(
-                                            text = qrState.verifyUrl,
+                                            text = Uri.parse(qrState.verifyUrl).host.orEmpty(),
                                             style = codeTextStyle(MaterialTheme.typography.bodySmall),
                                             color = colors.textSecondary,
                                             maxLines = 2,
