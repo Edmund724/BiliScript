@@ -469,6 +469,7 @@ class MultimodalChatWorkspaceTest {
         var editedResult: Pair<String, String>? = null
         var regeneratedId: String? = null
         var costConfirmedCount = 0
+        var thinkingLevel by mutableStateOf<String?>(null)
         var costGuardMsg by mutableStateOf<String?>("费用确认：预计消耗 20,000 tokens，是否继续？")
         var draft by mutableStateOf(ChatComposerDraft())
 
@@ -512,7 +513,8 @@ class MultimodalChatWorkspaceTest {
                             modelChoices = models,
                             defaultProviderId = "openai",
                             defaultModel = "gpt-4.1",
-                            defaultThinkingLevel = "default",
+                            chatThinkingLevel = thinkingLevel,
+                            onThinkingLevelChange = { thinkingLevel = it },
                             costGuardMessage = costGuardMsg,
                             onEditAndResend = { msg, text -> editedResult = msg.id to text },
                             onRegenerate = { msg -> regeneratedId = msg.id },
@@ -567,7 +569,7 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("chat_model_selector").performClick()
         composeRule.onNodeWithTag("chat_thinking_option_high").performClick()
         composeRule.waitForIdle()
-        assertEquals("high", draft.overrideThinkingLevel)
+        composeRule.onNodeWithTag("chat_model_selector").assertTextContains("High")
 
         // '+' tools button inside composer exposes image, file, and slash skill actions
         composeRule.onNodeWithTag("chat_tools_button").performClick()
@@ -685,8 +687,7 @@ class MultimodalChatWorkspaceTest {
                         text = "",
                         quote = seedQuote,
                         images = listOf(seedImage),
-                        attachments = listOf(seedFile),
-                        overrideThinkingLevel = "medium"
+                        attachments = listOf(seedFile)
                     )
                 )
             }
@@ -716,6 +717,7 @@ class MultimodalChatWorkspaceTest {
                                     messages = emptyList(),
                                     activeConversationTitle = "当前对话",
                                     draft = currentDraft,
+                                    chatThinkingLevel = "medium",
                                     onDraftChange = { draftsByClip[clipKey] = it }
                                 )
                             )

@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.settings
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -46,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -718,7 +720,24 @@ internal fun ProviderEditorScreenContent(
                         }
 
                         // Credentials section (NEVER echo saved plaintext keys!)
-                        SettingsGroupCard(title = "认证凭据") {
+                        SettingsGroupCard(
+                            title = "认证凭据",
+                            trailing = {
+                                val preset = presets.firstOrNull { it.id == draft.presetId }
+                                preset?.apiKeyUrl?.let { url ->
+                                    val context = LocalContext.current
+                                    BiliSecondaryButton(
+                                        text = "获取密钥 ↗",
+                                        onClick = {
+                                            if (!launchExternalBrowser(context, url)) {
+                                                Toast.makeText(context, "无法打开密钥页面，请安装或启用浏览器。", Toast.LENGTH_LONG).show()
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("provider_get_api_key")
+                                    )
+                                }
+                            }
+                        ) {
                             if (isDeepSeekAsr) {
                                 BiliStatusDot(
                                     label = if (hasSavedKey) "已自动复用官方 DeepSeek AI 密钥" else "请先在 AI 平台配置并启用官方 DeepSeek 密钥",

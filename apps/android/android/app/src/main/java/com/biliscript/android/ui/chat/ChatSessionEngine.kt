@@ -56,6 +56,13 @@ internal class ChatSessionEngine(
     fun matchesTerminal(id: String): Boolean = requestId?.let { it == id }
         ?: (pending != null && id.startsWith("chat-"))
 
+    fun selectThinkingLevel(level: String) {
+        store.saveChatThinkingLevel(level) {
+            error = "聊天思考强度保存失败，请重新选择。"
+            publish()
+        }
+    }
+
     fun reset() {
         conversation = null
         preview.replace(null)
@@ -172,7 +179,7 @@ internal class ChatSessionEngine(
             rawExtraJson = existing?.rawExtraJson
         )
         conversation = record
-        val request = Request(record, draft.overrideProviderId, draft.overrideModel, draft.overrideThinkingLevel)
+        val request = Request(record, draft.overrideProviderId, draft.overrideModel, store.settings.value.chatThinkingLevel)
         if (!truncate) return dispatch(request, confirmed = false)
         publish()
         scope.launch {

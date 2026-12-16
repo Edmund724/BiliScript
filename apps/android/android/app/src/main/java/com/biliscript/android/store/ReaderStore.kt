@@ -137,6 +137,14 @@ internal class ReaderStore(
         }
     }
 
+    fun saveChatThinkingLevel(level: String, onFailure: () -> Unit) {
+        enqueueEdit {
+            updateSettings(JSONObject().put("chatThinkingLevel", level)).onFailure {
+                withContext(Dispatchers.Main) { onFailure() }
+            }
+        }
+    }
+
     suspend fun completeOnboarding(): Result<MobileSettings> =
         updateSettings(JSONObject().put("onboarded", true))
 

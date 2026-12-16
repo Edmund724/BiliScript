@@ -462,6 +462,8 @@ internal class UnifiedChatController(
         }
     }
 
+    fun selectThinkingLevel(level: String) = chat.selectThinkingLevel(level)
+
     fun updateDraft(next: ChatComposerDraft) {
         draftsByContext[activeDraftKey()] = next
         publishState()

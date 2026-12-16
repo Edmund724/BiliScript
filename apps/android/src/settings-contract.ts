@@ -15,6 +15,7 @@ export interface AndroidSlashSkill {
 }
 
 export interface AndroidExtraSettings {
+  chatThinkingLevel?: KnownSettings["aiThinkingLevel"];
   onboarded: boolean;
   defaultSubtitleExportFormat: AndroidSubtitleExportFormat;
   slashSkills: AndroidSlashSkill[];

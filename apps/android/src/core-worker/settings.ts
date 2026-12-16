@@ -28,7 +28,7 @@ import type {
 } from "../settings-contract";
 import type { GenerationConfig } from "./ai";
 import { listModels, testProvider } from "./provider-probes";
-import { families, family, keyFor, keys, listPresets, normalize, publicRows, type Family, type Providers } from "./providers";
+import { defaultAiPresetId, families, family, keyFor, keys, listPresets, normalize, publicRows, type Family, type Providers } from "./providers";
 import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
 
 const MAX_CUSTOM_SLASH_SKILLS = 30;
@@ -42,6 +42,7 @@ const BUILTIN_SLASH_COMMANDS = new Set([
 const VALID_SLASH_COMMAND_RE = /^[\p{L}\p{N}_-]+$/u;
 
 type StoredSettings = Partial<KnownSettings> & {
+  chatThinkingLevel?: KnownSettings["aiThinkingLevel"];
   onboarded?: boolean;
   readerTheme?: AndroidThemeMode;
   readerPalette?: AndroidReaderPalette;
@@ -131,6 +132,7 @@ const fields = {
   defaultModel: validators.normalizeDefaultModel,
   defaultAiModel: validators.normalizeDefaultAiModel,
   aiThinkingLevel: validators.normalizeAiThinkingLevel,
+  chatThinkingLevel: validators.normalizeAiThinkingLevel,
   autoGenerateOverview: validators.booleanField(true),
   overviewAiSummary: validators.booleanField(true),
   overviewAiChapters: validators.booleanField(true),
@@ -244,7 +246,9 @@ function importBackup(text: string, config: Config): { cacheBudgetUpdated: boole
 
 function reconcile({ settings, ai, asr, search }: Config) {
   const active = ai.filter(item => item.enabled && item.id !== SILICONFLOW_TRANSLATE_PROVIDER_ID);
-  const selected = active.find(item => item.id === settings.defaultModel) ?? active[0];
+  const selected = active.find(item => item.id === settings.defaultModel)
+    ?? active.find(item => item.presetId === defaultAiPresetId)
+    ?? active[0];
   settings.defaultModel = selected?.id ?? "";
   settings.defaultAiModel = resolveCatalogModel(selected, settings.defaultAiModel);
   const activeAsr = resolveActiveAsrProviderId(asr.filter(item => item.enabled), settings.activeAsrProviderId);

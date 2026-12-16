@@ -8,10 +8,12 @@ import { normalizeSearchProvider } from "@biliscript/core/search/search-provider
 import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
 import { isAiProtocol, type AiProtocol } from "@biliscript/core/settings/ai-protocol";
 import {
-  ASR_PROVIDER_PRESETS, DEEPSEEK_ASR_PRESET_ID, PRESETS, SEARCH_PROVIDER_PRESETS,
+  ASR_PROVIDER_PRESETS, DEEPSEEK_API_KEY_URL, DEEPSEEK_ASR_PRESET_ID, PRESETS, SEARCH_PROVIDER_PRESETS,
+  SILICONFLOW_API_KEY_URL,
   effectivePresetBaseUrl, normalizeBaseUrl, type AiProviderPreset
 } from "@biliscript/core/settings/presets";
 import { normalizeProviderModels } from "@biliscript/core/shared/selected-provider";
+import { resolvePresetCredentialMeta } from "@biliscript/reader/ui/preset-credentials";
 import type { ReaderProvider, ReaderProviderInput, ReaderProviderKind } from "./host-contracts";
 
 export const families = ["ai", "asr", "search"] as const;
@@ -19,6 +21,7 @@ export type Family = typeof families[number];
 export type Provider = ReaderProvider & { presetId: string; protocol?: AiProtocol; apiKey: string };
 export type Providers = Record<Family, Provider[]>;
 
+export const defaultAiPresetId = "deepseek";
 export const aiPresets: readonly AiProviderPreset[] = [
   ...PRESETS.filter(item => item.id !== "custom" && item.id !== "ollama"),
   { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", requiresKey: true },
@@ -37,6 +40,7 @@ const presets: Record<Family, ReaderProvider[]> = {
   ai: [
     ...aiPresets.map(item => ({
       id: item.id, name: item.name, baseUrl: effectivePresetBaseUrl({}, item),
+      ...(item.id === defaultAiPresetId ? { models: ["deepseek-flash"] } : {}),
       requiresKey: item.requiresKey, protocol: item.protocol ?? "openai"
     })),
     siliconFlow, { ...custom, protocol: "openai" }
@@ -59,8 +63,32 @@ export function family(kind: ReaderProviderKind): Family {
   throw new Error("平台类型无效，请重新选择。");
 }
 
+const additionalKeyUrls: Record<Family, Record<string, string>> = {
+  ai: {
+    openai: "https://platform.openai.com/api-keys",
+    anthropic: "https://platform.claude.com/keys/api-keys",
+    [SILICONFLOW_TRANSLATE_PROVIDER_ID]: SILICONFLOW_API_KEY_URL
+  },
+  asr: { [DEEPSEEK_ASR_PRESET_ID]: DEEPSEEK_API_KEY_URL },
+  search: {
+    tavily: "https://app.tavily.com/",
+    exa: "https://dashboard.exa.ai/api-keys",
+    firecrawl: "https://www.firecrawl.dev/app/api-keys"
+  }
+};
+
+function defaultAiFirst(a: ReaderProvider, b: ReaderProvider) {
+  return Number(b.presetId === defaultAiPresetId) - Number(a.presetId === defaultAiPresetId);
+}
+
 export function listPresets(kind: ReaderProviderKind) {
-  return presets[family(kind)].map(item => ({ ...item, presetId: item.id, enabled: true }));
+  const group = family(kind);
+  const rows = presets[group].map(item => {
+    const apiKeyUrl = additionalKeyUrls[group][item.id] ??
+      (group === "search" ? undefined : resolvePresetCredentialMeta(group, item.id)?.href);
+    return { ...item, presetId: item.id, enabled: true, ...(apiKeyUrl ? { apiKeyUrl } : {}) };
+  });
+  return group === "ai" ? rows.sort(defaultAiFirst) : rows;
 }
 
 function clean(value: unknown) {
@@ -129,8 +157,9 @@ export function keyFor(provider: Provider, providers: Providers) {
 }
 
 export function publicRows(kind: Family, providers: Providers) {
-  return providers[kind].map(item => {
+  const rows = providers[kind].map(item => {
     const { apiKey, ...row } = item;
     return { ...row, hasSavedKey: Boolean(keyFor(item, providers)) };
   });
+  return kind === "ai" ? rows.sort(defaultAiFirst) : rows;
 }

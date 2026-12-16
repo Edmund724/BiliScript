@@ -121,8 +121,7 @@ internal data class ChatComposerDraft(
     val attachments: List<ChatTextAttachment> = emptyList(),
     val selectedSlashSkill: SlashSkillItem? = null,
     val overrideProviderId: String? = null,
-    val overrideModel: String? = null,
-    val overrideThinkingLevel: String? = null
+    val overrideModel: String? = null
 ) {
     val hasPayload: Boolean
         get() = text.isNotBlank() ||
@@ -144,6 +143,8 @@ internal fun ChatComposerBar(
     defaultProviderId: String,
     defaultModel: String,
     defaultThinkingLevel: String,
+    chatThinkingLevel: String?,
+    onThinkingLevelChange: (String) -> Unit,
     onSend: () -> Unit,
     onSendQuickPrompt: (String) -> Unit,
     onCancelTask: (String) -> Unit,
@@ -196,7 +197,7 @@ internal fun ChatComposerBar(
     }
     val activeModelLabel = activeModelChoice?.providerModelLabel
         ?: effectiveModel.substringAfterLast('/').ifBlank { "默认模型" }
-    val effectiveThinking = draft.overrideThinkingLevel ?: defaultThinkingLevel
+    val effectiveThinking = chatThinkingLevel ?: defaultThinkingLevel
     val thinkingChipText = thinkingLevelChipLabel(effectiveThinking)
     val groupedModels = remember(modelChoices) {
         modelChoices.groupBy { it.providerName }
@@ -716,7 +717,7 @@ internal fun ChatComposerBar(
                                 Text(
                                     text = thinkingChipText,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (draft.overrideThinkingLevel != null && draft.overrideThinkingLevel != defaultThinkingLevel) {
+                                    color = if (effectiveThinking != defaultThinkingLevel) {
                                         colors.tintedAccentText
                                     } else {
                                         colors.textSecondary
@@ -865,7 +866,7 @@ internal fun ChatComposerBar(
                                                     )
                                                     .clickable(role = Role.Button) {
                                                         modelMenuOpen = false
-                                                        onDraftChange(draft.copy(overrideThinkingLevel = option.wireValue))
+                                                        onThinkingLevelChange(option.wireValue)
                                                     }
                                                     .padding(horizontal = BiliScriptSpacing.detail)
                                                     .testTag("chat_thinking_option_${option.wireValue}")

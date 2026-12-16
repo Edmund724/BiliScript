@@ -80,7 +80,14 @@ internal fun ProviderListSection(
         trailing = {
             BiliSecondaryButton(
                 text = "添加平台",
-                onClick = { showAddDialog = true },
+                onClick = {
+                    val first = presets.firstOrNull()
+                    if (family == ProviderFamily.AI && providers.isEmpty() && first != null) {
+                        onAddFromPreset(first.id)
+                    } else {
+                        showAddDialog = true
+                    }
+                },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Outlined.Add,

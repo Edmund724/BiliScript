@@ -548,6 +548,8 @@ internal class ReaderWorkspaceController(
         return added
     }
 
+    fun selectThinkingLevel(level: String) = chat.selectThinkingLevel(level)
+
     fun updateChatDraft(next: ChatComposerDraft) {
         chatDraftsByClip[activeDraftClipKey()] = next
         savedChatDraftText = next.text

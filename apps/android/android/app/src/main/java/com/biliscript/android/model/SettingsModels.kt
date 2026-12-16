@@ -110,6 +110,7 @@ internal data class MobileSettings(
     val defaultModel: String = "",
     val defaultAiModel: String = "",
     val aiThinkingLevel: String = "default",
+    val chatThinkingLevel: String? = null,
     val autoGenerateOverview: Boolean = true,
     val overviewAiSummary: Boolean = true,
     val overviewAiChapters: Boolean = true,
@@ -165,6 +166,7 @@ internal data class MobileSettings(
         putIfChanged("defaultModel", defaultModel, previous?.defaultModel)
         putIfChanged("defaultAiModel", defaultAiModel, previous?.defaultAiModel)
         putIfChanged("aiThinkingLevel", aiThinkingLevel, previous?.aiThinkingLevel)
+        chatThinkingLevel?.let { putIfChanged("chatThinkingLevel", it, previous?.chatThinkingLevel) }
         putIfChanged("autoGenerateOverview", autoGenerateOverview, previous?.autoGenerateOverview)
         putIfChanged("overviewAiSummary", overviewAiSummary, previous?.overviewAiSummary)
         putIfChanged("overviewAiChapters", overviewAiChapters, previous?.overviewAiChapters)
@@ -244,6 +246,7 @@ internal data class MobileSettings(
                 aiThinkingLevel = json.optNullableString("aiThinkingLevel")
                     ?.takeIf { it in VALID_THINKING_LEVELS }
                     ?: defaults.aiThinkingLevel,
+                chatThinkingLevel = json.optNullableString("chatThinkingLevel")?.takeIf { it in VALID_THINKING_LEVELS },
                 autoGenerateOverview = json.optBooleanOrDefault("autoGenerateOverview", defaults.autoGenerateOverview),
                 overviewAiSummary = json.optBooleanOrDefault("overviewAiSummary", defaults.overviewAiSummary),
                 overviewAiChapters = json.optBooleanOrDefault("overviewAiChapters", defaults.overviewAiChapters),
@@ -339,7 +342,8 @@ internal data class ProviderItem(
     val supportsTimestamps: Boolean? = null,
     val language: String? = null,
     val tencentAppId: String? = null,
-    val voiceId: String? = null
+    val voiceId: String? = null,
+    val apiKeyUrl: String? = null
 ) {
     fun toInput(apiKey: String? = null): ProviderInput = ProviderInput(
         id = id,
@@ -385,7 +389,8 @@ internal data class ProviderItem(
                 supportsTimestamps = json.optNullableBoolean("supportsTimestamps"),
                 language = json.optNullableString("language"),
                 tencentAppId = json.optNullableString("tencentAppId"),
-                voiceId = json.optNullableString("voiceId")
+                voiceId = json.optNullableString("voiceId"),
+                apiKeyUrl = json.optNullableString("apiKeyUrl")
             )
         }
 

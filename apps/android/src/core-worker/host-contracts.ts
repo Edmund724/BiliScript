@@ -15,6 +15,7 @@ export interface ReaderProvider {
   name: string;
   baseUrl: string;
   presetId?: string;
+  apiKeyUrl?: string;
   type?: string;
   model?: string;
   models?: string[];

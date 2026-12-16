@@ -86,6 +86,8 @@ internal data class ChatPanelInput(
     val defaultProviderId: String = "",
     val defaultModel: String = "",
     val defaultThinkingLevel: String = "default",
+    val chatThinkingLevel: String? = null,
+    val onThinkingLevelChange: (String) -> Unit = {},
     val errorMessage: String? = null,
     val costGuardMessage: String? = null,
     val onSendMessage: () -> Unit = {},
@@ -480,6 +482,8 @@ internal fun ChatPanel(
             defaultProviderId = input.defaultProviderId,
             defaultModel = input.defaultModel,
             defaultThinkingLevel = input.defaultThinkingLevel,
+            chatThinkingLevel = input.chatThinkingLevel,
+            onThinkingLevelChange = input.onThinkingLevelChange,
             onSend = {
                 attachmentWarning = null
                 autoFollow = true

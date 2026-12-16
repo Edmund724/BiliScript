@@ -431,6 +431,8 @@ internal fun UnifiedChatTab(
                         defaultProviderId = uiState.settings.defaultModel,
                         defaultModel = uiState.settings.defaultAiModel,
                         defaultThinkingLevel = uiState.settings.aiThinkingLevel,
+                        chatThinkingLevel = uiState.settings.chatThinkingLevel,
+                        onThinkingLevelChange = controller::selectThinkingLevel,
                         errorMessage = uiState.errorMessage,
                         costGuardMessage = uiState.costGuardMessage,
                         onSendMessage = { controller.sendMessage() },

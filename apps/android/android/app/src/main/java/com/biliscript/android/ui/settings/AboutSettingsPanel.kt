@@ -484,7 +484,7 @@ private fun AboutUpdateFeedbackBlock(
     }
 }
 
-private fun launchExternalBrowser(context: Context, url: String): Boolean {
+internal fun launchExternalBrowser(context: Context, url: String): Boolean {
     val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
     if (uri.scheme != "https" && uri.scheme != "http") return false
     val intent = Intent(Intent.ACTION_VIEW, uri).apply {

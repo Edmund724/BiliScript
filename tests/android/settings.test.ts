@@ -104,6 +104,22 @@ const speech = {
   apiKey: "ignored"
 };
 
+it("手机端优先使用 DeepSeek，保留用户选定的平台，内置预设提供密钥入口", async () => {
+  const { settings } = worker();
+  const presets = await settings.listPresets("ai");
+  const [first, second] = presets;
+  expect(first).toMatchObject({ id: "deepseek", apiKeyUrl: "https://platform.deepseek.com/api_keys" });
+  const all = [...presets, ...await settings.listPresets("asr"), ...await settings.listPresets("search")];
+  expect(all.filter(item => item.id !== "custom" && !item.apiKeyUrl?.startsWith("https://"))).toEqual([]);
+  expect(all.filter(item => item.id === "custom" && item.apiKeyUrl)).toEqual([]);
+  await settings.saveProviders("ai", [{ ...second, models: ["other"] }, first]);
+  expect((await settings.listProviders("ai")).map(row => row.id)).toEqual([first.id, second.id]);
+  expect(await settings.getSettings()).toMatchObject({ defaultModel: first.id, defaultAiModel: "deepseek-flash" });
+  await settings.saveSettings({ defaultModel: second.id });
+  await settings.saveProviders("ai", [first, { ...second, models: ["other"] }]);
+  expect(await settings.getSettings()).toMatchObject({ defaultModel: second.id, defaultAiModel: "other" });
+});
+
 it("桌面备份按标识合并，保留相同地址的密钥并校正删除后的默认选择", async () => {
   const app = worker();
   const { settings } = app;
