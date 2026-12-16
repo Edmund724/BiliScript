@@ -115,8 +115,9 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     ui.dispose();
   });
 
-  it("运行态渲染进度计数、当前标题与暂停/继续/停止操作，结束后展示可点击跳转的汇总清单", () => {
+  it("运行和暂停时只显示进度与阶段，结束后在可跳转的汇总清单中显示片名", () => {
     const { triggerBtn, barEl, callbacks, ui } = mountBatchUi();
+    const status = () => barEl.querySelector<HTMLElement>('[role="status"]')!;
     const machine = createBatchSummaryStateMachine({
       prompt: "总结",
       maxCount: 3,
@@ -134,15 +135,14 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     expect(barEl.hidden).toBe(false);
     expect(barEl.dataset.stage).toBe("summarizing");
     expect(triggerBtn.classList.contains("is-batch-active")).toBe(true);
-    expect(barEl.textContent).toContain("已完成 0/3");
-    expect(barEl.textContent).toContain("总结中 · 第一期视频");
+    expect(status().textContent.trim()).toBe("已完成 0/3 · 总结中");
 
     barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="pause"]')!.click();
     expect(callbacks.onPause).toHaveBeenCalledTimes(1);
 
     machine.pause();
     ui.render(machine.getSnapshot());
-    expect(barEl.textContent).toContain("已暂停 · 第一期视频");
+    expect(status().textContent.trim()).toBe("已完成 0/3 · 已暂停");
     barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="resume"]')!.click();
     expect(callbacks.onResume).toHaveBeenCalledTimes(1);
 
@@ -161,7 +161,8 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
       "summarizing"
     );
     ui.render(machine.getSnapshot());
-    expect(barEl.textContent).toContain("已完成 1/3 · 成功 0 · 失败 1");
+    expect(status().textContent.trim()).toBe("已完成 1/3 · 总结中");
+    expect(status().title).toBe("已完成 1/3 · 成功 0 · 失败 1");
 
     machine.recordOutcome({ outcome: "skipped", reason: "已有历史总结" });
     machine.beginVideo(
@@ -174,12 +175,12 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
       "summarizing"
     );
     ui.render(machine.getSnapshot());
-    expect(barEl.textContent).toContain("已完成 1/3 · 成功 0 · 跳过 1 · 失败 1");
+    expect(status().title).toBe("已完成 1/3 · 成功 0 · 跳过 1 · 失败 1");
 
     machine.recordOutcome({ outcome: "success", conversationId: "conv-3" });
     machine.setStage("waiting-next");
     ui.render(machine.getSnapshot());
-    expect(barEl.querySelector('[role="status"]')?.textContent?.trim()).toBe("已完成 2/3 · 等待切换");
+    expect(status().textContent.trim()).toBe("已完成 2/3 · 等待切换");
     expect(barEl.querySelector('[title*="第三期视频"]')).toBeNull();
     expect(barEl.querySelector('[data-batch-bar-action="pause"]')).not.toBeNull();
     expect(barEl.querySelector('[data-batch-bar-action="stop"]')).not.toBeNull();

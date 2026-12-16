@@ -151,16 +151,11 @@ function buildRunningBarHtml(snapshot: BatchSummarySnapshot): string {
     : current
       ? BATCH_STAGE_LABELS[current.stage]
       : "准备中";
-  const counts = metaParts.join(" · ");
-  const switching = current?.stage === "waiting-next" || current?.stage === "advancing";
-  const info = switching
-    ? buildBarInfoHtml(`${countText} · ${stageLabel}`, counts, true)
-    : buildBarInfoHtml(counts, current?.title ? `${stageLabel} · ${current.title}` : stageLabel);
 
   return `
     <div class="chat-batch-bar-row">
       <span class="chat-batch-dot ${isPaused ? "is-paused" : "is-running"}" aria-hidden="true"></span>
-      ${info}
+      ${buildBarInfoHtml(`${countText} · ${stageLabel}`, metaParts.join(" · "), true)}
       <div class="chat-batch-bar-actions">
         <button type="button" class="chat-batch-bar-btn" data-batch-bar-action="${isPaused ? "resume" : "pause"}">${isPaused ? "继续" : "暂停"}</button>
         <button type="button" class="chat-batch-bar-btn is-danger" data-batch-bar-action="stop">停止</button>
