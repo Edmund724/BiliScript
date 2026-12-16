@@ -898,7 +898,7 @@ private fun BookshelfItemCell(
     val colors = BiliScriptTheme.colors
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(topStart = BiliScriptRadius.lg, topEnd = BiliScriptRadius.lg))
             .semantics {
                 customActions = listOf(
                     CustomAccessibilityAction("删除历史记录") {
@@ -916,7 +916,7 @@ private fun BookshelfItemCell(
     ) {
         VideoCoverThumbnail(
             coverUrl = item.coverUrl,
-            cornerRadius = 16.dp,
+            cornerRadius = BiliScriptRadius.lg,
             fallbackCode = extractVideoDisplayCode(item),
             modifier = Modifier
                 .fillMaxWidth()

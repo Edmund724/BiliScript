@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -341,6 +343,43 @@ class OnboardingHomeAndLibraryTest {
             composeRule.onNodeWithText("也可以在 B 站分享视频时选择 BiliScript").assertIsDisplayed()
             composeRule.onNodeWithTag("home_history_search_input").assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun bookshelfAuthorRendersFullyWithoutStatusRow() {
+        val item = HistoryItem(
+            input = "BV1aA1111111",
+            title = "手机拆解",
+            author = "瓜哥说手机",
+            clipKey = "bilibili|BV1aA1111111|1",
+            excerpt = "",
+            hasDraft = false,
+            hasOverview = false,
+            hasChat = true
+        )
+        var hasChat by mutableStateOf(true)
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+                CompanionTabContent(
+                    videoInput = "",
+                    onVideoInputChange = {},
+                    openingSource = null,
+                    errorMessage = null,
+                    onSubmitInput = {},
+                    onPasteClipboard = {},
+                    history = listOf(item.copy(hasChat = hasChat)),
+                    historyKeyword = "",
+                    onHistoryKeywordChange = {},
+                    onOpenHistoryItem = {},
+                    onDeleteHistory = {}
+                )
+            }
+        }
+        val author = composeRule.onNodeWithText(item.author, useUnmergedTree = true)
+        val withStatus = author.performScrollTo().captureToImage().asAndroidBitmap()
+        composeRule.runOnIdle { hasChat = false }
+        val withoutStatus = author.captureToImage().asAndroidBitmap()
+        assertTrue("移除状态行后，作者文字应保持完整", withStatus.sameAs(withoutStatus))
     }
 
     @Test
