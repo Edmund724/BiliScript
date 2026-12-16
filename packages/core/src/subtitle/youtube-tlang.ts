@@ -1,3 +1,4 @@
+import { createLruCache } from "../shared/lru-cache.js";
 import type { LiveInterpretTargetLang } from "../settings/interpret-subtitle-preferences.js";
 
 export const YOUTUBE_AUTO_TRANSLATE_TRACK_ID_PREFIX = "yt-tlang-";
@@ -125,7 +126,7 @@ export function isYoutubeAutoTranslateTrackId(trackId: unknown): boolean {
   return String(trackId ?? "").trim().startsWith(YOUTUBE_AUTO_TRANSLATE_TRACK_ID_PREFIX);
 }
 
-const translationLanguagesByVideoId = new Map<string, readonly string[]>();
+const translationLanguagesByVideoId = createLruCache<string, readonly string[]>(256);
 
 export function setYoutubeTranslationLanguages(
   videoId: string,

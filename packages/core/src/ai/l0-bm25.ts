@@ -789,6 +789,7 @@ export function createL0ContextualBm25Index(
   const docLengths = new Array<number>(docCount).fill(0);
   const chunkWordSets: Array<Set<string>> = new Array(docCount);
   const invertedIndex = new Map<string, Posting[]>();
+  const prefixTokens = new Map<string, { words: DualGranularityToken[]; bigrams: DualGranularityToken[] }>();
 
   let totalDocLength = 0;
   for (let docIdx = 0; docIdx < docCount; docIdx += 1) {
@@ -796,24 +797,29 @@ export function createL0ContextualBm25Index(
     if (!chunk) {
       continue;
     }
-    const fullText = chunk.contextPrefix ? `${chunk.contextPrefix}\n${chunk.bodyText}` : chunk.bodyText;
-    const tokens = tokenizeDualGranularity(fullText);
+    const tokens = tokenizeDualGranularity(chunk.bodyText);
+    const prefix = chunk.contextPrefix;
+    let context = prefixTokens.get(prefix);
+    if (prefix && !context) {
+      const parts = tokenizeDualGranularity(prefix);
+      context = { words: parts.filter((part) => !part.isBigram), bigrams: parts.filter((part) => part.isBigram) };
+      prefixTokens.set(prefix, context);
+    }
     const wordSet = new Set<string>();
     chunkWordSets[docIdx] = wordSet;
 
-    if (tokens.length === 0) {
-      continue;
-    }
-
     let docLen = 0;
     const termFreq = new Map<string, number>();
-    for (const token of tokens) {
+    const addToken = (token: DualGranularityToken): void => {
       docLen += token.weight;
       if (!token.isBigram) {
         wordSet.add(token.term);
       }
       termFreq.set(token.key, (termFreq.get(token.key) ?? 0) + token.weight);
-    }
+    };
+    context?.words.forEach(addToken);
+    tokens.forEach(addToken);
+    context?.bigrams.forEach(addToken);
     docLengths[docIdx] = docLen;
     totalDocLength += docLen;
 
@@ -867,6 +873,8 @@ export function createL0ContextualBm25Index(
       const timeRanges = Array.isArray(opts.timeRanges) && opts.timeRanges.length > 0 ? opts.timeRanges : undefined;
       const topK = Math.max(1, Math.floor(Number(opts.topK ?? DEFAULT_TOP_K) || DEFAULT_TOP_K));
 
+      const inRange = timeRanges ? chunks.map((chunk) => chunkMatchesTimeRanges(chunk, timeRanges)) : null;
+      const totalChunksScanned = inRange ? inRange.reduce((n, match) => n + Number(match), 0) : docCount;
       const scores = new Map<number, number>();
       const matchedMap = new Map<number, Set<string>>();
 
@@ -877,8 +885,7 @@ export function createL0ContextualBm25Index(
         }
         const idf = idfMap.get(termKey) ?? 0;
         for (const { docIdx, tf } of postings) {
-          const docChunk = chunks[docIdx];
-          if (!docChunk || (timeRanges && !chunkMatchesTimeRanges(docChunk, timeRanges))) {
+          if (inRange && !inRange[docIdx]) {
             continue;
           }
           const dl = docLengths[docIdx] ?? 0;
@@ -897,10 +904,6 @@ export function createL0ContextualBm25Index(
           matched.add(meta.term);
         }
       }
-
-      const totalChunksScanned = timeRanges
-        ? chunks.reduce((acc, chunk) => acc + (chunkMatchesTimeRanges(chunk, timeRanges) ? 1 : 0), 0)
-        : docCount;
 
       if (scores.size === 0 || totalChunksScanned === 0) {
         return {
@@ -927,6 +930,8 @@ export function createL0ContextualBm25Index(
       const stdDevScore = Math.sqrt(sumSq / totalChunksScanned);
 
       const hits: L0ChunkHit[] = [...scores.entries()]
+        .sort(([i, a], [j, b]) => b - a || i - j)
+        .slice(0, topK)
         .flatMap(([docIdx, score]) => {
           const chunk = chunks[docIdx];
           if (!chunk) {
@@ -949,9 +954,7 @@ export function createL0ContextualBm25Index(
             coreTermCoverage,
             ...(chunk.chapterIndex !== undefined ? { chapterIndex: chunk.chapterIndex } : {})
           }];
-        })
-        .sort((a, bHit) => bHit.score - a.score || a.chunk.chunkIndex - bHit.chunk.chunkIndex)
-        .slice(0, topK);
+        });
 
       return {
         hits,
@@ -1027,11 +1030,12 @@ function computeDirectoryFingerprint(
     return "empty";
   }
   let hash = fnv1a32(String(chapters.length));
-  for (const ch of chapters) {
+  for (const [index, ch] of chapters.entries()) {
+    const chapterIndex = Number.isInteger(ch?.chapterIndex) ? ch.chapterIndex : index;
     const title = String(ch?.title ?? "").trim();
     const thesis = String(ch?.coreThesis ?? "").trim();
     const entities = Array.isArray(ch?.keyEntities) ? ch.keyEntities.map((e: unknown) => String(e ?? "").trim()).join(",") : "";
-    hash = fnv1a32(`${Number(ch?.from) || 0}:${Number(ch?.to) || 0}:${title}|${thesis}|${entities}`, hash);
+    hash = fnv1a32(`${chapterIndex}:${Number(ch?.from) || 0}:${Number(ch?.to) || 0}:${title}|${thesis}|${entities}`, hash);
   }
   return `${chapters.length}:${hash.toString(16)}`;
 }
@@ -1083,7 +1087,9 @@ export interface GetOrCreateL0ContextualBm25IndexInput extends CreateL0Contextua
 }
 
 function getOrCreateL0Entry(input: GetOrCreateL0ContextualBm25IndexInput): CachedContextualBm25Entry {
-  const cacheKey = `${input.subtitleKey}::${computeDirectoryFingerprint(input.chapters)}`;
+  const { targetSeconds, overlapSeconds, maxChars } = input.chunkOptions ?? {};
+  const options = [input.k1, input.b, targetSeconds, overlapSeconds, maxChars].join(":");
+  const cacheKey = `${input.subtitleKey}::${computeDirectoryFingerprint(input.chapters)}::${options}`;
   const cache = getContextualBm25Cache();
   const entry = cache.get(cacheKey) ?? { subtitleKey: input.subtitleKey, lines: input.lines };
   cache.delete(cacheKey);

@@ -375,6 +375,27 @@ describe("L0 词法分词与 BM25 检索引擎", () => {
       expect(res.hits[0].chunk.bodyText).toContain("四十五度");
     });
 
+    it("同一字幕切换章节序号、分块或评分参数时使用对应的检索结果", () => {
+      clearL0Bm25Cache();
+      const lines = normalizeL0SubtitleLines([
+        { from: 0, to: 10, content: "alpha alpha beta" },
+        { from: 15, to: 23, content: "alpha" }
+      ]);
+      const chapter = { chapterIndex: 1, from: 0, to: 25, title: "title" };
+      const input = { subtitleKey: "options", lines, chapters: [chapter] };
+      const initial = getOrCreateL0ContextualBm25Index(input);
+      const renumbered = getOrCreateL0ContextualBm25Index({ ...input, chapters: [{ ...chapter, chapterIndex: 4 }] });
+      expect(renumbered.search("alpha").hits[0]?.chapterIndex).toBe(4);
+      const split = { ...input, chunkOptions: { targetSeconds: 10, overlapSeconds: 0 } };
+      const chunks = getOrCreateL0ContextualBm25Index(split);
+      expect(chunks.chunkCount).toBeGreaterThan(initial.chunkCount);
+      const uniform = getOrCreateL0ContextualBm25Index({ ...split, b: 0 });
+      expect(uniform.search("alpha").hits[0]?.score).not.toBe(chunks.search("alpha").hits[0]?.score);
+      const binary = getOrCreateL0ContextualBm25Index({ ...split, b: 0, k1: 0 });
+      expect(binary.search("alpha").hits[0]?.score).not.toBe(uniform.search("alpha").hits[0]?.score);
+      clearL0Bm25Cache();
+    });
+
     it("resolveCachedL0SubtitleLines 与 3 槽 LRU 缓存：复用已归一化引用、支持透传预归一化行、第 4 支视频淘汰最旧槽并在目录变化时隔离索引", () => {
       expect(MAX_CACHED_BM25_VIDEOS).toBe(3);
       clearL0Bm25Cache();

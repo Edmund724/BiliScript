@@ -1,3 +1,4 @@
+import { createLruCache } from "../shared/lru-cache.js";
 import { waitWithAbort } from "../shared/abort.js";
 import { escapeRegExp } from "../shared/escape-regexp.js";
 import { makeAbortedError, isRetryableNetworkError, isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
@@ -73,7 +74,7 @@ export const THINKING_PARAM_UNSUPPORTED_NOTICE = "当前模型不支持思考控
 
 export const THINKING_DOWNGRADE_EMPTY_BODY_NOTICE = "思考过程占满输出上限，已临时关闭思考重试";
 
-const unsupportedThinkingModels = new Set<string>();
+const unsupportedThinkingModels = createLruCache<string, true>(256);
 
 function normalizeThinkingScopeBaseUrl(value: unknown): string {
   return String(value ?? "").trim().replace(/\/+$/, "");
@@ -84,7 +85,7 @@ export function thinkingScopeKey(scope: { protocol?: unknown; baseUrl?: unknown;
 }
 
 export function isThinkingUnsupportedForScope(scope: { protocol?: unknown; baseUrl?: unknown; model?: unknown }): boolean {
-  return unsupportedThinkingModels.has(thinkingScopeKey(scope));
+  return unsupportedThinkingModels.get(thinkingScopeKey(scope)) === true;
 }
 
 export function resetUnsupportedThinkingForTests(): void {
@@ -241,14 +242,15 @@ export async function runWithEmptyBodyRecovery<TResult extends ChatCompletionRes
   let result = await runAttempt({});
   for (;;) {
     const finishReason = extractFinishReason(result);
+    const bodyPresent = hasBody();
     const step = resolveEmptyBodyRecoveryStep({
       scope: provider,
       baseBudget,
-      hasBody: hasBody(),
+      hasBody: bodyPresent,
       ...(trigger === "empty-or-truncated"
         ? { truncated: finishReason === "length" }
         : { finishReason }),
-      canDowngradeThinking: canDowngradeThinkingForEmptyBody({
+      canDowngradeThinking: !bodyPresent && !alreadyDowngradedThinking && canDowngradeThinkingForEmptyBody({
         provider,
         ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
         stream
@@ -397,7 +399,7 @@ export async function chatCompletion({
   });
   const thinkingScope = thinkingScopeKey({ protocol: adapter.protocol, baseUrl, model });
   let thinkingWire =
-    omitThinkingFields || unsupportedThinkingModels.has(thinkingScope)
+    omitThinkingFields || unsupportedThinkingModels.get(thinkingScope)
       ? { fields: {}, tokenParam: plannedThinkingWire.tokenParam }
       : plannedThinkingWire;
 
@@ -504,7 +506,7 @@ export async function chatCompletion({
           fieldKeys.length > 0 &&
           isThinkingParamUnsupportedError(detail, fieldKeys)
         ) {
-          unsupportedThinkingModels.add(thinkingScope);
+          unsupportedThinkingModels.set(thinkingScope, true);
           thinkingWire = { fields: {}, tokenParam: thinkingWire.tokenParam };
           body = buildBody();
           onNotice?.(THINKING_PARAM_UNSUPPORTED_NOTICE);

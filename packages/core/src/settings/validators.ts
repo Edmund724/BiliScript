@@ -123,22 +123,15 @@ export function normalizeDownloadFormat(value: unknown): DownloadFormat {
 }
 
 export function truncateUtf8ByBytes(text: string, maxBytes: number): string {
-  if (!text) return "";
-  const encoder = new TextEncoder();
-  if (encoder.encode(text).length <= maxBytes) {
-    return text;
-  }
-  let result = "";
   let used = 0;
+  let index = 0;
   for (const ch of text) {
-    const size = encoder.encode(ch).length;
-    if (used + size > maxBytes) {
-      break;
-    }
-    result += ch;
-    used += size;
+    const code = ch.codePointAt(0) ?? 0;
+    used += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    if (used > maxBytes) return text.slice(0, index).trimEnd();
+    index += ch.length;
   }
-  return result.trimEnd();
+  return text;
 }
 
 export function normalizeNoteExportTemplate(value: unknown): string {
