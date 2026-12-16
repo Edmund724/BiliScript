@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import type {
   AiContext,
   AssistantChatMessage,
@@ -112,14 +113,10 @@ export type ChatSessionSavedConversation = ConversationSummaryItem;
 
 export type ConversationSummaryInput = ConversationSummaryItem | FullSavedConversation;
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 const SLASH_META_COMMAND_RE = /^[\p{L}\p{N}_-]{1,32}$/u;
 
 export function normalizeSlashSkillMeta(raw: unknown): SlashSkillMeta | undefined {
-  if (!isPlainObject(raw)) {
+  if (!isRecord(raw)) {
     return undefined;
   }
   const command = String(raw.command ?? "")
@@ -142,28 +139,28 @@ export function normalizeSlashSkillMeta(raw: unknown): SlashSkillMeta | undefine
 }
 
 export function isChatToolCall(value: unknown): value is ChatToolCall {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   const fn = value.function;
   return (
     typeof value.id === "string" &&
     value.type === "function" &&
-    isPlainObject(fn) &&
+    isRecord(fn) &&
     typeof fn.name === "string" &&
     typeof fn.arguments === "string"
   );
 }
 
 export function normalizeChatToolCall(value: unknown): ChatToolCall | null {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return null;
   }
   const fn = value.function;
   if (
     typeof value.id !== "string" ||
     (value.type !== undefined && value.type !== "function") ||
-    !isPlainObject(fn) ||
+    !isRecord(fn) ||
     typeof fn.name !== "string" ||
     typeof fn.arguments !== "string"
   ) {
@@ -180,7 +177,7 @@ export function normalizeChatToolCall(value: unknown): ChatToolCall | null {
 }
 
 export function isThinkingBlock(value: unknown): value is ThinkingBlock {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   if (value.type === "thinking") {
@@ -193,7 +190,7 @@ export function isThinkingBlock(value: unknown): value is ThinkingBlock {
 }
 
 function isLiveTextToolVideo(value: unknown): value is LiveTextToolVideo {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   return (
@@ -208,7 +205,7 @@ function isLiveTextToolVideo(value: unknown): value is LiveTextToolVideo {
 }
 
 export function isLiveTextToolSummary(value: unknown): value is LiveTextToolSummaryItem {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   return (
@@ -234,7 +231,7 @@ export function isLiveTextToolSummary(value: unknown): value is LiveTextToolSumm
 }
 
 export function toConversationSummaryItem(raw: unknown): ConversationSummaryItem | null {
-  if (!isPlainObject(raw)) {
+  if (!isRecord(raw)) {
     return null;
   }
   const id = parseConversationId(raw.id);
@@ -242,7 +239,7 @@ export function toConversationSummaryItem(raw: unknown): ConversationSummaryItem
     return null;
   }
   const isLive = raw.kind === "live-text-tool";
-  const ref = isPlainObject(raw.contextRef) ? raw.contextRef : null;
+  const ref = isRecord(raw.contextRef) ? raw.contextRef : null;
   const pickStr = (a: unknown, b: unknown): string | undefined =>
     typeof a === "string" && a.trim() ? a.trim() : typeof b === "string" && b.trim() ? b.trim() : undefined;
 
@@ -310,7 +307,7 @@ export function toConversationSummaryItem(raw: unknown): ConversationSummaryItem
       : rawMessages
         ? rawMessages.some(
             (msg) =>
-              isPlainObject(msg) &&
+              isRecord(msg) &&
               Array.isArray(msg.images) &&
               msg.images.length > 0
           )

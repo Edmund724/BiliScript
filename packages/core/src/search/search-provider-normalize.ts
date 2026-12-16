@@ -1,3 +1,4 @@
+import { isNonNullObject } from "../shared/record.js";
 import {
   normalizeBaseUrl,
   RETIRED_SEARCH_PRESET_IDS,
@@ -6,10 +7,6 @@ import {
 } from "../settings/presets.js";
 
 const RETIRED_PRESET_SET = new Set<string>(RETIRED_SEARCH_PRESET_IDS);
-
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
 
 function parseSearchProviderType(value: string): SearchProviderType | undefined {
   return SEARCH_PROVIDER_PRESETS.find((preset) => preset.type === value)?.type;
@@ -25,7 +22,7 @@ export interface SearchProvider {
 }
 
 export function normalizeSearchProvider(item: unknown): SearchProvider | null {
-  if (!isObjectRecord(item)) return null;
+  if (!isNonNullObject(item)) return null;
   const id = String(item.id || "").trim();
   if (!id) return null;
   const type = parseSearchProviderType(String(item.type || "").trim());

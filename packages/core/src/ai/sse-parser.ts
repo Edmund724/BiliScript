@@ -1,14 +1,11 @@
+import { isRecord } from "../shared/record.js";
 import type { ChatUsage, SseEvent } from "./types.js";
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function parseOpenAiUsage(raw: unknown): ChatUsage | undefined {
-  if (!isPlainObject(raw)) return undefined;
+  if (!isRecord(raw)) return undefined;
   const inputTokens = toTokenCount(raw.prompt_tokens);
   const outputTokens = toTokenCount(raw.completion_tokens);
-  const details = isPlainObject(raw.completion_tokens_details) ? raw.completion_tokens_details : undefined;
+  const details = isRecord(raw.completion_tokens_details) ? raw.completion_tokens_details : undefined;
   const reasoningTokens = toTokenCount(details?.reasoning_tokens);
   if (inputTokens == null && outputTokens == null && reasoningTokens == null) return undefined;
   return {
@@ -34,7 +31,7 @@ function extractOpenAiErrorMessage(rawError: unknown): string {
   if (typeof rawError === "string" && rawError.trim()) {
     return rawError.trim();
   }
-  if (!isPlainObject(rawError)) {
+  if (!isRecord(rawError)) {
     return "未知错误";
   }
   const message = typeof rawError.message === "string" ? rawError.message.trim() : "";
@@ -55,15 +52,15 @@ export function parseSsePayload(text: unknown): OpenAiSseEvent[] {
 
   try {
     const json: unknown = JSON.parse(trimmed);
-    if (!isPlainObject(json)) {
+    if (!isRecord(json)) {
       return [];
     }
     if (json.error !== undefined && json.error !== null) {
       return [{ type: "error", message: extractOpenAiErrorMessage(json.error) }];
     }
     const rawChoice = Array.isArray(json.choices) ? json.choices[0] : undefined;
-    const choice = isPlainObject(rawChoice) ? rawChoice : undefined;
-    const delta = isPlainObject(choice?.delta) ? choice.delta : {};
+    const choice = isRecord(rawChoice) ? rawChoice : undefined;
+    const delta = isRecord(choice?.delta) ? choice.delta : {};
     const events: OpenAiSseEvent[] = [];
 
     if (delta.reasoning_content) {
@@ -74,8 +71,8 @@ export function parseSsePayload(text: unknown): OpenAiSseEvent[] {
     }
     if (Array.isArray(delta.annotations)) {
       for (const annotation of delta.annotations) {
-        if (!isPlainObject(annotation)) continue;
-        const urlCitation = isPlainObject(annotation.url_citation) ? annotation.url_citation : undefined;
+        if (!isRecord(annotation)) continue;
+        const urlCitation = isRecord(annotation.url_citation) ? annotation.url_citation : undefined;
         if (annotation.type === "url_citation" && urlCitation && typeof urlCitation.url === "string" && urlCitation.url) {
           events.push({
             type: "url-citation",
@@ -87,8 +84,8 @@ export function parseSsePayload(text: unknown): OpenAiSseEvent[] {
     }
     if (Array.isArray(delta.tool_calls)) {
       for (const fragment of delta.tool_calls) {
-        if (!isPlainObject(fragment)) continue;
-        const fn = isPlainObject(fragment.function) ? fragment.function : undefined;
+        if (!isRecord(fragment)) continue;
+        const fn = isRecord(fragment.function) ? fragment.function : undefined;
         events.push({
           type: "tool-call-fragment",
           index: Number(fragment.index ?? 0),

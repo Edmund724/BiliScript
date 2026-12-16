@@ -1,3 +1,5 @@
+import { isNonNullObject } from "../shared/record.js";
+
 export type NativeVideoRuntimeErrorKind =
   | "inaccessible"
   | "daily-limit"
@@ -41,17 +43,6 @@ const MAX_DETAIL_CHARS = 180;
 const NATIVE_ERROR_PREFIX_RE = /^(?:(?:概览生成失败|原生看片失败|错误)\s*[:：]\s*)+/;
 const RETRY_SUFFIX_RE = /[。.]?\s*可点击「改用字幕重试」[。.]?$/;
 
-interface ErrorRecordLike {
-  status?: unknown;
-  code?: unknown;
-  message?: unknown;
-  error?: unknown;
-}
-
-function isObjectRecord(value: unknown): value is ErrorRecordLike {
-  return typeof value === "object" && value !== null;
-}
-
 function toCleanString(value: unknown): string {
   if (typeof value === "string") {
     return value.replace(/\s+/g, " ").trim();
@@ -66,14 +57,14 @@ function extractRawText(error: unknown): string {
   if (typeof error === "string") {
     return toCleanString(error);
   }
-  if (isObjectRecord(error)) {
+  if (isNonNullObject(error)) {
     const parts: string[] = [];
     const statusNum = Number(error.status);
     const codeText = toCleanString(error.code);
     const messageText = toCleanString(error.message);
     if (messageText) {
       parts.push(messageText);
-    } else if (isObjectRecord(error.error)) {
+    } else if (isNonNullObject(error.error)) {
       const nestedStatus = toCleanString(error.error.status);
       const nestedMessage = toCleanString(error.error.message);
       if (nestedStatus && nestedMessage) {
@@ -114,12 +105,12 @@ function extractRawText(error: unknown): string {
 }
 
 function extractHttpStatus(error: unknown, rawText: string): number | null {
-  if (isObjectRecord(error)) {
+  if (isNonNullObject(error)) {
     for (const candidate of [
       error.status,
       error.code,
-      isObjectRecord(error.error) ? error.error.code : undefined,
-      isObjectRecord(error.error) ? error.error.status : undefined
+      isNonNullObject(error.error) ? error.error.code : undefined,
+      isNonNullObject(error.error) ? error.error.status : undefined
     ]) {
       const numeric = Number(candidate);
       if (Number.isInteger(numeric) && numeric >= 400 && numeric < 600) {

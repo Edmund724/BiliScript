@@ -1,3 +1,4 @@
+import { isNonNullObject } from "../shared/record.js";
 import { parseBiliStorageId, parseBvid, type BiliStorageId } from "../shared/brand.js";
 import { formatClock, parseClock } from "../shared/clock-text.js";
 import {
@@ -186,10 +187,6 @@ function buildCanonicalNoteVideoUrl(
   }
 }
 
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 function formatChaptersMarkdown(
   overviewChapters: readonly unknown[] | undefined,
   nativeChapters: unknown[] | undefined,
@@ -198,7 +195,7 @@ function formatChaptersMarkdown(
   const hours = withHours ? "always" : "never";
   const aiItems = Array.isArray(overviewChapters)
     ? overviewChapters.filter(
-        (item): item is Record<string, unknown> => isObjectRecord(item) && Boolean(String(item.title || "").trim())
+        (item): item is Record<string, unknown> => isNonNullObject(item) && Boolean(String(item.title || "").trim())
       )
     : [];
   if (aiItems.length > 0) {
@@ -228,7 +225,7 @@ function formatQuotesMarkdown(
 ): string {
   const list = Array.isArray(quotes)
     ? quotes.filter(
-        (item): item is Record<string, unknown> => isObjectRecord(item) && Boolean(String(item.content || "").trim())
+        (item): item is Record<string, unknown> => isNonNullObject(item) && Boolean(String(item.content || "").trim())
       )
     : [];
   if (list.length === 0) {

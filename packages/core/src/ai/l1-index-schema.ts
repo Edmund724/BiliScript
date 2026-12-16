@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import type { L1ChapterNode, L1QuoteRef, L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 
 export const L1_INDEX_CACHE_PREFIX = "biliscript_lvs_l1_index_";
@@ -19,10 +20,6 @@ export interface RawL1VideoIndexRecord {
   updatedAt?: unknown;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
@@ -36,7 +33,7 @@ function isNumberArray(value: unknown): value is number[] {
 }
 
 export function isL1ChapterNode(value: unknown): value is L1ChapterNode {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   return (
@@ -54,7 +51,7 @@ export function isL1ChapterNode(value: unknown): value is L1ChapterNode {
 }
 
 export function isL1QuoteRef(value: unknown): value is L1QuoteRef {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   return (
@@ -66,7 +63,7 @@ export function isL1QuoteRef(value: unknown): value is L1QuoteRef {
 }
 
 export function isL1VideoIndexRecordShape(value: unknown): value is RawL1VideoIndexRecord {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   return (
@@ -126,7 +123,7 @@ export function parseL1VideoIndexCacheRecord(value: unknown): L1VideoIndexCacheR
 }
 
 export function unwrapL1IndexEnvelope(raw: unknown): L1VideoIndexCacheRecord | null {
-  if (!isPlainObject(raw)) {
+  if (!isRecord(raw)) {
     return null;
   }
   return parseL1VideoIndexCacheRecord(raw.index);

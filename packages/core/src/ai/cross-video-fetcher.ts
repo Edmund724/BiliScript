@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import {
   fetchBiliTargetUnit,
   fetchSubtitleBodyJson,
@@ -216,10 +217,6 @@ function pickBestPageTrack(page: CrossVideoSubtitlePageRecord, strategy?: string
   return raw[0]?.items ?? [];
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 export async function fetchYoutubeOembedWithHttp(
   http: HttpStreamPort,
   watchUrl: string,
@@ -234,7 +231,7 @@ export async function fetchYoutubeOembedWithHttp(
     });
     if (!resp.ok) return null;
     const data: unknown = await resp.json();
-    if (!isPlainRecord(data)) return null;
+    if (!isRecord(data)) return null;
     const title = typeof data.title === "string" ? data.title.trim() : "";
     const author = typeof data.author_name === "string" ? data.author_name.trim() : "";
     if (!title && !author) return null;
@@ -401,12 +398,12 @@ export function createCrossVideoFetcher(deps: CrossVideoFetcherDeps) {
         matchedPage = sameBvidPages.find((p) => p.cid === parsed.cid);
       } else if (parsed.pageIndex !== undefined) {
         const convForPage = conversations.find((c) => {
-          const ref = isPlainRecord(c.contextRef) ? c.contextRef : null;
+          const ref = isRecord(c.contextRef) ? c.contextRef : null;
           const cb = c.bvid || (typeof ref?.bvid === "string" ? ref.bvid : "");
           const cc = c.cid || (typeof ref?.cid === "string" ? ref.cid : "");
           return cb === parsed.bvid && ref?.pageIndex === parsed.pageIndex && Boolean(cc);
         });
-        const convPageRef = convForPage && isPlainRecord(convForPage.contextRef) ? convForPage.contextRef : null;
+        const convPageRef = convForPage && isRecord(convForPage.contextRef) ? convForPage.contextRef : null;
         const pageCid = convForPage?.cid || (typeof convPageRef?.cid === "string" ? convPageRef.cid : "");
         if (pageCid) {
           matchedPage = sameBvidPages.find((p) => p.cid === pageCid);
@@ -430,11 +427,11 @@ export function createCrossVideoFetcher(deps: CrossVideoFetcherDeps) {
 
     const site = parsed.kind === "youtube" ? "youtube" : "bilibili";
     const conv = conversations.find((c) => {
-      const ref = isPlainRecord(c.contextRef) ? c.contextRef : null;
+      const ref = isRecord(c.contextRef) ? c.contextRef : null;
       const cb = c.bvid || (typeof ref?.bvid === "string" ? ref.bvid : "");
       return cb === matchedPage.bvid && (!matchedPage.cid || !c.cid || c.cid === matchedPage.cid);
     });
-    const convRef = conv && isPlainRecord(conv.contextRef) ? conv.contextRef : null;
+    const convRef = conv && isRecord(conv.contextRef) ? conv.contextRef : null;
     const l1Art = artifacts.find(
       (a) =>
         a.family === "biliscript_lvs_l1_index_" &&

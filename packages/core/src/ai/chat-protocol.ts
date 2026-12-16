@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import type {
   CapturedVideoFrame,
   ChatMessage,
@@ -44,10 +45,6 @@ export interface ChatMessageQuote {
   sourceRole: ChatMessageQuoteSourceRole;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 export function truncateChatQuoteText(raw: string): string {
   const normalized = String(raw ?? "").replace(/\r\n?/g, "\n").trim();
   if (!normalized) {
@@ -60,7 +57,7 @@ export function truncateChatQuoteText(raw: string): string {
 }
 
 export function normalizeChatMessageQuote(raw: unknown): ChatMessageQuote | undefined {
-  if (!isPlainRecord(raw)) {
+  if (!isRecord(raw)) {
     return undefined;
   }
   const sourceRole = raw.sourceRole;

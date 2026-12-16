@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import { parseBvid } from "../shared/brand.js";
 import { BILI_LOGIN_REQUIRED_ERROR } from "./collections-api.js";
 import { resolveJsonTransport, type BiliJsonTransport } from "./gateway-core.js";
@@ -44,10 +45,6 @@ export interface BiliWatchHistoryPage {
   items: BiliWatchHistoryItem[];
   hasMore: boolean;
   cursor: BiliWatchHistoryCursor | null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

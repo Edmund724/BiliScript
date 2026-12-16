@@ -1,3 +1,5 @@
+import { createAbortError, waitWithAbort } from "../../shared/abort.js";
+import { isRecord } from "../../shared/record.js";
 import type {
   HttpStreamPort,
   HttpStreamRequest,
@@ -131,10 +133,6 @@ function isNoValidFragmentCode(code: string, message: string): boolean {
   );
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function readTrimmedString(record: Record<string, unknown> | null, key: string): string {
   if (!record) {
     return "";
@@ -153,36 +151,10 @@ function includesAnyMarker(haystack: string, markers: readonly string[]): boolea
   return markers.some((marker) => haystack.includes(marker));
 }
 
-function makeAbortError(): Error {
-  const error = new Error("已停止生成");
-  error.name = "AbortError";
-  return error;
-}
-
 function throwIfAborted(signal?: AbortSignal | null): void {
   if (signal?.aborted) {
-    throw makeAbortError();
+    throw createAbortError();
   }
-}
-
-function waitWithAbort(ms: number, signal?: AbortSignal | null): Promise<void> {
-  if (signal?.aborted) {
-    return Promise.reject(makeAbortError());
-  }
-  if (ms <= 0) {
-    return Promise.resolve();
-  }
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      reject(makeAbortError());
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 export function normalizeDashScopeBaseUrl(baseUrl?: string): string {
@@ -209,10 +181,10 @@ function extractDashScopeErrorInfo(rawBody: string): DashScopeErrorInfo {
   }
   try {
     const parsed: unknown = JSON.parse(trimmed);
-    if (!isPlainObject(parsed)) {
+    if (!isRecord(parsed)) {
       return { code: "", message: trimmed.slice(0, 200) };
     }
-    const output = isPlainObject(parsed.output) ? parsed.output : null;
+    const output = isRecord(parsed.output) ? parsed.output : null;
     const code = readTrimmedString(parsed, "code") || readTrimmedString(output, "code");
     const message = readTrimmedString(parsed, "message") || readTrimmedString(output, "message");
     return { code, message };
@@ -372,7 +344,7 @@ async function requestOrThrow(
     });
   } catch (error) {
     if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
-      throw makeAbortError();
+      throw createAbortError();
     }
     const message = getErrorMessage(error);
     const classified = classifyAsrFailure({
@@ -403,7 +375,7 @@ async function parseJsonResponse(
   const raw = await readResponseTextSafely(response);
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (isPlainObject(parsed)) {
+    if (isRecord(parsed)) {
       return parsed;
     }
   } catch {
@@ -460,7 +432,7 @@ async function requestUploadPolicy({
   }
 
   const payload = await parseJsonResponse(response, "阿里云百炼上传凭证");
-  const data = isPlainObject(payload.data) ? payload.data : null;
+  const data = isRecord(payload.data) ? payload.data : null;
   if (!data) {
     const code = readTrimmedString(payload, "code");
     const message = readTrimmedString(payload, "message");
@@ -639,7 +611,7 @@ async function submitTranscriptionTask({
   }
 
   const payload = await parseJsonResponse(response, "阿里云百炼任务提交");
-  const output = isPlainObject(payload.output) ? payload.output : null;
+  const output = isRecord(payload.output) ? payload.output : null;
   const taskId = readTrimmedString(output, "task_id");
   if (!taskId) {
     const code = readTrimmedString(payload, "code") || readTrimmedString(output, "code");
@@ -721,7 +693,7 @@ async function pollTranscriptionTask({
     }
 
     const payload = await parseJsonResponse(response, "阿里云百炼任务轮询");
-    const output = isPlainObject(payload.output) ? payload.output : null;
+    const output = isRecord(payload.output) ? payload.output : null;
     const taskStatus = readTrimmedString(output, "task_status").toUpperCase();
 
     if (taskStatus === "PENDING" || taskStatus === "RUNNING") {
@@ -740,7 +712,7 @@ async function pollTranscriptionTask({
       if (rawResults.length === 0) {
         return null;
       }
-      const firstResult = isPlainObject(rawResults[0]) ? rawResults[0] : null;
+      const firstResult = isRecord(rawResults[0]) ? rawResults[0] : null;
       if (!firstResult) {
         return null;
       }
@@ -765,7 +737,7 @@ async function pollTranscriptionTask({
 
     if (taskStatus === "FAILED" || taskStatus === "CANCELED" || taskStatus === "UNKNOWN") {
       const firstResult =
-        output && Array.isArray(output.results) && isPlainObject(output.results[0])
+        output && Array.isArray(output.results) && isRecord(output.results[0])
           ? output.results[0]
           : null;
       const code =
@@ -806,7 +778,7 @@ function collectWordsFromList(rawWords: unknown, target: TranscriptWord[]): void
     return;
   }
   for (const item of rawWords) {
-    if (!isPlainObject(item)) {
+    if (!isRecord(item)) {
       continue;
     }
     const beginMs = Number(item.begin_time);
@@ -847,7 +819,7 @@ function collectWordsFromList(rawWords: unknown, target: TranscriptWord[]): void
 }
 
 export function normalizeDashScopeTranscriptPayload(payload: unknown): TranscriptionResult {
-  if (!isPlainObject(payload)) {
+  if (!isRecord(payload)) {
     return { text: "" };
   }
   const transcripts = Array.isArray(payload.transcripts) ? payload.transcripts : [];
@@ -861,7 +833,7 @@ export function normalizeDashScopeTranscriptPayload(payload: unknown): Transcrip
   const fallbackSentenceTexts: string[] = [];
 
   for (const entry of transcripts) {
-    if (!isPlainObject(entry)) {
+    if (!isRecord(entry)) {
       continue;
     }
     const entryText = readTrimmedString(entry, "text");
@@ -871,7 +843,7 @@ export function normalizeDashScopeTranscriptPayload(payload: unknown): Transcrip
     const sentences = Array.isArray(entry.sentences) ? entry.sentences : [];
     let collectedWordsInSentences = false;
     for (const sentence of sentences) {
-      if (!isPlainObject(sentence)) {
+      if (!isRecord(sentence)) {
         continue;
       }
       const sentenceText = readTrimmedString(sentence, "text");

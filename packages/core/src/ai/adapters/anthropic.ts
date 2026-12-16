@@ -1,3 +1,4 @@
+import { isRecord } from "../../shared/record.js";
 import type { HttpStreamResponse } from "../../ports/http-stream.js";
 import type { NormalizedSearchResult } from "../../search/adapters/types.js";
 import {
@@ -20,14 +21,10 @@ function extractSystem(messages: ChatMessage[]): { system: string | undefined; r
   };
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function parseToolInput(rawArguments: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(rawArguments);
-    if (isPlainObject(parsed)) {
+    if (isRecord(parsed)) {
       return parsed;
     }
   } catch {}
@@ -188,7 +185,7 @@ function extractAnthropicWebSearchResults(content: unknown): NormalizedSearchRes
   if (!Array.isArray(content)) return [];
   const out: NormalizedSearchResult[] = [];
   for (const item of content) {
-    if (!isPlainObject(item) || item.type !== "web_search_result") continue;
+    if (!isRecord(item) || item.type !== "web_search_result") continue;
     const url = typeof item.url === "string" ? item.url.trim() : "";
     if (!url) continue;
     const title = typeof item.title === "string" && item.title.trim() ? item.title.trim() : url;
@@ -198,7 +195,7 @@ function extractAnthropicWebSearchResults(content: unknown): NormalizedSearchRes
 }
 
 function extractAnthropicCitationSource(citation: unknown): NormalizedSearchResult | null {
-  if (!isPlainObject(citation) || citation.type !== "web_search_result_location") return null;
+  if (!isRecord(citation) || citation.type !== "web_search_result_location") return null;
   const url = typeof citation.url === "string" ? citation.url.trim() : "";
   if (!url) return null;
   const title = typeof citation.title === "string" && citation.title.trim() ? citation.title.trim() : url;
@@ -237,7 +234,7 @@ function mapStopReason(reason: string): string {
 }
 
 function usageTokenCount(container: unknown, field: "input_tokens" | "output_tokens"): number | undefined {
-  if (!isPlainObject(container)) return undefined;
+  if (!isRecord(container)) return undefined;
   const value = container[field];
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
@@ -320,7 +317,7 @@ export const anthropicAdapter: ProtocolAdapter = {
   extractErrorDetail(bodyText: string): string {
     try {
       const parsed: unknown = JSON.parse(bodyText);
-      if (isPlainObject(parsed) && isPlainObject(parsed.error)) {
+      if (isRecord(parsed) && isRecord(parsed.error)) {
         const type = typeof parsed.error.type === "string" ? parsed.error.type : "";
         const message = typeof parsed.error.message === "string" ? parsed.error.message : "";
         if (type && message) return `${type}: ${message}`;
@@ -361,13 +358,13 @@ export const anthropicAdapter: ProtocolAdapter = {
       } catch {
         return;
       }
-      if (!isPlainObject(parsed)) return;
+      if (!isRecord(parsed)) return;
       const eventType = typeof parsed.type === "string" ? parsed.type : "";
       const index = typeof parsed.index === "number" && Number.isFinite(parsed.index) ? parsed.index : 0;
 
       switch (eventType) {
         case "content_block_start": {
-          const contentBlock = isPlainObject(parsed.content_block) ? parsed.content_block : null;
+          const contentBlock = isRecord(parsed.content_block) ? parsed.content_block : null;
           if (contentBlock?.type === "tool_use") {
             fragments.set(index, {
               id: typeof contentBlock.id === "string" ? contentBlock.id : "",
@@ -375,7 +372,7 @@ export const anthropicAdapter: ProtocolAdapter = {
               args: ""
             });
           } else if (contentBlock?.type === "server_tool_use") {
-            const inputObj = isPlainObject(contentBlock.input) ? contentBlock.input : null;
+            const inputObj = isRecord(contentBlock.input) ? contentBlock.input : null;
             serverToolFragments.set(index, {
               name: typeof contentBlock.name === "string" ? contentBlock.name : "",
               query: typeof inputObj?.query === "string" ? inputObj.query : "",
@@ -396,7 +393,7 @@ export const anthropicAdapter: ProtocolAdapter = {
           break;
         }
         case "content_block_delta": {
-          const delta = isPlainObject(parsed.delta) ? parsed.delta : null;
+          const delta = isRecord(parsed.delta) ? parsed.delta : null;
           if (delta?.type === "text_delta") {
             const chunk = typeof delta.text === "string" ? delta.text : "";
             content += chunk;
@@ -435,7 +432,7 @@ export const anthropicAdapter: ProtocolAdapter = {
           break;
         }
         case "message_delta": {
-          const delta = isPlainObject(parsed.delta) ? parsed.delta : null;
+          const delta = isRecord(parsed.delta) ? parsed.delta : null;
           if (typeof delta?.stop_reason === "string" && delta.stop_reason) {
             finishReason = mapStopReason(delta.stop_reason);
           }
@@ -444,13 +441,13 @@ export const anthropicAdapter: ProtocolAdapter = {
           break;
         }
         case "message_start": {
-          const message = isPlainObject(parsed.message) ? parsed.message : null;
+          const message = isRecord(parsed.message) ? parsed.message : null;
           const inputTokens = usageTokenCount(message?.usage, "input_tokens");
           if (inputTokens != null) usage = { ...usage, inputTokens };
           break;
         }
         case "error": {
-          const err = isPlainObject(parsed.error) ? parsed.error : null;
+          const err = isRecord(parsed.error) ? parsed.error : null;
           const errType = typeof err?.type === "string" ? err.type : "error";
           const errMessage = typeof err?.message === "string" ? err.message : "";
           throw new Error(`[anthropic] ${errType}: ${errMessage}`);
@@ -464,7 +461,7 @@ export const anthropicAdapter: ProtocolAdapter = {
       const rawText = nonDataLines.join("\n");
       try {
         const parsed: unknown = JSON.parse(rawText);
-        if (isPlainObject(parsed) && isPlainObject(parsed.error)) {
+        if (isRecord(parsed) && isRecord(parsed.error)) {
           const errType = typeof parsed.error.type === "string" ? parsed.error.type : "error";
           const errMessage = typeof parsed.error.message === "string" ? parsed.error.message : "";
           throw new Error(`[anthropic] ${errType}: ${errMessage}`);
@@ -511,7 +508,7 @@ export const anthropicAdapter: ProtocolAdapter = {
   },
 
   parseResponse(json: unknown): DrainResult {
-    if (!isPlainObject(json)) {
+    if (!isRecord(json)) {
       return { content: "", toolCalls: [], finishReason: null };
     }
     let content = "";
@@ -521,7 +518,7 @@ export const anthropicAdapter: ProtocolAdapter = {
     const nativeSources: NormalizedSearchResult[] = [];
     const rawContent = Array.isArray(json.content) ? json.content : [];
     for (const block of rawContent) {
-      if (!isPlainObject(block)) continue;
+      if (!isRecord(block)) continue;
       if (block.type === "text" && typeof block.text === "string") {
         content += block.text;
         if (Array.isArray(block.citations)) {
@@ -531,7 +528,7 @@ export const anthropicAdapter: ProtocolAdapter = {
           }
         }
       } else if (block.type === "server_tool_use") {
-        const inputObj = isPlainObject(block.input) ? block.input : null;
+        const inputObj = isRecord(block.input) ? block.input : null;
         if (typeof inputObj?.query === "string" && inputObj.query.trim()) {
           nativeQueries.push(inputObj.query.trim());
         }

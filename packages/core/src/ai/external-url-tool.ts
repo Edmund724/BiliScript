@@ -1,3 +1,5 @@
+import { decodeWebHtmlEntities as decodeHtmlEntities } from "../shared/string-utils.js";
+import { isRecord } from "../shared/record.js";
 import type { HttpStreamPort } from "../ports/http-stream.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
 import { base64ToBytes } from "../shared/bytes.js";
@@ -235,25 +237,6 @@ const BLOCKED_BINARY_CONTENT_TYPE_PREFIXES = [
   "application/msword",
   "application/vnd."
 ];
-
-const NAMED_HTML_ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-  mdash: "—",
-  ndash: "–",
-  hellip: "…",
-  copy: "©",
-  reg: "®",
-  trade: "™"
-};
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function readErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message) {
@@ -617,21 +600,6 @@ export function classifyExternalUrl(parsedUrl: URL, explicitPath?: string): Exte
   };
 }
 
-function decodeHtmlEntities(input: string): string {
-  return String(input || "").replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (full, entity: string) => {
-    const lower = entity.toLowerCase();
-    if (lower.startsWith("#x")) {
-      const code = parseInt(lower.slice(2), 16);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
-    }
-    if (lower.startsWith("#")) {
-      const code = parseInt(lower.slice(1), 10);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
-    }
-    return NAMED_HTML_ENTITIES[lower] ?? full;
-  });
-}
-
 function extractReadableHtmlText(html: string): { title: string; text: string } {
   const source = String(html || "");
   const titleMatch = source.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
@@ -826,7 +794,7 @@ function formatGitHubDirectoryEntries(items: unknown[], limit = 60): string {
   const dirs: Array<{ name: string; path: string }> = [];
   const files: Array<{ name: string; path: string; size: unknown }> = [];
   for (const item of items) {
-    if (!isPlainRecord(item)) continue;
+    if (!isRecord(item)) continue;
     const name = String(item.name ?? "").trim();
     const itemPath = String(item.path ?? name).trim();
     if (!name) continue;
@@ -898,7 +866,7 @@ async function fetchGitHubContentsTarget(input: DirectFetchTransport & {
       hintNote: `如需查看具体源码文件，可再次调用 ${READ_EXTERNAL_URL_TOOL_NAME} 并通过 path 参数传入目标相对路径。`
     };
   }
-  if (isPlainRecord(parsed) && parsed.type === "file") {
+  if (isRecord(parsed) && parsed.type === "file") {
     let fileText = "";
     if (typeof parsed.content === "string" && parsed.encoding === "base64") {
       fileText = decodeBase64Utf8(parsed.content);
@@ -991,13 +959,13 @@ async function extractGitHubDocument(
       throw new Error(`读取 GitHub 仓库信息失败（HTTP ${repoRes.status}）`);
     }
     const repoInfo: unknown = JSON.parse(repoRes.text);
-    const info = isPlainRecord(repoInfo) ? repoInfo : {};
+    const info = isRecord(repoInfo) ? repoInfo : {};
     const fullName = String(info.full_name || `${route.owner}/${route.repo}`);
     const description = String(info.description || "").trim();
     const defaultBranch = String(info.default_branch || "main");
     const language = String(info.language || "").trim();
     const stars = typeof info.stargazers_count === "number" ? info.stargazers_count : undefined;
-    const license = isPlainRecord(info.license) ? String(info.license.spdx_id || info.license.name || "").trim() : "";
+    const license = isRecord(info.license) ? String(info.license.spdx_id || info.license.name || "").trim() : "";
     const topics = Array.isArray(info.topics) ? info.topics.filter((t): t is string => typeof t === "string") : [];
     const homepage = String(info.homepage || "").trim();
     const htmlUrl = String(info.html_url || `https://github.com/${route.owner}/${route.repo}`);
@@ -1029,7 +997,7 @@ async function extractGitHubDocument(
     if (readmeRes?.ok) {
       try {
         const parsedReadme: unknown = JSON.parse(readmeRes.text);
-        if (isPlainRecord(parsedReadme) && typeof parsedReadme.content === "string") {
+        if (isRecord(parsedReadme) && typeof parsedReadme.content === "string") {
           readmeText = parsedReadme.encoding === "base64" ? decodeBase64Utf8(parsedReadme.content) : parsedReadme.content;
         }
       } catch {
@@ -1121,13 +1089,13 @@ async function extractGitHubDocument(
       throw new Error(`读取 GitHub Issue #${route.number} 失败（HTTP ${issueRes.status}）`);
     }
     const issue: unknown = JSON.parse(issueRes.text);
-    const data = isPlainRecord(issue) ? issue : {};
+    const data = isRecord(issue) ? issue : {};
     const title = String(data.title || `Issue #${route.number}`);
     const state = String(data.state || "");
-    const author = isPlainRecord(data.user) ? String(data.user.login || "") : "";
+    const author = isRecord(data.user) ? String(data.user.login || "") : "";
     const labels = Array.isArray(data.labels)
       ? data.labels
-          .map((item) => (isPlainRecord(item) ? String(item.name || "").trim() : ""))
+          .map((item) => (isRecord(item) ? String(item.name || "").trim() : ""))
           .filter(Boolean)
       : [];
     const sections: string[] = [
@@ -1146,9 +1114,9 @@ async function extractGitHubDocument(
         const comments: unknown = JSON.parse(commentsRes.text);
         if (Array.isArray(comments) && comments.length > 0) {
           const rendered = comments
-            .filter(isPlainRecord)
+            .filter(isRecord)
             .map((c, idx) => {
-              const user = isPlainRecord(c.user) ? String(c.user.login || "unknown") : "unknown";
+              const user = isRecord(c.user) ? String(c.user.login || "unknown") : "unknown";
               const body = String(c.body || "").replace(/\r\n/g, "\n").trim();
               return `### 评论 ${idx + 1} (@${user})\n${body}`;
             })
@@ -1191,12 +1159,12 @@ async function extractGitHubDocument(
       throw new Error(`读取 GitHub PR #${route.number} 失败（HTTP ${prRes.status}）`);
     }
     const pr: unknown = JSON.parse(prRes.text);
-    const data = isPlainRecord(pr) ? pr : {};
+    const data = isRecord(pr) ? pr : {};
     const title = String(data.title || `PR #${route.number}`);
     const state = data.merged === true ? "merged" : String(data.state || "");
-    const author = isPlainRecord(data.user) ? String(data.user.login || "") : "";
-    const baseRef = isPlainRecord(data.base) ? String(data.base.ref || "") : "";
-    const headRef = isPlainRecord(data.head) ? String(data.head.ref || "") : "";
+    const author = isRecord(data.user) ? String(data.user.login || "") : "";
+    const baseRef = isRecord(data.base) ? String(data.base.ref || "") : "";
+    const headRef = isRecord(data.head) ? String(data.head.ref || "") : "";
     const sections: string[] = [
       `Pull Request #${route.number}: ${title}`,
       [
@@ -1216,7 +1184,7 @@ async function extractGitHubDocument(
         const files: unknown = JSON.parse(filesRes.text);
         if (Array.isArray(files) && files.length > 0) {
           const lines = files
-            .filter(isPlainRecord)
+            .filter(isRecord)
             .map((f) => `- [${String(f.status || "modified")}] ${String(f.filename || "")} (+${Number(f.additions || 0)}/-${Number(f.deletions || 0)})`);
           sections.push(`## 变更文件（前 ${lines.length} 项）\n${lines.join("\n")}`);
         }
@@ -1259,7 +1227,7 @@ async function extractGitHubDocument(
       return [`## ${name}${tag && name !== tag ? ` (${tag})` : ""}${published ? ` · ${published}` : ""}`, body].join("\n");
     };
     if (Array.isArray(parsed)) {
-      const entries = parsed.filter(isPlainRecord).map(formatRelease);
+      const entries = parsed.filter(isRecord).map(formatRelease);
       return {
         finalUrl: `https://github.com/${route.owner}/${route.repo}/releases`,
         title: `${route.owner}/${route.repo} Releases`,
@@ -1267,7 +1235,7 @@ async function extractGitHubDocument(
         body: entries.length ? entries.join("\n\n") : "该仓库暂无公开发布记录。"
       };
     }
-    if (isPlainRecord(parsed)) {
+    if (isRecord(parsed)) {
       const tag = String(parsed.tag_name || route.tag || "latest");
       return {
         finalUrl: String(parsed.html_url || `https://github.com/${route.owner}/${route.repo}/releases/tag/${encodeURIComponent(tag)}`),
@@ -1293,12 +1261,12 @@ async function extractGitHubDocument(
     throw new Error(`读取 GitHub Gist 失败（HTTP ${gistRes.status}）`);
   }
   const gist: unknown = JSON.parse(gistRes.text);
-  const data = isPlainRecord(gist) ? gist : {};
+  const data = isRecord(gist) ? gist : {};
   const description = String(data.description || "").trim();
-  const filesRecord = isPlainRecord(data.files) ? data.files : {};
+  const filesRecord = isRecord(data.files) ? data.files : {};
   const fileBlocks: string[] = [];
   for (const [fileName, fileObj] of Object.entries(filesRecord)) {
-    if (!isPlainRecord(fileObj)) continue;
+    if (!isRecord(fileObj)) continue;
     const text = String(fileObj.content || "").replace(/\r\n/g, "\n");
     fileBlocks.push(`## ${fileName}\n${text}`);
   }

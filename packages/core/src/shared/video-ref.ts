@@ -1,3 +1,4 @@
+import { isRecord } from "./record.js";
 import {
   isBiliStorageId,
   isCid,
@@ -46,13 +47,9 @@ export interface LegacyVideoStoragePairInput {
   readonly site?: SiteId | undefined;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function isBiliVideoRef(value: unknown): value is BiliVideoRef {
   return (
-    isPlainObject(value) &&
+    isRecord(value) &&
     value.site === "bilibili" &&
     isBiliStorageId(value.bvid) &&
     isCid(value.cid)
@@ -61,7 +58,7 @@ export function isBiliVideoRef(value: unknown): value is BiliVideoRef {
 
 export function isYoutubeVideoRef(value: unknown): value is YoutubeVideoRef {
   return (
-    isPlainObject(value) &&
+    isRecord(value) &&
     value.site === "youtube" &&
     isYoutubeVideoId(value.videoId)
   );
@@ -122,7 +119,7 @@ export function fromLegacyVideoStoragePair(
 }
 
 export function parseVideoRef(input: unknown): VideoRef | null {
-  if (!isPlainObject(input)) {
+  if (!isRecord(input)) {
     return null;
   }
   const rawSite = typeof input.site === "string" ? input.site.trim().toLowerCase() : "";

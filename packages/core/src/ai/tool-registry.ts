@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import type { ChatToolDefinition } from "./protocol-adapter.js";
 import type { ChatMessage, ChatToolCall } from "./types.js";
 
@@ -80,10 +81,6 @@ export interface ToolRegistry<TStatus = unknown> {
   unavailableActionLabels(): string[];
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 export function parseToolArgumentsObject(rawArguments: string): Record<string, unknown> | null {
   const trimmed = String(rawArguments ?? "").trim();
   if (!trimmed) {
@@ -91,7 +88,7 @@ export function parseToolArgumentsObject(rawArguments: string): Record<string, u
   }
   try {
     const parsed: unknown = JSON.parse(trimmed);
-    return isPlainRecord(parsed) ? parsed : null;
+    return isRecord(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -105,7 +102,7 @@ export function formatToolArgsPreview(rawArguments: string, maxChars = 240): str
   let formatted = trimmed;
   try {
     const parsed: unknown = JSON.parse(trimmed);
-    if (isPlainRecord(parsed) && Object.keys(parsed).length === 0) {
+    if (isRecord(parsed) && Object.keys(parsed).length === 0) {
       return "";
     }
     formatted = JSON.stringify(parsed, null, 2);

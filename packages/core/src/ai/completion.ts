@@ -1,3 +1,5 @@
+import { waitWithAbort } from "../shared/abort.js";
+import { escapeRegExp } from "../shared/escape-regexp.js";
 import { makeAbortedError, isRetryableNetworkError, isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
 import {
   clampToLearnedMaxTokens,
@@ -109,10 +111,6 @@ export function isAnthropicThinkingSignatureError(detailOrError: unknown): boole
         : String(detailOrError ?? "");
   if (!text) return false;
   return ANTHROPIC_THINKING_SIGNATURE_RE.test(text);
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function isThinkingParamUnsupportedError(detail: string, fieldKeys: readonly string[]): boolean {
@@ -285,26 +283,6 @@ function defaultRetries(stream: boolean): number {
 
 function computeRetryDelayMs(baseDelayMs: number, attempt: number): number {
   return baseDelayMs * (2 * attempt - 1);
-}
-
-function waitRetryDelay(delayMs: number, signal?: AbortSignal | null): Promise<void> {
-  if (signal?.aborted) {
-    return Promise.reject(makeAbortedError());
-  }
-  if (delayMs <= 0) {
-    return Promise.resolve();
-  }
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(makeAbortedError());
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, delayMs);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 interface RetryPayload {
@@ -483,7 +461,7 @@ export async function chatCompletion({
       if (stream && (lastFailure.kind === "stream" || lastFailure.kind === "empty")) {
         onStreamReset?.();
       }
-      await waitRetryDelay(computeRetryDelayMs(retryDelayMs, attempt), signal);
+      await waitWithAbort(computeRetryDelayMs(retryDelayMs, attempt), signal, makeAbortedError);
       lastFailure = null;
     }
 

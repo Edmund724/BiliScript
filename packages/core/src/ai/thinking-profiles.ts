@@ -1,3 +1,4 @@
+import { escapeRegExp } from "../shared/escape-regexp.js";
 import { PRESETS } from "../settings/presets.js";
 import { resolvePlatformId } from "./platform-identity.js";
 import { isPlatformKey, type PlatformKey } from "./platform-identity-vocab.js";
@@ -499,10 +500,6 @@ function modelMatches(pattern: string, model: string): boolean {
   }
   const regex = new RegExp(`^${pattern.split("*").map(escapeRegExp).join(".*")}$`);
   return regex.test(model);
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 type ClassRuleDecision = "default" | "off-usable" | "never" | "off-cascade" | "tier";

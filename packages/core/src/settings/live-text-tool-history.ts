@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import {
   isConversationId,
   parseConversationId,
@@ -77,12 +78,8 @@ export interface LiveTextToolHistoryEntry {
   [key: string]: unknown;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function objectValue(value: unknown): Record<string, unknown> {
-  return isPlainRecord(value) ? value : {};
+  return isRecord(value) ? value : {};
 }
 
 function stringValue(value: unknown): string {
@@ -154,7 +151,7 @@ export function normalizeLiveTextToolRecord(value: unknown): SettledLiveTextTool
 }
 
 function isLiveTextToolVideo(value: unknown): value is LiveTextToolVideo {
-  if (!isPlainRecord(value)) return false;
+  if (!isRecord(value)) return false;
   return (
     typeof value.bvid === "string" &&
     value.bvid.trim().length > 0 &&
@@ -170,7 +167,7 @@ function isLiveTextToolVideo(value: unknown): value is LiveTextToolVideo {
 }
 
 function isSettledLiveTextToolRecord(value: unknown): value is SettledLiveTextToolRecord {
-  if (!isPlainRecord(value)) return false;
+  if (!isRecord(value)) return false;
   const hasBase =
     typeof value.callId === "string" &&
     value.callId.trim().length > 0 &&
@@ -195,11 +192,11 @@ function isSettledLiveTextToolRecord(value: unknown): value is SettledLiveTextTo
 }
 
 export function hasLiveTextToolHistoryKind(value: unknown): boolean {
-  return isPlainRecord(value) && value.kind === LIVE_TEXT_TOOL_HISTORY_KIND;
+  return isRecord(value) && value.kind === LIVE_TEXT_TOOL_HISTORY_KIND;
 }
 
 export function isLiveTextToolHistoryEntry(value: unknown): value is LiveTextToolHistoryEntry {
-  if (!isPlainRecord(value)) return false;
+  if (!isRecord(value)) return false;
   return (
     value.kind === LIVE_TEXT_TOOL_HISTORY_KIND &&
     isConversationId(value.id) &&
@@ -275,7 +272,7 @@ export function upsertLiveTextToolHistoryEntry(
   if (!record?.video) return entries;
   const id = `live:${record.video.bvid}:${record.video.cid}`;
   const existing = entries.find(
-    (item) => isPlainRecord(item) && item.kind === LIVE_TEXT_TOOL_HISTORY_KIND && item.id === id
+    (item) => isRecord(item) && item.kind === LIVE_TEXT_TOOL_HISTORY_KIND && item.id === id
   );
   const current = existing ? normalizeLiveTextToolHistoryEntry(existing) : null;
   const next = normalizeLiveTextToolHistoryEntry({

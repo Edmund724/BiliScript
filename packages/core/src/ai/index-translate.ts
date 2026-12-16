@@ -1,3 +1,4 @@
+import { createAbortError, waitWithAbort } from "../shared/abort.js";
 import {
   isAbortNamedError,
   isAbortedMarkerError,
@@ -16,12 +17,7 @@ const OPEN_THINK_TAG = "<think>";
 const CLOSE_THINK_TAG = "</think>";
 
 function makeAbortError(signal?: AbortSignal | null): Error {
-  if (signal?.reason instanceof Error) {
-    return signal.reason;
-  }
-  const err = new Error("The operation was aborted.");
-  err.name = "AbortError";
-  return err;
+  return createAbortError("The operation was aborted.", signal);
 }
 
 export function isAbortLikeError(error: unknown, signal?: AbortSignal | null): boolean {
@@ -34,24 +30,7 @@ export function isAbortLikeError(error: unknown, signal?: AbortSignal | null): b
 }
 
 export function sleepWithAbort(ms: number, signal?: AbortSignal | null): Promise<void> {
-  if (signal?.aborted) {
-    return Promise.reject(makeAbortError(signal));
-  }
-  const delay = Math.max(0, Math.floor(Number(ms) || 0));
-  if (delay === 0) {
-    return Promise.resolve();
-  }
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      reject(makeAbortError(signal));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, delay);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+  return waitWithAbort(Math.floor(Number(ms) || 0), signal, () => makeAbortError(signal));
 }
 
 export function stripThinkBlocks(text: string): string {

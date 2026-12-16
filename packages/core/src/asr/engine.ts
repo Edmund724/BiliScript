@@ -1,3 +1,4 @@
+import { isNonNullObject } from "../shared/record.js";
 import { getErrorMessage, isRetryableNetworkError, retryAsync } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
 import { sleep } from "../shared/utils.js";
@@ -103,12 +104,8 @@ export interface TranscriptionEngine {
   getActiveConcurrency(): number;
 }
 
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 export function isRateLimitError(error: unknown): boolean {
-  if (!isObjectRecord(error)) {
+  if (!isNonNullObject(error)) {
     return false;
   }
   const status = Number(error.status);
@@ -119,7 +116,7 @@ export function isRateLimitError(error: unknown): boolean {
 }
 
 function readRetryAfterMs(error: unknown): number | undefined {
-  if (!isObjectRecord(error)) {
+  if (!isNonNullObject(error)) {
     return undefined;
   }
   const raw = Number(error.retryAfterMs);
@@ -312,7 +309,7 @@ export function createTranscriptionEngine({
       } catch (error) {
         lastError = error;
         const rateLimited = isRateLimitError(error);
-        const errRecord = isObjectRecord(error) ? error : null;
+        const errRecord = isNonNullObject(error) ? error : null;
         const retryable = isRetryableNetworkError(error) || errRecord?.retryable === true;
         if (rateLimited && activeAdaptiveRateLimit) {
           activeLimit = 1;

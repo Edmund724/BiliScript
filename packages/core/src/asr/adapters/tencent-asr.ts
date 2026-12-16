@@ -1,3 +1,5 @@
+import { createAbortError, waitForTimer } from "../../shared/abort.js";
+import { isRecord } from "../../shared/record.js";
 import type { HttpStreamPort, HttpStreamResponse } from "../../ports/http-stream.js";
 import {
   TENCENT_ASR_BASE_URL,
@@ -147,10 +149,6 @@ export interface TencentAsrRuntimeOptions {
   flashQuotaStore?: TencentFlashQuotaStore;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function resolveTencentResTextFormat(engine: TencentFreeEngine): 0 | 2 {
   return TENCENT_RES_TEXT_FORMAT_2_ENGINES.has(engine) ? 2 : 0;
 }
@@ -167,23 +165,10 @@ export function isValidTencentAppId(appId: string): boolean {
   return TENCENT_APPID_RE.test(appId.trim());
 }
 
-function createAbortError(): Error {
-  const error = new Error("已停止生成");
-  error.name = "AbortError";
-  return error;
-}
-
 function assertNotAborted(signal?: AbortSignal | null): void {
   if (signal?.aborted) {
     throw createAbortError();
   }
-}
-
-function utf8ToBuffer(text: string): ArrayBuffer {
-  const encoded = textEncoder.encode(text);
-  const copy = new Uint8Array(encoded.byteLength);
-  copy.set(encoded);
-  return copy.buffer;
 }
 
 function toHex(bytes: ArrayBuffer | Uint8Array): string {
@@ -196,11 +181,11 @@ function toHex(bytes: ArrayBuffer | Uint8Array): string {
 }
 
 async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", utf8ToBuffer(text));
+  const digest = await crypto.subtle.digest("SHA-256", textEncoder.encode(text));
   return toHex(digest);
 }
 
-async function hmacSha256(keyBytes: ArrayBuffer, message: ArrayBuffer): Promise<ArrayBuffer> {
+async function hmacSha256(keyBytes: BufferSource, message: BufferSource): Promise<ArrayBuffer> {
   const cryptoKey = await crypto.subtle.importKey(
     "raw",
     keyBytes,
@@ -211,7 +196,7 @@ async function hmacSha256(keyBytes: ArrayBuffer, message: ArrayBuffer): Promise<
   return crypto.subtle.sign("HMAC", cryptoKey, message);
 }
 
-async function hmacSha1(keyBytes: ArrayBuffer, message: ArrayBuffer): Promise<ArrayBuffer> {
+async function hmacSha1(keyBytes: BufferSource, message: BufferSource): Promise<ArrayBuffer> {
   const cryptoKey = await crypto.subtle.importKey(
     "raw",
     keyBytes,
@@ -245,7 +230,7 @@ export async function signTencentFlashRequest(
     .map((key) => `${key}=${encodeURIComponent(params[key] ?? "")}`)
     .join("&");
   const signSource = `POST${host}/asr/flash/v1/${appId}?${queryString}`;
-  const signatureBytes = await hmacSha1(utf8ToBuffer(input.secretKey), utf8ToBuffer(signSource));
+  const signatureBytes = await hmacSha1(textEncoder.encode(input.secretKey), textEncoder.encode(signSource));
   const authorization = bytesToBase64(new Uint8Array(signatureBytes));
   const requestUrl = `https://${host}/asr/flash/v1/${appId}?${encodedQueryString}`;
 
@@ -278,10 +263,10 @@ export async function signTencentTc3Request(
   const hashedCanonicalRequest = await sha256Hex(canonicalRequest);
   const stringToSign = `TC3-HMAC-SHA256\n${ts}\n${credentialScope}\n${hashedCanonicalRequest}`;
 
-  const secretDate = await hmacSha256(utf8ToBuffer(`TC3${input.secretKey}`), utf8ToBuffer(utcDate));
-  const secretService = await hmacSha256(secretDate, utf8ToBuffer(service));
-  const secretSigning = await hmacSha256(secretService, utf8ToBuffer("tc3_request"));
-  const signature = toHex(await hmacSha256(secretSigning, utf8ToBuffer(stringToSign)));
+  const secretDate = await hmacSha256(textEncoder.encode(`TC3${input.secretKey}`), textEncoder.encode(utcDate));
+  const secretService = await hmacSha256(secretDate, textEncoder.encode(service));
+  const secretSigning = await hmacSha256(secretService, textEncoder.encode("tc3_request"));
+  const signature = toHex(await hmacSha256(secretSigning, textEncoder.encode(stringToSign)));
   const authorization = `TC3-HMAC-SHA256 Credential=${input.secretId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
 
   return {
@@ -300,23 +285,6 @@ export async function signTencentTc3Request(
       "X-TC-Version": version
     }
   };
-}
-
-function defaultSleep(ms: number, signal?: AbortSignal | null): Promise<void> {
-  if (signal?.aborted) {
-    return Promise.reject(createAbortError());
-  }
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, Math.max(0, ms));
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      reject(createAbortError());
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 function parseEndpoint(baseUrl: string | null | undefined): { endpointUrl: string; host: string } {
@@ -392,8 +360,8 @@ function classifyTencentApiError(
 }
 
 function extractTencentResponseError(record: Record<string, unknown>): { code: string; message: string } | null {
-  const response = isPlainRecord(record.Response) ? record.Response : null;
-  const error = response && isPlainRecord(response.Error) ? response.Error : null;
+  const response = isRecord(record.Response) ? record.Response : null;
+  const error = response && isRecord(response.Error) ? response.Error : null;
   if (!error) return null;
   const code = typeof error.Code === "string" ? error.Code.trim() : "";
   const message = typeof error.Message === "string" ? error.Message.trim() : "";
@@ -479,7 +447,7 @@ async function callTencentAction({
 
   if (!response.ok) {
     logWarn("[BILISCRIPT] tencent asr http error", { action, status: response.status, body: rawText.slice(0, 200) });
-    if (isPlainRecord(parsed)) {
+    if (isRecord(parsed)) {
       const apiError = extractTencentResponseError(parsed);
       if (apiError) {
         const classified = classifyTencentApiError(apiError.code, apiError.message, provider, response.status);
@@ -503,7 +471,7 @@ async function callTencentAction({
     });
   }
 
-  if (!isPlainRecord(parsed) || !isPlainRecord(parsed.Response)) {
+  if (!isRecord(parsed) || !isRecord(parsed.Response)) {
     throw makeAsrTranscriptionError("腾讯云语音识别响应格式无效", {
       status: response.status,
       detail: rawText.slice(0, 200) || "invalid response json",
@@ -634,7 +602,7 @@ function parseTencentResultDetail(
   const words: TranscriptWord[] = [];
 
   for (const entry of rawDetails) {
-    if (!isPlainRecord(entry)) continue;
+    if (!isRecord(entry)) continue;
     const rawText =
       typeof entry.FinalSentence === "string"
         ? entry.FinalSentence
@@ -658,7 +626,7 @@ function parseTencentResultDetail(
       let minRawStart = Infinity;
       let maxRawEnd = -Infinity;
       for (const wordItem of entry.Words) {
-        if (!isPlainRecord(wordItem)) continue;
+        if (!isRecord(wordItem)) continue;
         const word = typeof wordItem.Word === "string" ? wordItem.Word.trim() : "";
         const rawStart = Number(wordItem.OffsetStartMs);
         const rawEnd = Number(wordItem.OffsetEndMs);
@@ -718,7 +686,7 @@ function parseTencentFlashResult(
     durationSec !== undefined && Number.isFinite(durationSec) && durationSec > 0 ? durationSec : undefined;
   const rawChannels = Array.isArray(payload.flash_result) ? payload.flash_result : [];
   const primaryChannel = rawChannels.find(
-    (entry) => isPlainRecord(entry) && Number(entry.channel_id) === 0
+    (entry) => isRecord(entry) && Number(entry.channel_id) === 0
   );
   const channels = primaryChannel ? [primaryChannel] : rawChannels;
   const segments: TranscriptSegment[] = [];
@@ -726,13 +694,13 @@ function parseTencentFlashResult(
   const fallbackTexts: string[] = [];
 
   for (const channel of channels) {
-    if (!isPlainRecord(channel)) continue;
+    if (!isRecord(channel)) continue;
     if (typeof channel.text === "string" && channel.text.trim()) {
       fallbackTexts.push(channel.text.trim());
     }
     const rawSentences = Array.isArray(channel.sentence_list) ? channel.sentence_list : [];
     for (const sentence of rawSentences) {
-      if (!isPlainRecord(sentence)) continue;
+      if (!isRecord(sentence)) continue;
       const text = typeof sentence.text === "string" ? sentence.text.trim() : "";
       const startMs = Number(sentence.start_time);
       const endMs = Number(sentence.end_time);
@@ -750,7 +718,7 @@ function parseTencentFlashResult(
         let minRawStart = Infinity;
         let maxRawEnd = -Infinity;
         for (const wordItem of sentence.word_list) {
-          if (!isPlainRecord(wordItem)) continue;
+          if (!isRecord(wordItem)) continue;
           const word = typeof wordItem.word === "string" ? wordItem.word.trim() : "";
           const rawStart = Number(wordItem.start_time);
           const rawEnd = Number(wordItem.end_time);
@@ -991,7 +959,7 @@ async function transcribeTencentFlashAsr({
       status: response.status,
       body: rawText.slice(0, 200)
     });
-    if (isPlainRecord(parsed)) {
+    if (isRecord(parsed)) {
       const code = readFlashCode(parsed);
       const message = typeof parsed.message === "string" ? parsed.message.trim() : "";
       const decision = classifyTencentFlashError(code, message, response.status, provider);
@@ -1015,7 +983,7 @@ async function transcribeTencentFlashAsr({
     });
   }
 
-  if (!isPlainRecord(parsed)) {
+  if (!isRecord(parsed)) {
     throw makeAsrTranscriptionError("腾讯云极速版语音识别响应格式无效", {
       status: response.status,
       detail: rawText.slice(0, 200) || "invalid flash response json",
@@ -1124,7 +1092,7 @@ async function transcribeTencentStandardAsr({
     nowSeconds
   });
 
-  const createData = isPlainRecord(createResponse.Data) ? createResponse.Data : null;
+  const createData = isRecord(createResponse.Data) ? createResponse.Data : null;
   const taskId = createData ? Number(createData.TaskId) : NaN;
   if (!Number.isFinite(taskId)) {
     throw makeAsrTranscriptionError("腾讯云语音识别未返回有效 TaskId", {
@@ -1150,7 +1118,7 @@ async function transcribeTencentStandardAsr({
       nowSeconds
     });
 
-    const statusData = isPlainRecord(statusResponse.Data) ? statusResponse.Data : null;
+    const statusData = isRecord(statusResponse.Data) ? statusResponse.Data : null;
     const status = statusData ? Number(statusData.Status) : NaN;
     if (status === 2 && statusData) {
       onProgress?.();
@@ -1213,7 +1181,7 @@ export async function transcribeTencentAsr(
 
   const rawBytes = await blobToUint8Array(wavBlob);
   const nowSeconds = options.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
-  const sleep = options.sleep ?? defaultSleep;
+  const sleep = options.sleep ?? waitForTimer;
   const pollDelaysMs =
     options.pollDelaysMs && options.pollDelaysMs.length > 0
       ? options.pollDelaysMs

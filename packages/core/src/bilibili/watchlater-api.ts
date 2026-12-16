@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import type { HttpStreamPort, HttpStreamRequest } from "../ports/http-stream.js";
 import { BILI_DEFAULT_REFERRER } from "./gateway-core.js";
 
@@ -18,10 +19,6 @@ export interface RemoveFromWatchLaterDeps {
 export interface RemoveFromWatchLaterResult {
   readonly ok: true;
   readonly aid: string;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 export function normalizeWatchLaterAid(aid: unknown): string {
@@ -82,7 +79,7 @@ export function buildWatchLaterDeleteRequest(input: RemoveFromWatchLaterInput): 
 }
 
 export function parseWatchLaterDeleteResponse(payload: unknown): { readonly ok: true } {
-  if (!isPlainRecord(payload)) {
+  if (!isRecord(payload)) {
     throw new Error("稍后再看移除接口返回格式异常");
   }
   const code = Number(payload.code);

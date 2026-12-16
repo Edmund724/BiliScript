@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import { resolveChapterSource, type OutlineChapter } from "../shared/chapter-outline.js";
 import { formatClock, parseClock, parseTimestampSeconds, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "../shared/error-helpers.js";
@@ -936,7 +937,7 @@ function resolveRangeFromRouterItem(
     return null;
   }
 
-  if (!isPlainObject(rawItem)) {
+  if (!isRecord(rawItem)) {
     return null;
   }
 
@@ -1023,7 +1024,7 @@ export function parseL1RouterOutput(
     return { ok: false, reason: "router-invalid-output" };
   }
 
-  if (!isPlainObject(parsed)) {
+  if (!isRecord(parsed)) {
     return { ok: false, reason: "router-invalid-output" };
   }
 
@@ -1484,10 +1485,6 @@ export type LongVideoHybridResolution =
   | DirectAnswerHybridResolution
   | HybridSingleHopResolution
   | DegradedBm25HybridResolution;
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function classifyRouterErrorReason(error: unknown): "router-timeout" | "router-rate-limited" | "router-error" {
   const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;

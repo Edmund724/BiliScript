@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import { parseBvid } from "../shared/brand.js";
 import {
   decodeBiliEpisodeStorageKey,
@@ -184,10 +185,6 @@ export function resolveVideoPageFromMeta(
     duration,
     pageCount: pages.length
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import type { AsrProvider } from "./asr-provider-normalize.js";
 import type { AsrFailureKind } from "./failure-kind.js";
 
@@ -7,7 +8,7 @@ export interface AsrVideoMetadata {
 }
 
 export function normalizeAsrVideoMetadata(raw: unknown): AsrVideoMetadata | undefined {
-  if (!isPlainObject(raw)) {
+  if (!isRecord(raw)) {
     return undefined;
   }
   const title = typeof raw.title === "string" ? raw.title.trim() : "";
@@ -106,16 +107,12 @@ const ASR_FAILURE_KIND_SET: ReadonlySet<string> = new Set<AsrFailureKind>([
   "asr-unknown"
 ]);
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function isAsrFailureKind(value: unknown): value is AsrFailureKind {
   return typeof value === "string" && ASR_FAILURE_KIND_SET.has(value);
 }
 
 export function parseAsrChunkResult(raw: unknown): AsrChunkResult | null {
-  if (!isPlainObject(raw)) {
+  if (!isRecord(raw)) {
     return null;
   }
   const out: AsrChunkResult = {};
@@ -127,7 +124,7 @@ export function parseAsrChunkResult(raw: unknown): AsrChunkResult | null {
   if (Array.isArray(raw.segments)) {
     const segments: TranscriptSegment[] = [];
     for (const item of raw.segments) {
-      if (!isPlainObject(item)) continue;
+      if (!isRecord(item)) continue;
       const start = Number(item.start);
       const end = Number(item.end);
       const text = typeof item.text === "string" ? item.text : String(item.text ?? "");
@@ -141,7 +138,7 @@ export function parseAsrChunkResult(raw: unknown): AsrChunkResult | null {
   if (Array.isArray(raw.words)) {
     const words: TranscriptWord[] = [];
     for (const item of raw.words) {
-      if (!isPlainObject(item)) continue;
+      if (!isRecord(item)) continue;
       const start = Number(item.start);
       const end = Number(item.end);
       const word = typeof item.word === "string" ? item.word.trim() : String(item.word ?? "").trim();
@@ -217,7 +214,7 @@ function parseFailedRanges(raw: unknown): string[] | undefined {
 }
 
 export function readAsrFailureSummary(raw: unknown): AsrFailureSummary | null {
-  if (!isPlainObject(raw)) {
+  if (!isRecord(raw)) {
     return null;
   }
   const rawKind = raw.failedKind !== undefined ? raw.failedKind : raw.kind;
@@ -351,7 +348,7 @@ export type AsrPortMessage =
   | AsrErrorMessage;
 
 export function parseAsrPortMessage(raw: unknown): AsrPortMessage | null {
-  if (!isPlainObject(raw) || typeof raw.type !== "string") {
+  if (!isRecord(raw) || typeof raw.type !== "string") {
     return null;
   }
   switch (raw.type) {

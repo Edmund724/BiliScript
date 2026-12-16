@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import {
   detectSiteFromUrl,
   getSiteCapabilities,
@@ -122,10 +123,6 @@ interface RelaySegmentCacheEntry extends OverviewAnalysis {
   l1Quotes: L1QuoteRef[];
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
@@ -135,7 +132,7 @@ function isStringArray(value: unknown): value is string[] {
 }
 
 function isAnalysisChapter(value: unknown): value is AnalysisChapter {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   return (
@@ -148,19 +145,19 @@ function isAnalysisChapter(value: unknown): value is AnalysisChapter {
 }
 
 function isAnalysisQuote(value: unknown): value is { from: number; content: string } {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   return isFiniteNumber(value.from) && typeof value.content === "string";
 }
 
 function isStateRelayCard(value: unknown): value is StateRelayCard {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   if (value.activeTopic !== undefined) {
     if (
-      !isPlainObject(value.activeTopic) ||
+      !isRecord(value.activeTopic) ||
       typeof value.activeTopic.title !== "string" ||
       !isFiniteNumber(value.activeTopic.from) ||
       (value.activeTopic.thesisDraft !== undefined && typeof value.activeTopic.thesisDraft !== "string")
@@ -181,7 +178,7 @@ function isStateRelayCard(value: unknown): value is StateRelayCard {
 }
 
 function isRelaySegmentCacheEntry(value: unknown): value is RelaySegmentCacheEntry {
-  if (!isOverviewShape(value) || !isPlainObject(value)) {
+  if (!isOverviewShape(value) || !isRecord(value)) {
     return false;
   }
   return (

@@ -1,3 +1,4 @@
+import { isRecord } from "../../shared/record.js";
 import type { HttpStreamResponse } from "../../ports/http-stream.js";
 import { formatClock } from "../../shared/clock-text.js";
 import type { NormalizedSearchResult } from "../../search/adapters/types.js";
@@ -51,16 +52,12 @@ export function mapGeminiFinishReason(reason: string): string {
   }
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 export type GeminiErrorCategory = "quota" | "rate_limit" | "other";
 
 export function classifyGeminiError(bodyText: string): GeminiErrorCategory {
   try {
     const parsed: unknown = JSON.parse(bodyText);
-    if (!isPlainObject(parsed) || !isPlainObject(parsed.error)) return "other";
+    if (!isRecord(parsed) || !isRecord(parsed.error)) return "other";
     const code = Number(parsed.error.code);
     const status = typeof parsed.error.status === "string" ? parsed.error.status : "";
     const message = typeof parsed.error.message === "string" ? parsed.error.message : "";
@@ -79,7 +76,7 @@ export function classifyGeminiError(bodyText: string): GeminiErrorCategory {
 export function extractGeminiErrorDetail(bodyText: string): string {
   try {
     const parsed: unknown = JSON.parse(bodyText);
-    if (isPlainObject(parsed) && isPlainObject(parsed.error)) {
+    if (isRecord(parsed) && isRecord(parsed.error)) {
       const status = typeof parsed.error.status === "string" ? parsed.error.status : "";
       const message = typeof parsed.error.message === "string" ? parsed.error.message : "";
       if (status && message) return `${status}: ${message}`;
@@ -91,7 +88,7 @@ export function extractGeminiErrorDetail(bodyText: string): string {
 }
 
 export function parseGeminiUsage(metadata: unknown): ChatUsage | undefined {
-  if (!isPlainObject(metadata)) return undefined;
+  if (!isRecord(metadata)) return undefined;
   const promptTokenCount = typeof metadata.promptTokenCount === "number" && Number.isFinite(metadata.promptTokenCount) ? metadata.promptTokenCount : 0;
   const cachedContentTokenCount = typeof metadata.cachedContentTokenCount === "number" && Number.isFinite(metadata.cachedContentTokenCount) ? metadata.cachedContentTokenCount : 0;
   const candidatesTokenCount = typeof metadata.candidatesTokenCount === "number" && Number.isFinite(metadata.candidatesTokenCount) ? metadata.candidatesTokenCount : 0;
@@ -172,7 +169,7 @@ function collectGeminiGrounding(
   queriesOut: string[],
   sourcesOut: NormalizedSearchResult[]
 ): void {
-  if (!isPlainObject(groundingMetadata)) return;
+  if (!isRecord(groundingMetadata)) return;
   if (Array.isArray(groundingMetadata.webSearchQueries)) {
     for (const q of groundingMetadata.webSearchQueries) {
       if (typeof q === "string" && q.trim()) {
@@ -183,8 +180,8 @@ function collectGeminiGrounding(
   const snippetByChunkIndex = new Map<number, string>();
   if (Array.isArray(groundingMetadata.groundingSupports)) {
     for (const support of groundingMetadata.groundingSupports) {
-      if (!isPlainObject(support)) continue;
-      const segment = isPlainObject(support.segment) ? support.segment : null;
+      if (!isRecord(support)) continue;
+      const segment = isRecord(support.segment) ? support.segment : null;
       const text = typeof segment?.text === "string" ? segment.text.trim() : "";
       if (!text || !Array.isArray(support.groundingChunkIndices)) continue;
       for (const idx of support.groundingChunkIndices) {
@@ -197,7 +194,7 @@ function collectGeminiGrounding(
   if (Array.isArray(groundingMetadata.groundingChunks)) {
     for (let index = 0; index < groundingMetadata.groundingChunks.length; index += 1) {
       const chunk = groundingMetadata.groundingChunks[index];
-      if (!isPlainObject(chunk) || !isPlainObject(chunk.web)) continue;
+      if (!isRecord(chunk) || !isRecord(chunk.web)) continue;
       const url = typeof chunk.web.uri === "string" ? chunk.web.uri.trim() : "";
       if (!url) continue;
       const title = typeof chunk.web.title === "string" && chunk.web.title.trim() ? chunk.web.title.trim() : url;
@@ -381,7 +378,7 @@ export function convertGeminiMessages(
           let args: Record<string, unknown> = {};
           try {
             const parsedArgs: unknown = JSON.parse(call.function.arguments);
-            args = isPlainObject(parsedArgs) ? parsedArgs : { query: String(call.function.arguments) };
+            args = isRecord(parsedArgs) ? parsedArgs : { query: String(call.function.arguments) };
           } catch {
             args = { query: call.function.arguments };
           }
@@ -657,7 +654,7 @@ function extractVideoNavTimeDetail(args: Record<string, unknown>): string | unde
   const containers: Record<string, unknown>[] = [args];
   for (const nestedKey of MEDIA_NESTED_RANGE_KEYS) {
     const candidate = args[nestedKey];
-    if (isPlainObject(candidate)) {
+    if (isRecord(candidate)) {
       containers.push(candidate);
     }
   }
@@ -722,7 +719,7 @@ function collectMediaClues(raw: Record<string, unknown>, args: Record<string, un
     argParts.push(key);
     if (typeof value === "string" && value.trim()) {
       argParts.push(value.trim());
-    } else if (isPlainObject(value)) {
+    } else if (isRecord(value)) {
       for (const [subKey, subVal] of Object.entries(value)) {
         argParts.push(subKey);
         if (typeof subVal === "string" && subVal.trim()) {
@@ -787,7 +784,7 @@ function parseGeminiMediaToolCall(
   if (!isGeminiMediaProcessingTool(raw, activeCalls)) {
     return null;
   }
-  const args = isPlainObject(raw.args) ? raw.args : {};
+  const args = isRecord(raw.args) ? raw.args : {};
   const callId = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `media_nav_${nextSeq()}`;
   const phase = resolveVideoNavigationPhase(raw, args);
   const timeDetail = extractVideoNavTimeDetail(args);
@@ -824,7 +821,7 @@ function parseGeminiMediaToolResponse(
       activeCalls.delete(matched.callId);
     }
   }
-  const responseObj = isPlainObject(raw.response) ? raw.response : {};
+  const responseObj = isRecord(raw.response) ? raw.response : {};
   const phase = matched?.phase ?? resolveVideoNavigationPhase(raw, responseObj);
   const detail = matched?.detail ?? extractVideoNavTimeDetail(responseObj);
   const callId = matched?.callId ?? (rawId || undefined);
@@ -861,7 +858,7 @@ export async function drainGeminiSseStream(response: HttpStreamResponse, ctx: Dr
     } catch {
       return;
     }
-    if (!isPlainObject(parsed)) return;
+    if (!isRecord(parsed)) return;
 
     if (parsed.error) {
       throw new Error(extractGeminiErrorDetail(JSON.stringify(parsed)));
@@ -874,29 +871,29 @@ export async function drainGeminiSseStream(response: HttpStreamResponse, ctx: Dr
 
     if (Array.isArray(parsed.candidates)) {
       for (const candidate of parsed.candidates) {
-        if (!isPlainObject(candidate)) continue;
+        if (!isRecord(candidate)) continue;
         if (candidate.groundingMetadata) {
           collectGeminiGrounding(candidate.groundingMetadata, groundingQueries, groundingSources);
         }
         if (typeof candidate.finishReason === "string" && candidate.finishReason) {
           finishReason = mapGeminiFinishReason(candidate.finishReason);
         }
-        const candidateContent = isPlainObject(candidate.content) ? candidate.content : null;
+        const candidateContent = isRecord(candidate.content) ? candidate.content : null;
         const parts = candidateContent && Array.isArray(candidateContent.parts) ? candidateContent.parts : null;
         if (parts) {
           for (const part of parts) {
-            if (!isPlainObject(part)) continue;
+            if (!isRecord(part)) continue;
             if (typeof part.thoughtSignature === "string") {
               thoughtSignature = part.thoughtSignature;
             }
-            const serverToolCall = isPlainObject(part.toolCall)
+            const serverToolCall = isRecord(part.toolCall)
               ? part.toolCall
-              : isPlainObject(part.tool_call)
+              : isRecord(part.tool_call)
                 ? part.tool_call
                 : null;
-            const serverToolResponse = isPlainObject(part.toolResponse)
+            const serverToolResponse = isRecord(part.toolResponse)
               ? part.toolResponse
-              : isPlainObject(part.tool_response)
+              : isRecord(part.tool_response)
                 ? part.tool_response
                 : null;
             if (part.thought === true) {
@@ -920,10 +917,10 @@ export async function drainGeminiSseStream(response: HttpStreamResponse, ctx: Dr
               if (navEvent) {
                 ctx.onEvent?.(navEvent);
               }
-            } else if (isPlainObject(part.functionCall)) {
+            } else if (isRecord(part.functionCall)) {
               const fc = part.functionCall;
               const name = typeof fc.name === "string" ? fc.name : "";
-              const argsObj = isPlainObject(fc.args) ? fc.args : {};
+              const argsObj = isRecord(fc.args) ? fc.args : {};
               const argsStr = JSON.stringify(argsObj);
               const callId = typeof fc.id === "string" && fc.id ? fc.id : `call_${toolCalls.length}`;
               toolCalls.push({
@@ -971,7 +968,7 @@ export async function drainGeminiSseStream(response: HttpStreamResponse, ctx: Dr
 }
 
 export function parseGeminiResponse(json: unknown): DrainResult {
-  if (!isPlainObject(json)) {
+  if (!isRecord(json)) {
     throw new Error("Gemini 响应非合法 JSON 对象");
   }
   if (json.error) {
@@ -986,7 +983,7 @@ export function parseGeminiResponse(json: unknown): DrainResult {
   const groundingSources: NormalizedSearchResult[] = [];
 
   const candidates = Array.isArray(json.candidates) ? json.candidates : [];
-  const candidate = candidates.length > 0 && isPlainObject(candidates[0]) ? candidates[0] : null;
+  const candidate = candidates.length > 0 && isRecord(candidates[0]) ? candidates[0] : null;
   if (candidate) {
     if (candidate.groundingMetadata) {
       collectGeminiGrounding(candidate.groundingMetadata, groundingQueries, groundingSources);
@@ -994,11 +991,11 @@ export function parseGeminiResponse(json: unknown): DrainResult {
     if (typeof candidate.finishReason === "string") {
       finishReason = mapGeminiFinishReason(candidate.finishReason);
     }
-    const candidateContent = isPlainObject(candidate.content) ? candidate.content : null;
+    const candidateContent = isRecord(candidate.content) ? candidate.content : null;
     const parts = candidateContent && Array.isArray(candidateContent.parts) ? candidateContent.parts : null;
     if (parts) {
       for (const part of parts) {
-        if (!isPlainObject(part)) continue;
+        if (!isRecord(part)) continue;
         if (typeof part.thoughtSignature === "string") {
           thoughtSignature = part.thoughtSignature;
         }
@@ -1006,17 +1003,17 @@ export function parseGeminiResponse(json: unknown): DrainResult {
           continue;
         }
         if (
-          isPlainObject(part.toolCall) ||
-          isPlainObject(part.tool_call) ||
-          isPlainObject(part.toolResponse) ||
-          isPlainObject(part.tool_response)
+          isRecord(part.toolCall) ||
+          isRecord(part.tool_call) ||
+          isRecord(part.toolResponse) ||
+          isRecord(part.tool_response)
         ) {
           continue;
         }
-        if (isPlainObject(part.functionCall)) {
+        if (isRecord(part.functionCall)) {
           const fc = part.functionCall;
           const name = typeof fc.name === "string" ? fc.name : "";
-          const argsObj = isPlainObject(fc.args) ? fc.args : {};
+          const argsObj = isRecord(fc.args) ? fc.args : {};
           const argsStr = JSON.stringify(argsObj);
           const callId = typeof fc.id === "string" && fc.id ? fc.id : `call_${toolCalls.length}`;
           toolCalls.push({
@@ -1067,13 +1064,13 @@ export async function listGeminiModels({ baseUrl, apiKey, http }: ListModelsInpu
       return { ok: false, error: formatModelListHttpError(resp.status, text) };
     }
     const payload: unknown = await resp.json();
-    const rawModels = isPlainObject(payload) && Array.isArray(payload.models) ? payload.models : [];
+    const rawModels = isRecord(payload) && Array.isArray(payload.models) ? payload.models : [];
     for (const item of rawModels) {
-      if (!isPlainObject(item) || typeof item.name !== "string" || !item.name) continue;
+      if (!isRecord(item) || typeof item.name !== "string" || !item.name) continue;
       if (Array.isArray(item.supportedGenerationMethods) && !item.supportedGenerationMethods.includes("generateContent")) continue;
       models.push(item.name.replace(/^models\//, ""));
     }
-    pageToken = isPlainObject(payload) && typeof payload.nextPageToken === "string" ? payload.nextPageToken : "";
+    pageToken = isRecord(payload) && typeof payload.nextPageToken === "string" ? payload.nextPageToken : "";
     if (!pageToken) break;
   }
   return { ok: true, models };

@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import { normalizeChapters } from "../subtitle/chapters.js";
 import { normalizeSubtitleUrlForCache } from "../subtitle/source-key.js";
 import type { Chapter, SubtitleTrack } from "../shared/video-dto.js";
@@ -47,10 +48,6 @@ function normalizeSubtitleUrl(url: unknown): string {
   return `https://${text.replace(/^\/+/, "")}`;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function readTrackString(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
@@ -79,7 +76,7 @@ export function mapSubtitleTracks(subtitles: unknown[], source = "unknown"): Sub
   }
   const tracks: SubtitleTrack[] = [];
   for (const item of subtitles) {
-    if (!isPlainObject(item)) {
+    if (!isRecord(item)) {
       continue;
     }
     tracks.push({
@@ -95,11 +92,11 @@ export function mapSubtitleTracks(subtitles: unknown[], source = "unknown"): Sub
 }
 
 export function mapChaptersFromPlayerData(data: RawPlayerData | unknown): Chapter[] {
-  const viewPoints = isPlainObject(data) ? data.view_points : undefined;
+  const viewPoints = isRecord(data) ? data.view_points : undefined;
   const raw = Array.isArray(viewPoints) ? viewPoints : [];
   const points = [];
   for (const item of raw) {
-    if (!isPlainObject(item)) {
+    if (!isRecord(item)) {
       continue;
     }
     points.push({

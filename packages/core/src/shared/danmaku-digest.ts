@@ -1,3 +1,4 @@
+import { isRecord } from "./record.js";
 import type { StoragePort } from "../ports/storage.js";
 import { formatClock } from "./clock-text.js";
 import type { DanmakuDigest, DanmakuDigestItem } from "./video-dto.js";
@@ -39,10 +40,6 @@ export interface DanmakuDigestCachePort {
   remove(clipKey: string): Promise<void>;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function normalizeNonNegativeInt(value: unknown, fallback = 0): number {
   const num = Number(value);
   if (!Number.isFinite(num) || num < 0) {
@@ -56,7 +53,7 @@ function normalizeDanmakuItem(
   isUp: boolean,
   maxItemChars: number
 ): DanmakuDigestItem | null {
-  if (!isPlainObject(raw)) {
+  if (!isRecord(raw)) {
     return null;
   }
   const rawTime = Number(raw.timeSec);
@@ -109,7 +106,7 @@ export function compactDanmakuDigest(
   raw: unknown,
   options: CompactDanmakuDigestOptions = {}
 ): DanmakuDigest | null {
-  if (!isPlainObject(raw)) {
+  if (!isRecord(raw)) {
     return null;
   }
   const maxUpItems = Math.max(0, Math.floor(options.maxUpItems ?? DEFAULT_DANMAKU_PERSIST_MAX_UP_ITEMS));

@@ -1,3 +1,4 @@
+import { escapeRegExp } from "./escape-regexp.js";
 export const INDEX_TRANSLATE_MODELS = [
   "Index-Translate-35B-A3B",
   "Index-Translate-9B",
@@ -115,10 +116,6 @@ export function parseSubtitleGlossary(
   }
 
   return [...deduped.values()];
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export function compileGlossaryMatcher(source: string): RegExp {

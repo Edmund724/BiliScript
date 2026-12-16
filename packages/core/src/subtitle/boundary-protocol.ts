@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import type { SubtitleTrackOrigin } from "../shared/video-dto.js";
 import { classifySubtitleTrack } from "./selection.js";
 import {
@@ -579,10 +580,6 @@ export function takeContinuousCuePrefix<
   }
 
   return prefix;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function toRawBoundaryGroups(list: readonly unknown[]): RawBoundaryGroup[] {

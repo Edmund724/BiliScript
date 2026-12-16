@@ -1,3 +1,4 @@
+import { isRecord } from "./record.js";
 import { formatClock, parseClock, shouldUseHours, shouldUseHoursForRange } from "./clock-text.js";
 import { normalizeSiteId, type SiteId } from "./site.js";
 
@@ -95,10 +96,6 @@ const ACTION_ALIASES: Record<string, VideoPlayerControlAction> = {
 };
 
 const VALID_ACTIONS = new Set<string>(["seek", "play", "pause", "rate", "volume", "ab_loop", "clear_ab_loop"]);
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function isFiniteNonNegative(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -214,7 +211,7 @@ export function parseControlVideoPlayerArgs(
   } catch {
     throw new Error("参数必须是合法 JSON 对象");
   }
-  if (!isPlainRecord(parsed)) {
+  if (!isRecord(parsed)) {
     throw new Error("参数必须是合法 JSON 对象");
   }
 
@@ -295,7 +292,7 @@ export function formatPlayerCommandSummary(command: VideoPlayerControlCommand): 
 }
 
 export function isVideoPlayerControlCommand(value: unknown): value is VideoPlayerControlCommand {
-  if (!isPlainRecord(value) || typeof value.action !== "string" || !VALID_ACTIONS.has(value.action)) {
+  if (!isRecord(value) || typeof value.action !== "string" || !VALID_ACTIONS.has(value.action)) {
     return false;
   }
   if (value.action === "seek") return isFiniteNonNegative(value.time);
@@ -314,7 +311,7 @@ export function isVideoPlayerControlCommand(value: unknown): value is VideoPlaye
 }
 
 export function isVideoPlayerControlResult(value: unknown): value is VideoPlayerControlResult {
-  if (!isPlainRecord(value) || typeof value.ok !== "boolean") return false;
+  if (!isRecord(value) || typeof value.ok !== "boolean") return false;
   if (!value.ok) {
     return typeof value.error === "string" && (value.action === undefined || VALID_ACTIONS.has(String(value.action)));
   }
@@ -324,12 +321,12 @@ export function isVideoPlayerControlResult(value: unknown): value is VideoPlayer
     VALID_ACTIONS.has(value.action) &&
     typeof value.message === "string" &&
     typeof value.summary === "string" &&
-    isPlainRecord(s) &&
+    isRecord(s) &&
     isFiniteNonNegative(s.currentTime) &&
     typeof s.paused === "boolean" &&
     typeof s.playbackRate === "number" &&
     typeof s.volume === "number" &&
     typeof s.muted === "boolean" &&
-    (s.abLoop === null || (isPlainRecord(s.abLoop) && isFiniteNonNegative(s.abLoop.from) && isFiniteNonNegative(s.abLoop.to)))
+    (s.abLoop === null || (isRecord(s.abLoop) && isFiniteNonNegative(s.abLoop.from) && isFiniteNonNegative(s.abLoop.to)))
   );
 }
