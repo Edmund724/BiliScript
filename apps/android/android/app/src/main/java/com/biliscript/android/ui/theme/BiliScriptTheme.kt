@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.sp
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 
-private val LocalBiliScriptColors = staticCompositionLocalOf { FlymeLightColors }
+internal val LocalBiliScriptColors = staticCompositionLocalOf { FlymeLightColors }
 private val LocalBiliScriptPalette = staticCompositionLocalOf { ReaderPalette.FLYME }
 private val LocalBiliScriptDark = staticCompositionLocalOf { false }
 private val LocalBiliScriptFontScale = staticCompositionLocalOf { 1.0f }

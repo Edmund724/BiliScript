@@ -74,7 +74,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
@@ -83,10 +82,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -96,6 +93,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -116,6 +117,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -171,78 +173,30 @@ private data class BiliShadowPaintLayer(
     val offsetYPx: Float
 )
 
-@Composable
-private fun rememberBiliShadowLayers(
+private fun Density.shadowLayer(tint: Color, blur: Dp, offsetY: Dp) = BiliShadowPaintLayer(
+    paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = tint.toArgb()
+        maskFilter = BlurMaskFilter(blur.toPx(), BlurMaskFilter.Blur.NORMAL)
+    },
+    offsetYPx = offsetY.toPx()
+)
+
+private fun Density.surfaceShadowLayers(
     colors: BiliScriptColors,
     elevated: Boolean,
     subtle: Boolean
 ): List<BiliShadowPaintLayer> {
-    if (colors.isEditorial && colors.isDark) return emptyList()
-    if (colors.isDark && !elevated) return emptyList()
-
-    val density = LocalDensity.current
-
+    if (colors.isDark && (colors.isEditorial || !elevated)) return emptyList()
     if (colors.isEditorial) {
-        val shadowColorArgb = Color(0xFF141413).copy(alpha = if (elevated) 0.05f else 0.03f).toArgb()
-        val blurPx = with(density) { (if (elevated) 3.dp else 2.dp).toPx() }
-        val offsetYPx = with(density) { 1.dp.toPx() }
-        val shadowPaint = remember(shadowColorArgb, blurPx) {
-            AndroidPaint().apply {
-                isAntiAlias = true
-                color = shadowColorArgb
-                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-            }
-        }
-        return listOf(BiliShadowPaintLayer(shadowPaint, offsetYPx))
+        val color = Color(0xFF141413).copy(alpha = if (elevated) 0.05f else 0.03f)
+        return listOf(shadowLayer(color, if (elevated) 3.dp else 2.dp, 1.dp))
     }
-
-    if (!elevated) {
-        val contactAlpha = if (subtle) 0.03f else 0.04f
-        val contactColorArgb = Color(0xFF0F172A).copy(alpha = contactAlpha).toArgb()
-        val contactBlurPx = with(density) { (if (subtle) 2.dp else 2.5.dp).toPx() }
-        val contactOffsetYPx = with(density) { 1.dp.toPx() }
-        val contactPaint = remember(contactColorArgb, contactBlurPx) {
-            AndroidPaint().apply {
-                isAntiAlias = true
-                color = contactColorArgb
-                maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
-            }
-        }
-        return listOf(BiliShadowPaintLayer(contactPaint, contactOffsetYPx))
-    }
-
-    val ambientAlpha = if (colors.isDark) 0.34f else 0.08f
-    val ambientColorArgb = (if (colors.isDark) Color.Black else Color(0xFF0F172A))
-        .copy(alpha = ambientAlpha)
-        .toArgb()
-    val ambientBlurPx = with(density) { 10.dp.toPx() }
-    val ambientOffsetYPx = with(density) { 3.dp.toPx() }
-    val ambientPaint = remember(ambientColorArgb, ambientBlurPx) {
-        AndroidPaint().apply {
-            isAntiAlias = true
-            color = ambientColorArgb
-            maskFilter = BlurMaskFilter(ambientBlurPx, BlurMaskFilter.Blur.NORMAL)
-        }
-    }
-
-    if (colors.isDark) {
-        return listOf(BiliShadowPaintLayer(ambientPaint, ambientOffsetYPx))
-    }
-
-    val contactColorArgb = Color(0xFF0F172A).copy(alpha = 0.04f).toArgb()
-    val contactBlurPx = with(density) { 2.5.dp.toPx() }
-    val contactOffsetYPx = with(density) { 1.dp.toPx() }
-    val contactPaint = remember(contactColorArgb, contactBlurPx) {
-        AndroidPaint().apply {
-            isAntiAlias = true
-            color = contactColorArgb
-            maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
-        }
-    }
-    return listOf(
-        BiliShadowPaintLayer(ambientPaint, ambientOffsetYPx),
-        BiliShadowPaintLayer(contactPaint, contactOffsetYPx)
-    )
+    val base = Color(0xFF0F172A)
+    if (!elevated && subtle) return listOf(shadowLayer(base.copy(alpha = 0.03f), 2.dp, 1.dp))
+    if (colors.isDark) return listOf(shadowLayer(Color.Black.copy(alpha = 0.34f), 10.dp, 3.dp))
+    val contact = shadowLayer(base.copy(alpha = 0.04f), 2.5.dp, 1.dp)
+    if (!elevated) return listOf(contact)
+    return listOf(shadowLayer(base.copy(alpha = 0.08f), 10.dp, 3.dp), contact)
 }
 
 internal fun biliSurfaceBorder(
@@ -263,90 +217,53 @@ internal fun biliSurfaceBorder(
 internal fun Modifier.biliSurfaceShadow(
     cornerRadius: Dp,
     elevated: Boolean = false,
-    focused: Boolean = false,
-    subtle: Boolean = false,
-    isError: Boolean = false
-): Modifier = composed {
-    val colors = BiliScriptTheme.colors
-    val layers = rememberBiliShadowLayers(colors = colors, elevated = elevated, subtle = subtle)
-    if (layers.isEmpty()) return@composed this
-    val density = LocalDensity.current
-    val cornerPx = with(density) { cornerRadius.toPx() }
+    subtle: Boolean = false
+): Modifier = then(SurfaceShadowElement(cornerRadius, elevated, subtle))
 
-    drawBehind {
-        drawIntoCanvas { canvas ->
-            for (layer in layers) {
-                canvas.nativeCanvas.drawRoundRect(
-                    0f,
-                    layer.offsetYPx,
-                    size.width,
-                    size.height + layer.offsetYPx,
-                    cornerPx,
-                    cornerPx,
-                    layer.paint
-                )
-            }
-        }
+private fun Modifier.biliCircleShadow(elevated: Boolean): Modifier =
+    then(SurfaceShadowElement(cornerRadius = null, elevated = elevated, subtle = false))
+
+private data class SurfaceShadowElement(
+    val cornerRadius: Dp?,
+    val elevated: Boolean,
+    val subtle: Boolean
+) : ModifierNodeElement<SurfaceShadowNode>() {
+    override fun create() = SurfaceShadowNode(this)
+
+    override fun update(node: SurfaceShadowNode) {
+        node.style = this
     }
 }
 
-internal fun Modifier.biliSurfaceShadow(
-    elevated: Boolean = false,
-    shape: Shape,
-    subtle: Boolean = false
-): Modifier = composed {
-    val colors = BiliScriptTheme.colors
-    val layers = rememberBiliShadowLayers(colors = colors, elevated = elevated, subtle = subtle)
-    if (layers.isEmpty()) return@composed this
+private class SurfaceShadowNode(
+    var style: SurfaceShadowElement
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+    private var cachedStyle: SurfaceShadowElement? = null
+    private var cachedDensity = 0f
+    private var cachedColors: BiliScriptColors? = null
+    private var layers = emptyList<BiliShadowPaintLayer>()
 
-    drawBehind {
-        if (shape == CircleShape) {
-            val radius = minOf(size.width, size.height) * 0.5f
-            val centerX = size.width * 0.5f
-            val centerY = size.height * 0.5f
-            drawIntoCanvas { canvas ->
-                for (layer in layers) {
-                    canvas.nativeCanvas.drawCircle(
-                        centerX,
-                        centerY + layer.offsetYPx,
-                        radius,
-                        layer.paint
-                    )
-                }
-            }
-            return@drawBehind
+    override fun ContentDrawScope.draw() {
+        val colors = currentValueOf(LocalBiliScriptColors)
+        if (cachedColors !== colors || cachedDensity != density || cachedStyle != style) {
+            layers = surfaceShadowLayers(colors, style.elevated, style.subtle)
+            cachedColors = colors
+            cachedDensity = density
+            cachedStyle = style
         }
-
-        val outline = shape.createOutline(size, layoutDirection, this)
-        drawIntoCanvas { canvas ->
-            val nativeCanvas = canvas.nativeCanvas
+        if (layers.isNotEmpty()) {
+            val cornerPx = style.cornerRadius?.toPx()
+            val canvas = drawContext.canvas.nativeCanvas
             for (layer in layers) {
-                when (outline) {
-                    is Outline.Rectangle -> nativeCanvas.drawRect(
-                        outline.rect.left,
-                        outline.rect.top + layer.offsetYPx,
-                        outline.rect.right,
-                        outline.rect.bottom + layer.offsetYPx,
-                        layer.paint
-                    )
-                    is Outline.Rounded -> nativeCanvas.drawRoundRect(
-                        outline.roundRect.left,
-                        outline.roundRect.top + layer.offsetYPx,
-                        outline.roundRect.right,
-                        outline.roundRect.bottom + layer.offsetYPx,
-                        outline.roundRect.topLeftCornerRadius.x,
-                        outline.roundRect.topLeftCornerRadius.y,
-                        layer.paint
-                    )
-                    is Outline.Generic -> {
-                        nativeCanvas.save()
-                        nativeCanvas.translate(0f, layer.offsetYPx)
-                        nativeCanvas.drawPath(outline.path.asAndroidPath(), layer.paint)
-                        nativeCanvas.restore()
-                    }
+                val y = layer.offsetYPx
+                if (cornerPx == null) {
+                    canvas.drawCircle(size.width / 2, size.height / 2 + y, size.minDimension / 2, layer.paint)
+                } else {
+                    canvas.drawRoundRect(0f, y, size.width, size.height + y, cornerPx, cornerPx, layer.paint)
                 }
             }
         }
+        drawContent()
     }
 }
 
@@ -433,8 +350,8 @@ internal fun BiliFloatingNavCircleButton(
 
     val shadowModifier = when (style.shadow) {
         BiliFloatingNavShadow.NONE -> Modifier
-        BiliFloatingNavShadow.SUBTLE -> Modifier.biliSurfaceShadow(elevated = false, shape = CircleShape)
-        BiliFloatingNavShadow.ELEVATED -> Modifier.biliSurfaceShadow(elevated = true, shape = CircleShape)
+        BiliFloatingNavShadow.SUBTLE -> Modifier.biliCircleShadow(elevated = false)
+        BiliFloatingNavShadow.ELEVATED -> Modifier.biliCircleShadow(elevated = true)
     }
 
     Box(
@@ -828,12 +745,7 @@ internal fun BiliInputField(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .biliSurfaceShadow(
-                cornerRadius = radius,
-                focused = focused,
-                subtle = true,
-                isError = isError
-            ),
+            .biliSurfaceShadow(cornerRadius = radius, subtle = true),
         shape = shape,
         color = resolvedBg,
         border = biliSurfaceBorder(colors = colors, focused = focused, isError = isError),

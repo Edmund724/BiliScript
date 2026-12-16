@@ -83,7 +83,6 @@ internal fun DraggableCompanionSheet(
     onDetentChange: (CompanionSheetDetent) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    @Suppress("UNUSED_PARAMETER") imeVisibleOverride: Boolean? = null,
     content: @Composable (requestFullSheet: () -> Unit) -> Unit
 ) {
     val colors = BiliScriptTheme.colors

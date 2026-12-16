@@ -460,9 +460,8 @@ class ReaderShellAndShareTest {
     }
 
     @Test
-    fun companionSheetDefaultHalfImeExpandScrimDismissAndNestedScrollProtection() {
+    fun companionSheetDefaultHalfHandleToggleScrimDismissAndNestedScrollProtection() {
         var dismissed = false
-        var imeVisible by mutableStateOf(false)
         var detent by mutableStateOf(CompanionSheetDetent.Half)
 
         composeRule.setContent {
@@ -471,8 +470,7 @@ class ReaderShellAndShareTest {
                     DraggableCompanionSheet(
                         detent = detent,
                         onDetentChange = { detent = it },
-                        onDismiss = { dismissed = true },
-                        imeVisibleOverride = imeVisible
+                        onDismiss = { dismissed = true }
                     ) { _ ->
                         val listState = rememberLazyListState()
                         LazyColumn(
@@ -512,11 +510,6 @@ class ReaderShellAndShareTest {
         assertFalse("Scrolling inside a long list must not dismiss the companion sheet", dismissed)
         assertEquals(CompanionSheetDetent.Half, detent)
 
-        // Opening IME keeps sheet in Half detent (no forced full-screen takeover); handle tap toggles Full <-> Half
-        imeVisible = true
-        composeRule.waitForIdle()
-        assertEquals(CompanionSheetDetent.Half, detent)
-
         composeRule.onNodeWithTag("companion_sheet_handle").performClick()
         composeRule.waitUntil(3_000) { detent == CompanionSheetDetent.Full }
         composeRule.waitForIdle()
@@ -524,7 +517,6 @@ class ReaderShellAndShareTest {
         assertEquals(800f, fullBounds.height.value, 24f)
 
         // Tap top handle to return to Half, then tap top scrim to dismiss
-        imeVisible = false
         composeRule.onNodeWithTag("companion_sheet_handle").performClick()
         composeRule.waitUntil(3_000) { detent == CompanionSheetDetent.Half }
         composeRule.waitForIdle()

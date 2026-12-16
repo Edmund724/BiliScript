@@ -538,11 +538,7 @@ private fun HomeOmniBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .biliSurfaceShadow(
-                    cornerRadius = 28.dp,
-                    focused = isFocused,
-                    isError = errorMessage != null
-                )
+                .biliSurfaceShadow(cornerRadius = 28.dp)
                 .clip(CircleShape)
                 .background(colors.card)
                 .border(
