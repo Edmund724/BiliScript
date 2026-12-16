@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.biliscript.android.BILI_REFERER
 import com.biliscript.android.BILI_USER_AGENT
 import com.biliscript.android.Ipv4FirstDns
+import com.biliscript.android.appBiliRequests
 import com.biliscript.android.belongsTo
 import com.biliscript.android.sharedHttpClient
 import kotlinx.coroutines.CoroutineScope
@@ -52,7 +53,7 @@ internal object BiliCoverImageLoader {
         override fun sizeOf(key: String, value: CachedCover): Int = value.byteCount.coerceAtLeast(1)
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(3))
     private val diskLock = Any()
     private var diskBytes: Long? = null
     private val inFlightLock = Any()
@@ -62,6 +63,7 @@ internal object BiliCoverImageLoader {
 
     private val defaultClient: OkHttpClient by lazy {
         sharedHttpClient.newBuilder()
+            .addInterceptor(appBiliRequests)
             .dns(Ipv4FirstDns(sharedHttpClient.dns))
             .cookieJar(CookieJar.NO_COOKIES)
             .followRedirects(false)

@@ -74,11 +74,12 @@ internal fun WatchHistoryScreen(
 ) {
     val scope = rememberCoroutineScope()
     val accountState by store.accountState.collectAsState()
+    val authenticatedMid = (accountState as? AuthAccountState.Authenticated)?.mid
 
     var keyword by rememberSaveable { mutableStateOf("") }
-    var items by remember { mutableStateOf<List<WatchHistoryItem>>(emptyList()) }
-    var cursor by remember { mutableStateOf<WatchHistoryCursor?>(null) }
-    var hasMore by remember { mutableStateOf(false) }
+    var items by remember(authenticatedMid) { mutableStateOf<List<WatchHistoryItem>>(emptyList()) }
+    var cursor by remember(authenticatedMid) { mutableStateOf<WatchHistoryCursor?>(null) }
+    var hasMore by remember(authenticatedMid) { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -88,9 +89,6 @@ internal fun WatchHistoryScreen(
 
     LaunchedEffect(authManager) {
         authManager.initialize()
-        if (authManager.hasStoredSession()) {
-            authManager.probeLiveAccount()
-        }
     }
 
     val launchOfficialLibrary = rememberOfficialLibraryLauncher(
@@ -99,14 +97,9 @@ internal fun WatchHistoryScreen(
         onError = { officialError = it }
     )
 
-    val authenticatedMid = (accountState as? AuthAccountState.Authenticated)?.mid
-
     LaunchedEffect(authenticatedMid) {
         if (authenticatedMid == null) {
             requestSeq++
-            items = emptyList()
-            cursor = null
-            hasMore = false
             loading = false
             loadingMore = false
             errorMessage = null
@@ -177,7 +170,7 @@ internal fun WatchHistoryScreen(
         onBack = onBack,
         onKeywordChange = { keyword = it },
         onRefresh = {
-            if (authenticatedMid != null && !loading) {
+            if (authenticatedMid != null && !loading && !loadingMore) {
                 reloadTick++
             }
         },

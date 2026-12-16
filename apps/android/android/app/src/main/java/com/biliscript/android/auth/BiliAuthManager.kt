@@ -8,6 +8,8 @@ import android.net.Uri
 import com.biliscript.android.BILI_ORIGIN
 import com.biliscript.android.BILI_REFERER
 import com.biliscript.android.BILI_USER_AGENT
+import com.biliscript.android.BILI_RISK_MESSAGE
+import com.biliscript.android.BiliRequests
 import com.biliscript.android.EXTRA_RESULT_BILI_JCT
 import com.biliscript.android.EXTRA_RESULT_BUVID3
 import com.biliscript.android.EXTRA_RESULT_BUVID4
@@ -214,7 +216,8 @@ internal class BiliAuthManager(
     context: Context,
     val credentialStore: BiliCredentialStore,
     client: OkHttpClient = OkHttpClient(),
-    private val clockMs: () -> Long = System::currentTimeMillis
+    private val clockMs: () -> Long = System::currentTimeMillis,
+    internal val requests: BiliRequests = BiliRequests()
 ) {
     private sealed interface NavProbeOutcome {
         data class Authenticated(val account: AuthAccountState.Authenticated) : NavProbeOutcome
@@ -225,11 +228,13 @@ internal class BiliAuthManager(
     internal val appContext: Context = context.applicationContext
     // 手动注入 Cookie 头的鉴权请求严禁自动跟随跳转，避免重定向导致凭据泄露。
     internal val secureClient: OkHttpClient = client.newBuilder()
+        .apply { interceptors().add(0, requests) }
         .followRedirects(false)
         .followSslRedirects(false)
         .cookieJar(CookieJar.NO_COOKIES)
         .build()
     private val refreshMutex = Mutex()
+    private var lastRefreshAttempt: Pair<Long, Long>? = null
     private val stateLock = Any()
     private val sessionEpoch = AtomicLong(0L)
     private val loaded = AtomicBoolean(false)
@@ -325,6 +330,7 @@ internal class BiliAuthManager(
                 val dataStatus = data.optInt("status", -1)
                 val callbackUrl = data.optString("url").trim().ifEmpty { null }
                 if (topStatus == 2 || dataStatus == 2) {
+                    requests.pause()
                     val safeUrl = callbackUrl?.takeIf(::isSafeOfficialHttpsUrl)
                     return@runCatching QrPollResult.RiskVerificationRequired(
                         verifyUrl = safeUrl,
@@ -350,6 +356,7 @@ internal class BiliAuthManager(
                                     callbackUrl.contains("security", ignoreCase = true)
                                 )
                             if (looksLikeRisk) {
+                                requests.pause()
                                 return@runCatching QrPollResult.RiskVerificationRequired(
                                     verifyUrl = callbackUrl?.takeIf(::isSafeOfficialHttpsUrl),
                                     message = "当前登录需完成 B 站二次安全验证，请按提示完成验证或改用官方网页登录。"
@@ -367,7 +374,8 @@ internal class BiliAuthManager(
             }
         }.getOrElse { error ->
             if (error is CancellationException) throw error
-            QrPollResult.Failed(error.message?.takeIf { it.isNotBlank() } ?: "网络异常，无法查询扫码状态。")
+            if (requests.paused) QrPollResult.RiskVerificationRequired(null, BILI_RISK_MESSAGE)
+            else QrPollResult.Failed(error.message?.takeIf { it.isNotBlank() } ?: "网络异常，无法查询扫码状态。")
         }
     }
 
@@ -422,7 +430,9 @@ internal class BiliAuthManager(
             initial
         }
 
+        requests.checkAllowed()
         val probed = probeNavOutcome(withBuvid)
+        requests.checkAllowed()
         if (rejectIfUnauthenticated && probed is NavProbeOutcome.Unauthenticated) {
             throw IllegalArgumentException("B 站登录凭据无效或已过期，请重新登录。")
         }
@@ -447,6 +457,7 @@ internal class BiliAuthManager(
                 error("登录状态已变更，请重试。")
             }
             sessionEpoch.incrementAndGet()
+            requests.invalidateSession()
             loaded.set(true)
             val persisted = credentialStore.save(candidate)
             cachedCredentials.set(persisted)
@@ -476,7 +487,8 @@ internal class BiliAuthManager(
 
     private fun probeNavOutcome(creds: BiliCredentials): NavProbeOutcome {
         val request = biliRequest(NAV_URL)
-            .header("Cookie", credentialStore.toCookieHeader(creds))
+            .header("Cookie", credentialStore.toCookieHeader(creds, forRefresh = false))
+            .cacheControl(okhttp3.CacheControl.Builder().noStore().build())
             .build()
         val json = runCatching {
             secureClient.newCall(request).execute().use { response ->
@@ -527,6 +539,7 @@ internal class BiliAuthManager(
             NavProbeOutcome.Unauthenticated -> {
                 if (!creds.refreshToken.isNullOrBlank()) {
                     val refreshed = ensureSessionFresh(force = true)
+                    if (requests.paused) return@withContext _accountState.value
                     if (refreshed is SessionRefreshResult.Refreshed) {
                         if (sessionEpoch.get() != epoch) return@withContext _accountState.value
                         when (val retried = probeNavOutcome(refreshed.credentials)) {
@@ -556,6 +569,7 @@ internal class BiliAuthManager(
                 val cleared = synchronized(stateLock) {
                     if (sessionEpoch.get() != epoch) return@synchronized false
                     sessionEpoch.incrementAndGet()
+                    requests.invalidateSession()
                     credentialStore.clear()
                     cachedCredentials.set(null)
                     _accountState.value = AuthAccountState.Anonymous
@@ -587,12 +601,17 @@ internal class BiliAuthManager(
             val refreshToken = creds.refreshToken?.takeIf { it.isNotBlank() }
                 ?: return@withContext SessionRefreshResult.NoRefreshToken
             val now = clockMs()
-            if (!force && creds.lastRefreshCheckMs > 0L && (now - creds.lastRefreshCheckMs) < REFRESH_CHECK_INTERVAL_MS) {
+            val lastAttempt = lastRefreshAttempt?.takeIf { it.first == epoch }?.second
+            val recentlyChecked = creds.lastRefreshCheckMs > 0L &&
+                now - creds.lastRefreshCheckMs in 0 until REFRESH_CHECK_INTERVAL_MS
+            val recentlyAttempted = lastAttempt != null && now - lastAttempt in 0 until 60_000L
+            if (!force && (recentlyChecked || recentlyAttempted)) {
                 return@withContext SessionRefreshResult.SkippedThrottled
             }
 
+            lastRefreshAttempt = epoch to now
             runCatching {
-                val cookieHeader = credentialStore.toCookieHeader(creds)
+                val cookieHeader = credentialStore.toCookieHeader(creds, forRefresh = true)
                 val infoUrl = "$COOKIE_INFO_URL?csrf=${URLEncoder.encode(creds.biliJct, "UTF-8")}"
                 val infoReq = biliRequest(infoUrl)
                     .header("Cookie", cookieHeader)
@@ -674,7 +693,7 @@ internal class BiliAuthManager(
                     .add("refresh_token", refreshToken)
                     .build()
                 val confirmReq = biliRequest(CONFIRM_REFRESH_URL)
-                    .header("Cookie", credentialStore.toCookieHeader(rotated))
+                    .header("Cookie", credentialStore.toCookieHeader(rotated, forRefresh = true))
                     .post(confirmBody)
                     .build()
                 secureClient.executeCancellable(confirmReq).use { resp ->
@@ -688,12 +707,14 @@ internal class BiliAuthManager(
                     if (sessionEpoch.get() != epoch) {
                         null
                     } else {
+                        requests.invalidateSession()
                         credentialStore.save(rotated).also { cachedCredentials.set(it) }
                     }
                 } ?: return@runCatching SessionRefreshResult.NotNeeded
                 SessionRefreshResult.Refreshed(saved)
             }.getOrElse { error ->
                 if (error is CancellationException) throw error
+                if (sessionEpoch.get() != epoch) return@getOrElse SessionRefreshResult.NotNeeded
                 SessionRefreshResult.Failed(error.message?.takeIf { it.isNotBlank() } ?: "自动续期失败。")
             }
         }
@@ -704,6 +725,7 @@ internal class BiliAuthManager(
     ) {
         synchronized(stateLock) {
             sessionEpoch.incrementAndGet()
+            requests.invalidateSession()
             loaded.set(true)
             credentialStore.clear()
             cachedCredentials.set(null)

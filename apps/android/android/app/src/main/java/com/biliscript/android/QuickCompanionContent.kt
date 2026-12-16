@@ -34,11 +34,14 @@ internal fun QuickCompanionContent(
 ) {
     val context = LocalContext.current
     var choices by remember { mutableStateOf<List<PlaybackChoice>?>(null) }
+    var stopped by remember { mutableStateOf(false) }
     LaunchedEffect(store) {
         val playback = context.readBiliPlayback()
         val matches = if (playback == null) emptyList() else store.resolvePlayback(playback)
         val current = context.readBiliPlayback()
-        if (current != playback) {
+        if (store.authManager.requests.paused) {
+            stopped = true
+        } else if (current != playback) {
             choices = emptyList()
         } else if (matches.size == 1) {
             onOpen(matches.single().input)
@@ -61,7 +64,11 @@ internal fun QuickCompanionContent(
     ) {
         item {
             Text(
-                if (candidates == null) "正在识别 B 站视频…" else "请选择正在播放的分集",
+                when {
+                    stopped -> "识别因 B 站风控停止，请恢复请求后重新打开伴读。"
+                    candidates == null -> "正在识别 B 站视频…"
+                    else -> "请选择正在播放的分集"
+                },
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.textPrimary
             )

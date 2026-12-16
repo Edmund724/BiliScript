@@ -88,9 +88,6 @@ internal fun MeTabScreen(
 
     LaunchedEffect(authManager) {
         authManager.initialize()
-        if (authManager.hasStoredSession()) {
-            authManager.probeLiveAccount()
-        }
     }
 
     val clearWebLauncher = rememberLauncherForActivityResult(

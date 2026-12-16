@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.libraryEntry
+import com.biliscript.android.RESULT_BILI_RISK
 import com.biliscript.android.libraryIntent
 import com.biliscript.android.model.PersonalFolderItem
 import com.biliscript.android.store.ReaderStore
@@ -86,6 +87,7 @@ internal fun rememberOfficialLibraryLauncher(
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        if (result.resultCode == RESULT_BILI_RISK) store.authManager.requests.pause()
         if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         val selectedVideo = result.data?.getStringExtra("video")?.takeIf { it.isNotBlank() }
             ?: return@rememberLauncherForActivityResult

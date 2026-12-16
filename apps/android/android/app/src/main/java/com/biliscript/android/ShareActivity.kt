@@ -169,6 +169,7 @@ class ShareActivity : ComponentActivity() {
                 fontSizeScale = settings.readerFontSizeScale
             ) {
                 SyncSystemBars(isDark = BiliScriptTheme.isDark)
+                BiliRiskDialog(app.authManager.requests)
                 CompositionLocalProvider(
                     LocalRequestNotificationPermission provides ::requestNotificationPermissionIfNeeded,
                     LocalReaderSessionObserver provides { updated ->

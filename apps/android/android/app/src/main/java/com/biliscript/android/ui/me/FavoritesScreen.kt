@@ -82,7 +82,6 @@ internal fun FavoritesScreen(
     var officialError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(authManager) {
         authManager.initialize()
-        if (authManager.hasStoredSession()) authManager.probeLiveAccount()
     }
     val launchOfficialLibrary = rememberOfficialLibraryLauncher(
         store = store,

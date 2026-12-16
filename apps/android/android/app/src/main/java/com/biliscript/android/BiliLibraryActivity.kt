@@ -90,6 +90,7 @@ internal const val EXTRA_RESULT_BUVID3 = "buvid3"
 internal const val EXTRA_RESULT_BUVID4 = "buvid4"
 
 internal const val OFFICIAL_H5_LOGIN_URL = "https://passport.bilibili.com/h5-app/passport/login"
+internal const val RESULT_BILI_RISK = android.app.Activity.RESULT_FIRST_USER
 
 internal fun libraryEntry(page: String?): Uri? = when (page) {
     "watchlater" -> Uri.parse("https://www.bilibili.com/watchlater/")
@@ -282,10 +283,25 @@ class BiliLibraryActivity : ComponentActivity() {
 
                 // 部分表单提交不会经过 shouldOverrideUrlLoading。
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    if (request.url.host.equals("api.bilibili.com", ignoreCase = true) &&
+                        request.method != "GET" && request.method != "HEAD" && request.method != "OPTIONS"
+                    ) return WebResourceResponse("text/plain", "UTF-8", null)
                     if (!request.isForMainFrame) return null
                     val allowed = if (isLoginMode) loginAllowedPage(request.url) else libraryPage(request.url)
                     if (allowed) return null
                     return WebResourceResponse("text/plain", "UTF-8", null)
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse
+                ) {
+                    if (errorResponse.statusCode != 412 && errorResponse.statusCode != 429) return
+                    val host = request.url.host.orEmpty()
+                    if (host != "bilibili.com" && !host.endsWith(".bilibili.com")) return
+                    loginHandedOff = true
+                    view.stopLoading()
+                    setResult(RESULT_BILI_RISK)
+                    finish()
                 }
 
                 override fun onPageFinished(view: WebView, url: String?) {
@@ -447,6 +463,7 @@ class BiliLibraryActivity : ComponentActivity() {
         view.evaluateJavascript(
             "(function(){try{return window.localStorage.getItem('ac_time_value');}catch(e){return null;}})()"
         ) { rawRefreshToken ->
+            if (isFinishing || isDestroyed) return@evaluateJavascript
             val refreshToken = decodeJsStringResult(rawRefreshToken)
             val resultIntent = Intent()
                 .putExtra(EXTRA_RESULT_SESSDATA, sessdata)

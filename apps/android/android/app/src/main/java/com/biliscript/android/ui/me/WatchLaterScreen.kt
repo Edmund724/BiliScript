@@ -57,9 +57,6 @@ internal fun WatchLaterScreen(
 
     LaunchedEffect(authManager) {
         authManager.initialize()
-        if (authManager.hasStoredSession()) {
-            authManager.probeLiveAccount()
-        }
     }
 
     val launchOfficialLibrary = rememberOfficialLibraryLauncher(
@@ -154,7 +151,7 @@ internal fun WatchLaterScreen(
         onBack = onBack,
         onKeywordChange = { keyword = it },
         onRefresh = {
-            if (authenticatedMid != null && !loading) {
+            if (authenticatedMid != null && !loading && !loadingMore) {
                 reloadTick++
             }
         },

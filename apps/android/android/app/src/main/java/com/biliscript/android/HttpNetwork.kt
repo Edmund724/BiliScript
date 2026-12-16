@@ -77,13 +77,13 @@ internal fun HttpUrl.belongsTo(domain: String) =
 
 private fun HttpUrl.isBiliSite() = belongsTo("bilibili.com") || belongsTo("hdslb.com")
 
-private fun HttpUrl.isMediaCdn() =
+internal fun HttpUrl.isMediaCdn() =
     belongsTo("bilivideo.com") || belongsTo("akamaized.net") ||
         (belongsTo("bilivideo.cn") && !belongsTo("mcdn.bilivideo.cn"))
 
 private fun HttpUrl.isShortLink() = isHttps && port == 443 && host in shortLinks
 
-private fun HttpUrl.isBiliRoute() = isBiliSite() || isShortLink()
+internal fun HttpUrl.isBiliRoute() = isBiliSite() || isShortLink()
 
 private fun HttpUrl.requireHttps(): HttpUrl {
     require(isHttps && username.isEmpty() && password.isEmpty())
@@ -128,9 +128,11 @@ private fun safeReferrer(value: String): String {
 internal class HttpNetwork(
     base: OkHttpClient,
     private val authCookies: (() -> Map<String, String>)? = null,
-    private val beforeBiliRequest: (suspend () -> Unit)? = null
+    private val beforeBiliRequest: (suspend () -> Unit)? = null,
+    private val requests: BiliRequests = BiliRequests()
 ) {
     private val client = base.newBuilder()
+        .apply { interceptors().add(0, requests) }
         .eventListenerFactory { call ->
             base.eventListenerFactory.create(call).takeUnless { it === EventListener.NONE }
                 ?: call.request().tag(LocalConnection::class.java) ?: EventListener.NONE
@@ -146,7 +148,8 @@ internal class HttpNetwork(
     internal suspend fun prepareRequest(options: JSONObject) {
         if (options.optString("credentials") != "include") return
         val url = options.optString("url").toHttpUrlOrNull() ?: return
-        if (!url.belongsTo("bilibili.com")) return
+        if (!url.isSessionRead(options.optString("method", "GET"))) return
+        requests.checkAllowed()
         val hook = beforeBiliRequest ?: return
         val timeoutMs = options.optLong("timeoutMs")
         val capMs = if (timeoutMs > 0L) minOf(timeoutMs, 10_000L) else 10_000L
@@ -169,8 +172,15 @@ internal class HttpNetwork(
         while (true) {
             val url = request.url
             if (audio) require(url.isMediaCdn())
+            if (url.isBiliRoute()) {
+                requests.checkAllowed()
+                require(request.method in publicReads ||
+                    (url.host == "index-translate.bilibili.com" && url.encodedPath == "/v1/chat/completions" &&
+                        request.method == "POST" && !include))
+            }
+            val session = hops == 0 && include && url.isSessionRead(request.method)
             if (include && url.belongsTo("bilibili.com")) {
-                cookies.initialize { send(exchange, it) }
+                cookies.initialize(session) { send(exchange, it) }
             }
             val outgoing = request.newBuilder().apply {
                 // Respect caller-provided User-Agent/Origin (e.g. Index-Translate on *.bilibili.com).
@@ -184,11 +194,11 @@ internal class HttpNetwork(
                     ) {
                         header("Origin", BILI_ORIGIN)
                     }
-                    if (include) cookies.header(url)?.let { header("Cookie", it) }
+                    if (include) cookies.header(url, session)?.let { header("Cookie", it) }
                 }
             }.build()
             val response = send(exchange, outgoing)
-            if (include && url.isBiliSite()) cookies.accept(url, response.headers)
+            if (include && !session && url.isBiliSite()) cookies.accept(url, response.headers)
             val location = response.header("Location")
             if (location == null || response.code !in redirects) return response
             if (shortLinksOnly && url.resolve(location)?.isShortLink() != true) return response
@@ -211,7 +221,7 @@ internal class HttpNetwork(
         return try {
             exchange.execute(proxied, request)
         } catch (e: IOException) {
-            if (e is SSLException || exchange.cancelled) throw e
+            if (e is SSLException || e is HttpFailure || requests.paused || exchange.cancelled) throw e
             exchange.execute(direct, request)
         }
     }

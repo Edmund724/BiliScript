@@ -2,6 +2,9 @@ package com.biliscript.android
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import okhttp3.Dns
 import okhttp3.Headers.Companion.headersOf
@@ -21,6 +24,9 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.UnknownHostException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 internal fun Request.reply(
     status: Int,
@@ -58,6 +64,125 @@ class HttpNetworkTest {
     private val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("proxy.test", 8443))
 
     @Test
+    fun publicReadsAndRedirectsDoNotUseAccountAndWritesAreBlocked() {
+        val requests = mutableListOf<Request>()
+        val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor {
+            val request = it.request()
+            requests += request
+            when (request.url.encodedPath) {
+                "/x/frontend/finger/spi" -> request.reply(200, """{"code":0,"data":{"b_3":"anon3","b_4":"anon4"}}""".toByteArray())
+                "/x/web-interface/view" -> request.reply(302, headers = arrayOf("Location", "/x/player/v2"))
+                else -> request.reply(200, """{"code":0}""".toByteArray())
+            }
+        }.build()
+        val network = HttpNetwork(client, authCookies = {
+            mapOf("SESSDATA" to "fixture", "bili_jct" to "write", "buvid3" to "account3", "buvid4" to "account4")
+        })
+        fun read(path: String, method: String = "GET") = HttpExchange().use {
+            it.open(network, JSONObject().put("url", "https://api.bilibili.com$path")
+                .put("method", method).put("credentials", "include"), null)
+        }
+        read("/x/web-interface/view")
+        assertFalse(requests.any { it.header("Cookie").orEmpty().contains("SESSDATA") })
+        read("/x/player/wbi/v2")
+        val cookie = requests.last().header("Cookie").orEmpty()
+        assertTrue(cookie.contains("SESSDATA=fixture"))
+        assertFalse(cookie.contains("bili_jct"))
+        assertTrue(runCatching { read("/x/web-interface/archive/like", "POST") }.isFailure)
+        assertFalse(requests.any { it.method == "POST" })
+    }
+
+    @Test
+    fun riskCodeStopsFallbackAndHistoryEvenWhenHttpSucceeded() {
+        val server = ScriptedServer({ reply(200, """{"code":-352}""".toByteArray()) })
+        val initial = runCatching { server.request("https://api.bilibili.com/x/player/wbi/v2") }
+        assertEquals(BILI_RISK_MESSAGE, initial.exceptionOrNull()?.message)
+        val fallback = runCatching { server.request("https://api.bilibili.com/x/player/v2") }
+        val history = runCatching { server.request("https://api.bilibili.com/x/web-interface/history/cursor") }
+        assertTrue(fallback.exceptionOrNull()?.message.orEmpty().contains("风控"))
+        assertTrue(history.isFailure)
+        assertEquals(1, server.requests.size)
+    }
+
+    @Test
+    fun riskInterruptsStreamingReadsAndRequiresExplicitResume() {
+        val requests = BiliRequests()
+        val server = ScriptedServer(
+            { reply(200, ByteArray(2 * 1024 * 1024)) },
+            { reply(429) },
+            { reply(200) }
+        )
+        val network = HttpNetwork(server.client, requests = requests)
+        fun options(path: String) = JSONObject().put("url", "https://api.bilibili.com$path")
+        val video = options("/x/web-interface/view")
+        HttpExchange().use { stream ->
+            stream.open(network, options("/x/v2/dm/web/seg.so"), null)
+            val refusal = runCatching { HttpExchange().use { it.open(network, video, null) } }
+            assertEquals(BILI_RISK_MESSAGE, refusal.exceptionOrNull()?.message)
+            assertTrue(requests.notice.value)
+            assertTrue(runCatching { stream.read() }.isFailure)
+        }
+        requests.dismiss()
+        assertTrue(runCatching { HttpExchange().use { it.open(network, video, null) } }.isFailure)
+        assertEquals(2, server.requests.size)
+        requests.resume()
+        val head = HttpExchange().use { it.open(network, video, null) }
+        assertEquals(200, JSONObject(head).getInt("status"))
+    }
+
+    @Test
+    fun signedSubtitleListsReuseResultsOnlyWithinTheCurrentSession() {
+        val calls = mutableListOf<String>()
+        val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor {
+            val request = it.request()
+            calls += request.url.queryParameter("wts").orEmpty()
+            request.reply(200, """{"code":0,"data":{"cid":7}}""".toByteArray())
+        }.build()
+        var session = "one"
+        val network = HttpNetwork(client, authCookies = {
+            mapOf("SESSDATA" to session, "buvid3" to "a", "buvid4" to "b")
+        })
+        fun read(stamp: Int) = HttpExchange().use {
+            val url = "https://api.bilibili.com/x/player/wbi/v2?cid=7&wts=$stamp&w_rid=s$stamp"
+            it.open(network, JSONObject().put("url", url).put("credentials", "include"), null)
+            JSONObject(String(it.read()!!)).getJSONObject("data").getInt("cid")
+        }
+        assertEquals(7, read(1))
+        assertEquals(7, read(2))
+        session = "two"
+        assertEquals(7, read(3))
+        assertEquals(listOf("1", "3"), calls)
+    }
+
+    @Test
+    fun parallelReadsShareIdenticalResultsAndLimitActiveApiCalls() = runBlocking {
+        val active = AtomicInteger()
+        val peak = AtomicInteger()
+        val total = AtomicInteger()
+        val firstBatch = CountDownLatch(3)
+        val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor {
+            total.incrementAndGet()
+            peak.accumulateAndGet(active.incrementAndGet(), ::maxOf)
+            firstBatch.countDown()
+            check(firstBatch.await(5, TimeUnit.SECONDS))
+            active.decrementAndGet()
+            it.request().reply(200, """{"code":0,"data":{"title":"视频"}}""".toByteArray())
+        }.build()
+        val network = HttpNetwork(client)
+        fun read(id: Int) = async(Dispatchers.IO) {
+            HttpExchange().use {
+                val url = "https://api.bilibili.com/x/web-interface/view?aid=$id"
+                it.open(network, JSONObject().put("url", url), null)
+                JSONObject(String(it.read()!!)).getJSONObject("data").getString("title")
+            }
+        }
+        val titles = awaitAll(read(1), read(1), read(2), read(3), read(4), read(5))
+        assertEquals(listOf("视频", "视频", "视频", "视频", "视频", "视频"), titles)
+        assertEquals(5, total.get())
+        assertEquals(3, peak.get())
+    }
+
+    @Test
     fun ipv4FirstRetainsIpv6AndTheResolverOrderWithinEachFamily() {
         val ipv4 = InetAddress.getByName("192.0.2.1")
         val ipv6 = InetAddress.getByName("2001:db8::1")
@@ -91,7 +216,7 @@ class HttpNetworkTest {
     @Test
     fun http412StopsProxiedAndDirectRequestsWithoutRetry() {
         val proxied = ScriptedServer({ reply(412) }, { reply(412) }, proxy = proxy)
-        assertEquals(412, proxied.request("https://bili2233.cn/link").getInt("status"))
+        assertEquals(BILI_RISK_MESSAGE, runCatching { proxied.request("https://bili2233.cn/link") }.exceptionOrNull()?.message)
         assertEquals(1, proxied.requests.size)
         assertEquals(412, proxied.request("https://api.bilibili.com.example.org/").getInt("status"))
         assertEquals(2, proxied.requests.size)
@@ -100,7 +225,7 @@ class HttpNetworkTest {
         assertNull(proxied.requests.last().header("Origin"))
         assertNull(proxied.requests.last().header("User-Agent"))
         val direct = ScriptedServer({ reply(412) })
-        assertEquals(412, direct.request("https://api.bilibili.com/").getInt("status"))
+        assertEquals(BILI_RISK_MESSAGE, runCatching { direct.request("https://api.bilibili.com/") }.exceptionOrNull()?.message)
         assertEquals(1, direct.requests.size)
     }
 
@@ -203,6 +328,7 @@ class HttpNetworkTest {
         // Non-bilibili or credentials=omit must not invoke hook.
         network.prepareRequest(JSONObject().put("url", "https://api.bilibili.com/x/web-interface/nav").put("credentials", "omit"))
         network.prepareRequest(JSONObject().put("url", "https://example.org/data").put("credentials", "include"))
+        network.prepareRequest(JSONObject().put("url", "https://api.bilibili.com/x/web-interface/view").put("credentials", "include"))
         assertEquals(0, hookCalls)
 
         // Included bilibili.com URL invokes hook and aborts cleanly on timeoutMs cap.

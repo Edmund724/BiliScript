@@ -105,8 +105,9 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
     constructor(
         client: OkHttpClient = sharedHttpClient,
         authCookies: (() -> Map<String, String>)? = null,
-        beforeBiliRequest: (suspend () -> Unit)? = null
-    ) : this(HttpNetwork(client, authCookies = authCookies, beforeBiliRequest = beforeBiliRequest))
+        beforeBiliRequest: (suspend () -> Unit)? = null,
+        requests: BiliRequests = BiliRequests()
+    ) : this(HttpNetwork(client, authCookies, beforeBiliRequest, requests))
 
     private val active = ConcurrentHashMap<String, HttpExchange>()
     private var nextId = 0L

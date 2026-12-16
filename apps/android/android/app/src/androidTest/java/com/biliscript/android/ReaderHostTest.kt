@@ -467,6 +467,7 @@ class ReaderHostTest {
             val snapshot = open("av43")
             assertEquals(snapshot, next.await())
             assertEquals("error", snapshot.clip().getString("subtitleFetchState"))
+            assertFalse(server.referrers.containsKey("/x/player/v2"))
             assertFalse(snapshot.json.contains("private="))
             assertTrue(runCatching { loadSubtitles(snapshot.clipKey) }.isFailure)
         }

@@ -11,7 +11,7 @@ internal class AnonymousCookies(
     private val authCookies: (() -> Map<String, String>)? = null
 ) {
     private val allowed = setOf("buvid3", "buvid4", "bili_ticket")
-    private val authAllowed = setOf("SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "buvid3", "buvid4")
+    private val authAllowed = setOf("SESSDATA", "DedeUserID", "buvid3", "buvid4")
     private val values = mutableMapOf<String, Cookie>()
 
     private fun activeAuthCookies(): Map<String, String> {
@@ -28,9 +28,9 @@ internal class AnonymousCookies(
     }
 
     @Synchronized
-    fun initialize(send: (Request) -> Response) {
+    fun initialize(session: Boolean, send: (Request) -> Response) {
         removeExpired()
-        val auth = activeAuthCookies()
+        val auth = if (session) activeAuthCookies() else emptyMap()
         val hasBuvid3 = values.containsKey("buvid3") || auth.containsKey("buvid3")
         val hasBuvid4 = values.containsKey("buvid4") || auth.containsKey("buvid4")
         if (hasBuvid3 && hasBuvid4) return
@@ -70,24 +70,16 @@ internal class AnonymousCookies(
     }
 
     @Synchronized
-    fun header(url: HttpUrl): String? {
+    fun header(url: HttpUrl, session: Boolean): String? {
         removeExpired()
+        val auth = if (session) activeAuthCookies() else emptyMap()
         val merged = LinkedHashMap<String, String>()
         for (cookie in values.values) {
-            if (cookie.matches(url)) {
+            if (cookie.matches(url) && (auth.isEmpty() || cookie.name != "bili_ticket")) {
                 merged[cookie.name] = cookie.value
             }
         }
-        if (url.belongsTo("bilibili.com")) {
-            val auth = activeAuthCookies()
-            for ((name, value) in auth) {
-                if (name == "buvid3" || name == "buvid4") {
-                    merged.putIfAbsent(name, value)
-                } else {
-                    merged[name] = value
-                }
-            }
-        }
+        merged.putAll(auth)
         if (merged.isEmpty()) return null
         return merged.entries.joinToString("; ") { (name, value) -> "$name=$value" }
     }

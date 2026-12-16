@@ -58,9 +58,6 @@ internal fun AccountStatusCard(
 
     LaunchedEffect(authManager) {
         authManager.initialize()
-        if (authManager.hasStoredSession()) {
-            authManager.probeLiveAccount()
-        }
     }
 
     val clearWebLauncher = rememberLauncherForActivityResult(

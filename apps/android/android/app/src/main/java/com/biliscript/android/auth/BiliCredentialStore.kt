@@ -196,20 +196,22 @@ internal class BiliCredentialStore(
         storage.deleteCredential(CREDENTIAL_KEY)
     }
 
-    fun toCookieMap(credentials: BiliCredentials? = read()): Map<String, String> {
+    fun toCookieMap(credentials: BiliCredentials?, forRefresh: Boolean = false): Map<String, String> {
         val active = credentials ?: return emptyMap()
         val cookies = LinkedHashMap<String, String>()
         active.buvid3?.takeIf { it.isNotBlank() }?.let { cookies["buvid3"] = it }
         active.buvid4?.takeIf { it.isNotBlank() }?.let { cookies["buvid4"] = it }
         cookies["SESSDATA"] = active.sessdata
-        cookies["bili_jct"] = active.biliJct
         cookies["DedeUserID"] = active.dedeUserId
-        active.dedeUserIdCkMd5?.takeIf { it.isNotBlank() }?.let { cookies["DedeUserID__ckMd5"] = it }
+        if (forRefresh) {
+            cookies["bili_jct"] = active.biliJct
+            active.dedeUserIdCkMd5?.takeIf { it.isNotBlank() }?.let { cookies["DedeUserID__ckMd5"] = it }
+        }
         return cookies
     }
 
-    fun toCookieHeader(credentials: BiliCredentials? = read()): String =
-        toCookieMap(credentials).entries.joinToString("; ") { (k, v) -> "$k=$v" }
+    fun toCookieHeader(credentials: BiliCredentials, forRefresh: Boolean): String =
+        toCookieMap(credentials, forRefresh).entries.joinToString("; ") { (k, v) -> "$k=$v" }
 
     private fun serializeJson(c: BiliCredentials): String = JSONObject()
         .put("sessdata", c.sessdata)

@@ -14,6 +14,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,12 +38,15 @@ import com.biliscript.android.ui.reader.applyResponsiveOrientation
 import com.biliscript.android.ui.home.BiliCoverImageLoader
 import com.biliscript.android.ui.richmedia.RichMediaSandboxEngine
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliConfirmDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.atomic.AtomicLong
+
+internal val appBiliRequests by lazy { BiliRequests() }
 
 class ReaderApplication : Application() {
     override fun onTrimMemory(level: Int) {
@@ -58,14 +62,16 @@ class ReaderApplication : Application() {
     internal val authManager by lazy {
         BiliAuthManager(
             context = this,
-            credentialStore = BiliCredentialStore(storage)
+            credentialStore = BiliCredentialStore(storage),
+            requests = appBiliRequests
         )
     }
     internal val reader by lazy {
         val http = if (isMainProcess()) {
             NativeHttp(
                 authCookies = authManager::currentAuthCookies,
-                beforeBiliRequest = { authManager.ensureSessionFresh() }
+                beforeBiliRequest = { authManager.ensureSessionFresh() },
+                requests = authManager.requests
             )
         } else {
             NativeHttp()
@@ -92,6 +98,19 @@ class ReaderApplication : Application() {
         }
     internal val windowCoordinator by lazy { WindowCoordinator() }
     internal val navigation = Mutex()
+}
+
+@Composable
+internal fun BiliRiskDialog(requests: BiliRequests) {
+    val visible by requests.notice.collectAsState()
+    if (visible) BiliConfirmDialog(
+        title = "已暂停 B 站请求",
+        message = "B 站触发风控或限制了请求频率。请稍后或完成官方验证后再恢复，并重新执行刚才的操作。",
+        confirmLabel = "恢复请求",
+        dismissLabel = "保持暂停",
+        onConfirm = requests::resume,
+        onDismiss = requests::dismiss
+    )
 }
 
 open class MainActivity : ComponentActivity() {
@@ -170,9 +189,6 @@ open class MainActivity : ComponentActivity() {
                 store.refreshSettings()
                 launch(Dispatchers.IO) {
                     app.authManager.initialize()
-                    if (app.authManager.hasStoredSession()) {
-                        runCatching { app.authManager.ensureSessionFresh() }
-                    }
                 }
             }
 
@@ -182,6 +198,7 @@ open class MainActivity : ComponentActivity() {
                 fontSizeScale = settings.readerFontSizeScale
             ) {
                 SyncSystemBars(isDark = BiliScriptTheme.isDark)
+                BiliRiskDialog(app.authManager.requests)
                 CompositionLocalProvider(
                     LocalRequestNotificationPermission provides ::requestNotificationPermissionIfNeeded,
                     LocalReaderSessionObserver provides { session ->

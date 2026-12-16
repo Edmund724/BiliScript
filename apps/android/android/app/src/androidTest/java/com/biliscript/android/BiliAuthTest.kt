@@ -240,6 +240,8 @@ class BiliAuthTest {
             assertNull(credStore.read())
 
             pollMode = "ok"
+            assertTrue(manager.pollQrCode("key-2") is QrPollResult.RiskVerificationRequired)
+            manager.requests.resume()
             val ok = manager.pollQrCode("key-2")
             assertTrue(ok is QrPollResult.Authenticated)
             val auth = ok as QrPollResult.Authenticated
@@ -370,6 +372,7 @@ class BiliAuthTest {
         val db = newDatabase()
         val sessdata = "logged%2Cin%2Csessdata"
         var wbiCookieHeader = ""
+        val requestedPaths = CopyOnWriteArrayList<String>()
         var wbiUserAgentHeader = ""
         var wbiOriginHeader = ""
         var wbiQueryWrid: String? = null
@@ -379,16 +382,21 @@ class BiliAuthTest {
         var wbiQueryDmImgList: String? = null
 
         val client = scriptedClient { req ->
+            requestedPaths += req.url.encodedPath
             when (req.url.host) {
                 "api.bilibili.com" -> when (req.url.encodedPath) {
+                    "/x/frontend/finger/spi" -> req.reply(200, """{"code":0,"data":{"b_3":"anon3","b_4":"anon4"}}""".toByteArray())
                     "/x/web-interface/nav" -> req.reply(
                         200,
                         """{"code":0,"data":{"isLogin":true,"mid":5566,"uname":"已登录读者","face":"https://i0.hdslb.com/a.png","wbi_img":{"img_url":"https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png","sub_url":"https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"}}}""".toByteArray()
                     )
-                    "/x/web-interface/view" -> req.reply(
-                        200,
-                        """{"code":0,"data":{"aid":42,"bvid":"BV1mAam6tEL8","title":"登录态 AI 字幕","owner":{"name":"作者"},"desc":"","pages":[{"page":1,"part":"P1","cid":101,"duration":60}]}}""".toByteArray()
-                    )
+                    "/x/web-interface/view" -> {
+                        assertEquals("buvid3=anon3; buvid4=anon4", req.header("Cookie"))
+                        req.reply(
+                            200,
+                            """{"code":0,"data":{"aid":42,"bvid":"BV1mAam6tEL8","title":"登录态 AI 字幕","owner":{"name":"作者"},"desc":"","pages":[{"page":1,"part":"P1","cid":101,"duration":60}]}}""".toByteArray()
+                        )
+                    }
                     "/x/tag/archive/tags" -> req.reply(200, """{"code":0,"data":[]}""".toByteArray())
                     "/x/player/wbi/v2" -> {
                         wbiCookieHeader = req.header("Cookie").orEmpty()
@@ -442,7 +450,8 @@ class BiliAuthTest {
         val http = NativeHttp(
             client = client,
             authCookies = manager::currentAuthCookies,
-            beforeBiliRequest = { manager.ensureSessionFresh() }
+            beforeBiliRequest = { manager.ensureSessionFresh() },
+            requests = manager.requests
         )
         val host = ReaderHost(context, storage, http)
         val store = ReaderStore(context, host, UiBootstrapPrefs(context), authManager = manager)
@@ -459,7 +468,8 @@ class BiliAuthTest {
 
             // Verify Cookie header preserved raw %2C and /x/player/wbi/v2 carried browser headers + WBI signature params.
             assertTrue(wbiCookieHeader.contains("SESSDATA=$sessdata"))
-            assertTrue(wbiCookieHeader.contains("bili_jct=live_jct"))
+            assertFalse(wbiCookieHeader.contains("bili_jct"))
+            assertTrue(wbiCookieHeader.contains("buvid3=live_b3"))
             assertTrue(wbiCookieHeader.contains("DedeUserID=5566"))
             assertEquals(BILI_USER_AGENT, wbiUserAgentHeader)
             assertEquals(BILI_ORIGIN, wbiOriginHeader)
@@ -482,6 +492,9 @@ class BiliAuthTest {
             val folder = PersonalFolderItem("42", "技术", 1, "created_folder")
             val preview = store.queryFolderPreview(folder).getOrThrow().single()
             assertEquals("//i0.hdslb.com/fav.jpg", preview.coverUrl)
+            assertEquals(1, requestedPaths.count { it == "/x/web-interface/nav" })
+            assertEquals(1, requestedPaths.count { it == "/x/player/wbi/v2" })
+            assertFalse(requestedPaths.contains("/x/web-interface/history/cursor"))
             val history = store.queryWatchHistoryPage().getOrThrow().items.single()
             assertEquals("//i0.hdslb.com/history.jpg", history.coverUrl)
             assertEquals(35, history.progressSec)
