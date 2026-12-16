@@ -255,6 +255,20 @@
     filter: none;
   }
 
+  @starting-style {
+    .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-original {
+      opacity: 1;
+      transform: scale(1);
+      filter: none;
+    }
+
+    .is-copied > .biliscript-copy-icon-stack > .biliscript-copy-icon-check {
+      opacity: 0;
+      transform: scale(0.55);
+      filter: blur(var(--biliscript-motion-blur-transient, 0px));
+    }
+  }
+
   .is-copy-sweeping {
     position: relative;
     overflow: hidden;

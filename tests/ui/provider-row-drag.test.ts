@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { wireProviderRowDrag } from "../../packages/reader/src/ui/provider-row-drag.js";
 
@@ -82,6 +82,10 @@ function makeHarness(options: { withSmartRow?: boolean; order?: string[] } = {})
     dragging: () => list.querySelector(".search-provider-row-dragging") !== null
   };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   resetModuleState();
@@ -191,7 +195,11 @@ describe("wireProviderRowDrag：回滚与失败静默（spec §6.10 / §12.3 写
     const harness = makeHarness();
 
     harness.handles.a.dispatchEvent(pointer("pointerdown", 20));
+    vi.useFakeTimers();
+    harness.handles.a.dispatchEvent(pointer("pointermove", 110));
     harness.handles.a.dispatchEvent(pointer("pointermove", 70));
+    expect(harness.ids()).toEqual(["search_a", "search_b", "search_c"]);
+    vi.advanceTimersToNextFrame();
     expect(harness.ids()).toEqual(["search_b", "search_a", "search_c"]);
     harness.handles.a.dispatchEvent(pointer("pointercancel", 70));
 

@@ -21,6 +21,8 @@ interface DragSession {
   row: HTMLElement;
   pointerId: number;
   startY: number;
+  latestY: number;
+  frame: number | null;
   dragging: boolean;
   originalOrder: string[];
 }
@@ -93,6 +95,10 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
   function end(commit: boolean): void {
     const current = session;
     if (!current) return;
+    if (current.frame !== null) {
+      boundDragWin?.cancelAnimationFrame(current.frame);
+      if (commit) moveTo(current, current.latestY);
+    }
     session = null;
     detachActiveListeners();
     current.row.classList.remove(DRAGGING_CLASS);
@@ -149,6 +155,8 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
       row,
       pointerId: event.pointerId,
       startY: event.clientY,
+      latestY: event.clientY,
+      frame: null,
       dragging: false,
       originalOrder: recordIds()
     };
@@ -173,7 +181,12 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
       } catch {}
       current.row.classList.add(DRAGGING_CLASS);
     }
-    moveTo(current, event.clientY);
+    current.latestY = event.clientY;
+    if (current.frame !== null || !boundDragWin) return;
+    current.frame = boundDragWin.requestAnimationFrame(() => {
+      current.frame = null;
+      if (session === current) moveTo(current, current.latestY);
+    });
   };
 
   const onPointerUp = (event: PointerEvent): void => {

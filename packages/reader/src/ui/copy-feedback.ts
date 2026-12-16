@@ -73,7 +73,7 @@ function hasNonWhitespaceText(node: HTMLElement): boolean {
 function ensureDualIconStack(
   btn: HTMLElement,
   originalSvg: string
-): { stack: HTMLElement; created: boolean } {
+): void {
   const trimmedOriginal = originalSvg.trim();
   const existingStack = findDirectChildByClass(btn, COPY_ICON_STACK_CLASS);
   if (existingStack) {
@@ -86,7 +86,7 @@ function ensureDualIconStack(
           originalLayer.innerHTML = trimmedOriginal;
         }
       }
-      return { stack: existingStack, created: false };
+      return;
     }
     existingStack.remove();
   }
@@ -114,8 +114,6 @@ function ensureDualIconStack(
   } else {
     btn.insertBefore(stack, btn.firstChild);
   }
-
-  return { stack, created: true };
 }
 
 export function flashCopySweep(
@@ -128,11 +126,13 @@ export function flashCopySweep(
   const existing = sweepStates.get(target);
   if (existing) {
     globalThis.clearTimeout(existing.timer);
+    for (const animation of target.getAnimations?.({ subtree: true }) ?? []) {
+      if (!("animationName" in animation)) continue;
+      if (animation.animationName !== "biliscript-copy-sweep" && animation.animationName !== "biliscript-copy-sweep-flat") continue;
+      if ((animation.effect as KeyframeEffect | null)?.target === target) animation.currentTime = 0;
+    }
   }
   const durationMs = options.durationMs ?? DEFAULT_COPY_SWEEP_MS;
-
-  target.classList.remove(COPY_SWEEP_CLASS);
-  void target.offsetWidth;
   target.classList.add(COPY_SWEEP_CLASS);
 
   const timer = globalThis.setTimeout(() => {
@@ -161,11 +161,8 @@ export function flashCopySuccess(
     sweepTarget
   } = options;
 
-  const { stack, created } = ensureDualIconStack(btn, originalSvg);
+  ensureDualIconStack(btn, originalSvg);
   btn.classList.remove("is-copy-failed");
-  if (created) {
-    void stack.offsetWidth;
-  }
 
   btn.setAttribute("aria-label", copiedLabel);
   btn.setAttribute("title", copiedLabel);

@@ -34,7 +34,6 @@ import {
 } from "@biliscript/reader/ui/collapsible-motion";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
-import { isPanelResizing, prefersReducedMotion } from "@biliscript/reader/ui/spring-motion";
 
 export const ENABLE_AGENT_BRIDGE_STORAGE_KEY = "enableAgentBridge";
 
@@ -143,7 +142,6 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     toggleBtn: HTMLButtonElement;
     badge: HTMLSpanElement;
     expandBtn: HTMLButtonElement;
-    body: HTMLElement;
     content: HTMLElement;
     collapsible: CollapsibleController;
   } | null = null;
@@ -362,12 +360,9 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     return false;
   }
 
-  function ensureShell(container: HTMLElement, doc: Document): {
-    created: boolean;
-    parts: NonNullable<typeof shell>;
-  } {
+  function ensureShell(container: HTMLElement, doc: Document): NonNullable<typeof shell> {
     if (shell && shell.doc === doc && shell.accordion.parentElement === container) {
-      return { created: false, parts: shell };
+      return shell;
     }
     destroyShell();
     container.innerHTML = "";
@@ -446,11 +441,10 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       toggleBtn,
       badge,
       expandBtn,
-      body,
       content,
       collapsible
     };
-    return { created: true, parts: shell };
+    return shell;
   }
 
   function render(): void {
@@ -467,20 +461,8 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       container.hidden = true;
       return;
     }
-    const wasHidden = container.hidden;
     container.hidden = false;
-
-    const { created, parts } = ensureShell(container, doc);
-    if (
-      created &&
-      wasHidden &&
-      container.isConnected &&
-      !prefersReducedMotion(parts.body) &&
-      !isPanelResizing(parts.body)
-    ) {
-      void parts.body.offsetHeight;
-    }
-
+    const parts = ensureShell(container, doc);
     const selectedNames = getSelectedEnabledServers();
     const totalTools = getSelectedToolCount(selectedNames);
     const isActive = prefs.enabled && (!bridgeChecked || bridgeConnected) && (snapshot === null || selectedNames.length > 0);

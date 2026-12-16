@@ -3416,6 +3416,14 @@
       visibility 0s linear 0s;
   }
 
+  @starting-style {
+    .chat-mcp-body[data-expanded="true"] {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      visibility: hidden;
+    }
+  }
+
   .chat-tools-note-presets-inner,
   .chat-mcp-body-inner {
     min-height: 0;
