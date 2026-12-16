@@ -1,13 +1,19 @@
 import { parseArgs as parseNodeArgs } from "node:util";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const DEFAULT_PACKAGE = "com.biliscript.android";
 const DEFAULT_RUNNER = `${DEFAULT_PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner`;
 const DEFAULT_IDLE_TIMEOUT_SEC = 90;
 const DEFAULT_LOAD_LIMIT = 12;
+const TEST_AVD = "test_phone_37";
+const BOOT_TIMEOUT_MS = 180_000;
 
 export function parseArgs(argv) {
   const options = {
@@ -67,39 +73,42 @@ export function parseArgs(argv) {
   };
 }
 
-export function resolveAdbBinary(
-  env = process.env,
-  platform = process.platform,
-  existsFn = existsSync
-) {
-  const exe = platform === "win32" ? "adb.exe" : "adb";
+function resolveSdkTool(directory, name, env, platform, existsFn) {
+  const exe = platform === "win32" ? `${name}.exe` : name;
   for (const key of ["ANDROID_HOME", "ANDROID_SDK_ROOT"]) {
     const root = env[key];
     if (!root) continue;
-    const candidate = join(root, "platform-tools", exe);
+    const candidate = join(root, directory, exe);
     if (existsFn(candidate)) return candidate;
   }
   return exe;
+}
+
+export function resolveAdbBinary(env = process.env, platform = process.platform, existsFn = existsSync) {
+  return resolveSdkTool("platform-tools", "adb", env, platform, existsFn);
 }
 
 export function parseAdbDevices(stdout) {
   const online = [];
   const offline = [];
   const unauthorized = [];
+  const transports = new Map();
   for (const rawLine of stdout.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith("List of devices") || line.startsWith("*")) continue;
     const parts = line.split(/\s+/);
     if (parts.length < 2) continue;
     const [serial, state] = parts;
+    const transport = /\btransport_id:(\d+)\b/.exec(line);
+    if (transport) transports.set(serial, transport[1]);
     if (state === "device") online.push(serial);
     else if (state === "offline") offline.push(serial);
     else if (state === "unauthorized") unauthorized.push(serial);
   }
-  return { online, offline, unauthorized };
+  return { online, offline, unauthorized, transports };
 }
 
-export function selectDeviceSerial(devices, requestedSerial = null) {
+export function selectDeviceSerial(devices, requestedSerial, readAvdName) {
   if (requestedSerial) {
     if (devices.online.includes(requestedSerial)) return requestedSerial;
     if (devices.offline.includes(requestedSerial)) {
@@ -110,12 +119,9 @@ export function selectDeviceSerial(devices, requestedSerial = null) {
     }
     throw new Error(`未检测到目标设备 ${requestedSerial}（当前在线: ${devices.online.join(", ") || "无"}）。`);
   }
-  if (devices.online.length === 1) return devices.online[0];
-  if (devices.online.length === 0) {
-    const extra = devices.offline.length > 0 ? `（发现 offline 设备: ${devices.offline.join(", ")}）` : "";
-    throw new Error(`未检测到在线 Android 设备${extra}，请先以持久守护模式启动模拟器。`);
-  }
-  throw new Error(`检测到多台在线设备（${devices.online.join(", ")}），请通过 --serial 指定唯一目标。`);
+  const matches = devices.online.filter(serial => /^emulator-\d+$/.test(serial) && readAvdName(serial) === TEST_AVD);
+  if (matches.length > 1) throw new Error(`发现多个 ${TEST_AVD}（${matches.join(", ")}），请用 --serial 指定设备。`);
+  return matches[0] ?? null;
 }
 
 export function normalizeTestClasses(rawClasses, defaultPackage = DEFAULT_PACKAGE) {
@@ -405,7 +411,7 @@ function printHelp() {
       "Usage: node apps/android/scripts/run-android-tests.mjs [options]",
       "",
       "Options:",
-      "  --serial <id>           指定目标 adb 设备（仅连接一台在线设备时自动选择）",
+      "  --serial <id>           必填，指定测试设备的 adb 序列号",
       "  --classes <A,B,...>     指定一个或多个测试类/方法，支持逗号或空格分隔（短类名自动补全前缀；PowerShell 逗号请加单引号）",
       "  --arg <key=value>       追加 am instrument -e 参数（可重复，如 --arg readerService=denied）",
       "  --install               运行前安装 app-debug.apk 与 app-debug-androidTest.apk",
@@ -433,6 +439,14 @@ async function runCli(argv) {
   const devices = parseAdbDevices(devicesRes.stdout || "");
   const serial = selectDeviceSerial(devices, options.serial);
   process.stdout.write(`[android-test] target=${serial} adb=${adb}\n`);
+
+  // 覆盖安装会终止正在运行的仪器测试，包含从其他工作树启动的任务。
+  const active = runAdbSync(adb, [
+    "-s", serial, "shell", `dumpsys activity | grep -F ActiveInstrumentation | grep -Fc '${DEFAULT_PACKAGE}.test/'`
+  ], 15_000);
+  if (active.stdout?.trim() !== "0" || active.status !== 1) {
+    throw new Error(`设备 ${serial} 正在运行仪器测试或无法确认空闲，请检查设备后重试。`);
+  }
 
   if (!options.skipHealth) {
     const healthRes = runAdbSync(

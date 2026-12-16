@@ -90,20 +90,31 @@ describe("run-android-tests helpers", () => {
     expect(resolveAdbBinary({}, "linux", () => false)).toBe("adb");
   });
 
-  it("selects a single online device and rejects offline or ambiguous states", () => {
-    const single = parseAdbDevices(
-      "* daemon started successfully\nList of devices attached\nemulator-5554\tdevice\n"
+  it("matches the exact automation AVD regardless of device order and console port", () => {
+    const devices = parseAdbDevices(
+      "* daemon started successfully\nList of devices attached\nemulator-5556 device transport_id:1\nUSB device transport_id:2\nemulator-5602 device transport_id:9\n"
     );
-    expect(selectDeviceSerial(single)).toBe("emulator-5554");
+    const names = new Map([["emulator-5556", "medium_phone_37"], ["emulator-5602", "test_phone_37"]]);
+    expect(selectDeviceSerial(devices, null, serial => names.get(serial))).toBe("emulator-5602");
+    expect(devices.transports.get("emulator-5602")).toBe("9");
+    expect(() => selectDeviceSerial(devices, null, () => "test_phone_37")).toThrow(/--serial/);
+  });
 
+  it("never substitutes the only online device for the automation AVD", () => {
+    const single = parseAdbDevices("emulator-5554 device\n");
+    expect(selectDeviceSerial(single, null, () => "medium_phone_37")).toBeNull();
+    expect(selectDeviceSerial(single, null, () => "test_phone_37_backup")).toBeNull();
+    expect(selectDeviceSerial(parseAdbDevices("USB device"), null, () => "test_phone_37")).toBeNull();
+  });
+
+  it("uses only the requested online serial for manual runs", () => {
     const offline = parseAdbDevices("List of devices attached\nemulator-5554\toffline\n");
-    expect(() => selectDeviceSerial(offline)).toThrow(/offline/);
     expect(() => selectDeviceSerial(offline, "emulator-5554")).toThrow(/offline/);
 
     const multiple = parseAdbDevices(
       "List of devices attached\nemulator-5554\tdevice\nemulator-5556\tdevice\n"
     );
-    expect(() => selectDeviceSerial(multiple)).toThrow(/--serial/);
+    expect(() => selectDeviceSerial(multiple, "missing")).toThrow(/missing/);
     expect(selectDeviceSerial(multiple, "emulator-5556")).toBe("emulator-5556");
   });
 

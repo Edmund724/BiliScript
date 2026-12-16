@@ -56,7 +56,15 @@ Android 17 可能限制局域网访问。当前应用未申请 `ACCESS_LOCAL_NET
 
 **Android 16（API 36）用于兼容性验证。** 日常用同一 APK 抽查启动、原生阅读与富媒体块渲染、分享浮层返回和后台任务。更早版本不纳入常规验收，遇到具体问题再评估。
 
-本机只按需保留 Android 17 和 16 的系统镜像和虚拟设备（AVD），每个版本最多一份镜像、一台 AVD。创建前用 `android emulator list` 和 `android sdk list` 核对已有资源。各任务和 worktree 复用同一套设备，串行运行设备测试。
+Android 17 复用同一份系统镜像，`medium_phone_37` 用于需要测试账号的联调，`test_phone_37` 用于无账号自动化，Android 16 按需保留一台兼容性设备。用 `android emulator list`、`emulator -list-avds` 和 `android sdk list` 核对现有资源。联调与自动化可在不同设备并行，同一设备串行使用。保持用户数据和快照独立，自动化设备不导入联调账号。
+
+### 快捷伴读
+
+在「设置 → 外观与排版 → 快捷伴读」可添加系统快捷设置按钮。点按「伴读悬浮球」会依次打开缺少的通知使用权和悬浮窗授权页。Android 11 及以上需在悬浮窗列表中选择 BiliScript。授权后返回应用自动开启，拒绝任一权限会停止引导。悬浮球默认关闭。系统通知使用权范围包含其他应用的通知，应用声明过滤全部通知类型，不处理通知正文。关闭悬浮球后停止持续观察媒体会话，点击快捷设置按钮时仍可按需识别。可在系统设置撤销权限。
+
+用官网客户端播放普通视频、多分 P 视频并切换分集。检查吸边、拖至关闭区、锁屏、暂停和半屏返回。签名、编号、时长通过核验后，再匹配原始标题、分集标题或封面标识。唯一结果直接打开，多个匹配项手动选集，无可靠结果时从观看历史选择，也可直接从 B 站分享。媒体编号格式来自实测，客户端升级后需复核。
+
+客户端确认登录使用限定的扫码 URL 和匹配签名。确认页能否自行返回取决于客户端，已授权通知且 BiliScript 在后台时可点登录成功通知返回。手动返回仍可完成登录。
 
 ### B 站账号与网络
 
@@ -66,27 +74,30 @@ Android 17 可能限制局域网访问。当前应用未申请 `ACCESS_LOCAL_NET
 
 ### 仪器测试
 
-仅连接本次验证的设备或模拟器，在 `apps/android/android` 下运行。默认使用固定 HTTP 响应。
+在仓库根目录构建调试包。启动测试设备后用 `adb devices` 获取当前序列号，再用 `adb -s <序列号> emu avd name` 核对名称。端口由启动顺序决定，下方的序列号仅作示例。设备测试必须指定目标，避免 Gradle 向所有在线设备分发。默认使用固定 HTTP 响应。
 
 ```powershell
-.\gradlew.bat :app:connectedDebugAndroidTest
+$serial = 'emulator-5556'
+if ((adb -s $serial emu avd name)[0].Trim() -ne 'test_phone_37') { throw '请核对自动化设备序列号' }
+.\apps\android\android\gradlew.bat -p apps/android/android :app:assembleDebug :app:assembleDebugAndroidTest
+pnpm --dir apps/android test:instrument -- --serial $serial --install
 ```
 
 日常快速重跑指定测试类或需要实时流式进度与卡死熔断时，可在仓库根目录使用内置包装脚本（自动执行设备健康预检、单次合并调用 `am instrument -r -w` 流式输出每条用例进度、无进展超时自动抓取 `logcat` 并快速失败）：
 
 ```powershell
-pnpm --dir apps/android test:instrument -- --install --classes 'SubtitleAndQuoteExportTest,RichMediaSandboxTest'
+pnpm --dir apps/android test:instrument -- --serial $serial --install --classes 'SubtitleAndQuoteExportTest,RichMediaSandboxTest'
 ```
 
 #### Windows 无头模拟器稳定性与恢复
 
-- 在命令退出会回收子进程的环境中，以持久守护模式启动 `medium_phone_37` 模拟器，并优先启用宿主机硬件 GPU 加速（如 `-gpu host`）；纯 `-no-window` 可能静默回退到 CPU 软渲染（`swiftshader` / `lavapipe`），长时间连续运行仪器测试易造成 guest 内核态 CPU 持续打满与进程启动 ANR（`shortMsg=Process crashed.`）。
-- 若健康预检报高负载或日志反复出现 `failed to complete startup`、`System has crashed`，直接终止并冷重启宿主机上的 `emulator.exe` 与 `qemu-system-*` 进程，不要在已劣化实例内仅执行 `adb reboot` 或反复运行 `cmd package compile -m verify`。
+- 在命令退出会回收子进程的环境中，以持久守护模式启动 `test_phone_37` 模拟器，并优先启用宿主机硬件 GPU 加速（如 `-gpu host`）；纯 `-no-window` 可能静默回退到 CPU 软渲染（`swiftshader` / `lavapipe`），长时间连续运行仪器测试易造成 guest 内核态 CPU 持续打满与进程启动 ANR（`shortMsg=Process crashed.`）。
+- 若健康预检报高负载或日志反复出现 `failed to complete startup`、`System has crashed`，核对端口与 AVD 名称后只冷重启异常实例，不要在已劣化实例内仅执行 `adb reboot` 或反复运行 `cmd package compile -m verify`。
 
 以下命令仅验证音频解码和云端转写。测试在 OkHttp 层拦截请求并返回固定响应，无需密钥，不产生转写费用。
 
 ```powershell
-.\gradlew.bat :app:connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.biliscript.android.NativeAudioTest,com.biliscript.android.AsrTaskTest'
+pnpm --dir apps/android test:instrument -- --serial $serial --install --classes 'NativeAudioTest,AsrTaskTest'
 ```
 
 `NativeAudioTest` 通过系统解码器读取 44.1 和 48 kHz 双声道 AAC，核对混音、抗混叠和 16 kHz 单声道 PCM 帧数。`AsrTaskTest` 使用 601.6 秒音轨验证腾讯云极速版的服务端时间戳和 OpenRouter 的客户端 VAD 时间轴，另用短音轨验证 Groq 的 multipart 上传。测试还检查 WAV 格式和请求体大小、字幕预览和重读、取消与失败后的缓存清理。
@@ -94,43 +105,43 @@ pnpm --dir apps/android test:instrument -- --install --classes 'SubtitleAndQuote
 显式传入 `publicVideo` 可用真实 B 站短链检查稿件元信息和字幕列表。仅传入公开链接或 BV 号。
 
 ```powershell
-.\gradlew.bat :app:connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.biliscript.android.ReaderHostTest#publicShortLink' '-Pandroid.testInstrumentationRunnerArguments.publicVideo=https://b23.tv/BV1mAam6tEL8'
+pnpm --dir apps/android test:instrument -- --serial $serial --install --classes 'ReaderHostTest#publicShortLink' --arg 'publicVideo=https://b23.tv/BV1mAam6tEL8'
 ```
 
 短链解析只跟随 `b23.tv` 和 `bili2233.cn` 之间的 HTTPS 跳转。收到官方视频地址后，核心直接读取公开元信息接口，无需下载网页。普通 HTTP 请求仍按网络端口规则处理重定向。匿名访问使用站点下发的标识和 Cookie，公开视频可能需要登录才能读取字幕。
 
 ### 前台服务与通知
 
-默认仪器测试未传入 `readerService`，会跳过以下三种场景。将 `adb` 加入 PATH，一次仅连接一台专用测试模拟器。以下命令会更改调试应用的通知权限，测试前记下原授权状态，全部完成后恢复。
+默认仪器测试未传入 `readerService`，会跳过以下三种场景。将 `adb` 加入 PATH，在 `apps/android/android` 下使用已核对的 `$serial` 指定专用测试模拟器。以下命令会更改调试应用的通知权限，测试前记下原授权状态，全部完成后恢复。
 
 `ReaderTaskServiceTest` 注入独立数据库与固定 HTTP 响应的 `ReaderHost`。未授权时验证 Activity 销毁后对话仍能保存。授权后并行执行两个视频的任务，通过通知的 `PendingIntent` 取消音轨下载，核对文件清理、对话续写和停服。打开完成通知后，验证 `MainActivity` 恢复的视频标题和当前对话页的完整回答。
 
-默认由测试结束 Activity。要验证系统自动销毁，在开发者选项中打开“不保留活动”，确认 `adb shell dumpsys activity processes | Select-String mAlwaysFinishActivities` 显示 `true`。此时测试将应用移至后台，等系统销毁 Activity 后再发送后续回答。仅用 `adb shell settings put global always_finish_activities 1` 写入设置时，需重启模拟器并确认开关生效。验证后恢复原设置。
+默认由测试结束 Activity。要验证系统自动销毁，在开发者选项中打开“不保留活动”，确认 `adb -s $serial shell dumpsys activity processes | Select-String mAlwaysFinishActivities` 显示 `true`。此时测试将应用移至后台，等系统销毁 Activity 后再发送后续回答。仅用 `adb -s $serial shell settings put global always_finish_activities 1` 写入设置时，需重启模拟器并确认开关生效。验证后恢复原设置。
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s $serial install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s $serial install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 $app = "com.biliscript.android"
 $runner = "$app.test/androidx.test.runner.AndroidJUnitRunner"
 $test = "$app.ReaderTaskServiceTest"
-adb shell pm revoke $app android.permission.POST_NOTIFICATIONS
-adb shell am instrument -w -e class $test -e readerService denied $runner
-adb shell pm grant $app android.permission.POST_NOTIFICATIONS
-adb shell am instrument -w -e class $test -e readerService granted $runner
+adb -s $serial shell pm revoke $app android.permission.POST_NOTIFICATIONS
+adb -s $serial shell am instrument -w -e class $test -e readerService denied $runner
+adb -s $serial shell pm grant $app android.permission.POST_NOTIFICATIONS
+adb -s $serial shell am instrument -w -e class $test -e readerService granted $runner
 ```
 
 保持通知已授权，临时缩短系统的 `dataSync` 超时，验证 `Service.onTimeout()` 中断请求并停服。此设置对整台模拟器生效。
 
 ```powershell
 $key = "data_sync_fgs_timeout_duration"
-$previous = (adb shell device_config get activity_manager $key).Trim()
+$previous = (adb -s $serial shell device_config get activity_manager $key).Trim()
 try {
-    adb shell device_config put activity_manager $key 5000
-    adb shell am instrument -w -e class $test -e readerService timeout $runner
+    adb -s $serial shell device_config put activity_manager $key 5000
+    adb -s $serial shell am instrument -w -e class $test -e readerService timeout $runner
 } finally {
-    if ($previous -eq "null") { adb shell device_config delete activity_manager $key }
-    else { adb shell device_config put activity_manager $key $previous }
+    if ($previous -eq "null") { adb -s $serial shell device_config delete activity_manager $key }
+    else { adb -s $serial shell device_config put activity_manager $key $previous }
 }
 ```
 
