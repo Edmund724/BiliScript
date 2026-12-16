@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createToolRegistry,
@@ -100,7 +101,7 @@ function makeBaseInput(
       provider: PROVIDER,
       retryDelayMs: 0,
       includeWebSearchTool: false,
-      fetchImpl,
+      http: createBrowserHttpStreamPort({ fetchImpl }),
       ...overrides.requestProfile
     }
   };

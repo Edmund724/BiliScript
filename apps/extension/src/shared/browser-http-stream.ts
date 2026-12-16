@@ -226,3 +226,5 @@ export function createBrowserHttpStreamPort(
     }
   };
 }
+
+export const browserHttp = createBrowserHttpStreamPort();

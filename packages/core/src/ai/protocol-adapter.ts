@@ -1,5 +1,4 @@
-import type { HttpStreamPort } from "../ports/http-stream.js";
-import type { ProviderHttpResponseLike } from "../settings/provider-http-shared.js";
+import type { HttpStreamPort, HttpStreamResponse } from "../ports/http-stream.js";
 import type {
   ChatMessage,
   ChatToolCall,
@@ -58,23 +57,10 @@ export interface DrainContext {
   onEvent?: (event: StreamChatEvent) => void;
 }
 
-export type ModelListResponseLike = Pick<ProviderHttpResponseLike, "ok" | "status" | "text" | "json">;
-
-export interface ModelListFetchInit {
-  method?: string;
-  headers?: Record<string, string>;
-}
-
-export type ModelListFetchImpl = (
-  input: string,
-  init?: ModelListFetchInit
-) => Promise<ModelListResponseLike>;
-
 export interface ListModelsInput {
   baseUrl: string;
   apiKey?: string;
-  fetchImpl?: ModelListFetchImpl;
-  http?: HttpStreamPort;
+  http: HttpStreamPort;
 }
 
 export type ListModelsResult =
@@ -97,7 +83,7 @@ export interface ProtocolAdapter {
 
   extractErrorDetail(bodyText: string): string;
 
-  drainStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult>;
+  drainStream(response: HttpStreamResponse, ctx: DrainContext): Promise<DrainResult>;
 
   parseResponse(json: unknown): DrainResult;
 

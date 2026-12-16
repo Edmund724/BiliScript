@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseSsePayload } from "@biliscript/core/ai/sse-parser";
 import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
@@ -105,7 +106,7 @@ describe("SSE 字节级分包（经 chatCompletion 流式缝）", () => {
       provider: PROVIDER,
       messages: [],
       stream: true,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onEvent: (e) => events.push(e)
     });
     expect(events).toEqual([{ type: "token", data: "字幕" }]);
@@ -125,7 +126,7 @@ describe("SSE 字节级分包（经 chatCompletion 流式缝）", () => {
       provider: PROVIDER,
       messages: [],
       stream: true,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onEvent: (e) => events.push(e)
     });
     expect(events).toEqual([

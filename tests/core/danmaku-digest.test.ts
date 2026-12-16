@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, onTestFinished } from "vitest";
 import {
   buildDanmakuDigestCacheKey,
   compactDanmakuDigest,
@@ -8,8 +8,7 @@ import {
 } from "@biliscript/core/shared/danmaku-digest";
 import { normalizeConversations } from "@biliscript/core/ai/conversation";
 import type { DanmakuDigest } from "@biliscript/core/shared/video-dto";
-import { createExtensionStoragePort } from "../../apps/extension/src/host-adapters/storage-port.js";
-import { createMemoryStorageArea } from "../helpers/memory-storage-area.js";
+import { createTestCacheStorage } from "../helpers/android-cache-storage.js";
 
 const SAMPLE_DIGEST: DanmakuDigest = {
   upItems: [
@@ -134,14 +133,9 @@ describe("danmaku-digest 精简、悬停匹配与 StoragePort 持久化契约", 
   });
 
   it("createDanmakuDigestCache 遵循 StoragePort 缓存预算与只读不刷新 LRU 语义", async () => {
-    let nowMs = 1_000;
-    const storage = createExtensionStoragePort({
-      syncArea: createMemoryStorageArea(),
-      localArea: createMemoryStorageArea(),
-      cacheArea: createMemoryStorageArea(),
-      userAssetArea: createMemoryStorageArea(),
-      now: () => nowMs
-    });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    onTestFinished(() => { clock.mockRestore(); });
+    const storage = createTestCacheStorage();
     const cache = createDanmakuDigestCache(storage);
     const clipKey = "bilibili:BV1cache0001:10086";
 
@@ -154,7 +148,7 @@ describe("danmaku-digest 精简、悬停匹配与 StoragePort 持久化契约", 
     expect(metaAfterSave[0]?.lastUsedAtMs).toBe(1_000);
     expect(await storage.getCacheTotalBytes()).toBeGreaterThan(0);
 
-    nowMs = 9_999;
+    clock.mockReturnValue(9_999);
     const loaded = await cache.load(clipKey);
     expect(loaded).toEqual(SAMPLE_DIGEST);
 

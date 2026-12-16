@@ -13,7 +13,7 @@ import {
   translateSubtitleTrack
 } from "../../apps/extension/src/ai/subtitle-translate.js";
 import { clearChromeTranslatorCache } from "../../apps/extension/src/ai/chrome-translator.js";
-import { providerFetchViaOffscreen } from "../../apps/extension/src/core/provider-http-offscreen.js";
+import { offscreenProviderHttp } from "../../apps/extension/src/core/provider-http-offscreen.js";
 import { LIVE_INTERPRET_TARGET_LANG_OPTIONS } from "@biliscript/core/settings/interpret-subtitle-preferences";
 import {
   INDEX_TRANSLATE_DEFAULT_MODEL,
@@ -236,7 +236,7 @@ describe("字幕翻译请求装配与思考关闭 buildSubtitleTranslateRequest"
     });
 
     expect(request.thinkingLevel).toBe("off");
-    expect(request.fetchImpl).toBe(providerFetchViaOffscreen);
+    expect(request.http).toBe(offscreenProviderHttp);
     expect(request.messages).toHaveLength(2);
     expect(request.provider.model).toBe("deepseek-chat");
 
@@ -327,7 +327,7 @@ describe("字幕翻译序号行协议", () => {
     expect(mockChatCompletion).toHaveBeenCalledTimes(1);
     expect(mockChatCompletion).toHaveBeenCalledWith(
       expect.objectContaining({
-        fetchImpl: providerFetchViaOffscreen,
+        http: offscreenProviderHttp,
         thinkingLevel: "off"
       })
     );

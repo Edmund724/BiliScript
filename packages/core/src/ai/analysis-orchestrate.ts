@@ -75,7 +75,6 @@ import type { L0SubtitleLine, L1ChapterNode, L1QuoteRef, StateRelayCard } from "
 import type { AiContext, ChatMessage, ChatMessagePart, ProviderRequest, StreamChatEvent } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import type { HttpStreamPort } from "../ports/http-stream.js";
-import type { ProviderStreamTransport } from "../settings/provider-http-shared.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 
 export const ANALYSIS_SEGMENT_PREFIX = "biliscript_lvs_analysis_";
@@ -246,7 +245,6 @@ export interface RunOverviewAnalysisDeps {
   askCostGuard?: (message: string) => Promise<unknown>;
   onProgress?: (notice: string) => void;
   onSummaryDelta?: SummaryDeltaHandler;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
   cache?: OverviewArtifactCachePort;
 }
@@ -332,7 +330,6 @@ async function requestStreamedAnalysisText({
   signal,
   retries,
   chatCompletionImpl,
-  fetchImpl,
   http,
   onTokenProgress,
   onSummaryDelta,
@@ -347,7 +344,6 @@ async function requestStreamedAnalysisText({
   signal?: AbortSignal | null;
   retries?: number;
   chatCompletionImpl: ChatCompletionFn;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
   onTokenProgress?: (state: TokenProgressState) => void;
   onSummaryDelta?: SummaryDeltaHandler;
@@ -394,7 +390,6 @@ async function requestStreamedAnalysisText({
     ...(signal !== undefined ? { signal } : {}),
     ...(retries !== undefined ? { retries } : {}),
     ...(onNotice !== undefined ? { onNotice } : {}),
-    ...(fetchImpl !== undefined ? { fetchImpl } : {}),
     ...(http !== undefined ? { http } : {}),
     stream: true,
     onEvent,
@@ -771,7 +766,6 @@ export function runOverviewAnalysis(
     ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
     forceRefresh,
     chatCompletionImpl: deps.chatCompletion ?? _chatCompletion,
-    ...(deps.fetchImpl !== undefined ? { fetchImpl: deps.fetchImpl } : {}),
     ...(deps.http !== undefined ? { http: deps.http } : {}),
     cache,
     ...(deps.askCostGuard !== undefined ? { askCostGuard: deps.askCostGuard } : {}),
@@ -802,7 +796,6 @@ interface ExecuteOverviewRunArgs {
   thinkingLevel?: ThinkingLevelInput;
   forceRefresh: boolean;
   chatCompletionImpl: ChatCompletionFn;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
   cache: OverviewArtifactCachePort;
   askCostGuard?: (message: string) => Promise<unknown>;
@@ -822,7 +815,6 @@ async function executeOverviewRun({
   thinkingLevel,
   forceRefresh,
   chatCompletionImpl,
-  fetchImpl,
   http,
   cache,
   askCostGuard,
@@ -926,7 +918,6 @@ async function executeOverviewRun({
       ...(signal !== undefined ? { signal } : {}),
       retries: 0,
       chatCompletionImpl,
-      ...(fetchImpl !== undefined ? { fetchImpl } : {}),
       ...(http !== undefined ? { http } : {}),
       ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {}),
       ...(onSummaryDelta ? { onSummaryDelta } : {}),
@@ -1005,7 +996,6 @@ async function executeOverviewRun({
       ...(signal !== undefined ? { signal } : {}),
       retries: 2,
       chatCompletionImpl,
-      ...(fetchImpl !== undefined ? { fetchImpl } : {}),
       ...(http !== undefined ? { http } : {}),
       ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {}),
       ...(onSummaryDelta ? { onSummaryDelta } : {}),
@@ -1102,7 +1092,6 @@ async function executeOverviewRun({
         ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
         ...(signal !== undefined ? { signal } : {}),
         chatCompletionImpl,
-        ...(fetchImpl !== undefined ? { fetchImpl } : {}),
         ...(http !== undefined ? { http } : {}),
         ...(onProgress !== undefined ? { onNotice: onProgress } : {})
       });
@@ -1199,7 +1188,6 @@ async function executeOverviewRun({
         ...(signal !== undefined ? { signal } : {}),
         retries: 2,
         chatCompletionImpl,
-        ...(fetchImpl !== undefined ? { fetchImpl } : {}),
         ...(http !== undefined ? { http } : {}),
         ...(onProgress !== undefined ? { onNotice: onProgress } : {})
       });

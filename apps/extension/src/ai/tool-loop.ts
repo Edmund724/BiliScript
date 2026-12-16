@@ -67,6 +67,7 @@ import {
   type ToolRegistry,
   type ToolStatusPayload
 } from "@biliscript/core/ai/tool-loop";
+import { browserHttp } from "../shared/browser-http-stream.js";
 import { chatCompletion, type ChatCompletionStreamResult } from "./completion.js";
 
 export {
@@ -144,6 +145,7 @@ export type {
 export function runToolLoop(input: RunToolLoopInput): Promise<string | ChatCompletionStreamResult> {
   return coreRunToolLoop({
     ...input,
+    requestProfile: { http: browserHttp, ...input.requestProfile },
     chatCompletionFn: input.chatCompletionFn ?? chatCompletion
   });
 }

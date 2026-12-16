@@ -20,7 +20,6 @@ import {
 } from "@biliscript/core/ai/ladder";
 import type { CompactionPlan } from "@biliscript/core/ai/compaction";
 import type { AiProvider, ConversationSummaryAnchor } from "@biliscript/core/ai/types";
-import type { ProviderStreamTransport } from "@biliscript/core/settings/provider-http-shared";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { WebSearchRuntime } from "../search/search-runtime.js";
 import { streamChat } from "./client.js";
@@ -54,7 +53,6 @@ export function runConversationCompaction(input: {
   plan: CompactionPlan;
   signal?: AbortSignal | null;
   complete?: typeof chatCompletion;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
 }): Promise<ConversationSummaryAnchor | null> {
   return coreRunConversationCompaction({

@@ -32,7 +32,7 @@ import {
 } from "@biliscript/reader/ui/timestamp-nav";
 import { createDanmakuDigestCache } from "@biliscript/core/shared/danmaku-digest";
 import { formatClock } from "@biliscript/core/shared/clock-text";
-import { createExtensionStoragePort } from "../../apps/extension/src/host-adapters/storage-port.js";
+import { createTestCacheStorage } from "../helpers/android-cache-storage.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import { createMemoryStorageArea } from "../helpers/memory-storage-area.js";
 
@@ -434,12 +434,7 @@ describe("时间戳悬停弹幕持久化、刷新恢复与跨视图复用", () =
   });
 
   it("StoragePort 恢复缓存的 danmakuDigest 后，时间戳悬停展示字幕与弹幕", async () => {
-    const storage = createExtensionStoragePort({
-      syncArea: createMemoryStorageArea(),
-      localArea: createMemoryStorageArea(),
-      cacheArea: createMemoryStorageArea(),
-      userAssetArea: createMemoryStorageArea()
-    });
+    const storage = createTestCacheStorage();
     const cache = createDanmakuDigestCache(storage);
     const clipKey = "bilibili:BV1hover00001:1001";
     await cache.save(clipKey, VIDEO_A_DIGEST);

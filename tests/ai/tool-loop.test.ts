@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CAPTURE_CURRENT_VIDEO_FRAME_TOOL,
@@ -113,6 +114,7 @@ function makeInput(overrides: MakeInputOptions = {}): RunToolLoopInput {
     requestProfile: {
       provider: PROVIDER,
       retryDelayMs: 0,
+      http: createBrowserHttpStreamPort({ fetchImpl: capture.fetchImpl }),
       ...overrides.requestProfile
     }
   };
@@ -122,7 +124,6 @@ describe("runToolLoop 工具调用循环", () => {
   it("单轮搜索后二次调用：tool 消息回填、tool-status 逐条、tool-turn 副本随行", async () => {
     capture = makeCapture();
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: async (query) => {
         expect(query).toBe("bilibili ai");
         return { results: [{ title: "t", url: "u", snippet: "s" }], platform: "Tavily" };
@@ -150,7 +151,7 @@ describe("runToolLoop 工具调用循环", () => {
 
   it("跨 chunk 分片聚合：id/name/arguments 按 index 拼接为一条 tool call", async () => {
     capture = makeCapture();
-    await runToolLoop(makeInput({ requestProfile: { fetchImpl: capture.fetchImpl }, executeSearch: async () => ({ results: [], platform: "Tavily" }) }));
+    await runToolLoop(makeInput({ executeSearch: async () => ({ results: [], platform: "Tavily" }) }));
     expect(capture.statuses[0]).toMatchObject({ status: "searching", query: "bilibili ai", callId: "call_1" });
   });
 
@@ -167,7 +168,7 @@ describe("runToolLoop 工具调用循环", () => {
       return sseResponse(FINAL_ROUND_CHUNKS);
     });
     const executeSearch = vi.fn(async () => ({ results: [], platform: "Tavily" }));
-    await runToolLoop(makeInput({ requestProfile: { fetchImpl: capture.fetchImpl }, maxToolCalls: 1, executeSearch }));
+    await runToolLoop(makeInput({ maxToolCalls: 1, executeSearch }));
 
     expect(capture.calls.length).toBe(3);
     expect(executeSearch).toHaveBeenCalledTimes(1);
@@ -188,7 +189,6 @@ describe("runToolLoop 工具调用循环", () => {
   it("搜索失败降级：「搜索失败」tool 消息 + failed 状态 + notice，回答不中断", async () => {
     capture = makeCapture();
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: async () => {
         throw new Error("HTTP 503");
       }
@@ -214,7 +214,7 @@ describe("runToolLoop 工具调用循环", () => {
         ? new Response('{"error":"tools not supported"}', { status: 400 })
         : sseResponse(FINAL_ROUND_CHUNKS);
     });
-    await runToolLoop(makeInput({ requestProfile: { fetchImpl: capture.fetchImpl }, executeSearch: async () => ({ results: [], platform: "Tavily" }) }));
+    await runToolLoop(makeInput({ executeSearch: async () => ({ results: [], platform: "Tavily" }) }));
 
     expect(capture.notices).toContain("当前平台不支持工具调用，本轮未联网");
     expect(capture.calls.length).toBe(2);
@@ -232,7 +232,6 @@ describe("runToolLoop 工具调用循环", () => {
     await expect(
       runToolLoop(makeInput({
         requestProfile: {
-          fetchImpl: capture.fetchImpl,
           provider: {
             protocol: "gemini",
             baseUrl: "https://generativelanguage.googleapis.com/v1beta",
@@ -264,7 +263,6 @@ describe("runToolLoop 工具调用循环", () => {
     });
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       maxToolCalls: 5,
       executeSearch: async () => ({
         results: Array.from({ length: 10 }, (_, i) => ({ title: `t${i}`, url: `u${i}`, snippet: "s" })),
@@ -289,7 +287,6 @@ describe("runToolLoop 工具调用循环", () => {
 
     const bigSnippet = "x".repeat(3000);
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: async () => ({
         results: Array.from({ length: 10 }, (_, i) => ({ title: `t${i}`, url: `u${i}`, snippet: bigSnippet })),
         platform: "Tavily"
@@ -313,7 +310,6 @@ describe("runToolLoop 工具调用循环", () => {
       capture = makeCapture();
       const results = Array.from({ length: 5 }, (_, i) => ({ title: `t${i}`, url: `u${i}`, snippet: "x".repeat(snippet) }));
       await runToolLoop(makeInput({
-        requestProfile: { fetchImpl: capture.fetchImpl },
         executeSearch: async () => ({ results, platform: "Tavily" })
       }));
 
@@ -327,7 +323,6 @@ describe("runToolLoop 工具调用循环", () => {
     capture = makeCapture();
     const results = Array.from({ length: 5 }, (_, i) => ({ title: `t${i}`, url: `u${i}`, snippet: "x".repeat(4546) }));
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: async () => ({ results, platform: "Firecrawl" })
     }));
 
@@ -340,7 +335,6 @@ describe("runToolLoop 工具调用循环", () => {
     capture = makeCapture();
     const results = Array.from({ length: 10 }, (_, i) => ({ title: `t${i}`, url: `u${i}`, snippet: "x".repeat(2000) }));
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: async () => ({ results, platform: "Exa" })
     }));
 
@@ -357,7 +351,6 @@ describe("runToolLoop 工具调用循环", () => {
   it("序列化产物不含 truncated 标注（§8「不加截断标注」/ §10 第 55 行）", async () => {
     capture = makeCapture();
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: async () => ({
         results: Array.from({ length: 5 }, (_, i) => ({ title: `t${i}`, url: `u${i}`, snippet: "x".repeat(2000) })),
         platform: "Tavily"
@@ -378,7 +371,6 @@ describe("runToolLoop 工具调用循环", () => {
       { title: "标题二", url: "https://b.com/2", snippet: "摘录二" }
     ];
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: async () => ({ results, platform: "Brave" })
     }));
 
@@ -394,7 +386,6 @@ describe("runToolLoop 工具调用循环", () => {
     capture = makeCapture();
     await runToolLoop(makeInput({
       requestProfile: {
-        fetchImpl: capture.fetchImpl,
         toolDefinition: webSearchTool({ requireCitations: false })
       },
       executeSearch: async () => ({ results: [{ title: "t", url: "u", snippet: "s" }], platform: "Tavily" })
@@ -416,7 +407,7 @@ describe("runToolLoop 工具调用循环", () => {
     const result = await runToolLoop(makeInput({
       requestProfile: {
         stream: false,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       executeSearch: async () => ({ results: [{ title: "t", url: "u", snippet: "s" }], platform: "Tavily" })
     }));
@@ -428,7 +419,7 @@ describe("runToolLoop 工具调用循环", () => {
     await runToolLoop(makeInput({
       requestProfile: {
         maxTokens: 320,
-        fetchImpl: capture.fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl: capture.fetchImpl })
       },
       executeSearch: async () => ({ results: [], platform: "Tavily" })
     }));
@@ -466,7 +457,6 @@ describe("回退链 × 工具链接缝", () => {
   it("链内单家失败静默：不上 notice、无 failed 状态，直接试下一家（§10 第 42 行）", async () => {
     capture = makeCapture();
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: (query) =>
         executeSearchChain([CHAIN_FIRECRAWL, CHAIN_TAVILY], query, {
           execute: async (candidate) => {
@@ -493,7 +483,6 @@ describe("回退链 × 工具链接缝", () => {
   it("整链无果：恰好一条终态 notice，其余类沿用「联网搜索失败：<适配器可读原因>」（§10 第 43、44 行）", async () => {
     capture = makeCapture();
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: (query) =>
         executeSearchChain([CHAIN_FIRECRAWL, CHAIN_TAVILY], query, {
           execute: async (candidate) => {
@@ -513,7 +502,6 @@ describe("回退链 × 工具链接缝", () => {
   it("整链无果且鉴权类在列：notice 沿用其余类文案（§6.4 第 ② 行不单开第三条）", async () => {
     capture = makeCapture();
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: (query) =>
         executeSearchChain([CHAIN_TAVILY], query, {
           execute: async () => {
@@ -528,7 +516,6 @@ describe("回退链 × 工具链接缝", () => {
   it("整链无果且额度类在列：终态 notice 用 §6.4 额度文案原文（§6.4 第 ① 行 / §10 第 44 行）", async () => {
     capture = makeCapture();
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: (query) =>
         executeSearchChain([CHAIN_FIRECRAWL, CHAIN_TAVILY], query, {
           execute: async (candidate) => {
@@ -549,7 +536,6 @@ describe("回退链 × 工具链接缝", () => {
   it("链首成功：tool 内容为纯结果 JSON，不附引擎注记（§6.5 / §10 第 50 行）", async () => {
     capture = makeCapture();
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: (query) =>
         executeSearchChain([CHAIN_FIRECRAWL, CHAIN_TAVILY], query, {
           execute: async (candidate) => ({ results: [CHAIN_RESULT], platform: candidate.provider.name })
@@ -564,7 +550,6 @@ describe("回退链 × 工具链接缝", () => {
   it("回退成功：tool 内容附恰一行「注：首选 <X> 未成功，以下结果来自 <Y>。」（§6.5 / §10 第 50 行）", async () => {
     capture = makeCapture();
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: (query) =>
         executeSearchChain([CHAIN_FIRECRAWL, CHAIN_TAVILY], query, {
           execute: async (candidate) => {
@@ -606,7 +591,7 @@ describe("当前视频截帧工具", () => {
     }));
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame
     }));
 
@@ -728,7 +713,7 @@ describe("当前视频截帧工具", () => {
     });
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame
     }));
 
@@ -790,7 +775,7 @@ describe("当前视频截帧工具", () => {
     });
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame
     }));
 
@@ -827,7 +812,7 @@ describe("当前视频截帧工具", () => {
     ]]);
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame: async () => [88, 92].map((currentTime, index) => ({
         image: { mime: "image/jpeg", data: ["Rk9S", "QUZU"][index] },
         currentTime,
@@ -908,7 +893,7 @@ describe("当前视频截帧工具", () => {
     });
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame
     }));
 
@@ -968,7 +953,7 @@ describe("当前视频截帧工具", () => {
     });
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame,
       initialFramesUsed: 1
     }));
@@ -1005,7 +990,7 @@ describe("当前视频截帧工具", () => {
     const captureCurrentVideoFrame = vi.fn();
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame
     }));
 
@@ -1070,7 +1055,7 @@ describe("当前视频截帧工具", () => {
     });
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame
     }));
 
@@ -1120,7 +1105,7 @@ describe("当前视频截帧工具", () => {
     }));
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame
     }));
 
@@ -1143,7 +1128,7 @@ describe("当前视频截帧工具", () => {
     ]]);
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame: async () => []
     }));
 
@@ -1163,7 +1148,7 @@ describe("当前视频截帧工具", () => {
     useCaptureRounds([captureRound("frame_1")]);
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame: async () => { throw new Error("当前没有可截取的视频画面"); }
     }));
 
@@ -1180,7 +1165,6 @@ describe("当前视频截帧工具", () => {
     const captureCurrentVideoFrame = vi.fn();
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl },
       executeSearch: async () => ({ results: [], platform: "Tavily" }),
       captureCurrentVideoFrame
     }));
@@ -1267,7 +1251,7 @@ describe("tool-loop: Gemini 原生协议支持（Ticket 05）", () => {
           model: "gemini-3-flash",
           protocol: "gemini"
         },
-        fetchImpl: fakeFetch,
+        http: createBrowserHttpStreamPort({ fetchImpl: fakeFetch }),
         onEvent: (event) => {
           if (event.type === "token") tokens.push(event.data);
         }
@@ -1339,7 +1323,7 @@ describe("tool-loop: Anthropic preserved thinking / signature 跨轮回放", () 
           protocol: "anthropic"
         },
         stream: true,
-        fetchImpl: fakeFetch,
+        http: createBrowserHttpStreamPort({ fetchImpl: fakeFetch }),
         onEvent: (event) => {
           if (event.type === "token") tokens.push(event.data);
         }
@@ -1405,7 +1389,7 @@ describe("tool-loop: Anthropic preserved thinking / signature 跨轮回放", () 
           protocol: "anthropic"
         },
         stream: false,
-        fetchImpl: fakeFetch
+        http: createBrowserHttpStreamPort({ fetchImpl: fakeFetch })
       },
       messages: [{ role: "user", content: "解释一下" }],
       maxToolCalls: 2,
@@ -1467,7 +1451,7 @@ describe("热门评论工具", () => {
     ]);
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       fetchHotComments
     }));
 
@@ -1520,7 +1504,7 @@ describe("热门评论工具", () => {
     });
     const executeSearch = vi.fn(async () => ({ results: [{ title: "t", url: "u", snippet: "s" }], platform: "Tavily" }));
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: true },
+      requestProfile: { includeWebSearchTool: true },
       maxToolCalls: 1,
       executeSearch,
       fetchHotComments: async () => []
@@ -1541,7 +1525,7 @@ describe("热门评论工具", () => {
     capture = makeCapture();
     useCommentToolRound();
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       fetchHotComments: async () => { throw new Error("风控"); }
     }));
 
@@ -1566,7 +1550,7 @@ describe("热门评论工具", () => {
       ...(i === 4 ? { highSignal: true } : {})
     }));
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       fetchHotComments: async () => ({
         status: "present",
         comments: [
@@ -1597,7 +1581,7 @@ describe("热门评论工具", () => {
     capture = makeCapture();
     useCommentToolRound();
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       fetchHotComments: async () => ({
         comments: [],
         status: "fetch_failed",
@@ -1624,7 +1608,7 @@ describe("热门评论工具的平台降级", () => {
     });
 
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       fetchHotComments: async () => []
     }));
 
@@ -1660,7 +1644,7 @@ describe("历史截帧 tool-status 可见闭环", () => {
       resolveCapture = resolve;
     }));
     const running = runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame
     }));
 
@@ -1702,7 +1686,7 @@ describe("历史截帧 tool-status 可见闭环", () => {
     useHistoricalStatusRound({ times: [12], spanSeconds: 2 });
     const frames = [10, 14].map(statusFrame);
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame: async () => frames
     }));
 
@@ -1723,7 +1707,7 @@ describe("历史截帧 tool-status 可见闭环", () => {
     capture = makeCapture();
     useHistoricalStatusRound({ times: [12] });
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame: async () => []
     }));
 
@@ -1744,7 +1728,7 @@ describe("历史截帧 tool-status 可见闭环", () => {
     capture = makeCapture();
     useHistoricalStatusRound();
     await runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      requestProfile: { includeWebSearchTool: false },
       captureCurrentVideoFrame: async () => {
         throw new Error("历史帧截取超时（45000 毫秒）");
       }
@@ -1765,7 +1749,7 @@ describe("历史截帧 tool-status 可见闭环", () => {
       rejectCapture = reject;
     }));
     const running = runToolLoop(makeInput({
-      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false, signal: controller.signal },
+      requestProfile: { includeWebSearchTool: false, signal: controller.signal },
       captureCurrentVideoFrame
     }));
     const rejection = expect(running).rejects.toMatchObject({ name: "AbortError" });
@@ -1797,7 +1781,6 @@ describe("历史截帧 tool-status 可见闭环", () => {
 
     await runToolLoop(makeInput({
       requestProfile: {
-        fetchImpl: capture.fetchImpl,
         onEvent: (event) => {
           seenEvents.push(event);
         }
@@ -1872,7 +1855,7 @@ describe("历史截帧 tool-status 可见闭环", () => {
           protocol: "anthropic"
         },
         thinkingLevel: "high",
-        fetchImpl,
+        http: createBrowserHttpStreamPort({ fetchImpl }),
         onEvent: (event) => {
           if (event.type === "token") tokens.push(event.data);
         }

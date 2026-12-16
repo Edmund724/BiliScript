@@ -24,24 +24,3 @@ export type {
   AudioSourceChunk,
   AudioSourceDescriptor
 } from "./audio-decode.js";
-export type {
-  AuthPort,
-  AuthRequestHeadersOptions,
-  AuthSessionStatus,
-  AuthSite,
-  AuthStateSnapshot
-} from "./auth.js";
-export type {
-  ExportArtifactFormat,
-  ExportArtifactPayload,
-  ExportArtifactResult,
-  ExportDeliveryMode,
-  ExportPort
-} from "./export.js";
-export type {
-  KeepAliveLease,
-  KeepAlivePort,
-  KeepAliveProgressUpdate,
-  KeepAliveRequest,
-  KeepAliveTaskKind
-} from "./keep-alive.js";

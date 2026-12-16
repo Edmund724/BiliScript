@@ -4,7 +4,7 @@ import { resetModuleState } from "../setup.js";
 const mocks = vi.hoisted(() => ({
   resolveActiveProvider: vi.fn(),
   chatCompletion: vi.fn(),
-  providerFetchViaOffscreen: vi.fn()
+  offscreenProviderHttp: vi.fn()
 }));
 
 vi.mock("../../apps/extension/src/ai/active-provider.js", () => ({
@@ -14,7 +14,7 @@ vi.mock("../../apps/extension/src/ai/completion.js", () => ({
   chatCompletion: mocks.chatCompletion
 }));
 vi.mock("../../apps/extension/src/core/provider-http-offscreen.js", () => ({
-  providerFetchViaOffscreen: mocks.providerFetchViaOffscreen
+  offscreenProviderHttp: mocks.offscreenProviderHttp
 }));
 
 let warmUpInitialQuickPrompts: typeof import("../../apps/extension/src/reader/quick-prompts.js").warmUpInitialQuickPrompts;
@@ -76,7 +76,7 @@ beforeEach(async () => {
   resetQuickPromptCacheForTests();
   mocks.resolveActiveProvider.mockReset();
   mocks.chatCompletion.mockReset();
-  mocks.providerFetchViaOffscreen.mockReset();
+  mocks.offscreenProviderHttp.mockReset();
   mocks.resolveActiveProvider.mockResolvedValue({
     baseUrl: "https://api.test/v1",
     apiKey: "sk-test",
@@ -84,7 +84,7 @@ beforeEach(async () => {
     presetId: "custom"
   });
   streamAnswer(ANSWER);
-  mocks.providerFetchViaOffscreen.mockResolvedValue({ ok: true });
+  mocks.offscreenProviderHttp.mockResolvedValue({ ok: true });
 });
 
 describe("预热成功路径", () => {
@@ -99,7 +99,7 @@ describe("预热成功路径", () => {
     expect(args.stream).toBe(true);
     expect(args.thinkingLevel).toBe("off");
     expect(args.retries).toBe(0);
-    expect(args.fetchImpl).toBe(mocks.providerFetchViaOffscreen);
+    expect(args.http).toBe(mocks.offscreenProviderHttp);
     expect(args.provider).toMatchObject({ baseUrl: "https://api.test/v1", model: "test-model" });
     const messages = args.messages as { role: string; content: string }[];
     expect(messages[1].content).toContain("缓存穿透的三种成因");

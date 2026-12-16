@@ -1,7 +1,6 @@
 import {
   chatCompletion as coreChatCompletion,
   EMPTY_STREAM_ERROR_MESSAGE,
-  httpStreamPortToProviderTransport,
   isAnthropicThinkingSignatureError,
   isThinkingUnsupportedForScope,
   resetUnsupportedThinkingForTests,
@@ -19,11 +18,10 @@ import {
   type EmptyBodyRecoveryTrigger,
   type RunWithEmptyBodyRecoveryInput
 } from "@biliscript/core/ai/completion";
-import type { ProviderStreamTransport } from "@biliscript/core/settings/provider-http-shared";
+import { browserHttp } from "../shared/browser-http-stream.js";
 
 export {
   EMPTY_STREAM_ERROR_MESSAGE,
-  httpStreamPortToProviderTransport,
   isAnthropicThinkingSignatureError,
   isThinkingUnsupportedForScope,
   resetUnsupportedThinkingForTests,
@@ -45,14 +43,6 @@ export type {
   RunWithEmptyBodyRecoveryInput
 };
 
-const defaultBrowserFetch: ProviderStreamTransport = (input, init) => globalThis.fetch(input, init);
-
 export function chatCompletion(input: ChatCompletionInput): Promise<ChatCompletionResult> {
-  if (input.fetchImpl !== undefined || input.http !== undefined) {
-    return coreChatCompletion(input);
-  }
-  return coreChatCompletion({
-    ...input,
-    fetchImpl: defaultBrowserFetch
-  });
+  return coreChatCompletion({ ...input, http: input.http ?? browserHttp });
 }

@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { ProviderHttpMessage, ProviderHttpResponse } from "../shared/messaging-protocol.js";
 import { withTimeout } from "@biliscript/core/shared/error-helpers";
@@ -16,8 +17,7 @@ import {
   isRequestAborted,
   makeAbortError,
   normalizeResponseStatus,
-  resolveRequestTarget,
-  type ProviderTransport
+  resolveRequestTarget
 } from "@biliscript/core/settings/provider-http-shared";
 
 export type ProviderHttpRequestMessage = Omit<ProviderHttpMessage, "type">;
@@ -130,7 +130,7 @@ export async function handleProviderHttpRequest({
   }
 }
 
-async function providerFetchViaBackgroundImpl(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export async function providerFetchViaBackground(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const payload = buildProviderRequestPayload(input, init);
   if (isRequestAborted(init?.signal)) {
     throw makeAbortError();
@@ -156,10 +156,10 @@ async function providerFetchViaBackgroundImpl(input: RequestInfo | URL, init?: R
   return new Response(resp.body ?? "", { status: normalizeResponseStatus(resp.status) });
 }
 
-export const providerFetchViaBackground: ProviderTransport<Response, RequestInfo | URL, RequestInit> = Object.assign(
-  providerFetchViaBackgroundImpl,
-  { supportsStreaming: false as const }
-);
+export const backgroundProviderHttp = createBrowserHttpStreamPort({
+  fetchImpl: providerFetchViaBackground,
+  supportsStreaming: false
+});
 
 function raceWithAbort<T>(
   pending: Promise<T>,

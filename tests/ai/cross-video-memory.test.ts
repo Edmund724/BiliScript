@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   buildVideoDeepLink,
@@ -562,7 +563,7 @@ describe("runToolLoop 跨视频工具链闭环", () => {
         provider: { protocol: "openai", baseUrl: "https://api.openai.com/v1", apiKey: "k", model: "gpt-4o" },
         stream: false,
         includeWebSearchTool: false,
-        fetchImpl: fetchImpl as unknown as typeof fetch
+        http: createBrowserHttpStreamPort({ fetchImpl: fetchImpl as unknown as typeof fetch })
       },
       messages: [
         { role: "system", content: "系统提示" },

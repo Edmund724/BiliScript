@@ -31,7 +31,6 @@ import { TokenBatcher } from "./token-batcher.js";
 import { DEFAULT_MAX_TOKENS, isOverflowError } from "./output-budget.js";
 import { isAbortedMarkerError, readErrorMessage } from "../shared/error-helpers.js";
 import type { HttpStreamPort } from "../ports/http-stream.js";
-import type { ProviderStreamTransport } from "../settings/provider-http-shared.js";
 
 export const TRUNCATED_NOTICE = "回答被截断（达到模型输出上限）";
 export { THINKING_DOWNGRADE_EMPTY_BODY_NOTICE };
@@ -69,13 +68,12 @@ export interface StreamChatInput {
   maxToolHops?: number;
   onApprovalPause?: () => void;
   onApprovalResume?: () => void;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
   chatCompletionFn?: typeof chatCompletion;
   runToolLoopFn?: typeof runToolLoop;
 }
 
-export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchDanmakuSummary, readTranscriptRange, extraTools, requestApproval, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port, signal, onActivity, thinkingLevel, webSearch, fetchImpl, http, chatCompletionFn = chatCompletion, runToolLoopFn = runToolLoop }: StreamChatInput): Promise<{ done: true } | undefined> {
+export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchDanmakuSummary, readTranscriptRange, extraTools, requestApproval, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port, signal, onActivity, thinkingLevel, webSearch, http, chatCompletionFn = chatCompletion, runToolLoopFn = runToolLoop }: StreamChatInput): Promise<{ done: true } | undefined> {
   if (!port) return;
 
   let resolvedProvider: ResolvedAiProvider;
@@ -245,7 +243,6 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
               hasThirdPartyWebSearch: Boolean(webSearch && !webSearch.nativeOnly),
               ...(webSearch?.fallbackNotice ? { thirdPartyFallbackNotice: webSearch.fallbackNotice } : {}),
               includeHistoricalFrameTool: effectiveIncludeHistoricalFrameTool,
-              ...(fetchImpl !== undefined ? { fetchImpl } : {}),
               ...(http !== undefined ? { http } : {}),
               ...streamCallbacks
             },
@@ -294,7 +291,6 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
             ...(effectiveThinkingLevel !== undefined ? { thinkingLevel: effectiveThinkingLevel } : {}),
             ...(maxTokens !== undefined ? { maxTokens } : {}),
             ...(effectiveMediaResolution !== undefined ? { mediaResolution: effectiveMediaResolution } : {}),
-            ...(fetchImpl !== undefined ? { fetchImpl } : {}),
             ...(http !== undefined ? { http } : {}),
             ...streamCallbacks
           });

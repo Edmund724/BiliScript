@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   COMPACT_BATCH_TURNS,
@@ -100,7 +101,7 @@ describe("Gemini 原生 temperature 请求体修复（#29）", () => {
       thinkingLevel: "off",
       maxTokens: 512,
       temperature: 0,
-      fetchImpl
+      http: createBrowserHttpStreamPort({ fetchImpl })
     });
 
     expect(out).toBe("归档结论");

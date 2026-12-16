@@ -159,7 +159,7 @@ async function generate(
     if (signal.aborted) {
       return;
     }
-    const [{ chatCompletion }, { providerFetchViaOffscreen }] = await Promise.all([
+    const [{ chatCompletion }, { offscreenProviderHttp }] = await Promise.all([
       import("../ai/completion.js"),
       import("../core/provider-http-offscreen.js")
     ]);
@@ -183,7 +183,7 @@ async function generate(
       onStreamReset: () => {
         text = "";
       },
-      fetchImpl: providerFetchViaOffscreen
+      http: offscreenProviderHttp
     });
     if (signal.aborted) {
       return;

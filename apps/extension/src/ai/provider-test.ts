@@ -1,6 +1,6 @@
 import { chatCompletion } from "./completion.js";
 import { resolveAdapter } from "@biliscript/core/ai/protocol-adapter";
-import { providerFetchViaBackground } from "../core/provider-http.js";
+import { backgroundProviderHttp } from "../core/provider-http.js";
 import { formatProbeConnectionError, stripNetworkErrorPrefix } from "../core/provider-store.js";
 import { aiProviderStore } from "../core/ai-provider-store.js";
 import { logWarn } from "@biliscript/core/shared/logging";
@@ -84,7 +84,7 @@ export async function probeAiChatCompletion({ baseUrl, apiKey, model, presetId, 
       probe: true,
       headers: requestHeaders,
       retries: 0,
-      fetchImpl: providerFetchViaBackground
+      http: backgroundProviderHttp
     });
     return { ok: true };
   } catch (error) {

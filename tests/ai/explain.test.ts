@@ -109,8 +109,8 @@ describe("explainSelection", () => {
     expect(args.messages[1].content).toContain("传递信息的工具");
   });
 
-  it("传输层注入 providerFetchViaBackground（经 SW 代发，绕开网页 CORS）", async () => {
-    const { providerFetchViaBackground } = await import("../../apps/extension/src/core/provider-http.js");
+  it("传输层注入 backgroundProviderHttp（经 SW 代发，绕开网页 CORS）", async () => {
+    const { backgroundProviderHttp } = await import("../../apps/extension/src/core/provider-http.js");
 
     await explain.explainSelection({
       provider: { baseUrl: "https://api.test/v1", apiKey: "sk", model: "m" },
@@ -119,7 +119,7 @@ describe("explainSelection", () => {
       from: 0
     });
 
-    expect(completionMock.chatCompletion.mock.calls[0][0].fetchImpl).toBe(providerFetchViaBackground);
+    expect(completionMock.chatCompletion.mock.calls[0][0].http).toBe(backgroundProviderHttp);
   });
 
   it("provider 原样透传 chatCompletion：presetId（preset 词表键）不丢，请求构造单缝据此优先识别平台", async () => {

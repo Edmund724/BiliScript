@@ -1,6 +1,5 @@
 import type { HttpStreamPort } from "../ports/http-stream.js";
 import { extractHttpsHost } from "../settings/ai-credential-reference.js";
-import type { ProviderHttpResponseLike } from "../settings/provider-http-shared.js";
 import { mapSearchResultRows } from "../search/adapters/rows.js";
 import { SEARCH_SNIPPET_MAX_LENGTH, type NormalizedSearchResult } from "../search/adapters/types.js";
 import { SEARCH_RESULT_COUNT } from "../search/search-executor.js";
@@ -180,26 +179,11 @@ export function dedupeNativeSearchSources(
   return Array.from(byUrl.values());
 }
 
-export interface NativeSearchFetchInit {
-  method?: string;
-  headers?: Record<string, string>;
-  body?: string;
-  signal?: AbortSignal | null;
-}
-
-export type NativeSearchResponseLike = Pick<ProviderHttpResponseLike, "ok" | "status" | "json">;
-
-export type NativeSearchFetchImpl = (
-  input: string,
-  init?: NativeSearchFetchInit
-) => Promise<NativeSearchResponseLike>;
-
 export interface ExecuteDeepSeekNativeSearchInput {
   apiKey: string;
   query: string;
   count?: number;
-  fetchImpl?: NativeSearchFetchImpl;
-  http?: HttpStreamPort;
+  http: HttpStreamPort;
   signal?: AbortSignal | null;
 }
 
@@ -222,7 +206,6 @@ export async function executeDeepSeekNativeSearch({
   apiKey,
   query,
   count = SEARCH_RESULT_COUNT,
-  fetchImpl,
   http,
   signal
 }: ExecuteDeepSeekNativeSearchInput): Promise<{ results: NormalizedSearchResult[]; platform: string }> {
@@ -239,26 +222,15 @@ export async function executeDeepSeekNativeSearch({
     count,
     need_content: false
   });
-  let response: NativeSearchResponseLike;
-  if (http) {
-    response = await http.request({
-      url: DEEPSEEK_NATIVE_SEARCH_URL,
-      method: "POST",
-      headers,
-      body,
-      ...(signal ? { signal } : {})
-    });
-  } else if (fetchImpl) {
-    response = await fetchImpl(DEEPSEEK_NATIVE_SEARCH_URL, {
-      method: "POST",
-      headers,
-      body,
-      ...(signal ? { signal } : {})
-    });
-  } else {
-    throw new Error("executeDeepSeekNativeSearch 缺少网络传输实现（请提供 http 或 fetchImpl）");
-  }
+  const response = await http.request({
+    url: DEEPSEEK_NATIVE_SEARCH_URL,
+    method: "POST",
+    headers,
+    body,
+    ...(signal ? { signal } : {})
+  });
   if (!response.ok) {
+    await response.cancel().catch(() => {});
     throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
   }
   let payload: unknown = null;

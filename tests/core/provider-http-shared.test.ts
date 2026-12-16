@@ -151,6 +151,13 @@ describe("出向载荷核心（buildProviderRequestPayload）", () => {
     ).toBeUndefined();
   });
 
+  it("二进制正文不能作为空请求代发", () => {
+    expect(() => buildProviderRequestPayload("https://api.example.com/v1/models", {
+      method: "POST",
+      body: new Uint8Array([1, 2])
+    })).toThrow("不支持二进制正文");
+  });
+
   it("信封键不在本叶：载荷只有四字段（type / action 各侧自包）", () => {
     expect(Object.keys(buildProviderRequestPayload("https://api.example.com/v1/models")).sort()).toEqual([
       "body",

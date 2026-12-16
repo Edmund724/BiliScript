@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   canAttemptNativeWebSearch,
@@ -182,7 +183,7 @@ describe("Anthropic 官方原生联网搜索与 400 自动回退", () => {
         },
         stream: true,
         retryDelayMs: 0,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "查最新消息" }],
       maxToolCalls: 4,
@@ -246,7 +247,7 @@ describe("Anthropic 官方原生联网搜索与 400 自动回退", () => {
         },
         stream: true,
         retryDelayMs: 0,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "查一下" }],
       maxToolCalls: 5,
@@ -329,7 +330,7 @@ describe("Gemini 官方 Google Search Grounding 与 400 自动回退", () => {
         },
         stream: true,
         retryDelayMs: 0,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "搜索一下" }],
       maxToolCalls: 5,
@@ -397,7 +398,7 @@ describe("Gemini 官方 Google Search Grounding 与 400 自动回退", () => {
         },
         stream: true,
         retryDelayMs: 0,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "看看评论并搜一下" }],
       maxToolCalls: 3,
@@ -444,7 +445,7 @@ describe("OpenAI 官方原生联网搜索与 400 自动回退", () => {
         },
         stream: true,
         retryDelayMs: 0,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "查天气" }],
       maxToolCalls: 3,
@@ -520,7 +521,7 @@ describe("DeepSeek 官方端点原生搜索优先 + 两级自动回退", () => {
         },
         stream: true,
         retryDelayMs: 0,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "DeepSeek 最新动态" }],
       maxToolCalls: 3,
@@ -583,7 +584,7 @@ describe("DeepSeek 官方端点原生搜索优先 + 两级自动回退", () => {
         },
         stream: true,
         retryDelayMs: 0,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "测试三层回退" }],
       maxToolCalls: 3,
@@ -634,7 +635,7 @@ describe("DeepSeek 官方端点原生搜索优先 + 两级自动回退", () => {
         },
         stream: true,
         retryDelayMs: 0,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "测试中转" }],
       maxToolCalls: 3,
@@ -654,14 +655,14 @@ describe("DeepSeek 官方端点原生搜索优先 + 两级自动回退", () => {
     const outcome = await executeDeepSeekNativeSearch({
       apiKey: "sk-ds",
       query: "测试",
-      fetchImpl: mockFetch(async () =>
+      http: createBrowserHttpStreamPort({ fetchImpl: mockFetch(async () =>
         jsonResponse({
           results: [
             { title: "A", url: "https://a.example", summary: "摘要A" },
             { title: "B", url: "https://b.example", snippet: "片段B" }
           ]
         })
-      )
+      ) })
     });
     expect(outcome).toEqual({
       platform: "DeepSeek 原生搜索",

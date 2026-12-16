@@ -33,12 +33,8 @@ const LAYERS = [
   "subtitle",
   "ui",
   "youtube",
-  "host-adapters",
   "entry"
 ];
-
-const HOST_ADAPTER_ALLOWED_TARGET_LAYERS = new Set(["host-adapters", "shared"]);
-const HOST_ADAPTER_FORBIDDEN_IMPORTERS = new Set(["shared", "ai"]);
 
 const GENERATED_DIRS = new Set(["icons"]);
 
@@ -61,7 +57,6 @@ interface ImportEdge {
   spec: string;
   target: string;
   typeOnly: boolean;
-  dynamic: boolean;
 }
 
 const STATIC_RE = /(?:^|\n)[ \t]*(?:import|export)\s+([^;]*?)\s+from\s*["'](\.[^"']+)["']/g;
@@ -78,8 +73,7 @@ function collectEdges(file: string): ImportEdge[] {
       importer: file,
       spec: match[2],
       target: resolve(dirname(file), match[2]),
-      typeOnly: /^\s*type\b/.test(clause) || /^\{\s*type\s/.test(clause),
-      dynamic: false
+      typeOnly: /^\s*type\b/.test(clause) || /^\{\s*type\s/.test(clause)
     });
   }
 
@@ -88,8 +82,7 @@ function collectEdges(file: string): ImportEdge[] {
       importer: file,
       spec: match[1],
       target: resolve(dirname(file), match[1]),
-      typeOnly: false,
-      dynamic: true
+      typeOnly: false
     });
   }
 
@@ -98,8 +91,7 @@ function collectEdges(file: string): ImportEdge[] {
       importer: file,
       spec: match[1],
       target: resolve(dirname(file), match[1]),
-      typeOnly: false,
-      dynamic: false
+      typeOnly: false
     });
   }
 
@@ -108,13 +100,6 @@ function collectEdges(file: string): ImportEdge[] {
 
 function layerOf(file: string): string {
   return relative(EXTENSION_ROOT, file).split(sep)[0];
-}
-
-function normalizedModuleId(file: string): string {
-  return relative(EXTENSION_ROOT, file)
-    .split(sep)
-    .join("/")
-    .replace(/\.(ts|js)$/, "");
 }
 
 const FORBIDDEN_HOST_GLOBALS = new Set(["chrome", "window", "document"]);
@@ -338,71 +323,12 @@ describe("分层依赖守卫", () => {
     expect(violations, `非 entry 层指向组合根：\n  ${violations.join("\n  ")}`).toEqual([]);
   });
 
-  it("不变量 D：host-adapters 仅可依赖允许下层叶模块且不得形成反向依赖或环", () => {
-    const outboundViolations = edges
-      .filter((edge) => layerOf(edge.importer) === "host-adapters")
-      .filter((edge) => !edge.typeOnly)
-      .filter((edge) => !HOST_ADAPTER_ALLOWED_TARGET_LAYERS.has(layerOf(edge.target)))
-      .map((edge) => `${relative(EXTENSION_ROOT, edge.importer)} -> ${edge.spec}`);
-    expect(outboundViolations, `host-adapters 越界依赖：\n  ${outboundViolations.join("\n  ")}`).toEqual([]);
-
-    const reverseViolations = edges
-      .filter((edge) => layerOf(edge.target) === "host-adapters")
-      .filter((edge) => HOST_ADAPTER_FORBIDDEN_IMPORTERS.has(layerOf(edge.importer)))
-      .map((edge) => `${relative(EXTENSION_ROOT, edge.importer)} -> ${edge.spec}`);
-    expect(reverseViolations, `下层反向依赖 host-adapters：\n  ${reverseViolations.join("\n  ")}`).toEqual([]);
-
-    const adjacency = new Map<string, Set<string>>();
-    for (const edge of edges) {
-      if (edge.typeOnly) {
-        continue;
-      }
-      const from = normalizedModuleId(edge.importer);
-      const to = normalizedModuleId(edge.target);
-      let next = adjacency.get(from);
-      if (!next) {
-        next = new Set<string>();
-        adjacency.set(from, next);
-      }
-      next.add(to);
-    }
-
-    const cycleViolations: string[] = [];
-    const hostAdapterNodes = files
-      .filter((file) => layerOf(file) === "host-adapters")
-      .map(normalizedModuleId);
-
-    for (const start of hostAdapterNodes) {
-      const stack: string[] = [start];
-      const visiting = new Set<string>([start]);
-      const visited = new Set<string>();
-
-      const dfs = (node: string): void => {
-        const neighbors = adjacency.get(node);
-        if (!neighbors) {
-          return;
-        }
-        for (const next of neighbors) {
-          if (visiting.has(next)) {
-            cycleViolations.push(`${stack.join(" -> ")} -> ${next}`);
-            continue;
-          }
-          if (visited.has(next)) {
-            continue;
-          }
-          visiting.add(next);
-          stack.push(next);
-          dfs(next);
-          stack.pop();
-          visiting.delete(next);
-          visited.add(next);
-        }
-      };
-
-      dfs(start);
-    }
-
-    expect(cycleViolations, `host-adapters 依赖图存在环：\n  ${cycleViolations.join("\n  ")}`).toEqual([]);
+  it("不变量 D：核心端口契约不得依赖业务实现", () => {
+    const ports = join(CORE_ROOT, "ports");
+    const violations = walk(ports).flatMap((file) => collectEdges(file))
+      .filter((edge) => !edge.target.startsWith(ports + sep))
+      .map((edge) => `${relative(CORE_ROOT, edge.importer)} -> ${edge.spec}`);
+    expect(violations).toEqual([]);
   });
 
   it.each([CORE_ROOT, READER_ROOT])("只允许扩展依赖 reader、reader 依赖 core，且不得访问受限宿主全局符号（%s）", (root) => {

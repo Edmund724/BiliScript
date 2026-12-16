@@ -1,3 +1,5 @@
+import { streamResponse } from "../helpers/http-stream.js";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   geminiAdapter,
@@ -360,7 +362,7 @@ describe("geminiAdapter: drainStream SSE 解析", () => {
       })
     ]);
 
-    const result = await geminiAdapter.drainStream(response, {
+    const result = await geminiAdapter.drainStream(await streamResponse(response), {
       onEvent: (e) => events.push(e)
     });
 
@@ -380,7 +382,7 @@ describe("geminiAdapter: drainStream SSE 解析", () => {
       })
     ]);
 
-    await expect(geminiAdapter.drainStream(response, {})).rejects.toThrow("流结束时未收到 finishReason");
+    await expect(geminiAdapter.drainStream(await streamResponse(response), {})).rejects.toThrow("流结束时未收到 finishReason");
   });
 
   it("signal 中止时抛出 makeAbortedError", async () => {
@@ -393,7 +395,7 @@ describe("geminiAdapter: drainStream SSE 解析", () => {
       })
     ]);
 
-    await expect(geminiAdapter.drainStream(response, { signal: controller.signal })).rejects.toSatisfy(
+    await expect(geminiAdapter.drainStream(await streamResponse(response), { signal: controller.signal })).rejects.toSatisfy(
       (err) => isAbortedMarkerError(err)
     );
   });
@@ -445,7 +447,7 @@ describe("geminiAdapter: parseResponse 非流式解析", () => {
       geminiSseData({ candidates: [null] }),
       geminiSseData({ candidates: [{ content: { parts: [null, { text: "stream-ok" }] }, finishReason: "STOP" }] })
     ]);
-    await expect(geminiAdapter.drainStream(streamResp, {})).resolves.toEqual({
+    await expect(geminiAdapter.drainStream(await streamResponse(streamResp), {})).resolves.toEqual({
       content: "stream-ok",
       toolCalls: [],
       finishReason: "stop"
@@ -536,7 +538,7 @@ describe("geminiAdapter: thought 块与 thoughtSignature 保留与回放", () =>
       })
     ]);
 
-    const result = await geminiAdapter.drainStream(response, {
+    const result = await geminiAdapter.drainStream(await streamResponse(response), {
       onEvent: (e) => events.push(e)
     });
 
@@ -564,7 +566,7 @@ describe("geminiAdapter: thought 块与 thoughtSignature 保留与回放", () =>
         }]
       })
     ]);
-    const streamResult = await geminiAdapter.drainStream(sseResp, {});
+    const streamResult = await geminiAdapter.drainStream(await streamResponse(sseResp), {});
     expect(streamResult.thoughtSignature).toBe("sig_stream_123");
 
     const nonStreamResult = geminiAdapter.parseResponse({
@@ -1078,7 +1080,7 @@ describe("geminiAdapter: Ticket 05 工具调用与 kimi-code 坑清单 (1)-(8)",
       })
     ]);
 
-    const streamResult = await geminiAdapter.drainStream(streamResp, {
+    const streamResult = await geminiAdapter.drainStream(await streamResponse(streamResp), {
       onEvent: (e) => events.push(e)
     });
 
@@ -1158,7 +1160,7 @@ describe("geminiAdapter.listModels（Gemini 原生 models.list）", () => {
     const resp = await geminiAdapter.listModels({
       baseUrl: "https://generativelanguage.googleapis.com",
       apiKey: "gk-1",
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     expect(resp).toEqual({ ok: true, models: ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-aqa"] });
@@ -1186,7 +1188,7 @@ describe("geminiAdapter.listModels（Gemini 原生 models.list）", () => {
     const resp = await geminiAdapter.listModels({
       baseUrl: "https://generativelanguage.googleapis.com/v1beta/",
       apiKey: "gk-1",
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     expect(resp).toEqual({ ok: true, models: ["gemini-2.5-pro", "gemini-2.5-flash"] });
@@ -1201,7 +1203,7 @@ describe("geminiAdapter.listModels（Gemini 原生 models.list）", () => {
     const resp = await geminiAdapter.listModels({
       baseUrl: "https://generativelanguage.googleapis.com",
       apiKey: "gk-1",
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     expect(resp).toEqual({ ok: false, error: "HTTP 403: API key not valid" });

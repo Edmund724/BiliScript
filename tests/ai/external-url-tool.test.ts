@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { describe, expect, it, vi } from "vitest";
 import { foldHistoricalToolResults, FOLDED_TOOL_RESULT_PLACEHOLDER } from "@biliscript/core/ai/compaction";
 import {
@@ -202,7 +203,7 @@ describe("免权限公开技术源结构化提取（GitHub 与 arXiv）", () => 
 
     const res = await readExternalUrl(
       { url: "https://github.com/openai/demo", offset: 0, maxChars: EXTERNAL_URL_MAX_CHARS },
-      { fetchImpl }
+      { http: createBrowserHttpStreamPort({ fetchImpl }) }
     );
 
     expect(res.via).toBe("github");
@@ -255,7 +256,7 @@ describe("免权限公开技术源结构化提取（GitHub 与 arXiv）", () => 
 
     const blobRes = await readExternalUrl(
       { url: "https://github.com/org/repo/blob/main/src/engine.ts#L1-L3", offset: 0, maxChars: EXTERNAL_URL_MAX_CHARS },
-      { fetchImpl }
+      { http: createBrowserHttpStreamPort({ fetchImpl }) }
     );
     expect(blobRes.via).toBe("github");
     expect(blobRes.title).toContain("src/engine.ts (L1-L3)");
@@ -263,20 +264,20 @@ describe("免权限公开技术源结构化提取（GitHub 与 arXiv）", () => 
 
     const dirRes = await readExternalUrl(
       { url: "https://github.com/org/repo", path: "src", offset: 0, maxChars: EXTERNAL_URL_MAX_CHARS },
-      { fetchImpl }
+      { http: createBrowserHttpStreamPort({ fetchImpl }) }
     );
     expect(dirRes.content).toContain("- [file] src/engine.ts");
 
     const issueRes = await readExternalUrl(
       { url: "https://github.com/org/repo/issues/7", offset: 0, maxChars: EXTERNAL_URL_MAX_CHARS },
-      { fetchImpl }
+      { http: createBrowserHttpStreamPort({ fetchImpl }) }
     );
     expect(issueRes.content).toContain("Issue #7: 内存泄漏修复");
     expect(issueRes.content).toContain("@bob");
 
     const prRes = await readExternalUrl(
       { url: "https://github.com/org/repo/pull/8", offset: 0, maxChars: EXTERNAL_URL_MAX_CHARS },
-      { fetchImpl }
+      { http: createBrowserHttpStreamPort({ fetchImpl }) }
     );
     expect(prRes.content).toContain("Pull Request #8: fix: release port listeners");
     expect(prRes.content).toContain("[modified] src/engine.ts (+12/-3)");
@@ -295,7 +296,7 @@ describe("免权限公开技术源结构化提取（GitHub 与 arXiv）", () => 
 
     await expect(readExternalUrl(
       { url: "https://arxiv.org/abs/1706.03762", offset: 0, maxChars: EXTERNAL_URL_MAX_CHARS },
-      { fetchImpl }
+      { http: createBrowserHttpStreamPort({ fetchImpl }) }
     )).rejects.toThrow("未找到 arXiv 论文");
     expect(cancelled).toHaveBeenCalledOnce();
   });
@@ -325,7 +326,7 @@ describe("免权限公开技术源结构化提取（GitHub 与 arXiv）", () => 
 
     const pendingFull = readExternalUrl(
       { url: "https://arxiv.org/abs/1706.03762", offset: 0, maxChars: EXTERNAL_URL_MAX_CHARS },
-      { fetchImpl: fetchWithHtml }
+      { http: createBrowserHttpStreamPort({ fetchImpl: fetchWithHtml }) }
     );
     const concurrentRequests = vi.mocked(fetchWithHtml).mock.calls.length;
     const fullRes = await pendingFull;
@@ -344,7 +345,7 @@ describe("免权限公开技术源结构化提取（GitHub 与 arXiv）", () => 
 
     const abstractOnlyRes = await readExternalUrl(
       { url: "https://arxiv.org/pdf/1706.03762.pdf", offset: 0, maxChars: EXTERNAL_URL_MAX_CHARS },
-      { fetchImpl: fetchAtomOnly }
+      { http: createBrowserHttpStreamPort({ fetchImpl: fetchAtomOnly }) }
     );
     expect(abstractOnlyRes.via).toBe("arxiv");
     expect(abstractOnlyRes.finalUrl).toBe("https://arxiv.org/abs/1706.03762");
@@ -449,7 +450,7 @@ describe("Agent Bridge 代抓、离线搜索回退、32,000 字符截断与防�
 
     const page1 = await readExternalUrl(
       { url: "https://raw.githubusercontent.com/org/big/main/doc.md", offset: 0, maxChars: EXTERNAL_URL_MAX_CHARS },
-      { fetchImpl }
+      { http: createBrowserHttpStreamPort({ fetchImpl }) }
     );
     expect(page1.truncated).toBe(true);
     expect(page1.content.length).toBeLessThanOrEqual(EXTERNAL_URL_MAX_CHARS);
@@ -462,7 +463,7 @@ describe("Agent Bridge 代抓、离线搜索回退、32,000 字符截断与防�
         offset: page1.nextOffset!,
         maxChars: EXTERNAL_URL_MAX_CHARS
       },
-      { fetchImpl }
+      { http: createBrowserHttpStreamPort({ fetchImpl }) }
     );
     expect(page2.truncated).toBe(false);
     expect(page2.content.length).toBeLessThanOrEqual(EXTERNAL_URL_MAX_CHARS);
@@ -483,7 +484,7 @@ describe("tool-loop 集成：免审批直跑、单轮上限软拦截与历史折
     const fetchImpl = createUrlRouterFetch({
       "https://raw.githubusercontent.com/org/app/main/a.ts": () => makeTextResponse(`export const v = "${"x".repeat(600)}";`)
     });
-    const descriptor = createReadExternalUrlToolDescriptor<ToolStatusPayload>({ fetchImpl });
+    const descriptor = createReadExternalUrlToolDescriptor<ToolStatusPayload>({ http: createBrowserHttpStreamPort({ fetchImpl }) });
     const requestApproval = vi.fn();
     const statuses: ToolStatusPayload[] = [];
     const persistedTurns: ChatMessage[][] = [];
@@ -501,7 +502,7 @@ describe("tool-loop 集成：免审批直跑、单轮上限软拦截与历史折
         provider: { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" },
         retryDelayMs: 0,
         includeWebSearchTool: false,
-        fetchImpl: llmFetch as unknown as typeof fetch
+        http: createBrowserHttpStreamPort({ fetchImpl: llmFetch as unknown as typeof fetch })
       },
       messages: [
         { role: "system", content: "sys" },

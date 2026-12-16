@@ -1,5 +1,5 @@
 import { parseOpenAiUsage, parseSsePayload } from "../sse-parser.js";
-import type { ProviderHttpResponseLike } from "../../settings/provider-http-shared.js";
+import type { HttpStreamResponse } from "../../ports/http-stream.js";
 import { formatModelListHttpError } from "./http-error.js";
 import { readSseLines } from "./stream-drain.js";
 import type { ThinkingWireOutput } from "../thinking-wire-map.js";
@@ -142,7 +142,7 @@ function buildOpenAiNativeSearch(sources: NormalizedSearchResult[]): NativeWebSe
   };
 }
 
-async function drainSseStream({ response, signal, onEvent }: { response: ProviderHttpResponseLike } & DrainContext): Promise<DrainResult> {
+async function drainSseStream({ response, signal, onEvent }: { response: HttpStreamResponse } & DrainContext): Promise<DrainResult> {
   let content = "";
   let finishReason: string | null = null;
   let usage: ChatUsage | undefined;
@@ -234,21 +234,14 @@ async function drainSseStream({ response, signal, onEvent }: { response: Provide
   };
 }
 
-export async function listOpenAiCompatibleModels({ baseUrl, apiKey, fetchImpl, http }: ListModelsInput): Promise<ListModelsResult> {
+export async function listOpenAiCompatibleModels({ baseUrl, apiKey, http }: ListModelsInput): Promise<ListModelsResult> {
   const normalizedBaseUrl = String(baseUrl || "").trim().replace(/\/+$/, "").replace(/\/v1$/i, "");
   const headers: Record<string, string> = { Accept: "application/json" };
   if (apiKey) {
     headers.Authorization = `Bearer ${apiKey}`;
   }
   const url = `${normalizedBaseUrl}/v1/models`;
-  let resp: { readonly ok: boolean; readonly status: number; text(): Promise<string>; json(): Promise<unknown> };
-  if (http) {
-    resp = await http.request({ url, headers, method: "GET" });
-  } else if (fetchImpl) {
-    resp = await fetchImpl(url, { headers, method: "GET" });
-  } else {
-    throw new Error("listModels 缺少网络传输实现（请提供 http 或 fetchImpl）");
-  }
+  const resp = await http.request({ url, headers, method: "GET" });
   if (!resp.ok) {
     const text = await resp.text();
     return { ok: false, error: formatModelListHttpError(resp.status, text) };
@@ -317,7 +310,7 @@ export const openaiAdapter: ProtocolAdapter = {
     return bodyText;
   },
 
-  async drainStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
+  async drainStream(response: HttpStreamResponse, ctx: DrainContext): Promise<DrainResult> {
     return drainSseStream({
       response,
       ...(ctx.signal !== undefined ? { signal: ctx.signal } : {}),

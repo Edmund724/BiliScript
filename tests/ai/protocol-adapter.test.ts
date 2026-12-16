@@ -1,7 +1,8 @@
+import { streamResponse } from "../helpers/http-stream.js";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PROTOCOL_ADAPTERS, resolveAdapter } from "@biliscript/core/ai/protocol-adapter";
 import { AI_PROTOCOLS, isAiProtocol } from "@biliscript/core/ai/protocol-vocab";
-import type { ProviderHttpResponseLike } from "@biliscript/core/settings/provider-http-shared";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -45,7 +46,7 @@ describe("listModels（模型列表拉取归 adapter）", () => {
     const resp = await PROTOCOL_ADAPTERS.openai.listModels({
       baseUrl: "https://api.openai.com/v1/",
       apiKey: "sk-1",
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     expect(resp).toEqual({ ok: true, models: ["gpt-4o", "gpt-4o-mini"] });
@@ -59,7 +60,7 @@ describe("listModels（模型列表拉取归 adapter）", () => {
     const okFetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => modelsJsonResponse(200, { data: [{ id: "m1" }] }));
     const noKeyResp = await PROTOCOL_ADAPTERS.openai.listModels({
       baseUrl: "https://api.example.com",
-      fetchImpl: okFetch
+      http: createBrowserHttpStreamPort({ fetchImpl: okFetch })
     });
     expect(noKeyResp).toEqual({ ok: true, models: ["m1"] });
     expect((okFetch.mock.calls[0][1] as unknown as { headers: Record<string, string> }).headers.Authorization).toBeUndefined();
@@ -68,7 +69,7 @@ describe("listModels（模型列表拉取归 adapter）", () => {
     const errResp = await PROTOCOL_ADAPTERS.openai.listModels({
       baseUrl: "https://api.example.com",
       apiKey: "sk-1",
-      fetchImpl: errFetch
+      http: createBrowserHttpStreamPort({ fetchImpl: errFetch })
     });
     expect(errResp).toEqual({ ok: false, error: "HTTP 401: unauthorized" });
   });
@@ -79,7 +80,7 @@ describe("listModels（模型列表拉取归 adapter）", () => {
     const resp = await PROTOCOL_ADAPTERS.anthropic.listModels({
       baseUrl: "https://api.deepseek.com/v1",
       apiKey: "sk-ant",
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     expect(resp).toEqual({ ok: true, models: ["deepseek-chat"] });
@@ -94,14 +95,14 @@ describe("listModels（模型列表拉取归 adapter）", () => {
   it("openai：listModels 与 parseResponse 遇 null/非对象元素安全跳过不抛 TypeError", async () => {
     const nullBodyFetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => modelsJsonResponse(200, null));
     await expect(
-      PROTOCOL_ADAPTERS.openai.listModels({ baseUrl: "https://api.example.com", fetchImpl: nullBodyFetch })
+      PROTOCOL_ADAPTERS.openai.listModels({ baseUrl: "https://api.example.com", http: createBrowserHttpStreamPort({ fetchImpl: nullBodyFetch }) })
     ).resolves.toEqual({ ok: true, models: [] });
 
     const mixedFetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
       modelsJsonResponse(200, { data: [null, "bad", { id: "gpt-4o" }, { id: {} }] })
     );
     await expect(
-      PROTOCOL_ADAPTERS.openai.listModels({ baseUrl: "https://api.example.com", fetchImpl: mixedFetch })
+      PROTOCOL_ADAPTERS.openai.listModels({ baseUrl: "https://api.example.com", http: createBrowserHttpStreamPort({ fetchImpl: mixedFetch }) })
     ).resolves.toEqual({ ok: true, models: ["gpt-4o"] });
 
     expect(PROTOCOL_ADAPTERS.openai.parseResponse(null)).toEqual({ content: "", toolCalls: [], finishReason: null });
@@ -131,50 +132,29 @@ describe("drainStream 流读取器中止与错误清理", () => {
   const encoder = new TextEncoder();
 
   function makeControllableStreamResponse(firstChunk?: string) {
-    let pendingResolve: ((result: { done: true; value?: undefined } | { done: false; value: Uint8Array }) => void) | null = null;
-    let servedFirst = firstChunk === undefined;
-    const cancel = vi.fn(async () => {
-      pendingResolve?.({ done: true });
-      pendingResolve = null;
-    });
-    const releaseLock = vi.fn();
-    const read = vi.fn(async () => {
-      if (!servedFirst) {
-        servedFirst = true;
-        return { done: false as const, value: encoder.encode(firstChunk!) };
-      }
-      return await new Promise<{ done: true; value?: undefined } | { done: false; value: Uint8Array }>((resolve) => {
-        pendingResolve = resolve;
-      });
-    });
-    const response: ProviderHttpResponseLike = {
-      status: 200,
-      ok: true,
-      bodyUsed: false,
-      body: {
-        locked: false,
-        getReader: () => ({ read, cancel, releaseLock }),
-        cancel
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        if (firstChunk !== undefined) controller.enqueue(encoder.encode(firstChunk));
       },
-      text: async () => "",
-      json: async () => ({})
-    };
-    return { response, cancel, releaseLock, read };
+      cancel
+    });
+    return { response: streamResponse(new Response(body)), cancel, body };
   }
 
   it.each(AI_PROTOCOLS)("%s：signal 在 read 挂起期间中止 → 立即 cancel reader、释放锁并抛 aborted 错误", async (protocol) => {
     const adapter = PROTOCOL_ADAPTERS[protocol];
-    const { response, cancel, releaseLock, read } = makeControllableStreamResponse();
+    const { response, cancel, body } = makeControllableStreamResponse();
     const controller = new AbortController();
 
-    const draining = adapter.drainStream(response, { signal: controller.signal });
-    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    const draining = adapter.drainStream(await response, { signal: controller.signal });
+    expect(body.locked).toBe(true);
 
     controller.abort();
 
     await expect(draining).rejects.toMatchObject({ aborted: true });
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(releaseLock).toHaveBeenCalledTimes(1);
+    expect(body.locked).toBe(false);
   });
 
   it.each([
@@ -183,10 +163,10 @@ describe("drainStream 流读取器中止与错误清理", () => {
     ["anthropic", 'data: {"type":"error","error":{"type":"overloaded_error","message":"upstream boom"}}\n\n']
   ] as const)("%s：SSE 中途抛出 error 事件 → 立刻 cancel reader 并释放锁", async (protocol, errorChunk) => {
     const adapter = PROTOCOL_ADAPTERS[protocol];
-    const { response, cancel, releaseLock } = makeControllableStreamResponse(errorChunk);
+    const { response, cancel, body } = makeControllableStreamResponse(errorChunk);
 
-    await expect(adapter.drainStream(response, {})).rejects.toThrow("upstream boom");
+    await expect(adapter.drainStream(await response, {})).rejects.toThrow("upstream boom");
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(releaseLock).toHaveBeenCalledTimes(1);
+    expect(body.locked).toBe(false);
   });
 });

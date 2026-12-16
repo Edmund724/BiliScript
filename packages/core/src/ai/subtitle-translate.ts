@@ -1,5 +1,4 @@
 import type { HttpStreamPort } from "../ports/http-stream.js";
-import type { ProviderStreamTransport } from "../settings/provider-http-shared.js";
 import {
   LIVE_INTERPRET_TARGET_LANG_OPTIONS,
   type LiveInterpretTargetLang
@@ -49,7 +48,7 @@ import {
 import type { SubtitleTrackOrigin } from "../shared/video-dto.js";
 import type { AiProtocol } from "./protocol-vocab.js";
 import type { ChatMessage, SubtitleBodyItem } from "./types.js";
-import { chatCompletion, httpStreamPortToProviderTransport, type ChatCompletionInput } from "./completion.js";
+import { chatCompletion, type ChatCompletionInput } from "./completion.js";
 import {
   toAtomicSubtitleEvents,
   type AtomicSubtitleEvent,
@@ -181,7 +180,6 @@ export interface SubtitleTranslateRequestInput {
   retries?: number;
   signal?: AbortSignal | null;
   maxTokens?: number | null;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
   onEvent?: ChatCompletionInput["onEvent"];
   onStreamReset?: ChatCompletionInput["onStreamReset"];
@@ -196,8 +194,6 @@ export function buildSubtitleTranslateRequest(
   const rawBaseUrl = String(input.provider.baseUrl || "").trim();
   const rawModel = String(input.provider.model || "").trim();
   const rawPresetId = String(input.provider.presetId || "").trim();
-  const effectiveFetchImpl =
-    input.fetchImpl ?? (input.http ? httpStreamPortToProviderTransport(input.http) : undefined);
 
   return {
     provider: {
@@ -218,7 +214,7 @@ export function buildSubtitleTranslateRequest(
           extraBody: { chat_template_kwargs: { enable_thinking: false } }
         }
       : {}),
-    ...(effectiveFetchImpl !== undefined ? { fetchImpl: effectiveFetchImpl } : {}),
+    ...(input.http !== undefined ? { http: input.http } : {}),
     ...(input.onEvent ? { onEvent: input.onEvent } : {}),
     ...(input.onStreamReset ? { onStreamReset: input.onStreamReset } : {}),
     ...(isSiliconFlowTranslate ? {} : { thinkingLevel: "off" })
@@ -346,7 +342,6 @@ export interface TranslateSubtitleItemsInput extends SubtitleTranslatePromptCont
   signal?: AbortSignal | null;
   fallbackToOriginal?: boolean;
   chatCompletionFn?: typeof chatCompletion;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
   resolveProvider?: () => Promise<SubtitleTranslateProviderResolution>;
   translateWithChromeTranslator?: ChromeTranslatorTranslateFn;
@@ -415,7 +410,7 @@ async function invokeSingleTranslationAttempt(args: {
   stream: boolean;
   retries?: number;
   signal?: AbortSignal | null;
-  fetchImpl?: ProviderStreamTransport;
+  http?: HttpStreamPort;
   chatCompletionFn: typeof chatCompletion;
   onDelta?: (delta: string) => void;
   onStreamReset?: () => void;
@@ -426,7 +421,7 @@ async function invokeSingleTranslationAttempt(args: {
     stream,
     retries,
     signal,
-    fetchImpl,
+    http,
     chatCompletionFn,
     onDelta,
     onStreamReset
@@ -439,7 +434,7 @@ async function invokeSingleTranslationAttempt(args: {
       stream: false,
       ...(retries !== undefined ? { retries } : {}),
       ...(signal !== undefined ? { signal } : {}),
-      ...(fetchImpl !== undefined ? { fetchImpl } : {})
+      ...(http !== undefined ? { http } : {})
     });
     const rawResult = await chatCompletionFn(request);
     const cleaned = stripThinkBlocks(typeof rawResult === "string" ? rawResult : "");
@@ -465,7 +460,7 @@ async function invokeSingleTranslationAttempt(args: {
     stream: true,
     retries: retries ?? 0,
     ...(signal !== undefined ? { signal } : {}),
-    ...(fetchImpl !== undefined ? { fetchImpl } : {}),
+    ...(http !== undefined ? { http } : {}),
     onEvent: (event) => {
       if (event.type === "token" && event.data) {
         streamedText += event.data;
@@ -492,7 +487,7 @@ interface TranslationExecutionContext {
   resolved: SubtitleTranslateProviderResolution;
   stream?: boolean;
   signal?: AbortSignal | null;
-  fetchImpl?: ProviderStreamTransport;
+  http?: HttpStreamPort;
   chatCompletionFn: typeof chatCompletion;
   indexTranslateOptions?: TranslateSubtitleItemsInput["indexTranslateOptions"];
 }
@@ -509,7 +504,7 @@ async function runStreamWithFallback(
     messages: ChatMessage[];
     stream: boolean;
     signal?: AbortSignal | null;
-    fetchImpl?: ProviderStreamTransport;
+    http?: HttpStreamPort;
     chatCompletionFn: typeof chatCompletion;
     onDelta?: (delta: string) => void;
     onStreamReset?: () => void;
@@ -525,7 +520,7 @@ async function runStreamWithFallback(
         stream: useStream,
         ...(attemptRetries !== undefined ? { retries: attemptRetries } : {}),
         ...(args.signal !== undefined ? { signal: args.signal } : {}),
-        ...(args.fetchImpl !== undefined ? { fetchImpl: args.fetchImpl } : {}),
+        ...(args.http !== undefined ? { http: args.http } : {}),
         chatCompletionFn: args.chatCompletionFn,
         ...(args.onDelta !== undefined ? { onDelta: args.onDelta } : {}),
         ...(useStream && args.onStreamReset ? { onStreamReset: args.onStreamReset } : {})
@@ -596,7 +591,7 @@ async function invokeTranslationLlm(
       messages: args.messages,
       stream: exec.stream ?? true,
       ...(exec.signal !== undefined ? { signal: exec.signal } : {}),
-      ...(exec.fetchImpl !== undefined ? { fetchImpl: exec.fetchImpl } : {}),
+      ...(exec.http !== undefined ? { http: exec.http } : {}),
       chatCompletionFn: exec.chatCompletionFn,
       ...(args.onDelta !== undefined ? { onDelta: args.onDelta } : {}),
       ...(args.onStreamReset !== undefined ? { onStreamReset: args.onStreamReset } : {})
@@ -1052,7 +1047,6 @@ export async function translateSubtitleTrack(
     signal,
     fallbackToOriginal = false,
     chatCompletionFn = chatCompletion,
-    fetchImpl,
     http,
     resolveProvider,
     translateWithChromeTranslator,
@@ -1124,12 +1118,11 @@ export async function translateSubtitleTrack(
   }
 
   const contextSetup = await resolveTrackContextSetup(input);
-  const effectiveFetchImpl = fetchImpl ?? (http ? httpStreamPortToProviderTransport(http) : undefined);
   const exec: TranslationExecutionContext = {
     resolved: resolvedProvider,
     ...(stream !== undefined ? { stream } : {}),
     ...(signal !== undefined ? { signal } : {}),
-    ...(effectiveFetchImpl !== undefined ? { fetchImpl: effectiveFetchImpl } : {}),
+    ...(http !== undefined ? { http } : {}),
     chatCompletionFn,
     ...(indexTranslateOptions !== undefined ? { indexTranslateOptions } : {})
   };

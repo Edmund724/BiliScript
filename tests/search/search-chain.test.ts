@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import { SMART_SEARCH_ACTIVE_ID } from "@biliscript/core/settings/search-mode";
@@ -437,11 +438,9 @@ describe("executeSearchChain 按需权限校验跳过与提示", () => {
     const attempts: Array<{ presetId: string; ok: boolean }> = [];
     const outcome = await executeSearchChain([TAVILY_CHAIN, FIRECRAWL_CHAIN], "bilibili ai", {
       checkPermission: async (url) => url.startsWith("https://api.firecrawl.dev"),
-      fetchImpl: vi.fn(async () => ({
-        ok: true,
-        status: 200,
-        json: async () => ({ data: { web: [{ title: "f1", url: "https://f.example", description: "desc" }] } })
-      }) as unknown as Response),
+      http: createBrowserHttpStreamPort({
+        fetchImpl: async () => Response.json({ data: { web: [{ title: "f1", url: "https://f.example", description: "desc" }] } })
+      }),
       recordAttempt: (presetId, ok) => {
         attempts.push({ presetId, ok });
       }
@@ -456,7 +455,6 @@ describe("executeSearchChain 按需权限校验跳过与提示", () => {
     await expect(
       executeSearchChain([TAVILY_CHAIN, FIRECRAWL_CHAIN], "bilibili ai", {
         checkPermission: async () => false,
-        fetchImpl: vi.fn(),
         recordAttempt: () => {}
       })
     ).rejects.toMatchObject({

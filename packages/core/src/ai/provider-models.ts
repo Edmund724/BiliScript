@@ -2,8 +2,7 @@ import type { HttpStreamPort } from "../ports/http-stream.js";
 import { presetBaseUrlForProtocol } from "../settings/presets.js";
 import {
   resolveAdapter,
-  type ListModelsResult,
-  type ModelListFetchImpl
+  type ListModelsResult
 } from "./protocol-adapter.js";
 
 export type ModelListPresetLike = Parameters<typeof presetBaseUrlForProtocol>[0];
@@ -24,8 +23,7 @@ export interface ListProviderModelsInput {
   apiKey?: string;
   protocol?: string;
   preset?: ModelListPresetLike;
-  fetchImpl?: ModelListFetchImpl;
-  http?: HttpStreamPort;
+  http: HttpStreamPort;
 }
 
 export type FetchProviderModelsResult = ListModelsResult;
@@ -58,7 +56,6 @@ export async function listProviderModels({
   apiKey,
   protocol,
   preset,
-  fetchImpl,
   http
 }: ListProviderModelsInput): Promise<FetchProviderModelsResult> {
   const { baseUrl: normalizedBaseUrl } = resolveAiModelListTarget({
@@ -73,8 +70,7 @@ export async function listProviderModels({
     return await resolveAdapter(protocol).listModels({
       baseUrl: normalizedBaseUrl,
       ...(apiKey !== undefined ? { apiKey } : {}),
-      ...(fetchImpl !== undefined ? { fetchImpl } : {}),
-      ...(http !== undefined ? { http } : {})
+      http
     });
   } catch (error) {
     if (error instanceof SyntaxError) {

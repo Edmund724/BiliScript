@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   chatCompletion,
@@ -108,17 +109,17 @@ describe("请求构造对照表（url / body / headers）", () => {
     await chatCompletion({
       provider: { baseUrl: "https://api.example.com/v1/", model: "m", apiKey: "sk-1" },
       messages: [{ role: "user", content: "hi" }],
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
     await chatCompletion({
       provider: { baseUrl: "https://api.example.com/v1///", model: "m", apiKey: "sk-1" },
       messages: [{ role: "user", content: "hi" }],
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
     await chatCompletion({
       provider: { baseUrl: "https://api.example.com/v1", model: "m" },
       messages: [{ role: "user", content: "hi" }],
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -144,7 +145,7 @@ describe("请求构造对照表（url / body / headers）", () => {
       chatCompletion({
         provider,
         messages: [{ role: "user", content: "hi" }],
-        fetchImpl: fetchMock,
+        http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
         ...overrides
       });
 
@@ -178,7 +179,7 @@ describe("请求构造对照表（url / body / headers）", () => {
       messages: [{ role: "user", content: "ping" }],
       probe: true,
       headers: { Accept: "application/json" },
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     const [url, init] = fetchMock.mock.calls[0];
@@ -202,7 +203,7 @@ describe("请求构造对照表（url / body / headers）", () => {
       chatCompletion({
         provider: { ...PROVIDER, presetId, ...(sessionId ? { sessionId } : {}) },
         messages: [{ role: "user", content: "hi" }],
-        fetchImpl: fetchMock
+        http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
       });
 
     await send("opencodego", "conv_a1");
@@ -225,7 +226,7 @@ describe("请求构造对照表（url / body / headers）", () => {
       provider: { baseUrl: "https://opencode.ai/zen/go/v1", model: "deepseek-v4.1-flash", apiKey: "sk-1", presetId: "opencodego" },
       messages: [{ role: "user", content: "hi" }],
       thinkingLevel: "off",
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     const body = JSON.parse((fetchMock.mock.calls[0][1] as InitLike).body);
@@ -241,7 +242,7 @@ describe("请求构造对照表（url / body / headers）", () => {
       provider: { baseUrl: "https://api.openai.com/v1", model: "gpt-5.1", apiKey: "sk-1" },
       messages: [{ role: "user", content: "ping" }],
       probe: true,
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     expect(JSON.parse((fetchMock.mock.calls[0][1] as InitLike).body)).toEqual({
@@ -260,7 +261,7 @@ describe("请求构造对照表（url / body / headers）", () => {
       messages: [],
       maxTokens: 7,
       headers: { Authorization: "Bearer pre-set" },
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     const init = fetchMock.mock.calls[0][1] as InitLike;
@@ -272,13 +273,13 @@ describe("请求构造对照表（url / body / headers）", () => {
     const fetchMock = vi.fn();
 
     await expect(
-      chatCompletion({ provider: { model: "m" }, messages: [], fetchImpl: fetchMock })
+      chatCompletion({ provider: { model: "m" }, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) })
     ).rejects.toThrow("baseUrl 未配置");
     await expect(
-      chatCompletion({ provider: { baseUrl: "https://x" }, messages: [], fetchImpl: fetchMock })
+      chatCompletion({ provider: { baseUrl: "https://x" }, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) })
     ).rejects.toThrow("模型未配置");
     await expect(
-      chatCompletion({ provider: { baseUrl: "   ", model: "m" }, messages: [], fetchImpl: fetchMock })
+      chatCompletion({ provider: { baseUrl: "   ", model: "m" }, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) })
     ).rejects.toThrow("baseUrl 未配置");
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -292,7 +293,7 @@ describe("presetId 穿线（chatCompletion → 思考装配边）", () => {
       provider: { baseUrl: "https://api.xiaomimimo.com/v1", apiKey: "sk-1", model: "llama3.2", presetId: "ollama" },
       messages: [{ role: "user", content: "hi" }],
       thinkingLevel: "off",
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     const body = JSON.parse((fetchMock.mock.calls[0][1] as InitLike).body);
@@ -307,7 +308,7 @@ describe("presetId 穿线（chatCompletion → 思考装配边）", () => {
       provider: { baseUrl: "https://thinking-proxy.example.com/v1", apiKey: "sk-1", model: "qwen3-max", presetId: "qwen" },
       messages: [{ role: "user", content: "hi" }],
       thinkingLevel: "off",
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     expect(JSON.parse((fetchMock.mock.calls[0][1] as InitLike).body)).toMatchObject({ enable_thinking: false });
@@ -320,7 +321,7 @@ describe("presetId 穿线（chatCompletion → 思考装配边）", () => {
       provider: { baseUrl: "https://thinking-proxy.example.com/v1", apiKey: "sk-1", model: "deepseek-v4-pro", presetId: "custom" },
       messages: [{ role: "user", content: "hi" }],
       thinkingLevel: "off",
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     expect(JSON.parse((fetchMock.mock.calls[0][1] as InitLike).body)).toMatchObject({ thinking: { type: "disabled" } });
@@ -333,7 +334,7 @@ describe("presetId 穿线（chatCompletion → 思考装配边）", () => {
       provider: { baseUrl: "https://api.openai.com/v1", apiKey: "sk-1", model: "gpt-5.1" },
       messages: [{ role: "user", content: "hi" }],
       thinkingLevel: "off",
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     expect(JSON.parse((fetchMock.mock.calls[0][1] as InitLike).body)).toMatchObject({ reasoning_effort: "none" });
@@ -348,7 +349,7 @@ describe("token 参数名映射（maxTokens 随类换名，04 号票）", () => 
       provider: { baseUrl: "https://api.openai.com/v1", apiKey: "sk-1", model: "gpt-5.1" },
       messages: [{ role: "user", content: "hi" }],
       maxTokens: 4096,
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     const body = JSON.parse((fetchMock.mock.calls[0][1] as InitLike).body);
@@ -363,7 +364,7 @@ describe("token 参数名映射（maxTokens 随类换名，04 号票）", () => 
       provider: { baseUrl: "https://api.deepseek.com/v1", apiKey: "sk-1", model: "deepseek-v4-pro" },
       messages: [{ role: "user", content: "hi" }],
       maxTokens: 4096,
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     const body = JSON.parse((fetchMock.mock.calls[0][1] as InitLike).body);
@@ -486,19 +487,19 @@ describe("非流式返回值", () => {
   it("返回 choices[0].message.content；非字符串 content 回落空串", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ choices: [{ message: { content: "成稿" } }] }));
     await expect(
-      chatCompletion({ provider: PROVIDER, messages: [], fetchImpl: fetchMock })
+      chatCompletion({ provider: PROVIDER, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) })
     ).resolves.toBe("成稿");
 
     const fetchMock2 = vi.fn(async () => jsonResponse({ choices: [{ message: { content: 123 } }] }));
     await expect(
-      chatCompletion({ provider: PROVIDER, messages: [], fetchImpl: fetchMock2 })
+      chatCompletion({ provider: PROVIDER, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock2 }) })
     ).resolves.toBe("");
   });
 
   it("响应体非法 JSON → 抛「响应解析失败」（不重试，只调一次）", async () => {
     const fetchMock = mockFetch(async () => ({ ok: true, status: 200, json: async () => { throw new Error("bad json"); } }));
     await expect(
-      chatCompletion({ provider: PROVIDER, messages: [], fetchImpl: fetchMock })
+      chatCompletion({ provider: PROVIDER, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) })
     ).rejects.toThrow("响应解析失败：bad json");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -519,7 +520,7 @@ describe("SSE 流式解析与事件序列", () => {
       provider: PROVIDER,
       messages: [],
       stream: true,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onEvent: (e) => events.push(e)
     });
 
@@ -543,7 +544,7 @@ describe("SSE 流式解析与事件序列", () => {
       provider: PROVIDER,
       messages: [],
       stream: true,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onEvent: (e) => events.push(e)
     });
 
@@ -567,7 +568,7 @@ describe("SSE 流式解析与事件序列", () => {
       provider: PROVIDER,
       messages: [],
       stream: true,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onEvent: (e) => events.push(e)
     });
     expect(events).toEqual([{ type: "token", data: "ok" }]);
@@ -630,7 +631,7 @@ describe("溢出端到端：抛 .overflow 标记错误且不重试", () => {
     );
 
     await expect(
-      chatCompletion({ provider: PROVIDER, messages: [], stream: true, fetchImpl: fetchMock })
+      chatCompletion({ provider: PROVIDER, messages: [], stream: true, http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) })
     ).rejects.toMatchObject({ overflow: true });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -641,7 +642,7 @@ describe("溢出端到端：抛 .overflow 标记错误且不重试", () => {
       textResponse("context_length_exceeded", false, 413)
     );
 
-    const error = await chatCompletion({ provider: PROVIDER, messages: [], fetchImpl: fetchMock }).catch((e) => e);
+    const error = await chatCompletion({ provider: PROVIDER, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) }).catch((e) => e);
     expect(error.overflow).toBe(true);
     expect(error.message).toBe("HTTP 413: [openai] context_length_exceeded");
   });
@@ -684,7 +685,7 @@ describe("输出上限过大 → 退回保守值重发一次", () => {
     const result = await chatCompletion({
       provider: ANTHROPIC,
       messages: [],
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onRetry: (payload) => retries.push(payload)
     });
 
@@ -705,7 +706,7 @@ describe("输出上限过大 → 退回保守值重发一次", () => {
       provider: ANTHROPIC,
       messages: [],
       stream: true,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onEvent: (event) => events.push(event)
     });
 
@@ -717,7 +718,7 @@ describe("输出上限过大 → 退回保守值重发一次", () => {
   it("退回只发生一次：保守值仍被拒 → 抛普通 HTTP 400，不带 overflow 标记", async () => {
     const fetchMock = mockFetch(async () => textResponse(TOO_LARGE, false, 400));
 
-    const error = await chatCompletion({ provider: ANTHROPIC, messages: [], fetchImpl: fetchMock }).catch((e) => e);
+    const error = await chatCompletion({ provider: ANTHROPIC, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) }).catch((e) => e);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(error.status).toBe(400);
@@ -727,7 +728,7 @@ describe("输出上限过大 → 退回保守值重发一次", () => {
   it("无可退（显式预算不超过保守值，如探针 maxTokens=1）→ 不重发，直接抛错", async () => {
     const fetchMock = mockFetch(async () => textResponse(TOO_LARGE, false, 400));
 
-    const error = await chatCompletion({ provider: ANTHROPIC, messages: [], probe: true, fetchImpl: fetchMock }).catch((e) => e);
+    const error = await chatCompletion({ provider: ANTHROPIC, messages: [], probe: true, http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) }).catch((e) => e);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(error.overflow).toBeUndefined();
@@ -739,7 +740,7 @@ describe("输出上限过大 → 退回保守值重发一次", () => {
     );
 
     await expect(
-      chatCompletion({ provider: ANTHROPIC, messages: [], fetchImpl: fetchMock })
+      chatCompletion({ provider: ANTHROPIC, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) })
     ).rejects.toMatchObject({ overflow: true });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -753,11 +754,11 @@ describe("输出上限过大 → 退回保守值重发一次", () => {
         : textResponse(TOO_LARGE, false, 400);
     });
 
-    await chatCompletion({ provider: ANTHROPIC, messages: [], fetchImpl: fetchMock });
+    await chatCompletion({ provider: ANTHROPIC, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) });
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
     fetchMock.mockClear();
-    const second = await chatCompletion({ provider: ANTHROPIC, messages: [], fetchImpl: fetchMock });
+    const second = await chatCompletion({ provider: ANTHROPIC, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) });
 
     expect(second).toBe("ok");
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -769,9 +770,9 @@ describe("输出上限过大 → 退回保守值重发一次", () => {
       jsonResponse({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" })
     );
 
-    await chatCompletion({ provider: ANTHROPIC, messages: [], fetchImpl: fetchMock });
+    await chatCompletion({ provider: ANTHROPIC, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) });
     fetchMock.mockClear();
-    await chatCompletion({ provider: ANTHROPIC, messages: [], fetchImpl: fetchMock });
+    await chatCompletion({ provider: ANTHROPIC, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse((fetchMock.mock.calls[0][1] as InitLike).body).max_tokens).toBe(32768);
@@ -780,11 +781,11 @@ describe("输出上限过大 → 退回保守值重发一次", () => {
   it("退回后仍失败 → 不记上限（一次失败不固化成整会话策略）", async () => {
     const fetchMock = mockFetch(async () => textResponse(TOO_LARGE, false, 400));
 
-    await chatCompletion({ provider: ANTHROPIC, messages: [], fetchImpl: fetchMock }).catch(() => {});
+    await chatCompletion({ provider: ANTHROPIC, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) }).catch(() => {});
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
     fetchMock.mockClear();
-    await chatCompletion({ provider: ANTHROPIC, messages: [], fetchImpl: fetchMock }).catch(() => {});
+    await chatCompletion({ provider: ANTHROPIC, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) }).catch(() => {});
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(JSON.parse((fetchMock.mock.calls[0][1] as InitLike).body).max_tokens).toBe(32768);
@@ -805,7 +806,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onRetry: (info) => retries.push(info)
     });
 
@@ -828,7 +829,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     }).catch((e) => e);
 
     expect(error.message).toBe("网络错误：Failed to fetch");
@@ -862,7 +863,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
         messages: [],
         stream: true,
         retryDelayMs: 0,
-        fetchImpl: fetchMock
+        http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
       }).catch((e) => e);
 
       expect(thrown.message).toBe(item.expected);
@@ -880,7 +881,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onRetry: (info) => retries.push(info)
     }).catch((e) => e);
 
@@ -897,7 +898,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: unauthorized
+      http: createBrowserHttpStreamPort({ fetchImpl: unauthorized })
     }).catch((e) => e);
     expect(error401.status).toBe(401);
     expect(error401.retryable).toBe(false);
@@ -909,7 +910,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: forbidden
+      http: createBrowserHttpStreamPort({ fetchImpl: forbidden })
     }).catch((e) => e);
     expect(error403.status).toBe(403);
     expect(error403.retryable).toBe(false);
@@ -921,7 +922,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: notFound
+      http: createBrowserHttpStreamPort({ fetchImpl: notFound })
     }).catch((e) => e);
     expect(error404.status).toBe(404);
     expect(error404.retryable).toBe(false);
@@ -939,7 +940,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
         messages: [],
         stream: true,
         retryDelayMs: 0,
-        fetchImpl: fetchMock
+        http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
       })
     ).resolves.toEqual({ done: true, finishReason: null });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -969,7 +970,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onRetry: (info) => retries.push(info),
       onEvent: () => {}
     });
@@ -984,7 +985,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: alwaysBroken,
+      http: createBrowserHttpStreamPort({ fetchImpl: alwaysBroken }),
       onEvent: () => {}
     }).catch((e) => e);
     expect(error.message).toBe("stream closed");
@@ -1004,7 +1005,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: recoveringFetch,
+      http: createBrowserHttpStreamPort({ fetchImpl: recoveringFetch }),
       onRetry: (info) => retries.push(info),
       onStreamReset: () => {
         resetCount += 1;
@@ -1025,7 +1026,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: alwaysEmpty
+      http: createBrowserHttpStreamPort({ fetchImpl: alwaysEmpty })
     }).catch((e) => e);
     expect(error.message).toBe("模型未返回任何内容");
     expect(alwaysEmpty).toHaveBeenCalledTimes(4);
@@ -1044,7 +1045,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
         provider: PROVIDER,
         messages: [],
         stream: true,
-        fetchImpl: fetchMock
+        http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
       }).catch((e) => e);
 
       await vi.runAllTimersAsync();
@@ -1062,7 +1063,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
         messages: [],
         stream: true,
         signal: controller.signal,
-        fetchImpl: abortFetch
+        http: createBrowserHttpStreamPort({ fetchImpl: abortFetch })
       }).catch((e) => e);
 
       await vi.advanceTimersByTimeAsync(200);
@@ -1085,7 +1086,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
         messages: [],
         stream: true,
         retries: 0,
-        fetchImpl: openaiSseError
+        http: createBrowserHttpStreamPort({ fetchImpl: openaiSseError })
       })
     ).rejects.toThrow("[openai] insufficient_quota");
 
@@ -1098,7 +1099,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
         messages: [],
         stream: true,
         retries: 0,
-        fetchImpl: openaiJsonError
+        http: createBrowserHttpStreamPort({ fetchImpl: openaiJsonError })
       })
     ).rejects.toThrow("[openai] quota exceeded");
 
@@ -1111,7 +1112,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
         messages: [],
         stream: true,
         retries: 0,
-        fetchImpl: anthropicJsonError
+        http: createBrowserHttpStreamPort({ fetchImpl: anthropicJsonError })
       })
     ).rejects.toThrow("[anthropic] rate_limit_error: credit balance too low");
   });
@@ -1120,7 +1121,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
     const fetchMock = vi.fn(async () => textResponse("Unauthorized", false, 401));
 
     await expect(
-      chatCompletion({ provider: PROVIDER, messages: [], fetchImpl: fetchMock })
+      chatCompletion({ provider: PROVIDER, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) })
     ).rejects.toMatchObject({ status: 401 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -1136,7 +1137,7 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
         messages: [],
         retries: 1,
         retryDelayMs: 0,
-        fetchImpl: fetchMock
+        http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
       })
     ).resolves.toBe("ok");
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -1152,7 +1153,7 @@ describe("溢出 / abort 不重试", () => {
         provider: PROVIDER,
         messages: [],
         stream: true,
-        fetchImpl: fetchMock
+        http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
       })
     ).rejects.toMatchObject({ overflow: true });
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -1166,7 +1167,7 @@ describe("溢出 / abort 不重试", () => {
     });
 
     await expect(
-      chatCompletion({ provider: PROVIDER, messages: [], stream: true, fetchImpl: fetchMock })
+      chatCompletion({ provider: PROVIDER, messages: [], stream: true, http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) })
     ).rejects.toMatchObject({ aborted: true });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -1179,7 +1180,7 @@ describe("溢出 / abort 不重试", () => {
     });
 
     await expect(
-      chatCompletion({ provider: PROVIDER, messages: [], fetchImpl: fetchMock })
+      chatCompletion({ provider: PROVIDER, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) })
     ).rejects.toMatchObject({ aborted: true });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -1214,7 +1215,7 @@ describe("溢出 / abort 不重试", () => {
         messages: [],
         stream: true,
         signal: controller.signal,
-        fetchImpl: fetchMock,
+        http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
         onEvent: (e) => events.push(e)
       })
     ).rejects.toMatchObject({ aborted: true });
@@ -1242,21 +1243,21 @@ describe("溢出 / abort 不重试", () => {
         provider: PROVIDER,
         messages: [],
         signal: controller.signal,
-        fetchImpl: fetchMock
+        http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
       })
     ).rejects.toMatchObject({ aborted: true });
     expect(sawSignal).toBe(controller.signal);
   });
 });
 
-describe("fetchImpl 注入", () => {
+describe("HttpStreamPort 注入", () => {
   it("注入 fake fetch 时不触碰 globalThis.fetch", async () => {
     const globalFetch = vi.fn();
     vi.stubGlobal("fetch", globalFetch);
     const fetchMock = vi.fn(async () => jsonResponse({ choices: [{ message: { content: "injected" } }] }));
 
     await expect(
-      chatCompletion({ provider: PROVIDER, messages: [], fetchImpl: fetchMock })
+      chatCompletion({ provider: PROVIDER, messages: [], http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }) })
     ).resolves.toBe("injected");
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -1290,7 +1291,7 @@ describe("onStreamReset：读流中断重试的代际重置信号", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onRetry: () => {},
       onStreamReset: () => resets.push("reset"),
       onEvent: (e) => events.push(e)
@@ -1310,7 +1311,7 @@ describe("onStreamReset：读流中断重试的代际重置信号", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: fetchFail,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchFail }),
       onRetry: () => {},
       onStreamReset: () => resetsFetch.push(1),
       onEvent: () => {}
@@ -1326,7 +1327,7 @@ describe("onStreamReset：读流中断重试的代际重置信号", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: httpFail,
+      http: createBrowserHttpStreamPort({ fetchImpl: httpFail }),
       onRetry: () => {},
       onStreamReset: () => resetsHttp.push(1),
       onEvent: () => {}
@@ -1358,7 +1359,7 @@ describe("onStreamReset：读流中断重试的代际重置信号", () => {
       messages: [],
       stream: true,
       retryDelayMs: 0,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onRetry: () => {},
       onStreamReset: () => resets.push(1),
       onEvent: () => {}
@@ -1375,7 +1376,7 @@ describe("onStreamReset：读流中断重试的代际重置信号", () => {
       stream: false,
       retries: 1,
       retryDelayMs: 0,
-      fetchImpl: nonStreamFetch,
+      http: createBrowserHttpStreamPort({ fetchImpl: nonStreamFetch }),
       onRetry: () => {},
       onStreamReset: () => resetsNonStream.push(1)
     });
@@ -1422,7 +1423,7 @@ describe("tools 注入与 tool_calls 解析（联网搜索管线，spec §2.1）
       messages: [{ role: "user", content: "hi" }],
       stream: true,
       tools: [WEB_SEARCH_TOOL],
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onEvent: (e) => events.push(e)
     });
 
@@ -1446,7 +1447,7 @@ describe("tools 注入与 tool_calls 解析（联网搜索管线，spec §2.1）
       provider: PROVIDER,
       messages: [],
       stream: true,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onEvent: () => {}
     });
     expect(result).toEqual({ done: true, finishReason: "stop" });
@@ -1458,7 +1459,7 @@ describe("tools 注入与 tool_calls 解析（联网搜索管线，spec §2.1）
       provider: PROVIDER,
       messages: [],
       stream: true,
-      fetchImpl: fetchMock,
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock }),
       onEvent: () => {}
     });
     expect(result).toEqual({ done: true, finishReason: "length" });
@@ -1479,7 +1480,7 @@ describe("tools 注入与 tool_calls 解析（联网搜索管线，spec §2.1）
       messages: [],
       stream: false,
       tools: [WEB_SEARCH_TOOL],
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
     expect(result).toEqual({
       done: true,
@@ -1495,7 +1496,7 @@ describe("tools 注入与 tool_calls 解析（联网搜索管线，spec §2.1）
       provider: PROVIDER,
       messages: [],
       stream: false,
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
     expect(result).toBe("ok");
   });
@@ -1519,7 +1520,7 @@ describe("思考线格式 400 会话级自动剥离重发", () => {
       thinkingLevel: "high",
       maxTokens: 4096,
       onNotice: (msg) => notices.push(msg),
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
     const second = await chatCompletion({
       provider,
@@ -1527,7 +1528,7 @@ describe("思考线格式 400 会话级自动剥离重发", () => {
       thinkingLevel: "high",
       maxTokens: 4096,
       onNotice: (msg) => notices.push(msg),
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     expect(first).toBe("已降级完成");
@@ -1552,7 +1553,7 @@ describe("思考线格式 400 会话级自动剥离重发", () => {
         provider,
         messages: [{ role: "user", content: "hi" }],
         thinkingLevel: "high",
-        fetchImpl: authFetch
+        http: createBrowserHttpStreamPort({ fetchImpl: authFetch })
       })
     ).rejects.toThrow(/HTTP 401/);
     expect(authFetch).toHaveBeenCalledTimes(1);
@@ -1565,7 +1566,7 @@ describe("思考线格式 400 会话级自动剥离重发", () => {
         provider,
         messages: [{ role: "user", content: "hi" }],
         thinkingLevel: "high",
-        fetchImpl: overflowFetch
+        http: createBrowserHttpStreamPort({ fetchImpl: overflowFetch })
       })
     ).rejects.toMatchObject({ overflow: true });
     expect(overflowFetch).toHaveBeenCalledTimes(1);

@@ -6,7 +6,7 @@ import {
   type ExplainSelectionInput,
   type ExplainWebSearch
 } from "@biliscript/core/ai/explain";
-import { providerFetchViaBackground } from "../core/provider-http.js";
+import { backgroundProviderHttp } from "../core/provider-http.js";
 import { chatCompletion } from "./completion.js";
 import { runToolLoop } from "./tool-loop.js";
 
@@ -16,9 +16,7 @@ export type { ExplainSelectionInput, ExplainWebSearch };
 export function explainSelection(input: ExplainSelectionInput): Promise<string> {
   return coreExplainSelection({
     ...input,
-    ...(input.http === undefined
-      ? { fetchImpl: input.fetchImpl ?? providerFetchViaBackground }
-      : {}),
+    http: input.http ?? backgroundProviderHttp,
     chatCompletionFn: input.chatCompletionFn ?? chatCompletion,
     runToolLoopFn: input.runToolLoopFn ?? runToolLoop
   });

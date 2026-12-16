@@ -1,3 +1,5 @@
+import { streamResponse } from "../helpers/http-stream.js";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { describe, expect, it, vi } from "vitest";
 import { anthropicAdapter } from "@biliscript/core/ai/adapters/anthropic";
 import { planThinkingWire } from "@biliscript/core/ai/plan-thinking";
@@ -723,7 +725,7 @@ describe("preserved thinking / signature 回放（buildBody / drainStream / pars
       anthropicSseData({ type: "message_stop" })
     ];
     const events: StreamChatEvent[] = [];
-    const result = await anthropicAdapter.drainStream(sseResponse(chunks), { onEvent: (e) => events.push(e) });
+    const result = await anthropicAdapter.drainStream(await streamResponse(sseResponse(chunks)), { onEvent: (e) => events.push(e) });
 
     expect(result.thinkingBlocks).toEqual([
       { type: "thinking", thinking: "先分析再检索", signature: "sig_part1_part2" },
@@ -748,7 +750,7 @@ describe("preserved thinking / signature 回放（buildBody / drainStream / pars
       anthropicSseData({ type: "message_delta", delta: { stop_reason: "end_turn" } })
     ];
     const events: StreamChatEvent[] = [];
-    const result = await anthropicAdapter.drainStream(sseResponse(chunks), { onEvent: (e) => events.push(e) });
+    const result = await anthropicAdapter.drainStream(await streamResponse(sseResponse(chunks)), { onEvent: (e) => events.push(e) });
 
     expect(result.thinkingBlocks).toBeUndefined();
     expect(result.content).toBe("正文");
@@ -802,7 +804,7 @@ describe("drainStream（SSE 事件映射，research §3）", () => {
       anthropicSseData({ type: "message_stop" })
     ];
     const events: StreamChatEvent[] = [];
-    const result = await anthropicAdapter.drainStream(sseResponse(chunks), { onEvent: (e) => events.push(e) });
+    const result = await anthropicAdapter.drainStream(await streamResponse(sseResponse(chunks)), { onEvent: (e) => events.push(e) });
 
     expect(result.content).toBe("你好世界");
     expect(result.finishReason).toBe("tool_calls");
@@ -824,14 +826,14 @@ describe("drainStream（SSE 事件映射，research §3）", () => {
       anthropicSseData({ type: "message_stop" })
     ];
 
-    await expect(anthropicAdapter.drainStream(sseResponse(chunks), {})).rejects.toThrow("[anthropic] overloaded_error: Overloaded");
+    await expect(anthropicAdapter.drainStream(await streamResponse(sseResponse(chunks)), {})).rejects.toThrow("[anthropic] overloaded_error: Overloaded");
   });
 
   it("signal 已中止 → 抛 aborted 错误（core 统一收束）", async () => {
     const controller = new AbortController();
     controller.abort();
     await expect(
-      anthropicAdapter.drainStream(sseResponse([anthropicSseData({ type: "message_start" })]), { signal: controller.signal })
+      anthropicAdapter.drainStream(await streamResponse(sseResponse([anthropicSseData({ type: "message_start" })])), { signal: controller.signal })
     ).rejects.toMatchObject({ aborted: true });
   });
 
@@ -843,7 +845,7 @@ describe("drainStream（SSE 事件映射，research §3）", () => {
       anthropicSseData({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "正常文本" } }),
       anthropicSseData({ type: "message_delta", delta: { stop_reason: "end_turn" } })
     ];
-    const result = await anthropicAdapter.drainStream(sseResponse(chunks), {});
+    const result = await anthropicAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
     expect(result).toEqual({ content: "正常文本", toolCalls: [], finishReason: "stop" });
   });
 });
@@ -922,7 +924,7 @@ describe("chatCompletion 经 anthropic 协议端到端（core 骨架零改动）
       messages: [{ role: "user", content: "hi" }],
       stream: true,
       onEvent: (e) => events.push(e),
-      fetchImpl: fetchMock
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
     });
 
     expect(result).toEqual({ done: true, finishReason: "stop" });
@@ -944,7 +946,7 @@ describe("chatCompletion 经 anthropic 协议端到端（core 骨架零改动）
         provider: { baseUrl: "https://api.anthropic.com", model: "claude-x", protocol: "anthropic" },
         messages: [],
         retries: 0,
-        fetchImpl: fetchMock
+        http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
       })
     ).rejects.toMatchObject({ overflow: true });
   });

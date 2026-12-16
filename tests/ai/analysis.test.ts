@@ -11,7 +11,7 @@ let storage: ChromeHost;
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
 
 async function loadOffscreenRelay() {
-  return (await import("../../apps/extension/src/core/provider-http-offscreen.js")).providerFetchViaOffscreen;
+  return (await import("../../apps/extension/src/core/provider-http-offscreen.js")).offscreenProviderHttp;
 }
 
 async function importModules() {
@@ -245,7 +245,7 @@ describe("双路径分派", () => {
     expect(calls[0].stream).toBe(true);
     expect(typeof calls[0].onEvent).toBe("function");
     expect(calls[0].thinkingLevel).toBe("off");
-    expect(calls[0].fetchImpl).toBe(await loadOffscreenRelay());
+    expect(calls[0].http).toBe(await loadOffscreenRelay());
     expect(calls[0].messages[0].content).toContain("产出一份结构化概览：简介 + 章节 + 金句");
     expect(calls[0].messages[0].content).toContain('"summary": "本次字幕的简介');
     const user = calls[0].messages.at(-1)!.content;
@@ -278,7 +278,7 @@ describe("双路径分派", () => {
     expect(calls.every((c) => c.stream === true && typeof c.onEvent === "function")).toBe(true);
     expect(calls.every((c) => c.thinkingLevel === "off")).toBe(true);
     const offscreenRelay = await loadOffscreenRelay();
-    expect(calls.every((c) => c.fetchImpl === offscreenRelay)).toBe(true);
+    expect(calls.every((c) => c.http === offscreenRelay)).toBe(true);
 
     const firstUser = calls.find((c) => c.messages.at(-1)!.content.includes("第 1 / 5 段"))!.messages.at(-1)!.content;
     expect(firstUser).toContain("滑动状态接力扫描的第 1 / 5 段");

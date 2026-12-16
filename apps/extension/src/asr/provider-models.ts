@@ -1,6 +1,5 @@
 import { probeAsrModels, type ListAsrModelsResult } from "@biliscript/core/asr/provider-models";
-import { providerFetchViaBackground } from "../core/provider-http.js";
-import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
+import { backgroundProviderHttp } from "../core/provider-http.js";
 import { asrProviderStore } from "./asr-provider-store.js";
 
 export type { ListAsrModelsResult };
@@ -10,10 +9,6 @@ export interface ListAsrModelsInput {
   apiKey?: string;
   providerId?: string;
 }
-
-const providerModelsHttpPort = createBrowserHttpStreamPort({
-  fetchImpl: providerFetchViaBackground
-});
 
 export async function listAsrModels({
   baseUrl,
@@ -28,6 +23,6 @@ export async function listAsrModels({
   return probeAsrModels({
     baseUrl: normalizedBaseUrl,
     apiKey: resolvedApiKey,
-    http: providerModelsHttpPort
+    http: backgroundProviderHttp
   });
 }

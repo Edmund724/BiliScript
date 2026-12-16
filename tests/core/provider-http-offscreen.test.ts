@@ -124,11 +124,11 @@ beforeEach(() => {
   stubChrome();
 });
 
-describe("providerFetchViaOffscreen（content 侧）", () => {
+describe("offscreenProviderHttp（content 侧）", () => {
   it("仅向后台发送一次归一域名完成验权与离屏准备，再连流式端口", async () => {
-    const { providerFetchViaOffscreen, PROVIDER_HTTP_OFFSCREEN_PORT_NAME } = await loadModule();
+    const { offscreenProviderHttp, PROVIDER_HTTP_OFFSCREEN_PORT_NAME } = await loadModule();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com:8443/v1/messages?model=m", { method: "POST" });
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com:8443/v1/messages?model=m", method: "POST" });
     await vi.waitFor(() => expect(connected).toHaveLength(1));
     lastPort!.send({ ok: true, status: 200 });
     lastPort!.send({ ok: true, status: 200, done: true });
@@ -142,9 +142,9 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   });
 
   it("出向载荷 = provider-http 端口消息（url/method/headers/body 原样，头键小写）", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", {
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages",
       method: "POST",
       headers: { "Content-Type": "application/json", "X-API-Key": "sk-1", "anthropic-version": "2023-06-01" },
       body: '{"model":"claude","stream":true}'
@@ -167,9 +167,9 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   });
 
   it("首条回吐（响应头）即落定：status/ok 正确、text() 得完整拼接（非流式调用方行为不变）", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
     lastPort!.send({ ok: true, status: 200 });
     const resp = await pending;
@@ -184,9 +184,9 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   });
 
   it("非 2xx 也合成响应（HTTP 语义交给 completion 链）", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
     lastPort!.send({ ok: true, status: 500 });
     const resp = await pending;
@@ -196,44 +196,44 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   });
 
   it("readable body 按分片增量到达（不等 done 收束）", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
     lastPort!.send({ ok: true, status: 200 });
     const resp = await pending;
-    const reader = resp.body!.getReader();
+    const reader = resp.stream[Symbol.asyncIterator]();
     const decoder = new TextDecoder();
 
     lastPort!.send({ ok: true, status: 200, chunk: "甲" });
-    expect(decoder.decode((await reader.read()).value)).toBe("甲");
+    expect(decoder.decode((await reader.next()).value)).toBe("甲");
     lastPort!.send({ ok: true, status: 200, chunk: "乙" });
-    expect(decoder.decode((await reader.read()).value)).toBe("乙");
+    expect(decoder.decode((await reader.next()).value)).toBe("乙");
 
     lastPort!.send({ ok: true, status: 200, done: true });
-    expect((await reader.read()).done).toBe(true);
+    expect((await reader.next()).done).toBe(true);
   });
 
   it("流途中 ok:false → 读流抛原始文案（截断不得静默当成功）", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
     lastPort!.send({ ok: true, status: 200 });
     const resp = await pending;
-    const reader = resp.body!.getReader();
+    const reader = resp.stream[Symbol.asyncIterator]();
 
     lastPort!.send({ ok: true, status: 200, chunk: "半句" });
-    expect(new TextDecoder().decode((await reader.read()).value)).toBe("半句");
+    expect(new TextDecoder().decode((await reader.next()).value)).toBe("半句");
     lastPort!.send({ ok: false, error: "network error" });
 
-    await expect(reader.read()).rejects.toThrow("network error");
+    await expect(reader.next()).rejects.toThrow("network error");
   });
 
   it("首条回吐 ok:false → 抛原始文案", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
     lastPort!.send({ ok: false, error: HOST_INVALID_ORIGIN_HINT });
 
@@ -241,9 +241,9 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   });
 
   it("done 后断开端口（offscreen 侧不留悬挂监听）", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
     lastPort!.send({ ok: true, status: 200 });
     const resp = await pending;
@@ -254,12 +254,12 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   });
 
   it("signal 已中止 → 同步以 AbortError 拒绝，不发 ensure/预检/connect", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
     const controller = new AbortController();
     controller.abort();
 
     await expect(
-      providerFetchViaOffscreen("https://api.example.com/v1/messages", {
+      offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages",
         method: "POST",
         signal: controller.signal
       })
@@ -270,11 +270,11 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   });
 
   it("后台拒绝授权时抛可操作提示，不连端口", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
     permissionGranted = false;
 
     await expect(
-      providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" })
+      offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" })
     ).rejects.toThrow(HOST_PERMISSION_HINT);
 
     expect(connected).toHaveLength(0);
@@ -284,10 +284,10 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   });
 
   it("非法或缺失 URL → 直接拒绝，不发 check-provider-origin / ensure-offscreen-chat / 不连端口", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
 
     await expect(
-      providerFetchViaOffscreen("chrome-extension://x/y", { method: "POST" })
+      offscreenProviderHttp.request({ url: "chrome-extension://x/y", method: "POST" })
     ).rejects.toThrow(HOST_INVALID_ORIGIN_HINT);
 
     expect(ensureCalls).toBe(0);
@@ -296,7 +296,7 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   });
 
   it.each([{ ok: false }, { ok: true, ensured: true }])("后台回包 %j 缺少权限结果时提示刷新，不连端口", async (reply) => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
     vi.stubGlobal("chrome", {
       ...globalThis.chrome,
       runtime: {
@@ -309,16 +309,16 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
     });
 
     await expect(
-      providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" })
+      offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" })
     ).rejects.toThrow(HOST_IPC_ERROR_HINT);
 
     expect(connected).toHaveLength(0);
   });
 
   it("首个端口断开后若权限被撤销，重试时不再建立连接", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
     permissionGranted = false;
     lastPort!.fireDisconnect();
@@ -327,10 +327,10 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   });
 
   it("等待中中止 → AbortError 且断开端口（offscreen 侧据此 abort 在飞请求）", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
     const controller = new AbortController();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", {
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages",
       method: "POST",
       signal: controller.signal
     });
@@ -342,30 +342,30 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   });
 
   it("流进行中中止 → 断开端口且读流立即抛错（offscreen 据此撤在飞请求）", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
     const controller = new AbortController();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", {
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages",
       method: "POST",
       signal: controller.signal
     });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
     lastPort!.send({ ok: true, status: 200 });
     const resp = await pending;
-    const reader = resp.body!.getReader();
+    const reader = resp.stream[Symbol.asyncIterator]();
 
     controller.abort();
 
     expect(lastPort!.disconnectMock).toHaveBeenCalledTimes(1);
-    await expect(reader.read()).rejects.toThrow("请求已中止");
+    await expect(reader.next()).rejects.toThrow("请求已中止");
   });
 
   it("首条回吐前断连 → 无盲等延迟直接重新 ensure 并重连一次（文档异常回收时自愈）", async () => {
     vi.useFakeTimers();
     try {
-      const { providerFetchViaOffscreen } = await loadModule();
+      const { offscreenProviderHttp } = await loadModule();
 
-      const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+      const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
       await flushAsync();
       lastPort!.fireDisconnect();
 
@@ -386,9 +386,9 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   it("两次都断在首条回吐前 → 报「代发通道已断开」", async () => {
     vi.useFakeTimers();
     try {
-      const { providerFetchViaOffscreen } = await loadModule();
+      const { offscreenProviderHttp } = await loadModule();
 
-      const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+      const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
       const settled = rejectionOf(pending);
       await flushAsync();
       lastPort!.fireDisconnect();
@@ -404,27 +404,27 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   });
 
   it("流进行中断连 → 读流抛错（截断不得静默当成功）", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
     lastPort!.send({ ok: true, status: 200 });
     const resp = await pending;
-    const reader = resp.body!.getReader();
+    const reader = resp.stream[Symbol.asyncIterator]();
 
     lastPort!.send({ ok: true, status: 200, chunk: "半句" });
-    expect(new TextDecoder().decode((await reader.read()).value)).toBe("半句");
+    expect(new TextDecoder().decode((await reader.next()).value)).toBe("半句");
     lastPort!.fireDisconnect();
 
-    await expect(reader.read()).rejects.toThrow("代发通道已断开");
+    await expect(reader.next()).rejects.toThrow("代发通道已断开");
     expect(() => lastPort!.send({ ok: true, status: 200, chunk: "迟到" })).not.toThrow();
   });
 
   it("未中止的 signal 不干扰正常回包（落定即摘监听）", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
     const controller = new AbortController();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", {
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages",
       method: "POST",
       signal: controller.signal
     });
@@ -441,9 +441,9 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   it("收到接管确认 → 通道判活，确认超时不再触发重连；确认本身不是响应头", async () => {
     vi.useFakeTimers();
     try {
-      const { providerFetchViaOffscreen } = await loadModule();
+      const { offscreenProviderHttp } = await loadModule();
 
-      const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+      const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
       await flushAsync();
       expect(connected).toHaveLength(1);
 
@@ -465,9 +465,9 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   it("没有 ack 但直接回响应头（扩展重载后仍在的旧文档）→ 同样认账，不重连", async () => {
     vi.useFakeTimers();
     try {
-      const { providerFetchViaOffscreen } = await loadModule();
+      const { offscreenProviderHttp } = await loadModule();
 
-      const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+      const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
       await flushAsync();
       lastPort!.send({ ok: true, status: 200 });
       const resp = await pending;
@@ -485,9 +485,9 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   it("端口未被接管（无 ack、不断连）→ 确认超时后无盲等直接重连一次，第二次被接管即成功", async () => {
     vi.useFakeTimers();
     try {
-      const { providerFetchViaOffscreen } = await loadModule();
+      const { offscreenProviderHttp } = await loadModule();
 
-      const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+      const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
       await flushAsync();
       const stray = lastPort!;
 
@@ -510,9 +510,9 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
   it("两次都没被接管 → 以可读错误拒绝（不再无限挂起），两个端口都断开", async () => {
     vi.useFakeTimers();
     try {
-      const { providerFetchViaOffscreen } = await loadModule();
+      const { offscreenProviderHttp } = await loadModule();
 
-      const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+      const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
       const settled = rejectionOf(pending);
       await flushAsync();
       const first = lastPort!;
@@ -559,10 +559,10 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
         }
       });
 
-      const { providerFetchViaOffscreen } = await loadModule();
+      const { offscreenProviderHttp } = await loadModule();
       const controller = new AbortController();
 
-      const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", {
+      const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages",
         method: "POST",
         signal: controller.signal
       });
@@ -588,21 +588,21 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
     });
     vi.stubGlobal("ReadableStream", readableStreamStub);
     try {
-      const { providerFetchViaOffscreen } = await loadModule();
+      const { offscreenProviderHttp } = await loadModule();
 
-      const pendingStream = providerFetchViaOffscreen("https://api.example.com/v1/chat/completions", { method: "POST" });
+      const pendingStream = offscreenProviderHttp.request({ url: "https://api.example.com/v1/chat/completions", method: "POST" });
       await vi.waitFor(() => expect(lastPort).toBeTruthy());
       lastPort!.send({ ok: true, status: 200 });
       const streamResp = await pendingStream;
-      const reader = streamResp.body!.getReader();
+      const reader = streamResp.stream[Symbol.asyncIterator]();
       const decoder = new TextDecoder();
 
       lastPort!.send({ ok: true, status: 200, chunk: "data: a\n\n" });
-      expect(decoder.decode((await reader.read()).value)).toBe("data: a\n\n");
+      expect(decoder.decode((await reader.next()).value)).toBe("data: a\n\n");
       lastPort!.send({ ok: true, status: 200, done: true });
-      expect((await reader.read()).done).toBe(true);
+      expect((await reader.next()).done).toBe(true);
 
-      const pendingText = providerFetchViaOffscreen("https://api.example.com/v1/chat/completions", { method: "POST" });
+      const pendingText = offscreenProviderHttp.request({ url: "https://api.example.com/v1/chat/completions", method: "POST" });
       await vi.waitFor(() => expect(connected).toHaveLength(2));
       lastPort!.send({ ok: true, status: 200 });
       const textResp = await pendingText;
@@ -617,25 +617,25 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
     }
   });
 
-  it("消费端 reader.cancel() 释放端口并终止后续读取", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+  it("消费端 resp.cancel() 释放端口并终止后续读取", async () => {
+    const { offscreenProviderHttp } = await loadModule();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/chat/completions", { method: "POST" });
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/chat/completions", method: "POST" });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
     lastPort!.send({ ok: true, status: 200 });
     const resp = await pending;
-    const reader = resp.body!.getReader();
+    const reader = resp.stream[Symbol.asyncIterator]();
 
-    await reader.cancel();
+    await resp.cancel();
 
     expect(lastPort!.disconnectMock).toHaveBeenCalledTimes(1);
-    expect(await reader.read()).toEqual({ value: undefined, done: true });
+    expect(await reader.next()).toEqual({ value: undefined, done: true });
   });
 
   it("支持 json() 解析且流中途报错拒绝未读缓冲而非吐出截断数据", async () => {
-    const { providerFetchViaOffscreen } = await loadModule();
+    const { offscreenProviderHttp } = await loadModule();
 
-    const pendingJson = providerFetchViaOffscreen("https://api.example.com/v1/chat/completions", { method: "POST" });
+    const pendingJson = offscreenProviderHttp.request({ url: "https://api.example.com/v1/chat/completions", method: "POST" });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
     lastPort!.send({ ok: true, status: 200 });
     const jsonResp = await pendingJson;
@@ -644,7 +644,7 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
     lastPort!.send({ ok: true, status: 200, done: true });
     expect(await jsonResp.json()).toEqual({ ok: true });
 
-    const pendingErr = providerFetchViaOffscreen("https://api.example.com/v1/chat/completions", { method: "POST" });
+    const pendingErr = offscreenProviderHttp.request({ url: "https://api.example.com/v1/chat/completions", method: "POST" });
     await vi.waitFor(() => expect(connected).toHaveLength(2));
     lastPort!.send({ ok: true, status: 200 });
     const errResp = await pendingErr;

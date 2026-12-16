@@ -58,7 +58,6 @@ import {
   type ToolStatusPayload
 } from "./tool-loop.js";
 import type { HttpStreamPort } from "../ports/http-stream.js";
-import type { ProviderStreamTransport } from "../settings/provider-http-shared.js";
 import type { SegmentCacheOps } from "./segment-cache-key-fields.js";
 
 export interface WebSearchRuntime {
@@ -126,7 +125,6 @@ export interface RunLadderChatDeps {
   routerTimeoutMs?: number;
   agenticUnsupportedModels?: Set<string>;
   segmentCache?: SegmentCacheOps;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
 }
 
@@ -264,19 +262,11 @@ export function runConversationCompaction(input: {
   plan: CompactionPlan;
   signal?: AbortSignal | null;
   complete?: typeof ChatCompletionFn;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
 }): Promise<ConversationSummaryAnchor | null> {
   const baseComplete = input.complete ?? _chatCompletion;
-  const complete: typeof ChatCompletionFn =
-    input.fetchImpl !== undefined || input.http !== undefined
-      ? (req) =>
-          baseComplete({
-            ...req,
-            ...(req.fetchImpl === undefined && input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
-            ...(req.http === undefined && input.http !== undefined ? { http: input.http } : {})
-          })
-      : baseComplete;
+  const { http } = input;
+  const complete: typeof ChatCompletionFn = http ? (req) => baseComplete({ http, ...req }) : baseComplete;
   return synthesizeCompactedSummary({
     provider: input.provider,
     plan: input.plan,
@@ -309,10 +299,7 @@ export async function runLadderChat(
   const buildBudgetPlan = deps.buildBudgetPlan ?? _buildBudgetPlan;
   const loadL1Index = deps.loadL1Index ?? defaultLoadL1Index;
   const { askCostGuard, onActivity, pauseIdleTimeout, onTranscriptMode } = deps;
-  const transportOpts = {
-    ...(deps.fetchImpl !== undefined ? { fetchImpl: deps.fetchImpl } : {}),
-    ...(deps.http !== undefined ? { http: deps.http } : {})
-  };
+  const transportOpts = deps.http ? { http: deps.http } : {};
 
   const reportTranscriptMode = (mode: ChatTranscriptMode): ChatTranscriptMode => {
     onTranscriptMode?.(mode);

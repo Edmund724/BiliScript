@@ -1,5 +1,5 @@
 import { aiProviderStore } from "../core/ai-provider-store.js";
-import { providerFetchViaBackground } from "../core/provider-http.js";
+import { backgroundProviderHttp } from "../core/provider-http.js";
 import {
   listProviderModels,
   resolveAiModelListTarget,
@@ -47,6 +47,6 @@ export async function fetchProviderModels({
     apiKey: resolvedApiKey,
     ...(protocol !== undefined ? { protocol } : {}),
     ...(preset !== undefined ? { preset } : {}),
-    fetchImpl: providerFetchViaBackground
+    http: backgroundProviderHttp
   });
 }

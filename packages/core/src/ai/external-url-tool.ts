@@ -128,33 +128,8 @@ export interface ExternalUrlHeadersLike {
   get(name: string): string | null;
 }
 
-export interface ExternalUrlFetchResponseLike {
-  readonly ok: boolean;
-  readonly status: number;
-  readonly url?: string;
-  readonly headers: ExternalUrlHeadersLike;
-  readonly body?: {
-    getReader(): {
-      read(): Promise<{ done: false; value: Uint8Array } | { done: true; value?: Uint8Array | undefined }>;
-      cancel(reason?: unknown): Promise<unknown>;
-      releaseLock(): void;
-    };
-  } | null;
-  text(): Promise<string>;
-}
-
-export type ExternalUrlFetchLike = (
-  input: string,
-  init?: {
-    method?: string;
-    headers?: Record<string, string>;
-    signal?: AbortSignal;
-  }
-) => Promise<ExternalUrlFetchResponseLike>;
-
 export interface ReadExternalUrlDeps {
   http?: HttpStreamPort;
-  fetchImpl?: ExternalUrlFetchLike;
   bridgeClient?: ExternalUrlBridgeClient | null;
   executeFallbackSearch?: ExternalUrlFallbackSearchFn | null;
   resolveFallbackSearch?: () => Promise<ExternalUrlFallbackSearchFn | null> | ExternalUrlFallbackSearchFn | null;
@@ -716,10 +691,7 @@ interface DirectFetchResponse {
   text: string;
 }
 
-interface DirectFetchTransport {
-  http?: HttpStreamPort;
-  fetchImpl?: ExternalUrlFetchLike;
-}
+type DirectFetchTransport = Pick<ReadExternalUrlDeps, "http">;
 
 function createRecordHeadersLike(headers: Readonly<Record<string, string>>): ExternalUrlHeadersLike {
   const lowerMap = new Map<string, string>();
@@ -758,45 +730,6 @@ async function readAsyncIterableTextBounded(
   return new TextDecoder("utf-8", { fatal: false }).decode(merged);
 }
 
-async function readResponseTextBounded(response: ExternalUrlFetchResponseLike, maxBytes: number): Promise<string> {
-  const contentLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-    throw new Error(`响应体超过最大允许大小（${maxBytes} 字节）`);
-  }
-  if (!response.body || typeof response.body.getReader !== "function") {
-    const text = await response.text();
-    if (text.length > maxBytes) {
-      throw new Error(`响应体超过最大允许大小（${maxBytes} 字节）`);
-    }
-    return text;
-  }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
-        throw new Error(`响应体超过最大允许大小（${maxBytes} 字节）`);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder("utf-8", { fatal: false }).decode(merged);
-}
-
 async function fetchDirectText(
   url: string,
   options: DirectFetchTransport & {
@@ -816,58 +749,38 @@ async function fetchDirectText(
     controller.abort(new Error(`请求超时（${options.timeoutMs}ms）`));
   }, options.timeoutMs);
   try {
-    if (options.http) {
-      const response = await options.http.request({
-        url,
-        method: "GET",
-        ...(options.headers ? { headers: options.headers } : {}),
-        signal: controller.signal,
-        timeoutMs: options.timeoutMs
-      });
-      const headersLike = createRecordHeadersLike(response.headers);
-      const contentType = headersLike.get("content-type") || "";
-      if (response.ok && isBinaryContentType(contentType)) {
-        await response.cancel().catch(() => {});
-        throw new Error(`目标链接返回非文本类型内容（${contentType.split(";")[0]?.trim() || "binary"}），不支持正文提取`);
-      }
-      const contentLength = Number(headersLike.get("content-length"));
-      if (Number.isFinite(contentLength) && contentLength > MAX_DIRECT_FETCH_BYTES) {
-        await response.cancel().catch(() => {});
-        throw new Error(`响应体超过最大允许大小（${MAX_DIRECT_FETCH_BYTES} 字节）`);
-      }
-      const text = await readAsyncIterableTextBounded(
-        response.stream,
-        (reason) => response.cancel(reason),
-        MAX_DIRECT_FETCH_BYTES
-      );
-      return {
-        ok: response.ok,
-        status: response.status,
-        url: response.url || url,
-        contentType,
-        headers: headersLike,
-        text
-      };
+    if (!options.http) {
+      throw new Error("读取外链缺少 HttpStreamPort");
     }
-    if (!options.fetchImpl) {
-      throw new Error("readExternalUrl requires an HttpStreamPort or fetchImpl for direct requests");
-    }
-    const response = await options.fetchImpl(url, {
+    const response = await options.http.request({
+      url,
       method: "GET",
       ...(options.headers ? { headers: options.headers } : {}),
-      signal: controller.signal
+      signal: controller.signal,
+      timeoutMs: options.timeoutMs
     });
-    const contentType = response.headers.get("content-type") || "";
+    const headersLike = createRecordHeadersLike(response.headers);
+    const contentType = headersLike.get("content-type") || "";
     if (response.ok && isBinaryContentType(contentType)) {
+      await response.cancel().catch(() => {});
       throw new Error(`目标链接返回非文本类型内容（${contentType.split(";")[0]?.trim() || "binary"}），不支持正文提取`);
     }
-    const text = await readResponseTextBounded(response, MAX_DIRECT_FETCH_BYTES);
+    const contentLength = Number(headersLike.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > MAX_DIRECT_FETCH_BYTES) {
+      await response.cancel().catch(() => {});
+      throw new Error(`响应体超过最大允许大小（${MAX_DIRECT_FETCH_BYTES} 字节）`);
+    }
+    const text = await readAsyncIterableTextBounded(
+      response.stream,
+      (reason) => response.cancel(reason),
+      MAX_DIRECT_FETCH_BYTES
+    );
     return {
       ok: response.ok,
       status: response.status,
       url: response.url || url,
       contentType,
-      headers: response.headers,
+      headers: headersLike,
       text
     };
   } finally {
@@ -952,7 +865,6 @@ async function fetchGitHubContentsTarget(input: DirectFetchTransport & {
   const apiUrl = `https://api.github.com/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}/contents${encodedPath}${refQuery}`;
   const res = await fetchDirectText(apiUrl, {
     ...(input.http !== undefined ? { http: input.http } : {}),
-    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     headers: { Accept: "application/vnd.github+json" },
     ...(input.signal !== undefined ? { signal: input.signal } : {}),
     timeoutMs: input.timeoutMs
@@ -993,7 +905,6 @@ async function fetchGitHubContentsTarget(input: DirectFetchTransport & {
     } else if (typeof parsed.download_url === "string" && parsed.download_url) {
       const rawRes = await fetchDirectText(parsed.download_url, {
         ...(input.http !== undefined ? { http: input.http } : {}),
-        ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
         ...(input.signal !== undefined ? { signal: input.signal } : {}),
         timeoutMs: input.timeoutMs
       });
@@ -1035,10 +946,7 @@ async function extractGitHubDocument(
   opts: DirectFetchTransport & { signal?: AbortSignal | null; timeoutMs: number }
 ): Promise<ExtractedDocument> {
   const apiHeaders = { Accept: "application/vnd.github+json" };
-  const transport: DirectFetchTransport = {
-    ...(opts.http !== undefined ? { http: opts.http } : {}),
-    ...(opts.fetchImpl !== undefined ? { fetchImpl: opts.fetchImpl } : {})
-  };
+  const transport: DirectFetchTransport = opts.http ? { http: opts.http } : {};
 
   if (route.kind === "github-repo") {
     if (route.subpath) {
@@ -1469,7 +1377,6 @@ async function extractArxivDocument(
   const controller = new AbortController();
   const transport = {
     ...(opts.http !== undefined ? { http: opts.http } : {}),
-    ...(opts.fetchImpl !== undefined ? { fetchImpl: opts.fetchImpl } : {}),
     signal: opts.signal ? AbortSignal.any([opts.signal, controller.signal]) : controller.signal,
     timeoutMs: opts.timeoutMs
   };
@@ -1762,10 +1669,7 @@ export async function readExternalUrl(
   signal?: AbortSignal | null
 ): Promise<ReadExternalUrlResult> {
   const parsedUrl = validatePublicExternalUrl(args.url);
-  const transport: DirectFetchTransport = {
-    ...(deps.http !== undefined ? { http: deps.http } : {}),
-    ...(deps.fetchImpl !== undefined ? { fetchImpl: deps.fetchImpl } : {})
-  };
+  const transport: DirectFetchTransport = deps.http ? { http: deps.http } : {};
   const timeoutMs = Math.max(1000, Math.floor(Number(deps.timeoutMs ?? EXTERNAL_URL_DEFAULT_TIMEOUT_MS)) || EXTERNAL_URL_DEFAULT_TIMEOUT_MS);
   const route = classifyExternalUrl(parsedUrl, args.path);
 

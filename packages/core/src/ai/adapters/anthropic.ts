@@ -1,4 +1,4 @@
-import type { ProviderHttpResponseLike } from "../../settings/provider-http-shared.js";
+import type { HttpStreamResponse } from "../../ports/http-stream.js";
 import type { NormalizedSearchResult } from "../../search/adapters/types.js";
 import {
   dedupeNativeSearchSources,
@@ -331,7 +331,7 @@ export const anthropicAdapter: ProtocolAdapter = {
     return bodyText;
   },
 
-  async drainStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
+  async drainStream(response: HttpStreamResponse, ctx: DrainContext): Promise<DrainResult> {
     let content = "";
     let finishReason: string | null = null;
     let usage: ChatUsage | undefined;

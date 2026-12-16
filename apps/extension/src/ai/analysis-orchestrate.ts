@@ -17,7 +17,7 @@ import type { AiContext } from "@biliscript/core/ai/types";
 import { logError } from "@biliscript/core/shared/logging";
 import type { OverviewAiSections } from "@biliscript/core/shared/overview-sections";
 import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
-import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
+import { offscreenProviderHttp } from "../core/provider-http-offscreen.js";
 import { createAiArtifactFamily } from "../subtitle/ai-artifact-cache.js";
 import { chatCompletion } from "./completion.js";
 import {
@@ -83,9 +83,7 @@ export function runOverviewAnalysis(
   return coreRunOverviewAnalysis(args, {
     ...deps,
     chatCompletion: deps?.chatCompletion ?? chatCompletion,
-    ...(deps?.http === undefined
-      ? { fetchImpl: deps?.fetchImpl ?? providerFetchViaOffscreen }
-      : {}),
+    http: deps?.http ?? offscreenProviderHttp,
     cache: deps?.cache ?? extensionOverviewArtifactCache
   });
 }

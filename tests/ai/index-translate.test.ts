@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
@@ -153,7 +154,7 @@ describe("Bilibili Index-Translate 请求构造（temperature: 0 & enable_thinki
       ],
       stream: false,
       thinkingLevel: "high",
-      fetchImpl: fakeFetch
+      http: createBrowserHttpStreamPort({ fetchImpl: fakeFetch })
     });
 
     expect(req.temperature).toBe(0);
@@ -206,7 +207,7 @@ describe("Bilibili Index-Translate 请求构造（temperature: 0 & enable_thinki
         ],
         stream: false,
         thinkingLevel: "high",
-        fetchImpl: fakeFetch
+        http: createBrowserHttpStreamPort({ fetchImpl: fakeFetch })
       });
 
       await chatCompletion(req);
@@ -243,7 +244,7 @@ describe("Bilibili Index-Translate 请求构造（temperature: 0 & enable_thinki
       },
       messages: [{ role: "user", content: "hi" }],
       stream: false,
-      fetchImpl: fakeFetch
+      http: createBrowserHttpStreamPort({ fetchImpl: fakeFetch })
     });
     await chatCompletion(indexReq);
 
@@ -260,7 +261,7 @@ describe("Bilibili Index-Translate 请求构造（temperature: 0 & enable_thinki
       },
       messages: [{ role: "user", content: "hi" }],
       stream: false,
-      fetchImpl: fakeFetch
+      http: createBrowserHttpStreamPort({ fetchImpl: fakeFetch })
     });
     await chatCompletion(normalReq);
 
@@ -332,7 +333,7 @@ describe("<think>...</think> 兜底清洗", () => {
       providerResolution: resolved,
       stream: true,
       onCueReady,
-      fetchImpl: sseFetch,
+      http: createBrowserHttpStreamPort({ fetchImpl: sseFetch }),
       indexTranslateOptions: { baseDelayMs: 0 }
     });
 
@@ -363,7 +364,7 @@ describe("<think>...</think> 兜底清洗", () => {
       targetLang: "zh",
       providerResolution: resolved,
       stream: false,
-      fetchImpl: nonStreamFetch,
+      http: createBrowserHttpStreamPort({ fetchImpl: nonStreamFetch }),
       indexTranslateOptions: { baseDelayMs: 0 }
     });
 
@@ -476,7 +477,7 @@ describe("并发节流、429 与网络抖动退避重试", () => {
       targetLang: "zh",
       providerResolution: createIndexTranslateResolution(),
       stream: false,
-      fetchImpl: fakeFetch,
+      http: createBrowserHttpStreamPort({ fetchImpl: fakeFetch }),
       indexTranslateOptions: {
         limiter,
         maxRetries: 3,
@@ -529,7 +530,7 @@ describe("并发节流、429 与网络抖动退避重试", () => {
         targetLang: "zh",
         providerResolution: createIndexTranslateResolution(),
         stream: true,
-        fetchImpl: always429Fetch,
+        http: createBrowserHttpStreamPort({ fetchImpl: always429Fetch }),
         indexTranslateOptions: {
           limiter: createIndexTranslateRateLimiter(),
           maxRetries: 2,
@@ -558,7 +559,7 @@ describe("并发节流、429 与网络抖动退避重试", () => {
         targetLang: "zh",
         providerResolution: createIndexTranslateResolution(),
         stream: true,
-        fetchImpl: wafFetch,
+        http: createBrowserHttpStreamPort({ fetchImpl: wafFetch }),
         indexTranslateOptions: {
           limiter: createIndexTranslateRateLimiter(),
           maxRetries: 3,

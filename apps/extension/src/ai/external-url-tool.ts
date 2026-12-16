@@ -23,8 +23,6 @@ import {
   type ExternalUrlBridgeFetchInput,
   type ExternalUrlBridgeFetchResult,
   type ExternalUrlFallbackSearchFn,
-  type ExternalUrlFetchLike,
-  type ExternalUrlFetchResponseLike,
   type ExternalUrlFetchVia,
   type ExternalUrlHeadersLike,
   type ExternalUrlRoute,
@@ -35,7 +33,7 @@ import {
   type ReadExternalUrlResult
 } from "@biliscript/core/ai/external-url-tool";
 import type { ToolDescriptor } from "@biliscript/core/ai/tool-registry";
-import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
+import { browserHttp } from "../shared/browser-http-stream.js";
 
 export {
   classifyExternalUrl,
@@ -63,8 +61,6 @@ export type {
   ExternalUrlBridgeFetchInput,
   ExternalUrlBridgeFetchResult,
   ExternalUrlFallbackSearchFn,
-  ExternalUrlFetchLike,
-  ExternalUrlFetchResponseLike,
   ExternalUrlFetchVia,
   ExternalUrlHeadersLike,
   ExternalUrlRoute,
@@ -75,15 +71,13 @@ export type {
   ReadExternalUrlResult
 };
 
-const defaultExternalUrlHttpPort = createBrowserHttpStreamPort();
-
 function withDefaultExternalUrlTransport(deps: ReadExternalUrlDeps): ReadExternalUrlDeps {
-  if (deps.http !== undefined || deps.fetchImpl !== undefined) {
+  if (deps.http !== undefined) {
     return deps;
   }
   return {
     ...deps,
-    http: defaultExternalUrlHttpPort
+    http: browserHttp
   };
 }
 

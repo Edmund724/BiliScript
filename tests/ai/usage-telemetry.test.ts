@@ -1,3 +1,5 @@
+import { streamResponse } from "../helpers/http-stream.js";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { describe, expect, it, vi } from "vitest";
 import { openaiAdapter } from "@biliscript/core/ai/adapters/openai";
 import { anthropicAdapter } from "@biliscript/core/ai/adapters/anthropic";
@@ -115,7 +117,7 @@ describe("openai 流式 drainStream（最后一个带 usage 的 chunk）", () =>
         usage: { prompt_tokens: 100, completion_tokens: 20, completion_tokens_details: { reasoning_tokens: 7 } }
       })
     ];
-    const result = await openaiAdapter.drainStream(sseResponse(chunks), {});
+    const result = await openaiAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
     expect(result.usage).toEqual({ inputTokens: 100, outputTokens: 20, reasoningTokens: 7 });
     expect(result.content).toBe("甲");
     expect(result.finishReason).toBe("stop");
@@ -127,25 +129,25 @@ describe("openai 流式 drainStream（最后一个带 usage 的 chunk）", () =>
       openaiData({ choices: [{ delta: { content: "乙" } }], usage: { prompt_tokens: 2, completion_tokens: 2 } }),
       openaiData({ choices: [], usage: { prompt_tokens: 300, completion_tokens: 40, completion_tokens_details: { reasoning_tokens: 5 } } })
     ];
-    const result = await openaiAdapter.drainStream(sseResponse(chunks), {});
+    const result = await openaiAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
     expect(result.usage).toEqual({ inputTokens: 300, outputTokens: 40, reasoningTokens: 5 });
   });
 
   it("全程无 usage / usage 为 null / 空对象 → usage 缺省", async () => {
     const none = await openaiAdapter.drainStream(
-      sseResponse([openaiData({ choices: [{ delta: { content: "甲" } }] })]),
+      await streamResponse(sseResponse([openaiData({ choices: [{ delta: { content: "甲" } }] })])),
       {}
     );
     expect(none.usage).toBeUndefined();
 
     const nullish = await openaiAdapter.drainStream(
-      sseResponse([openaiData({ choices: [{ delta: { content: "甲" } }] }), openaiData({ choices: [], usage: null })]),
+      await streamResponse(sseResponse([openaiData({ choices: [{ delta: { content: "甲" } }] }), openaiData({ choices: [], usage: null })])),
       {}
     );
     expect(nullish.usage).toBeUndefined();
 
     const empty = await openaiAdapter.drainStream(
-      sseResponse([openaiData({ choices: [], usage: {} })]),
+      await streamResponse(sseResponse([openaiData({ choices: [], usage: {} })])),
       {}
     );
     expect(empty.usage).toBeUndefined();
@@ -156,7 +158,7 @@ describe("openai 流式 drainStream（最后一个带 usage 的 chunk）", () =>
       openaiData({ choices: [{ delta: { content: "甲" } }], usage: { prompt_tokens: 11, completion_tokens: 22 } }),
       openaiData({ choices: [], usage: { prompt_tokens: null, completion_tokens: "x" } })
     ];
-    const result = await openaiAdapter.drainStream(sseResponse(chunks), {});
+    const result = await openaiAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
     expect(result.usage).toEqual({ inputTokens: 11, outputTokens: 22 });
   });
 });
@@ -169,7 +171,7 @@ describe("anthropic 流式 drainStream（message_start + message_delta 跨事件
       anthropicData({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 15 } }),
       anthropicData({ type: "message_stop" })
     ];
-    const result = await anthropicAdapter.drainStream(sseResponse(chunks), {});
+    const result = await anthropicAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
     expect(result.usage).toEqual({ inputTokens: 25, outputTokens: 15 });
     expect(result.content).toBe("好");
     expect(result.finishReason).toBe("stop");
@@ -177,13 +179,13 @@ describe("anthropic 流式 drainStream（message_start + message_delta 跨事件
 
   it("各自缺失则不填：只有 message_start / 只有 message_delta", async () => {
     const onlyStart = await anthropicAdapter.drainStream(
-      sseResponse([anthropicData({ type: "message_start", message: { usage: { input_tokens: 25 } } })]),
+      await streamResponse(sseResponse([anthropicData({ type: "message_start", message: { usage: { input_tokens: 25 } } })])),
       {}
     );
     expect(onlyStart.usage).toEqual({ inputTokens: 25 });
 
     const onlyDelta = await anthropicAdapter.drainStream(
-      sseResponse([anthropicData({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 15 } })]),
+      await streamResponse(sseResponse([anthropicData({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 15 } })])),
       {}
     );
     expect(onlyDelta.usage).toEqual({ outputTokens: 15 });
@@ -195,7 +197,7 @@ describe("anthropic 流式 drainStream（message_start + message_delta 跨事件
       anthropicData({ type: "message_delta", usage: "x" }),
       anthropicData({ type: "message_delta", usage: { output_tokens: Number.NaN } })
     ];
-    const result = await anthropicAdapter.drainStream(sseResponse(chunks), {});
+    const result = await anthropicAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
     expect(result.usage).toBeUndefined();
   });
 
@@ -205,7 +207,7 @@ describe("anthropic 流式 drainStream（message_start + message_delta 跨事件
       anthropicData({ type: "message_delta", usage: { output_tokens: 3 } }),
       anthropicData({ type: "message_delta", usage: { output_tokens: 42 } })
     ];
-    const result = await anthropicAdapter.drainStream(sseResponse(chunks), {});
+    const result = await anthropicAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
     expect(result.usage).toEqual({ inputTokens: 9, outputTokens: 42 });
   });
 
@@ -215,7 +217,7 @@ describe("anthropic 流式 drainStream（message_start + message_delta 跨事件
       anthropicData({ type: "message_start", message: { id: "msg_1" } }),
       anthropicData({ type: "message_delta", delta: { stop_reason: "end_turn" } })
     ];
-    const result = await anthropicAdapter.drainStream(sseResponse(chunks), {});
+    const result = await anthropicAdapter.drainStream(await streamResponse(sseResponse(chunks)), {});
     expect(result.usage).toBeUndefined();
   });
 });
@@ -277,7 +279,7 @@ describe("请求体不含 stream_options（一期零新增字段：两协议 × 
     await chatCompletion({
       provider: PROVIDER_OPENAI,
       messages: [{ role: "user", content: "hi" }],
-      fetchImpl: fetchMock as unknown as typeof fetch
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock as unknown as typeof fetch })
     });
     const body = bodyOf(fetchMock);
     expect(body).toEqual({
@@ -296,7 +298,7 @@ describe("请求体不含 stream_options（一期零新增字段：两协议 × 
       provider: PROVIDER_OPENAI,
       messages: [{ role: "user", content: "hi" }],
       stream: true,
-      fetchImpl: fetchMock as unknown as typeof fetch
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock as unknown as typeof fetch })
     });
     const body = bodyOf(fetchMock);
     expect(body).toEqual({
@@ -312,7 +314,7 @@ describe("请求体不含 stream_options（一期零新增字段：两协议 × 
     await chatCompletion({
       provider: PROVIDER_ANTHROPIC,
       messages: [{ role: "user", content: "hi" }],
-      fetchImpl: fetchMock as unknown as typeof fetch
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock as unknown as typeof fetch })
     });
     const body = bodyOf(fetchMock);
     expect(body).toEqual({
@@ -332,7 +334,7 @@ describe("请求体不含 stream_options（一期零新增字段：两协议 × 
       provider: PROVIDER_ANTHROPIC,
       messages: [{ role: "user", content: "hi" }],
       stream: true,
-      fetchImpl: fetchMock as unknown as typeof fetch
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock as unknown as typeof fetch })
     });
     const body = bodyOf(fetchMock);
     expect(body).toEqual({
@@ -353,7 +355,7 @@ describe("请求体不含 stream_options（一期零新增字段：两协议 × 
       messages: [{ role: "user", content: "hi" }],
       stream: true,
       thinkingLevel: "high",
-      fetchImpl: fetchMock as unknown as typeof fetch
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock as unknown as typeof fetch })
     });
     const body = bodyOf(fetchMock);
     expect(body.reasoning_effort).toBe("high");

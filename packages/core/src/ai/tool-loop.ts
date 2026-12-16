@@ -427,7 +427,6 @@ export interface ToolLoopRequestProfile
     | "onRetry"
     | "onStreamReset"
     | "retryDelayMs"
-    | "fetchImpl"
     | "http"
   > {
   toolDefinition?: ChatToolDefinition;
@@ -636,11 +635,11 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   const runEffectiveSearch: ExecuteSearchFn = async (query) => {
     if (canUseDeepSeekOfficialSearch) {
       try {
+        if (!requestProfile.http) throw new Error("DeepSeek 搜索缺少 HttpStreamPort");
         return await executeDeepSeekNativeSearch({
           apiKey: String(provider.apiKey || ""),
           query,
-          ...(requestProfile.fetchImpl !== undefined ? { fetchImpl: requestProfile.fetchImpl } : {}),
-          ...(requestProfile.http !== undefined ? { http: requestProfile.http } : {}),
+          http: requestProfile.http,
           ...(signal !== undefined ? { signal } : {})
         });
       } catch (error) {

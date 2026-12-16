@@ -50,7 +50,7 @@ import {
   type TranslateSubtitleItemsInput,
   type TranslateSubtitleTrackResult
 } from "@biliscript/core/ai/subtitle-translate";
-import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
+import { offscreenProviderHttp } from "../core/provider-http-offscreen.js";
 import { translateSubtitleItemsWithChromeTranslator } from "./chrome-translator.js";
 import { chatCompletion, type ChatCompletionInput } from "./completion.js";
 import { readCachedL1VideoIndex, resolveRuntimeSubtitleContext } from "./subtitle-context.js";
@@ -126,9 +126,7 @@ export function buildSubtitleTranslateRequest(
 ): ChatCompletionInput {
   return coreBuildSubtitleTranslateRequest({
     ...input,
-    ...(input.http === undefined
-      ? { fetchImpl: input.fetchImpl ?? providerFetchViaOffscreen }
-      : {})
+    http: input.http ?? offscreenProviderHttp
   });
 }
 
@@ -137,9 +135,7 @@ export function translateSubtitleTrack(
 ): Promise<TranslateSubtitleTrackResult> {
   return coreTranslateSubtitleTrack({
     ...input,
-    ...(input.http === undefined
-      ? { fetchImpl: input.fetchImpl ?? providerFetchViaOffscreen }
-      : {}),
+    http: input.http ?? offscreenProviderHttp,
     chatCompletionFn: input.chatCompletionFn ?? chatCompletion,
     resolveProvider: input.resolveProvider ?? (() => resolveSubtitleTranslateProvider()),
     translateWithChromeTranslator:

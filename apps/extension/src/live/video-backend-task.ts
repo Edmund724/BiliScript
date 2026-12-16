@@ -6,7 +6,7 @@ import type { AiProvider, ChatMessage } from "@biliscript/core/ai/types";
 import type { OverviewAnalysis } from "../ai/analysis.js";
 import { estimateTokensFromChars } from "@biliscript/core/ai/usage-stats";
 import { state, type ClipState } from "@biliscript/reader/core/state";
-import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
+import { offscreenProviderHttp } from "../core/provider-http-offscreen.js";
 import {
   getErrorMessage,
   isAbortedMarkerError,
@@ -241,7 +241,7 @@ async function runTextModelTask(
     stream: true,
     signal: options.signal,
     thinkingLevel: "off",
-    fetchImpl: providerFetchViaOffscreen,
+    http: offscreenProviderHttp,
     onEvent: (event) => {
       if (event.type !== "token") return;
       text += event.data;

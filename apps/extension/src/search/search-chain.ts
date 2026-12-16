@@ -2,8 +2,7 @@ import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import { makeAbortError } from "@biliscript/core/settings/provider-http-shared";
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import type { SearchHealthMessage } from "../shared/messaging-protocol.js";
-import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
-import { providerFetchViaBackground } from "../core/provider-http.js";
+import { backgroundProviderHttp } from "../core/provider-http.js";
 import { executeWebSearch, isSearchPermissionDeniedError } from "@biliscript/core/search/search-executor";
 import type { NormalizedSearchResult } from "@biliscript/core/search/adapters/types";
 import {
@@ -75,7 +74,6 @@ export interface ExecuteSearchChainDeps {
     signal?: AbortSignal | null
   ) => Promise<{ results: NormalizedSearchResult[]; platform: string }>;
   http?: HttpStreamPort;
-  fetchImpl?: typeof fetch;
   checkPermission?: (url: string) => Promise<boolean>;
   signal?: AbortSignal | null;
   recordAttempt?: (presetId: string, ok: boolean, latencyMs: number) => void | Promise<void>;
@@ -144,13 +142,8 @@ function recordSearchAttempt(presetId: string, ok: boolean, latencyMs: number): 
 }
 
 function defaultChainExecute(deps: ExecuteSearchChainDeps) {
-  const http =
-    deps.http ??
-    createBrowserHttpStreamPort({
-      fetchImpl: deps.fetchImpl ?? providerFetchViaBackground
-    });
   const execDeps = {
-    http,
+    http: deps.http ?? backgroundProviderHttp,
     ...(deps.checkPermission ? { checkPermission: deps.checkPermission } : {})
   };
   return (candidate: SearchChainCandidate, query: string, signal?: AbortSignal | null) =>

@@ -10,8 +10,8 @@ const mocks = vi.hoisted(() => ({
   loadKeys: vi.fn()
 }));
 
-vi.mock("../../apps/extension/src/core/provider-http.js", () => ({
-  providerFetchViaBackground: mocks.providerFetch
+vi.mock("../../apps/extension/src/core/provider-http.js", async () => ({
+  backgroundProviderHttp: (await import("../../apps/extension/src/shared/browser-http-stream.js")).createBrowserHttpStreamPort({ fetchImpl: mocks.providerFetch })
 }));
 
 vi.mock("../../apps/extension/src/core/ai-provider-store.js", () => ({

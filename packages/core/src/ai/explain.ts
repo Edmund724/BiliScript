@@ -4,7 +4,6 @@ import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import type { AiProvider, ChatMessage } from "./types.js";
 import type { HttpStreamPort } from "../ports/http-stream.js";
-import type { ProviderStreamTransport } from "../settings/provider-http-shared.js";
 
 interface ExplainSubtitleItem {
   from?: unknown;
@@ -24,7 +23,6 @@ export interface ExplainSelectionInput {
   webSearch?: ExplainWebSearch;
   onSearchStatus?: (payload: ToolStatusPayload) => void;
   onNotice?: (text: string) => void;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
   chatCompletionFn?: typeof chatCompletion;
   runToolLoopFn?: typeof runToolLoop;
@@ -104,7 +102,7 @@ export function buildExplainMessages({
   body,
   index,
   webSearch
-}: Omit<ExplainSelectionInput, "provider" | "signal" | "onSearchStatus" | "onNotice" | "fetchImpl" | "http">): ChatMessage[] {
+}: Omit<ExplainSelectionInput, "provider" | "signal" | "onSearchStatus" | "onNotice" | "http">): ChatMessage[] {
   const stamp = formatClock(Number(from) || 0, { hours: "auto" });
   const context = buildExplainContext(body, index);
   const normalizedSite = normalizeSiteId(site);
@@ -137,7 +135,6 @@ export async function explainSelection({
   webSearch,
   onSearchStatus,
   onNotice,
-  fetchImpl,
   http,
   chatCompletionFn = chatCompletion,
   runToolLoopFn = runToolLoop
@@ -164,7 +161,6 @@ export async function explainSelection({
         ...(webSearch.fallbackNotice ? { thirdPartyFallbackNotice: webSearch.fallbackNotice } : {}),
         maxTokens: EXPLAIN_MAX_TOKENS,
         retries: 1,
-        ...(fetchImpl !== undefined ? { fetchImpl } : {}),
         ...(http !== undefined ? { http } : {})
       },
       messages,
@@ -188,7 +184,6 @@ export async function explainSelection({
     ...(signal !== undefined ? { signal } : {}),
     maxTokens: EXPLAIN_MAX_TOKENS,
     retries: 1,
-    ...(fetchImpl !== undefined ? { fetchImpl } : {}),
     ...(http !== undefined ? { http } : {})
   });
   const text = typeof result === "string" ? result.trim() : "";

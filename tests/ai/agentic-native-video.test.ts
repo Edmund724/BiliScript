@@ -1,3 +1,4 @@
+import { streamResponse } from "../helpers/http-stream.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION,
@@ -485,7 +486,7 @@ describe("Gemini SSE Agentic MEDIA_PROCESSING navigation parsing", () => {
       }
     ]);
 
-    const result = await drainGeminiSseStream(response, {
+    const result = await drainGeminiSseStream(await streamResponse(response), {
       onEvent: (event) => events.push(event)
     });
 

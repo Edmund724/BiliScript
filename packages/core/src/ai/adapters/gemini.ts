@@ -1,4 +1,4 @@
-import type { ProviderHttpResponseLike } from "../../settings/provider-http-shared.js";
+import type { HttpStreamResponse } from "../../ports/http-stream.js";
 import { formatClock } from "../../shared/clock-text.js";
 import type { NormalizedSearchResult } from "../../search/adapters/types.js";
 import {
@@ -838,7 +838,7 @@ function parseGeminiMediaToolResponse(
   };
 }
 
-export async function drainGeminiSseStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
+export async function drainGeminiSseStream(response: HttpStreamResponse, ctx: DrainContext): Promise<DrainResult> {
   let content = "";
   let finishReason: string | null = null;
   let usage: ChatUsage | undefined;
@@ -1050,28 +1050,18 @@ export function parseGeminiResponse(json: unknown): DrainResult {
   };
 }
 
-export async function listGeminiModels({ baseUrl, apiKey, fetchImpl, http }: ListModelsInput): Promise<ListModelsResult> {
+export async function listGeminiModels({ baseUrl, apiKey, http }: ListModelsInput): Promise<ListModelsResult> {
   const modelsBaseUrl = String(baseUrl || "")
     .trim()
     .replace(/\/+$/, "")
     .replace(/\/v1beta$/i, "")
     .replace(/\/v1$/i, "");
   const headers: Record<string, string> = { Accept: "application/json", ...geminiAdapter.authHeaders(apiKey) };
-  if (!http && !fetchImpl) {
-    throw new Error("listModels 缺少网络传输实现（请提供 http 或 fetchImpl）");
-  }
   const models: string[] = [];
   let pageToken = "";
   for (let page = 0; page < 10; page++) {
     const url = `${modelsBaseUrl}/v1beta/models${pageToken ? `?pageToken=${encodeURIComponent(pageToken)}` : ""}`;
-    let resp: { readonly ok: boolean; readonly status: number; text(): Promise<string>; json(): Promise<unknown> };
-    if (http) {
-      resp = await http.request({ url, headers, method: "GET" });
-    } else if (fetchImpl) {
-      resp = await fetchImpl(url, { headers, method: "GET" });
-    } else {
-      throw new Error("listModels 缺少网络传输实现（请提供 http 或 fetchImpl）");
-    }
+    const resp = await http.request({ url, headers, method: "GET" });
     if (!resp.ok) {
       const text = await resp.text();
       return { ok: false, error: formatModelListHttpError(resp.status, text) };
@@ -1109,7 +1099,7 @@ export const geminiAdapter: ProtocolAdapter = {
   extractErrorDetail(bodyText: string): string {
     return extractGeminiErrorDetail(bodyText);
   },
-  async drainStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
+  async drainStream(response: HttpStreamResponse, ctx: DrainContext): Promise<DrainResult> {
     return drainGeminiSseStream(response, ctx);
   },
   parseResponse(json: unknown): DrainResult {

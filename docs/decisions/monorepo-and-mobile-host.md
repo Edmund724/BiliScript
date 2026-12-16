@@ -41,16 +41,15 @@
 - **显式前台会话切换边界**：桌面端依赖标签页刷新自然重置页面态；移动端原生导航在切换视频或离开阅读页时，经 `ReaderStore` 显式解绑并重订阅目标 `clipKey`，避免跨视频态串扰。
 - **宿主托管在途长任务**：流式章节概览与语音转写（ASR）等长耗时任务由宿主按 `clipKey` 维护在途任务表并在后台或原生保活上下文继续执行，任务中间与终态产出直接写入 `StoragePort`（同时持有活跃 `clipKey` 免淘汰锁）。前台视图切后台、卸载或切去浏览其他视频后，任务不中断；用户重返同一 `clipKey` 时直接从持久层恢复并无缝衔接剩余流式输出。
 
-## 六大显式宿主端口与能力分层
+## 显式宿主端口与能力分层
 
-核心层通过 `@biliscript/core/ports` 定义的六大显式端口与各端宿主解耦，所有跨端 I/O 与系统能力均经端口注入，核心模块不得隐式读取宿主全局对象：
+核心层通过 `@biliscript/core/ports` 定义跨端契约，宿主在调用边界注入所需能力。核心模块不得隐式读取宿主全局对象。
 
 1. **`StoragePort`**：分层持久化与缓存预算契约，区分 `sync`、`local`、`cache` 与 `user-asset` 四类作用域。可淘汰缓存默认启用 100 MB（`DEFAULT_CACHE_LRU_MAX_BYTES`）LRU 字节预算；支持按 `clipKey` 持有活跃免淘汰保护锁（active eviction lock），防止在途或正在阅读的视频缓存被误淘汰；只读查询（`get`、`getMany`、`listKeys`、`listCacheEntries`、`getCacheTotalBytes`）严禁刷新 `lastUsedAtMs`，仅由显式写入或前台触达调用 `touchCacheEntry` 更新访问时间；`user-asset` 永不参与缓存自动淘汰。
 2. **`HttpStreamPort`**：核心层唯一受控网络传输端口，支持普通请求与分块字节流（`AsyncIterable<Uint8Array>`）、请求中止（`AbortSignal`）、自定义头与凭证模式；桌面端由后台受控代发/离屏通道实现，移动端由原生网络栈实现。
-3. **`AudioDecodePort`**：音频源读取与 16 kHz 单声道 PCM（`Float32Array`）解码端口，对齐扩展离屏 ASR 会话的音源与解码器契约；桌面端由离屏 Web Audio 实现，移动端由原生解码器实现。
-4. **`AuthPort`**：站点登录态查询、请求头/Cookie 注入与匿名票据（如 `bili_ticket`）刷新端口，隔离敏感凭据与核心业务编排。
-5. **`ExportPort`**：笔记、字幕与媒体产物导出端口，屏蔽桌面端 `chrome.downloads` / 文件下载与移动端系统分享面板（Share Sheet）/ SAF 文档写入差异。
-6. **`KeepAlivePort`**：长耗时任务保活租约端口（`acquire` / `update` / `release`），桌面端对应离屏文档与端口保活，移动端对应 Android Foreground Service / WakeLock。
+3. **`AudioDecodePort`**：音频源读取与 16 kHz 单声道 PCM（`Float32Array`）解码端口，对齐扩展离屏 ASR 会话的音源与解码器契约；移动端由原生解码器实现。
+
+扩展在现有宿主模块内适配端口。AI 短请求通过后台代发，长请求通过离屏端口传递字节流，离屏任务直接使用浏览器网络适配器。保留各通道的权限检查、取消与超时策略。扩展的 IndexedDB、音频解码、登录态、导出与任务保活由各自的业务模块直接管理。
 
 在此之上，各端宿主按自身边界持有独立交互契约：
 

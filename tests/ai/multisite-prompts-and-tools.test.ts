@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSubtitleBody, resetModuleState } from "../setup.js";
@@ -916,7 +917,7 @@ describe("划词解释与快捷提问站点参数化", () => {
       resolveActiveProvider: vi.fn(async () => PROVIDER)
     }));
     vi.doMock("../../apps/extension/src/core/provider-http-offscreen.js", () => ({
-      providerFetchViaOffscreen: vi.fn()
+      offscreenProviderHttp: vi.fn()
     }));
 
     const { warmUpInitialQuickPrompts } = await import("../../apps/extension/src/reader/quick-prompts.js");
@@ -1031,7 +1032,7 @@ describe("YouTube 当前帧独占截帧门控与热评禁用（tool-loop / clien
     await runToolLoop({
       requestProfile: {
         provider: PROVIDER,
-        fetchImpl,
+        http: createBrowserHttpStreamPort({ fetchImpl }),
         includeWebSearchTool: false,
         includeHistoricalFrameTool: false
       },

@@ -25,109 +25,7 @@ import {
   type NativeVideoMediaResolution
 } from "./youtube-native-video.js";
 import { isHostPermissionGateError } from "../shared/host-permission-errors.js";
-import type { HttpMethod, HttpStreamPort, HttpStreamResponse } from "../ports/http-stream.js";
-import {
-  extractRequestUrl,
-  normalizeRequestHeaders,
-  type ProviderHttpResponseLike,
-  type ProviderHttpStreamBody,
-  type ProviderHttpStreamReader,
-  type ProviderStreamTransport
-} from "../settings/provider-http-shared.js";
-
-function toHttpMethod(raw: string | undefined): HttpMethod {
-  const upper = String(raw || "GET").trim().toUpperCase();
-  switch (upper) {
-    case "POST":
-    case "PUT":
-    case "PATCH":
-    case "DELETE":
-    case "HEAD":
-    case "GET":
-      return upper;
-    default:
-      return "POST";
-  }
-}
-
-function createAsyncIterableStreamBody(response: HttpStreamResponse): ProviderHttpStreamBody {
-  let locked = false;
-  return {
-    get locked(): boolean {
-      return locked;
-    },
-    getReader(): ProviderHttpStreamReader {
-      if (locked) {
-        throw new TypeError("Stream body is already locked");
-      }
-      locked = true;
-      const iterator = response.stream[Symbol.asyncIterator]();
-      return {
-        async read() {
-          const next = await iterator.next();
-          if (next.done) {
-            return { done: true, value: undefined };
-          }
-          return { done: false, value: next.value };
-        },
-        async cancel(reason?: unknown) {
-          locked = false;
-          await response.cancel(reason);
-          if (typeof iterator.return === "function") {
-            await iterator.return();
-          }
-        },
-        releaseLock() {
-          locked = false;
-        }
-      };
-    },
-    async cancel(reason?: unknown) {
-      await response.cancel(reason);
-    }
-  };
-}
-
-export function httpStreamPortToProviderTransport(http: HttpStreamPort): ProviderStreamTransport {
-  const transport = async (
-    input: string | URL,
-    init?: { method?: string; headers?: Record<string, string> | [string, string][]; body?: string | null; signal?: AbortSignal | null }
-  ): Promise<ProviderHttpResponseLike> => {
-    const url = extractRequestUrl(input);
-    const headers = init?.headers ? normalizeRequestHeaders(init.headers) : undefined;
-    const response = await http.request({
-      url,
-      method: toHttpMethod(init?.method),
-      ...(headers ? { headers } : {}),
-      ...(typeof init?.body === "string" ? { body: init.body } : {}),
-      ...(init?.signal ? { signal: init.signal } : {})
-    });
-    let bodyUsed = false;
-    const body = createAsyncIterableStreamBody(response);
-    return {
-      status: response.status,
-      ok: response.ok,
-      body,
-      get bodyUsed(): boolean {
-        return bodyUsed;
-      },
-      async text(): Promise<string> {
-        bodyUsed = true;
-        return await response.text();
-      },
-      async json(): Promise<unknown> {
-        bodyUsed = true;
-        return await response.json();
-      }
-    };
-  };
-  Object.defineProperty(transport, "supportsStreaming", {
-    value: http.supportsStreaming,
-    enumerable: true,
-    configurable: true
-  });
-  return transport;
-}
+import type { HttpStreamPort, HttpStreamResponse } from "../ports/http-stream.js";
 
 interface HttpError extends Error {
   status: number;
@@ -454,7 +352,6 @@ export interface ChatCompletionInput {
   onNotice?: (notice: string) => void;
   omitThinkingFields?: boolean;
   retryDelayMs?: number;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
 }
 
@@ -498,17 +395,14 @@ export async function chatCompletion({
   onNotice,
   omitThinkingFields = false,
   retryDelayMs = 1000,
-  fetchImpl,
   http
 }: ChatCompletionInput): Promise<ChatCompletionResult> {
   const { baseUrl, model } = validateProviderBasics(provider);
 
-  const transport = fetchImpl ?? (http ? httpStreamPortToProviderTransport(http) : undefined);
-  if (!transport) {
-    throw new Error("chatCompletion 缺少网络传输实现（请提供 fetchImpl 或 http）");
+  if (!http) {
+    throw new Error("chatCompletion 缺少 HttpStreamPort");
   }
-
-  if (stream && transport.supportsStreaming === false) {
+  if (stream && !http.supportsStreaming) {
     throw new Error("当前传输通道不支持流式响应");
   }
 
@@ -582,57 +476,6 @@ export async function chatCompletion({
     return extracted ? `[${adapter.protocol}] ${extracted}`.slice(0, 200) : "";
   };
 
-  const sendOnce = async (): Promise<{ response: ProviderHttpResponseLike; bodyText: string }> => {
-    let sentBudget = effectiveMaxTokens;
-    let retreatedTo: number | null = null;
-    let strippedThinking = false;
-    for (;;) {
-      const response = await transport(adapter.endpoint(baseUrl, { model, stream }), {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-        ...(signal !== undefined ? { signal } : {})
-      });
-      if (response.ok) {
-        if (retreatedTo != null) {
-          noteLearnedMaxTokens(budgetScope, retreatedTo);
-        }
-        return { response, bodyText: "" };
-      }
-      let bodyText = "";
-      try {
-        bodyText = await response.text();
-      } catch {}
-      const detail = errorDetail(bodyText);
-      if (
-        sentBudget != null &&
-        sentBudget > CONSERVATIVE_MAX_TOKENS &&
-        classifyBudgetError(detail) === "output-budget-too-large"
-      ) {
-        sentBudget = CONSERVATIVE_MAX_TOKENS;
-        retreatedTo = sentBudget;
-        effectiveMaxTokens = sentBudget;
-        body = buildBody();
-        continue;
-      }
-      const fieldKeys = Object.keys(thinkingWire.fields);
-      if (
-        response.status === 400 &&
-        !strippedThinking &&
-        fieldKeys.length > 0 &&
-        isThinkingParamUnsupportedError(detail, fieldKeys)
-      ) {
-        unsupportedThinkingModels.add(thinkingScope);
-        thinkingWire = { fields: {}, tokenParam: thinkingWire.tokenParam };
-        strippedThinking = true;
-        body = buildBody();
-        onNotice?.(THINKING_PARAM_UNSUPPORTED_NOTICE);
-        continue;
-      }
-      return { response, bodyText };
-    }
-  };
-
   let lastFailure: { kind: "fetch" | "http" | "stream" | "empty"; error: Error } | null = null;
   for (let attempt = 0; ; attempt++) {
     if (lastFailure) {
@@ -644,10 +487,53 @@ export async function chatCompletion({
       lastFailure = null;
     }
 
-    let response: ProviderHttpResponseLike;
-    let bodyText = "";
+    let response: HttpStreamResponse;
+    let detail = "";
+    let retreated = false;
     try {
-      ({ response, bodyText } = await sendOnce());
+      for (;;) {
+        response = await http.request({
+          url: adapter.endpoint(baseUrl, { model, stream }),
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+          ...(signal ? { signal } : {})
+        });
+        if (response.ok) {
+          if (retreated) {
+            noteLearnedMaxTokens(budgetScope, CONSERVATIVE_MAX_TOKENS);
+          }
+          break;
+        }
+        let bodyText = "";
+        try {
+          bodyText = await response.text();
+        } catch {}
+        detail = errorDetail(bodyText);
+        if (
+          effectiveMaxTokens != null &&
+          effectiveMaxTokens > CONSERVATIVE_MAX_TOKENS &&
+          classifyBudgetError(detail) === "output-budget-too-large"
+        ) {
+          retreated = true;
+          effectiveMaxTokens = CONSERVATIVE_MAX_TOKENS;
+          body = buildBody();
+          continue;
+        }
+        const fieldKeys = Object.keys(thinkingWire.fields);
+        if (
+          response.status === 400 &&
+          fieldKeys.length > 0 &&
+          isThinkingParamUnsupportedError(detail, fieldKeys)
+        ) {
+          unsupportedThinkingModels.add(thinkingScope);
+          thinkingWire = { fields: {}, tokenParam: thinkingWire.tokenParam };
+          body = buildBody();
+          onNotice?.(THINKING_PARAM_UNSUPPORTED_NOTICE);
+          continue;
+        }
+        break;
+      }
     } catch (e) {
       if (signal?.aborted || isAbortedMarkerError(e) || isAbortNamedError(e)) {
         throw makeAbortedError();
@@ -664,7 +550,6 @@ export async function chatCompletion({
     }
 
     if (!response.ok) {
-      const detail = errorDetail(bodyText);
       if (classifyBudgetError(detail) === "context-overflow") {
         throw makeOverflowError(`HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
       }
@@ -680,6 +565,7 @@ export async function chatCompletion({
     }
 
     if (probe) {
+      await response.cancel().catch(() => {});
       return "";
     }
 

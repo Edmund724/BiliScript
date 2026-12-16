@@ -4,7 +4,6 @@ import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "../sh
 import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
 import { findNearestTimedLineIndex, truncateWithEllipsis } from "../shared/text-primitives.js";
 import type { HttpStreamPort } from "../ports/http-stream.js";
-import type { ProviderStreamTransport } from "../settings/provider-http-shared.js";
 import type { ChatTurnKind } from "./chat-protocol.js";
 import { MATERIAL_BUDGET_CHARS } from "./budgeter.js";
 import { chatCompletion } from "./completion.js";
@@ -1434,7 +1433,6 @@ export interface ResolveLongVideoHybridContextInput {
   signal?: AbortSignal | null;
   routeChatCompletion?: typeof chatCompletion;
   routerTimeoutMs?: number;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
 }
 
@@ -1558,7 +1556,6 @@ export async function resolveLongVideoHybridContext(
     signal = null,
     routeChatCompletion = chatCompletion,
     routerTimeoutMs = DEFAULT_ROUTER_TIMEOUT_MS,
-    fetchImpl,
     http
   } = input;
 
@@ -1744,7 +1741,6 @@ export async function resolveLongVideoHybridContext(
       temperature: 0,
       retries: 0,
       signal: routerController.signal,
-      ...(fetchImpl !== undefined ? { fetchImpl } : {}),
       ...(http !== undefined ? { http } : {})
     });
     if (signal?.aborted) {

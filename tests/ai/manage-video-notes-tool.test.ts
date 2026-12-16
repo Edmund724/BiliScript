@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createManageVideoNotesToolDescriptor,
@@ -154,7 +155,7 @@ describe("manage_video_notes 聚合工具、分级审批与高亮去重", () => 
         provider: PROVIDER,
         stream: true,
         includeWebSearchTool: false,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "记录金句并更新草稿" }],
       maxToolCalls: 0,
@@ -231,7 +232,7 @@ describe("manage_video_notes 聚合工具、分级审批与高亮去重", () => 
         provider: PROVIDER,
         stream: true,
         includeWebSearchTool: false,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "把笔记导出到本地" }],
       maxToolCalls: 0,
@@ -293,7 +294,7 @@ describe("manage_video_notes 聚合工具、分级审批与高亮去重", () => 
         provider: PROVIDER,
         stream: true,
         includeWebSearchTool: false,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "先写 Obsidian 再导出本地两遍" }],
       maxToolCalls: 0,

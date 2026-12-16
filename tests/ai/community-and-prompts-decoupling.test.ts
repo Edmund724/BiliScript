@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildContentPagesHtml } from "../../packages/reader/src/ui/settings/templates/content-pages.js";
 import {
@@ -251,7 +252,7 @@ describe("Issue #186 Pillar 2: 常驻按需热评工具（含 YouTube 宿主按�
         provider: SAMPLE_PROVIDER,
         stream: false,
         includeWebSearchTool: false,
-        fetchImpl: fetchImpl as unknown as typeof fetch
+        http: createBrowserHttpStreamPort({ fetchImpl: fetchImpl as unknown as typeof fetch })
       },
       messages: [
         { role: "system", content: "系统" },

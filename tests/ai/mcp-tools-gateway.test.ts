@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentBridgeHostClient } from "../../apps/extension/src/agent-bridge/host-client.js";
 import type { AggregatedMcpTool, McpToolCallResult } from "../../apps/extension/src/agent-bridge/host-protocol.js";
@@ -281,7 +282,7 @@ describe("MCP 自适应工具网关、会话快照锁与审批联动", () => {
         provider: TEST_PROVIDER,
         stream: false,
         includeWebSearchTool: false,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "搜一下并写笔记" }],
       maxToolCalls: 0,
@@ -431,7 +432,7 @@ describe("MCP 自适应工具网关、会话快照锁与审批联动", () => {
         provider: TEST_PROVIDER,
         stream: false,
         includeWebSearchTool: false,
-        fetchImpl
+        http: createBrowserHttpStreamPort({ fetchImpl })
       },
       messages: [{ role: "user", content: "把要点写入今日日记" }],
       maxToolCalls: 0,

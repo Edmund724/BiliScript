@@ -15,17 +15,14 @@ import {
   isRequestAborted,
   makeAbortError,
   normalizeResponseStatus,
-  resolveRequestTarget,
-  type ProviderHttpResponseLike,
-  type ProviderHttpStreamBody,
-  type ProviderStreamTransport
+  resolveRequestTarget
 } from "@biliscript/core/settings/provider-http-shared";
 import type {
   OffscreenProviderHttpPortMessage,
   OffscreenProviderHttpPortReply
 } from "../shared/messaging-protocol.js";
 
-export type { ProviderHttpResponseLike };
+import type { HttpStreamPort, HttpStreamRequest, HttpStreamResponse } from "@biliscript/core/ports/http-stream";
 
 export const PROVIDER_HTTP_OFFSCREEN_PORT_NAME = "provider-http-offscreen" as const;
 
@@ -96,12 +93,10 @@ function isProviderHttpPortMessage(raw: unknown): raw is OffscreenProviderHttpPo
   );
 }
 
-async function providerFetchViaOffscreenImpl(
-  input: RequestInfo | URL,
-  init?: RequestInit
-): Promise<ProviderHttpResponseLike> {
-  const payload = buildProviderRequestPayload(input, init);
-  if (isRequestAborted(init?.signal)) {
+async function requestViaOffscreen(request: HttpStreamRequest): Promise<HttpStreamResponse> {
+  const { url, signal } = request;
+  const payload = buildProviderRequestPayload(url, request);
+  if (isRequestAborted(signal)) {
     throw makeAbortError();
   }
   const origin = toPermissionMatchPattern(payload.url);
@@ -113,7 +108,7 @@ async function providerFetchViaOffscreenImpl(
   for (;;) {
     attempt += 1;
     const response = await sendRuntimeMessage({ type: "ensure-offscreen-chat", origin }).catch(() => null);
-    if (isRequestAborted(init?.signal)) {
+    if (isRequestAborted(signal)) {
       throw makeAbortError();
     }
     if (response?.ok !== true || response.granted !== true || response.ensured !== true) {
@@ -122,180 +117,107 @@ async function providerFetchViaOffscreenImpl(
     }
     const port = chrome.runtime.connect({ name: PROVIDER_HTTP_OFFSCREEN_PORT_NAME });
     try {
-      return await openProviderStream(port, { action: "provider-http", ...payload }, init?.signal);
+      return await openProviderStream(port, { action: "provider-http", ...payload }, signal);
     } catch (error) {
-      if (attempt >= DISPATCH_MAX_ATTEMPTS || !isRetryableDispatchFailure(error) || isRequestAborted(init?.signal)) {
+      if (attempt >= DISPATCH_MAX_ATTEMPTS || !isRetryableDispatchFailure(error) || isRequestAborted(signal)) {
         throw error;
       }
     }
   }
 }
 
-export const providerFetchViaOffscreen: ProviderStreamTransport = Object.assign(
-  providerFetchViaOffscreenImpl,
-  { supportsStreaming: true as const }
-);
-
-type StreamReadWaiter = {
-  resolve: (result: ReadableStreamReadResult<Uint8Array>) => void;
-  reject: (error: unknown) => void;
+export const offscreenProviderHttp: HttpStreamPort = {
+  supportsStreaming: true,
+  request: requestViaOffscreen
 };
 
-interface PortStreamResponseHandle {
-  enqueue: (chunk: Uint8Array) => void;
-  close: () => void;
-  error: (err: Error) => void;
-  toResponse: (status: unknown) => ProviderHttpResponseLike;
-}
-
-function createPortStreamResponse(onCancel: () => void): PortStreamResponseHandle {
+function createPortStreamResponse(onCancel: () => void) {
   const chunks: Uint8Array[] = [];
-  const waiters: StreamReadWaiter[] = [];
+  let wake: (() => void) | undefined;
   let closed = false;
-  let cancelled = false;
-  let failedError: Error | null = null;
-  let locked = false;
-  let bodyUsed = false;
+  let failure: Error | undefined;
+  let consumed = false;
 
-  const flushWaitersDone = (): void => {
-    for (let waiter = waiters.shift(); waiter; waiter = waiters.shift()) {
-      waiter.resolve({ value: undefined, done: true });
-    }
-  };
-
-  const enqueue = (chunk: Uint8Array): void => {
-    if (closed || cancelled || failedError) {
-      return;
-    }
-    const waiter = waiters.shift();
-    if (waiter) {
-      waiter.resolve({ value: chunk, done: false });
-      return;
-    }
-    chunks.push(chunk);
-  };
-
-  const close = (): void => {
-    if (closed || cancelled || failedError) {
-      return;
-    }
+  function close(): void {
     closed = true;
-    flushWaitersDone();
-  };
+    wake?.();
+  }
 
-  const error = (err: Error): void => {
-    if (closed || cancelled || failedError) {
-      return;
-    }
-    failedError = err;
+  async function cancel(): Promise<void> {
     chunks.length = 0;
-    for (let waiter = waiters.shift(); waiter; waiter = waiters.shift()) {
-      waiter.reject(err);
-    }
-  };
-
-  const cancelStream = (): void => {
-    if (closed || cancelled || failedError) {
-      return;
-    }
-    cancelled = true;
-    chunks.length = 0;
-    flushWaitersDone();
+    if (closed) return;
+    close();
     onCancel();
-  };
+  }
 
-  const body: ProviderHttpStreamBody = {
-    get locked(): boolean {
-      return locked;
-    },
-    getReader() {
-      if (locked) {
-        throw new TypeError("ReadableStream is locked");
-      }
-      locked = true;
-      return {
-        read(): Promise<ReadableStreamReadResult<Uint8Array>> {
-          if (failedError) {
-            return Promise.reject(failedError);
+  const stream: AsyncIterable<Uint8Array> = {
+    async *[Symbol.asyncIterator]() {
+      if (consumed) throw new TypeError("响应正文已读取");
+      consumed = true;
+      try {
+        while (true) {
+          if (failure) throw failure;
+          const chunk = chunks.shift();
+          if (chunk) {
+            yield chunk;
+          } else if (closed) {
+            return;
+          } else {
+            await new Promise<void>((resolve) => { wake = resolve; });
+            wake = undefined;
           }
-          const nextChunk = chunks.shift();
-          if (nextChunk !== undefined) {
-            return Promise.resolve({ value: nextChunk, done: false });
-          }
-          if (closed || cancelled) {
-            return Promise.resolve({ value: undefined, done: true });
-          }
-          return new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
-            waiters.push({ resolve, reject });
-          });
-        },
-        cancel(): Promise<void> {
-          cancelStream();
-          return Promise.resolve();
-        },
-        releaseLock(): void {
-          locked = false;
         }
-      };
-    },
-    cancel(): Promise<void> {
-      if (locked) {
-        return Promise.reject(new TypeError("ReadableStream is locked"));
+      } finally {
+        await cancel();
       }
-      cancelStream();
-      return Promise.resolve();
     }
   };
 
-  const toResponse = (rawStatus: unknown): ProviderHttpResponseLike => {
-    const status = normalizeResponseStatus(rawStatus);
-    const ok = status >= 200 && status < 300;
-    const text = async (): Promise<string> => {
-      if (bodyUsed) {
-        throw new TypeError("Body has already been used");
-      }
-      const reader = body.getReader();
-      bodyUsed = true;
-      const decoder = new TextDecoder();
-      let result = "";
-      try {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) {
-            break;
-          }
-          result += decoder.decode(value, { stream: true });
-        }
-        result += decoder.decode();
-        return result;
-      } finally {
-        reader.releaseLock();
-      }
-    };
-    const json = async (): Promise<unknown> => JSON.parse(await text());
-    return {
-      status,
-      ok,
-      body,
-      get bodyUsed(): boolean {
-        return bodyUsed;
-      },
-      text,
-      json
-    };
-  };
+  async function text(): Promise<string> {
+    const decoder = new TextDecoder();
+    let result = "";
+    for await (const chunk of stream) {
+      result += decoder.decode(chunk, { stream: true });
+    }
+    return result + decoder.decode();
+  }
 
-  return { enqueue, close, error, toResponse };
+  return {
+    enqueue(chunk: Uint8Array) {
+      chunks.push(chunk);
+      wake?.();
+    },
+    close,
+    error(err: Error) {
+      failure = err;
+      chunks.length = 0;
+      close();
+    },
+    toResponse(url: string, rawStatus: unknown): HttpStreamResponse {
+      const status = normalizeResponseStatus(rawStatus);
+      return {
+        url,
+        status,
+        ok: status >= 200 && status < 300,
+        headers: {},
+        stream,
+        text,
+        async json(): Promise<unknown> { return JSON.parse(await text()); },
+        async bytes() { return new TextEncoder().encode(await text()); },
+        cancel
+      };
+    }
+  };
 }
 
 function openProviderStream(
   port: chrome.runtime.Port,
   payload: OffscreenProviderHttpPortMessage,
   signal?: AbortSignal | null
-): Promise<ProviderHttpResponseLike> {
+): Promise<HttpStreamResponse> {
   const encoder = new TextEncoder();
 
-  return new Promise<ProviderHttpResponseLike>((resolve, reject) => {
+  return new Promise<HttpStreamResponse>((resolve, reject) => {
     let settled = false;
     let streamDone = false;
     let ackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -366,8 +288,7 @@ function openProviderStream(
       }
       if (!settled) {
         settled = true;
-        resolve(portStream.toResponse(reply.status));
-        return;
+        resolve(portStream.toResponse(payload.url ?? "", reply.status));
       }
       if (streamDone) {
         return;

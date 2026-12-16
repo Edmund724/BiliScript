@@ -22,7 +22,6 @@ import type {
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import type { ChatEventSink, ChatPortMessage } from "./chat-protocol.js";
 import type { HttpStreamPort } from "../ports/http-stream.js";
-import type { ProviderStreamTransport } from "../settings/provider-http-shared.js";
 
 const NOOP_SEGMENT_CACHE: SegmentCacheOps = {
   async loadSummary() {
@@ -285,7 +284,6 @@ export interface OrchestrateMapReduceInput {
   onProgress?: (notice: string) => void;
   chatCompletion?: ChatCompletionImpl;
   segmentCache?: SegmentCacheOps;
-  fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
 }
 
@@ -306,19 +304,12 @@ export async function orchestrateMapReduce({
   onProgress,
   chatCompletion: customChatCompletion,
   segmentCache = NOOP_SEGMENT_CACHE,
-  fetchImpl,
   http
 }: OrchestrateMapReduceInput): Promise<MapReduceResult> {
   const baseChatCompletion = customChatCompletion ?? chatCompletion;
-  const chatCompletionImpl: ChatCompletionImpl =
-    fetchImpl !== undefined || http !== undefined
-      ? (req) =>
-          baseChatCompletion({
-            ...req,
-            ...(req.fetchImpl === undefined && fetchImpl !== undefined ? { fetchImpl } : {}),
-            ...(req.http === undefined && http !== undefined ? { http } : {})
-          })
-      : baseChatCompletion;
+  const chatCompletionImpl: ChatCompletionImpl = http
+    ? (req) => baseChatCompletion({ http, ...req })
+    : baseChatCompletion;
   const ctx = context || {};
   const timestampsReliable = resolveStaticEvidenceProvenance(ctx).timestampsReliable;
   const editorSystemPrompt = buildNoteEditorSystemPrompt(timestampsReliable);

@@ -1,3 +1,4 @@
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { chatCompletion } from "../../apps/extension/src/ai/completion.js";
 import { learnedCharsPerToken, resetUsageStatsForTests } from "@biliscript/core/ai/usage-stats";
@@ -69,7 +70,7 @@ describe("completion 采样接线", () => {
     const result = await chatCompletion({
       provider: PROVIDER,
       messages: MESSAGES,
-      fetchImpl: fetchMock as unknown as typeof fetch
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock as unknown as typeof fetch })
     });
 
     expect(result).toBe("ok");
@@ -90,7 +91,7 @@ describe("completion 采样接线", () => {
       provider: PROVIDER,
       messages: MESSAGES,
       stream: true,
-      fetchImpl: fetchMock as unknown as typeof fetch
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock as unknown as typeof fetch })
     });
 
     expect(learnedCharsPerToken(PROVIDER)).toBeCloseTo(1.5);
@@ -99,7 +100,7 @@ describe("completion 采样接线", () => {
 
   it("响应无 usage → 不产生样本（流式与非流式都一样）", async () => {
     const nonStream = vi.fn(async () => jsonResponse({ choices: [{ message: { content: "ok" } }] }));
-    await chatCompletion({ provider: PROVIDER, messages: MESSAGES, fetchImpl: nonStream as unknown as typeof fetch });
+    await chatCompletion({ provider: PROVIDER, messages: MESSAGES, http: createBrowserHttpStreamPort({ fetchImpl: nonStream as unknown as typeof fetch }) });
     expect(learnedCharsPerToken(PROVIDER)).toBeUndefined();
 
     const stream = vi.fn(async () =>
@@ -109,7 +110,7 @@ describe("completion 采样接线", () => {
       provider: PROVIDER,
       messages: MESSAGES,
       stream: true,
-      fetchImpl: stream as unknown as typeof fetch
+      http: createBrowserHttpStreamPort({ fetchImpl: stream as unknown as typeof fetch })
     });
     expect(learnedCharsPerToken(PROVIDER)).toBeUndefined();
   });
@@ -122,7 +123,7 @@ describe("completion 采样接线", () => {
       provider: PROVIDER,
       messages: MESSAGES,
       tools: TOOLS,
-      fetchImpl: fetchMock as unknown as typeof fetch
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock as unknown as typeof fetch })
     });
 
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
@@ -139,7 +140,7 @@ describe("completion 采样接线", () => {
     const result = await chatCompletion({
       provider: PROVIDER,
       messages: MESSAGES,
-      fetchImpl: fetchMock as unknown as typeof fetch
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock as unknown as typeof fetch })
     });
 
     expect(result).toBe("ok");
@@ -153,7 +154,7 @@ describe("completion 采样接线", () => {
       text: async () => "boom"
     } as unknown as Response));
     await expect(
-      chatCompletion({ provider: PROVIDER, messages: MESSAGES, fetchImpl: fetchMock as unknown as typeof fetch })
+      chatCompletion({ provider: PROVIDER, messages: MESSAGES, http: createBrowserHttpStreamPort({ fetchImpl: fetchMock as unknown as typeof fetch }) })
     ).rejects.toThrow();
     expect(learnedCharsPerToken(PROVIDER)).toBeUndefined();
   });
@@ -162,12 +163,12 @@ describe("completion 采样接线", () => {
     const first = vi.fn(async () =>
       jsonResponse({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: 10, completion_tokens: 1 } })
     );
-    await chatCompletion({ provider: PROVIDER, messages: MESSAGES, fetchImpl: first as unknown as typeof fetch });
+    await chatCompletion({ provider: PROVIDER, messages: MESSAGES, http: createBrowserHttpStreamPort({ fetchImpl: first as unknown as typeof fetch }) });
 
     const second = vi.fn(async () =>
       jsonResponse({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: 5, completion_tokens: 1 } })
     );
-    await chatCompletion({ provider: PROVIDER, messages: MESSAGES, fetchImpl: second as unknown as typeof fetch });
+    await chatCompletion({ provider: PROVIDER, messages: MESSAGES, http: createBrowserHttpStreamPort({ fetchImpl: second as unknown as typeof fetch }) });
 
     expect(learnedCharsPerToken(PROVIDER)).toBeCloseTo(2.25);
   });

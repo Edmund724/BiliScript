@@ -8,7 +8,7 @@ import type { ChatSuggestionsSlot } from "../../apps/extension/src/reader/chat-s
 const mocks = vi.hoisted(() => ({
   resolveActiveProvider: vi.fn(),
   chatCompletion: vi.fn(),
-  providerFetchViaOffscreen: vi.fn()
+  offscreenProviderHttp: vi.fn()
 }));
 
 vi.mock("../../apps/extension/src/ai/active-provider.js", () => ({
@@ -18,7 +18,7 @@ vi.mock("../../apps/extension/src/ai/completion.js", () => ({
   chatCompletion: mocks.chatCompletion
 }));
 vi.mock("../../apps/extension/src/core/provider-http-offscreen.js", () => ({
-  providerFetchViaOffscreen: mocks.providerFetchViaOffscreen
+  offscreenProviderHttp: mocks.offscreenProviderHttp
 }));
 vi.mock("../../apps/extension/src/ai/analysis.js", () => ({
   runOverviewAnalysis: vi.fn(async () => ({ chapters: [], quotes: [], failedRanges: [] }))
@@ -55,7 +55,7 @@ describe("字幕已落定后打开面板：建议区的预热触发", () => {
     setLocationUrl(READER_MODE_URL);
     mocks.resolveActiveProvider.mockReset();
     mocks.chatCompletion.mockReset();
-    mocks.providerFetchViaOffscreen.mockReset();
+    mocks.offscreenProviderHttp.mockReset();
     mocks.resolveActiveProvider.mockResolvedValue({
       baseUrl: "https://api.test/v1",
       apiKey: "sk-test",
@@ -63,7 +63,7 @@ describe("字幕已落定后打开面板：建议区的预热触发", () => {
       presetId: "custom"
     });
     stubStreamingAnswer();
-    mocks.providerFetchViaOffscreen.mockResolvedValue({ ok: true });
+    mocks.offscreenProviderHttp.mockResolvedValue({ ok: true });
 
     state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
     shell = await import("../../apps/extension/src/reader/index.js");
