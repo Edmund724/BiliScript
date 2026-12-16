@@ -20,8 +20,10 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
         android:name=".ReaderApplication"
         android:label="BiliScript"
+        android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.BiliScript">
         <provider
             android:name="androidx.core.content.FileProvider"
