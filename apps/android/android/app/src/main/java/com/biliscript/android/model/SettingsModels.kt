@@ -1,6 +1,7 @@
 package com.biliscript.android.model
 
 import androidx.compose.runtime.Immutable
+import kotlinx.serialization.Serializable
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -471,96 +472,54 @@ internal data class ProviderTestResult(
 }
 
 @Immutable
+@Serializable
 internal data class AboutLinkModel(
-    val id: String,
-    val label: String,
-    val subtitle: String,
-    val url: String
+    val id: String = "",
+    val label: String = "",
+    val subtitle: String = "",
+    val url: String = ""
 )
 
 @Immutable
+@Serializable
 internal data class AboutAttributionModel(
-    val name: String,
-    val role: String,
-    val url: String
+    val name: String = "",
+    val role: String = "",
+    val url: String = ""
 )
 
 @Immutable
+@Serializable
 internal data class AboutDisclaimerModel(
-    val title: String,
-    val body: String
+    val title: String = "",
+    val body: String = ""
 )
 
 @Immutable
+@Serializable
 internal data class AboutInfoModel(
-    val appName: String,
-    val tagline: String,
-    val licenseName: String,
-    val licenseUrl: String,
-    val licenseText: String,
-    val links: List<AboutLinkModel>,
-    val attributions: List<AboutAttributionModel>,
-    val disclaimers: List<AboutDisclaimerModel>
+    val appName: String = "BiliScript",
+    val tagline: String = "Android 原生视频伴读工作台",
+    val licenseName: String = "MIT License",
+    val licenseUrl: String = "https://github.com/Edmund724/BiliScript/blob/main/LICENSE",
+    val licenseText: String = "",
+    val links: List<AboutLinkModel> = emptyList(),
+    val attributions: List<AboutAttributionModel> = emptyList(),
+    val disclaimers: List<AboutDisclaimerModel> = emptyList()
 ) {
     companion object {
-        fun fromJson(json: JSONObject): AboutInfoModel {
-            val linksArray = json.optJSONArray("links")
-            val links = buildList {
-                if (linksArray != null) {
-                    for (index in 0 until linksArray.length()) {
-                        val item = linksArray.optJSONObject(index) ?: continue
-                        val url = item.optStringOrDefault("url", "").trim()
-                        if (url.isEmpty()) continue
-                        add(
-                            AboutLinkModel(
-                                id = item.optStringOrDefault("id", "").trim(),
-                                label = item.optStringOrDefault("label", "").trim(),
-                                subtitle = item.optStringOrDefault("subtitle", "").trim(),
-                                url = url
-                            )
-                        )
-                    }
+        fun fromJson(raw: String): AboutInfoModel {
+            val info = readerJson.decodeFromString<AboutInfoModel>(raw)
+            return info.copy(
+                links = info.links.filter { it.url.isNotBlank() }.map {
+                    AboutLinkModel(it.id.trim(), it.label.trim(), it.subtitle.trim(), it.url.trim())
+                },
+                attributions = info.attributions.filter { it.url.isNotBlank() && it.name.isNotBlank() }.map {
+                    AboutAttributionModel(it.name.trim(), it.role.trim(), it.url.trim())
+                },
+                disclaimers = info.disclaimers.filter { it.title.isNotBlank() || it.body.isNotBlank() }.map {
+                    AboutDisclaimerModel(it.title.trim(), it.body.trim())
                 }
-            }
-            val attrArray = json.optJSONArray("attributions")
-            val attributions = buildList {
-                if (attrArray != null) {
-                    for (index in 0 until attrArray.length()) {
-                        val item = attrArray.optJSONObject(index) ?: continue
-                        val url = item.optStringOrDefault("url", "").trim()
-                        val name = item.optStringOrDefault("name", "").trim()
-                        if (url.isEmpty() || name.isEmpty()) continue
-                        add(
-                            AboutAttributionModel(
-                                name = name,
-                                role = item.optStringOrDefault("role", "").trim(),
-                                url = url
-                            )
-                        )
-                    }
-                }
-            }
-            val discArray = json.optJSONArray("disclaimers")
-            val disclaimers = buildList {
-                if (discArray != null) {
-                    for (index in 0 until discArray.length()) {
-                        val item = discArray.optJSONObject(index) ?: continue
-                        val title = item.optStringOrDefault("title", "").trim()
-                        val body = item.optStringOrDefault("body", "").trim()
-                        if (title.isEmpty() && body.isEmpty()) continue
-                        add(AboutDisclaimerModel(title = title, body = body))
-                    }
-                }
-            }
-            return AboutInfoModel(
-                appName = json.optStringOrDefault("appName", "BiliScript"),
-                tagline = json.optStringOrDefault("tagline", "Android 原生视频伴读工作台"),
-                licenseName = json.optStringOrDefault("licenseName", "MIT License"),
-                licenseUrl = json.optStringOrDefault("licenseUrl", "https://github.com/Edmund724/BiliScript/blob/main/LICENSE"),
-                licenseText = json.optStringOrDefault("licenseText", ""),
-                links = links,
-                attributions = attributions,
-                disclaimers = disclaimers
             )
         }
     }

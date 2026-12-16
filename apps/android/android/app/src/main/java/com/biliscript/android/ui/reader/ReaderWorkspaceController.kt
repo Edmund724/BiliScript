@@ -21,9 +21,9 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.chat.ChatModelChoice
 import com.biliscript.android.ui.chat.GenerationStream
-import com.biliscript.android.ui.chat.expandSlashSkillPrompt
+import com.biliscript.android.ui.chat.ChatSessionEngine
+import com.biliscript.android.ui.chat.ChatTarget
 import com.biliscript.android.ui.chat.resolveModelChoices
-import com.biliscript.android.ui.chat.toMeta
 import com.biliscript.android.ui.navigation.ReaderRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -38,7 +38,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
@@ -169,19 +168,27 @@ internal class ReaderWorkspaceController(
     private var aiModelChoices: List<ChatModelChoice> = emptyList()
     private var autoOverviewAttemptedKeys: MutableSet<String> = initialAutoOverviewAttemptedKeys.toMutableSet()
 
-    private var chatConversation: ChatConversationRecord? = null
-    private var chatMessages: List<ChatMessageRecord> = emptyList()
     private var conversations: List<ConversationSummaryModel> = emptyList()
     private var conversationsLoading: Boolean = false
     private val chatDraftsByClip = mutableMapOf<String, ChatComposerDraft>()
     private var savedChatDraftText: String = initialSavedChatDraftText
     private var chatFocusNonce: Int = 0
-    private val chatPreview = GenerationStream(scope)
-    val chatStream = chatPreview.state
-    private var chatError: String? = null
-    private var chatCostGuardMessage: String? = null
-    private var latestChatRequestId: String? = null
-    private var pendingChatTaskForCostRetry: JSONObject? = null
+    private val chat = ChatSessionEngine(
+        store, scope,
+        isCurrent = { key, id ->
+            currentMatchedSnapshot()?.clipKey == key && session.conversationId == id && !session.isNewConversation
+        },
+        onStarted = { key, task ->
+            onRequestNotificationPermission()
+            val id = task.conversationId.orEmpty()
+            session = session.copy(conversationId = id, isNewConversation = false)
+            lastConversationLoadKey = Triple(key, id, false)
+            activeTasks = activeTasks.filterNot { it.kind == "chat" } + task
+        },
+        onStartFailed = { id -> activeTasks = activeTasks.filterNot { it.requestId == id } },
+        publish = ::publishState
+    )
+    val chatStream = chat.preview.state
     private var activeConversationJson: String = ""
 
     private var noteDraft: String = ""
@@ -277,9 +284,10 @@ internal class ReaderWorkspaceController(
         if (switchingClip) {
             flushNoteDraft()
             resetClipScopedState()
-        } else if (nextSession.isNewConversation && !previousSession.isNewConversation) {
-            chatError = null
-            chatCostGuardMessage = null
+        } else if (nextSession.conversationId != previousSession.conversationId ||
+            nextSession.isNewConversation && !previousSession.isNewConversation
+        ) {
+            resetConversation()
         }
         session = nextSession
         onSessionTargetUpdated(forceOpenCheck = switchingClip)
@@ -348,9 +356,6 @@ internal class ReaderWorkspaceController(
                     noteDraftDirty = false
                     highlights = opened.highlights
                     activeTasks = opened.activeTasks
-                    chatConversation = null
-                    chatMessages = emptyList()
-                    activeConversationJson = ""
                     session = session.copy(
                         input = page.input,
                         clipKey = opened.clipKey,
@@ -549,165 +554,30 @@ internal class ReaderWorkspaceController(
         publishState()
     }
 
+    private fun chatTarget(): ChatTarget? {
+        val snapshot = currentMatchedSnapshot() ?: return null
+        return ChatTarget(snapshot.clipKey, session.conversationId, snapshot.clip)
+    }
+
     fun sendChatMessage(quickPromptOverride: String? = null) {
-        val clipKey = currentMatchedSnapshot()?.clipKey ?: return
-        val draft = currentChatDraft()
-        val rawInput = (quickPromptOverride ?: draft.text).trim()
-        val attachedQuote = if (quickPromptOverride == null) draft.quote else null
-        val attachedImages = if (quickPromptOverride == null) draft.images else emptyList()
-        val attachedFiles = if (quickPromptOverride == null) draft.attachments else emptyList()
-        val selectedSkill = if (quickPromptOverride == null) draft.selectedSlashSkill else null
-        if (rawInput.isEmpty() && attachedQuote == null && attachedImages.isEmpty() && attachedFiles.isEmpty() && selectedSkill == null) {
-            return
-        }
-
-        val expandedBody = when {
-            selectedSkill != null -> expandSlashSkillPrompt(selectedSkill, rawInput)
-            rawInput.isNotEmpty() -> rawInput
-            attachedQuote != null -> "请结合视频内容解析这段引用内容。"
-            else -> "请结合视频内容分析我附加的文件或图片。"
-        }
-        val outgoingPrompt = if (attachedQuote != null) {
-            attachedQuote.toPromptPrefix() + expandedBody
-        } else {
-            expandedBody
-        }
-
-        val convId = session.conversationId.ifBlank { "conv-${UUID.randomUUID()}" }
-        val userRecord = ChatMessageRecord(
-            id = ChatMessageRecord.newId("user"),
-            role = "user",
-            content = outgoingPrompt,
-            userInput = rawInput.takeIf { it.isNotEmpty() },
-            images = attachedImages,
-            attachments = attachedFiles,
-            slashSkill = selectedSkill?.toMeta(),
-            quote = attachedQuote
-        )
-        val nextMessages = chatMessages + userRecord
-        chatMessages = nextMessages
-        chatConversation = buildConversationRecordForSave(convId, clipKey, nextMessages)
-        if (quickPromptOverride == null) {
-            chatDraftsByClip[activeDraftClipKey()] = draft.copy(
-                text = "",
-                quote = null,
-                images = emptyList(),
-                attachments = emptyList(),
-                selectedSlashSkill = null
-            )
+        chat.send(chatTarget() ?: return, currentChatDraft(), quickPromptOverride) {
+            chatDraftsByClip[activeDraftClipKey()] = it
             savedChatDraftText = ""
         }
-        dispatchChatTask(
-            clipKey = clipKey,
-            convId = convId,
-            messagesToSend = nextMessages,
-            providerId = draft.overrideProviderId,
-            model = draft.overrideModel,
-            thinkingLevel = draft.overrideThinkingLevel,
-            costConfirmed = false
-        )
     }
 
     fun editAndResendChatMessage(target: ChatMessageRecord, newUserText: String) {
-        val clipKey = currentMatchedSnapshot()?.clipKey ?: return
-        val targetIndex = chatMessages.indexOfFirst { it.id == target.id }
-        if (targetIndex < 0) return
-        val trimmed = newUserText.trim()
-        if (trimmed.isEmpty() && target.images.isEmpty() && target.attachments.isEmpty() && target.slashSkill == null) {
-            return
-        }
-        val matchedSkill = target.slashSkill?.let { meta ->
-            settings.slashSkills.firstOrNull { it.id == meta.id || it.command == meta.command }
-        }
-        val expandedBody = when {
-            matchedSkill != null -> expandSlashSkillPrompt(matchedSkill, trimmed)
-            trimmed.isNotEmpty() -> trimmed
-            else -> "请结合视频内容分析我附加的文件或图片。"
-        }
-        val outgoingPrompt = if (target.quote != null) {
-            target.quote.toPromptPrefix() + expandedBody
-        } else {
-            expandedBody
-        }
-        val editedUser = target.copy(
-            content = outgoingPrompt,
-            userInput = trimmed.takeIf { it.isNotEmpty() }
-        )
-        val truncated = chatMessages.take(targetIndex) + editedUser
-        val convId = session.conversationId.ifBlank { "conv-${UUID.randomUUID()}" }
-        val updatedConv = buildConversationRecordForSave(convId, clipKey, truncated)
-        chatMessages = truncated
-        chatConversation = updatedConv
-        publishState()
-        val draft = currentChatDraft()
-        scope.launch {
-            store.saveConversation(updatedConv.toJson())
-            if (currentMatchedSnapshot()?.clipKey != clipKey || session.isNewConversation) return@launch
-            dispatchChatTask(
-                clipKey = clipKey,
-                convId = convId,
-                messagesToSend = truncated,
-                providerId = draft.overrideProviderId,
-                model = draft.overrideModel,
-                thinkingLevel = draft.overrideThinkingLevel,
-                costConfirmed = false
-            )
-        }
+        chat.edit(chatTarget() ?: return, currentChatDraft(), target, newUserText, settings.slashSkills)
     }
 
     fun regenerateAssistantMessage(target: ChatMessageRecord) {
-        val clipKey = currentMatchedSnapshot()?.clipKey ?: return
-        val targetIndex = chatMessages.indexOfFirst { it.id == target.id }
-        val searchEnd = if (targetIndex >= 0) targetIndex else chatMessages.size
-        val userIndex = (searchEnd - 1 downTo 0).firstOrNull { chatMessages[it].role == "user" } ?: return
-        val truncated = chatMessages.take(userIndex + 1)
-        val convId = session.conversationId.ifBlank { "conv-${UUID.randomUUID()}" }
-        val updatedConv = buildConversationRecordForSave(convId, clipKey, truncated)
-        chatMessages = truncated
-        chatConversation = updatedConv
-        publishState()
-        val draft = currentChatDraft()
-        scope.launch {
-            store.saveConversation(updatedConv.toJson())
-            if (currentMatchedSnapshot()?.clipKey != clipKey || session.isNewConversation) return@launch
-            dispatchChatTask(
-                clipKey = clipKey,
-                convId = convId,
-                messagesToSend = truncated,
-                providerId = draft.overrideProviderId,
-                model = draft.overrideModel,
-                thinkingLevel = draft.overrideThinkingLevel,
-                costConfirmed = false
-            )
-        }
+        chat.regenerate(chatTarget() ?: return, currentChatDraft(), target)
     }
 
-    fun confirmChatCostGuard() {
-        val pending = pendingChatTaskForCostRetry ?: return
-        chatCostGuardMessage = null
-        chatError = null
-        val clipKey = pending.optString("clipKey").ifBlank { currentMatchedSnapshot()?.clipKey.orEmpty() }
-        val convId = pending.optString("conversationId").ifBlank { session.conversationId }
-        if (clipKey.isBlank() || convId.isBlank()) {
-            publishState()
-            return
-        }
-        val retryMessages = ChatMessageRecord.listFromJsonArray(pending.optJSONArray("messages"))
-            .ifEmpty { chatMessages }
-        dispatchChatTask(
-            clipKey = clipKey,
-            convId = convId,
-            messagesToSend = retryMessages,
-            providerId = pending.optString("providerId").takeIf { it.isNotBlank() },
-            model = pending.optString("model").takeIf { it.isNotBlank() },
-            thinkingLevel = pending.optString("thinkingLevel").takeIf { it.isNotBlank() },
-            costConfirmed = true
-        )
-    }
+    fun confirmChatCostGuard() = chat.confirmCostGuard()
 
     fun dismissChatCostGuard() {
-        chatCostGuardMessage = null
-        pendingChatTaskForCostRetry = null
+        chat.dismissCostGuard()
         publishState()
     }
 
@@ -729,6 +599,7 @@ internal class ReaderWorkspaceController(
     }
 
     fun selectConversation(conversationId: String) {
+        if (conversationId != session.conversationId) resetConversation()
         session = session.copy(
             activeTab = READER_TAB_CHAT,
             conversationId = conversationId,
@@ -738,17 +609,20 @@ internal class ReaderWorkspaceController(
         publishState()
     }
 
+    private fun resetConversation() {
+        conversationLoadJob?.cancel()
+        chat.reset()
+        activeConversationJson = ""
+        activeTasks = activeTasks.filterNot { it.kind == "chat" }
+    }
+
     fun startNewConversation(switchToChatTab: Boolean = false) {
         session = session.copy(
             activeTab = if (switchToChatTab) READER_TAB_CHAT else session.activeTab,
             conversationId = "",
             isNewConversation = true
         )
-        chatConversation = null
-        chatMessages = emptyList()
-        chatError = null
-        chatCostGuardMessage = null
-        activeConversationJson = ""
+        resetConversation()
         currentMatchedSnapshot()?.clipKey?.let { key ->
             lastConversationLoadKey = Triple(key, "", true)
         }
@@ -763,9 +637,7 @@ internal class ReaderWorkspaceController(
             conversations = conversations.filterNot { it.id == conversationId }
             if (session.conversationId == conversationId) {
                 session = session.copy(conversationId = "", isNewConversation = true)
-                chatConversation = null
-                chatMessages = emptyList()
-                activeConversationJson = ""
+                resetConversation()
                 currentMatchedSnapshot()?.clipKey?.let { key ->
                     lastConversationLoadKey = Triple(key, "", true)
                 }
@@ -990,7 +862,7 @@ internal class ReaderWorkspaceController(
         }
         activeTasks = current.activeTasks + preservedNonAsrTasks
         if (chatStream.value == null) {
-            current.activeTasks.firstOrNull { it.kind == "chat" }?.let(chatPreview::replace)
+            current.activeTasks.firstOrNull { it.kind == "chat" }?.let(chat.preview::replace)
         }
         if (overviewStream.value == null) {
             current.activeTasks.firstOrNull { it.kind == "overview" }?.let(overviewPreview::replace)
@@ -1114,20 +986,12 @@ internal class ReaderWorkspaceController(
         conversationLoadJob?.cancel()
         conversationLoadJob = scope.launch {
             if (targetConvId.isBlank()) {
-                chatConversation = null
-                chatMessages = emptyList()
+                chat.conversation = null
                 activeConversationJson = ""
                 publishState()
             } else {
-                val convResult = store.loadConversation(targetConvId)
-                if (currentMatchedSnapshot()?.clipKey != current.clipKey) return@launch
-                convResult.onSuccess { json ->
-                    val record = json?.let(ChatConversationRecord::fromJson)
-                    chatConversation = record
-                    chatMessages = record?.messages.orEmpty()
-                    activeConversationJson = json?.toString().orEmpty()
-                    publishState()
-                }
+                reloadConversation(current.clipKey, targetConvId)
+                publishState()
             }
             val listResult = store.listConversations()
             if (currentMatchedSnapshot()?.clipKey != current.clipKey) return@launch
@@ -1135,6 +999,14 @@ internal class ReaderWorkspaceController(
                 conversations = list
                 publishState()
             }
+        }
+    }
+
+    private suspend fun reloadConversation(clipKey: String, id: String) {
+        store.loadConversation(id, clipKey).onSuccess { json ->
+            if (session.conversationId != id || currentMatchedSnapshot()?.clipKey != clipKey) return@onSuccess
+            chat.conversation = json?.let(ChatConversationRecord::fromJson)
+            activeConversationJson = json?.toString().orEmpty()
         }
     }
 
@@ -1169,8 +1041,7 @@ internal class ReaderWorkspaceController(
                 }
                 val chatTask = event.snapshot.activeTasks.firstOrNull { it.kind == "chat" }
                 if (chatTask != null) {
-                    latestChatRequestId = chatTask.requestId
-                    chatPreview.replace(chatTask)
+                    chat.preview.replace(chatTask)
                 }
                 event.snapshot.activeTasks.firstOrNull { it.kind == "overview" }?.let { ovTask ->
                     latestOverviewRequestId = ovTask.requestId
@@ -1181,7 +1052,7 @@ internal class ReaderWorkspaceController(
                 val task = activeTasks.firstOrNull { it.requestId == event.requestId }
                 when {
                     task?.kind == "overview" -> return overviewPreview.progress(event.message)
-                    task?.kind == "chat" -> return chatPreview.progress(event.message)
+                    task?.kind == "chat" -> return chat.preview.progress(event.message)
                     else -> {
                         val currentAsrId = latestAsrRequestId
                         if (currentAsrId == null || event.requestId == currentAsrId) {
@@ -1269,35 +1140,28 @@ internal class ReaderWorkspaceController(
                 activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "overview" }
             }
             is ReaderUiEvent.ChatStream -> {
+                if (session.isNewConversation || (event.conversationId.isNotBlank() &&
+                        session.conversationId.isNotBlank() && event.conversationId != session.conversationId)) return
                 if (event.eventType != "done") {
-                    chatPreview.acceptChat(event) { _, query ->
+                    chat.preview.acceptChat(event) { _, query ->
                         query?.let { "正在检索：$it" } ?: "正在查询资料"
                     }
                     return
                 }
                 if (chatStream.value?.let { it.requestId != event.requestId } == true) return
-                chatPreview.flush()
-                chatError = null
-                chatCostGuardMessage = null
-                pendingChatTaskForCostRetry = null
+                chat.complete()
                 activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "chat" }
                 val convId = event.conversationId.ifBlank { session.conversationId }
                 if (convId.isNotBlank()) {
                     session = session.copy(conversationId = convId, isNewConversation = false)
                     lastConversationLoadKey = Triple(clipKey, convId, false)
                     publishState()
-                    store.loadConversation(convId).onSuccess { json ->
-                        if (session.conversationId != convId || currentMatchedSnapshot()?.clipKey != clipKey) return@onSuccess
-                        val record = json?.let(ChatConversationRecord::fromJson)
-                        chatConversation = record
-                        chatMessages = record?.messages.orEmpty()
-                        activeConversationJson = json?.toString().orEmpty()
-                    }
+                    reloadConversation(clipKey, convId)
                     store.listConversations().onSuccess { list ->
                         conversations = list
                     }
                 }
-                if (chatStream.value?.requestId == event.requestId) chatPreview.replace(null)
+                if (chat.requestId == event.requestId) chat.preview.replace(null)
             }
             is ReaderUiEvent.Cancelled -> {
                 val cancelledTask = activeTasks.firstOrNull { it.requestId == event.requestId }
@@ -1309,20 +1173,15 @@ internal class ReaderWorkspaceController(
                     isOverviewCancelled -> {
                         overviewPreview.replace(null)
                     }
-                    cancelledTask?.kind == "chat" || event.requestId == latestChatRequestId || event.requestId.startsWith("chat-") -> {
-                        chatPreview.flush()
+                    cancelledTask?.kind == "chat" || event.requestId == chat.requestId || event.requestId.startsWith("chat-") -> {
+                        if (!chat.matchesTerminal(event.requestId)) return
+                        chat.complete()
                         val convId = cancelledTask?.conversationId ?: session.conversationId
                         if (convId.isNotBlank()) {
                             publishState()
-                            store.loadConversation(convId).onSuccess { json ->
-                                if (session.conversationId != convId || currentMatchedSnapshot()?.clipKey != clipKey) return@onSuccess
-                                val record = json?.let(ChatConversationRecord::fromJson)
-                                chatConversation = record
-                                chatMessages = record?.messages.orEmpty()
-                                activeConversationJson = json?.toString().orEmpty()
-                            }
+                            reloadConversation(clipKey, convId)
                         }
-                        if (chatStream.value?.requestId == event.requestId) chatPreview.replace(null)
+                        if (chat.requestId == event.requestId) chat.preview.replace(null)
                     }
                     cancelledTask?.kind == "translation" || event.requestId == latestTranslationRequestId || event.requestId.startsWith("translation-") -> {
                         if (latestTranslationRequestId == null || event.requestId == latestTranslationRequestId) {
@@ -1363,14 +1222,8 @@ internal class ReaderWorkspaceController(
                             overviewError = event.error
                         }
                     }
-                    failedTask?.kind == "chat" || event.requestId == latestChatRequestId || event.requestId.startsWith("chat-") -> {
-                        chatPreview.replace(null)
-                        if (event.isCostGuardError) {
-                            chatCostGuardMessage = event.error
-                            chatError = null
-                        } else {
-                            chatError = event.error
-                        }
+                    failedTask?.kind == "chat" || event.requestId == chat.requestId || event.requestId.startsWith("chat-") -> {
+                        if (chat.matchesTerminal(event.requestId)) chat.fail(event.error, event.isCostGuardError)
                     }
                     isAsrFailure -> {
                         // Ignore stale ASR failures whose requestId does not match the latest ASR run.
@@ -1514,92 +1367,6 @@ internal class ReaderWorkspaceController(
         }
     }
 
-    private fun buildConversationRecordForSave(
-        convId: String,
-        clipKey: String,
-        messagesToSave: List<ChatMessageRecord>
-    ): ChatConversationRecord {
-        val now = System.currentTimeMillis()
-        val existing = chatConversation?.takeIf { it.id == convId }
-        val clip = currentMatchedSnapshot()?.clip
-        val fallbackTitle = messagesToSave.firstOrNull { it.role == "user" }
-            ?.displayUserText()
-            ?.take(48)
-            ?.ifBlank { "新对话" }
-            ?: "新对话"
-        return ChatConversationRecord(
-            id = convId,
-            title = existing?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
-            contextKey = clipKey,
-            contextTitle = existing?.contextTitle?.takeIf { it.isNotBlank() } ?: clip?.title.orEmpty(),
-            contextUrl = existing?.contextUrl?.takeIf { it.isNotBlank() } ?: clip?.url.orEmpty(),
-            createdAt = existing?.createdAt ?: now,
-            updatedAt = now,
-            messages = messagesToSave,
-            rawConversationJson = existing?.rawConversationJson
-        )
-    }
-
-    private fun dispatchChatTask(
-        clipKey: String,
-        convId: String,
-        messagesToSend: List<ChatMessageRecord>,
-        providerId: String?,
-        model: String?,
-        thinkingLevel: String?,
-        costConfirmed: Boolean
-    ) {
-        onRequestNotificationPermission()
-        chatError = null
-        chatCostGuardMessage = null
-        val requestId = "chat-${UUID.randomUUID()}"
-        latestChatRequestId = requestId
-        session = session.copy(conversationId = convId, isNewConversation = false)
-        lastConversationLoadKey = Triple(clipKey, convId, false)
-        val payloadMessages = JSONArray().apply {
-            messagesToSend.forEach { put(it.toJson()) }
-        }
-        val taskJson = JSONObject()
-            .put("clipKey", clipKey)
-            .put("kind", "chat")
-            .put("requestId", requestId)
-            .put("conversationId", convId)
-            .put("messages", payloadMessages)
-            .apply {
-                if (!providerId.isNullOrBlank()) put("providerId", providerId)
-                if (!model.isNullOrBlank()) put("model", model)
-                if (!thinkingLevel.isNullOrBlank()) put("thinkingLevel", thinkingLevel)
-                if (costConfirmed) put("costConfirmed", true)
-            }
-        pendingChatTaskForCostRetry = JSONObject(taskJson.toString())
-        val task = ActiveTaskItem(
-            requestId = requestId,
-            kind = "chat",
-            progress = "正在思考",
-            conversationId = convId
-        )
-        chatPreview.replace(task)
-        activeTasks = activeTasks.filterNot { it.kind == "chat" } + task
-        publishState()
-        scope.launch {
-            store.startTask(taskJson).onFailure { error ->
-                if (error is CancellationException) throw error
-                if (currentMatchedSnapshot()?.clipKey == clipKey && latestChatRequestId == requestId) {
-                    activeTasks = activeTasks.filterNot { it.requestId == requestId }
-                    chatPreview.replace(null)
-                    val msg = error.message?.takeIf { it.isNotBlank() }
-                        ?: "无法发送对话请求，请在设置中检查 AI 平台配置。"
-                    if (msg.startsWith("费用确认：")) {
-                        chatCostGuardMessage = msg
-                    } else {
-                        chatError = msg
-                    }
-                    publishState()
-                }
-            }
-        }
-    }
-
     private fun evaluateAutoPolicies() {
         val current = currentMatchedSnapshot() ?: return
         if (!settingsLoaded) return
@@ -1679,16 +1446,10 @@ internal class ReaderWorkspaceController(
         latestOverviewForceRefresh = false
         pendingOverviewAfterAsr = null
 
-        chatConversation = null
-        chatMessages = emptyList()
+        chat.reset()
         conversations = emptyList()
         conversationsLoading = false
         savedChatDraftText = ""
-        chatPreview.replace(null)
-        chatError = null
-        chatCostGuardMessage = null
-        latestChatRequestId = null
-        pendingChatTaskForCostRetry = null
         activeConversationJson = ""
 
         noteDraft = ""
@@ -1764,14 +1525,14 @@ internal class ReaderWorkspaceController(
             chainingAsrForOverview = pendingOverviewAfterAsr?.clipKey == matched?.clipKey && matched != null,
             aiProviderConfigured = aiProviderConfigured ?: true,
             aiModelChoices = aiModelChoices,
-            chatMessages = chatMessages,
+            chatMessages = chat.messages,
             conversations = conversations,
             conversationsLoading = conversationsLoading,
             activeConversationTitle = conversations.firstOrNull { it.id == session.conversationId }?.title.orEmpty(),
             currentChatDraft = currentChatDraft(),
             chatFocusNonce = chatFocusNonce,
-            chatError = chatError,
-            chatCostGuardMessage = chatCostGuardMessage,
+            chatError = chat.error,
+            chatCostGuardMessage = chat.costGuard,
             noteDraft = noteDraft,
             noteSaving = noteSaving,
             noteSavedNotice = noteSavedNotice,

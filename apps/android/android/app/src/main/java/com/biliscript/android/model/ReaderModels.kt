@@ -2,6 +2,19 @@ package com.biliscript.android.model
 
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.ReaderEvent
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNames
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -379,12 +392,50 @@ internal data class ReaderSnapshotModel(
     }
 }
 
+internal val readerJson = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true
+}
+
+private fun JsonObject.legacyNumber(key: String): Long? {
+    val value = this[key] as? JsonPrimitive ?: return null
+    if (value.isString) return value.content.trim().toLongOrNull()
+    return value.content.toLongOrNull() ?: value.doubleOrNull?.toLong()
+}
+
+private fun JsonObject.normalizeLegacyRow(): JsonObject {
+    val fields = toMutableMap()
+    for ((key, value) in this) {
+        if (value == JsonNull) continue
+        when (key) {
+            "updatedAt", "updatedAtMs" -> fields[key] = JsonPrimitive(legacyNumber(key))
+            "messageCount" -> fields[key] = JsonPrimitive(legacyNumber(key)?.toInt())
+            "isVideoContext", "hasDraft", "hasOverview", "hasChat" ->
+                if (value !is JsonPrimitive || value.isString || value.booleanOrNull == null) fields.remove(key)
+            else -> if (value !is JsonPrimitive) fields.remove(key) else if (!value.isString) fields[key] = JsonPrimitive(value.content)
+        }
+    }
+    if ("updatedAtMs" in fields && legacyNumber("updatedAt") == null) fields.remove("updatedAt")
+    return JsonObject(fields)
+}
+
+private inline fun <reified T> decodeRows(raw: String): List<T> =
+    readerJson.parseToJsonElement(raw).jsonArray.mapNotNull { row ->
+        if (row !is JsonObject) return@mapNotNull null
+        try {
+            readerJson.decodeFromJsonElement<T>(row)
+        } catch (_: SerializationException) {
+            readerJson.decodeFromJsonElement<T>(row.normalizeLegacyRow())
+        }
+    }
+
 @Immutable
+@Serializable
 internal data class HistoryItem(
-    val input: String,
-    val title: String,
-    val author: String,
-    val clipKey: String,
+    val input: String = "",
+    val title: String = "",
+    val author: String = "",
+    val clipKey: String = "",
     val coverUrl: String = "",
     val excerpt: String = "",
     val hasDraft: Boolean = false,
@@ -392,57 +443,25 @@ internal data class HistoryItem(
     val hasChat: Boolean = false
 ) {
     companion object {
-        fun fromJson(json: JSONObject): HistoryItem = HistoryItem(
-            input = json.optStringOrDefault("input", ""),
-            title = json.optStringOrDefault("title", ""),
-            author = json.optStringOrDefault("author", ""),
-            clipKey = json.optStringOrDefault("clipKey", ""),
-            coverUrl = json.optStringOrDefault("coverUrl", ""),
-            excerpt = json.optStringOrDefault("excerpt", ""),
-            hasDraft = json.optBooleanOrDefault("hasDraft", false),
-            hasOverview = json.optBooleanOrDefault("hasOverview", false),
-            hasChat = json.optBooleanOrDefault("hasChat", false)
-        )
-
-        fun listFromJsonArray(array: JSONArray): List<HistoryItem> = buildList(array.length()) {
-            for (index in 0 until array.length()) {
-                array.optJSONObject(index)?.let { add(fromJson(it)) }
-            }
-        }
+        fun listFromJson(raw: String): List<HistoryItem> = decodeRows(raw)
     }
 }
 
 @Immutable
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
 internal data class ConversationSummaryModel(
-    val id: String,
-    val title: String,
-    val updatedAtMs: Long,
-    val messageCount: Int,
+    val id: String = "",
+    val title: String = "新对话",
+    @SerialName("updatedAt") @JsonNames("updatedAtMs") val updatedAtMs: Long = 0L,
+    val messageCount: Int = 0,
     val contextKey: String = "",
     val contextTitle: String = "",
     val contextUrl: String = "",
-    val isVideoContext: Boolean = true
+    val isVideoContext: Boolean = contextKey != GENERAL_CHAT_CONTEXT_KEY
 ) {
     companion object {
-        fun fromJson(json: JSONObject): ConversationSummaryModel {
-            val contextKey = json.optStringOrDefault("contextKey", "")
-            return ConversationSummaryModel(
-                id = json.optStringOrDefault("id", ""),
-                title = json.optStringOrDefault("title", "新对话"),
-                updatedAtMs = json.optLongFlexible("updatedAt", json.optLongFlexible("updatedAtMs", 0L)),
-                messageCount = json.optIntOrDefault("messageCount", 0),
-                contextKey = contextKey,
-                contextTitle = json.optStringOrDefault("contextTitle", ""),
-                contextUrl = json.optStringOrDefault("contextUrl", ""),
-                isVideoContext = json.optBooleanOrDefault("isVideoContext", contextKey != GENERAL_CHAT_CONTEXT_KEY)
-            )
-        }
-
-        fun listFromJsonArray(array: JSONArray): List<ConversationSummaryModel> = buildList(array.length()) {
-            for (index in 0 until array.length()) {
-                array.optJSONObject(index)?.let { add(fromJson(it)) }
-            }
-        }
+        fun listFromJson(raw: String): List<ConversationSummaryModel> = decodeRows(raw)
     }
 }
 
@@ -620,7 +639,6 @@ internal sealed interface ReaderUiEvent {
         val toolName: String? = null,
         val toolQuery: String? = null,
         val code: String? = null,
-        val rawEventJson: JSONObject = JSONObject(),
         val toolId: String? = null,
         val toolStatus: String? = null,
         val toolSources: List<ChatSearchSourceItem> = emptyList()
@@ -709,7 +727,6 @@ internal sealed interface ReaderUiEvent {
                         toolName = stream.optNullableString("name"),
                         toolQuery = args?.optNullableString("query") ?: stream.optNullableString("query"),
                         code = stream.optNullableString("code"),
-                        rawEventJson = JSONObject(stream.toString()),
                         toolId = stream.optNullableString("id"),
                         toolStatus = stream.optNullableString("status"),
                         toolSources = ChatSearchSourceItem.listFromJsonArray(stream.optJSONArray("sources"))

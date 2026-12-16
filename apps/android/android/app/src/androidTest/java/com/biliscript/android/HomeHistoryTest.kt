@@ -4,6 +4,7 @@ import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.ui.home.BiliCoverImageLoader
 import java.io.ByteArrayOutputStream
@@ -149,10 +150,27 @@ class HomeHistoryTest {
     }
 
     @Test
-    fun legacyHistoryWithoutCoverAndCoverImageLoaderCacheLifecycle() = runBlocking {
-        val legacy = HistoryItem.fromJson(
-            JSONObject("""{"input":"https://www.bilibili.com/video/BV1legacy","title":"旧记录","author":"UP","clipKey":"bilibili|BV1legacy|1"}""")
+    fun conversationSummariesReadLegacyDatesAndPreferCurrentFields() {
+        val summaries = ConversationSummaryModel.listFromJson(
+            """[null,{"id":"old","updatedAtMs":"123","contextKey":"general","messageCount":"2","extra":true},
+                {"id":"new","updatedAt":456,"updatedAtMs":123,"title":null},
+                {"id":"partial","updatedAt":"bad","updatedAtMs":789,"messageCount":"?"}]"""
         )
+        assertEquals(3, summaries.size)
+        assertEquals(123L, summaries[0].updatedAtMs)
+        assertEquals(2, summaries[0].messageCount)
+        assertEquals(false, summaries[0].isVideoContext)
+        assertEquals(456L, summaries[1].updatedAtMs)
+        assertEquals("新对话", summaries[1].title)
+        assertEquals(789L, summaries[2].updatedAtMs)
+        assertEquals(0, summaries[2].messageCount)
+    }
+
+    @Test
+    fun legacyHistoryWithoutCoverAndCoverImageLoaderCacheLifecycle() = runBlocking {
+        val legacy = HistoryItem.listFromJson(
+            """[{"input":"https://www.bilibili.com/video/BV1legacy","title":"旧记录","author":"UP","clipKey":"bilibili|BV1legacy|1"}]"""
+        ).single()
         assertEquals("", legacy.coverUrl)
 
         assertNotNull(BiliCoverImageLoader.normalizeCoverUrl("http://i0.hdslb.com/bfs/archive/a.jpg"))

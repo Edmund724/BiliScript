@@ -4,9 +4,25 @@ import android.net.Uri
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.reader.SubtitleQuoteDraft
+import kotlinx.serialization.Serializable
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+
+@Serializable
+private data class ChatToolArguments(
+    val query: String? = null,
+    val url: String? = null,
+    val heading: String? = null
+) {
+    val label get() = query?.ifEmpty { null } ?: url?.ifEmpty { null } ?: heading?.ifEmpty { null }
+}
+
+private fun JSONObject.extraFields(known: Set<String>): JSONObject? {
+    val extra = JSONObject()
+    for (key in keys()) if (key !in known) extra.put(key, get(key))
+    return extra.takeIf { it.length() > 0 }
+}
 
 @Immutable
 internal data class ChatImageAttachment(
@@ -473,14 +489,6 @@ internal data class ChatMessageRecord(
             val role = json.optStringOrDefault("role", "assistant")
             val content = json.optStringOrDefault("content", "")
             val id = json.optNullableString("id") ?: "msg_${index}_${role}_${content.hashCode()}"
-            val extra = JSONObject()
-            val keys = json.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                if (key !in KNOWN_KEYS) {
-                    extra.put(key, json.get(key))
-                }
-            }
             return ChatMessageRecord(
                 id = id,
                 role = role,
@@ -493,7 +501,7 @@ internal data class ChatMessageRecord(
                 slashSkill = ChatSlashSkillMeta.fromJson(json.optJSONObject("slashSkill")),
                 quote = ChatQuoteAttachment.fromJson(json.optJSONObject("quote")),
                 stopped = json.optBooleanOrDefault("stopped", false),
-                rawExtraJson = if (extra.length() > 0) extra else null
+                rawExtraJson = json.extraFields(KNOWN_KEYS)
             )
         }
 
@@ -566,10 +574,7 @@ internal data class ChatMessageRecord(
                                 val fn = call.optJSONObject("function")
                                 val name = fn?.optStringOrDefault("name", "web_search") ?: "web_search"
                                 val argsText = fn?.optStringOrDefault("arguments", "{}") ?: "{}"
-                                val parsedArgs = runCatching { JSONObject(argsText) }.getOrNull()
-                                val query = parsedArgs?.optNullableString("query")
-                                    ?: parsedArgs?.optNullableString("url")
-                                    ?: parsedArgs?.optNullableString("heading")
+                                val query = runCatching { readerJson.decodeFromString<ChatToolArguments>(argsText).label }.getOrNull()
                                 pendingStepIndexByCallId[callId] = pendingSteps.size
                                 pendingSteps.add(
                                     ChatToolStep(
@@ -651,10 +656,10 @@ internal data class ChatConversationRecord(
     val createdAt: Long,
     val updatedAt: Long,
     val messages: List<ChatMessageRecord>,
-    val rawConversationJson: JSONObject? = null
+    val rawExtraJson: JSONObject? = null
 ) {
     fun toJson(): JSONObject {
-        val obj = rawConversationJson?.let { JSONObject(it.toString()) } ?: JSONObject()
+        val obj = rawExtraJson?.let { JSONObject(it.toString()) } ?: JSONObject()
         obj.put("id", id)
         obj.put("kind", "chat")
         obj.put("title", title)
@@ -669,6 +674,10 @@ internal data class ChatConversationRecord(
     }
 
     companion object {
+        private val KNOWN_KEYS = setOf(
+            "id", "kind", "title", "contextKey", "contextTitle", "contextUrl", "createdAt", "updatedAt", "messages"
+        )
+
         fun fromJson(json: JSONObject): ChatConversationRecord {
             val now = System.currentTimeMillis()
             val createdAt = json.optLongFlexible("createdAt", now)
@@ -682,7 +691,7 @@ internal data class ChatConversationRecord(
                 createdAt = createdAt,
                 updatedAt = updatedAt,
                 messages = ChatMessageRecord.listFromJsonArray(json.optJSONArray("messages")),
-                rawConversationJson = JSONObject(json.toString())
+                rawExtraJson = json.extraFields(KNOWN_KEYS)
             )
         }
     }

@@ -28,9 +28,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
-import org.json.JSONObject
-import java.util.UUID
 
 private val BVID_PATTERN = Regex("""BV[0-9A-Za-z]{10}""")
 private const val NOTE_SAVED_NOTICE_DURATION_MS = 2000L
@@ -83,8 +80,6 @@ internal class UnifiedChatController(
 
     private var activeConversationId: String = ""
     private var isNewConversation: Boolean = true
-    private var chatConversation: ChatConversationRecord? = null
-    private var messages: List<ChatMessageRecord> = emptyList()
     private var allConversations: List<ConversationSummaryModel> = emptyList()
     private var conversationsLoading: Boolean = false
     private var conversationSearchQuery: String = ""
@@ -92,16 +87,20 @@ internal class UnifiedChatController(
     private val draftsByContext = mutableMapOf<String, ChatComposerDraft>()
     private val pendingQuotesByClip = mutableMapOf<String, ChatQuoteAttachment>()
 
-    private var activeChatTask: ActiveTaskItem? = null
-    private var activeChatTaskContextKey: String? = null
-    private val chatPreview = GenerationStream(scope)
-    val chatStream = chatPreview.state
-    private var errorMessage: String? = null
-    private var costGuardMessage: String? = null
+    private val chat = ChatSessionEngine(
+        store, scope,
+        isCurrent = { key, id -> contextKey == key && activeConversationId == id && !isNewConversation },
+        onStarted = { key, task ->
+            onRequestNotificationPermission()
+            ensureContextEventSubscription(key)
+            activeConversationId = task.conversationId.orEmpty()
+            isNewConversation = false
+        },
+        publish = ::publishState,
+        prepareContext = ::prepareChatContext
+    )
+    val chatStream = chat.preview.state
     private var noteSavedNotice: String? = null
-
-    private var latestChatRequestId: String? = null
-    private var pendingChatTaskForCostRetry: JSONObject? = null
 
     private var openVideoJob: Job? = null
     private var subtitlePreloadJob: Job? = null
@@ -150,7 +149,7 @@ internal class UnifiedChatController(
         refreshAllConversations()
         val initialGeneralPreview = store.activeChatPreview(GENERAL_CHAT_CONTEXT_KEY)
         if (initialGeneralPreview != null) {
-            applyActiveChatPreview(initialGeneralPreview, GENERAL_CHAT_CONTEXT_KEY)
+            chat.preview.replace(initialGeneralPreview)
             val convId = initialGeneralPreview.conversationId.orEmpty()
             if (convId.isNotBlank()) {
                 activeConversationId = convId
@@ -196,20 +195,14 @@ internal class UnifiedChatController(
                 isNewConversation -> {
                     activeConversationId = ""
                     this.isNewConversation = true
-                    chatConversation = null
-                    messages = emptyList()
-                    errorMessage = null
-                    costGuardMessage = null
-                    pendingChatTaskForCostRetry = null
-                    clearStreamingState()
+                    chat.reset()
                     publishState()
                 }
                 preferredId.isNotBlank() -> {
-                    if (activeConversationId != preferredId || messages.isEmpty()) {
+                    if (activeConversationId != preferredId || chat.messages.isEmpty()) {
                         activeConversationId = preferredId
                         this.isNewConversation = false
-                        errorMessage = null
-                        costGuardMessage = null
+                        chat.reset()
                         syncActiveChatPreviewForContext(resolvedKey, preferredId)
                         publishState()
                         loadConversationForContext(resolvedKey, preferredId)
@@ -220,7 +213,7 @@ internal class UnifiedChatController(
                 else -> {
                     val activePreview = store.activeChatPreview(resolvedKey)
                     if (activePreview != null) {
-                        applyActiveChatPreview(activePreview, resolvedKey)
+                        chat.preview.replace(activePreview)
                         val taskConvId = activePreview.conversationId.orEmpty()
                         if (taskConvId.isNotBlank() && activeConversationId != taskConvId) {
                             activeConversationId = taskConvId
@@ -252,13 +245,8 @@ internal class UnifiedChatController(
         videoLoadError = null
         activeConversationId = if (isNewConversation) "" else preferredId
         this.isNewConversation = isNewConversation || preferredId.isBlank()
-        chatConversation = null
-        messages = emptyList()
-        errorMessage = null
-        costGuardMessage = null
-        pendingChatTaskForCostRetry = null
+        chat.reset()
         noteSavedNotice = null
-        clearStreamingState()
 
         val cachedSnapshot = store.snapshot.value?.takeIf {
             snapshotMatchesTarget(it, targetInput, targetClipKey)
@@ -357,13 +345,8 @@ internal class UnifiedChatController(
 
         activeConversationId = ""
         isNewConversation = true
-        chatConversation = null
-        messages = emptyList()
-        errorMessage = null
-        costGuardMessage = null
-        pendingChatTaskForCostRetry = null
+        chat.reset()
         noteSavedNotice = null
-        clearStreamingState()
 
         if (switchingContext) {
             contextEventsJob?.cancel()
@@ -381,12 +364,7 @@ internal class UnifiedChatController(
         conversationLoadJob?.cancel()
         activeConversationId = ""
         isNewConversation = true
-        chatConversation = null
-        messages = emptyList()
-        errorMessage = null
-        costGuardMessage = null
-        pendingChatTaskForCostRetry = null
-        clearStreamingState()
+        chat.reset()
         publishState()
     }
 
@@ -412,11 +390,7 @@ internal class UnifiedChatController(
 
             activeConversationId = summary.id
             isNewConversation = false
-            chatConversation = null
-            messages = emptyList()
-            errorMessage = null
-            costGuardMessage = null
-            pendingChatTaskForCostRetry = null
+            chat.reset()
             noteSavedNotice = null
 
             if (switchingContext) {
@@ -449,12 +423,7 @@ internal class UnifiedChatController(
             if (activeConversationId == summary.id && contextKey == targetContextKey) {
                 activeConversationId = ""
                 isNewConversation = true
-                chatConversation = null
-                messages = emptyList()
-                errorMessage = null
-                costGuardMessage = null
-                pendingChatTaskForCostRetry = null
-                clearStreamingState()
+                chat.reset()
             }
             publishState()
             refreshAllConversations()
@@ -518,7 +487,7 @@ internal class UnifiedChatController(
                 .onFailure { error ->
                     if (error is CancellationException) throw error
                     if (isVideoContext && contextKey == clipKey) {
-                        errorMessage = error.message?.takeIf { it.isNotBlank() } ?: "存入笔记失败，请重试。"
+                        chat.error = error.message?.takeIf { it.isNotBlank() } ?: "存入笔记失败，请重试。"
                         publishState()
                     }
                 }
@@ -526,178 +495,27 @@ internal class UnifiedChatController(
     }
 
     fun sendMessage(quickPromptOverride: String? = null) {
-        val activeKey = resolveActiveSendContextKey() ?: return
-        if (activeChatTask != null) return
-
-        val draft = currentDraft()
-        val rawInput = (quickPromptOverride ?: draft.text).trim()
-        val attachedQuote = if (quickPromptOverride == null) draft.quote else null
-        val attachedImages = if (quickPromptOverride == null) draft.images else emptyList()
-        val attachedFiles = if (quickPromptOverride == null) draft.attachments else emptyList()
-        val selectedSkill = if (quickPromptOverride == null) draft.selectedSlashSkill else null
-        if (rawInput.isEmpty() && attachedQuote == null && attachedImages.isEmpty() && attachedFiles.isEmpty() && selectedSkill == null) {
-            return
-        }
-
-        val expandedBody = when {
-            selectedSkill != null -> expandSlashSkillPrompt(selectedSkill, rawInput)
-            rawInput.isNotEmpty() -> rawInput
-            attachedQuote != null -> if (isVideoContext) "请结合视频内容解析这段引用内容。" else "请解析这段引用内容。"
-            else -> if (isVideoContext) "请结合视频内容分析我附加的文件或图片。" else "请分析我附加的文件或图片。"
-        }
-        val outgoingPrompt = if (attachedQuote != null) {
-            attachedQuote.toPromptPrefix() + expandedBody
-        } else {
-            expandedBody
-        }
-
-        val convId = activeConversationId.ifBlank { "conv-${UUID.randomUUID()}" }
-        val userRecord = ChatMessageRecord(
-            id = ChatMessageRecord.newId("user"),
-            role = "user",
-            content = outgoingPrompt,
-            userInput = rawInput.takeIf { it.isNotEmpty() },
-            images = attachedImages,
-            attachments = attachedFiles,
-            slashSkill = selectedSkill?.toMeta(),
-            quote = attachedQuote
-        )
-        val nextMessages = messages + userRecord
-        messages = nextMessages
-        chatConversation = buildConversationRecordForSave(convId, activeKey, nextMessages)
-        if (quickPromptOverride == null) {
-            draftsByContext[activeDraftKey()] = draft.copy(
-                text = "",
-                quote = null,
-                images = emptyList(),
-                attachments = emptyList(),
-                selectedSlashSkill = null
-            )
-        }
-        dispatchChatTask(
-            targetContextKey = activeKey,
-            convId = convId,
-            messagesToSend = nextMessages,
-            providerId = draft.overrideProviderId,
-            model = draft.overrideModel,
-            thinkingLevel = draft.overrideThinkingLevel,
-            costConfirmed = false
-        )
+        val target = sendTarget() ?: return
+        chat.send(target, currentDraft(), quickPromptOverride) { draftsByContext[activeDraftKey()] = it }
     }
 
     fun editAndResendMessage(target: ChatMessageRecord, newUserText: String) {
-        val activeKey = resolveActiveSendContextKey() ?: return
-        if (activeChatTask != null) return
-        val targetIndex = messages.indexOfFirst { it.id == target.id }
-        if (targetIndex < 0) return
-        val trimmed = newUserText.trim()
-        if (trimmed.isEmpty() && target.images.isEmpty() && target.attachments.isEmpty() && target.slashSkill == null) {
-            return
-        }
-        val matchedSkill = target.slashSkill?.let { meta ->
-            settings.slashSkills.firstOrNull { it.id == meta.id || it.command == meta.command }
-        }
-        val expandedBody = when {
-            matchedSkill != null -> expandSlashSkillPrompt(matchedSkill, trimmed)
-            trimmed.isNotEmpty() -> trimmed
-            else -> if (isVideoContext) "请结合视频内容分析我附加的文件或图片。" else "请分析我附加的文件或图片。"
-        }
-        val outgoingPrompt = if (target.quote != null) {
-            target.quote.toPromptPrefix() + expandedBody
-        } else {
-            expandedBody
-        }
-        val editedUser = target.copy(
-            content = outgoingPrompt,
-            userInput = trimmed.takeIf { it.isNotEmpty() }
-        )
-        val truncated = messages.take(targetIndex) + editedUser
-        val convId = activeConversationId.ifBlank { "conv-${UUID.randomUUID()}" }
-        val updatedConv = buildConversationRecordForSave(convId, activeKey, truncated)
-        messages = truncated
-        chatConversation = updatedConv
-        activeConversationId = convId
-        isNewConversation = false
-        publishState()
-        val draft = currentDraft()
-        scope.launch {
-            store.saveConversation(updatedConv.toJson())
-            if (contextKey != activeKey || activeConversationId != convId || isNewConversation) return@launch
-            dispatchChatTask(
-                targetContextKey = activeKey,
-                convId = convId,
-                messagesToSend = truncated,
-                providerId = draft.overrideProviderId,
-                model = draft.overrideModel,
-                thinkingLevel = draft.overrideThinkingLevel,
-                costConfirmed = false
-            )
-        }
+        chat.edit(sendTarget() ?: return, currentDraft(), target, newUserText, settings.slashSkills)
     }
 
     fun regenerateMessage(target: ChatMessageRecord) {
-        val activeKey = resolveActiveSendContextKey() ?: return
-        if (activeChatTask != null) return
-        val targetIndex = messages.indexOfFirst { it.id == target.id }
-        val searchEnd = if (targetIndex >= 0) targetIndex else messages.size
-        val userIndex = (searchEnd - 1 downTo 0).firstOrNull { messages[it].role == "user" } ?: return
-        val truncated = messages.take(userIndex + 1)
-        val convId = activeConversationId.ifBlank { "conv-${UUID.randomUUID()}" }
-        val updatedConv = buildConversationRecordForSave(convId, activeKey, truncated)
-        messages = truncated
-        chatConversation = updatedConv
-        activeConversationId = convId
-        isNewConversation = false
-        publishState()
-        val draft = currentDraft()
-        scope.launch {
-            store.saveConversation(updatedConv.toJson())
-            if (contextKey != activeKey || activeConversationId != convId || isNewConversation) return@launch
-            dispatchChatTask(
-                targetContextKey = activeKey,
-                convId = convId,
-                messagesToSend = truncated,
-                providerId = draft.overrideProviderId,
-                model = draft.overrideModel,
-                thinkingLevel = draft.overrideThinkingLevel,
-                costConfirmed = false
-            )
-        }
+        chat.regenerate(sendTarget() ?: return, currentDraft(), target)
     }
 
-    fun confirmCostGuard() {
-        val pending = pendingChatTaskForCostRetry ?: return
-        costGuardMessage = null
-        errorMessage = null
-        val targetKey = pending.optString("clipKey").ifBlank { contextKey }
-        val convId = pending.optString("conversationId").ifBlank { activeConversationId }
-        if (targetKey.isBlank() || convId.isBlank()) {
-            publishState()
-            return
-        }
-        val retryMessages = ChatMessageRecord.listFromJsonArray(pending.optJSONArray("messages"))
-            .ifEmpty { messages }
-        dispatchChatTask(
-            targetContextKey = targetKey,
-            convId = convId,
-            messagesToSend = retryMessages,
-            providerId = pending.optString("providerId").takeIf { it.isNotBlank() },
-            model = pending.optString("model").takeIf { it.isNotBlank() },
-            thinkingLevel = pending.optString("thinkingLevel").takeIf { it.isNotBlank() },
-            costConfirmed = true
-        )
-    }
+    fun confirmCostGuard() = chat.confirmCostGuard()
 
     fun dismissCostGuard() {
-        costGuardMessage = null
-        pendingChatTaskForCostRetry = null
+        chat.dismissCostGuard()
         publishState()
     }
 
     fun cancelTask(requestId: String) {
-        val targetKey = activeChatTaskContextKey?.takeIf { it.isNotBlank() }
-            ?: contextKey.takeIf { it.isNotBlank() }
-            ?: return
+        val targetKey = contextKey.takeIf { it.isNotBlank() } ?: return
         scope.launch {
             store.cancelTask(targetKey, requestId)
         }
@@ -730,21 +548,16 @@ internal class UnifiedChatController(
             forceNewConversation -> {
                 activeConversationId = ""
                 isNewConversation = true
-                chatConversation = null
-                messages = emptyList()
-                errorMessage = null
-                costGuardMessage = null
-                pendingChatTaskForCostRetry = null
-                clearStreamingState()
+                chat.reset()
                 publishState()
             }
             preferredConversationId.isNotBlank() -> {
                 activeConversationId = preferredConversationId
                 isNewConversation = false
                 if (preview != null && (preview.conversationId.isNullOrBlank() || preview.conversationId == preferredConversationId)) {
-                    applyActiveChatPreview(preview, clipKey)
+                    chat.preview.replace(preview)
                 } else {
-                    clearStreamingState()
+                    chat.preview.replace(null)
                 }
                 publishState()
                 loadConversationForContext(clipKey, preferredConversationId)
@@ -752,16 +565,12 @@ internal class UnifiedChatController(
             preview != null && !preview.conversationId.isNullOrBlank() -> {
                 activeConversationId = preview.conversationId
                 isNewConversation = false
-                applyActiveChatPreview(preview, clipKey)
+                chat.preview.replace(preview)
                 publishState()
                 loadConversationForContext(clipKey, preview.conversationId)
             }
             else -> {
-                if (preview != null) {
-                    applyActiveChatPreview(preview, clipKey)
-                } else {
-                    clearStreamingState()
-                }
+                chat.preview.replace(preview)
                 publishState()
                 resolveLatestVideoConversation(clipKey, opened.conversationId.orEmpty(), generation)
             }
@@ -782,8 +591,7 @@ internal class UnifiedChatController(
             if (latestId == null) {
                 activeConversationId = ""
                 isNewConversation = true
-                chatConversation = null
-                messages = emptyList()
+                chat.conversation = null
                 publishState()
                 return@launch
             }
@@ -796,14 +604,10 @@ internal class UnifiedChatController(
             }
             convResult.onSuccess { json ->
                 val record = json?.let(ChatConversationRecord::fromJson)
-                if (record != null) {
-                    chatConversation = record
-                    messages = record.messages
-                } else {
+                chat.conversation = record
+                if (record == null) {
                     activeConversationId = ""
                     isNewConversation = true
-                    chatConversation = null
-                    messages = emptyList()
                 }
                 publishState()
             }
@@ -816,9 +620,7 @@ internal class UnifiedChatController(
             val result = store.loadConversation(conversationId, targetContextKey)
             if (contextKey != targetContextKey || activeConversationId != conversationId) return@launch
             result.onSuccess { json ->
-                val record = json?.let(ChatConversationRecord::fromJson)
-                chatConversation = record
-                messages = record?.messages.orEmpty()
+                chat.conversation = json?.let(ChatConversationRecord::fromJson)
                 publishState()
             }
         }
@@ -857,12 +659,12 @@ internal class UnifiedChatController(
                 }
                 val chatTask = event.snapshot.activeTasks.firstOrNull { it.kind == "chat" }
                 if (chatTask != null) {
-                    val matchesCurrent = chatTask.requestId == latestChatRequestId ||
+                    val matchesCurrent = chatTask.requestId == chat.requestId ||
                         (!isNewConversation && (activeConversationId.isBlank() ||
                             chatTask.conversationId.isNullOrBlank() ||
                             chatTask.conversationId == activeConversationId))
                     if (matchesCurrent) {
-                        applyActiveChatPreview(chatTask, eventContextKey)
+                        chat.preview.replace(chatTask)
                         val taskConvId = chatTask.conversationId.orEmpty()
                         if (taskConvId.isNotBlank() && activeConversationId.isBlank()) {
                             activeConversationId = taskConvId
@@ -872,217 +674,79 @@ internal class UnifiedChatController(
                 }
             }
             is ReaderUiEvent.Progress -> {
-                if (activeChatTask?.requestId == event.requestId || latestChatRequestId == event.requestId) {
-                    chatPreview.progress(event.message)
-                }
+                if (chat.requestId == event.requestId) chat.preview.progress(event.message)
                 return
             }
             is ReaderUiEvent.ChatStream -> {
-                val matchesTask = event.requestId == latestChatRequestId ||
-                    event.requestId == activeChatTask?.requestId ||
-                    (activeChatTask == null && !isNewConversation &&
+                val matchesTask = event.requestId == chat.requestId ||
+                    (chat.requestId == null && !isNewConversation &&
                         event.conversationId.isNotBlank() && event.conversationId == activeConversationId)
                 if (!matchesTask) return
                 if (event.eventType != "done") {
-                    chatPreview.acceptChat(event) { name, query ->
+                    chat.preview.acceptChat(event) { name, query ->
                         val label = ChatToolStep(id = "", name = name).displayName
                         query?.let { "正在$label：$it" } ?: "正在$label"
                     }
                     return
                 }
-                chatPreview.flush()
-                errorMessage = null
-                costGuardMessage = null
-                pendingChatTaskForCostRetry = null
-                val convId = event.conversationId.ifBlank { activeConversationId }
-                if (convId.isNotBlank()) {
-                    activeConversationId = convId
-                    isNewConversation = false
-                    publishState()
-                    store.loadConversation(convId, eventContextKey).onSuccess { json ->
-                        if (contextKey == eventContextKey && activeConversationId == convId) {
-                            val record = json?.let(ChatConversationRecord::fromJson)
-                            if (record != null) {
-                                chatConversation = record
-                                messages = record.messages
-                            }
-                        }
-                    }
-                }
-                store.listAllConversations("").onSuccess { list ->
-                    allConversations = list.sortedByDescending { it.updatedAtMs }
-                }
-                if (chatStream.value?.requestId == event.requestId) clearStreamingState()
+                chat.complete()
+                activeConversationId = event.conversationId.ifBlank { activeConversationId }
+                if (activeConversationId.isNotBlank()) isNewConversation = false
+                finishChat(eventContextKey, event.requestId, activeConversationId)
             }
             is ReaderUiEvent.Cancelled -> {
-                val isOurChat = activeChatTask?.requestId == event.requestId ||
-                    latestChatRequestId == event.requestId ||
-                    (activeChatTask == null && latestChatRequestId == null && !isNewConversation && event.requestId.startsWith("chat-"))
-                if (!isOurChat) return
-                val convId = activeChatTask?.conversationId ?: activeConversationId
-                chatPreview.flush()
-                if (convId.isNotBlank() && convId == activeConversationId) {
-                    publishState()
-                    store.loadConversation(convId, eventContextKey).onSuccess { json ->
-                        if (contextKey == eventContextKey && activeConversationId == convId) {
-                            val record = json?.let(ChatConversationRecord::fromJson)
-                            if (record != null) {
-                                chatConversation = record
-                                messages = record.messages
-                            }
-                        }
-                    }
-                }
-                store.listAllConversations("").onSuccess { list ->
-                    allConversations = list.sortedByDescending { it.updatedAtMs }
-                }
-                if (chatStream.value?.requestId == event.requestId) clearStreamingState()
+                if (!chat.matchesTerminal(event.requestId)) return
+                chat.complete()
+                finishChat(eventContextKey, event.requestId, chatStream.value?.conversationId ?: activeConversationId)
             }
             is ReaderUiEvent.Failed -> {
-                val isOurChat = activeChatTask?.requestId == event.requestId ||
-                    latestChatRequestId == event.requestId ||
-                    (activeChatTask == null && latestChatRequestId == null && !isNewConversation && event.requestId.startsWith("chat-"))
-                if (!isOurChat) return
-                clearStreamingState()
-                if (event.isCostGuardError || event.error.startsWith("费用确认：")) {
-                    costGuardMessage = event.error
-                    errorMessage = null
-                } else {
-                    errorMessage = event.error
-                }
+                if (!chat.matchesTerminal(event.requestId)) return
+                chat.fail(event.error, event.isCostGuardError)
             }
             else -> return
         }
         publishState()
     }
 
-    private fun dispatchChatTask(
-        targetContextKey: String,
-        convId: String,
-        messagesToSend: List<ChatMessageRecord>,
-        providerId: String?,
-        model: String?,
-        thinkingLevel: String?,
-        costConfirmed: Boolean
-    ) {
-        onRequestNotificationPermission()
-        ensureContextEventSubscription(targetContextKey)
-        errorMessage = null
-        costGuardMessage = null
-        val requestId = "chat-${UUID.randomUUID()}"
-        latestChatRequestId = requestId
-        activeConversationId = convId
-        isNewConversation = false
-
-        val payloadMessages = JSONArray().apply {
-            messagesToSend.forEach { put(it.toJson()) }
-        }
-        val taskJson = JSONObject()
-            .put("clipKey", targetContextKey)
-            .put("kind", "chat")
-            .put("requestId", requestId)
-            .put("conversationId", convId)
-            .put("messages", payloadMessages)
-            .apply {
-                if (!providerId.isNullOrBlank()) put("providerId", providerId)
-                if (!model.isNullOrBlank()) put("model", model)
-                if (!thinkingLevel.isNullOrBlank()) put("thinkingLevel", thinkingLevel)
-                if (costConfirmed) put("costConfirmed", true)
-            }
-        pendingChatTaskForCostRetry = JSONObject(taskJson.toString())
-        activeChatTask = ActiveTaskItem(
-            requestId = requestId,
-            kind = "chat",
-            progress = "正在思考",
-            conversationId = convId
-        )
-        activeChatTaskContextKey = targetContextKey
-        chatPreview.replace(activeChatTask)
-        publishState()
-
-        scope.launch {
-            if (targetContextKey != GENERAL_CHAT_CONTEXT_KEY && store.snapshot.value?.clipKey != targetContextKey) {
-                val reopenInput = videoInput.ifBlank { videoSnapshot?.clip?.url.orEmpty() }
-                if (reopenInput.isNotBlank()) {
-                    val reopenResult = if (navigationMutex != null) {
-                        navigationMutex.withLock { store.openVideo(reopenInput) }
-                    } else {
-                        store.openVideo(reopenInput)
-                    }
-                    reopenResult.onFailure { error ->
-                        if (error is CancellationException) throw error
-                        if (contextKey == targetContextKey && latestChatRequestId == requestId) {
-                            clearStreamingState()
-                            errorMessage = error.message?.takeIf { it.isNotBlank() }
-                                ?: "视频上下文已失效，请重试。"
-                            publishState()
-                        }
-                        return@launch
-                    }
-                }
-            }
-            store.startTask(taskJson).onFailure { error ->
-                if (error is CancellationException) throw error
-                if (contextKey == targetContextKey && latestChatRequestId == requestId) {
-                    clearStreamingState()
-                    val msg = error.message?.takeIf { it.isNotBlank() }
-                        ?: "无法发送对话请求，请在设置中检查 AI 平台配置。"
-                    if (msg.startsWith("费用确认：")) {
-                        costGuardMessage = msg
-                    } else {
-                        errorMessage = msg
-                    }
-                    publishState()
+    private suspend fun finishChat(key: String, requestId: String, id: String) {
+        if (id.isNotBlank() && id == activeConversationId) {
+            publishState()
+            store.loadConversation(id, key).onSuccess { json ->
+                if (contextKey == key && activeConversationId == id && json != null) {
+                    chat.conversation = ChatConversationRecord.fromJson(json)
                 }
             }
         }
+        store.listAllConversations("").onSuccess { list ->
+            allConversations = list.sortedByDescending { it.updatedAtMs }
+        }
+        if (chat.requestId == requestId) chat.preview.replace(null)
     }
 
-    private fun buildConversationRecordForSave(
-        convId: String,
-        targetContextKey: String,
-        messagesToSave: List<ChatMessageRecord>
-    ): ChatConversationRecord {
-        val now = System.currentTimeMillis()
-        val existing = chatConversation?.takeIf { it.id == convId && it.contextKey == targetContextKey }
-        val isVideo = targetContextKey != GENERAL_CHAT_CONTEXT_KEY
-        val clip = if (isVideo) videoSnapshot?.clip else null
-        val fallbackTitle = messagesToSave.firstOrNull { it.role == "user" }
-            ?.displayUserText()
-            ?.take(48)
-            ?.ifBlank { "新对话" }
-            ?: "新对话"
-        return ChatConversationRecord(
-            id = convId,
-            title = existing?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
-            contextKey = targetContextKey,
-            contextTitle = if (isVideo) {
-                existing?.contextTitle?.takeIf { it.isNotBlank() } ?: clip?.title.orEmpty()
-            } else {
-                ""
-            },
-            contextUrl = if (isVideo) {
-                existing?.contextUrl?.takeIf { it.isNotBlank() } ?: clip?.url.orEmpty()
-            } else {
-                ""
-            },
-            createdAt = existing?.createdAt ?: now,
-            updatedAt = now,
-            messages = messagesToSave,
-            rawConversationJson = existing?.rawConversationJson
-        )
+    private suspend fun prepareChatContext(key: String) {
+        if (key == GENERAL_CHAT_CONTEXT_KEY || store.snapshot.value?.clipKey == key) return
+        val input = videoInput.ifBlank { videoSnapshot?.clip?.url.orEmpty() }
+        if (input.isBlank()) return
+        val result = if (navigationMutex != null) {
+            navigationMutex.withLock { store.openVideo(input) }
+        } else {
+            store.openVideo(input)
+        }
+        result.getOrThrow()
     }
 
-    private fun resolveActiveSendContextKey(): String? {
-        if (!isVideoContext) return GENERAL_CHAT_CONTEXT_KEY
+    private fun sendTarget(): ChatTarget? {
+        if (chat.requestId != null) return null
+        if (!isVideoContext) return ChatTarget(GENERAL_CHAT_CONTEXT_KEY, activeConversationId, null)
         val snap = videoSnapshot
         if (snap == null) {
-            errorMessage = if (loadingVideo) "视频仍在加载，请稍后再试。" else "当前视频未就绪，请重试加载。"
+            chat.error = if (loadingVideo) "视频仍在加载，请稍后再试。" else "当前视频未就绪，请重试加载。"
             publishState()
             return null
         }
-        return snap.clipKey.ifBlank { contextKey }
-            .takeIf { it.isNotBlank() && it != GENERAL_CHAT_CONTEXT_KEY }
+        val key = snap.clipKey.ifBlank { contextKey }
+        if (key.isBlank() || key == GENERAL_CHAT_CONTEXT_KEY) return null
+        return ChatTarget(key, activeConversationId, snap.clip)
     }
 
     private fun resolveVideoInputFromSummary(summary: ConversationSummaryModel): String {
@@ -1124,25 +788,7 @@ internal class UnifiedChatController(
 
     private fun syncActiveChatPreviewForContext(targetContextKey: String, conversationId: String) {
         val preview = store.activeChatPreview(targetContextKey)
-        if (preview != null && (preview.conversationId.isNullOrBlank() || preview.conversationId == conversationId)) {
-            applyActiveChatPreview(preview, targetContextKey)
-        } else {
-            clearStreamingState()
-        }
-    }
-
-    private fun applyActiveChatPreview(preview: ActiveTaskItem, targetContextKey: String) {
-        activeChatTask = preview
-        activeChatTaskContextKey = targetContextKey
-        latestChatRequestId = preview.requestId
-        chatPreview.replace(preview)
-    }
-
-    private fun clearStreamingState() {
-        activeChatTask = null
-        activeChatTaskContextKey = null
-        latestChatRequestId = null
-        chatPreview.replace(null)
+        chat.preview.replace(preview?.takeIf { it.conversationId.isNullOrBlank() || it.conversationId == conversationId })
     }
 
     private fun showTransientNoteSavedNotice(notice: String) {
@@ -1171,7 +817,7 @@ internal class UnifiedChatController(
                 it.contextKey.ifBlank { GENERAL_CHAT_CONTEXT_KEY } == contextKey
         } ?: allConversations.firstOrNull { it.id == activeConversationId }
         return matched?.title?.takeIf { it.isNotBlank() }
-            ?: chatConversation?.takeIf { it.id == activeConversationId }?.title?.takeIf { it.isNotBlank() }
+            ?: chat.conversation?.takeIf { it.id == activeConversationId }?.title?.takeIf { it.isNotBlank() }
             ?: ""
     }
 
@@ -1191,14 +837,14 @@ internal class UnifiedChatController(
         activeConversationId = activeConversationId,
         activeConversationTitle = resolvedActiveConversationTitle(),
         isNewConversation = isNewConversation,
-        messages = messages,
+        messages = chat.messages,
         allConversations = allConversations,
         conversationsLoading = conversationsLoading,
         conversationSearchQuery = conversationSearchQuery,
         currentDraft = currentDraft(),
-        activeChatTask = activeChatTask,
-        errorMessage = errorMessage,
-        costGuardMessage = costGuardMessage,
+        activeChatTask = chatStream.value,
+        errorMessage = chat.error,
+        costGuardMessage = chat.costGuard,
         noteSavedNotice = noteSavedNotice
     )
 }

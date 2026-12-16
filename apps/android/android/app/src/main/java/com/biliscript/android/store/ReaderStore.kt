@@ -95,9 +95,7 @@ internal class ReaderStore(
         snapshot = _snapshot.asStateFlow()
 
         scope.launch {
-            host.state.collect { event ->
-                _snapshot.value = event?.snapshotModel
-            }
+            host.state.collect { syncSnapshot() }
         }
         scope.launch {
             host.events.collect { event ->
@@ -141,9 +139,13 @@ internal class ReaderStore(
     suspend fun completeOnboarding(): Result<MobileSettings> =
         updateSettings(JSONObject().put("onboarded", true))
 
+    private fun syncSnapshot() {
+        _snapshot.update { host.state.value?.snapshotModel }
+    }
+
     suspend fun openVideo(input: String): Result<ReaderSnapshotModel> = safeCall {
         val opened = host.open(input).snapshotModel ?: error("无法解析视频快照，请重试。")
-        _snapshot.value = opened
+        syncSnapshot()
         opened
     }
 
@@ -154,7 +156,7 @@ internal class ReaderStore(
 
     suspend fun refreshHistory(keyword: String = ""): Result<List<HistoryItem>> = safeCall {
         val raw = host.dispatch("listHistory", JSONArray().put(keyword))
-        val items = HistoryItem.listFromJsonArray(JSONArray(raw))
+        val items = HistoryItem.listFromJson(raw)
         _history.value = items
         items
     }
@@ -233,7 +235,7 @@ internal class ReaderStore(
 
     suspend fun loadAboutInfo(): Result<AboutInfoModel> = safeCall {
         val raw = host.dispatch("getAboutInfo", JSONArray())
-        AboutInfoModel.fromJson(JSONObject(raw))
+        AboutInfoModel.fromJson(raw)
     }
 
     suspend fun checkForUpdates(currentVersion: String): Result<ReleaseCheckResultModel> = safeCall {
@@ -349,7 +351,7 @@ internal class ReaderStore(
 
     suspend fun listAllConversations(keyword: String = ""): Result<List<ConversationSummaryModel>> = safeCall {
         val raw = host.dispatch("listAllConversations", JSONArray().put(keyword))
-        ConversationSummaryModel.listFromJsonArray(JSONArray(raw))
+        ConversationSummaryModel.listFromJson(raw)
     }
 
     suspend fun listConversations(contextKey: String? = null): Result<List<ConversationSummaryModel>> = safeCall {
@@ -357,7 +359,7 @@ internal class ReaderStore(
             if (!contextKey.isNullOrBlank()) put(contextKey)
         }
         val raw = host.dispatch("listConversations", args)
-        ConversationSummaryModel.listFromJsonArray(JSONArray(raw))
+        ConversationSummaryModel.listFromJson(raw)
     }
 
     suspend fun loadConversation(id: String, contextKey: String? = null): Result<JSONObject?> = safeCall {

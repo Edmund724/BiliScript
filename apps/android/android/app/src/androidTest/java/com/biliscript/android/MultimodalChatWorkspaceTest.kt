@@ -175,6 +175,7 @@ class MultimodalChatWorkspaceTest {
         )
 
         val serialized = conv.toJson()
+        serialized.put("transcriptMode", "native")
         // Wire format for ImagePart uses raw base64 in `data` (no `data:...;base64,` prefix)
         val wireImage = serialized.getJSONArray("messages").getJSONObject(0)
             .getJSONArray("images").getJSONObject(0)
@@ -182,6 +183,9 @@ class MultimodalChatWorkspaceTest {
         assertFalse(wireImage.getString("data").startsWith("data:"))
 
         val restored = ChatConversationRecord.fromJson(serialized)
+        val truncated = restored.copy(messages = restored.messages.take(1)).toJson()
+        assertEquals("native", truncated.getString("transcriptMode"))
+        assertEquals(1, truncated.getJSONArray("messages").length())
         assertEquals(conv.id, restored.id)
         assertEquals(conv.title, restored.title)
         assertEquals(4, restored.messages.size)
