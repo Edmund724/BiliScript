@@ -1,8 +1,8 @@
-import { resolveChapterSource } from "../shared/chapter-outline.js";
+import { resolveChapterSource, type OutlineChapter } from "../shared/chapter-outline.js";
 import { formatClock, parseClock, parseTimestampSeconds, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "../shared/error-helpers.js";
 import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
-import { findNearestTimedLineIndex, getSharedZhWordSegmenter, truncateWithEllipsis } from "../shared/text-primitives.js";
+import { findNearestTimedLineIndex, truncateWithEllipsis } from "../shared/text-primitives.js";
 import type { HttpStreamPort } from "../ports/http-stream.js";
 import type { ProviderStreamTransport } from "../settings/provider-http-shared.js";
 import type { ChatTurnKind } from "./chat-protocol.js";
@@ -16,6 +16,7 @@ import {
   findLineIndexByLineNumber,
   findNearestLineIndexBySeconds,
   getOrCreateL0ContextualBm25Index,
+  getOrCreateL0FallbackChapters,
   matchChapterByTitle,
   parseL0SecondsValue,
   resolveCachedL0SubtitleLines,
@@ -136,63 +137,102 @@ export function isMacroSummaryTurn(input: {
   return isMacroSummaryPrompt(input.userPrompt);
 }
 
-function extractTopMultiCharContentWords(texts: readonly string[], maxKeywords = 5): string[] {
-  const wordSegmenter = getSharedZhWordSegmenter();
-  const counts = new Map<string, { freq: number; firstOrder: number }>();
-  let order = 0;
+function scanChapterKeywords(
+  lines: readonly L0SubtitleLine[],
+  start: number,
+  to: number,
+  inclusive: boolean,
+  title?: string
+) {
+  const counts = new Map<string, number>();
+  const countWords = (text: string) => {
+    for (const token of tokenizeLexicalText(text)) {
+      if (token.length >= 2 && !/^\d+$/.test(token)) {
+        counts.set(token, (counts.get(token) ?? 0) + 1);
+      }
+    }
+  };
+  if (title) countWords(title);
+  let end = start;
+  let line = lines[end];
+  while (line && (inclusive ? line.from <= to : line.from < to)) {
+    countWords(line.content);
+    end += 1;
+    line = lines[end];
+  }
+  const keywords = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([word]) => word);
+  return { keywords, end };
+}
 
-  for (const text of texts) {
-    const raw = String(text ?? "").trim();
-    if (!raw) {
-      continue;
+function buildFallbackChapters(
+  lines: readonly L0SubtitleLine[],
+  chapters: readonly OutlineChapter[],
+  endSeconds: number,
+  bucketSec: number
+): L1ChapterNode[] {
+  const result: L1ChapterNode[] = [];
+  let start = 0;
+  if (chapters.length >= 2) {
+    for (const [chapterIndex, chapter] of chapters.entries()) {
+      const from = chapter.seconds;
+      const next = chapters[chapterIndex + 1];
+      const to = Math.min(chapter.to ?? next?.seconds ?? endSeconds, endSeconds);
+      let first = lines[start];
+      while (first && first.from < from) {
+        start += 1;
+        first = lines[start];
+      }
+      const { keywords, end } = scanChapterKeywords(lines, start, to, !next, chapter.title);
+      const last = end > start ? lines[end - 1] : undefined;
+      result.push({
+        chapterIndex,
+        title: chapter.title,
+        from,
+        to: Math.max(from + 1, to),
+        coreThesis: "",
+        keyEntities: keywords,
+        quoteLineNumbers: [],
+        ...(first && last
+          ? { startLineNumber: first.lineNumber, endLineNumber: last.lineNumber }
+          : {})
+      });
     }
-    const candidateTokens: string[] = [];
-    if (wordSegmenter) {
-      for (const seg of wordSegmenter.segment(raw)) {
-        if (!seg.isWordLike) {
-          continue;
-        }
-        const normalized = seg.segment.trim().toLowerCase();
-        if (normalized.length < 2) {
-          continue;
-        }
-        for (const clean of tokenizeLexicalText(normalized)) {
-          if (clean.length >= 2) {
-            candidateTokens.push(clean);
-          }
-        }
-      }
-    } else {
-      for (const clean of tokenizeLexicalText(raw)) {
-        if (clean.length >= 2) {
-          candidateTokens.push(clean);
-        }
-      }
-    }
-    for (const token of candidateTokens) {
-      if (/^\d+$/.test(token)) {
-        continue;
-      }
-      const existing = counts.get(token);
-      if (existing) {
-        existing.freq += 1;
-      } else {
-        counts.set(token, { freq: 1, firstOrder: order });
-        order += 1;
-      }
-    }
+    return result;
   }
 
-  return [...counts.entries()]
-    .sort((a, b) => b[1].freq - a[1].freq || a[1].firstOrder - b[1].firstOrder)
-    .slice(0, maxKeywords)
-    .map(([word]) => word);
+  while (start < lines.length) {
+    const first = lines[start];
+    if (!first) break;
+    const from = Math.floor(first.from / bucketSec) * bucketSec;
+    const boundary = from + bucketSec;
+    const { keywords, end } = scanChapterKeywords(lines, start, boundary, false);
+    const last = lines[end - 1];
+    if (!last || end === start) break;
+    const chapterIndex = result.length;
+    result.push({
+      chapterIndex,
+      title: `片段 ${chapterIndex + 1}${keywords.length ? `（${keywords.slice(0, 3).join(" / ")}）` : ""}`,
+      from,
+      to: Math.max(from + 1, Math.min(boundary, Math.max(endSeconds, Math.ceil(last.to)))),
+      coreThesis: "",
+      keyEntities: keywords,
+      quoteLineNumbers: [],
+      startLineNumber: first.lineNumber,
+      endLineNumber: last.lineNumber
+    });
+    start = end;
+  }
+  return result;
 }
 
 export interface BuildLocalFallbackDirectoryInput {
   context?: LongVideoChatContextInput | null;
   lines: readonly L0SubtitleLine[];
   bucketSeconds?: number;
+  subtitleCacheKey?: string;
 }
 
 export function buildLocalFallbackDirectory(
@@ -218,88 +258,17 @@ export function buildLocalFallbackDirectory(
   );
   const validGivenChapters = chapterSource.chapters.filter((ch) => ch.seconds <= endSeconds);
 
-  const builtChapters: L1ChapterNode[] = [];
-
-  if (validGivenChapters.length >= 2) {
-    for (let idx = 0; idx < validGivenChapters.length; idx += 1) {
-      const ch = validGivenChapters[idx];
-      if (!ch) continue;
-      const nextCh = validGivenChapters[idx + 1];
-      const nextFrom = nextCh !== undefined ? nextCh.seconds : null;
-      const to =
-        ch.to !== undefined && ch.to > ch.seconds
-          ? Math.min(ch.to, endSeconds)
-          : nextFrom !== null && nextFrom > ch.seconds
-            ? nextFrom
-            : Math.max(ch.seconds, endSeconds);
-      const isLast = idx === validGivenChapters.length - 1;
-      const chapterLines = lines.filter((line) =>
-        isLast ? line.from >= ch.seconds && line.from <= to : line.from >= ch.seconds && line.from < to
-      );
-      const keyEntities = extractTopMultiCharContentWords(
-        [ch.title, ...chapterLines.map((l) => l.content)],
-        5
-      );
-      const firstChapterLine = chapterLines[0];
-      const lastChapterLine = chapterLines[chapterLines.length - 1];
-      builtChapters.push({
-        chapterIndex: idx,
-        title: ch.title,
-        from: ch.seconds,
-        to: Math.max(ch.seconds + 1, to),
-        coreThesis: "",
-        keyEntities,
-        quoteLineNumbers: [],
-        ...(firstChapterLine && lastChapterLine
-          ? {
-              startLineNumber: firstChapterLine.lineNumber,
-              endLineNumber: lastChapterLine.lineNumber
-            }
-          : {})
-      });
-    }
-  } else {
-    const bucketSec =
-      Number(input.bucketSeconds) > 0 ? Math.floor(Number(input.bucketSeconds)) : LOCAL_FALLBACK_BUCKET_SECONDS;
-    const buckets = new Map<number, L0SubtitleLine[]>();
-    for (const line of lines) {
-      const bucketIdx = Math.max(0, Math.floor(line.from / bucketSec));
-      let list = buckets.get(bucketIdx);
-      if (!list) {
-        list = [];
-        buckets.set(bucketIdx, list);
-      }
-      list.push(line);
-    }
-    const sortedBucketIndices = [...buckets.keys()].sort((a, b) => a - b);
-    for (let i = 0; i < sortedBucketIndices.length; i += 1) {
-      const bucketIdx = sortedBucketIndices[i];
-      if (bucketIdx === undefined) continue;
-      const bucketLines = buckets.get(bucketIdx);
-      const firstBucketLine = bucketLines?.[0];
-      const lastBucketLine = bucketLines?.[bucketLines.length - 1];
-      if (!bucketLines || !firstBucketLine || !lastBucketLine) continue;
-      const from = bucketIdx * bucketSec;
-      const rawTo = Math.min((bucketIdx + 1) * bucketSec, Math.max(endSeconds, Math.ceil(lastBucketLine.to)));
-      const to = Math.max(from + 1, rawTo);
-      const keywords = extractTopMultiCharContentWords(bucketLines.map((l) => l.content), 5);
-      const title =
-        keywords.length > 0
-          ? `片段 ${i + 1}（${keywords.slice(0, 3).join(" / ")}）`
-          : `片段 ${i + 1}`;
-      builtChapters.push({
-        chapterIndex: i,
-        title,
-        from,
-        to,
-        coreThesis: "",
-        keyEntities: keywords,
-        quoteLineNumbers: [],
-        startLineNumber: firstBucketLine.lineNumber,
-        endLineNumber: lastBucketLine.lineNumber
-      });
-    }
-  }
+  const bucketSec = Math.floor(Number(input.bucketSeconds));
+  const interval = bucketSec > 0 && Number.isFinite(bucketSec) ? bucketSec : LOCAL_FALLBACK_BUCKET_SECONDS;
+  const build = () => buildFallbackChapters(lines, validGivenChapters, endSeconds, interval);
+  const builtChapters = input.subtitleCacheKey
+    ? getOrCreateL0FallbackChapters(
+        input.subtitleCacheKey,
+        lines,
+        JSON.stringify([endSeconds, interval, validGivenChapters]),
+        build
+      )
+    : build();
 
   const title = String(ctx.title ?? "").trim();
   return {
@@ -1613,7 +1582,9 @@ export async function resolveLongVideoHybridContext(
     ...context,
     subtitleBody: rawBody.length > 0 ? rawBody : l0Lines
   }).timestampsReliable;
-  const effectiveDirectory = l1Index ?? (timestampsReliable ? buildLocalFallbackDirectory({ context, lines: l0Lines }) : null);
+  const effectiveDirectory = l1Index ?? (timestampsReliable
+    ? buildLocalFallbackDirectory({ context, lines: l0Lines, subtitleCacheKey: subtitleKey })
+    : null);
   const usedLocalFallbackDirectory = !l1Index && effectiveDirectory !== null;
   const lastL0Line = l0Lines[l0Lines.length - 1];
   const videoDuration = Math.max(

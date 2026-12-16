@@ -258,6 +258,7 @@ describe("streamChat port 协议：事件序列与旧实现一致", () => {
 
 describe("streamChat token 合帧（07 票）：窗口预算批传，输出逐字节一致", () => {
   it("1000 token 一次成流 → 按 maxPending 分批，消息条数 ≥90% 下降，拼接不丢不重", async () => {
+    vi.useFakeTimers();
     const tokens = Array.from({ length: 1000 }, (_, i) => `t${i}`);
     vi.stubGlobal("fetch", vi.fn(async () =>
       sseResponse([...tokens.map((t) => sseData({ content: t })), "data: [DONE]\n\n"])
@@ -273,11 +274,10 @@ describe("streamChat token 合帧（07 票）：窗口预算批传，输出逐�
     });
 
     expect(result).toEqual({ done: true });
-    const batches = port.messages.filter((m) => m.type === "token-batch");
-    const singles = port.messages.filter((m) => m.type === "token");
-    expect(batches.length + singles.length).toBeLessThanOrEqual(34);
-    expect(batches.length + singles.length).toBeLessThan(1000 * 0.1);
-    expect(batches.flatMap((b) => b.data)).toEqual(tokens);
+    const output = port.messages.filter((m) => m.type === "token-batch" || m.type === "token");
+    expect(output[0]).toEqual({ type: "token", data: "t0" });
+    expect(output).toHaveLength(33);
+    expect(output.flatMap((m) => m.data)).toEqual(tokens);
     expect(port.messages.at(-1)).toEqual({ type: "done" });
   });
 
@@ -296,7 +296,8 @@ describe("streamChat token 合帧（07 票）：窗口预算批传，输出逐�
     });
 
     expect(port.messages).toEqual([
-      { type: "token-batch", data: ["唯", "一"] },
+      { type: "token", data: "唯" },
+      { type: "token", data: "一" },
       { type: "done" }
     ]);
   });
@@ -363,8 +364,11 @@ describe("streamChat token 合帧（07 票）：窗口预算批传，输出逐�
     const types = port.messages.map((m) => m.type);
     const resetIdx = types.indexOf("stream-reset");
     expect(resetIdx).toBeGreaterThan(0);
-    expect(port.messages[resetIdx - 1]).toEqual({ type: "token-batch", data: ["旧一", "旧二"] });
-    expect(resetIdx).toBeLessThan(types.indexOf("token"));
+    expect(port.messages.slice(0, resetIdx).filter((m) => m.type === "token")).toEqual([
+      { type: "token", data: "旧一" },
+      { type: "token", data: "旧二" }
+    ]);
+    expect(port.messages.slice(resetIdx + 1)).toContainEqual({ type: "token", data: "新" });
     expect(port.messages.at(-1)).toEqual({ type: "done" });
   });
 });

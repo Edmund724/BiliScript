@@ -4,6 +4,7 @@ import { SILICONFLOW_BILLING_CUTOFF_MS } from "@biliscript/core/asr/siliconflow-
 import { createAgentBridgeVideoService } from "../../apps/extension/src/agent-bridge/video-service.js";
 import { invalidate } from "../../apps/extension/src/core/settings-snapshot.js";
 import { getSubtitleCacheKey, loadSubtitleFromCache, saveSubtitleToCache } from "../../apps/extension/src/subtitle/cache.js";
+import { loadDirectPreferredNativeSubtitle } from "../../apps/extension/src/subtitle/direct-subtitle-cache.js";
 
 const bvid = "BV1test000000";
 const provider = {
@@ -68,6 +69,42 @@ function nativeTransport(bodyCalls: { count: number }) {
 }
 
 describe("Agent Bridge 视频服务", () => {
+  it("直连字幕沿用上次选轨，强制刷新试看字幕不覆盖完整缓存", async () => {
+    const body = [{ from: 0, to: 60, content: "完整字幕" }];
+    const preview = [{ from: 0, to: 10, content: "试看字幕" }];
+    const request = {
+      bvid,
+      cid: "301",
+      videoDuration: 60,
+      tracks: [
+        { id: "zh", lan: "zh-CN", subtitleUrl: "https://i0.hdslb.com/zh.json" },
+        { id: "en", lan: "en", subtitleUrl: "https://i0.hdslb.com/en.json" }
+      ],
+      preferred: { previousId: "en" },
+      transport: vi.fn().mockResolvedValueOnce({ body }).mockResolvedValueOnce({ body: preview })
+    };
+
+    const first = await loadDirectPreferredNativeSubtitle(request);
+    expect(first?.track.id).toBe("en");
+    const refreshed = await loadDirectPreferredNativeSubtitle({ ...request, isPreview: true, forceRefresh: true });
+    expect(refreshed?.body).toEqual(preview);
+    expect((await loadDirectPreferredNativeSubtitle(request))?.body).toEqual(body);
+    expect(request.transport).toHaveBeenCalledTimes(2);
+  });
+
+  it("直连字幕与视频时长不符时返回结构化原因", async () => {
+    await expect(loadDirectPreferredNativeSubtitle({
+      bvid,
+      cid: "302",
+      videoDuration: 60,
+      tracks: [{ id: "zh", lan: "zh-CN", subtitleUrl: "https://i0.hdslb.com/zh.json" }],
+      transport: async () => ({ body: [{ from: 0, to: 200, content: "错配字幕" }] })
+    })).rejects.toMatchObject({
+      code: "SUBTITLE_DURATION_MISMATCH",
+      details: { reason: "too-long", videoDuration: 60, maxTo: 200 }
+    });
+  });
+
   it("返回分 P、章节与过滤后的原生字幕，并复用正文缓存", async () => {
     const bodyCalls = { count: 0 };
     const service = createAgentBridgeVideoService({ transport: nativeTransport(bodyCalls) });
