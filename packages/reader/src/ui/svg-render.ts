@@ -19,7 +19,6 @@ const SVG_GRAPHIC_CLASS = "biliscript-md-svg-graphic";
 const SVG_FALLBACK_CLASS = "biliscript-md-svg-fallback";
 const SVG_DIALOG_CLASS = "biliscript-md-svg-dialog";
 const SVG_FALLBACK_MESSAGE = "SVG 渲染失败，已显示源码";
-const SVG_DIALOG_CLOSE_ICON = renderUiIcon("close");
 
 let activeSvgDialog: HTMLDialogElement | null = null;
 
@@ -1024,7 +1023,7 @@ function openSvgDialog(block: Element, trigger?: HTMLElement): void {
   close.className = "biliscript-md-svg-dialog-close";
   close.setAttribute("aria-label", "关闭矢量图");
   close.setAttribute("title", "关闭");
-  close.innerHTML = SVG_DIALOG_CLOSE_ICON;
+  close.innerHTML = renderUiIcon("close");
   close.autofocus = true;
   close.addEventListener("click", () => closeSvgDialog(dialog, trigger, true));
   header.append(title, close);

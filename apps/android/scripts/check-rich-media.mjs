@@ -9,6 +9,8 @@ const allowedReaderModules = new Set([
   "ui/graphic-card-shell.ts",
   "ui/markdown-block-constants.ts",
   "ui/icon-registry.ts",
+  "ui/icon-svg.ts",
+  "ui/player-icons.generated.ts",
   "ui/ui-icons.generated.ts",
   "ui/copy-feedback.ts",
   "ui/reading-icons.ts",

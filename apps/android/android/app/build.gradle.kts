@@ -158,6 +158,8 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
             "src/ui/markdown-block-constants.ts",
             "src/ui/graphic-card-shell.ts",
             "src/ui/icon-registry.ts",
+            "src/ui/icon-svg.ts",
+            "src/ui/player-icons.generated.ts",
             "src/ui/ui-icons.generated.ts",
             "src/ui/copy-feedback.ts",
             "src/ui/reading-icons.ts",
