@@ -169,7 +169,7 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             <span class="biliscript-set-label">播放器增强</span>
             <div class="biliscript-setting-chips">
               ${settingChip(ids.enableExtraPlaybackRates, "倍速面板", "extra-playback-rates")}
-              ${settingChip(ids.enableEnhancedPlayerSubtitles, "字幕与实时翻译", "enhanced-player-subtitles")}
+              ${settingChip(ids.enableEnhancedPlayerSubtitles, "字幕与翻译", "enhanced-player-subtitles")}
             </div>
           </div>
         </div>
