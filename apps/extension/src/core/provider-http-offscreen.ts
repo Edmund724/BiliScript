@@ -2,11 +2,11 @@ import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessage } from "..
 import { logInfo } from "@biliscript/core/shared/logging";
 import {
   checkHostPermissionFromOffscreen,
-  checkHostPermissionViaBackground,
   extractOriginFromBaseUrl,
   getHostPermissionGateStatus,
   hostPermissionErrorMessage,
-  makeHostPermissionGateError
+  makeHostPermissionGateError,
+  toPermissionMatchPattern
 } from "./host-permissions.js";
 import {
   buildProviderFetchInit,
@@ -104,17 +104,21 @@ async function providerFetchViaOffscreenImpl(
   if (isRequestAborted(init?.signal)) {
     throw makeAbortError();
   }
-  const permission = await checkHostPermissionViaBackground(payload.url);
-  if (!permission.granted) {
-    throw makeHostPermissionGateError(permission.status);
+  const origin = toPermissionMatchPattern(payload.url);
+  if (!origin) {
+    throw makeHostPermissionGateError("invalid-origin");
   }
 
   let attempt = 0;
   for (;;) {
     attempt += 1;
-    await sendRuntimeMessage({ type: "ensure-offscreen-chat" }).catch(() => null);
+    const response = await sendRuntimeMessage({ type: "ensure-offscreen-chat", origin }).catch(() => null);
     if (isRequestAborted(init?.signal)) {
       throw makeAbortError();
+    }
+    if (response?.ok !== true || response.granted !== true || response.ensured !== true) {
+      const status = response?.ok === false ? response.status : undefined;
+      throw makeHostPermissionGateError(status === "denied" || status === "invalid-origin" ? status : "ipc-error");
     }
     const port = chrome.runtime.connect({ name: PROVIDER_HTTP_OFFSCREEN_PORT_NAME });
     try {

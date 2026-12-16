@@ -95,7 +95,9 @@ function stubChrome(overrides: Record<string, unknown> = {}) {
           callback?.(reply);
           return Promise.resolve(reply);
         }
-        const reply = { ok: true, ensured: true };
+        const reply = permissionGranted
+          ? { ok: true, ensured: true, granted: true }
+          : { ok: false, granted: false, status: "denied" };
         callback?.(reply);
         return Promise.resolve(reply);
       }),
@@ -123,10 +125,10 @@ beforeEach(() => {
 });
 
 describe("providerFetchViaOffscreen（content 侧）", () => {
-  it("先 ensure offscreen 文档，再连 provider-http-offscreen 端口", async () => {
+  it("仅向后台发送一次归一域名完成验权与离屏准备，再连流式端口", async () => {
     const { providerFetchViaOffscreen, PROVIDER_HTTP_OFFSCREEN_PORT_NAME } = await loadModule();
 
-    const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
+    const pending = providerFetchViaOffscreen("https://api.example.com:8443/v1/messages?model=m", { method: "POST" });
     await vi.waitFor(() => expect(connected).toHaveLength(1));
     lastPort!.send({ ok: true, status: 200 });
     lastPort!.send({ ok: true, status: 200, done: true });
@@ -134,8 +136,7 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
 
     expect(ensureCalls).toBe(1);
     expect(sentRuntimeMessages).toEqual([
-      { type: "check-provider-origin", origin: "https://api.example.com/*" },
-      { type: "ensure-offscreen-chat" }
+      { type: "ensure-offscreen-chat", origin: "https://api.example.com/*" }
     ]);
     expect(connected[0]).toEqual({ name: PROVIDER_HTTP_OFFSCREEN_PORT_NAME });
   });
@@ -268,7 +269,7 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
     expect(connected).toHaveLength(0);
   });
 
-  it("host 权限未授权 → 抛可操作提示，不发 ensure / 不连端口（与 SW 代发同口径）", async () => {
+  it("后台拒绝授权时抛可操作提示，不连端口", async () => {
     const { providerFetchViaOffscreen } = await loadModule();
     permissionGranted = false;
 
@@ -276,10 +277,9 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
       providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" })
     ).rejects.toThrow(HOST_PERMISSION_HINT);
 
-    expect(ensureCalls).toBe(0);
     expect(connected).toHaveLength(0);
     expect(sentRuntimeMessages).toEqual([
-      { type: "check-provider-origin", origin: "https://api.example.com/*" }
+      { type: "ensure-offscreen-chat", origin: "https://api.example.com/*" }
     ]);
   });
 
@@ -295,15 +295,15 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
     expect(sentRuntimeMessages).toEqual([]);
   });
 
-  it("权限代查 IPC 异常（缺字段回包或通道断开）→ 抛后台连接中断提示，不发 ensure / 不连端口", async () => {
+  it.each([{ ok: false }, { ok: true, ensured: true }])("后台回包 %j 缺少权限结果时提示刷新，不连端口", async (reply) => {
     const { providerFetchViaOffscreen } = await loadModule();
     vi.stubGlobal("chrome", {
       ...globalThis.chrome,
       runtime: {
         ...globalThis.chrome.runtime,
         sendMessage: vi.fn((_message: unknown, callback?: (resp?: unknown) => void) => {
-          callback?.({ ok: false });
-          return Promise.resolve({ ok: false });
+          callback?.(reply);
+          return Promise.resolve(reply);
         })
       }
     });
@@ -312,26 +312,18 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
       providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" })
     ).rejects.toThrow(HOST_IPC_ERROR_HINT);
 
-    expect(ensureCalls).toBe(0);
     expect(connected).toHaveLength(0);
   });
 
-  it("host 权限已授权 → 照旧 ensure + connect（预检不改变成功路径）", async () => {
+  it("首个端口断开后若权限被撤销，重试时不再建立连接", async () => {
     const { providerFetchViaOffscreen } = await loadModule();
 
     const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
-    lastPort!.send({ ok: true, status: 200 });
-    const resp = await pending;
-    lastPort!.send({ ok: true, status: 200, done: true });
-    await resp.text();
-
-    expect(ensureCalls).toBe(1);
+    permissionGranted = false;
+    lastPort!.fireDisconnect();
+    await expect(pending).rejects.toThrow(HOST_PERMISSION_HINT);
     expect(connected).toHaveLength(1);
-    expect(sentRuntimeMessages).toEqual([
-      { type: "check-provider-origin", origin: "https://api.example.com/*" },
-      { type: "ensure-offscreen-chat" }
-    ]);
   });
 
   it("等待中中止 → AbortError 且断开端口（offscreen 侧据此 abort 在飞请求）", async () => {
@@ -553,19 +545,15 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
           sendMessage: vi.fn((message: unknown, callback?: (response?: unknown) => void) => {
             sentRuntimeMessages.push(message);
             const type = (message as { type?: string })?.type;
-            if (type === "check-provider-origin") {
-              callback?.({ granted: true });
-              return undefined;
-            }
             if (type === "ensure-offscreen-chat") {
               ensureCalls += 1;
               ensureAttempt += 1;
               if (ensureAttempt === 2) {
-                resolveSecondEnsure = () => callback?.({ ok: true, ensured: true });
+                resolveSecondEnsure = () => callback?.({ ok: true, ensured: true, granted: true });
                 return undefined;
               }
             }
-            callback?.({ ok: true, ensured: true });
+            callback?.({ ok: true, ensured: true, granted: true });
             return undefined;
           })
         }

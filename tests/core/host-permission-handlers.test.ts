@@ -38,6 +38,8 @@ function createHarness(options: HarnessOptions = {}) {
 
   const requestMock = vi.fn(options.requestImpl ?? (async () => true));
   const containsMock = vi.fn(options.containsImpl ?? (async () => false));
+  const onAdded = vi.fn<chrome.permissions.PermissionsEvent["addListener"]>();
+  const onRemoved = vi.fn<chrome.permissions.PermissionsEvent["addListener"]>();
   const removeMock = vi.fn(options.removeImpl ?? (async () => true));
   const createWindowMock = vi.fn(options.createWindowImpl ?? (async () => ({ id: 42 })));
   const removeWindowMock = vi.fn(async () => {});
@@ -52,6 +54,8 @@ function createHarness(options: HarnessOptions = {}) {
     permissions: {
       ...(options.omitRequest ? {} : { request: requestMock }),
       contains: containsMock,
+      onAdded: { addListener: onAdded },
+      onRemoved: { addListener: onRemoved },
       remove: removeMock
     },
     windows: {
@@ -121,6 +125,8 @@ function createHarness(options: HarnessOptions = {}) {
     requestOptionalPermission,
     requestMock,
     containsMock,
+    onAdded,
+    onRemoved,
     removeMock,
     createWindowMock,
     removeWindowMock,
@@ -341,6 +347,48 @@ describe("request-provider-origins：同步手势链与 Firefox 授权回退", (
 });
 
 describe("check-provider-origin 与 revoke-provider-origin", () => {
+  it("流式准备和离屏复核共享同域授权，权限变化后重新查询", async () => {
+    const h = createHarness();
+    h.containsMock.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const origin = "http://localhost/*";
+    expect((await h.handlers.checkOrigin("http://localhost:11434/v1")).granted).toBe(true);
+    expect((await h.checkOrigin(origin)).granted).toBe(true);
+    expect(h.containsMock).toHaveBeenCalledTimes(1);
+
+    h.onRemoved.mock.calls[0][0]({ origins: ["<all_urls>"] });
+    expect((await h.checkOrigin(origin)).status).toBe("denied");
+    h.onAdded.mock.calls[0][0]({ origins: [origin] });
+    expect((await h.checkOrigin(origin)).granted).toBe(true);
+  });
+
+  it("在途验权遇到撤权后复核，旧结果不放行也不回填", async () => {
+    const h = createHarness();
+    const origin = "https://relay.example.com/*";
+    h.containsMock.mockResolvedValueOnce(true);
+    const pending = h.checkOrigin(origin);
+    h.onRemoved.mock.calls[0][0]({ origins: ["https://*.example.com/*"] });
+    expect((await pending).status).toBe("denied");
+    expect((await h.checkOrigin(origin)).status).toBe("denied");
+  });
+
+  it("查询异常或缺少权限接口时拒绝，异常不影响随后复查", async () => {
+    const h = createHarness();
+    h.containsMock.mockRejectedValueOnce(new Error("IPC")).mockResolvedValueOnce(true);
+    const origin = "https://relay.example.com/*";
+    expect((await h.checkOrigin(origin)).status).toBe("ipc-error");
+    expect((await h.checkOrigin(origin)).granted).toBe(true);
+    const missing = createHostPermissionHandlers({ getRuntimeUrl: (path) => path });
+    expect((await missing.checkOrigin(origin)).status).toBe("ipc-error");
+  });
+
+  it("无法监听权限变化时每次复核", async () => {
+    const contains = vi.fn(async () => false).mockResolvedValueOnce(true);
+    const handlers = createHostPermissionHandlers({ permissions: { contains }, getRuntimeUrl: (path) => path });
+    const origin = "https://relay.example.com/*";
+    expect((await handlers.checkOrigin(origin)).granted).toBe(true);
+    expect((await handlers.checkOrigin(origin)).status).toBe("denied");
+  });
+
   it("check-provider-origin：已授权/未授权/带端口归一/缺失非法显式返回 invalid-origin", async () => {
     const granted = createHarness({ containsImpl: async () => true });
     expect(await granted.checkOrigin("https://api.openai.com/*")).toEqual({

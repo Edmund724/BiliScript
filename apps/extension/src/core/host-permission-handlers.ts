@@ -23,6 +23,7 @@ import type {
   BackgroundMessage,
   BackgroundMessageHandler,
   BackgroundResponseOf,
+  CheckProviderOriginResponse,
   MessageReplyDecision,
   MessageSender
 } from "../shared/messaging-protocol.js";
@@ -31,6 +32,8 @@ const USER_GESTURE_PERMISSION_ERROR_RE = /user input|user gesture|may only be ca
 export const PERMISSION_GRANT_POPUP_TIMEOUT_MS = 120_000;
 
 export interface PermissionApiLike {
+  onAdded?: Pick<chrome.permissions.PermissionsEvent, "addListener">;
+  onRemoved?: Pick<chrome.permissions.PermissionsEvent, "addListener">;
   request?: (permissions: { origins?: string[]; permissions?: string[] }) => Promise<boolean>;
   contains?: (permissions: { origins?: string[]; permissions?: string[] }) => Promise<boolean>;
   remove?: (permissions: { origins?: string[]; permissions?: string[] }) => Promise<boolean>;
@@ -86,6 +89,7 @@ export interface HostPermissionHandlers {
   requestProviderOrigins: BackgroundMessageHandler<"request-provider-origins">;
   requestOriginPermission: (options: RequestOriginPermissionOptions) => Promise<RequestOriginPermissionResult>;
   permissionGrantResult: BackgroundMessageHandler<"permission-grant-result">;
+  checkOrigin: (target: unknown) => Promise<CheckProviderOriginResponse>;
   checkProviderOrigin: BackgroundMessageHandler<"check-provider-origin">;
   revokeProviderOrigin: BackgroundMessageHandler<"revoke-provider-origin">;
   checkOptionalPermission: BackgroundMessageHandler<"check-optional-permission">;
@@ -152,6 +156,16 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
   const activeKeepalivePorts = new Set<PermissionGrantKeepalivePort>();
   let permissionGrantReqSeq = 0;
   const timeoutMs = host.timeoutMs ?? PERMISSION_GRANT_POPUP_TIMEOUT_MS;
+  let grantedOrigins: Set<string> | undefined;
+  const { onAdded, onRemoved } = host.permissions ?? {};
+  if (onAdded?.addListener && onRemoved?.addListener) {
+    const invalidate = () => {
+      grantedOrigins = new Set<string>();
+    };
+    invalidate();
+    onAdded.addListener(invalidate);
+    onRemoved.addListener(invalidate);
+  }
 
   function nextReqId(): string {
     if (typeof host.createReqId === "function") {
@@ -426,16 +440,29 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
     sendResponse({ ok: true });
   }
 
+  async function checkOrigin(target: unknown): Promise<CheckProviderOriginResponse> {
+    const permissions = host.permissions;
+    if (!hasPermissionContains(permissions)) {
+      return { granted: false, status: "ipc-error" };
+    }
+    const cache = grantedOrigins;
+    const result = await checkHostPermission(target, async (query) => {
+      const origin = query.origins?.[0];
+      if (!cache || !origin) return permissions.contains(query);
+      if (cache.has(origin)) return true;
+      const granted = await permissions.contains(query);
+      if (granted) cache.add(origin);
+      return granted;
+    });
+    return cache === grantedOrigins ? result : checkOrigin(target);
+  }
+
   function handleCheckProviderOrigin(
     message: Msg<"check-provider-origin">,
     _sender: MessageSender,
     sendResponse: Reply<"check-provider-origin">
   ): void {
-    const permissions = host.permissions;
-    const contains = hasPermissionContains(permissions)
-      ? (query: { origins?: string[]; permissions?: string[] }) => permissions.contains(query)
-      : undefined;
-    void checkHostPermission(message.origin, contains).then(sendResponse);
+    void checkOrigin(message.origin).then(sendResponse);
   }
 
   function handleRevokeProviderOrigin(
@@ -542,6 +569,7 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
     requestProviderOrigins: handleRequestProviderOrigins,
     requestOriginPermission,
     permissionGrantResult: handlePermissionGrantResult,
+    checkOrigin,
     checkProviderOrigin: handleCheckProviderOrigin,
     revokeProviderOrigin: handleRevokeProviderOrigin,
     checkOptionalPermission: handleCheckOptionalPermission,
