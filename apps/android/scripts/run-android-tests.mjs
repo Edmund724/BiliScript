@@ -1,19 +1,13 @@
 import { parseArgs as parseNodeArgs } from "node:util";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const DEFAULT_PACKAGE = "com.biliscript.android";
 const DEFAULT_RUNNER = `${DEFAULT_PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner`;
 const DEFAULT_IDLE_TIMEOUT_SEC = 90;
 const DEFAULT_LOAD_LIMIT = 12;
-const TEST_AVD = "test_phone_37";
-const BOOT_TIMEOUT_MS = 180_000;
 
 export function parseArgs(argv) {
   const options = {
@@ -73,42 +67,39 @@ export function parseArgs(argv) {
   };
 }
 
-function resolveSdkTool(directory, name, env, platform, existsFn) {
-  const exe = platform === "win32" ? `${name}.exe` : name;
+export function resolveAdbBinary(
+  env = process.env,
+  platform = process.platform,
+  existsFn = existsSync
+) {
+  const exe = platform === "win32" ? "adb.exe" : "adb";
   for (const key of ["ANDROID_HOME", "ANDROID_SDK_ROOT"]) {
     const root = env[key];
     if (!root) continue;
-    const candidate = join(root, directory, exe);
+    const candidate = join(root, "platform-tools", exe);
     if (existsFn(candidate)) return candidate;
   }
   return exe;
-}
-
-export function resolveAdbBinary(env = process.env, platform = process.platform, existsFn = existsSync) {
-  return resolveSdkTool("platform-tools", "adb", env, platform, existsFn);
 }
 
 export function parseAdbDevices(stdout) {
   const online = [];
   const offline = [];
   const unauthorized = [];
-  const transports = new Map();
   for (const rawLine of stdout.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith("List of devices") || line.startsWith("*")) continue;
     const parts = line.split(/\s+/);
     if (parts.length < 2) continue;
     const [serial, state] = parts;
-    const transport = /\btransport_id:(\d+)\b/.exec(line);
-    if (transport) transports.set(serial, transport[1]);
     if (state === "device") online.push(serial);
     else if (state === "offline") offline.push(serial);
     else if (state === "unauthorized") unauthorized.push(serial);
   }
-  return { online, offline, unauthorized, transports };
+  return { online, offline, unauthorized };
 }
 
-export function selectDeviceSerial(devices, requestedSerial, readAvdName) {
+export function selectDeviceSerial(devices, requestedSerial = null) {
   if (requestedSerial) {
     if (devices.online.includes(requestedSerial)) return requestedSerial;
     if (devices.offline.includes(requestedSerial)) {
@@ -119,9 +110,11 @@ export function selectDeviceSerial(devices, requestedSerial, readAvdName) {
     }
     throw new Error(`未检测到目标设备 ${requestedSerial}（当前在线: ${devices.online.join(", ") || "无"}）。`);
   }
-  const matches = devices.online.filter(serial => /^emulator-\d+$/.test(serial) && readAvdName(serial) === TEST_AVD);
-  if (matches.length > 1) throw new Error(`发现多个 ${TEST_AVD}（${matches.join(", ")}），请用 --serial 指定设备。`);
-  return matches[0] ?? null;
+  if (devices.online.length === 0) {
+    const extra = devices.offline.length > 0 ? `（发现 offline 设备: ${devices.offline.join(", ")}）` : "";
+    throw new Error(`未检测到在线 Android 设备${extra}，请先以持久守护模式启动模拟器。`);
+  }
+  throw new Error(`请核对测试设备后通过 --serial 指定目标，避免在联调设备上运行测试（在线：${devices.online.join(", ")}）。`);
 }
 
 export function normalizeTestClasses(rawClasses, defaultPackage = DEFAULT_PACKAGE) {
