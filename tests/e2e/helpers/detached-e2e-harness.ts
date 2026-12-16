@@ -20,6 +20,7 @@ import {
   loadShellContract,
   type DetachedWindowMode
 } from "./detached-contracts.js";
+import { createDisposableContext } from "../../../apps/extension/src/shared/disposable-context.js";
 import type { TypedEventBus } from "@biliscript/core/shared/typed-event-bus";
 import type { ContentEventMap } from "../../../apps/extension/src/shared/content-event-bus.js";
 
@@ -119,7 +120,6 @@ interface WarmedModules {
   messaging: typeof import("../../../apps/extension/src/shared/messaging.js");
   contentEventBus: typeof import("../../../apps/extension/src/shared/content-event-bus.js");
   watchStorageKeys: typeof import("../../../apps/extension/src/shared/watch-storage-keys.js");
-  typedEventBus: typeof import("@biliscript/core/shared/typed-event-bus");
   shell: typeof import("../../../apps/extension/src/reader/shell.js");
   lifecycle: typeof import("../../../apps/extension/src/reader/lifecycle.js");
   readerState: typeof import("../../../packages/reader/src/reader/state.js");
@@ -449,7 +449,6 @@ export async function warmDetachedE2eRuntime(): Promise<WarmedRuntime> {
       messaging,
       contentEventBus,
       watchStorageKeys,
-      typedEventBus,
       shell,
       lifecycle,
       readerState,
@@ -1192,7 +1191,7 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
     slots.__BILISCRIPT_EVENT_BUS__ = {
       bus: activeWarmed.wrappedEventBus,
       lastSubtitleStatusPhase: "",
-      clipScope: activeWarmed.modules.typedEventBus.createDisposableContext()
+      clipScope: createDisposableContext()
     };
     trackDynamicEventBusListeners = true;
   }

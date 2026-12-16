@@ -4,7 +4,7 @@ import {
   removeFromBiliWatchLater
 } from "@biliscript/core/bilibili/watchlater-api";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { state } from "@biliscript/reader/core/state";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { findNextVideoButton } from "../reader/player-next-video.js";

@@ -2,7 +2,7 @@ import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
 import { state } from "@biliscript/reader/core/state";
 import { activeById, getOpenerDocument, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { getSidePanelBridgeRuntime, resolveActiveVideoUrl } from "../shared/side-panel-runtime-hooks.js";
 import { showSubtitleNotice } from "./subtitle-notice.js";

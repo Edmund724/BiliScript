@@ -1,8 +1,7 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
+import { createDisposableContext, type DisposableContext } from "./disposable-context.js";
 import {
-  createDisposableContext,
   createTypedEventBus,
-  type DisposableContext,
   type EventSubscribeOptions,
   type TypedEventBus
 } from "@biliscript/core/shared/typed-event-bus";

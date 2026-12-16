@@ -20,7 +20,7 @@ import {
   resolveBpxPlayerContainer,
   type HostObserverHandle
 } from "../bilibili/host-adapter.js";
-import { createDisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext } from "../shared/disposable-context.js";
 import {
   animateTriggerEnter,
   animateTriggerExit,

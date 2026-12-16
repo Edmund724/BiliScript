@@ -3,7 +3,7 @@ import {
   type HotComment
 } from "@biliscript/core/shared/video-dto";
 import { validatePlaybackRateForSite } from "@biliscript/core/shared/video-player-control";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { clipState, state } from "@biliscript/reader/core/state";
 import {
   detectActiveSite,
