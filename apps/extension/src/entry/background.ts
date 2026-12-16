@@ -1,3 +1,4 @@
+import { VIDEO_TAGS_TIMEOUT_MS } from "@biliscript/core/bilibili/gateway-core";
 import { PRESETS, ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import { isBuiltinOfflineAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
@@ -482,8 +483,12 @@ function handleFetchJson(message: Msg<"fetch-json">, _sender: MessageSender, sen
     return "answered";
   }
 
+  const timeoutMs = message.timeoutMs;
+  const options = typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? { signal: AbortSignal.timeout(Math.min(timeoutMs, VIDEO_TAGS_TIMEOUT_MS)) }
+    : undefined;
   withOkResponse(
-    (async () => ({ ok: true, data: await bgFetchJson(url) }))(),
+    (async () => ({ ok: true, data: await bgFetchJson(url, options) }))(),
     sendResponse,
     (error) => {
       if (error instanceof SyntaxError) return "Invalid JSON response";

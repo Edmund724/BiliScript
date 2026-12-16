@@ -1,8 +1,11 @@
 import type { HttpStreamPort, HttpStreamRequest } from "../ports/http-stream.js";
 
-export type JsonTransport = (url: string) => Promise<unknown>;
+export type JsonRequestOptions = Pick<HttpStreamRequest, "signal" | "timeoutMs">;
+export type JsonTransport = (url: string, options?: JsonRequestOptions) => Promise<unknown>;
 
 export type BiliJsonTransport = JsonTransport | HttpStreamPort;
+
+export const VIDEO_TAGS_TIMEOUT_MS = 2500;
 
 export const BILI_DEFAULT_REFERRER = "https://www.bilibili.com/" as const;
 
@@ -42,9 +45,10 @@ export function buildBiliJsonRequest(url: string): HttpStreamRequest {
 }
 
 export function createHttpStreamJsonTransport(http: HttpStreamPort): JsonTransport {
-  return async (url: string): Promise<unknown> => {
-    const response = await http.request(buildBiliJsonRequest(url));
+  return async (url, options) => {
+    const response = await http.request({ ...buildBiliJsonRequest(url), ...options });
     if (!response.ok) {
+      await response.cancel();
       throw new Error(`HTTP ${response.status}`);
     }
     return response.json();
