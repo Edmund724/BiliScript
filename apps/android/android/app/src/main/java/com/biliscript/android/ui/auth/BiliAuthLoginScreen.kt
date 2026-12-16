@@ -98,7 +98,6 @@ import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.codeTextStyle
-import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
@@ -439,19 +438,7 @@ internal fun BiliAuthLoginContent(
                             .fillMaxWidth()
                             .testTag("auth_already_logged_in_card")
                     ) {
-                        BiliStatusDot(label = "已登录", tone = BiliStatusTone.SUCCESS)
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
-                        Text(
-                            text = accountState.uname,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = colors.textPrimary
-                        )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-                        Text(
-                            text = "UID ${accountState.mid}",
-                            style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                            color = colors.textSecondary
-                        )
+                        AccountIdentity(accountState)
                         Spacer(modifier = Modifier.height(BiliScriptSpacing.group))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
