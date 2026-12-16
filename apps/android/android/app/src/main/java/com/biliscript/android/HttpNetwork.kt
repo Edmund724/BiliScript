@@ -26,6 +26,8 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
+internal val sharedHttpClient by lazy { OkHttpClient() }
+
 internal class Ipv4FirstDns(private val delegate: Dns) : Dns {
     override fun lookup(hostname: String) =
         delegate.lookup(hostname).sortedBy { it !is Inet4Address }

@@ -10,8 +10,14 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.Proxy
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -105,6 +111,41 @@ class HomeHistoryTest {
             assertEquals(2, JSONArray(dispatch("listHistory", JSONArray())).length())
         }
         assertEquals("追问", inspect("""return (await s.get("user-asset", "androidConversation:$key:1")).title;"""))
+    }
+
+    @Test
+    fun cancellingFirstCoverSubscriberKeepsSharedDownloadAlive() = runBlocking {
+        val coverUrl = "https://i0.hdslb.com/bfs/archive/shared-cover.jpg"
+        val png = ByteArrayOutputStream().use { out ->
+            Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val requests = AtomicInteger()
+        val imageClient = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor { chain ->
+            requests.incrementAndGet()
+            started.complete(Unit)
+            check(release.await(10, TimeUnit.SECONDS))
+            chain.request().reply(200, png, "Content-Type", "image/png")
+        }.build()
+        BiliCoverImageLoader.clearCache(context)
+        try {
+            withTimeout(10_000) {
+                val first = async { BiliCoverImageLoader.load(context, coverUrl, imageClient) }
+                started.await()
+                val second = async(start = CoroutineStart.UNDISPATCHED) {
+                    BiliCoverImageLoader.load(context, coverUrl, imageClient)
+                }
+                first.cancel()
+                release.countDown()
+                assertNotNull(second.await())
+                assertEquals(1, requests.get())
+            }
+        } finally {
+            release.countDown()
+            BiliCoverImageLoader.clearCache(context)
+        }
     }
 
     @Test

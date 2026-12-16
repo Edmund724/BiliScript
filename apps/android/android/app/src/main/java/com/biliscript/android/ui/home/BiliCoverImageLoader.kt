@@ -17,12 +17,15 @@ import com.biliscript.android.BILI_REFERER
 import com.biliscript.android.BILI_USER_AGENT
 import com.biliscript.android.Ipv4FirstDns
 import com.biliscript.android.belongsTo
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
+import com.biliscript.android.sharedHttpClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import okhttp3.CookieJar
-import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -49,13 +52,17 @@ internal object BiliCoverImageLoader {
         override fun sizeOf(key: String, value: CachedCover): Int = value.byteCount.coerceAtLeast(1)
     }
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val diskLock = Any()
+    private var diskBytes: Long? = null
     private val inFlightLock = Any()
-    private val inFlight = mutableMapOf<String, CompletableDeferred<ImageBitmap?>>()
+    private val inFlight = mutableMapOf<String, Deferred<ImageBitmap?>>()
+    private val pendingWrites = mutableMapOf<String, Job>()
+    private var generation = 0L
 
     private val defaultClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .dns(Ipv4FirstDns(Dns.SYSTEM))
+        sharedHttpClient.newBuilder()
+            .dns(Ipv4FirstDns(sharedHttpClient.dns))
             .cookieJar(CookieJar.NO_COOKIES)
             .followRedirects(false)
             .followSslRedirects(false)
@@ -100,39 +107,40 @@ internal object BiliCoverImageLoader {
     ): ImageBitmap? {
         val canonicalUrl = normalizeCoverUrl(rawUrl) ?: return null
         val cacheKey = canonicalUrl.toString()
-        memoryCache.get(cacheKey)?.let { return it.image }
-
-        var owner = false
+        val app = context.applicationContext
         val deferred = synchronized(inFlightLock) {
-            inFlight[cacheKey] ?: CompletableDeferred<ImageBitmap?>().also {
-                inFlight[cacheKey] = it
-                owner = true
+            memoryCache.get(cacheKey)?.let { return it.image }
+            inFlight.getOrPut(cacheKey) {
+                val epoch = generation
+                val pending = pendingWrites[cacheKey]
+                scope.async {
+                    try {
+                        pending?.join()
+                        runCatching { loadFromDiskOrNetwork(app, canonicalUrl, cacheKey, client, epoch) }.getOrNull()
+                    } finally {
+                        forget(inFlight, cacheKey, epoch)
+                    }
+                }
             }
         }
-        if (!owner) return deferred.await()
+        return deferred.await()
+    }
 
-        return try {
-            val loaded = withContext(Dispatchers.IO) {
-                loadFromDiskOrNetwork(context.applicationContext, canonicalUrl, cacheKey, client)
-            }
-            deferred.complete(loaded)
-            loaded
-        } catch (cancelled: CancellationException) {
-            deferred.cancel(cancelled)
-            throw cancelled
-        } catch (_: Throwable) {
-            deferred.complete(null)
-            null
-        } finally {
-            synchronized(inFlightLock) {
-                if (inFlight[cacheKey] === deferred) inFlight.remove(cacheKey)
-            }
+    private fun forget(tasks: MutableMap<String, out Job>, key: String, epoch: Long) {
+        synchronized(inFlightLock) {
+            if (generation == epoch) tasks.remove(key)
         }
     }
 
     fun clearCache(context: Context) {
-        memoryCache.evictAll()
         synchronized(diskLock) {
+            synchronized(inFlightLock) {
+                generation++
+                inFlight.clear()
+                pendingWrites.clear()
+                memoryCache.evictAll()
+            }
+            diskBytes = null
             val dir = File(context.applicationContext.cacheDir, DISK_CACHE_DIR)
             if (dir.isDirectory) {
                 dir.listFiles()?.forEach { runCatching { it.delete() } }
@@ -152,12 +160,14 @@ internal object BiliCoverImageLoader {
         context: Context,
         canonicalUrl: HttpUrl,
         cacheKey: String,
-        client: OkHttpClient
+        client: OkHttpClient,
+        epoch: Long
     ): ImageBitmap? {
         val cacheDir = File(context.cacheDir, DISK_CACHE_DIR)
         val diskFile = File(cacheDir, sha256Hex(cacheKey))
 
-        val diskBytes = synchronized(diskLock) {
+        val bytes = synchronized(diskLock) {
+            if (generation != epoch) return null
             if (diskFile.isFile && diskFile.length() in 1L..MAX_IMAGE_BYTES.toLong()) {
                 diskFile.setLastModified(System.currentTimeMillis())
                 runCatching { diskFile.readBytes() }.getOrNull()
@@ -165,19 +175,35 @@ internal object BiliCoverImageLoader {
                 null
             }
         }
-        if (diskBytes != null) {
-            decodeAndCache(cacheKey, diskBytes)?.let { return it }
-            synchronized(diskLock) { runCatching { diskFile.delete() } }
+        val cached = bytes?.let(::decode)
+        if (bytes != null && cached == null) {
+            synchronized(diskLock) {
+                if (generation != epoch) return null
+                if (diskFile.delete()) diskBytes = diskBytes?.minus(bytes.size)
+            }
         }
-
-        val preferredUrl = buildPreferredUrl(canonicalUrl)
-        val fetched = (fetchBytes(client, preferredUrl)
-            ?: if (preferredUrl != canonicalUrl) fetchBytes(client, canonicalUrl) else null)
-            ?: return null
-
-        val decoded = decodeAndCache(cacheKey, fetched) ?: return null
-        writeDiskCache(cacheDir, diskFile, fetched)
-        return decoded
+        val fetched = if (cached == null) {
+            val preferred = buildPreferredUrl(canonicalUrl)
+            fetchBytes(client, preferred)
+                ?: if (preferred != canonicalUrl) fetchBytes(client, canonicalUrl) else null
+        } else null
+        val cover = cached ?: fetched?.let(::decode) ?: return null
+        synchronized(inFlightLock) {
+            if (generation != epoch) return cover.image
+            memoryCache.put(cacheKey, cover)
+            if (fetched != null) {
+                pendingWrites[cacheKey] = scope.launch {
+                    try {
+                        synchronized(diskLock) {
+                            if (generation == epoch) writeDiskCache(cacheDir, diskFile, fetched)
+                        }
+                    } finally {
+                        forget(pendingWrites, cacheKey, epoch)
+                    }
+                }
+            }
+        }
+        return cover.image
     }
 
     private fun fetchBytes(client: OkHttpClient, url: HttpUrl): ByteArray? {
@@ -212,7 +238,7 @@ internal object BiliCoverImageLoader {
         }.getOrNull()
     }
 
-    private fun decodeAndCache(cacheKey: String, bytes: ByteArray): ImageBitmap? {
+    private fun decode(bytes: ByteArray): CachedCover? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val width = bounds.outWidth
@@ -226,38 +252,38 @@ internal object BiliCoverImageLoader {
         }
         val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions) ?: return null
-        val image = bitmap.asImageBitmap()
-        memoryCache.put(cacheKey, CachedCover(image = image, byteCount = bitmap.allocationByteCount))
-        return image
+        return CachedCover(bitmap.asImageBitmap(), bitmap.allocationByteCount)
     }
 
     private fun writeDiskCache(cacheDir: File, targetFile: File, bytes: ByteArray) {
-        synchronized(diskLock) {
+        val tempFile = File(cacheDir, "${targetFile.name}.tmp")
+        runCatching {
             if (!cacheDir.exists()) cacheDir.mkdirs()
-            val tempFile = File(cacheDir, "${targetFile.name}.tmp")
-            runCatching {
-                tempFile.writeBytes(bytes)
-                if (!tempFile.renameTo(targetFile)) {
-                    targetFile.writeBytes(bytes)
-                    tempFile.delete()
-                }
-                trimDiskCacheLocked(cacheDir)
-            }.onFailure {
-                runCatching { tempFile.delete() }
+            val previous = targetFile.length()
+            tempFile.writeBytes(bytes)
+            if (!tempFile.renameTo(targetFile)) {
+                targetFile.writeBytes(bytes)
+                tempFile.delete()
             }
+            diskBytes = diskBytes?.let { it - previous + bytes.size }
+            if ((diskBytes ?: Long.MAX_VALUE) > MAX_DISK_CACHE_BYTES) trimDiskCacheLocked(cacheDir)
+        }.onFailure {
+            diskBytes = null
+            runCatching { tempFile.delete() }
         }
     }
 
     private fun trimDiskCacheLocked(cacheDir: File) {
         val files = cacheDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") } ?: return
         var totalBytes = files.sumOf { it.length() }
-        if (totalBytes <= MAX_DISK_CACHE_BYTES) return
-        val oldestFirst = files.sortedBy { it.lastModified() }
-        for (file in oldestFirst) {
-            if (totalBytes <= MAX_DISK_CACHE_BYTES) break
-            val size = file.length()
-            if (file.delete()) totalBytes -= size
+        if (totalBytes > MAX_DISK_CACHE_BYTES) {
+            for (file in files.sortedBy { it.lastModified() }) {
+                if (totalBytes <= MAX_DISK_CACHE_BYTES * 9 / 10) break
+                val size = file.length()
+                if (file.delete()) totalBytes -= size
+            }
         }
+        diskBytes = totalBytes
     }
 
     private fun sha256Hex(value: String): String {

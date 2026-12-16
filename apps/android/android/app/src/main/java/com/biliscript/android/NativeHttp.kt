@@ -103,7 +103,7 @@ internal class HttpExchange : Closeable {
 @OptIn(ExperimentalUnsignedTypes::class)
 internal class NativeHttp private constructor(private val network: HttpNetwork) : Closeable {
     constructor(
-        client: OkHttpClient = OkHttpClient(),
+        client: OkHttpClient = sharedHttpClient,
         authCookies: (() -> Map<String, String>)? = null,
         beforeBiliRequest: (suspend () -> Unit)? = null
     ) : this(HttpNetwork(client, authCookies = authCookies, beforeBiliRequest = beforeBiliRequest))
