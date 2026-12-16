@@ -11,15 +11,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
@@ -42,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,6 +49,7 @@ import com.biliscript.android.libraryEntry
 import com.biliscript.android.libraryIntent
 import com.biliscript.android.model.PersonalFolderItem
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.home.VideoCoverThumbnail
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
 import com.biliscript.android.ui.theme.BiliInputField
@@ -295,8 +296,11 @@ internal fun MeLibraryVideoCardRow(
     title: String,
     author: String,
     durationSec: Int,
+    coverUrl: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    progressSec: Int? = null,
+    partTitle: String? = null,
     subtitleMeta: String? = null
 ) {
     val colors = BiliScriptTheme.colors
@@ -308,11 +312,11 @@ internal fun MeLibraryVideoCardRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
+                .padding(BiliScriptSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
         ) {
+            LibraryCover(coverUrl, durationSec, progressSec, Modifier.fillMaxWidth(0.4f))
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
@@ -324,29 +328,23 @@ internal fun MeLibraryVideoCardRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (author.isNotBlank() || durationSec > 0) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
-                    ) {
-                        if (author.isNotBlank()) {
-                            Text(
-                                text = author,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                        }
-                        if (durationSec > 0) {
-                            Text(
-                                text = formatTimestampSeconds(durationSec.toDouble()),
-                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                color = colors.textFaint
-                            )
-                        }
-                    }
+                if (!partTitle.isNullOrBlank()) {
+                    Text(
+                        text = partTitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (author.isNotBlank()) {
+                    Text(
+                        text = author,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 if (!subtitleMeta.isNullOrBlank()) {
                     Text(
@@ -358,11 +356,38 @@ internal fun MeLibraryVideoCardRow(
                     )
                 }
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.textFaint,
-                modifier = Modifier.size(20.dp)
+        }
+    }
+}
+
+@Composable
+private fun LibraryCover(coverUrl: String?, durationSec: Int, progressSec: Int?, modifier: Modifier) {
+    val colors = BiliScriptTheme.colors
+    val radius = BiliScriptRadius.sm
+    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(radius))) {
+        VideoCoverThumbnail(coverUrl, radius, Modifier.matchParentSize())
+        if (durationSec <= 0) return@Box
+        val total = formatTimestampSeconds(durationSec.toDouble())
+        val watched = progressSec?.coerceIn(0, durationSec)
+        val label = if (watched != null) "${formatTimestampSeconds(watched.toDouble())} / $total" else total
+        Text(
+            text = label,
+            style = tabularNumberStyle(MaterialTheme.typography.labelSmall),
+            color = colors.onCoverBadge,
+            textAlign = TextAlign.End,
+            maxLines = 2,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(BiliScriptSpacing.xs)
+                .background(colors.coverBadge, RoundedCornerShape(BiliScriptRadius.xs))
+                .padding(horizontal = BiliScriptSpacing.xs)
+        )
+        if (watched != null && watched > 0) {
+            Box(
+                Modifier.align(Alignment.BottomStart)
+                    .fillMaxWidth(watched.toFloat() / durationSec)
+                    .height(2.dp)
+                    .background(colors.accent)
             )
         }
     }

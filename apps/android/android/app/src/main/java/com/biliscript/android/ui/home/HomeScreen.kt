@@ -905,9 +905,9 @@ private fun BookshelfItemCell(
             .testTag("home_history_item_${item.clipKey}")
     ) {
         VideoCoverThumbnail(
-            item = item,
+            coverUrl = item.coverUrl,
             cornerRadius = 16.dp,
-            showFallbackCode = true,
+            fallbackCode = extractVideoDisplayCode(item),
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
@@ -1004,9 +1004,8 @@ private fun GroupedHistoryListRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         VideoCoverThumbnail(
-            item = item,
+            coverUrl = item.coverUrl,
             cornerRadius = 10.dp,
-            showFallbackCode = false,
             modifier = Modifier
                 .width(76.dp)
                 .aspectRatio(16f / 9f)
@@ -1043,15 +1042,15 @@ private fun GroupedHistoryListRow(
 }
 
 @Composable
-private fun VideoCoverThumbnail(
-    item: HistoryItem,
+internal fun VideoCoverThumbnail(
+    coverUrl: String?,
     cornerRadius: androidx.compose.ui.unit.Dp,
-    showFallbackCode: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fallbackCode: String? = null
 ) {
     val colors = BiliScriptTheme.colors
     val shape = RoundedCornerShape(cornerRadius)
-    val coverBitmap = if (item.coverUrl.isNotBlank()) rememberBiliCoverBitmap(item.coverUrl) else null
+    val coverBitmap = if (!coverUrl.isNullOrBlank()) rememberBiliCoverBitmap(coverUrl) else null
     val innerStroke = if (colors.isDark) {
         Color.White.copy(alpha = 0.08f)
     } else {
@@ -1083,12 +1082,12 @@ private fun VideoCoverThumbnail(
                     imageVector = Icons.Outlined.Tv,
                     contentDescription = null,
                     tint = colors.textFaint,
-                    modifier = Modifier.size(if (showFallbackCode) 24.dp else 18.dp)
+                    modifier = Modifier.size(if (fallbackCode != null) 24.dp else 18.dp)
                 )
-                if (showFallbackCode) {
+                if (fallbackCode != null) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = extractVideoDisplayCode(item),
+                        text = fallbackCode,
                         style = tabularNumberStyle(MaterialTheme.typography.labelMedium).copy(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp

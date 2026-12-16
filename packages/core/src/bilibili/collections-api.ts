@@ -34,6 +34,7 @@ export interface CollectionFolderSummary {
 
 export interface CollectionVideoItem {
   bvid: string;
+  coverUrl?: string;
   aid?: number;
   title: string;
   author: string;
@@ -240,8 +241,10 @@ function mapVideo(r: Record<string, unknown>, sourceLabel: string, wl: boolean):
   const ft = pos(wl ? r.add_at : r.fav_time);
   const pr = wl ? pos(r.progress) : undefined;
   const sn = truncateIntroSnippet(wl ? r.desc : r.intro);
+  const cover = wl ? r.pic : r.cover;
   return {
     bvid,
+    ...(typeof cover === "string" && cover.trim() ? { coverUrl: cover.trim() } : {}),
     title,
     author: String(o?.name ?? "").trim() || "未知 UP 主",
     durationSec: nonNeg(r.duration),
@@ -354,7 +357,7 @@ function slicePage(list: CollectionVideoItem[], ctx: Ctx) {
   return { items, hasMore: s + items.length < list.length };
 }
 
-async function fetchResPages(t: JsonTransport, id: string, firstPn: number, lastPn: number, ps: number, ctx: Ctx, type: 0 | 1) {
+async function fetchResPages(t: JsonTransport, id: string, firstPn: number, lastPn: number, ps: number, ctx: Pick<Ctx, "keyword" | "order">, type: 0 | 1) {
   const medias: Record<string, unknown>[] = [];
   let infoRaw: Record<string, unknown> | null = null;
   let more = false;
@@ -388,13 +391,32 @@ async function queryResource(t: JsonTransport, id: string, kind: CollectionFolde
   });
 }
 
+const fetchSeasonPage = async (t: JsonTransport, sid: string, pn: number) =>
+  unwrap(await t(`${API}/x/space/fav/season/list?season_id=${encodeURIComponent(sid)}&pn=${pn}&ps=20`), "合集");
+
+export async function queryBiliFolderPreview(transport: BiliJsonTransport, id: string, kind: CollectionFolderKind) {
+  if (!/^\d+$/.test(id)) throw new Error("收藏目录编号无效");
+  const t = resolveJsonTransport(transport);
+  const medias = kind === "collected_season"
+    ? recs((await fetchSeasonPage(t, id, 1)).medias)
+    : (await fetchResPages(t, id, 1, 1, 20, { keyword: "", order: "mtime" }, 0)).medias;
+  const items: CollectionVideoItem[] = [];
+  for (const media of medias) {
+    const item = mapVideo(media, kind === "collected_season" ? "订阅合集" : "收藏夹", false);
+    if (item.invalid || items.some(other => other.bvid === item.bvid)) continue;
+    items.push(item);
+    if (items.length === 3) break;
+  }
+  return { items };
+}
+
 async function querySeason(t: JsonTransport, sid: string, ctx: Ctx, fb?: CollectionFolderSummary) {
   const rawList: Record<string, unknown>[] = [];
   let infoRaw: Record<string, unknown> | null = null;
   let more = false;
   let pages = 0;
   for (let pn = 1; pn <= 5; pn += 1) {
-    const d = unwrap(await t(`${API}/x/space/fav/season/list?season_id=${encodeURIComponent(sid)}&pn=${pn}&ps=20`), "合集");
+    const d = await fetchSeasonPage(t, sid, pn);
     pages = pn;
     if (!infoRaw) infoRaw = asRec(d.info);
     const ms = recs(d.medias);

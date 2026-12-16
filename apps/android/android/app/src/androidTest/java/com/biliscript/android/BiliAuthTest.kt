@@ -7,10 +7,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -39,7 +42,6 @@ import com.biliscript.android.ui.auth.BiliAuthLoginContent
 import com.biliscript.android.ui.auth.QrLoginUiState
 import com.biliscript.android.model.WatchHistoryItem
 import com.biliscript.android.ui.me.FavoritesContent
-import com.biliscript.android.ui.me.FavoritesTab
 import com.biliscript.android.ui.me.WatchHistoryContent
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.Dispatchers
@@ -402,9 +404,17 @@ class BiliAuthTest {
                             """{"code":0,"data":{"login_mid":5566,"subtitle":{"subtitles":[{"id_str":"88","lan":"ai-zh","lan_doc":"中文（自动生成）","subtitle_url":"//aisubtitle.hdslb.com/ai-zh"}]}}}""".toByteArray()
                         )
                     }
+                    "/x/v3/fav/resource/list" -> req.reply(
+                        200,
+                        """{"code":0,"data":{"medias":[{"bvid":"BV1mAam6tEL8","title":"目录预览","cover":"//i0.hdslb.com/fav.jpg"}]}}""".toByteArray()
+                    )
+                    "/x/web-interface/history/cursor" -> req.reply(
+                        200,
+                        """{"code":0,"data":{"list":[{"history":{"business":"archive","bvid":"BV1mAam6tEL8"},"title":"观看历史","cover":"//i0.hdslb.com/history.jpg","duration":95,"progress":35}]}}""".toByteArray()
+                    )
                     "/x/v2/history/toview/web" -> req.reply(
                         200,
-                        """{"code":0,"data":{"list":[{"bvid":"BV1mAam6tEL8","aid":42,"title":"稍后再看示例","owner":{"name":"作者"},"duration":95,"state":0}]}}""".toByteArray()
+                        """{"code":0,"data":{"list":[{"bvid":"BV1mAam6tEL8","aid":42,"title":"稍后再看示例","pic":"//i0.hdslb.com/later.jpg","owner":{"name":"作者"},"duration":95,"state":0}]}}""".toByteArray()
                     )
                     else -> req.reply(404)
                 }
@@ -468,6 +478,13 @@ class BiliAuthTest {
             val wlPage = store.queryPersonalLibraryPage(source = "watchlater").getOrThrow()
             assertEquals(1, wlPage.items.size)
             assertEquals("BV1mAam6tEL8", wlPage.items[0].bvid)
+            assertEquals("//i0.hdslb.com/later.jpg", wlPage.items.single().coverUrl)
+            val folder = PersonalFolderItem("42", "技术", 1, "created_folder")
+            val preview = store.queryFolderPreview(folder).getOrThrow().single()
+            assertEquals("//i0.hdslb.com/fav.jpg", preview.coverUrl)
+            val history = store.queryWatchHistoryPage().getOrThrow().items.single()
+            assertEquals("//i0.hdslb.com/history.jpg", history.coverUrl)
+            assertEquals(35, history.progressSec)
 
             // Verify logout deletes Keystore credentials, clears auth cookies, and propagates directly to store.accountState.
             var clearProcessTriggered = false
@@ -672,14 +689,19 @@ class BiliAuthTest {
     }
 
     @Test
-    fun personalLibraryAndRiskVerificationComposeUiRenderCorrectly() {
+    fun favoritesDirectoryPreviewsAndFolderSearchOpenVideosIndependently() {
         var openedVideo: String? = null
         var openedLogin = false
         var openedOfficialWeb = false
-        var loadedMore = false
+        var requestedKeyword = ""
+        var loadedPage = 0
         val folders = listOf(
             PersonalFolderItem(id = "f1", title = "技术精读", count = 12, kind = "created_folder"),
-            PersonalFolderItem(id = "f2", title = "设计访谈", count = 5, kind = "created_folder")
+            PersonalFolderItem(id = "f2", title = "设计访谈", count = 5, kind = "created_folder"),
+            PersonalFolderItem(id = "f3", title = "音乐", count = 8, kind = "created_folder"),
+            PersonalFolderItem(id = "f4", title = "游戏", count = 4, kind = "created_folder"),
+            PersonalFolderItem(id = "f5", title = "科技", count = 9, kind = "created_folder"),
+            PersonalFolderItem(id = "f6", title = "学习", count = 3, kind = "collected_folder")
         )
         val seasons = listOf(
             PersonalFolderItem(id = "s1", title = "系统编程合集", count = 8, kind = "collected_season", seasonId = "s1")
@@ -692,36 +714,32 @@ class BiliAuthTest {
                 author = "安全实验室",
                 durationSec = 615,
                 input = "https://www.bilibili.com/video/BV1aA1111111"
+            ),
+            PersonalLibraryItem(
+                bvid = "BV1bB2222222", aid = 1002L, title = "Kotlin 协程与结构化并发",
+                author = "移动开发", durationSec = 315, input = "https://www.bilibili.com/video/BV1bB2222222"
+            ),
+            PersonalLibraryItem(
+                bvid = "BV1cC3333333", aid = 1003L, title = "布局入门",
+                author = "设计研究", durationSec = 125, input = "https://www.bilibili.com/video/BV1cC3333333"
             )
         )
 
         composeRule.setContent {
             var account by remember { mutableStateOf<AuthAccountState>(AuthAccountState.Anonymous) }
-            var tab by remember { mutableStateOf(FavoritesTab.FOLDERS) }
-            var selectedFolderId by remember { mutableStateOf<String?>("f1") }
-            var keyword by remember { mutableStateOf("") }
 
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
                 FavoritesContent(
                     accountState = account,
-                    selectedTab = tab,
-                    folders = if (tab == FavoritesTab.FOLDERS) folders else seasons,
-                    selectedFolderId = selectedFolderId,
-                    keyword = keyword,
-                    pageState = PersonalLibraryPage(items = items, hasMore = true, page = 1, totalCount = 24),
-                    loading = false,
-                    loadingMore = false,
-                    errorMessage = null,
+                    loadFolders = { Result.success(folders + seasons) },
+                    loadPreview = { Result.success(items) },
+                    loadVideos = { _, page, keyword ->
+                        loadedPage = page
+                        requestedKeyword = keyword
+                        Result.success(PersonalLibraryPage(items, hasMore = true, page = page, totalCount = 24))
+                    },
                     officialError = null,
                     onBack = {},
-                    onSelectTab = {
-                        tab = it
-                        selectedFolderId = if (it == FavoritesTab.FOLDERS) "f1" else "s1"
-                    },
-                    onSelectFolder = { selectedFolderId = it.id },
-                    onKeywordChange = { keyword = it },
-                    onRefresh = {},
-                    onLoadMore = { loadedMore = true },
                     onOpenVideo = { openedVideo = it },
                     onOpenAuthLogin = {
                         openedLogin = true
@@ -745,17 +763,32 @@ class BiliAuthTest {
 
         composeRule.onNodeWithTag("favorites_tabs").assertIsDisplayed()
         composeRule.onNodeWithTag("favorites_folder_f1").assertIsDisplayed()
+        composeRule.onNodeWithTag("favorites_preview_f1_BV1cC3333333").assertIsDisplayed()
+        composeRule.onNodeWithTag("favorites_list").performScrollToNode(hasTestTag("favorites_folder_f6"))
+        composeRule.onNodeWithTag("favorites_folder_f6").performClick()
+        composeRule.onNodeWithTag("favorites_back_button").performClick()
+        composeRule.onNodeWithTag("favorites_folder_f6").assertIsDisplayed()
+        composeRule.onNodeWithTag("favorites_list").performScrollToNode(hasTestTag("favorites_search_input"))
+        composeRule.onNodeWithTag("favorites_search_input").performTextInput("设计")
+        composeRule.onNodeWithTag("favorites_folder_f1").assertDoesNotExist()
+        composeRule.onNodeWithTag("favorites_preview_f2_BV1aA1111111").performClick()
+        assertEquals(items.first().input, openedVideo)
+        openedVideo = null
         composeRule.onNodeWithTag("favorites_folder_f2").performClick()
+        composeRule.onNodeWithTag("favorites_item_BV1aA1111111").assertIsDisplayed()
+        composeRule.onNodeWithTag("favorites_back_button").performClick()
+        composeRule.onNodeWithTag("favorites_folder_f1").assertDoesNotExist()
+        composeRule.onNodeWithTag("favorites_folder_f2").assertIsDisplayed()
 
-        // Segment switches to Subscriptions (订阅合集)
         composeRule.onNodeWithText("订阅合集").performClick()
-        composeRule.onNodeWithTag("favorites_folder_s1").assertIsDisplayed()
-
+        composeRule.onNodeWithTag("favorites_folder_s1").performClick()
         composeRule.onNodeWithTag("favorites_search_input").performTextInput("Keystore")
-        composeRule.onNodeWithTag("favorites_load_more").performClick()
-        assertTrue(loadedMore)
+        composeRule.mainClock.advanceTimeUntil(5000) { requestedKeyword == "Keystore" }
+        composeRule.onNodeWithTag("favorites_load_more").performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(2, loadedPage) }
 
         composeRule.onNodeWithTag("favorites_item_BV1aA1111111")
+            .performScrollTo()
             .assertHeightIsAtLeast(44.dp)
             .performClick()
         assertEquals("https://www.bilibili.com/video/BV1aA1111111", openedVideo)
@@ -788,8 +821,8 @@ class BiliAuthTest {
                 business = "pgc",
                 title = "纪录片第一集",
                 author = "纪录片频道",
-                durationSec = 2400,
-                progressSec = 120,
+                durationSec = 10550,
+                progressSec = 6514,
                 viewAtSec = 1765690000L,
                 input = "https://www.bilibili.com/bangumi/play/ep98765"
             )
@@ -828,6 +861,8 @@ class BiliAuthTest {
         composeRule.onNodeWithTag("watch_history_login_button").performClick()
         composeRule.onNodeWithTag("watch_history_item_BV1his000001").assertIsDisplayed()
         composeRule.onNodeWithTag("watch_history_item_ep98765").assertIsDisplayed()
+        composeRule.onNodeWithText("5:20 / 15:00", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("1:48:34 / 2:55:50", useUnmergedTree = true).assertIsDisplayed()
 
         composeRule.onNodeWithTag("watch_history_search_input").performTextInput("纪录片")
         composeRule.onNodeWithTag("watch_history_item_ep98765").assertIsDisplayed()

@@ -28,7 +28,6 @@ import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.WatchHistoryCursor
 import com.biliscript.android.model.WatchHistoryItem
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -47,25 +46,6 @@ internal fun filterWatchHistoryItems(
             item.author.contains(query, ignoreCase = true) ||
             (item.partTitle?.contains(query, ignoreCase = true) == true)
     }
-}
-
-internal fun formatWatchHistoryMeta(item: WatchHistoryItem): String? {
-    val parts = buildList {
-        val part = item.partTitle?.trim()?.takeIf { it.isNotEmpty() && it != item.title }
-        if (part != null) add(part)
-        val progress = item.progressSec
-        if (progress != null) {
-            when {
-                progress < 0 -> add("已看完")
-                progress > 0 -> add("看到 ${formatTimestampSeconds(progress.toDouble())}")
-            }
-        }
-        if (item.viewAtSec > 0L) {
-            val formatted = formatViewedAt(item.viewAtSec)
-            if (formatted.isNotEmpty()) add(formatted)
-        }
-    }
-    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 
 private fun formatViewedAt(viewAtSec: Long): String {
@@ -364,12 +344,14 @@ internal fun WatchHistoryContent(
                                     items = filteredItems,
                                     key = { it.id }
                                 ) { item ->
-                                    val meta = remember(item) { formatWatchHistoryMeta(item) }
                                     MeLibraryVideoCardRow(
                                         title = item.title,
                                         author = item.author,
                                         durationSec = item.durationSec,
-                                        subtitleMeta = meta,
+                                        coverUrl = item.coverUrl,
+                                        progressSec = item.progressSec,
+                                        partTitle = item.partTitle?.takeUnless { it == item.title },
+                                        subtitleMeta = remember(item.viewAtSec) { formatViewedAt(item.viewAtSec) },
                                         onClick = { onOpenVideo(item.input) },
                                         modifier = Modifier.testTag("watch_history_item_${item.id}")
                                     )

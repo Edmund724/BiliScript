@@ -52,6 +52,14 @@ internal fun ReaderHost.registerAuthCommands() {
             "无法读取 B 站个人片单，请检查登录状态和网络连接后重试。"
         )
     }
+    register("queryFolderPreview") { args ->
+        val id = JSONObject.quote(args.getString(0))
+        val kind = JSONObject.quote(args.getString(1))
+        evaluateAuthCore(
+            "biliscriptCore.auth.queryFolderPreview($id, $kind).then(JSON.stringify)",
+            "收藏预览加载失败，请检查网络连接后刷新。"
+        )
+    }
     register("queryWatchHistory") { args ->
         val query = when {
             args.length() == 0 || args.isNull(0) -> JSONObject()
@@ -110,7 +118,7 @@ internal fun parsePersonalLibraryPage(payload: JSONObject): PersonalLibraryPage 
                     title = title.ifEmpty { bvid.ifEmpty { "av$aid" } },
                     author = row.optString("author").trim(),
                     durationSec = row.optInt("durationSec", 0).coerceAtLeast(0),
-                    coverUrl = null,
+                    coverUrl = row.optNullableString("coverUrl"),
                     input = input,
                     extraMeta = sourceLabel
                 )
@@ -172,6 +180,7 @@ internal fun parseWatchHistoryPage(payload: JSONObject): WatchHistoryPage {
                     author = author,
                     durationSec = durationSec,
                     progressSec = progressSec,
+                    coverUrl = row.optNullableString("coverUrl"),
                     viewAtSec = viewAtSec,
                     input = input,
                     partTitle = partTitle

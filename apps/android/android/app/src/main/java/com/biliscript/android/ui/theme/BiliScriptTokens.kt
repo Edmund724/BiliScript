@@ -42,6 +42,8 @@ internal data class BiliScriptColors(
 ) {
     val divider: Color
         get() = border.copy(alpha = (border.alpha * 0.78f).coerceAtLeast(0.06f))
+    val coverBadge: Color get() = scrim.copy(alpha = 0.78f)
+    val onCoverBadge: Color get() = Color.White
 }
 
 internal val FlymeLightColors = BiliScriptColors(

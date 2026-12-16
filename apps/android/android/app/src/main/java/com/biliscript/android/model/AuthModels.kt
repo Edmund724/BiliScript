@@ -65,7 +65,8 @@ internal data class WatchHistoryItem(
     val progressSec: Int?,
     val viewAtSec: Long,
     val input: String,
-    val partTitle: String? = null
+    val partTitle: String? = null,
+    val coverUrl: String? = null
 )
 
 @Immutable

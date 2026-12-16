@@ -322,6 +322,7 @@ internal fun WatchLaterContent(
                                         title = item.title,
                                         author = item.author,
                                         durationSec = item.durationSec,
+                                        coverUrl = item.coverUrl,
                                         onClick = { onOpenVideo(item.input) },
                                         modifier = Modifier.testTag("watch_later_item_${item.bvid}")
                                     )

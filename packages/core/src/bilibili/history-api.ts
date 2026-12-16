@@ -19,6 +19,7 @@ export interface BiliWatchHistoryCursor {
 
 export interface BiliWatchHistoryItem {
   bvid: string;
+  coverUrl?: string;
   aid?: number;
   epId?: number;
   cid?: number;
@@ -118,7 +119,8 @@ function mapHistoryEntry(entry: Record<string, unknown>): BiliWatchHistoryItem |
   const cid = posInt(history.cid ?? entry.cid);
   const authorMid = posInt(entry.author_mid);
   const durationSec = nonNegInt(entry.duration);
-  const progressSec = posInt(entry.progress);
+  const progressSec = entry.progress === -1 ? durationSec || undefined : posInt(entry.progress);
+  const coverUrl = typeof entry.cover === "string" ? entry.cover.trim() : "";
   const viewAt = nonNegInt(entry.view_at);
   const partTitle = String(history.part ?? "").trim();
 
@@ -137,6 +139,7 @@ function mapHistoryEntry(entry: Record<string, unknown>): BiliWatchHistoryItem |
       ...(aid !== undefined ? { aid } : {}),
       ...(cid !== undefined ? { cid } : {}),
       business: "archive",
+      ...(coverUrl ? { coverUrl } : {}),
       title: rawTitle,
       author,
       ...(authorMid !== undefined ? { authorMid } : {}),
@@ -165,6 +168,7 @@ function mapHistoryEntry(entry: Record<string, unknown>): BiliWatchHistoryItem |
     ...(epId !== undefined ? { epId } : {}),
     ...(cid !== undefined ? { cid } : {}),
     business: "pgc",
+    ...(coverUrl ? { coverUrl } : {}),
     title,
     author,
     ...(authorMid !== undefined ? { authorMid } : {}),

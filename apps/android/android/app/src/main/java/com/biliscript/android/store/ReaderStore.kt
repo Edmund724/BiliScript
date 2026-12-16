@@ -20,6 +20,7 @@ import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.PersonalFolderItem
+import com.biliscript.android.model.PersonalLibraryItem
 import com.biliscript.android.model.PersonalLibraryPage
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderInput
@@ -387,6 +388,11 @@ internal class ReaderStore(
             JSONArray().put(JSONObject().put("source", "folders"))
         )
         parsePersonalFolders(JSONObject(raw))
+    }
+
+    suspend fun queryFolderPreview(folder: PersonalFolderItem): Result<List<PersonalLibraryItem>> = safeCall {
+        val raw = host.dispatch("queryFolderPreview", JSONArray().put(folder.id).put(folder.kind))
+        parsePersonalLibraryPage(JSONObject(raw)).items
     }
 
     suspend fun queryPersonalLibraryPage(

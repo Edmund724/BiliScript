@@ -23,6 +23,7 @@ describe("queryBiliWatchHistory", () => {
               author_name: "硬核讲师",
               author_mid: 12345,
               duration: 620,
+              cover: "https://i0.hdslb.com/video.jpg",
               progress: 145,
               view_at: 1710000900,
               history: {
@@ -50,6 +51,7 @@ describe("queryBiliWatchHistory", () => {
               show_title: "第1话 冒险的终点",
               author_name: "哔哩哔哩番剧",
               duration: 1440,
+              cover: "//i0.hdslb.com/episode.jpg",
               progress: 300,
               view_at: 1710000700,
               uri: "https://www.bilibili.com/bangumi/play/ep778899",
@@ -142,6 +144,7 @@ describe("queryBiliWatchHistory", () => {
         author: "硬核讲师",
         authorMid: 12345,
         durationSec: 620,
+        coverUrl: "https://i0.hdslb.com/video.jpg",
         progressSec: 145,
         viewAt: 1710000900,
         partTitle: "第一章",
@@ -155,6 +158,7 @@ describe("queryBiliWatchHistory", () => {
         title: "无 BV 仅有 av 的老视频",
         author: "复古作者",
         durationSec: 180,
+        progressSec: 180,
         viewAt: 1710000800,
         input: "https://www.bilibili.com/video/av223344"
       },
@@ -166,6 +170,7 @@ describe("queryBiliWatchHistory", () => {
         title: "葬送的芙莉莲 · 第1话 冒险的终点",
         author: "哔哩哔哩番剧",
         durationSec: 1440,
+        coverUrl: "//i0.hdslb.com/episode.jpg",
         progressSec: 300,
         viewAt: 1710000700,
         input: "https://www.bilibili.com/bangumi/play/ep778899"

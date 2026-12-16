@@ -1,6 +1,8 @@
 import {
   BILI_LOGIN_REQUIRED_ERROR,
   queryBiliCollections,
+  queryBiliFolderPreview,
+  type CollectionFolderKind,
   type CollectionsQueryResult
 } from "@biliscript/core/bilibili/collections-api";
 import {
@@ -341,6 +343,7 @@ export function createBiliAuthService(
     signUrl,
     probeAccount,
     queryPersonalLibrary,
+    queryFolderPreview: (id: string, kind: CollectionFolderKind) => queryBiliFolderPreview(transport, id, kind),
     queryWatchHistory
   };
 }

@@ -341,7 +341,7 @@ it("probeAccount 返回身份并在匿名态仍缓存 WBI 密钥，collections.q
           code: 0,
           data: {
             list: [
-              { bvid: "BV1aA1111111", aid: 1, title: "Kotlin 协程深入", owner: { name: "UP甲" }, duration: 615, state: 0 },
+              { bvid: "BV1aA1111111", aid: 1, title: "Kotlin 协程深入", pic: "//i0.hdslb.com/later.jpg", owner: { name: "UP甲" }, duration: 615, state: 0 },
               { bvid: "BV1bB2222222", aid: 2, title: "摄影布光基础", owner: { name: "UP乙" }, duration: 420, state: 0 },
               { bvid: "BV1cC3333333", aid: 3, title: "Kotlin Compose 布局", owner: { name: "UP丙" }, duration: 300, state: 0 }
             ]
@@ -426,6 +426,7 @@ it("probeAccount 返回身份并在匿名态仍缓存 WBI 密钥，collections.q
     pageSize: 1
   });
   expect(watchlater.totalCount).toBe(2);
+  expect(watchlater.items[0]?.coverUrl).toBe("//i0.hdslb.com/later.jpg");
   expect(watchlater.hasMore).toBe(true);
   expect(watchlater.items.map(item => item.bvid)).toEqual(["BV1aA1111111"]);
 
@@ -450,4 +451,32 @@ it("probeAccount 返回身份并在匿名态仍缓存 WBI 密钥，collections.q
     keyword: "分布式"
   });
   expect(seasonItems.items.map(item => item.bvid)).toEqual(["BV1fF6666666"]);
+});
+
+it("目录预览只请求对应首页，按原顺序展示前三个有效的不同视频", async () => {
+  const { http, requestedUrls } = createWorkerHarness(() => ({
+    body: JSON.stringify({
+      code: 0,
+      data: {
+        has_more: true,
+        medias: [
+          { bvid: "BV1aA1111111", title: "已失效视频" },
+          { bvid: "BV1bB2222222", title: "乙", cover: "//i0.hdslb.com/b.jpg" },
+          { bvid: "BV1bB2222222", title: "重复" },
+          { bvid: "BV1cC3333333", title: "丙" },
+          { bvid: "BV1dD4444444", title: "丁" },
+          { bvid: "BV1eE5555555", title: "戊" }
+        ]
+      }
+    })
+  }));
+  const auth = createBiliAuthService(http);
+  const folder = await auth.queryFolderPreview("102", "collected_folder");
+  const season = await auth.queryFolderPreview("203", "collected_season");
+  expect(folder.items.map(item => item.title)).toEqual(["乙", "丙", "丁"]);
+  expect(season.items[0]?.coverUrl).toBe("//i0.hdslb.com/b.jpg");
+  expect(requestedUrls).toEqual([
+    expect.stringContaining("/fav/resource/list?media_id=102&pn=1"),
+    expect.stringContaining("/fav/season/list?season_id=203&pn=1")
+  ]);
 });

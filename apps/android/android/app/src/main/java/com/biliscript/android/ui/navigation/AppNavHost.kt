@@ -321,6 +321,7 @@ internal fun AppNavHost(
                 onOpenFavorites = {
                     navController.navigate(FavoritesRoute) {
                         launchSingleTop = true
+                        restoreState = true
                     }
                 },
                 onOpenWatchLater = {
@@ -357,6 +358,7 @@ internal fun AppNavHost(
                 store = store,
                 onBack = { navController.popBackStack() },
                 onOpenVideo = { input ->
+                    navController.popBackStack<FavoritesRoute>(inclusive = true, saveState = true)
                     navigateBackToHomeAndChat(input = input)
                 },
                 onOpenAuthLogin = {
