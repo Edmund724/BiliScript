@@ -1,3 +1,4 @@
+import { createAbortError, isPlainObject } from "./shared.mjs";
 import { SUPPORTED_MCP_PROTOCOL_VERSIONS } from "./constants.mjs";
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 15000;
@@ -5,51 +6,14 @@ const DEFAULT_CALL_TIMEOUT_MS = 60000;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const MAX_TOOL_LIST_PAGES = 20;
 
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function createAbortError(signal) {
-  const reason = signal?.reason;
-  if (reason instanceof Error) {
-    reason.aborted = true;
-    return reason;
-  }
-  const error = new Error(typeof reason === "string" && reason ? reason : "请求已取消");
-  error.name = "AbortError";
-  error.aborted = true;
-  return error;
-}
-
 function createLinkedSignal(timeoutMs, externalSignal) {
   const controller = new AbortController();
-  let timedOut = false;
-  const onExternalAbort = () => {
-    controller.abort(createAbortError(externalSignal));
-  };
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      controller.abort(createAbortError(externalSignal));
-    } else {
-      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
-    }
-  }
-  const timer = timeoutMs > 0
-    ? setTimeout(() => {
-        timedOut = true;
-        controller.abort(new Error(`MCP HTTP 请求超时（${timeoutMs}ms）`));
-      }, timeoutMs)
-    : null;
-  timer?.unref?.();
-  return {
-    signal: controller.signal,
-    controller,
-    didTimeout: () => timedOut,
-    cleanup: () => {
-      if (timer) clearTimeout(timer);
-      if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
-    }
-  };
+  const signals = [controller.signal];
+  if (externalSignal) signals.push(externalSignal);
+  const timeout = timeoutMs > 0 ? AbortSignal.timeout(Math.trunc(timeoutMs)) : null;
+  if (timeout) signals.push(timeout);
+  const signal = AbortSignal.any(signals);
+  return { signal, controller, didTimeout: () => timeout?.aborted && signal.reason === timeout.reason };
 }
 
 async function readBoundedText(response, maxBytes = MAX_RESPONSE_BYTES) {
@@ -206,20 +170,10 @@ export function createHttpMcpClient(
   };
 
   const rejectSsePending = (message) => {
-    for (const [id, entry] of ssePending) {
-      ssePending.delete(id);
-      if (entry.timer) clearTimeout(entry.timer);
-      if (entry.signal && entry.onAbort) {
-        entry.signal.removeEventListener("abort", entry.onAbort);
-      }
-      entry.reject(new Error(message));
-    }
+    for (const entry of ssePending.values()) entry.reject(new Error(message));
   };
 
   const postCancellationBestEffort = (targetUrl, requestId, reason) => {
-    const cancelController = new AbortController();
-    const timer = setTimeout(() => cancelController.abort(), 1500);
-    timer.unref?.();
     void fetchImpl(targetUrl, {
       method: "POST",
       headers: buildHeaders({
@@ -231,11 +185,10 @@ export function createHttpMcpClient(
         method: "notifications/cancelled",
         params: { requestId, reason }
       }),
-      signal: cancelController.signal
+      signal: AbortSignal.timeout(1500)
     })
       .then((res) => res.body?.cancel?.().catch(() => {}))
-      .catch(() => {})
-      .finally(() => clearTimeout(timer));
+      .catch(() => {});
   };
 
   const postStreamable = async (payload, { expectResponse = true, timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS, signal } = {}) => {
@@ -323,7 +276,6 @@ export function createHttpMcpClient(
       throw error;
     } finally {
       activeControllers.delete(linked.controller);
-      linked.cleanup();
     }
   };
 
@@ -477,18 +429,20 @@ export function createHttpMcpClient(
           signal: linked.signal
         });
         await res.body?.cancel?.().catch(() => {});
-      } finally {
-        linked.cleanup();
+      } catch (error) {
+        if (signal?.aborted) throw createAbortError(signal);
+        if (linked.didTimeout()) throw new Error(`MCP HTTP 请求超时（${Math.min(timeoutMs, 5000)}ms）`);
+        throw error;
       }
       return null;
     }
 
     return new Promise((resolve, reject) => {
       let settled = false;
+      const postLinked = createLinkedSignal(timeoutMs, signal);
       const cleanup = () => {
         ssePending.delete(id);
-        if (timer) clearTimeout(timer);
-        if (signal) signal.removeEventListener("abort", onAbort);
+        postLinked.signal.removeEventListener("abort", onAbort);
       };
       const finishResolve = (value) => {
         if (settled) return;
@@ -504,29 +458,16 @@ export function createHttpMcpClient(
       };
       const onAbort = () => {
         if (settled) return;
-        postCancellationBestEffort(sseEndpointUrl, id, "cancelled");
-        finishReject(createAbortError(signal));
+        if (signal?.aborted) {
+          postCancellationBestEffort(sseEndpointUrl, id, "cancelled");
+          finishReject(createAbortError(signal));
+        } else if (postLinked.didTimeout()) {
+          postCancellationBestEffort(sseEndpointUrl, id, "timeout");
+          finishReject(new Error(`MCP SSE 请求超时（${method}，${timeoutMs}ms）`));
+        }
       };
-      const timer = timeoutMs > 0
-        ? setTimeout(() => {
-            if (settled) return;
-            postCancellationBestEffort(sseEndpointUrl, id, "timeout");
-            finishReject(new Error(`MCP SSE 请求超时（${method}，${timeoutMs}ms）`));
-          }, timeoutMs)
-        : null;
-      timer?.unref?.();
-      if (signal) {
-        signal.addEventListener("abort", onAbort, { once: true });
-      }
-      ssePending.set(id, {
-        resolve: finishResolve,
-        reject: finishReject,
-        timer,
-        signal,
-        onAbort
-      });
-
-      const postLinked = createLinkedSignal(timeoutMs, signal);
+      postLinked.signal.addEventListener("abort", onAbort, { once: true });
+      ssePending.set(id, { resolve: finishResolve, reject: finishReject });
       activeControllers.add(postLinked.controller);
       void fetchImpl(sseEndpointUrl, {
         method: "POST",
@@ -571,7 +512,6 @@ export function createHttpMcpClient(
         })
         .finally(() => {
           activeControllers.delete(postLinked.controller);
-          postLinked.cleanup();
         });
     });
   };
@@ -736,19 +676,14 @@ export function createHttpMcpClient(
     if (mode === "streamable" && sessionId) {
       const closingSessionId = sessionId;
       sessionId = null;
-      const deleteController = new AbortController();
-      const timer = setTimeout(() => deleteController.abort(), 1500);
-      timer.unref?.();
       try {
         const res = await fetchImpl(serverConfig.url, {
           method: "DELETE",
           headers: buildHeaders({ "mcp-session-id": closingSessionId }),
-          signal: deleteController.signal
+          signal: AbortSignal.timeout(1500)
         });
         await res.body?.cancel?.().catch(() => {});
       } catch {
-      } finally {
-        clearTimeout(timer);
       }
     }
   };

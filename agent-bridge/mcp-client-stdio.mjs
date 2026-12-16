@@ -1,3 +1,4 @@
+import { createAbortError, isPlainObject } from "./shared.mjs";
 import { spawn } from "node:child_process";
 import { SUPPORTED_MCP_PROTOCOL_VERSIONS } from "./constants.mjs";
 
@@ -7,22 +8,6 @@ const DEFAULT_KILL_GRACE_MS = 1200;
 const MAX_STDOUT_BUFFER_BYTES = 8 * 1024 * 1024;
 const MAX_STDERR_TAIL_BYTES = 4096;
 const MAX_TOOL_LIST_PAGES = 20;
-
-function createAbortError(signal) {
-  const reason = signal?.reason;
-  if (reason instanceof Error) {
-    reason.aborted = true;
-    return reason;
-  }
-  const error = new Error(typeof reason === "string" && reason ? reason : "请求已取消");
-  error.name = "AbortError";
-  error.aborted = true;
-  return error;
-}
-
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function forceKillProcessTree(child) {
   const pid = child?.pid;

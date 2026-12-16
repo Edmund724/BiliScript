@@ -193,6 +193,21 @@ import { randomBytes as randomBytes6 } from "node:crypto";
 import { createHash as createHash3, randomBytes as randomBytes4 } from "node:crypto";
 import http2 from "node:http";
 
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function createAbortError(signal) {
+  const reason = signal?.reason;
+  if (reason instanceof Error) {
+    reason.aborted = true;
+    return reason;
+  }
+  const error = new Error(typeof reason === "string" && reason ? reason : "\u8BF7\u6C42\u5DF2\u53D6\u6D88");
+  error.name = "AbortError";
+  error.aborted = true;
+  return error;
+}
+
 import { lookup as dnsLookupCallback } from "node:dns";
 import { lookup as dnsLookupAsync } from "node:dns/promises";
 import http from "node:http";
@@ -243,17 +258,6 @@ var ALLOWED_TEXT_CONTENT_TYPES = [
 ];
 var YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 var BVID_RE = /^BV[0-9A-Za-z]{10}$/;
-function createAbortError(signal) {
-  const reason = signal?.reason;
-  if (reason instanceof Error) {
-    reason.aborted = true;
-    return reason;
-  }
-  const error = new Error(typeof reason === "string" && reason ? reason : "\u8BF7\u6C42\u5DF2\u53D6\u6D88");
-  error.name = "AbortError";
-  error.aborted = true;
-  return error;
-}
 function parseIpv4ToInt(ip) {
   const parts = ip.split(".");
   if (parts.length !== 4) return null;
@@ -1208,47 +1212,14 @@ var DEFAULT_CONNECT_TIMEOUT_MS = 15e3;
 var DEFAULT_CALL_TIMEOUT_MS = 6e4;
 var MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 var MAX_TOOL_LIST_PAGES = 20;
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-function createAbortError2(signal) {
-  const reason = signal?.reason;
-  if (reason instanceof Error) {
-    reason.aborted = true;
-    return reason;
-  }
-  const error = new Error(typeof reason === "string" && reason ? reason : "\u8BF7\u6C42\u5DF2\u53D6\u6D88");
-  error.name = "AbortError";
-  error.aborted = true;
-  return error;
-}
 function createLinkedSignal(timeoutMs, externalSignal) {
   const controller = new AbortController();
-  let timedOut = false;
-  const onExternalAbort = () => {
-    controller.abort(createAbortError2(externalSignal));
-  };
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      controller.abort(createAbortError2(externalSignal));
-    } else {
-      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
-    }
-  }
-  const timer = timeoutMs > 0 ? setTimeout(() => {
-    timedOut = true;
-    controller.abort(new Error(`MCP HTTP \u8BF7\u6C42\u8D85\u65F6\uFF08${timeoutMs}ms\uFF09`));
-  }, timeoutMs) : null;
-  timer?.unref?.();
-  return {
-    signal: controller.signal,
-    controller,
-    didTimeout: () => timedOut,
-    cleanup: () => {
-      if (timer) clearTimeout(timer);
-      if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
-    }
-  };
+  const signals = [controller.signal];
+  if (externalSignal) signals.push(externalSignal);
+  const timeout = timeoutMs > 0 ? AbortSignal.timeout(Math.trunc(timeoutMs)) : null;
+  if (timeout) signals.push(timeout);
+  const signal = AbortSignal.any(signals);
+  return { signal, controller, didTimeout: () => timeout?.aborted && signal.reason === timeout.reason };
 }
 async function readBoundedText(response, maxBytes = MAX_RESPONSE_BYTES) {
   if (!response.body) {
@@ -1397,19 +1368,9 @@ function createHttpMcpClient(serverConfig, {
     return headers;
   };
   const rejectSsePending = (message) => {
-    for (const [id, entry] of ssePending) {
-      ssePending.delete(id);
-      if (entry.timer) clearTimeout(entry.timer);
-      if (entry.signal && entry.onAbort) {
-        entry.signal.removeEventListener("abort", entry.onAbort);
-      }
-      entry.reject(new Error(message));
-    }
+    for (const entry of ssePending.values()) entry.reject(new Error(message));
   };
   const postCancellationBestEffort = (targetUrl, requestId, reason) => {
-    const cancelController = new AbortController();
-    const timer = setTimeout(() => cancelController.abort(), 1500);
-    timer.unref?.();
     void fetchImpl(targetUrl, {
       method: "POST",
       headers: buildHeaders({
@@ -1421,13 +1382,13 @@ function createHttpMcpClient(serverConfig, {
         method: "notifications/cancelled",
         params: { requestId, reason }
       }),
-      signal: cancelController.signal
+      signal: AbortSignal.timeout(1500)
     }).then((res) => res.body?.cancel?.().catch(() => {
     })).catch(() => {
-    }).finally(() => clearTimeout(timer));
+    });
   };
   const postStreamable = async (payload, { expectResponse = true, timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS, signal } = {}) => {
-    if (signal?.aborted) throw createAbortError2(signal);
+    if (signal?.aborted) throw createAbortError(signal);
     const linked = createLinkedSignal(timeoutMs, signal);
     activeControllers.add(linked.controller);
     try {
@@ -1504,7 +1465,7 @@ function createHttpMcpClient(serverConfig, {
         );
       }
       if (signal?.aborted) {
-        throw createAbortError2(signal);
+        throw createAbortError(signal);
       }
       if (linked.didTimeout()) {
         throw new Error(`MCP HTTP \u8BF7\u6C42\u8D85\u65F6\uFF08${payload.method}\uFF0C${timeoutMs}ms\uFF09`);
@@ -1512,11 +1473,10 @@ function createHttpMcpClient(serverConfig, {
       throw error;
     } finally {
       activeControllers.delete(linked.controller);
-      linked.cleanup();
     }
   };
   const openLegacySseStream = async ({ timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS, signal } = {}) => {
-    if (signal?.aborted) throw createAbortError2(signal);
+    if (signal?.aborted) throw createAbortError(signal);
     const baseOrigin = new URL(serverConfig.url).origin;
     const streamController = new AbortController();
     sseStreamController = streamController;
@@ -1540,7 +1500,7 @@ function createHttpMcpClient(serverConfig, {
     const onAbort = () => {
       if (!endpointResolved) {
         streamController.abort();
-        rejectEndpoint(createAbortError2(signal));
+        rejectEndpoint(createAbortError(signal));
       }
     };
     if (signal) {
@@ -1637,7 +1597,7 @@ function createHttpMcpClient(serverConfig, {
     return endpointPromise;
   };
   const sendLegacySseRequest = async (method, params, { expectResponse = true, timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS, signal } = {}) => {
-    if (signal?.aborted) throw createAbortError2(signal);
+    if (signal?.aborted) throw createAbortError(signal);
     if (!sseEndpointUrl) throw new Error("MCP SSE \u901A\u9053\u5C1A\u672A\u5C31\u7EEA");
     const id = expectResponse ? nextId++ : void 0;
     const payload = {
@@ -1657,17 +1617,19 @@ function createHttpMcpClient(serverConfig, {
         });
         await res.body?.cancel?.().catch(() => {
         });
-      } finally {
-        linked.cleanup();
+      } catch (error) {
+        if (signal?.aborted) throw createAbortError(signal);
+        if (linked.didTimeout()) throw new Error(`MCP HTTP \u8BF7\u6C42\u8D85\u65F6\uFF08${Math.min(timeoutMs, 5e3)}ms\uFF09`);
+        throw error;
       }
       return null;
     }
     return new Promise((resolve, reject) => {
       let settled = false;
+      const postLinked = createLinkedSignal(timeoutMs, signal);
       const cleanup = () => {
         ssePending.delete(id);
-        if (timer) clearTimeout(timer);
-        if (signal) signal.removeEventListener("abort", onAbort);
+        postLinked.signal.removeEventListener("abort", onAbort);
       };
       const finishResolve = (value) => {
         if (settled) return;
@@ -1683,26 +1645,16 @@ function createHttpMcpClient(serverConfig, {
       };
       const onAbort = () => {
         if (settled) return;
-        postCancellationBestEffort(sseEndpointUrl, id, "cancelled");
-        finishReject(createAbortError2(signal));
+        if (signal?.aborted) {
+          postCancellationBestEffort(sseEndpointUrl, id, "cancelled");
+          finishReject(createAbortError(signal));
+        } else if (postLinked.didTimeout()) {
+          postCancellationBestEffort(sseEndpointUrl, id, "timeout");
+          finishReject(new Error(`MCP SSE \u8BF7\u6C42\u8D85\u65F6\uFF08${method}\uFF0C${timeoutMs}ms\uFF09`));
+        }
       };
-      const timer = timeoutMs > 0 ? setTimeout(() => {
-        if (settled) return;
-        postCancellationBestEffort(sseEndpointUrl, id, "timeout");
-        finishReject(new Error(`MCP SSE \u8BF7\u6C42\u8D85\u65F6\uFF08${method}\uFF0C${timeoutMs}ms\uFF09`));
-      }, timeoutMs) : null;
-      timer?.unref?.();
-      if (signal) {
-        signal.addEventListener("abort", onAbort, { once: true });
-      }
-      ssePending.set(id, {
-        resolve: finishResolve,
-        reject: finishReject,
-        timer,
-        signal,
-        onAbort
-      });
-      const postLinked = createLinkedSignal(timeoutMs, signal);
+      postLinked.signal.addEventListener("abort", onAbort, { once: true });
+      ssePending.set(id, { resolve: finishResolve, reject: finishReject });
       activeControllers.add(postLinked.controller);
       void fetchImpl(sseEndpointUrl, {
         method: "POST",
@@ -1742,11 +1694,10 @@ function createHttpMcpClient(serverConfig, {
         }
       }).catch((error) => {
         if (!settled) {
-          finishReject(signal?.aborted ? createAbortError2(signal) : error);
+          finishReject(signal?.aborted ? createAbortError(signal) : error);
         }
       }).finally(() => {
         activeControllers.delete(postLinked.controller);
-        postLinked.cleanup();
       });
     });
   };
@@ -1901,20 +1852,15 @@ function createHttpMcpClient(serverConfig, {
     if (mode === "streamable" && sessionId) {
       const closingSessionId = sessionId;
       sessionId = null;
-      const deleteController = new AbortController();
-      const timer = setTimeout(() => deleteController.abort(), 1500);
-      timer.unref?.();
       try {
         const res = await fetchImpl(serverConfig.url, {
           method: "DELETE",
           headers: buildHeaders({ "mcp-session-id": closingSessionId }),
-          signal: deleteController.signal
+          signal: AbortSignal.timeout(1500)
         });
         await res.body?.cancel?.().catch(() => {
         });
       } catch {
-      } finally {
-        clearTimeout(timer);
       }
     }
   };
@@ -1940,20 +1886,6 @@ var DEFAULT_KILL_GRACE_MS = 1200;
 var MAX_STDOUT_BUFFER_BYTES = 8 * 1024 * 1024;
 var MAX_STDERR_TAIL_BYTES = 4096;
 var MAX_TOOL_LIST_PAGES2 = 20;
-function createAbortError3(signal) {
-  const reason = signal?.reason;
-  if (reason instanceof Error) {
-    reason.aborted = true;
-    return reason;
-  }
-  const error = new Error(typeof reason === "string" && reason ? reason : "\u8BF7\u6C42\u5DF2\u53D6\u6D88");
-  error.name = "AbortError";
-  error.aborted = true;
-  return error;
-}
-function isPlainObject2(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function forceKillProcessTree(child) {
   const pid = child?.pid;
   if (!pid) return Promise.resolve();
@@ -2091,7 +2023,7 @@ function createStdioMcpClient(serverConfig, {
   };
   const sendRequest = (method, params, { timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS2, signal } = {}) => {
     if (signal?.aborted) {
-      return Promise.reject(createAbortError3(signal));
+      return Promise.reject(createAbortError(signal));
     }
     if (!child || child.exitCode !== null || child.signalCode !== null) {
       return Promise.reject(new Error("MCP stdio \u5B50\u8FDB\u7A0B\u672A\u8FD0\u884C"));
@@ -2109,7 +2041,7 @@ function createStdioMcpClient(serverConfig, {
         settled = true;
         cleanup();
         sendNotification("notifications/cancelled", { requestId: id, reason: "cancelled" });
-        reject(createAbortError3(signal));
+        reject(createAbortError(signal));
       };
       const timer = timeoutMs > 0 ? setTimeout(() => {
         if (settled) return;
@@ -2164,7 +2096,7 @@ function createStdioMcpClient(serverConfig, {
     } catch {
       return;
     }
-    if (!isPlainObject2(parsed)) return;
+    if (!isPlainObject(parsed)) return;
     if (!Object.prototype.hasOwnProperty.call(parsed, "id") || parsed.id === null || parsed.id === void 0) {
       return;
     }
@@ -2180,7 +2112,7 @@ function createStdioMcpClient(serverConfig, {
     entry.resolve(parsed.result);
   };
   const spawnAndInitialize = async ({ timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS2, signal } = {}) => {
-    if (signal?.aborted) throw createAbortError3(signal);
+    if (signal?.aborted) throw createAbortError(signal);
     const mergedEnv = serverConfig.env ? { ...process.env, ...serverConfig.env } : { ...process.env };
     const spawned = spawn(serverConfig.command, serverConfig.args || [], {
       cwd: serverConfig.cwd,
@@ -2238,12 +2170,12 @@ function createStdioMcpClient(serverConfig, {
         },
         { timeoutMs, signal }
       );
-      if (isPlainObject2(initResult)) {
+      if (isPlainObject(initResult)) {
         if (typeof initResult.protocolVersion === "string" && initResult.protocolVersion.trim()) {
           protocolVersion = initResult.protocolVersion.trim();
         }
-        serverInfo = isPlainObject2(initResult.serverInfo) ? initResult.serverInfo : null;
-        capabilities = isPlainObject2(initResult.capabilities) ? initResult.capabilities : {};
+        serverInfo = isPlainObject(initResult.serverInfo) ? initResult.serverInfo : null;
+        capabilities = isPlainObject(initResult.capabilities) ? initResult.capabilities : {};
       }
       sendNotification("notifications/initialized");
       connected = true;
@@ -2305,7 +2237,7 @@ function createStdioMcpClient(serverConfig, {
       "tools/call",
       {
         name: name2,
-        arguments: isPlainObject2(args) ? args : {}
+        arguments: isPlainObject(args) ? args : {}
       },
       { timeoutMs, signal }
     );
@@ -2352,9 +2284,6 @@ var MAX_SERVER_NAME_LENGTH = 128;
 var MAX_SERVER_COUNT = 128;
 var FORBIDDEN_SERVER_NAMES =  new Set(["__proto__", "constructor", "prototype"]);
 var SENSITIVE_HEADER_RE = /(?:auth|token|key|secret|cookie|pass|pwd|bearer|cred|session|signature)/i;
-function isPlainObject3(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function mcpServersConfigPath(customPath) {
   const trimmed = typeof customPath === "string" ? customPath.trim() : "";
   if (trimmed) return path2.resolve(trimmed);
@@ -2375,7 +2304,7 @@ function isSensitiveHeaderName(name2) {
 }
 function normalizeStringMap(raw, fieldLabel, existingMap, { maskAll = false, maskPredicate = null } = {}) {
   if (raw === void 0 || raw === null) return void 0;
-  if (!isPlainObject3(raw)) {
+  if (!isPlainObject(raw)) {
     throw new Error(`${fieldLabel} \u5FC5\u987B\u662F\u952E\u503C\u5BF9\u5BF9\u8C61`);
   }
   const result = {};
@@ -2436,7 +2365,7 @@ function detectTransport(raw) {
   throw new Error("\u670D\u52A1\u914D\u7F6E\u5FC5\u987B\u63D0\u4F9B command\uFF08stdio\uFF09\u6216 url\uFF08http/sse\uFF09");
 }
 function normalizeServerEntry(raw, existing = null) {
-  if (!isPlainObject3(raw)) {
+  if (!isPlainObject(raw)) {
     throw new Error("\u670D\u52A1\u914D\u7F6E\u5FC5\u987B\u662F\u5BF9\u8C61");
   }
   const transport = detectTransport(raw);
@@ -2615,11 +2544,11 @@ function parseRawConfigObject(raw, existingServers = {}) {
       throw new Error("mcpServers JSON \u89E3\u6790\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u8BED\u6CD5");
     }
   }
-  if (!isPlainObject3(root)) {
+  if (!isPlainObject(root)) {
     throw new Error("\u914D\u7F6E\u9876\u5C42\u5FC5\u987B\u662F JSON \u5BF9\u8C61");
   }
   const sourceMap = Object.prototype.hasOwnProperty.call(root, "mcpServers") ? root.mcpServers : root;
-  if (!isPlainObject3(sourceMap)) {
+  if (!isPlainObject(sourceMap)) {
     throw new Error("mcpServers \u5B57\u6BB5\u5FC5\u987B\u662F\u5BF9\u8C61\u6620\u5C04");
   }
   const entries = Object.entries(sourceMap);
@@ -2794,9 +2723,6 @@ function createMcpConfigStore({ configPath } = {}) {
 var DEFAULT_SERVER_IDLE_MS = 3 * 60 * 1e3;
 var DEFAULT_CALL_TIMEOUT_MS3 = 6e4;
 var MAX_CALL_TIMEOUT_MS = 3e5;
-function isPlainObject4(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function hashConfigEntry(entry) {
   return createHash("sha256").update(JSON.stringify(entry)).digest("hex");
 }
@@ -2823,7 +2749,7 @@ function buildQualifiedMcpToolName(serverName, toolName, usedNames =  new Set())
   return candidate;
 }
 function normalizeToolAnnotations(raw) {
-  const source = isPlainObject4(raw) ? raw : {};
+  const source = isPlainObject(raw) ? raw : {};
   const annotations = {
     readOnlyHint: source.readOnlyHint === true
   };
@@ -2842,7 +2768,7 @@ function normalizeToolAnnotations(raw) {
   return annotations;
 }
 function normalizeInputSchema(raw) {
-  if (isPlainObject4(raw)) {
+  if (isPlainObject(raw)) {
     return raw;
   }
   return { type: "object", properties: {} };
@@ -3171,7 +3097,7 @@ function createMcpHub({
         ...entry.error ? { error: entry.error } : {}
       });
       for (const rawTool of entry.tools) {
-        if (!isPlainObject4(rawTool) || typeof rawTool.name !== "string" || !rawTool.name.trim()) {
+        if (!isPlainObject(rawTool) || typeof rawTool.name !== "string" || !rawTool.name.trim()) {
           continue;
         }
         const toolName = rawTool.name.trim();
@@ -3227,7 +3153,7 @@ function createMcpHub({
       throw new Error(`MCP \u670D\u52A1 ${serverName} \u5F53\u524D\u5DF2\u505C\u7528`);
     }
     const timeoutMs = clampTimeoutMs(options.timeoutMs, entry.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS3);
-    const args = isPlainObject4(options.arguments) ? options.arguments : {};
+    const args = isPlainObject(options.arguments) ? options.arguments : {};
     const startedAt = Date.now();
     activeCalls += 1;
     let runtime = null;
@@ -5868,9 +5794,6 @@ var OPEN_VIDEO_MCP_ANNOTATIONS = {
 var VALID_COLLECTIONS_SOURCES =  new Set(["watchlater", "folders", "folder", "all"]);
 var VALID_COLLECTIONS_ORDERS =  new Set(["mtime", "pubtime", "view"]);
 var DSH_UNSUPPORTED_SCHEMA_KEYS =  new Set(["minimum", "maximum", "minItems", "maxItems"]);
-function isPlainObject5(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function assertAllowedKeys(obj, allowedKeys, context) {
   for (const key of Object.keys(obj)) {
     if (!allowedKeys.has(key)) {
@@ -6112,7 +6035,7 @@ function projectDshSchemaNode(node) {
   if (Array.isArray(node)) {
     return node.map((item) => projectDshSchemaNode(item));
   }
-  if (!isPlainObject5(node)) {
+  if (!isPlainObject(node)) {
     return node;
   }
   const projected = {};
@@ -6422,7 +6345,7 @@ function validateBridgeToolArgs(name2, rawArgs, {
   invalidArgsMessage = void 0
 } = {}) {
   const args = rawArgs === void 0 ? {} : rawArgs;
-  if (!isPlainObject5(args)) {
+  if (!isPlainObject(args)) {
     throw new McpParamError(invalidArgsMessage || `${name2} \u53C2\u6570\u5FC5\u987B\u662F\u5BF9\u8C61`);
   }
   const tool = BRIDGE_TOOL_BY_NAME.get(name2);

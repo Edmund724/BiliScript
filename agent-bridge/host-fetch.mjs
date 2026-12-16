@@ -1,3 +1,4 @@
+import { createAbortError } from "./shared.mjs";
 import { lookup as dnsLookupCallback } from "node:dns";
 import { lookup as dnsLookupAsync } from "node:dns/promises";
 import http from "node:http";
@@ -53,18 +54,6 @@ const ALLOWED_TEXT_CONTENT_TYPES = [
 
 const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const BVID_RE = /^BV[0-9A-Za-z]{10}$/;
-
-function createAbortError(signal) {
-  const reason = signal?.reason;
-  if (reason instanceof Error) {
-    reason.aborted = true;
-    return reason;
-  }
-  const error = new Error(typeof reason === "string" && reason ? reason : "请求已取消");
-  error.name = "AbortError";
-  error.aborted = true;
-  return error;
-}
 
 function parseIpv4ToInt(ip) {
   const parts = ip.split(".");

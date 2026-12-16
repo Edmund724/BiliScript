@@ -1,3 +1,4 @@
+import { parseArgs as parseNodeArgs } from "node:util";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -10,86 +11,60 @@ const DEFAULT_LOAD_LIMIT = 12;
 
 export function parseArgs(argv) {
   const options = {
-    serial: null,
-    classes: [],
-    args: [],
-    install: false,
-    idleTimeoutSec: DEFAULT_IDLE_TIMEOUT_SEC,
-    loadLimit: DEFAULT_LOAD_LIMIT,
-    allowDegraded: false,
-    skipHealth: false,
-    help: false
+    help: { type: "boolean", short: "h" },
+    install: { type: "boolean" },
+    "allow-degraded": { type: "boolean" },
+    "skip-health": { type: "boolean" },
+    serial: { type: "string" },
+    classes: { type: "string", multiple: true },
+    arg: { type: "string", multiple: true },
+    "idle-timeout": { type: "string" },
+    "load-limit": { type: "string" }
   };
-
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token === "--help" || token === "-h") {
-      options.help = true;
-      continue;
+  const { tokens, values } = parseNodeArgs({ args: argv, options, tokens: true, strict: false, allowPositionals: true });
+  const classes = [];
+  const args = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    const { name, value, inlineValue } = token;
+    if (token.kind !== "option" || !Object.hasOwn(options, name) ||
+        (options[name].type === "boolean" && inlineValue) ||
+        (token.rawName === "-h" && argv[token.index] !== "-h")) {
+      throw new Error(`未知参数: ${argv[token.index]}`);
     }
-    if (token === "--install") {
-      options.install = true;
-      continue;
-    }
-    if (token === "--allow-degraded") {
-      options.allowDegraded = true;
-      continue;
-    }
-    if (token === "--skip-health") {
-      options.skipHealth = true;
-      continue;
-    }
-    if (token === "--serial" || token.startsWith("--serial=")) {
-      const value = token.includes("=") ? token.slice("--serial=".length) : argv[++i];
-      if (!value) throw new Error("--serial 需要传入设备序列号");
-      options.serial = value;
-      continue;
-    }
-    if (token === "--classes" || token.startsWith("--classes=")) {
-      const values = [];
-      if (token.includes("=")) {
-        values.push(token.slice("--classes=".length));
+    if (name === "classes") {
+      if (!inlineValue && value?.startsWith("-")) throw new Error("--classes 需要传入至少一个测试类名");
+      const parts = [value ?? ""];
+      while (tokens[i + 1]?.kind === "positional" && !tokens[i + 1].value.startsWith("-")) {
+        parts.push(tokens[++i].value);
       }
-      while (i + 1 < argv.length && !argv[i + 1].startsWith("-")) {
-        values.push(argv[++i]);
-      }
-      const parsed = values
-        .flatMap((entry) => entry.split(","))
-        .map((part) => part.trim())
-        .filter(Boolean);
-      if (parsed.length === 0) throw new Error("--classes 需要传入至少一个测试类名");
-      options.classes.push(...parsed);
-      continue;
-    }
-    if (token === "--arg" || token.startsWith("--arg=")) {
-      const value = token.includes("=") ? token.slice("--arg=".length) : argv[++i];
-      const eq = value ? value.indexOf("=") : -1;
+      const parsed = parts.flatMap((entry) => entry.split(",")).map((part) => part.trim()).filter(Boolean);
+      if (!parsed.length) throw new Error("--classes 需要传入至少一个测试类名");
+      classes.push(...parsed);
+    } else if (name === "serial" && (!value || (!inlineValue && value.startsWith("--")))) {
+      throw new Error("--serial 需要传入设备序列号");
+    } else if (name === "arg") {
+      const eq = value?.indexOf("=");
       if (!value || eq <= 0) throw new Error("--arg 格式须为 key=value");
-      options.args.push([value.slice(0, eq), value.slice(eq + 1)]);
-      continue;
-    }
-    if (token === "--idle-timeout" || token.startsWith("--idle-timeout=")) {
-      const raw = token.includes("=") ? token.slice("--idle-timeout=".length) : argv[++i];
-      const parsed = Number(raw);
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        throw new Error(`--idle-timeout 必须为正数秒值，收到: ${raw ?? ""}`);
+      args.push([value.slice(0, eq), value.slice(eq + 1)]);
+    } else if (name === "idle-timeout" || name === "load-limit") {
+      if (!Number.isFinite(Number(value)) || Number(value) <= 0) {
+        const unit = name === "idle-timeout" ? "秒值" : "";
+        throw new Error(`--${name} 必须为正数${unit}，收到: ${value ?? ""}`);
       }
-      options.idleTimeoutSec = parsed;
-      continue;
     }
-    if (token === "--load-limit" || token.startsWith("--load-limit=")) {
-      const raw = token.includes("=") ? token.slice("--load-limit=".length) : argv[++i];
-      const parsed = Number(raw);
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        throw new Error(`--load-limit 必须为正数，收到: ${raw ?? ""}`);
-      }
-      options.loadLimit = parsed;
-      continue;
-    }
-    throw new Error(`未知参数: ${token}`);
   }
-
-  return options;
+  return {
+    serial: values.serial ?? null,
+    classes,
+    args,
+    install: values.install ?? false,
+    idleTimeoutSec: Number(values["idle-timeout"] ?? DEFAULT_IDLE_TIMEOUT_SEC),
+    loadLimit: Number(values["load-limit"] ?? DEFAULT_LOAD_LIMIT),
+    allowDegraded: values["allow-degraded"] ?? false,
+    skipHealth: values["skip-health"] ?? false,
+    help: values.help ?? false
+  };
 }
 
 export function resolveAdbBinary(

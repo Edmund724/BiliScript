@@ -1,3 +1,4 @@
+import { isPlainObject } from "./shared.mjs";
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -17,10 +18,6 @@ const MAX_SERVER_NAME_LENGTH = 128;
 const MAX_SERVER_COUNT = 128;
 const FORBIDDEN_SERVER_NAMES = new Set(["__proto__", "constructor", "prototype"]);
 const SENSITIVE_HEADER_RE = /(?:auth|token|key|secret|cookie|pass|pwd|bearer|cred|session|signature)/i;
-
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 export function mcpServersConfigPath(customPath) {
   const trimmed = typeof customPath === "string" ? customPath.trim() : "";

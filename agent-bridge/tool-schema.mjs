@@ -1,3 +1,4 @@
+import { isPlainObject } from "./shared.mjs";
 import { executeFrameRequest } from "./client.mjs";
 import { MAX_FRAME_SPAN_SECONDS, MAX_MCP_FRAMES } from "./constants.mjs";
 import {
@@ -47,10 +48,6 @@ const VALID_COLLECTIONS_SOURCES = new Set(["watchlater", "folders", "folder", "a
 const VALID_COLLECTIONS_ORDERS = new Set(["mtime", "pubtime", "view"]);
 
 const DSH_UNSUPPORTED_SCHEMA_KEYS = new Set(["minimum", "maximum", "minItems", "maxItems"]);
-
-export function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function assertAllowedKeys(obj, allowedKeys, context) {
   for (const key of Object.keys(obj)) {

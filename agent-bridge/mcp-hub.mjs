@@ -1,3 +1,4 @@
+import { isPlainObject } from "./shared.mjs";
 import { createHash } from "node:crypto";
 import { redactSecretText } from "./auth.mjs";
 import { createHttpMcpClient } from "./mcp-client-http.mjs";
@@ -10,10 +11,6 @@ import {
 const DEFAULT_SERVER_IDLE_MS = 3 * 60 * 1000;
 const DEFAULT_CALL_TIMEOUT_MS = 60000;
 const MAX_CALL_TIMEOUT_MS = 300000;
-
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function hashConfigEntry(entry) {
   return createHash("sha256").update(JSON.stringify(entry)).digest("hex");

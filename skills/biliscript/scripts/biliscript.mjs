@@ -1,5 +1,23 @@
 #!/usr/bin/env node
 
+import { createInterface } from "node:readline";
+import { parseArgs } from "node:util";
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function createAbortError(signal) {
+  const reason = signal?.reason;
+  if (reason instanceof Error) {
+    reason.aborted = true;
+    return reason;
+  }
+  const error = new Error(typeof reason === "string" && reason ? reason : "\u8BF7\u6C42\u5DF2\u53D6\u6D88");
+  error.name = "AbortError";
+  error.aborted = true;
+  return error;
+}
+
 import { spawn as spawn2 } from "node:child_process";
 import path4 from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -263,17 +281,6 @@ var ALLOWED_TEXT_CONTENT_TYPES = [
 ];
 var YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 var BVID_RE = /^BV[0-9A-Za-z]{10}$/;
-function createAbortError(signal) {
-  const reason = signal?.reason;
-  if (reason instanceof Error) {
-    reason.aborted = true;
-    return reason;
-  }
-  const error = new Error(typeof reason === "string" && reason ? reason : "\u8BF7\u6C42\u5DF2\u53D6\u6D88");
-  error.name = "AbortError";
-  error.aborted = true;
-  return error;
-}
 function parseIpv4ToInt(ip) {
   const parts = ip.split(".");
   if (parts.length !== 4) return null;
@@ -1228,47 +1235,14 @@ var DEFAULT_CONNECT_TIMEOUT_MS = 15e3;
 var DEFAULT_CALL_TIMEOUT_MS = 6e4;
 var MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 var MAX_TOOL_LIST_PAGES = 20;
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-function createAbortError2(signal) {
-  const reason = signal?.reason;
-  if (reason instanceof Error) {
-    reason.aborted = true;
-    return reason;
-  }
-  const error = new Error(typeof reason === "string" && reason ? reason : "\u8BF7\u6C42\u5DF2\u53D6\u6D88");
-  error.name = "AbortError";
-  error.aborted = true;
-  return error;
-}
 function createLinkedSignal(timeoutMs, externalSignal) {
   const controller = new AbortController();
-  let timedOut = false;
-  const onExternalAbort = () => {
-    controller.abort(createAbortError2(externalSignal));
-  };
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      controller.abort(createAbortError2(externalSignal));
-    } else {
-      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
-    }
-  }
-  const timer = timeoutMs > 0 ? setTimeout(() => {
-    timedOut = true;
-    controller.abort(new Error(`MCP HTTP \u8BF7\u6C42\u8D85\u65F6\uFF08${timeoutMs}ms\uFF09`));
-  }, timeoutMs) : null;
-  timer?.unref?.();
-  return {
-    signal: controller.signal,
-    controller,
-    didTimeout: () => timedOut,
-    cleanup: () => {
-      if (timer) clearTimeout(timer);
-      if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
-    }
-  };
+  const signals = [controller.signal];
+  if (externalSignal) signals.push(externalSignal);
+  const timeout = timeoutMs > 0 ? AbortSignal.timeout(Math.trunc(timeoutMs)) : null;
+  if (timeout) signals.push(timeout);
+  const signal = AbortSignal.any(signals);
+  return { signal, controller, didTimeout: () => timeout?.aborted && signal.reason === timeout.reason };
 }
 async function readBoundedText(response, maxBytes = MAX_RESPONSE_BYTES) {
   if (!response.body) {
@@ -1417,19 +1391,9 @@ function createHttpMcpClient(serverConfig, {
     return headers;
   };
   const rejectSsePending = (message) => {
-    for (const [id, entry] of ssePending) {
-      ssePending.delete(id);
-      if (entry.timer) clearTimeout(entry.timer);
-      if (entry.signal && entry.onAbort) {
-        entry.signal.removeEventListener("abort", entry.onAbort);
-      }
-      entry.reject(new Error(message));
-    }
+    for (const entry of ssePending.values()) entry.reject(new Error(message));
   };
   const postCancellationBestEffort = (targetUrl, requestId, reason) => {
-    const cancelController = new AbortController();
-    const timer = setTimeout(() => cancelController.abort(), 1500);
-    timer.unref?.();
     void fetchImpl(targetUrl, {
       method: "POST",
       headers: buildHeaders({
@@ -1441,13 +1405,13 @@ function createHttpMcpClient(serverConfig, {
         method: "notifications/cancelled",
         params: { requestId, reason }
       }),
-      signal: cancelController.signal
+      signal: AbortSignal.timeout(1500)
     }).then((res) => res.body?.cancel?.().catch(() => {
     })).catch(() => {
-    }).finally(() => clearTimeout(timer));
+    });
   };
   const postStreamable = async (payload, { expectResponse = true, timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS, signal } = {}) => {
-    if (signal?.aborted) throw createAbortError2(signal);
+    if (signal?.aborted) throw createAbortError(signal);
     const linked = createLinkedSignal(timeoutMs, signal);
     activeControllers.add(linked.controller);
     try {
@@ -1524,7 +1488,7 @@ function createHttpMcpClient(serverConfig, {
         );
       }
       if (signal?.aborted) {
-        throw createAbortError2(signal);
+        throw createAbortError(signal);
       }
       if (linked.didTimeout()) {
         throw new Error(`MCP HTTP \u8BF7\u6C42\u8D85\u65F6\uFF08${payload.method}\uFF0C${timeoutMs}ms\uFF09`);
@@ -1532,11 +1496,10 @@ function createHttpMcpClient(serverConfig, {
       throw error;
     } finally {
       activeControllers.delete(linked.controller);
-      linked.cleanup();
     }
   };
   const openLegacySseStream = async ({ timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS, signal } = {}) => {
-    if (signal?.aborted) throw createAbortError2(signal);
+    if (signal?.aborted) throw createAbortError(signal);
     const baseOrigin = new URL(serverConfig.url).origin;
     const streamController = new AbortController();
     sseStreamController = streamController;
@@ -1560,7 +1523,7 @@ function createHttpMcpClient(serverConfig, {
     const onAbort = () => {
       if (!endpointResolved) {
         streamController.abort();
-        rejectEndpoint(createAbortError2(signal));
+        rejectEndpoint(createAbortError(signal));
       }
     };
     if (signal) {
@@ -1657,7 +1620,7 @@ function createHttpMcpClient(serverConfig, {
     return endpointPromise;
   };
   const sendLegacySseRequest = async (method, params, { expectResponse = true, timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS, signal } = {}) => {
-    if (signal?.aborted) throw createAbortError2(signal);
+    if (signal?.aborted) throw createAbortError(signal);
     if (!sseEndpointUrl) throw new Error("MCP SSE \u901A\u9053\u5C1A\u672A\u5C31\u7EEA");
     const id = expectResponse ? nextId++ : void 0;
     const payload = {
@@ -1677,17 +1640,19 @@ function createHttpMcpClient(serverConfig, {
         });
         await res.body?.cancel?.().catch(() => {
         });
-      } finally {
-        linked.cleanup();
+      } catch (error) {
+        if (signal?.aborted) throw createAbortError(signal);
+        if (linked.didTimeout()) throw new Error(`MCP HTTP \u8BF7\u6C42\u8D85\u65F6\uFF08${Math.min(timeoutMs, 5e3)}ms\uFF09`);
+        throw error;
       }
       return null;
     }
     return new Promise((resolve, reject) => {
       let settled = false;
+      const postLinked = createLinkedSignal(timeoutMs, signal);
       const cleanup = () => {
         ssePending.delete(id);
-        if (timer) clearTimeout(timer);
-        if (signal) signal.removeEventListener("abort", onAbort);
+        postLinked.signal.removeEventListener("abort", onAbort);
       };
       const finishResolve = (value) => {
         if (settled) return;
@@ -1703,26 +1668,16 @@ function createHttpMcpClient(serverConfig, {
       };
       const onAbort = () => {
         if (settled) return;
-        postCancellationBestEffort(sseEndpointUrl, id, "cancelled");
-        finishReject(createAbortError2(signal));
+        if (signal?.aborted) {
+          postCancellationBestEffort(sseEndpointUrl, id, "cancelled");
+          finishReject(createAbortError(signal));
+        } else if (postLinked.didTimeout()) {
+          postCancellationBestEffort(sseEndpointUrl, id, "timeout");
+          finishReject(new Error(`MCP SSE \u8BF7\u6C42\u8D85\u65F6\uFF08${method}\uFF0C${timeoutMs}ms\uFF09`));
+        }
       };
-      const timer = timeoutMs > 0 ? setTimeout(() => {
-        if (settled) return;
-        postCancellationBestEffort(sseEndpointUrl, id, "timeout");
-        finishReject(new Error(`MCP SSE \u8BF7\u6C42\u8D85\u65F6\uFF08${method}\uFF0C${timeoutMs}ms\uFF09`));
-      }, timeoutMs) : null;
-      timer?.unref?.();
-      if (signal) {
-        signal.addEventListener("abort", onAbort, { once: true });
-      }
-      ssePending.set(id, {
-        resolve: finishResolve,
-        reject: finishReject,
-        timer,
-        signal,
-        onAbort
-      });
-      const postLinked = createLinkedSignal(timeoutMs, signal);
+      postLinked.signal.addEventListener("abort", onAbort, { once: true });
+      ssePending.set(id, { resolve: finishResolve, reject: finishReject });
       activeControllers.add(postLinked.controller);
       void fetchImpl(sseEndpointUrl, {
         method: "POST",
@@ -1762,11 +1717,10 @@ function createHttpMcpClient(serverConfig, {
         }
       }).catch((error) => {
         if (!settled) {
-          finishReject(signal?.aborted ? createAbortError2(signal) : error);
+          finishReject(signal?.aborted ? createAbortError(signal) : error);
         }
       }).finally(() => {
         activeControllers.delete(postLinked.controller);
-        postLinked.cleanup();
       });
     });
   };
@@ -1921,20 +1875,15 @@ function createHttpMcpClient(serverConfig, {
     if (mode === "streamable" && sessionId) {
       const closingSessionId = sessionId;
       sessionId = null;
-      const deleteController = new AbortController();
-      const timer = setTimeout(() => deleteController.abort(), 1500);
-      timer.unref?.();
       try {
         const res = await fetchImpl(serverConfig.url, {
           method: "DELETE",
           headers: buildHeaders({ "mcp-session-id": closingSessionId }),
-          signal: deleteController.signal
+          signal: AbortSignal.timeout(1500)
         });
         await res.body?.cancel?.().catch(() => {
         });
       } catch {
-      } finally {
-        clearTimeout(timer);
       }
     }
   };
@@ -1960,20 +1909,6 @@ var DEFAULT_KILL_GRACE_MS = 1200;
 var MAX_STDOUT_BUFFER_BYTES = 8 * 1024 * 1024;
 var MAX_STDERR_TAIL_BYTES = 4096;
 var MAX_TOOL_LIST_PAGES2 = 20;
-function createAbortError3(signal) {
-  const reason = signal?.reason;
-  if (reason instanceof Error) {
-    reason.aborted = true;
-    return reason;
-  }
-  const error = new Error(typeof reason === "string" && reason ? reason : "\u8BF7\u6C42\u5DF2\u53D6\u6D88");
-  error.name = "AbortError";
-  error.aborted = true;
-  return error;
-}
-function isPlainObject2(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function forceKillProcessTree(child) {
   const pid = child?.pid;
   if (!pid) return Promise.resolve();
@@ -2111,7 +2046,7 @@ function createStdioMcpClient(serverConfig, {
   };
   const sendRequest = (method, params, { timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS2, signal } = {}) => {
     if (signal?.aborted) {
-      return Promise.reject(createAbortError3(signal));
+      return Promise.reject(createAbortError(signal));
     }
     if (!child || child.exitCode !== null || child.signalCode !== null) {
       return Promise.reject(new Error("MCP stdio \u5B50\u8FDB\u7A0B\u672A\u8FD0\u884C"));
@@ -2129,7 +2064,7 @@ function createStdioMcpClient(serverConfig, {
         settled = true;
         cleanup();
         sendNotification("notifications/cancelled", { requestId: id, reason: "cancelled" });
-        reject(createAbortError3(signal));
+        reject(createAbortError(signal));
       };
       const timer = timeoutMs > 0 ? setTimeout(() => {
         if (settled) return;
@@ -2184,7 +2119,7 @@ function createStdioMcpClient(serverConfig, {
     } catch {
       return;
     }
-    if (!isPlainObject2(parsed)) return;
+    if (!isPlainObject(parsed)) return;
     if (!Object.prototype.hasOwnProperty.call(parsed, "id") || parsed.id === null || parsed.id === void 0) {
       return;
     }
@@ -2200,7 +2135,7 @@ function createStdioMcpClient(serverConfig, {
     entry.resolve(parsed.result);
   };
   const spawnAndInitialize = async ({ timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS2, signal } = {}) => {
-    if (signal?.aborted) throw createAbortError3(signal);
+    if (signal?.aborted) throw createAbortError(signal);
     const mergedEnv = serverConfig.env ? { ...process.env, ...serverConfig.env } : { ...process.env };
     const spawned = spawn(serverConfig.command, serverConfig.args || [], {
       cwd: serverConfig.cwd,
@@ -2258,12 +2193,12 @@ function createStdioMcpClient(serverConfig, {
         },
         { timeoutMs, signal }
       );
-      if (isPlainObject2(initResult)) {
+      if (isPlainObject(initResult)) {
         if (typeof initResult.protocolVersion === "string" && initResult.protocolVersion.trim()) {
           protocolVersion = initResult.protocolVersion.trim();
         }
-        serverInfo = isPlainObject2(initResult.serverInfo) ? initResult.serverInfo : null;
-        capabilities = isPlainObject2(initResult.capabilities) ? initResult.capabilities : {};
+        serverInfo = isPlainObject(initResult.serverInfo) ? initResult.serverInfo : null;
+        capabilities = isPlainObject(initResult.capabilities) ? initResult.capabilities : {};
       }
       sendNotification("notifications/initialized");
       connected = true;
@@ -2325,7 +2260,7 @@ function createStdioMcpClient(serverConfig, {
       "tools/call",
       {
         name,
-        arguments: isPlainObject2(args) ? args : {}
+        arguments: isPlainObject(args) ? args : {}
       },
       { timeoutMs, signal }
     );
@@ -2372,9 +2307,6 @@ var MAX_SERVER_NAME_LENGTH = 128;
 var MAX_SERVER_COUNT = 128;
 var FORBIDDEN_SERVER_NAMES =  new Set(["__proto__", "constructor", "prototype"]);
 var SENSITIVE_HEADER_RE = /(?:auth|token|key|secret|cookie|pass|pwd|bearer|cred|session|signature)/i;
-function isPlainObject3(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function mcpServersConfigPath(customPath) {
   const trimmed = typeof customPath === "string" ? customPath.trim() : "";
   if (trimmed) return path2.resolve(trimmed);
@@ -2395,7 +2327,7 @@ function isSensitiveHeaderName(name) {
 }
 function normalizeStringMap(raw, fieldLabel, existingMap, { maskAll = false, maskPredicate = null } = {}) {
   if (raw === void 0 || raw === null) return void 0;
-  if (!isPlainObject3(raw)) {
+  if (!isPlainObject(raw)) {
     throw new Error(`${fieldLabel} \u5FC5\u987B\u662F\u952E\u503C\u5BF9\u5BF9\u8C61`);
   }
   const result = {};
@@ -2456,7 +2388,7 @@ function detectTransport(raw) {
   throw new Error("\u670D\u52A1\u914D\u7F6E\u5FC5\u987B\u63D0\u4F9B command\uFF08stdio\uFF09\u6216 url\uFF08http/sse\uFF09");
 }
 function normalizeServerEntry(raw, existing = null) {
-  if (!isPlainObject3(raw)) {
+  if (!isPlainObject(raw)) {
     throw new Error("\u670D\u52A1\u914D\u7F6E\u5FC5\u987B\u662F\u5BF9\u8C61");
   }
   const transport = detectTransport(raw);
@@ -2635,11 +2567,11 @@ function parseRawConfigObject(raw, existingServers = {}) {
       throw new Error("mcpServers JSON \u89E3\u6790\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u8BED\u6CD5");
     }
   }
-  if (!isPlainObject3(root)) {
+  if (!isPlainObject(root)) {
     throw new Error("\u914D\u7F6E\u9876\u5C42\u5FC5\u987B\u662F JSON \u5BF9\u8C61");
   }
   const sourceMap = Object.prototype.hasOwnProperty.call(root, "mcpServers") ? root.mcpServers : root;
-  if (!isPlainObject3(sourceMap)) {
+  if (!isPlainObject(sourceMap)) {
     throw new Error("mcpServers \u5B57\u6BB5\u5FC5\u987B\u662F\u5BF9\u8C61\u6620\u5C04");
   }
   const entries = Object.entries(sourceMap);
@@ -2814,9 +2746,6 @@ function createMcpConfigStore({ configPath } = {}) {
 var DEFAULT_SERVER_IDLE_MS = 3 * 60 * 1e3;
 var DEFAULT_CALL_TIMEOUT_MS3 = 6e4;
 var MAX_CALL_TIMEOUT_MS = 3e5;
-function isPlainObject4(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function hashConfigEntry(entry) {
   return createHash("sha256").update(JSON.stringify(entry)).digest("hex");
 }
@@ -2843,7 +2772,7 @@ function buildQualifiedMcpToolName(serverName, toolName, usedNames =  new Set())
   return candidate;
 }
 function normalizeToolAnnotations(raw) {
-  const source = isPlainObject4(raw) ? raw : {};
+  const source = isPlainObject(raw) ? raw : {};
   const annotations = {
     readOnlyHint: source.readOnlyHint === true
   };
@@ -2862,7 +2791,7 @@ function normalizeToolAnnotations(raw) {
   return annotations;
 }
 function normalizeInputSchema(raw) {
-  if (isPlainObject4(raw)) {
+  if (isPlainObject(raw)) {
     return raw;
   }
   return { type: "object", properties: {} };
@@ -3191,7 +3120,7 @@ function createMcpHub({
         ...entry.error ? { error: entry.error } : {}
       });
       for (const rawTool of entry.tools) {
-        if (!isPlainObject4(rawTool) || typeof rawTool.name !== "string" || !rawTool.name.trim()) {
+        if (!isPlainObject(rawTool) || typeof rawTool.name !== "string" || !rawTool.name.trim()) {
           continue;
         }
         const toolName = rawTool.name.trim();
@@ -3247,7 +3176,7 @@ function createMcpHub({
       throw new Error(`MCP \u670D\u52A1 ${serverName} \u5F53\u524D\u5DF2\u505C\u7528`);
     }
     const timeoutMs = clampTimeoutMs(options.timeoutMs, entry.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS3);
-    const args = isPlainObject4(options.arguments) ? options.arguments : {};
+    const args = isPlainObject(options.arguments) ? options.arguments : {};
     const startedAt = Date.now();
     activeCalls += 1;
     let runtime = null;
@@ -5793,9 +5722,6 @@ var OPEN_VIDEO_MCP_ANNOTATIONS = {
 var VALID_COLLECTIONS_SOURCES =  new Set(["watchlater", "folders", "folder", "all"]);
 var VALID_COLLECTIONS_ORDERS =  new Set(["mtime", "pubtime", "view"]);
 var DSH_UNSUPPORTED_SCHEMA_KEYS =  new Set(["minimum", "maximum", "minItems", "maxItems"]);
-function isPlainObject5(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function assertAllowedKeys(obj, allowedKeys, context) {
   for (const key of Object.keys(obj)) {
     if (!allowedKeys.has(key)) {
@@ -6037,7 +5963,7 @@ function projectDshSchemaNode(node) {
   if (Array.isArray(node)) {
     return node.map((item) => projectDshSchemaNode(item));
   }
-  if (!isPlainObject5(node)) {
+  if (!isPlainObject(node)) {
     return node;
   }
   const projected = {};
@@ -6350,7 +6276,7 @@ function validateBridgeToolArgs(name, rawArgs, {
   invalidArgsMessage = void 0
 } = {}) {
   const args = rawArgs === void 0 ? {} : rawArgs;
-  if (!isPlainObject5(args)) {
+  if (!isPlainObject(args)) {
     throw new McpParamError(invalidArgsMessage || `${name} \u53C2\u6570\u5FC5\u987B\u662F\u5BF9\u8C61`);
   }
   const tool = BRIDGE_TOOL_BY_NAME.get(name);
@@ -6484,7 +6410,7 @@ async function runCommand(command, options, { port = configuredPort() } = {}) {
     return waitForDaemon(command, port, options);
   }
 }
-function startMcpServer({
+async function startMcpServer({
   input = process.stdin,
   output = process.stdout,
   port = configuredPort(),
@@ -6511,7 +6437,7 @@ function startMcpServer({
     const { id, method, params } = message;
     try {
       if (method === "initialize") {
-        if (params !== void 0 && !isPlainObject5(params)) {
+        if (params !== void 0 && !isPlainObject(params)) {
           throw new McpParamError("initialize \u53C2\u6570\u5FC5\u987B\u662F\u5BF9\u8C61");
         }
         const requested = typeof params?.protocolVersion === "string" ? params.protocolVersion : "";
@@ -6537,7 +6463,7 @@ function startMcpServer({
         return;
       }
       if (method === "tools/call") {
-        if (!isPlainObject5(params) || typeof params.name !== "string" || !params.name) {
+        if (!isPlainObject(params) || typeof params.name !== "string" || !params.name) {
           throw new McpParamError("tools/call \u5FC5\u987B\u63D0\u4F9B\u5B57\u7B26\u4E32\u7C7B\u578B\u7684 name");
         }
         const result = await executeMcpToolCall(params.name, params.arguments, executeDaemon);
@@ -6558,61 +6484,30 @@ function startMcpServer({
       });
     }
   };
-  return new Promise((resolve) => {
-    let buffer = "";
-    let inputEnded = false;
-    let resolved = false;
-    const inFlight =  new Set();
-    const maybeFinish = () => {
-      if (!resolved && inputEnded && inFlight.size === 0) {
-        resolved = true;
-        resolve();
-      }
-    };
-    const dispatchLine = (rawLine) => {
-      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
-      if (!line.trim()) return;
-      let parsed;
-      try {
-        parsed = JSON.parse(line);
-      } catch {
-        writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
-        return;
-      }
-      if (!isPlainObject5(parsed)) {
-        writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
-        return;
-      }
-      const task = handleRequest(parsed).finally(() => {
-        inFlight.delete(task);
-        maybeFinish();
-      });
-      inFlight.add(task);
-    };
-    const onData = (chunk) => {
-      buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
-      while (true) {
-        const newlineIndex = buffer.indexOf("\n");
-        if (newlineIndex < 0) break;
-        const line = buffer.slice(0, newlineIndex);
-        buffer = buffer.slice(newlineIndex + 1);
-        dispatchLine(line);
-      }
-    };
-    const onEnd = () => {
-      if (buffer.trim()) {
-        const remaining = buffer;
-        buffer = "";
-        dispatchLine(remaining);
-      }
-      inputEnded = true;
-      maybeFinish();
-    };
-    if (typeof input.setEncoding === "function") input.setEncoding("utf8");
-    input.on("data", onData);
-    input.once("end", onEnd);
-    input.once("close", onEnd);
+  const inFlight =  new Set();
+  const lines = createInterface({ input, terminal: false, crlfDelay: Infinity });
+  lines.on("line", (line) => {
+    if (!line.trim()) return;
+    let parsed;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+      return;
+    }
+    if (!isPlainObject(parsed)) {
+      writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
+      return;
+    }
+    const task = handleRequest(parsed).finally(() => inFlight.delete(task));
+    inFlight.add(task);
   });
+  await new Promise((resolve, reject) => {
+    lines.once("close", resolve);
+    lines.once("error", reject);
+    input.once("close", () => lines.close());
+  });
+  await Promise.all(inFlight);
 }
 var CLI_USAGE = "\u7528\u6CD5\uFF1Anode biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bcollections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]\uFF1Bopen [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Btranscribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
 var CLI_PARAM_FLAG_LABELS = {
@@ -6648,220 +6543,73 @@ function parsePortValue(value) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
   return port;
 }
-function consumePortFlag(args, index, currentPort) {
-  if (currentPort !== void 0) {
-    return { error: "--port \u4E0D\u80FD\u91CD\u590D\u6307\u5B9A" };
-  }
-  const value = args[index + 1];
-  if (!value || value.startsWith("--")) {
-    return { error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-  }
-  const port = parsePortValue(value);
-  if (port === null) {
-    return { error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-  }
-  return { port, nextIndex: index + 1 };
-}
-function parseCliNumber(value) {
-  const trimmed = typeof value === "string" ? value.trim() : "";
-  return trimmed ? Number(trimmed) : Number.NaN;
-}
-function readFlagValue(args, index) {
-  const value = args[index + 1];
-  if (!value || value.startsWith("--")) return null;
-  return value;
-}
+var targetFlags = ["tab", "bvid", "video"];
+var subtitleFlags = [...targetFlags, "from", "to", "out"];
+var commandFlags = {
+  pair: ["force"],
+  tabs: [],
+  mcp: [],
+  status: ["wait"],
+  collections: ["include-invalid", "source", "folder", "keyword", "order", "page", "page-size", "pageSize"],
+  open: ["background", "video", "bvid", "page", "time", "active"],
+  comments: targetFlags,
+  fetch: subtitleFlags,
+  subtitles: subtitleFlags,
+  transcribe: [...subtitleFlags, "force"],
+  frame: [...targetFlags, "time", "times", "span", "detail", "out"]
+};
+var booleanFlags =  new Set(["force", "wait", "include-invalid", "background"]);
+var numericFlags =  new Set(["tab", "page", "pageSize", "page-size", "from", "to", "span"]);
+var argKeys = { tab: "tabId", bvid: "video", "page-size": "pageSize", span: "spanSeconds" };
 function tokenizeCliCommand(command, args) {
+  const options = Object.fromEntries(["port", ...commandFlags[command]].map(
+    (name) => [name, { type: booleanFlags.has(name) ? "boolean" : "string" }]
+  ));
+  const { tokens } = parseArgs({ args: args.slice(1), options, strict: false, tokens: true, allowPositionals: true });
   const rawArgs = {};
+  const times = [];
   let port;
   let out;
-  if (command === "pair") {
-    let force = false;
-    for (let index = 1; index < args.length; index += 1) {
-      const flag = args[index];
-      if (flag === "--force") {
-        if (force) return null;
-        force = true;
-      } else if (flag === "--port") {
-        const parsedPort = consumePortFlag(args, index, port);
-        if (parsedPort.error) return { error: parsedPort.error };
-        port = parsedPort.port;
-        index = parsedPort.nextIndex;
-      } else {
-        return null;
-      }
-    }
-    if (force) rawArgs.force = true;
-    return { rawArgs, port };
-  }
-  if (command === "tabs") {
-    for (let index = 1; index < args.length; index += 1) {
-      if (args[index] === "--port") {
-        const parsedPort = consumePortFlag(args, index, port);
-        if (parsedPort.error) return { error: parsedPort.error };
-        port = parsedPort.port;
-        index = parsedPort.nextIndex;
-      } else {
-        return null;
-      }
-    }
-    return { rawArgs, port };
-  }
-  if (command === "status") {
-    let wait = false;
-    for (let index = 1; index < args.length; index += 1) {
-      const flag = args[index];
-      if (flag === "--wait") {
-        if (wait) return null;
-        wait = true;
-        rawArgs.wait = true;
-      } else if (flag === "--port") {
-        const parsedPort = consumePortFlag(args, index, port);
-        if (parsedPort.error) return { error: parsedPort.error };
-        port = parsedPort.port;
-        index = parsedPort.nextIndex;
-      } else {
-        return null;
-      }
-    }
-    return { rawArgs, port };
-  }
-  if (command === "collections") {
-    for (let index = 1; index < args.length; index += 1) {
-      const flag = args[index];
-      if (flag === "--include-invalid") {
-        rawArgs.includeInvalid = true;
-        continue;
-      }
-      if (flag === "--port") {
-        const parsedPort = consumePortFlag(args, index, port);
-        if (parsedPort.error) return { error: parsedPort.error };
-        port = parsedPort.port;
-        index = parsedPort.nextIndex;
-        continue;
-      }
-      const value = readFlagValue(args, index);
-      if (value === null) return null;
-      index += 1;
-      if (flag === "--source") rawArgs.source = value;
-      else if (flag === "--folder") rawArgs.folder = value;
-      else if (flag === "--keyword") rawArgs.keyword = value;
-      else if (flag === "--order") rawArgs.order = value;
-      else if (flag === "--page") rawArgs.page = parseCliNumber(value);
-      else if (flag === "--page-size" || flag === "--pageSize") rawArgs.pageSize = parseCliNumber(value);
-      else return null;
-    }
-    return { rawArgs, port };
-  }
-  if (command === "open") {
-    let hasActiveFlag = false;
-    for (let index = 1; index < args.length; index += 1) {
-      const token = args[index];
-      if (!token.startsWith("--")) {
-        if (rawArgs.video !== void 0) {
-          return { error: "open \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u76EE\u6807\u89C6\u9891" };
-        }
-        rawArgs.video = token;
-        continue;
-      }
-      if (token === "--background") {
-        if (hasActiveFlag) {
-          return { error: "--background \u4E0E --active \u4E0D\u80FD\u91CD\u590D\u6216\u540C\u65F6\u6307\u5B9A" };
-        }
-        rawArgs.active = false;
-        hasActiveFlag = true;
-        continue;
-      }
-      if (token === "--port") {
-        const parsedPort = consumePortFlag(args, index, port);
-        if (parsedPort.error) return { error: parsedPort.error };
-        port = parsedPort.port;
-        index = parsedPort.nextIndex;
-        continue;
-      }
-      const value = readFlagValue(args, index);
-      if (value === null) return null;
-      index += 1;
-      if (token === "--video" || token === "--bvid") {
-        if (rawArgs.video !== void 0) {
-          return { error: "open \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u76EE\u6807\u89C6\u9891" };
-        }
-        rawArgs.video = value;
-      } else if (token === "--page") {
-        rawArgs.page = parseCliNumber(value);
-      } else if (token === "--time") {
-        rawArgs.time = value;
-      } else if (token === "--active") {
-        if (hasActiveFlag) {
-          return { error: "--background \u4E0E --active \u4E0D\u80FD\u91CD\u590D\u6216\u540C\u65F6\u6307\u5B9A" };
-        }
-        if (value === "true") rawArgs.active = true;
-        else if (value === "false") rawArgs.active = false;
-        else return { error: "--active \u5FC5\u987B\u662F true \u6216 false" };
-        hasActiveFlag = true;
-      } else {
-        return null;
-      }
-    }
-    return { rawArgs, port };
-  }
-  const hasSubtitles = command === "subtitles" || command === "fetch" || command === "transcribe";
-  const timeValues = [];
-  const timesValues = [];
-  let hasTime = false;
-  let hasTimes = false;
-  let hasForce = false;
-  for (let index = 1; index < args.length; index += 1) {
-    const flag = args[index];
-    if (command === "transcribe" && flag === "--force") {
-      if (hasForce) return null;
-      hasForce = true;
-      rawArgs.force = true;
+  for (const token of tokens) {
+    if (token.kind === "positional") {
+      if (command !== "open") return null;
+      if (rawArgs.video !== void 0) return { error: "open \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u76EE\u6807\u89C6\u9891" };
+      rawArgs.video = token.value;
       continue;
     }
-    if (flag === "--port") {
-      const parsedPort = consumePortFlag(args, index, port);
-      if (parsedPort.error) return { error: parsedPort.error };
-      port = parsedPort.port;
-      index = parsedPort.nextIndex;
+    if (token.kind !== "option" || token.inlineValue || !Object.hasOwn(options, token.name)) return null;
+    const { name, value } = token;
+    if (name === "port") {
+      if (port !== void 0) return { error: "--port \u4E0D\u80FD\u91CD\u590D\u6307\u5B9A" };
+      port = parsePortValue(value);
+      if (port === null) return { error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
       continue;
     }
-    const value = readFlagValue(args, index);
-    if (value === null) return null;
-    index += 1;
-    if (flag === "--tab") {
-      rawArgs.tabId = parseCliNumber(value);
-    } else if (flag === "--bvid" || flag === "--video") {
-      rawArgs.video = value;
-    } else if (hasSubtitles && (flag === "--from" || flag === "--to")) {
-      rawArgs[flag.slice(2)] = parseCliNumber(value);
-    } else if (command === "frame" && flag === "--time") {
-      hasTime = true;
-      timeValues.push(value);
-    } else if (command === "frame" && flag === "--times") {
-      hasTimes = true;
-      timesValues.push(...value.split(","));
-    } else if (command === "frame" && flag === "--span") {
-      rawArgs.spanSeconds = parseCliNumber(value);
-    } else if (command === "frame" && flag === "--detail") {
-      rawArgs.detail = value;
-    } else if ((command === "frame" || hasSubtitles) && flag === "--out") {
+    if (options[name].type === "string" && (!value || value.startsWith("--"))) return null;
+    const key = argKeys[name] ?? name;
+    if (name === "force" || name === "wait") {
+      if (rawArgs[name]) return null;
+      rawArgs[name] = true;
+    } else if (name === "include-invalid") {
+      rawArgs.includeInvalid = true;
+    } else if (name === "active" || name === "background") {
+      if (rawArgs.active !== void 0) return { error: "--background \u4E0E --active \u4E0D\u80FD\u91CD\u590D\u6216\u540C\u65F6\u6307\u5B9A" };
+      if (name === "active" && value !== "true" && value !== "false") return { error: "--active \u5FC5\u987B\u662F true \u6216 false" };
+      rawArgs.active = value === "true";
+    } else if (command === "open" && key === "video" && rawArgs.video !== void 0) {
+      return { error: "open \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u76EE\u6807\u89C6\u9891" };
+    } else if (name === "out") {
       out = value;
+    } else if (command === "frame" && name === "time") {
+      times.push(value);
+    } else if (name === "times") {
+      (rawArgs.times ??= []).push(...value.split(","));
     } else {
-      return null;
+      rawArgs[key] = numericFlags.has(name) ? value.trim() ? Number(value) : Number.NaN : value;
     }
   }
-  if (command === "frame") {
-    if (hasTimes && hasTime) {
-      rawArgs.times = timesValues;
-      rawArgs.time = timeValues[0];
-    } else if (hasTimes) {
-      rawArgs.times = timesValues;
-    } else if (hasTime) {
-      if (timeValues.length === 1) rawArgs.time = timeValues[0];
-      else rawArgs.times = timeValues;
-    }
-  }
+  if (times.length > 1 && !rawArgs.times) rawArgs.times = times;
+  else if (times.length) rawArgs.time = times[0];
   return { rawArgs, port, out };
 }
 function parseCliCommand(args) {
@@ -6943,19 +6691,9 @@ function parseCliArgs(args) {
   return parsed.publicResult;
 }
 function parseMcpArgs(args) {
-  if (args[0] !== "mcp") return null;
-  let port;
-  for (let index = 1; index < args.length; index += 1) {
-    if (args[index] === "--port") {
-      const parsedPort = consumePortFlag(args, index, port);
-      if (parsedPort.error) return { error: parsedPort.error };
-      port = parsedPort.port;
-      index = parsedPort.nextIndex;
-    } else {
-      return null;
-    }
-  }
-  return { port: port ?? configuredPort() };
+  const parsed = tokenizeCliCommand("mcp", args);
+  if (!parsed || parsed.error) return parsed;
+  return { port: parsed.port ?? configuredPort() };
 }
 async function main() {
   const args = process.argv.slice(2);

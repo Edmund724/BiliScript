@@ -1,3 +1,4 @@
+import { parseArgs } from "node:util";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,19 +14,16 @@ const CWS_DEV_CONSOLE_URL = "https://chrome.google.com/webstore/devconsole";
 const POLL_INTERVAL_MS = 3000;
 const MAX_POLL_ATTEMPTS = 60;
 
-function parseArgs(argv) {
-  const opts = { zip: "", dryRun: false };
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "--dry-run") {
-      opts.dryRun = true;
-    } else if (arg === "--zip" && argv[i + 1]) {
-      opts.zip = argv[++i];
-    } else {
-      throw new Error(`Unknown or incomplete argument: ${arg}`);
+function parsePublishArgs(args) {
+  const options = { zip: { type: "string" }, "dry-run": { type: "boolean" } };
+  const { values, tokens } = parseArgs({ args, options, strict: false, tokens: true });
+  for (const token of tokens) {
+    if (token.kind !== "option" || !Object.hasOwn(options, token.name) || token.inlineValue ||
+        (token.name === "zip" && (!token.value || token.value.startsWith("--")))) {
+      throw new Error(`Unknown or incomplete argument: ${args[token.index]}`);
     }
   }
-  return opts;
+  return { zip: values.zip, dryRun: values["dry-run"] };
 }
 
 function readVersion() {
@@ -144,7 +142,7 @@ async function pollUploadStatus(statusUrl, authHeaders) {
 }
 
 async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+  const opts = parsePublishArgs(process.argv.slice(2));
   const version = readVersion();
   const zipPath = path.resolve(
     opts.zip || path.join(ROOT, "release", `BiliScript-v${version}-Chromium.zip`)

@@ -1,3 +1,6 @@
+import { createInterface } from "node:readline";
+import { parseArgs } from "node:util";
+import { isPlainObject } from "./shared.mjs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -80,7 +83,6 @@ import {
   buildDshToolSpecs,
   executeBridgeTool,
   executeMcpToolCall,
-  isPlainObject,
   MCP_TOOLS,
   McpParamError,
   resolveBridgeToolName,
@@ -196,7 +198,7 @@ async function runCommand(command, options, { port = configuredPort() } = {}) {
   }
 }
 
-export function startMcpServer({
+export async function startMcpServer({
   input = process.stdin,
   output = process.stdout,
   port = configuredPort(),
@@ -279,66 +281,30 @@ export function startMcpServer({
     }
   };
 
-  return new Promise((resolve) => {
-    let buffer = "";
-    let inputEnded = false;
-    let resolved = false;
-    const inFlight = new Set();
-
-    const maybeFinish = () => {
-      if (!resolved && inputEnded && inFlight.size === 0) {
-        resolved = true;
-        resolve();
-      }
-    };
-
-    const dispatchLine = (rawLine) => {
-      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
-      if (!line.trim()) return;
-      let parsed;
-      try {
-        parsed = JSON.parse(line);
-      } catch {
-        writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
-        return;
-      }
-      if (!isPlainObject(parsed)) {
-        writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
-        return;
-      }
-      const task = handleRequest(parsed).finally(() => {
-        inFlight.delete(task);
-        maybeFinish();
-      });
-      inFlight.add(task);
-    };
-
-    const onData = (chunk) => {
-      buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
-      while (true) {
-        const newlineIndex = buffer.indexOf("\n");
-        if (newlineIndex < 0) break;
-        const line = buffer.slice(0, newlineIndex);
-        buffer = buffer.slice(newlineIndex + 1);
-        dispatchLine(line);
-      }
-    };
-
-    const onEnd = () => {
-      if (buffer.trim()) {
-        const remaining = buffer;
-        buffer = "";
-        dispatchLine(remaining);
-      }
-      inputEnded = true;
-      maybeFinish();
-    };
-
-    if (typeof input.setEncoding === "function") input.setEncoding("utf8");
-    input.on("data", onData);
-    input.once("end", onEnd);
-    input.once("close", onEnd);
+  const inFlight = new Set();
+  const lines = createInterface({ input, terminal: false, crlfDelay: Infinity });
+  lines.on("line", (line) => {
+    if (!line.trim()) return;
+    let parsed;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+      return;
+    }
+    if (!isPlainObject(parsed)) {
+      writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
+      return;
+    }
+    const task = handleRequest(parsed).finally(() => inFlight.delete(task));
+    inFlight.add(task);
   });
+  await new Promise((resolve, reject) => {
+    lines.once("close", resolve);
+    lines.once("error", reject);
+    input.once("close", () => lines.close());
+  });
+  await Promise.all(inFlight);
 }
 
 const CLI_USAGE = "用法：node biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；collections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]；open [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；transcribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
@@ -380,232 +346,74 @@ function parsePortValue(value) {
   return port;
 }
 
-function consumePortFlag(args, index, currentPort) {
-  if (currentPort !== undefined) {
-    return { error: "--port 不能重复指定" };
-  }
-  const value = args[index + 1];
-  if (!value || value.startsWith("--")) {
-    return { error: "--port 必须是 1 到 65535 之间的正整数" };
-  }
-  const port = parsePortValue(value);
-  if (port === null) {
-    return { error: "--port 必须是 1 到 65535 之间的正整数" };
-  }
-  return { port, nextIndex: index + 1 };
-}
-
-function parseCliNumber(value) {
-  const trimmed = typeof value === "string" ? value.trim() : "";
-  return trimmed ? Number(trimmed) : Number.NaN;
-}
-
-function readFlagValue(args, index) {
-  const value = args[index + 1];
-  if (!value || value.startsWith("--")) return null;
-  return value;
-}
+const targetFlags = ["tab", "bvid", "video"];
+const subtitleFlags = [...targetFlags, "from", "to", "out"];
+const commandFlags = {
+  pair: ["force"],
+  tabs: [],
+  mcp: [],
+  status: ["wait"],
+  collections: ["include-invalid", "source", "folder", "keyword", "order", "page", "page-size", "pageSize"],
+  open: ["background", "video", "bvid", "page", "time", "active"],
+  comments: targetFlags,
+  fetch: subtitleFlags,
+  subtitles: subtitleFlags,
+  transcribe: [...subtitleFlags, "force"],
+  frame: [...targetFlags, "time", "times", "span", "detail", "out"]
+};
+const booleanFlags = new Set(["force", "wait", "include-invalid", "background"]);
+const numericFlags = new Set(["tab", "page", "pageSize", "page-size", "from", "to", "span"]);
+const argKeys = { tab: "tabId", bvid: "video", "page-size": "pageSize", span: "spanSeconds" };
 
 function tokenizeCliCommand(command, args) {
+  const options = Object.fromEntries(["port", ...commandFlags[command]].map((name) =>
+    [name, { type: booleanFlags.has(name) ? "boolean" : "string" }]
+  ));
+  const { tokens } = parseArgs({ args: args.slice(1), options, strict: false, tokens: true, allowPositionals: true });
   const rawArgs = {};
+  const times = [];
   let port;
   let out;
-
-  if (command === "pair") {
-    let force = false;
-    for (let index = 1; index < args.length; index += 1) {
-      const flag = args[index];
-      if (flag === "--force") {
-        if (force) return null;
-        force = true;
-      } else if (flag === "--port") {
-        const parsedPort = consumePortFlag(args, index, port);
-        if (parsedPort.error) return { error: parsedPort.error };
-        port = parsedPort.port;
-        index = parsedPort.nextIndex;
-      } else {
-        return null;
-      }
-    }
-    if (force) rawArgs.force = true;
-    return { rawArgs, port };
-  }
-
-  if (command === "tabs") {
-    for (let index = 1; index < args.length; index += 1) {
-      if (args[index] === "--port") {
-        const parsedPort = consumePortFlag(args, index, port);
-        if (parsedPort.error) return { error: parsedPort.error };
-        port = parsedPort.port;
-        index = parsedPort.nextIndex;
-      } else {
-        return null;
-      }
-    }
-    return { rawArgs, port };
-  }
-
-  if (command === "status") {
-    let wait = false;
-    for (let index = 1; index < args.length; index += 1) {
-      const flag = args[index];
-      if (flag === "--wait") {
-        if (wait) return null;
-        wait = true;
-        rawArgs.wait = true;
-      } else if (flag === "--port") {
-        const parsedPort = consumePortFlag(args, index, port);
-        if (parsedPort.error) return { error: parsedPort.error };
-        port = parsedPort.port;
-        index = parsedPort.nextIndex;
-      } else {
-        return null;
-      }
-    }
-    return { rawArgs, port };
-  }
-
-  if (command === "collections") {
-    for (let index = 1; index < args.length; index += 1) {
-      const flag = args[index];
-      if (flag === "--include-invalid") {
-        rawArgs.includeInvalid = true;
-        continue;
-      }
-      if (flag === "--port") {
-        const parsedPort = consumePortFlag(args, index, port);
-        if (parsedPort.error) return { error: parsedPort.error };
-        port = parsedPort.port;
-        index = parsedPort.nextIndex;
-        continue;
-      }
-      const value = readFlagValue(args, index);
-      if (value === null) return null;
-      index += 1;
-      if (flag === "--source") rawArgs.source = value;
-      else if (flag === "--folder") rawArgs.folder = value;
-      else if (flag === "--keyword") rawArgs.keyword = value;
-      else if (flag === "--order") rawArgs.order = value;
-      else if (flag === "--page") rawArgs.page = parseCliNumber(value);
-      else if (flag === "--page-size" || flag === "--pageSize") rawArgs.pageSize = parseCliNumber(value);
-      else return null;
-    }
-    return { rawArgs, port };
-  }
-
-  if (command === "open") {
-    let hasActiveFlag = false;
-    for (let index = 1; index < args.length; index += 1) {
-      const token = args[index];
-      if (!token.startsWith("--")) {
-        if (rawArgs.video !== undefined) {
-          return { error: "open 只能指定一个目标视频" };
-        }
-        rawArgs.video = token;
-        continue;
-      }
-      if (token === "--background") {
-        if (hasActiveFlag) {
-          return { error: "--background 与 --active 不能重复或同时指定" };
-        }
-        rawArgs.active = false;
-        hasActiveFlag = true;
-        continue;
-      }
-      if (token === "--port") {
-        const parsedPort = consumePortFlag(args, index, port);
-        if (parsedPort.error) return { error: parsedPort.error };
-        port = parsedPort.port;
-        index = parsedPort.nextIndex;
-        continue;
-      }
-      const value = readFlagValue(args, index);
-      if (value === null) return null;
-      index += 1;
-      if (token === "--video" || token === "--bvid") {
-        if (rawArgs.video !== undefined) {
-          return { error: "open 只能指定一个目标视频" };
-        }
-        rawArgs.video = value;
-      } else if (token === "--page") {
-        rawArgs.page = parseCliNumber(value);
-      } else if (token === "--time") {
-        rawArgs.time = value;
-      } else if (token === "--active") {
-        if (hasActiveFlag) {
-          return { error: "--background 与 --active 不能重复或同时指定" };
-        }
-        if (value === "true") rawArgs.active = true;
-        else if (value === "false") rawArgs.active = false;
-        else return { error: "--active 必须是 true 或 false" };
-        hasActiveFlag = true;
-      } else {
-        return null;
-      }
-    }
-    return { rawArgs, port };
-  }
-
-  const hasSubtitles = command === "subtitles" || command === "fetch" || command === "transcribe";
-  const timeValues = [];
-  const timesValues = [];
-  let hasTime = false;
-  let hasTimes = false;
-  let hasForce = false;
-
-  for (let index = 1; index < args.length; index += 1) {
-    const flag = args[index];
-    if (command === "transcribe" && flag === "--force") {
-      if (hasForce) return null;
-      hasForce = true;
-      rawArgs.force = true;
+  for (const token of tokens) {
+    if (token.kind === "positional") {
+      if (command !== "open") return null;
+      if (rawArgs.video !== undefined) return { error: "open 只能指定一个目标视频" };
+      rawArgs.video = token.value;
       continue;
     }
-    if (flag === "--port") {
-      const parsedPort = consumePortFlag(args, index, port);
-      if (parsedPort.error) return { error: parsedPort.error };
-      port = parsedPort.port;
-      index = parsedPort.nextIndex;
+    if (token.kind !== "option" || token.inlineValue || !Object.hasOwn(options, token.name)) return null;
+    const { name, value } = token;
+    if (name === "port") {
+      if (port !== undefined) return { error: "--port 不能重复指定" };
+      port = parsePortValue(value);
+      if (port === null) return { error: "--port 必须是 1 到 65535 之间的正整数" };
       continue;
     }
-    const value = readFlagValue(args, index);
-    if (value === null) return null;
-    index += 1;
-    if (flag === "--tab") {
-      rawArgs.tabId = parseCliNumber(value);
-    } else if (flag === "--bvid" || flag === "--video") {
-      rawArgs.video = value;
-    } else if (hasSubtitles && (flag === "--from" || flag === "--to")) {
-      rawArgs[flag.slice(2)] = parseCliNumber(value);
-    } else if (command === "frame" && flag === "--time") {
-      hasTime = true;
-      timeValues.push(value);
-    } else if (command === "frame" && flag === "--times") {
-      hasTimes = true;
-      timesValues.push(...value.split(","));
-    } else if (command === "frame" && flag === "--span") {
-      rawArgs.spanSeconds = parseCliNumber(value);
-    } else if (command === "frame" && flag === "--detail") {
-      rawArgs.detail = value;
-    } else if ((command === "frame" || hasSubtitles) && flag === "--out") {
+    if (options[name].type === "string" && (!value || value.startsWith("--"))) return null;
+    const key = argKeys[name] ?? name;
+    if (name === "force" || name === "wait") {
+      if (rawArgs[name]) return null;
+      rawArgs[name] = true;
+    } else if (name === "include-invalid") {
+      rawArgs.includeInvalid = true;
+    } else if (name === "active" || name === "background") {
+      if (rawArgs.active !== undefined) return { error: "--background 与 --active 不能重复或同时指定" };
+      if (name === "active" && value !== "true" && value !== "false") return { error: "--active 必须是 true 或 false" };
+      rawArgs.active = value === "true";
+    } else if (command === "open" && key === "video" && rawArgs.video !== undefined) {
+      return { error: "open 只能指定一个目标视频" };
+    } else if (name === "out") {
       out = value;
+    } else if (command === "frame" && name === "time") {
+      times.push(value);
+    } else if (name === "times") {
+      (rawArgs.times ??= []).push(...value.split(","));
     } else {
-      return null;
+      rawArgs[key] = numericFlags.has(name) ? (value.trim() ? Number(value) : Number.NaN) : value;
     }
   }
-
-  if (command === "frame") {
-    if (hasTimes && hasTime) {
-      rawArgs.times = timesValues;
-      rawArgs.time = timeValues[0];
-    } else if (hasTimes) {
-      rawArgs.times = timesValues;
-    } else if (hasTime) {
-      if (timeValues.length === 1) rawArgs.time = timeValues[0];
-      else rawArgs.times = timeValues;
-    }
-  }
-
+  if (times.length > 1 && !rawArgs.times) rawArgs.times = times;
+  else if (times.length) rawArgs.time = times[0];
   return { rawArgs, port, out };
 }
 
@@ -695,19 +503,9 @@ export function parseCliArgs(args) {
 }
 
 function parseMcpArgs(args) {
-  if (args[0] !== "mcp") return null;
-  let port;
-  for (let index = 1; index < args.length; index += 1) {
-    if (args[index] === "--port") {
-      const parsedPort = consumePortFlag(args, index, port);
-      if (parsedPort.error) return { error: parsedPort.error };
-      port = parsedPort.port;
-      index = parsedPort.nextIndex;
-    } else {
-      return null;
-    }
-  }
-  return { port: port ?? configuredPort() };
+  const parsed = tokenizeCliCommand("mcp", args);
+  if (!parsed || parsed.error) return parsed;
+  return { port: parsed.port ?? configuredPort() };
 }
 
 async function main() {
