@@ -198,12 +198,12 @@ internal fun CardsWidgetCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = BiliScriptSpacing.md,
-                        end = BiliScriptSpacing.sm,
-                        top = BiliScriptSpacing.sm,
-                        bottom = BiliScriptSpacing.sm
+                        start = BiliScriptSpacing.item,
+                        end = BiliScriptSpacing.related,
+                        top = BiliScriptSpacing.related,
+                        bottom = BiliScriptSpacing.related
                     ),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -238,8 +238,8 @@ internal fun CardsWidgetCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(BiliScriptSpacing.md),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                    .padding(BiliScriptSpacing.item),
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
                 val frontAnnotated = remember(card.front, colors.textPrimary, colors.accent) {
                     parseInlineMathToAnnotatedString(card.front, colors.textPrimary, colors.accent)
@@ -274,9 +274,9 @@ internal fun CardsWidgetCard(
                                     onClickLabel = "翻看背面",
                                     onClick = toggleFlip
                                 )
-                                .padding(BiliScriptSpacing.lg)
+                                .padding(BiliScriptSpacing.group)
                                 .testTag(TAG_WIDGET_CARDS_FRONT),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                         ) {
                             Text(
                                 text = "正面 · 点击翻转",
@@ -300,9 +300,9 @@ internal fun CardsWidgetCard(
                                     onClickLabel = "翻回正面",
                                     onClick = toggleFlip
                                 )
-                                .padding(BiliScriptSpacing.lg)
+                                .padding(BiliScriptSpacing.group)
                                 .testTag(TAG_WIDGET_CARDS_BACK),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                         ) {
                             Text(
                                 text = "背面 · 点击翻回",
@@ -326,15 +326,15 @@ internal fun CardsWidgetCard(
                     ) {
                         FlowRow(
                             modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                         ) {
                             card.tags.forEach { tag ->
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(BiliScriptRadius.xs))
                                         .background(colors.surface2)
-                                        .padding(horizontal = BiliScriptSpacing.sm, vertical = 2.dp)
+                                        .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.detail)
                                 ) {
                                     Text(
                                         text = "#$tag",
@@ -379,12 +379,12 @@ internal fun CardsWidgetCard(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                         modifier = Modifier
                             .heightIn(min = BiliScriptTouchMin)
                             .clip(RoundedCornerShape(BiliScriptRadius.sm))
                             .clickable(role = Role.Button, onClick = toggleFlip)
-                            .padding(horizontal = BiliScriptSpacing.md)
+                            .padding(horizontal = BiliScriptSpacing.item)
                             .testTag(TAG_WIDGET_CARDS_FLIP)
                     ) {
                         Icon(
@@ -424,13 +424,13 @@ internal fun CardsWidgetCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related),
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     BiliSecondaryButton(
                         text = "分享 Anki TSV",

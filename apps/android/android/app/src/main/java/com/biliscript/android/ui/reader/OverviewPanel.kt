@@ -209,17 +209,17 @@ internal fun OverviewPanel(
     val visibleChapters = if (overviewAiChapters) overview?.chapters.orEmpty() else emptyList()
     val visibleQuotes = if (overviewAiQuotes) overview?.quotes.orEmpty() else emptyList()
     val visibleCommunity = overview?.communitySupplement.orEmpty()
-    val hasVisibleOverviewContent = summarySegments.isNotEmpty() ||
-        visibleChapters.isNotEmpty() ||
-        visibleQuotes.isNotEmpty() ||
-        visibleCommunity.isNotEmpty()
-
+    val hasSummary = summarySegments.isNotEmpty()
+    val hasIntro = hasSummary || visibleChapters.isNotEmpty()
+    val hasVideoSections = hasIntro || visibleQuotes.isNotEmpty()
+    val hasVisibleOverviewContent = hasVideoSections || visibleCommunity.isNotEmpty()
+    val sectionHeader = Modifier.padding(top = BiliScriptSpacing.section - BiliScriptSpacing.item)
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .testTag("reader_overview_panel"),
-        contentPadding = PaddingValues(BiliScriptSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+        contentPadding = PaddingValues(BiliScriptTheme.pageGutter),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         if (!actionFeedback.isNullOrBlank()) {
             item(key = "overview_feedback") {
@@ -228,7 +228,7 @@ internal fun OverviewPanel(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(BiliScriptRadius.md))
                         .background(colors.accentSoft)
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                         .testTag("reader_overview_feedback")
                 ) {
                     BiliStatusDot(
@@ -262,7 +262,7 @@ internal fun OverviewPanel(
                             tone = BiliStatusTone.ACCENT,
                             modifier = Modifier.weight(1f)
                         )
-                        Spacer(modifier = Modifier.width(BiliScriptSpacing.sm))
+                        Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
                         BiliDangerButton(
                             text = "停止",
                             onClick = {
@@ -321,14 +321,14 @@ internal fun OverviewPanel(
                         label = "未完成 AI 平台配置",
                         tone = BiliStatusTone.WARN
                     )
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                     Text(
                         text = errorMessage?.takeIf { isAiConfigMissingError(it) }
                             ?: "请在设置中启用 AI 平台并填写密钥与默认模型，即可生成章节概览与金句。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                     BiliPrimaryButton(
                         text = "前往配置 AI 平台",
                         onClick = onOpenAiSettings,
@@ -350,7 +350,7 @@ internal fun OverviewPanel(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(BiliScriptRadius.md))
                         .background(colors.dangerSoft)
-                        .padding(BiliScriptSpacing.md)
+                        .padding(BiliScriptSpacing.item)
                         .testTag("reader_overview_error")
                 ) {
                     Text(
@@ -374,13 +374,13 @@ internal fun OverviewPanel(
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary
                     )
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                     Text(
                         text = "摘要、章节目录与关键金句均已关闭，请在设置中至少开启一项。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                     BiliSecondaryButton(
                         text = "前往调整概览设置",
                         onClick = onOpenAiSettings,
@@ -412,13 +412,13 @@ internal fun OverviewPanel(
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.textPrimary
                         )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                         Text(
                             text = description,
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textSecondary
                         )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                         BiliPrimaryButton(
                             text = if (!hasSubtitles && asrEligible) "转写并生成概览" else "生成章节概览",
                             onClick = onGenerateOverview,
@@ -429,7 +429,7 @@ internal fun OverviewPanel(
                 }
             }
         } else {
-            if (summarySegments.isNotEmpty()) {
+            if (hasSummary) {
                 item(key = "overview_summary_header") {
                     BiliSectionHeader(
                         title = "内容摘要",
@@ -470,7 +470,8 @@ internal fun OverviewPanel(
                 item(key = "overview_chapters_header") {
                     BiliSectionHeader(
                         title = "章节目录",
-                        modifier = Modifier.testTag("reader_overview_chapters_section"),
+                        modifier = (if (hasSummary) sectionHeader else Modifier)
+                            .testTag("reader_overview_chapters_section"),
                         trailing = {
                             Text(
                                 text = "${visibleChapters.size}",
@@ -500,19 +501,19 @@ internal fun OverviewPanel(
                                 HorizontalDivider(
                                     color = colors.divider,
                                     thickness = 0.5.dp,
-                                    modifier = Modifier.padding(horizontal = BiliScriptSpacing.lg)
+                                    modifier = Modifier.padding(horizontal = BiliScriptSpacing.group)
                                 )
                             }
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md)
+                                    .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item)
                                     .testTag("reader_overview_chapter_$index")
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                                 ) {
                                     OverviewTimestampPill(
                                         seconds = chapter.timeSec,
@@ -530,8 +531,8 @@ internal fun OverviewPanel(
                                     )
                                 }
                                 if (chapterTexts.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)) {
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
+                                    Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)) {
                                         chapterTexts.forEach { textSeg ->
                                             RichMediaInlineTextBlock(
                                                 text = textSeg.content,
@@ -542,7 +543,7 @@ internal fun OverviewPanel(
                                     }
                                 }
                                 chapterBlocks.forEach { blockSeg ->
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                                     RichMediaBlockCard(
                                         spec = blockSeg.spec,
                                         modifier = Modifier.fillMaxWidth()
@@ -558,7 +559,8 @@ internal fun OverviewPanel(
                 item(key = "overview_quotes_header") {
                     BiliSectionHeader(
                         title = "关键金句",
-                        modifier = Modifier.testTag("reader_overview_quotes_section"),
+                        modifier = (if (hasIntro) sectionHeader else Modifier)
+                            .testTag("reader_overview_quotes_section"),
                         trailing = {
                             Text(
                                 text = "${visibleQuotes.size}",
@@ -581,20 +583,20 @@ internal fun OverviewPanel(
 
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
                         BiliSurfaceCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("reader_overview_quote_$index"),
-                            contentPadding = PaddingValues(BiliScriptSpacing.md)
+                            contentPadding = PaddingValues(BiliScriptSpacing.item)
                         ) {
                             if (quoteTexts.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(IntrinsicSize.Min),
-                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -605,7 +607,7 @@ internal fun OverviewPanel(
                                     )
                                     Column(
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                                     ) {
                                         quoteTexts.forEach { textSeg ->
                                             RichMediaInlineTextBlock(
@@ -616,7 +618,7 @@ internal fun OverviewPanel(
                                         }
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -633,7 +635,7 @@ internal fun OverviewPanel(
                                         modifier = Modifier.testTag("reader_overview_quote_jump_$index")
                                     )
                                 } else {
-                                    Spacer(modifier = Modifier.width(1.dp))
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                                 QuoteSaveToNotesChip(
                                     saved = saved,
@@ -660,7 +662,8 @@ internal fun OverviewPanel(
                 item(key = "overview_community_header") {
                     BiliSectionHeader(
                         title = "社区补充",
-                        modifier = Modifier.testTag("reader_overview_community_section"),
+                        modifier = (if (hasVideoSections) sectionHeader else Modifier)
+                            .testTag("reader_overview_community_section"),
                         trailing = {
                             Text(
                                 text = "${visibleCommunity.size}",
@@ -676,7 +679,7 @@ internal fun OverviewPanel(
                             if (index > 0) {
                                 HorizontalDivider(
                                     color = colors.border,
-                                    modifier = Modifier.padding(vertical = BiliScriptSpacing.sm)
+                                    modifier = Modifier.padding(vertical = BiliScriptSpacing.related)
                                 )
                             }
                             RichMediaInlineTextBlock(
@@ -709,12 +712,12 @@ internal fun OverviewPanel(
                     val canRefresh = !missingAiConfig && (hasSubtitles || asrEligible) && !isBusy
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                         modifier = Modifier
                             .heightIn(min = BiliScriptTouchMin)
                             .clip(CircleShape)
                             .clickable(enabled = canRefresh, role = Role.Button, onClick = onForceRefresh)
-                            .padding(horizontal = BiliScriptSpacing.lg)
+                            .padding(horizontal = BiliScriptSpacing.group)
                             .testTag("reader_overview_refresh")
                     ) {
                         Icon(
@@ -757,7 +760,7 @@ internal fun OverviewTimestampPill(
                 .height(24.dp)
                 .clip(CircleShape)
                 .background(colors.accentSoft)
-                .padding(horizontal = 8.dp)
+                .padding(horizontal = BiliScriptSpacing.related)
         ) {
             Text(
                 text = label,
@@ -795,9 +798,9 @@ private fun QuoteSaveToNotesChip(
                 .height(32.dp)
                 .clip(CircleShape)
                 .background(bgColor)
-                .padding(horizontal = BiliScriptSpacing.md),
+                .padding(horizontal = BiliScriptSpacing.item),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
             Icon(
                 imageVector = if (saved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,

@@ -132,13 +132,13 @@ internal fun AboutSettingsPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_panel_about"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
         BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -157,7 +157,7 @@ internal fun AboutSettingsPanel(
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     Text(
                         text = info?.appName ?: "BiliScript",
@@ -187,8 +187,8 @@ internal fun AboutSettingsPanel(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.padding(
-                            horizontal = BiliScriptSpacing.md,
-                            vertical = BiliScriptSpacing.xs
+                            horizontal = BiliScriptSpacing.item,
+                            vertical = BiliScriptSpacing.detail
                         )
                     ) {
                         Text(
@@ -224,7 +224,7 @@ internal fun AboutSettingsPanel(
             }
 
             updateResult?.let { currentResult ->
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                 AboutUpdateFeedbackBlock(
                     result = currentResult,
                     onOpenUrl = ::openExternalUrl
@@ -232,7 +232,7 @@ internal fun AboutSettingsPanel(
             }
 
             linkError?.let { errorText ->
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                 Text(
                     text = errorText,
                     style = MaterialTheme.typography.bodySmall,
@@ -249,8 +249,8 @@ internal fun AboutSettingsPanel(
                 info.links.forEachIndexed { index, link ->
                     if (index > 0) {
                         SettingsRowDivider(
-                            startIndent = BiliScriptSpacing.lg,
-                            endIndent = BiliScriptSpacing.lg
+                            startIndent = BiliScriptSpacing.group,
+                            endIndent = BiliScriptSpacing.group
                         )
                     }
                     Row(
@@ -259,13 +259,13 @@ internal fun AboutSettingsPanel(
                             .heightIn(min = 56.dp)
                             .testTag("settings_about_link_${link.id}")
                             .clickable(role = Role.Button) { openExternalUrl(link.url) }
-                            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
+                            .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                         ) {
                             Text(
                                 text = link.label,
@@ -307,7 +307,7 @@ internal fun AboutSettingsPanel(
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textSecondary
                     )
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                     info.attributions.forEach { item ->
                         Row(
                             modifier = Modifier
@@ -315,7 +315,7 @@ internal fun AboutSettingsPanel(
                                 .heightIn(min = 36.dp)
                                 .clip(RoundedCornerShape(BiliScriptRadius.xs))
                                 .clickable(role = Role.Button) { openExternalUrl(item.url) }
-                                .padding(vertical = BiliScriptSpacing.xs),
+                                .padding(vertical = BiliScriptSpacing.detail),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -327,7 +327,7 @@ internal fun AboutSettingsPanel(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            Spacer(modifier = Modifier.size(BiliScriptSpacing.sm))
+                            Spacer(modifier = Modifier.size(BiliScriptSpacing.related))
                             Text(
                                 text = item.role,
                                 style = MaterialTheme.typography.bodySmall,
@@ -337,7 +337,7 @@ internal fun AboutSettingsPanel(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                 }
 
                 Text(
@@ -345,7 +345,7 @@ internal fun AboutSettingsPanel(
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary
                 )
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                 Text(
                     text = info.licenseText,
                     style = codeTextStyle(MaterialTheme.typography.bodySmall),
@@ -354,10 +354,10 @@ internal fun AboutSettingsPanel(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(BiliScriptRadius.sm))
                         .background(colors.surface2)
-                        .padding(BiliScriptSpacing.md)
+                        .padding(BiliScriptSpacing.item)
                         .testTag("settings_about_license_text")
                 )
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                 BiliSecondaryButton(
                     text = "查看 GitHub LICENSE 原文",
                     onClick = { openExternalUrl(info.licenseUrl) }
@@ -379,7 +379,7 @@ internal fun AboutSettingsPanel(
                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                         color = colors.textPrimary
                     )
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                     Text(
                         text = item.body,
                         style = MaterialTheme.typography.bodySmall,
@@ -407,9 +407,9 @@ private fun AboutUpdateFeedbackBlock(
             .fillMaxWidth()
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
             .background(containerColor)
-            .padding(BiliScriptSpacing.md)
+            .padding(BiliScriptSpacing.item)
             .testTag("settings_about_update_feedback"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         when (result) {
             is ReleaseCheckResultModel.UpToDate -> {

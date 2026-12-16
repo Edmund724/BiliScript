@@ -216,22 +216,22 @@ internal fun InSheetQuickSettingsContent(
             .fillMaxSize()
             .verticalScroll(scrollState)
             .padding(
-                start = BiliScriptSpacing.lg,
-                end = BiliScriptSpacing.lg,
-                top = topOverlayPadding + BiliScriptSpacing.lg,
-                bottom = BiliScriptSpacing.lg
+                start = BiliScriptTheme.pageGutter,
+                end = BiliScriptTheme.pageGutter,
+                top = topOverlayPadding + BiliScriptSpacing.group,
+                bottom = BiliScriptSpacing.group
             ),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
     ) {
         BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
             BiliSectionHeader(title = "外观与排版")
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
             Text(
                 text = "明暗模式",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             BiliSegmentedControl(
                 options = listOf(
                     BiliSegmentOption(ReaderThemeMode.SYSTEM, "跟随系统"),
@@ -245,13 +245,13 @@ internal fun InSheetQuickSettingsContent(
                     }
                 }
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
             Text(
                 text = "外观色板",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             BiliSegmentedControl(
                 options = listOf(
                     BiliSegmentOption(ReaderPalette.FLYME, "Flyme"),
@@ -264,7 +264,7 @@ internal fun InSheetQuickSettingsContent(
                     }
                 }
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -281,10 +281,10 @@ internal fun InSheetQuickSettingsContent(
                     color = colors.accent
                 )
             }
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
                 BiliSecondaryButton(
                     text = "缩小",

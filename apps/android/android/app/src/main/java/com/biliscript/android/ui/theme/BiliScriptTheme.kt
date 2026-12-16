@@ -11,9 +11,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.biliscript.android.model.ReaderPalette
@@ -24,7 +27,14 @@ private val LocalBiliScriptPalette = staticCompositionLocalOf { ReaderPalette.FL
 private val LocalBiliScriptDark = staticCompositionLocalOf { false }
 private val LocalBiliScriptFontScale = staticCompositionLocalOf { 1.0f }
 
+internal val LocalPageGutter = staticCompositionLocalOf { BiliScriptSpacing.gutter }
+
 internal object BiliScriptTheme {
+    val pageGutter: Dp
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalPageGutter.current
+
     val colors: BiliScriptColors
         @Composable
         @ReadOnlyComposable
@@ -265,6 +275,7 @@ internal fun BiliScriptTheme(
     val colorScheme = buildMaterialColorScheme(colors)
 
     CompositionLocalProvider(
+        LocalPageGutter provides BiliScriptSpacing.gutterFor(LocalConfiguration.current.screenWidthDp.dp),
         LocalBiliScriptColors provides colors,
         LocalBiliScriptPalette provides palette,
         LocalBiliScriptDark provides darkTheme,

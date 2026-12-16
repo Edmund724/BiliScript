@@ -67,6 +67,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.ui.theme.BiliMenuIconSize
+import com.biliscript.android.ui.theme.BiliMenuTextIndent
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -117,13 +119,12 @@ internal fun SettingsGroupCard(
     title: String,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
-    headerSpacing: Dp = BiliScriptSpacing.sm,
-    contentPadding: PaddingValues = PaddingValues(BiliScriptSpacing.lg),
+    contentPadding: PaddingValues = PaddingValues(BiliScriptSpacing.group),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(headerSpacing)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         BiliSectionHeader(title = title, trailing = trailing)
         BiliSurfaceCard(
@@ -139,15 +140,15 @@ internal fun SettingsDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         color = BiliScriptTheme.colors.divider,
         thickness = 0.5.dp,
-        modifier = modifier.padding(vertical = BiliScriptSpacing.md)
+        modifier = modifier.padding(vertical = BiliScriptSpacing.item)
     )
 }
 
 @Composable
 internal fun SettingsRowDivider(
     modifier: Modifier = Modifier,
-    startIndent: Dp = 52.dp,
-    endIndent: Dp = BiliScriptSpacing.lg
+    startIndent: Dp = BiliMenuTextIndent,
+    endIndent: Dp = BiliScriptSpacing.group
 ) {
     HorizontalDivider(
         color = BiliScriptTheme.colors.divider,
@@ -174,19 +175,19 @@ internal fun SettingsEntryRow(
             .heightIn(min = 64.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = BiliScriptSpacing.lg, vertical = 14.dp),
+            .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = if (enabled) colors.textSecondary else colors.textFaint,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(BiliMenuIconSize)
         )
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
             Text(
                 text = title,
@@ -207,7 +208,7 @@ internal fun SettingsEntryRow(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
             if (statusText.isNotBlank()) {
                 val showDot = statusText.startsWith("已") || statusText.startsWith("未")
@@ -266,9 +267,9 @@ internal fun SettingsCollapsibleCard(
                     stateDescription = if (expanded) "已展开" else "已折叠"
                 }
                 .clickable(role = Role.Button) { expanded = !expanded }
-                .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
+                .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
         ) {
             Text(
                 text = title,
@@ -280,7 +281,7 @@ internal fun SettingsCollapsibleCard(
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs, Alignment.End)
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail, Alignment.End)
             ) {
                 if (!statusText.isNullOrBlank()) {
                     Text(
@@ -313,7 +314,7 @@ internal fun SettingsCollapsibleCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(BiliScriptSpacing.lg),
+                        .padding(BiliScriptSpacing.group),
                     content = content
                 )
             }
@@ -341,9 +342,9 @@ internal fun SettingsToggleRow(
             .clickable(enabled = enabled, role = Role.Switch) {
                 onCheckedChange(!checked)
             }
-            .padding(vertical = BiliScriptSpacing.xs),
+            .padding(vertical = BiliScriptSpacing.detail),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -352,7 +353,7 @@ internal fun SettingsToggleRow(
                 color = if (enabled) colors.textPrimary else colors.textFaint
             )
             if (!subtitle.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -367,6 +368,8 @@ internal fun SettingsToggleRow(
         )
     }
 }
+
+internal val SettingsPickerChevronSize = 18.dp
 
 @Composable
 internal fun <T> SettingsPickerRow(
@@ -394,9 +397,9 @@ internal fun <T> SettingsPickerRow(
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clickable(enabled = enabled, role = Role.Button) { expanded = true }
-            .padding(vertical = BiliScriptSpacing.xs),
+            .padding(vertical = BiliScriptSpacing.detail),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -405,7 +408,7 @@ internal fun <T> SettingsPickerRow(
                 color = if (enabled) colors.textPrimary else colors.textFaint
             )
             if (!subtitle.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -415,7 +418,7 @@ internal fun <T> SettingsPickerRow(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
             Text(
                 text = currentLabel,
@@ -432,7 +435,7 @@ internal fun <T> SettingsPickerRow(
                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
                 tint = colors.textFaint,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(SettingsPickerChevronSize)
             )
         }
     }
@@ -480,7 +483,7 @@ internal fun <T> SettingsOptionPickerDialog(
                     .fillMaxWidth()
                     .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 options.forEach { option ->
                     val isSelected = option.value == selected
@@ -495,9 +498,9 @@ internal fun <T> SettingsOptionPickerDialog(
                                 role = Role.RadioButton,
                                 onClick = { onSelect(option.value) }
                             )
-                            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm),
+                            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -508,7 +511,7 @@ internal fun <T> SettingsOptionPickerDialog(
                                 color = if (isSelected) colors.accent else colors.textPrimary
                             )
                             if (!option.description.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                                 Text(
                                     text = option.description,
                                     style = MaterialTheme.typography.bodySmall,
@@ -547,8 +550,8 @@ internal fun <T> SettingsChoiceChips(
     val colors = BiliScriptTheme.colors
     FlowRow(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         options.forEach { option ->
             val isSelected = option.value == selected
@@ -573,7 +576,7 @@ internal fun <T> SettingsChoiceChips(
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                    modifier = Modifier.padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                 ) {
                     val baseStyle = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
@@ -623,7 +626,7 @@ internal fun SettingsTextField(
             style = MaterialTheme.typography.labelLarge,
             color = colors.textPrimary
         )
-        Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
@@ -678,14 +681,14 @@ internal fun SettingsTextField(
                 .then(if (fieldTestTag != null) Modifier.testTag(fieldTestTag) else Modifier)
         )
         if (!errorText.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             Text(
                 text = errorText,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.danger
             )
         } else if (!supportingText.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             Text(
                 text = supportingText,
                 style = MaterialTheme.typography.bodySmall,
@@ -719,7 +722,7 @@ internal fun SettingsMultilineEditor(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -785,7 +788,7 @@ internal fun SettingsMultilineEditor(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BiliSecondaryButton(

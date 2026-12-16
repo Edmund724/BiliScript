@@ -17,11 +17,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -351,10 +349,10 @@ internal fun SettingsScreen(
                 .verticalScroll(scrollState)
                 .navigationBarsPadding()
                 .padding(
-                    start = BiliScriptSpacing.lg,
-                    end = BiliScriptSpacing.lg,
-                    top = topOverlayPadding + BiliScriptSpacing.lg,
-                    bottom = BiliScriptSpacing.lg
+                    start = BiliScriptTheme.pageGutter,
+                    end = BiliScriptTheme.pageGutter,
+                    top = topOverlayPadding + BiliScriptSpacing.group,
+                    bottom = BiliScriptSpacing.group
                 )
                 .testTag("settings_detail_pane")
         ) {
@@ -628,19 +626,18 @@ private fun SettingsRootView(
             .verticalScroll(scrollState)
             .navigationBarsPadding()
             .padding(
-                start = BiliScriptSpacing.lg,
-                end = BiliScriptSpacing.lg,
-                top = topOverlayPadding + BiliScriptSpacing.xl,
-                bottom = BiliScriptSpacing.xl
+                start = BiliScriptTheme.pageGutter,
+                end = BiliScriptTheme.pageGutter,
+                top = topOverlayPadding + BiliScriptSpacing.group,
+                bottom = BiliScriptSpacing.group
             )
             .testTag("settings_root_view"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xxl)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
         SettingsCategory.entries.forEach { category ->
             val sections = remember(category) { SettingsSection.forCategory(category) }
             SettingsGroupCard(
                 title = category.title,
-                headerSpacing = BiliScriptSpacing.md,
                 contentPadding = PaddingValues(0.dp)
             ) {
                 sections.forEachIndexed { index, section ->
@@ -673,58 +670,57 @@ private fun SettingsMasterRail(
             .background(colors.card)
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(BiliScriptSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+            .padding(BiliScriptSpacing.item),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
     ) {
-        SettingsCategory.entries.forEachIndexed { categoryIndex, category ->
-            if (categoryIndex > 0) {
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
-            }
-            Text(
-                text = category.title,
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.textFaint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(
-                    horizontal = BiliScriptSpacing.md,
-                    vertical = BiliScriptSpacing.xs
+        SettingsCategory.entries.forEach { category ->
+            Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)) {
+                Text(
+                    text = category.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(
+                        horizontal = BiliScriptSpacing.item,
+                        vertical = BiliScriptSpacing.detail
+                    )
                 )
-            )
-            val sections = remember(category) { SettingsSection.forCategory(category) }
-            sections.forEach { section ->
-                val isSelected = section == selected
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(BiliScriptRadius.md))
-                        .background(if (isSelected) colors.accentSoft else Color.Transparent)
-                        .testTag("settings_entry_${section.wireKey}")
-                        .selectable(
-                            selected = isSelected,
-                            role = Role.Tab,
-                            onClick = { onSelect(section) }
+                val sections = remember(category) { SettingsSection.forCategory(category) }
+                sections.forEach { section ->
+                    val isSelected = section == selected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(BiliScriptRadius.md))
+                            .background(if (isSelected) colors.accentSoft else Color.Transparent)
+                            .testTag("settings_entry_${section.wireKey}")
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.Tab,
+                                onClick = { onSelect(section) }
+                            )
+                            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
+                    ) {
+                        Icon(
+                            imageVector = settingsSectionIcon(section),
+                            contentDescription = null,
+                            tint = if (isSelected) colors.tintedAccentText else colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
-                ) {
-                    Icon(
-                        imageVector = settingsSectionIcon(section),
-                        contentDescription = null,
-                        tint = if (isSelected) colors.tintedAccentText else colors.textSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = section.title,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
-                        ),
-                        color = if (isSelected) colors.tintedAccentText else colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                        Text(
+                            text = section.title,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
+                            ),
+                            color = if (isSelected) colors.tintedAccentText else colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

@@ -68,8 +68,8 @@ internal fun NativeWidgetStreamingSkeleton(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BiliScriptSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                .padding(BiliScriptSpacing.item),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -140,15 +140,15 @@ internal fun NativeWidgetFallbackCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BiliScriptSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                .padding(BiliScriptSpacing.item),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             BiliStatusDot(
                 label = "${kind.displayLabel()}数据不完整，已显示原文",
                 tone = BiliStatusTone.WARN
             )
             if (lines.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)) {
+                Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)) {
                     lines.forEach { line ->
                         Text(
                             text = line,
@@ -196,14 +196,14 @@ internal fun WidgetTimestampPill(
             .semantics {
                 contentDescription = "跳转到 $label"
             }
-            .padding(horizontal = BiliScriptSpacing.xs)
+            .padding(horizontal = BiliScriptSpacing.detail)
     ) {
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(BiliScriptRadius.xs))
                 .background(colors.accentSoft)
                 .heightIn(min = 24.dp)
-                .padding(horizontal = BiliScriptSpacing.sm, vertical = 3.dp),
+                .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.detail),
             contentAlignment = Alignment.Center
         ) {
             Text(

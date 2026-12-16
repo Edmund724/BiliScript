@@ -210,9 +210,9 @@ internal fun ChatPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs),
+                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 Text(
                     text = input.activeConversationTitle.ifBlank { "当前对话" },
@@ -222,7 +222,7 @@ internal fun ChatPanel(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = BiliScriptSpacing.xs)
+                        .padding(start = BiliScriptSpacing.detail)
                         .testTag("reader_chat_title")
                 )
                 BiliTouchIconButton(
@@ -269,10 +269,10 @@ internal fun ChatPanel(
                     .fillMaxSize()
                     .testTag("reader_chat_messages"),
                 contentPadding = PaddingValues(
-                    horizontal = BiliScriptSpacing.lg,
-                    vertical = BiliScriptSpacing.md
+                    horizontal = BiliScriptTheme.pageGutter,
+                    vertical = BiliScriptSpacing.item
                 ),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
             ) {
                 if (displayMessages.isEmpty() && !hasStreamingItem) {
                     if (!input.isVideoContext) {
@@ -280,13 +280,13 @@ internal fun ChatPanel(
                             Box(
                                 modifier = Modifier
                                     .fillParentMaxSize()
-                                    .padding(horizontal = BiliScriptSpacing.xs)
+                                    .padding(horizontal = BiliScriptSpacing.detail)
                                     .testTag("chat_empty_general"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                                 ) {
                                     Text(
                                         text = "有什么可以帮你？",
@@ -350,9 +350,8 @@ internal fun ChatPanel(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = BiliScriptSpacing.xs)
                                 .testTag("reader_chat_streaming"),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -411,7 +410,7 @@ internal fun ChatPanel(
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
             ) {
                 Surface(
                     onClick = {
@@ -453,10 +452,10 @@ internal fun ChatPanel(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail)
                     .clip(RoundedCornerShape(BiliScriptRadius.sm))
                     .background(colors.dangerSoft)
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                     .testTag("chat_error_banner")
             ) {
                 Text(

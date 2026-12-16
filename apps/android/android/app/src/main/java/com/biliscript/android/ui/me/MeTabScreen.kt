@@ -60,6 +60,8 @@ import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.android.ui.theme.BiliMenuIconSize
+import com.biliscript.android.ui.theme.BiliMenuTextIndent
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSeamlessTopBar
@@ -167,10 +169,10 @@ internal fun MeTabContent(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(
-                        start = BiliScriptSpacing.lg,
-                        end = BiliScriptSpacing.lg,
-                        top = BiliScriptSpacing.md,
-                        bottom = bottomOverlayPadding + BiliScriptSpacing.xl
+                        start = BiliScriptTheme.pageGutter,
+                        end = BiliScriptTheme.pageGutter,
+                        top = BiliScriptSpacing.item,
+                        bottom = bottomOverlayPadding + BiliScriptSpacing.section
                     )
             ) {
                 MeAccountHeader(
@@ -179,7 +181,7 @@ internal fun MeTabContent(
                     onOpenAuthLogin = onOpenAuthLogin
                 )
 
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.lg))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.group))
 
                 BiliSurfaceCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -235,7 +237,7 @@ private fun MeMenuDivider() {
     HorizontalDivider(
         color = BiliScriptTheme.colors.divider,
         thickness = 0.5.dp,
-        modifier = Modifier.padding(start = 52.dp, end = BiliScriptSpacing.lg)
+        modifier = Modifier.padding(start = BiliMenuTextIndent, end = BiliScriptSpacing.group)
     )
 }
 
@@ -268,9 +270,9 @@ private fun MeAccountHeader(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 72.dp)
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                        .padding(horizontal = BiliScriptSpacing.detail, vertical = BiliScriptSpacing.related),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                 ) {
                     Box(
                         modifier = Modifier
@@ -287,7 +289,7 @@ private fun MeAccountHeader(
                     }
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         Text(
                             text = accountState.uname,
@@ -304,7 +306,7 @@ private fun MeAccountHeader(
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                         ) {
                             BiliStatusDot(label = "已登录", tone = BiliStatusTone.SUCCESS)
                             Text(
@@ -325,7 +327,7 @@ private fun MeAccountHeader(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 72.dp)
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                        .padding(horizontal = BiliScriptSpacing.detail, vertical = BiliScriptSpacing.related),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     BiliStatusDot(label = "正在同步账号状态", tone = BiliStatusTone.ACCENT)
@@ -339,10 +341,10 @@ private fun MeAccountHeader(
                         .heightIn(min = 72.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .clickable(role = Role.Button, onClick = onOpenAuthLogin)
-                        .padding(horizontal = 4.dp, vertical = 8.dp)
+                        .padding(horizontal = BiliScriptSpacing.detail, vertical = BiliScriptSpacing.related)
                         .testTag("me_account_login_row"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                 ) {
                     Box(
                         modifier = Modifier
@@ -360,7 +362,7 @@ private fun MeAccountHeader(
                     }
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         Text(
                             text = "未登录 B 站",
@@ -408,15 +410,15 @@ private fun MeMenuRow(
             .fillMaxWidth()
             .heightIn(min = 54.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = BiliScriptSpacing.lg, vertical = 14.dp),
+            .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(BiliMenuIconSize)
         )
         Text(
             text = title,
@@ -427,7 +429,7 @@ private fun MeMenuRow(
             modifier = Modifier.weight(1f)
         )
         if (showChevron) {
-            Spacer(modifier = Modifier.size(BiliScriptSpacing.xs))
+            Spacer(modifier = Modifier.size(BiliScriptSpacing.detail))
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,

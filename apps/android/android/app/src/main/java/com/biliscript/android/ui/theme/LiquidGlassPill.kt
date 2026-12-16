@@ -290,8 +290,8 @@ internal fun BiliLiquidGlassPillTrack(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     fillWidth: Boolean = true,
-    outerPadding: Dp = 4.dp,
-    slotGap: Dp = 2.dp,
+    outerPadding: Dp = BiliScriptSpacing.detail,
+    slotGap: Dp = BiliScriptSpacing.detail,
     elevatedFloatingBar: Boolean = false,
     variant: LiquidGlassTrackVariant = if (elevatedFloatingBar) {
         LiquidGlassTrackVariant.FLOATING_DOCK

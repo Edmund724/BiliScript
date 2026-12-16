@@ -230,10 +230,10 @@ internal fun FavoritesContent(
                         .fillMaxSize()
                         .navigationBarsPadding()
                         .padding(
-                            start = BiliScriptSpacing.lg,
-                            top = topOverlayPadding + BiliScriptSpacing.lg,
-                            end = BiliScriptSpacing.lg,
-                            bottom = BiliScriptSpacing.lg
+                            start = BiliScriptTheme.pageGutter,
+                            top = topOverlayPadding + BiliScriptSpacing.group,
+                            end = BiliScriptTheme.pageGutter,
+                            bottom = BiliScriptSpacing.group
                         )
                 ) {
                     MeLoginRequiredCard(
@@ -254,10 +254,10 @@ internal fun FavoritesContent(
                         .fillMaxSize()
                         .navigationBarsPadding()
                         .padding(
-                            start = BiliScriptSpacing.lg,
-                            top = topOverlayPadding + BiliScriptSpacing.lg,
-                            end = BiliScriptSpacing.lg,
-                            bottom = BiliScriptSpacing.lg
+                            start = BiliScriptTheme.pageGutter,
+                            top = topOverlayPadding + BiliScriptSpacing.group,
+                            end = BiliScriptTheme.pageGutter,
+                            bottom = BiliScriptSpacing.group
                         )
                 ) {
                     MeAccountRefreshingCard()
@@ -279,12 +279,12 @@ internal fun FavoritesContent(
                             .imePadding()
                             .testTag("favorites_list"),
                         contentPadding = PaddingValues(
-                            start = BiliScriptSpacing.lg,
-                            top = topOverlayPadding + BiliScriptSpacing.lg,
-                            end = BiliScriptSpacing.lg,
-                            bottom = BiliScriptSpacing.lg
+                            start = BiliScriptTheme.pageGutter,
+                            top = topOverlayPadding + BiliScriptSpacing.group,
+                            end = BiliScriptTheme.pageGutter,
+                            bottom = BiliScriptSpacing.group
                         ),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
                         if (directory) {
                             item(key = "segment") {
@@ -303,8 +303,7 @@ internal fun FavoritesContent(
                                 placeholder = if (directory) "搜索${selectedTab.label}名称" else "搜索当前${selectedTab.label}内的视频",
                                 clearContentDescription = "清空收藏搜索",
                                 inputTestTag = "favorites_search_input",
-                                clearTestTag = "favorites_search_clear",
-                                modifier = Modifier.padding(bottom = BiliScriptSpacing.xs)
+                                clearTestTag = "favorites_search_clear"
                             )
                         }
 
@@ -394,7 +393,7 @@ private fun FolderPreviewCard(
     val colors = BiliScriptTheme.colors
     BiliSurfaceCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+        contentPadding = PaddingValues(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth()
@@ -402,7 +401,7 @@ private fun FolderPreviewCard(
                 .testTag("favorites_folder_${folder.id}")
                 .clickable(role = Role.Button, onClick = onSelect),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
             Text(
                 text = folder.title,
@@ -421,8 +420,8 @@ private fun FolderPreviewCard(
         }
         if (folder.count == 0 || videos?.isEmpty() == true) return@BiliSurfaceCard
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = BiliScriptSpacing.xs),
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+            modifier = Modifier.fillMaxWidth().padding(bottom = BiliScriptSpacing.detail),
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             repeat(3) { index ->
                 val video = videos?.getOrNull(index)
@@ -437,7 +436,7 @@ private fun FolderPreviewCard(
                                     .testTag("favorites_preview_${folder.id}_${video.bvid}")
                                     .clickable(role = Role.Button) { onOpenVideo(video.input) }
                             ),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         VideoCoverThumbnail(
                             coverUrl = video?.coverUrl,

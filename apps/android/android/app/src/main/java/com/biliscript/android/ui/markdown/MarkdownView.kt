@@ -146,7 +146,7 @@ private fun MarkdownBlocksColumn(
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         blocks.forEach { block ->
             when (block) {
@@ -176,7 +176,7 @@ private fun MarkdownBlocksColumn(
                         color = headingColor,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = if (block.level <= 2) BiliScriptSpacing.xs else 0.dp)
+                            .padding(top = if (block.level <= 2) BiliScriptSpacing.detail else 0.dp)
                     )
                 }
 
@@ -217,10 +217,10 @@ private fun MarkdownBlocksColumn(
                                 )
                             }
                             .padding(
-                                start = BiliScriptSpacing.md,
-                                end = BiliScriptSpacing.md,
-                                top = BiliScriptSpacing.sm,
-                                bottom = BiliScriptSpacing.sm
+                                start = BiliScriptSpacing.item,
+                                end = BiliScriptSpacing.item,
+                                top = BiliScriptSpacing.related,
+                                bottom = BiliScriptSpacing.related
                             )
                             .testTag(TAG_MARKDOWN_BLOCKQUOTE)
                     ) {
@@ -238,7 +238,7 @@ private fun MarkdownBlocksColumn(
                 is MarkdownBlock.BulletList -> {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         block.items.forEach { item ->
                             val annotated = remember(item, inlineStyle) {
@@ -251,7 +251,7 @@ private fun MarkdownBlocksColumn(
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
+                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                                 verticalAlignment = Alignment.Top
                             ) {
                                 DisableSelection {
@@ -275,7 +275,7 @@ private fun MarkdownBlocksColumn(
                 is MarkdownBlock.OrderedList -> {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         block.items.forEachIndexed { idx, item ->
                             val annotated = remember(item, inlineStyle) {
@@ -288,7 +288,7 @@ private fun MarkdownBlocksColumn(
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
+                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                                 verticalAlignment = Alignment.Top
                             ) {
                                 DisableSelection {
@@ -312,7 +312,7 @@ private fun MarkdownBlocksColumn(
                 is MarkdownBlock.TaskList -> {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         block.items.forEach { task ->
                             val taskColor = if (task.checked) colors.textSecondary else baseTextColor
@@ -329,7 +329,7 @@ private fun MarkdownBlocksColumn(
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
+                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                                 verticalAlignment = Alignment.Top
                             ) {
                                 DisableSelection {
@@ -361,7 +361,7 @@ private fun MarkdownBlocksColumn(
                     HorizontalDivider(
                         thickness = 1.dp,
                         color = colors.border,
-                        modifier = Modifier.padding(vertical = BiliScriptSpacing.xs)
+                        modifier = Modifier.padding(vertical = BiliScriptSpacing.detail)
                     )
                 }
 
@@ -475,12 +475,12 @@ internal fun CodeBlockView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = BiliScriptTouchMin)
-                        .padding(start = BiliScriptSpacing.md, end = BiliScriptSpacing.xs),
+                        .padding(start = BiliScriptSpacing.item, end = BiliScriptSpacing.detail),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -502,7 +502,7 @@ internal fun CodeBlockView(
                                 color = colors.success,
                                 maxLines = 1
                             )
-                            Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
+                            Spacer(modifier = Modifier.width(BiliScriptSpacing.detail))
                         }
                         BiliTouchIconButton(
                             onClick = {
@@ -531,7 +531,7 @@ internal fun CodeBlockView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(BiliScriptSpacing.md)
+                    .padding(BiliScriptSpacing.item)
             ) {
                 Text(
                     text = highlighted,
@@ -594,7 +594,7 @@ private fun MarkdownTableView(
                     modifier = Modifier
                         .width(totalTableWidth)
                         .background(colors.surface2)
-                        .padding(vertical = BiliScriptSpacing.sm)
+                        .padding(vertical = BiliScriptSpacing.related)
                 ) {
                     table.headers.forEachIndexed { colIndex, header ->
                         val align = table.alignments.getOrElse(colIndex) { TableAlignment.LEFT }.toTextAlign()
@@ -615,7 +615,7 @@ private fun MarkdownTableView(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .width(columnWidths[colIndex])
-                                .padding(horizontal = BiliScriptSpacing.sm)
+                                .padding(horizontal = BiliScriptSpacing.related)
                         )
                     }
                 }
@@ -635,7 +635,7 @@ private fun MarkdownTableView(
                         modifier = Modifier
                             .width(totalTableWidth)
                             .background(rowBg)
-                            .padding(vertical = BiliScriptSpacing.sm)
+                            .padding(vertical = BiliScriptSpacing.related)
                     ) {
                         for (colIndex in 0 until colCount) {
                             val cellText = rowCells.getOrElse(colIndex) { "" }
@@ -655,7 +655,7 @@ private fun MarkdownTableView(
                                 textAlign = align,
                                 modifier = Modifier
                                     .width(columnWidths[colIndex])
-                                    .padding(horizontal = BiliScriptSpacing.sm)
+                                    .padding(horizontal = BiliScriptSpacing.related)
                             )
                         }
                     }

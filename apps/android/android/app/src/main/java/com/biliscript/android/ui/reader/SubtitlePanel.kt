@@ -518,8 +518,8 @@ internal fun SubtitlePanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.related),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -567,14 +567,14 @@ internal fun SubtitlePanel(
                     modifier = Modifier.weight(1f)
                 )
                 if (activeAsrTask != null) {
-                    Spacer(modifier = Modifier.width(BiliScriptSpacing.sm))
+                    Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
                     BiliDangerButton(
                         text = "取消",
                         onClick = { onCancelTask(activeAsrTask.requestId) },
                         modifier = Modifier.testTag("subtitle_asr_cancel_button")
                     )
                 } else if (loginRequired) {
-                    Spacer(modifier = Modifier.width(BiliScriptSpacing.sm))
+                    Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
                     BiliSecondaryButton(
                         text = "去登录",
                         onClick = onOpenAuthLogin,
@@ -588,7 +588,7 @@ internal fun SubtitlePanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("subtitle_asr_progress_bar"),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     val progressFraction = asrFraction?.takeIf { it.isFinite() }?.toFloat()?.coerceIn(0f, 1f)
                     if (progressFraction != null) {
@@ -637,10 +637,10 @@ internal fun SubtitlePanel(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(BiliScriptRadius.md))
                         .background(colors.dangerSoft)
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail)
                         .testTag("subtitle_asr_error_banner"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     Text(
                         text = asrError,
@@ -664,7 +664,7 @@ internal fun SubtitlePanel(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(BiliScriptRadius.md))
                         .background(colors.dangerSoft)
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
+                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail)
                         .testTag("subtitle_translation_error_banner")
                 ) {
                     Text(
@@ -681,7 +681,7 @@ internal fun SubtitlePanel(
                     .fillMaxWidth()
                     .testTag("subtitle_controls_strip"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 BiliInputField(
                     value = searchQuery,
@@ -728,7 +728,6 @@ internal fun SubtitlePanel(
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier
-                            .padding(horizontal = 2.dp)
                             .testTag("subtitle_search_match_count")
                     )
                 }
@@ -900,7 +899,7 @@ internal fun SubtitlePanel(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(BiliScriptRadius.sm))
                         .background(colors.accentSoft)
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = 6.dp)
+                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                         .testTag("subtitle_action_notice"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -934,7 +933,7 @@ internal fun SubtitlePanel(
                 .fillMaxWidth()
         ) {
             val hasSelection = !isStreamingPreview && selectedIndices.isNotEmpty()
-            val listBottomPadding = if (hasSelection) 132.dp else BiliScriptSpacing.lg
+            val listBottomPadding = if (hasSelection) 132.dp else BiliScriptSpacing.group
 
             LazyColumn(
                 state = listState,
@@ -942,12 +941,12 @@ internal fun SubtitlePanel(
                     .fillMaxSize()
                     .testTag("reader_subtitles_list"),
                 contentPadding = PaddingValues(
-                    start = BiliScriptSpacing.sm,
-                    end = BiliScriptSpacing.sm,
-                    top = BiliScriptSpacing.xs,
+                    start = BiliScriptTheme.pageGutter - BiliScriptSpacing.related,
+                    end = BiliScriptTheme.pageGutter - BiliScriptSpacing.related,
+                    top = BiliScriptSpacing.detail,
                     bottom = listBottomPadding
                 ),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 if (displayCues.isEmpty()) {
                     item(key = "subtitle_empty_state") {
@@ -976,7 +975,7 @@ internal fun SubtitlePanel(
                                 color = colors.textSecondary
                             )
                             if (asrEligible && activeAsrTask == null && !subtitleLoading && !loginRequired && !isUpowerExclusive) {
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                 BiliPrimaryButton(
                                     text = if (!asrError.isNullOrBlank()) "重新语音转写" else "语音转写",
                                     onClick = if (!asrError.isNullOrBlank()) onRetryAsr else onStartAsr,
@@ -992,7 +991,7 @@ internal fun SubtitlePanel(
                                 label = "实时转写预览 · 完成后将自动切换至正式字幕轨",
                                 tone = BiliStatusTone.ACCENT,
                                 modifier = Modifier
-                                    .padding(bottom = BiliScriptSpacing.xs)
+                                    .padding(bottom = BiliScriptSpacing.detail)
                                     .testTag("subtitle_asr_preview_header")
                             )
                         }
@@ -1119,13 +1118,14 @@ internal fun SubtitlePanel(
                     onClearSelection = ::clearSelection,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                 )
             }
         }
     }
 }
 
+private val subtitleHighlightWidth = 3.dp
 private val subtitleRowShape = RoundedCornerShape(14.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1169,12 +1169,12 @@ private fun SubtitleCueRow(
                 modifier = Modifier
                     .matchParentSize()
                     .wrapContentWidth(Alignment.Start)
-                    .width(3.dp)
+                    .width(subtitleHighlightWidth)
                     .drawBehind { drawRect(colors.accent) }
                     .testTag("subtitle_cue_highlight_bar_$index")
             )
         }
-        Row(modifier = Modifier.fillMaxWidth().padding(start = if (isHighlighted) 3.dp else 0.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(start = if (isHighlighted) subtitleHighlightWidth else 0.dp)) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -1184,7 +1184,7 @@ private fun SubtitleCueRow(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onJumpToBilibili(cue.from)
                     }
-                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                    .padding(BiliScriptSpacing.related)
                     .semantics {
                         contentDescription = "跳转到 ${formatTimestampSeconds(cue.from)}"
                     }
@@ -1212,16 +1212,16 @@ private fun SubtitleCueRow(
                         }
                     )
                     .padding(
-                        start = BiliScriptSpacing.xs,
-                        end = BiliScriptSpacing.md,
-                        top = 10.dp,
-                        bottom = 10.dp
+                        start = BiliScriptSpacing.detail,
+                        end = BiliScriptSpacing.item,
+                        top = BiliScriptSpacing.related,
+                        bottom = BiliScriptSpacing.related
                     )
                     .semantics {
                         this.selected = isSelected
                     }
                     .testTag("subtitle_cue_body_$index"),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 Text(
                     text = highlightQueryMatches(
@@ -1331,7 +1331,7 @@ private fun SubtitleSelectionCapsule(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = BiliScriptSpacing.md, end = BiliScriptSpacing.xs),
+                    .padding(start = BiliScriptSpacing.item, end = BiliScriptSpacing.detail),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -1347,10 +1347,10 @@ private fun SubtitleSelectionCapsule(
                             .heightIn(min = BiliScriptTouchMin)
                             .clip(RoundedCornerShape(BiliScriptRadius.sm))
                             .clickable(role = Role.Button, onClick = onCopyTimestampUrl)
-                            .padding(horizontal = BiliScriptSpacing.sm)
+                            .padding(horizontal = BiliScriptSpacing.related)
                             .testTag("subtitle_action_copy_url"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Link,
@@ -1383,8 +1383,8 @@ private fun SubtitleSelectionCapsule(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.xs, vertical = BiliScriptSpacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    .padding(BiliScriptSpacing.detail),
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CapsuleActionButton(
@@ -1447,9 +1447,9 @@ private fun CapsuleActionButton(
             .clip(shape)
             .background(bgColor, shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(horizontal = BiliScriptSpacing.detail, vertical = BiliScriptSpacing.related),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
         Icon(
             imageVector = icon,
@@ -1497,7 +1497,7 @@ private fun SingleChoicePickerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 320.dp),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 itemsIndexed(
                     items = options,
@@ -1516,7 +1516,7 @@ private fun SingleChoicePickerDialog(
                                 role = Role.RadioButton,
                                 onClick = { onSelect(option.value) }
                             )
-                            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm),
+                            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related),
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
@@ -1629,7 +1629,7 @@ private fun SubtitleExportDialog(
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
             ) {
                 BiliSegmentedControl(
                     options = listOf(
@@ -1679,7 +1679,7 @@ private fun SubtitleExportDialog(
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     BiliPrimaryButton(
                         text = "系统分享",
@@ -1718,7 +1718,7 @@ private fun SubtitleExportDialog(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         BiliSecondaryButton(
                             text = "存入下载",
@@ -1850,7 +1850,7 @@ private fun QuoteCardPreviewDialog(
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
             ) {
                 val bmp = previewBitmap
                 if (bmp == null || bmp.isRecycled) {
@@ -1894,7 +1894,7 @@ private fun QuoteCardPreviewDialog(
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     BiliPrimaryButton(
                         text = "系统分享",
@@ -1932,7 +1932,7 @@ private fun QuoteCardPreviewDialog(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         BiliSecondaryButton(
                             text = "存入相册",

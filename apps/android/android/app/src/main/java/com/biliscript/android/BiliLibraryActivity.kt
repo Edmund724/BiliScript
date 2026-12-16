@@ -364,7 +364,7 @@ class BiliLibraryActivity : ComponentActivity() {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = BiliScriptSpacing.xs, vertical = BiliScriptSpacing.xs),
+                                        .padding(BiliScriptSpacing.detail),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     BiliTouchIconButton(
@@ -377,7 +377,7 @@ class BiliLibraryActivity : ComponentActivity() {
                                             contentDescription = null
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
+                                    Spacer(modifier = Modifier.width(BiliScriptSpacing.detail))
                                     Text(
                                         text = pageTitle,
                                         style = MaterialTheme.typography.titleMedium,
@@ -388,7 +388,7 @@ class BiliLibraryActivity : ComponentActivity() {
                                             .weight(1f)
                                             .testTag("library_title")
                                     )
-                                    Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
+                                    Spacer(modifier = Modifier.width(BiliScriptSpacing.detail))
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
@@ -398,7 +398,7 @@ class BiliLibraryActivity : ComponentActivity() {
                                                 role = Role.Button,
                                                 onClick = { showClearConfirm = true }
                                             )
-                                            .padding(horizontal = BiliScriptSpacing.md)
+                                            .padding(horizontal = BiliScriptSpacing.item)
                                             .testTag("library_clear_button")
                                     ) {
                                         Text(

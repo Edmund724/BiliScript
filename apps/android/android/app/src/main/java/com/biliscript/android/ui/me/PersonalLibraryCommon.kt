@@ -203,7 +203,7 @@ internal fun MeLoginRequiredCard(
             style = MaterialTheme.typography.titleMedium,
             color = colors.textPrimary
         )
-        Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
         BiliPrimaryButton(
             text = "登录 B 站",
             onClick = onOpenAuthLogin,
@@ -211,7 +211,7 @@ internal fun MeLoginRequiredCard(
                 .fillMaxWidth()
                 .testTag(loginButtonTestTag)
         )
-        Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
         BiliSecondaryButton(
             text = officialButtonLabel,
             onClick = onOpenOfficialWeb,
@@ -227,7 +227,7 @@ internal fun MeLoginRequiredCard(
                 .testTag(officialButtonTestTag)
         )
         if (!officialError.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             Text(
                 text = officialError,
                 style = MaterialTheme.typography.bodySmall,
@@ -314,14 +314,14 @@ internal fun MeLibraryVideoCardRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BiliScriptSpacing.md),
+                .padding(BiliScriptSpacing.item),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
         ) {
             LibraryCover(coverUrl, durationSec, progressSec, Modifier.fillMaxWidth(0.4f))
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 Text(
                     text = title,
@@ -380,9 +380,9 @@ private fun LibraryCover(coverUrl: String?, durationSec: Int, progressSec: Int?,
             maxLines = 2,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(BiliScriptSpacing.xs)
+                .padding(BiliScriptSpacing.detail)
                 .background(colors.coverBadge, RoundedCornerShape(BiliScriptRadius.xs))
-                .padding(horizontal = BiliScriptSpacing.xs)
+                .padding(horizontal = BiliScriptSpacing.detail)
         )
         if (watched != null && watched > 0) {
             Box(
@@ -408,8 +408,8 @@ internal fun MeLibraryErrorBanner(
             .fillMaxWidth()
             .clip(RoundedCornerShape(BiliScriptRadius.md))
             .background(colors.dangerSoft)
-            .padding(BiliScriptSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+            .padding(BiliScriptSpacing.item),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         Text(
             text = message,
@@ -432,7 +432,7 @@ internal fun MeLibraryLoadingIndicator(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = BiliScriptSpacing.xl),
+            .padding(vertical = BiliScriptSpacing.section),
         contentAlignment = Alignment.Center
     ) {
         CircularProgressIndicator(
@@ -472,7 +472,7 @@ internal fun MeLibraryLoadMoreFooter(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = BiliScriptSpacing.xs),
+            .padding(vertical = BiliScriptSpacing.detail),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {

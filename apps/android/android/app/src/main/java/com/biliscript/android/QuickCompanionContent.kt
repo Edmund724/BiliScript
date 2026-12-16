@@ -59,8 +59,8 @@ internal fun QuickCompanionContent(
     val colors = BiliScriptTheme.colors
     LazyColumn(
         modifier = Modifier.fillMaxWidth().testTag("quick_companion_choices"),
-        contentPadding = PaddingValues(BiliScriptSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+        contentPadding = PaddingValues(BiliScriptTheme.pageGutter),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         item {
             Text(
@@ -79,7 +79,7 @@ internal fun QuickCompanionContent(
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.textPrimary,
                 modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(choice.input) }
-                    .padding(vertical = BiliScriptSpacing.lg)
+                    .padding(vertical = BiliScriptSpacing.group)
             )
         }
         item {

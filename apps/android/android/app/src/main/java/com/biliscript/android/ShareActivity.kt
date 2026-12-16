@@ -447,7 +447,7 @@ private fun ShareInvalidInputContent(onClose: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(BiliScriptSpacing.lg)
+            .padding(BiliScriptTheme.pageGutter)
             .testTag("share_invalid_input"),
         contentAlignment = Alignment.Center
     ) {
@@ -457,13 +457,13 @@ private fun ShareInvalidInputContent(onClose: () -> Unit) {
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.textPrimary
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             Text(
                 text = "分享文本中未包含有效的 B 站视频链接或 BV/av 编号，请在 B 站视频页重新分享。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.lg))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.group))
             BiliPrimaryButton(
                 text = "关闭",
                 onClick = onClose,

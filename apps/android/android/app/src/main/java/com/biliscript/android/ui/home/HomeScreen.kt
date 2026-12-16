@@ -265,7 +265,7 @@ internal fun CompanionTabContent(
         ) {
             val isWide = maxWidth >= 600.dp
             if (isWide) {
-                val leftPaneWidth = ((maxWidth - BiliScriptSpacing.xl * 3) * 0.44f)
+                val leftPaneWidth = ((maxWidth - BiliScriptSpacing.gutter * 2 - BiliScriptSpacing.group) * 0.44f)
                     .coerceIn(260.dp, 380.dp)
                 Column(modifier = Modifier.fillMaxSize()) {
                     HomeTitleHeader()
@@ -273,9 +273,9 @@ internal fun CompanionTabContent(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(horizontal = BiliScriptSpacing.xl)
+                            .padding(horizontal = BiliScriptSpacing.gutter)
                             .testTag("home_wide_layout"),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xl)
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
                     ) {
                         Column(
                             modifier = Modifier
@@ -283,10 +283,10 @@ internal fun CompanionTabContent(
                                 .fillMaxHeight()
                                 .verticalScroll(rememberScrollState())
                                 .padding(
-                                    top = BiliScriptSpacing.sm,
-                                    bottom = bottomOverlayPadding + BiliScriptSpacing.xxl
+                                    top = BiliScriptSpacing.related,
+                                    bottom = bottomOverlayPadding + BiliScriptSpacing.section
                                 ),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
                         ) {
                             HomeOmniBar(
                                 videoInput = videoInput,
@@ -304,10 +304,10 @@ internal fun CompanionTabContent(
                                 .fillMaxHeight()
                                 .testTag("home_history_list"),
                             contentPadding = PaddingValues(
-                                top = BiliScriptSpacing.xs,
-                                bottom = bottomOverlayPadding + BiliScriptSpacing.xxl
+                                top = BiliScriptSpacing.detail,
+                                bottom = bottomOverlayPadding + BiliScriptSpacing.section
                             ),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                         ) {
                             if (showSectionHeader) {
                                 item(key = "history_header") {
@@ -373,18 +373,18 @@ internal fun CompanionTabContent(
                             .fillMaxSize()
                             .testTag("home_history_list"),
                         contentPadding = PaddingValues(
-                            start = BiliScriptSpacing.lg,
-                            end = BiliScriptSpacing.lg,
-                            bottom = bottomOverlayPadding + BiliScriptSpacing.xl
+                            start = BiliScriptTheme.pageGutter,
+                            end = BiliScriptTheme.pageGutter,
+                            bottom = bottomOverlayPadding + BiliScriptSpacing.section
                         ),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
                         item(key = "home_header_and_omni") {
                             Column(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 HomeTitleHeader()
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                 HomeOmniBar(
                                     videoInput = videoInput,
                                     onVideoInputChange = onVideoInputChange,
@@ -399,6 +399,7 @@ internal fun CompanionTabContent(
                         if (showSectionHeader) {
                             item(key = "history_header") {
                                 HomeHistorySectionBar(
+                                    modifier = Modifier.padding(top = BiliScriptSpacing.section - BiliScriptSpacing.item),
                                     searchExpanded = showSearchBar,
                                     onToggleSearch = {
                                         if (showSearchBar) {
@@ -549,7 +550,12 @@ private fun HomeOmniBar(
                     ),
                     shape = CircleShape
                 )
-                .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                .padding(
+                    start = BiliScriptSpacing.group,
+                    end = BiliScriptSpacing.detail,
+                    top = BiliScriptSpacing.detail,
+                    bottom = BiliScriptSpacing.detail
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -558,7 +564,7 @@ private fun HomeOmniBar(
                 tint = colors.textFaint,
                 modifier = Modifier.size(20.dp)
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
             Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart
@@ -595,7 +601,7 @@ private fun HomeOmniBar(
                     }
                 )
             }
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(BiliScriptSpacing.detail))
 
             if (!hasInput) {
                 val neutralPillBg = if (colors.isDark) colors.surface3 else colors.surface2
@@ -615,7 +621,7 @@ private fun HomeOmniBar(
                                 onPasteClipboard()
                             }
                         )
-                        .padding(horizontal = 2.dp)
+                        .padding(horizontal = BiliScriptSpacing.detail)
                         .testTag("home_paste_button")
                 ) {
                     Box(
@@ -624,7 +630,7 @@ private fun HomeOmniBar(
                             .height(40.dp)
                             .clip(CircleShape)
                             .background(neutralPillBg)
-                            .padding(horizontal = 16.dp)
+                            .padding(horizontal = BiliScriptSpacing.group)
                     ) {
                         if (pasteBusy) {
                             CircularProgressIndicator(
@@ -647,7 +653,7 @@ private fun HomeOmniBar(
             } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     if (!busy) {
                         BiliTouchIconButton(
@@ -709,13 +715,13 @@ private fun HomeOmniBar(
         }
 
         if (errorMessage != null) {
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(BiliScriptRadius.md))
                     .background(colors.dangerSoft)
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                     .testTag("home_input_error")
             ) {
                 Text(
@@ -735,14 +741,15 @@ private fun HomeHistorySectionBar(
     isBookshelfView: Boolean,
     onToggleBookshelfView: () -> Unit,
     keyword: String,
-    onKeywordChange: (String) -> Unit
+    onKeywordChange: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 4.dp),
+                .padding(start = BiliScriptSpacing.detail),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -758,7 +765,7 @@ private fun HomeHistorySectionBar(
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 BiliTouchIconButton(
                     onClick = onToggleSearch,
@@ -835,7 +842,12 @@ private fun HomeEmptyState(hasKeyword: Boolean) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = if (hasKeyword) 28.dp else 48.dp, bottom = 24.dp, start = 16.dp, end = 16.dp)
+            .padding(
+                top = if (hasKeyword) BiliScriptSpacing.section else BiliScriptSpacing.section * 2,
+                bottom = BiliScriptSpacing.section,
+                start = BiliScriptSpacing.group,
+                end = BiliScriptSpacing.group
+            )
             .testTag(if (hasKeyword) "home_history_empty_filtered" else "home_history_empty"),
         contentAlignment = Alignment.Center
     ) {
@@ -858,10 +870,8 @@ private fun BookshelfGridRow(
     onRequestDelete: (HistoryItem) -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         rowItems.forEach { item ->
             BookshelfItemCell(
@@ -912,7 +922,7 @@ private fun BookshelfItemCell(
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
         Text(
             text = item.title.ifBlank { item.input },
             style = MaterialTheme.typography.titleSmall.copy(
@@ -925,7 +935,7 @@ private fun BookshelfItemCell(
             overflow = TextOverflow.Ellipsis
         )
         if (item.author.isNotBlank()) {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             Text(
                 text = item.author,
                 style = MaterialTheme.typography.bodySmall.copy(
@@ -938,11 +948,13 @@ private fun BookshelfItemCell(
             )
         }
         if (item.hasDraft || item.hasOverview || item.hasChat) {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             HistoryAssetStatusRow(item = item)
         }
     }
 }
+
+private val historyCoverWidth = 76.dp
 
 @Composable
 private fun GroupedHistoryListCard(
@@ -965,7 +977,10 @@ private fun GroupedHistoryListCard(
             )
             if (index < items.lastIndex) {
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 104.dp, end = 16.dp),
+                    modifier = Modifier.padding(
+                        start = BiliScriptSpacing.group + historyCoverWidth + BiliScriptSpacing.item,
+                        end = BiliScriptSpacing.group
+                    ),
                     thickness = 0.5.dp,
                     color = colors.divider
                 )
@@ -998,21 +1013,21 @@ private fun GroupedHistoryListRow(
                 onClick = onOpen,
                 onLongClick = onLongPress
             )
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item)
             .testTag("home_history_item_${item.clipKey}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         VideoCoverThumbnail(
             coverUrl = item.coverUrl,
             cornerRadius = 10.dp,
             modifier = Modifier
-                .width(76.dp)
+                .width(historyCoverWidth)
                 .aspectRatio(16f / 9f)
         )
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
             Text(
                 text = item.title.ifBlank { item.input },
@@ -1076,7 +1091,7 @@ internal fun VideoCoverThumbnail(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(horizontal = 8.dp)
+                modifier = Modifier.padding(horizontal = BiliScriptSpacing.related)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Tv,
@@ -1085,7 +1100,7 @@ internal fun VideoCoverThumbnail(
                     modifier = Modifier.size(if (fallbackCode != null) 24.dp else 18.dp)
                 )
                 if (fallbackCode != null) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                     Text(
                         text = fallbackCode,
                         style = tabularNumberStyle(MaterialTheme.typography.labelMedium).copy(
@@ -1105,7 +1120,7 @@ internal fun VideoCoverThumbnail(
 @Composable
 private fun HistoryAssetStatusRow(item: HistoryItem) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (item.hasDraft) {

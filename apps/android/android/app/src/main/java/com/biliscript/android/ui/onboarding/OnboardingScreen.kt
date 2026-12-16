@@ -123,7 +123,7 @@ internal fun OnboardingScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.sm)
+                    .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.related)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -146,7 +146,7 @@ internal fun OnboardingScreen(
                                 role = Role.Button,
                                 onClick = ::finishOnboarding
                             )
-                            .padding(horizontal = BiliScriptSpacing.md)
+                            .padding(horizontal = BiliScriptSpacing.item)
                             .testTag("onboarding_skip_button")
                     ) {
                         Text(
@@ -156,10 +156,10 @@ internal fun OnboardingScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     repeat(TOTAL_STEPS) { index ->
                         Box(
@@ -191,8 +191,8 @@ internal fun OnboardingScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+                        .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.item),
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
                 ) {
                     when (step) {
                         0 -> AppearanceStep(
@@ -227,7 +227,7 @@ internal fun OnboardingScreen(
                     color = colors.danger,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.xs)
+                        .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
                 )
             }
 
@@ -236,8 +236,8 @@ internal fun OnboardingScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md),
+                    .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.item),
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (currentStep > 0) {
@@ -296,7 +296,7 @@ private fun AppearanceStep(
             style = MaterialTheme.typography.bodySmall,
             color = colors.textSecondary
         )
-        Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
         BiliSegmentedControl(
             options = listOf(
                 BiliSegmentOption(ReaderThemeMode.SYSTEM, "跟随系统"),
@@ -307,13 +307,13 @@ private fun AppearanceStep(
             onSelect = onSelectTheme,
             modifier = Modifier.testTag("onboarding_theme_control")
         )
-        Spacer(modifier = Modifier.height(BiliScriptSpacing.lg))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.group))
         Text(
             text = "外观色板",
             style = MaterialTheme.typography.bodySmall,
             color = colors.textSecondary
         )
-        Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
         BiliSegmentedControl(
             options = listOf(
                 BiliSegmentOption(ReaderPalette.FLYME, "Flyme"),
@@ -335,19 +335,19 @@ private fun AppearanceStep(
             style = MaterialTheme.typography.titleSmall,
             color = colors.textSecondary
         )
-        Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
         Text(
             text = "长视频结构化伴读",
             style = MaterialTheme.typography.titleLarge,
             color = colors.textPrimary
         )
-        Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
         Text(
             text = "在关键节点回到原片，将口语内容整理为可检索的章节与笔记。",
             style = editorialQuoteStyle(palette, fontSizeScale),
             color = colors.textSecondary
         )
-        Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -385,13 +385,13 @@ private fun AccountAndServicesStep(
 
     BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
         BiliSectionHeader(title = "模型与扩展服务")
-        Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
         Text(
             text = "AI 对话、语音转写与联网搜索平台可在「设置」中随时配置，不影响直接阅读公开字幕。",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textSecondary
         )
-        Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
         BiliSecondaryButton(
             text = "前往设置",
             onClick = { onOpenSettings("ai") },
@@ -419,7 +419,7 @@ private fun ReadingWaysStep() {
         HorizontalDivider(
             color = colors.divider,
             thickness = 0.5.dp,
-            modifier = Modifier.padding(vertical = BiliScriptSpacing.md)
+            modifier = Modifier.padding(vertical = BiliScriptSpacing.item)
         )
         ReadingWayRow(
             icon = Icons.Outlined.ChatBubbleOutline,
@@ -429,7 +429,7 @@ private fun ReadingWaysStep() {
         HorizontalDivider(
             color = colors.divider,
             thickness = 0.5.dp,
-            modifier = Modifier.padding(vertical = BiliScriptSpacing.md)
+            modifier = Modifier.padding(vertical = BiliScriptSpacing.item)
         )
         ReadingWayRow(
             icon = Icons.Outlined.BookmarkBorder,
@@ -439,7 +439,7 @@ private fun ReadingWaysStep() {
         HorizontalDivider(
             color = colors.divider,
             thickness = 0.5.dp,
-            modifier = Modifier.padding(vertical = BiliScriptSpacing.md)
+            modifier = Modifier.padding(vertical = BiliScriptSpacing.item)
         )
         ReadingWayRow(
             icon = Icons.Outlined.Share,
@@ -459,7 +459,7 @@ private fun ReadingWayRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         Icon(
             imageVector = icon,
@@ -475,7 +475,7 @@ private fun ReadingWayRow(
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodyMedium,

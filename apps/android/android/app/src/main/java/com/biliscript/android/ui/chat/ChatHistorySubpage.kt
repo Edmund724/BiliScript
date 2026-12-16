@@ -66,12 +66,12 @@ internal fun ChatHistorySubpage(
             .fillMaxSize()
             .testTag("reader_conversation_history_panel"),
         contentPadding = PaddingValues(
-            start = BiliScriptSpacing.lg,
-            end = BiliScriptSpacing.lg,
-            top = topOverlayPadding + BiliScriptSpacing.lg,
-            bottom = BiliScriptSpacing.lg
+            start = BiliScriptTheme.pageGutter,
+            end = BiliScriptTheme.pageGutter,
+            top = topOverlayPadding + BiliScriptSpacing.group,
+            bottom = BiliScriptSpacing.group
         ),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         item(key = "history_new_action") {
             BiliPrimaryButton(
@@ -95,7 +95,7 @@ internal fun ChatHistorySubpage(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = BiliScriptSpacing.xl),
+                        .padding(vertical = BiliScriptSpacing.section),
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(
@@ -145,16 +145,16 @@ internal fun ChatHistorySubpage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(
-                                start = BiliScriptSpacing.md,
-                                end = BiliScriptSpacing.xs,
-                                top = BiliScriptSpacing.sm,
-                                bottom = BiliScriptSpacing.sm
+                                start = BiliScriptSpacing.item,
+                                end = BiliScriptSpacing.detail,
+                                top = BiliScriptSpacing.related,
+                                bottom = BiliScriptSpacing.related
                             ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                         ) {
                             Text(
                                 text = item.title.ifBlank { "未命名对话" },

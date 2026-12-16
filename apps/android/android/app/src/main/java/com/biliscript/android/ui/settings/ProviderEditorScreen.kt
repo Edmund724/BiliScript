@@ -479,8 +479,8 @@ internal fun ProviderEditorScreenContent(
                             .fillMaxWidth()
                             .background(colors.card)
                             .navigationBarsPadding()
-                            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md),
+                            .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         BiliSecondaryButton(
@@ -525,10 +525,10 @@ internal fun ProviderEditorScreenContent(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
-                            start = BiliScriptSpacing.lg,
-                            end = BiliScriptSpacing.lg,
-                            top = topOverlayPadding + BiliScriptSpacing.lg,
-                            bottom = BiliScriptSpacing.lg
+                            start = BiliScriptTheme.pageGutter,
+                            end = BiliScriptTheme.pageGutter,
+                            top = topOverlayPadding + BiliScriptSpacing.group,
+                            bottom = BiliScriptSpacing.group
                         ),
                     contentAlignment = Alignment.TopStart
                 ) {
@@ -547,18 +547,18 @@ internal fun ProviderEditorScreenContent(
                         .fillMaxSize()
                         .verticalScroll(scrollState)
                         .padding(
-                            start = BiliScriptSpacing.lg,
-                            end = BiliScriptSpacing.lg,
-                            top = topOverlayPadding + BiliScriptSpacing.lg,
-                            bottom = BiliScriptSpacing.lg
+                            start = BiliScriptTheme.pageGutter,
+                            end = BiliScriptTheme.pageGutter,
+                            top = topOverlayPadding + BiliScriptSpacing.group,
+                            bottom = BiliScriptSpacing.group
                         ),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
                 ) {
                         if (!isEditing && presets.isNotEmpty()) {
                             SettingsGroupCard(title = "快速填充预设") {
                                 FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
-                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                                 ) {
                                     presets.forEach { preset ->
                                         val selected = draft.presetId == preset.id
@@ -577,8 +577,8 @@ internal fun ProviderEditorScreenContent(
                                             Box(
                                                 contentAlignment = Alignment.Center,
                                                 modifier = Modifier.padding(
-                                                    horizontal = BiliScriptSpacing.md,
-                                                    vertical = BiliScriptSpacing.sm
+                                                    horizontal = BiliScriptSpacing.item,
+                                                    vertical = BiliScriptSpacing.related
                                                 )
                                             ) {
                                                 Text(
@@ -603,7 +603,7 @@ internal fun ProviderEditorScreenContent(
                                 placeholder = "例如 DeepSeek / 自定义服务",
                                 fieldTestTag = "provider_field_name"
                             )
-                            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                             SettingsTextField(
                                 label = "平台标识 (ID)",
                                 value = draft.id,
@@ -616,7 +616,7 @@ internal fun ProviderEditorScreenContent(
                                 supportingText = if (isEditing) "已保存平台的标识不可修改。" else null,
                                 fieldTestTag = "provider_field_id"
                             )
-                            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                             SettingsTextField(
                                 label = "HTTPS 接口地址",
                                 value = draft.baseUrl,
@@ -634,13 +634,13 @@ internal fun ProviderEditorScreenContent(
 
                             when (family) {
                                 ProviderFamily.AI -> {
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     Text(
                                         text = "接口协议",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = colors.textPrimary
                                     )
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                                     BiliSegmentedControl(
                                         options = AI_PROTOCOL_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
                                         selected = draft.protocol,
@@ -648,7 +648,7 @@ internal fun ProviderEditorScreenContent(
                                     )
                                 }
                                 ProviderFamily.ASR -> {
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     SettingsPickerRow(
                                         title = "语音转写接口类型",
                                         options = ASR_TYPE_OPTIONS,
@@ -664,7 +664,7 @@ internal fun ProviderEditorScreenContent(
                                         testTag = "provider_asr_type_picker"
                                     )
                                     if (!isDeepSeekAsr) {
-                                        Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                        Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                         SettingsTextField(
                                             label = "转写模型",
                                             value = draft.model,
@@ -675,7 +675,7 @@ internal fun ProviderEditorScreenContent(
                                         )
                                         val presetModels = presets.firstOrNull { it.id == draft.presetId }?.models.orEmpty()
                                         if (presetModels.isNotEmpty()) {
-                                            Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                                             SettingsChoiceChips(
                                                 options = presetModels.map { SettingsOption(it, it) },
                                                 selected = draft.model,
@@ -693,13 +693,13 @@ internal fun ProviderEditorScreenContent(
                                     }
                                 }
                                 ProviderFamily.SEARCH -> {
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     Text(
                                         text = "搜索接口协议",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = colors.textPrimary
                                     )
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                                     BiliSegmentedControl(
                                         options = SEARCH_TYPE_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
                                         selected = draft.type.ifBlank { "tavily" },
@@ -730,7 +730,7 @@ internal fun ProviderEditorScreenContent(
                                         label = if (draft.clearSavedKey) "保存后将清除已保存凭据" else "已保存腾讯云密钥",
                                         tone = if (draft.clearSavedKey) BiliStatusTone.WARN else BiliStatusTone.SUCCESS
                                     )
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                                 }
                                 SettingsTextField(
                                     label = "SecretId",
@@ -741,7 +741,7 @@ internal fun ProviderEditorScreenContent(
                                     monospace = true,
                                     fieldTestTag = "provider_field_tencent_secret_id"
                                 )
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                 SettingsTextField(
                                     label = "SecretKey",
                                     value = draft.tencentSecretKey,
@@ -755,7 +755,7 @@ internal fun ProviderEditorScreenContent(
                                     errorText = credentialError,
                                     fieldTestTag = "provider_field_tencent_secret_key"
                                 )
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                 SettingsTextField(
                                     label = "AppId（可选）",
                                     value = draft.tencentAppId,
@@ -789,13 +789,13 @@ internal fun ProviderEditorScreenContent(
                                         label = if (draft.clearSavedKey) "保存后将清除已保存密钥" else "已保存密钥",
                                         tone = if (draft.clearSavedKey) BiliStatusTone.WARN else BiliStatusTone.SUCCESS
                                     )
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                                 } else if (!draft.requiresKey) {
                                     BiliStatusDot(
                                         label = "免密钥可用（填写密钥可提升额度）",
                                         tone = BiliStatusTone.NEUTRAL
                                     )
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                                 }
                                 SettingsTextField(
                                     label = if (draft.requiresKey) "API Key" else "API Key（可选）",
@@ -857,7 +857,7 @@ internal fun ProviderEditorScreenContent(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.Bottom,
-                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                                 ) {
                                     SettingsTextField(
                                         label = "手动添加模型 ID",
@@ -890,7 +890,7 @@ internal fun ProviderEditorScreenContent(
                                 }
 
                                 if (draft.models.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -907,10 +907,10 @@ internal fun ProviderEditorScreenContent(
                                             color = colors.textFaint
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                                     FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
-                                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+                                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                                     ) {
                                         draft.models.forEach { modelId ->
                                             Surface(
@@ -928,10 +928,10 @@ internal fun ProviderEditorScreenContent(
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs),
+                                                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                                                     modifier = Modifier.padding(
-                                                        horizontal = BiliScriptSpacing.md,
-                                                        vertical = BiliScriptSpacing.xs
+                                                        horizontal = BiliScriptSpacing.item,
+                                                        vertical = BiliScriptSpacing.detail
                                                     )
                                                 ) {
                                                     Text(
@@ -954,7 +954,7 @@ internal fun ProviderEditorScreenContent(
                                 }
 
                                 if (!remoteModelsError.isNullOrBlank()) {
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     ProviderFailureBanner(
                                         message = remoteModelsError,
                                         isLocalNetworkError = remoteModelsLocalError,
@@ -975,13 +975,13 @@ internal fun ProviderEditorScreenContent(
                                         placeholder = "输入模型关键词筛选...",
                                         fieldTestTag = "provider_remote_model_filter"
                                     )
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(max = 260.dp)
                                             .verticalScroll(rememberScrollState()),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                                     ) {
                                         filteredRemote.forEach { modelId ->
                                             val checked = modelId in draft.models
@@ -999,7 +999,7 @@ internal fun ProviderEditorScreenContent(
                                                         }
                                                         onDraftChange(draft.copy(models = nextModels))
                                                     }
-                                                    .padding(horizontal = BiliScriptSpacing.sm),
+                                                    .padding(horizontal = BiliScriptSpacing.related),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Checkbox(
@@ -1011,7 +1011,7 @@ internal fun ProviderEditorScreenContent(
                                                         uncheckedColor = colors.textSecondary
                                                     )
                                                 )
-                                                Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
+                                                Spacer(modifier = Modifier.width(BiliScriptSpacing.detail))
                                                 Text(
                                                     text = modelId,
                                                     style = codeTextStyle(MaterialTheme.typography.bodySmall),
@@ -1037,7 +1037,7 @@ internal fun ProviderEditorScreenContent(
                                 modifier = Modifier.testTag("provider_test_button")
                             )
                             if (family == ProviderFamily.AI && draft.models.isEmpty()) {
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                                 Text(
                                     text = "请先添加或拉取至少一个模型后再测试连接。",
                                     style = MaterialTheme.typography.bodySmall,
@@ -1045,7 +1045,7 @@ internal fun ProviderEditorScreenContent(
                                 )
                             }
                             if (testResult != null) {
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                 if (testResult.ok) {
                                     BiliStatusDot(
                                         label = "连接测试成功",
@@ -1110,8 +1110,8 @@ internal fun ProviderFailureBanner(
             .clip(RoundedCornerShape(BiliScriptRadius.md))
             .background(if (isLocalNetworkError) colors.warnSoft else colors.dangerSoft)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .padding(BiliScriptSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+            .padding(BiliScriptSpacing.item),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
         BiliStatusDot(
             label = if (isLocalNetworkError) "Android 17 局域网访问限制提示" else "连接失败",

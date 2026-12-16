@@ -109,7 +109,7 @@ internal fun ClipsWidgetCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.md),
+                    .padding(BiliScriptSpacing.item),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -138,8 +138,8 @@ internal fun ClipsWidgetCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = BiliScriptSpacing.md)
-                        .padding(bottom = BiliScriptSpacing.sm)
+                        .padding(horizontal = BiliScriptSpacing.item)
+                        .padding(bottom = BiliScriptSpacing.related)
                         .clip(RoundedCornerShape(BiliScriptRadius.sm))
                         .background(colors.surface2)
                         .drawBehind {
@@ -150,10 +150,10 @@ internal fun ClipsWidgetCard(
                             )
                         }
                         .padding(
-                            start = BiliScriptSpacing.md,
-                            end = BiliScriptSpacing.md,
-                            top = BiliScriptSpacing.sm,
-                            bottom = BiliScriptSpacing.sm
+                            start = BiliScriptSpacing.item,
+                            end = BiliScriptSpacing.item,
+                            top = BiliScriptSpacing.related,
+                            bottom = BiliScriptSpacing.related
                         )
                 ) {
                     Text(
@@ -188,13 +188,13 @@ internal fun ClipsWidgetCard(
                                 onJumpToTime(clip.from)
                             }
                         )
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                         .testTag("$TAG_WIDGET_CLIP_ITEM_PREFIX$index"),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -207,7 +207,7 @@ internal fun ClipsWidgetCard(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(BiliScriptRadius.xs))
                                 .background(colors.accentSoft)
-                                .padding(horizontal = BiliScriptSpacing.sm, vertical = 2.dp)
+                                .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.detail)
                         ) {
                             Text(
                                 text = rangeLabel,

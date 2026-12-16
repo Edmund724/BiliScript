@@ -81,7 +81,7 @@ internal fun MultiPagePickerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 320.dp),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 itemsIndexed(
                     items = pages,
@@ -98,10 +98,10 @@ internal fun MultiPagePickerDialog(
                             .clip(shape)
                             .background(if (selected) colors.accentSoft else colors.surface2)
                             .clickable { onSelectPage(page) }
-                            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                             .testTag("reader_multip_item_$effectiveIndex"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
                         Text(
                             text = "P$effectiveIndex",

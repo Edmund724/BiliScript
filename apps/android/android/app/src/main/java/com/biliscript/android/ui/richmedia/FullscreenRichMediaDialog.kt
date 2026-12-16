@@ -113,7 +113,7 @@ fun FullscreenRichMediaDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs),
+                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -125,11 +125,11 @@ fun FullscreenRichMediaDialog(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(start = BiliScriptSpacing.xs)
+                            .padding(start = BiliScriptSpacing.detail)
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         Text(
                             text = "${(scale * 100f).roundToInt()}%",
@@ -204,7 +204,7 @@ fun FullscreenRichMediaDialog(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(BiliScriptSpacing.lg)
+                            .padding(BiliScriptSpacing.group)
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale

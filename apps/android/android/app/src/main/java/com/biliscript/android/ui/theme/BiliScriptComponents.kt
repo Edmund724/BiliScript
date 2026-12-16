@@ -625,8 +625,8 @@ internal fun BiliSubpageScaffold(
                                 }
                             }
                             .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
-                            .heightIn(min = 52.dp)
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .heightIn(min = BiliScriptTouchMin + BiliScriptSpacing.detail * 2)
+                            .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
                     ) {
                         if (resolvedLeading != null) {
                             Box(
@@ -681,8 +681,8 @@ internal fun BiliSeamlessTopBar(
         modifier = modifier
             .fillMaxWidth()
             .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
-            .heightIn(min = BiliScriptTouchMin + BiliScriptSpacing.sm)
-            .padding(horizontal = BiliScriptSpacing.sm, vertical = BiliScriptSpacing.xs)
+            .heightIn(min = BiliScriptTouchMin + BiliScriptSpacing.detail * 2)
+            .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.detail)
     ) {
         if (leading != null) {
             Box(
@@ -702,7 +702,7 @@ internal fun BiliSeamlessTopBar(
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
-                .padding(horizontal = if (hasActions) 52.dp else BiliScriptSpacing.md)
+                .padding(horizontal = if (hasActions) BiliScriptTouchMin + BiliScriptSpacing.related else BiliScriptSpacing.gutterCompact)
                 .then(if (titleTestTag != null) Modifier.testTag(titleTestTag) else Modifier)
         )
         if (trailing != null) {
@@ -757,13 +757,13 @@ internal fun BiliInputField(
                 .fillMaxWidth()
                 .heightIn(min = minHeight)
                 .padding(
-                    start = if (leading != null) BiliScriptSpacing.md else BiliScriptSpacing.lg,
-                    end = if (trailing != null) BiliScriptSpacing.xs else BiliScriptSpacing.lg,
-                    top = BiliScriptSpacing.xs,
-                    bottom = BiliScriptSpacing.xs
+                    start = if (leading != null) BiliScriptSpacing.item else BiliScriptSpacing.group,
+                    end = if (trailing != null) BiliScriptSpacing.detail else BiliScriptSpacing.group,
+                    top = BiliScriptSpacing.detail,
+                    bottom = BiliScriptSpacing.detail
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
             if (leading != null) {
                 leading()
@@ -835,7 +835,7 @@ internal fun biliFormFieldColors(
 internal fun BiliSurfaceCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = BiliScriptTheme.colors.cardRadius,
-    contentPadding: PaddingValues = PaddingValues(BiliScriptSpacing.lg),
+    contentPadding: PaddingValues = PaddingValues(BiliScriptSpacing.group),
     elevated: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
@@ -988,7 +988,7 @@ private fun BiliActionButton(
         enabled = interactive,
         shape = RoundedCornerShape(BiliScriptRadius.pill),
         border = resolvedBorder,
-        contentPadding = PaddingValues(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.sm),
+        contentPadding = PaddingValues(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.related),
         elevation = ButtonDefaults.buttonElevation(
             defaultElevation = 0.dp,
             pressedElevation = 0.dp,
@@ -1014,12 +1014,12 @@ private fun BiliActionButton(
                 strokeWidth = 2.dp,
                 color = resolvedContent
             )
-            Spacer(modifier = Modifier.width(BiliScriptSpacing.sm))
+            Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
         } else if (leadingIcon != null) {
             CompositionLocalProvider(LocalContentColor provides resolvedContent) {
                 leadingIcon()
             }
-            Spacer(modifier = Modifier.width(BiliScriptSpacing.sm))
+            Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
         }
         Text(
             text = text,
@@ -1117,8 +1117,6 @@ internal fun <T> BiliSegmentedControl(
         modifier = modifier,
         enabled = enabled,
         fillWidth = fillWidth,
-        outerPadding = if (compact) 3.dp else 4.dp,
-        slotGap = if (compact) 2.dp else 4.dp,
         elevatedFloatingBar = false,
         variant = LiquidGlassTrackVariant.INLINE_PILL,
         contentHalfHeight = if (compact) 7.5.dp else 9.dp,
@@ -1145,7 +1143,7 @@ internal fun <T> BiliSegmentedControl(
                     role = Role.Tab,
                     onClick = onTap
                 )
-                .padding(horizontal = if (compact) BiliScriptSpacing.md else BiliScriptSpacing.sm)
+                .padding(horizontal = if (compact) BiliScriptSpacing.item else BiliScriptSpacing.related)
         ) {
             Text(
                 text = option.label,
@@ -1477,7 +1475,7 @@ internal fun BiliSectionHeader(
             modifier = Modifier.weight(1f)
         )
         if (trailing != null) {
-            Spacer(modifier = Modifier.width(BiliScriptSpacing.sm))
+            Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
             trailing()
         }
     }
@@ -1515,7 +1513,7 @@ internal fun BiliStatusDot(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
         Box(
             modifier = Modifier

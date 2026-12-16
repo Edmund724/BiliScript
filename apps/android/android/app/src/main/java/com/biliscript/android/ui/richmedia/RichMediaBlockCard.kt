@@ -195,7 +195,7 @@ fun RichMediaBlockCard(
                                 tint = colors.textSecondary,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(BiliScriptSpacing.xs)
+                                    .padding(BiliScriptSpacing.detail)
                                     .testTag(TAG_RICH_MEDIA_EXPAND)
                             ) {
                                 Icon(
@@ -224,8 +224,8 @@ fun RichMediaBlockCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(BiliScriptSpacing.md),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                            .padding(BiliScriptSpacing.item),
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
                         BiliStatusDot(
                             label = "${spec.kind.displayLabel()}渲染失败，已显示源码",
@@ -279,8 +279,8 @@ private fun StreamingRichMediaSkeleton(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BiliScriptSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                .padding(BiliScriptSpacing.item),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -89,7 +89,7 @@ internal fun ChatQuickPromptsBar(
             .fillMaxWidth()
             .background(colors.canvas)
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = BiliScriptSpacing.md)
+            .padding(horizontal = BiliScriptSpacing.item)
             .testTag(if (imeVisible) "chat_quick_prompts_row" else "chat_quick_prompts_column"),
         content = {
             prompts.forEachIndexed { index, item ->
@@ -98,13 +98,13 @@ internal fun ChatQuickPromptsBar(
         }
     ) { measurables, constraints ->
         val chips = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
-        val gap = BiliScriptSpacing.xs.roundToPx()
+        val gap = BiliScriptSpacing.detail.roundToPx()
         val height = chips.maxOf { it.height }
         // 先横向错开再压缩行距，让每个问题在换位时保持可读。
         val horizontal = (progress.value * 2f).coerceAtMost(1f)
         val vertical = (progress.value * 2f - 1f).coerceAtLeast(0f)
         val step = lerp(height + gap, 0, vertical)
-        val padding = lerp(BiliScriptSpacing.sm.roundToPx(), gap, progress.value)
+        val padding = lerp(BiliScriptSpacing.related.roundToPx(), gap, progress.value)
         val width = chips.dropLast(1).sumOf { it.width + gap }
         layout(
             constraints.constrainWidth(lerp(0, width, horizontal) + chips.last().width),
@@ -141,8 +141,8 @@ private fun ChatQuickPromptChip(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = BiliScriptSpacing.md)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+            modifier = Modifier.padding(horizontal = BiliScriptSpacing.item)
         ) {
             Text(
                 text = item.label,
