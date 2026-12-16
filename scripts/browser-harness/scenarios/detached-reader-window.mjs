@@ -759,7 +759,8 @@ async function main() {
         !openerAfterD1.viewStillInOpener &&
         openerAfterD1.readerModeAttr === "1" &&
         childD1.open &&
-        childD1.actions.length === 4 &&
+        childD1.actions.length === 5 &&
+        childD1.actions[0] === "biliscript-reading-chat-note-draft-btn" &&
         childD1.detachHidden &&
         childD1.closeHidden &&
         !childD1.themeHidden &&
@@ -810,7 +811,15 @@ async function main() {
         code: "Escape",
         windowsVirtualKeyCode: 27
       });
-      return Boolean(opened);
+      const closed = await waitFor(
+        "command palette exit complete",
+        async () => browserCdp.evaluate(
+          "!document.querySelector('#biliscript-command-palette[open]')",
+          { sessionId: pipChild.sessionId }
+        ),
+        { timeoutMs: 4000, intervalMs: 100 }
+      );
+      return Boolean(opened && closed);
     })();
 
     const openSettingsTry = await (async () => {
@@ -874,7 +883,7 @@ async function main() {
           browserCdp.evaluate(
             `(() => {
               const p = document.getElementById("biliscript-reading-explain-pop");
-              return Boolean(p && !p.hidden);
+              return Boolean(p && !p.hidden && !p.getAnimations().some(a => a.playState === "running"));
             })()`,
             { sessionId: pipChild.sessionId }
           ),
