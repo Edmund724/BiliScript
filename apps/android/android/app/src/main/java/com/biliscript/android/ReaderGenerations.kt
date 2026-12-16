@@ -96,7 +96,7 @@ internal class ReaderGenerations(
             available()
             generalChatClipJson()
         } else {
-            JSONObject(checkNotNull(available()).json).getJSONObject("snapshot").getJSONObject("clip")
+            checkNotNull(available()).payload.getJSONObject("snapshot").getJSONObject("clip")
         }
         val task = Generation(input, http.fork())
         return keepAlive.submit(input, clip, task::stop) { lease ->
@@ -130,13 +130,13 @@ internal class ReaderGenerations(
     fun replay(event: ReaderEvent, offsets: MutableMap<String, Long>): ReaderEvent {
         val tasks = active.values.filter { it.key == event.clipKey }
         if (tasks.isEmpty()) return event
-        val payload = JSONObject(event.json)
-        val snapshot = payload.getJSONObject("snapshot")
-        for (task in tasks) {
-            task.conversationId?.let { snapshot.put("conversationId", it) }
-            snapshot.getJSONArray("activeTasks").put(task.preview(offsets))
+        return event.editSnapshot { snapshot ->
+            val activeTasks = snapshot.editActiveTasks()
+            for (task in tasks) {
+                task.conversationId?.let { snapshot.put("conversationId", it) }
+                activeTasks.put(task.preview(offsets))
+            }
         }
-        return ReaderEvent(payload)
     }
 
     fun replayActiveEvent(clipKey: String, offsets: MutableMap<String, Long>): ReaderEvent? {

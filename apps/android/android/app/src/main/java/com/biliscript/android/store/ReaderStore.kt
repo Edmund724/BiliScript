@@ -91,12 +91,12 @@ internal class ReaderStore(
             )
         )
         settings = _settings.asStateFlow()
-        _snapshot = MutableStateFlow(host.state.value?.let(ReaderSnapshotModel::fromReaderEvent))
+        _snapshot = MutableStateFlow(host.state.value?.snapshotModel)
         snapshot = _snapshot.asStateFlow()
 
         scope.launch {
             host.state.collect { event ->
-                _snapshot.value = event?.let(ReaderSnapshotModel::fromReaderEvent)
+                _snapshot.value = event?.snapshotModel
             }
         }
         scope.launch {
@@ -142,11 +142,9 @@ internal class ReaderStore(
         updateSettings(JSONObject().put("onboarded", true))
 
     suspend fun openVideo(input: String): Result<ReaderSnapshotModel> = safeCall {
-        val event = host.open(input)
-        val parsed = ReaderSnapshotModel.fromReaderEvent(event)
-            ?: error("无法解析视频快照，请重试。")
-        _snapshot.value = parsed
-        parsed
+        val opened = host.open(input).snapshotModel ?: error("无法解析视频快照，请重试。")
+        _snapshot.value = opened
+        opened
     }
 
     suspend fun pasteVideoFromClipboard(): Result<String> = safeCall {

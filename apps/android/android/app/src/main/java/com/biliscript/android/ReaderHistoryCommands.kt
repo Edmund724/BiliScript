@@ -7,12 +7,10 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal inline fun MutableStateFlow<ReaderEvent?>.updateSnapshot(key: String, edit: (JSONObject) -> Unit) {
+internal fun MutableStateFlow<ReaderEvent?>.updateSnapshot(key: String, edit: (JSONObject) -> Unit) {
     update { event ->
         if (event?.clipKey != key) return@update event
-        val payload = JSONObject(event.json)
-        edit(payload.getJSONObject("snapshot"))
-        ReaderEvent(payload)
+        event.editSnapshot(edit)
     }
 }
 
@@ -33,7 +31,7 @@ internal fun ReaderHost.registerHistoryCommands(
     fun selected(key: String): JSONObject {
         val event = current.value
         require(event != null && event.clipKey == key) { "当前视频已切换，请重新打开视频。" }
-        return JSONObject(event.json).getJSONObject("snapshot")
+        return event.payload.getJSONObject("snapshot")
     }
 
     suspend fun history(method: String, args: JSONArray): String = evaluate(
@@ -63,7 +61,7 @@ internal fun ReaderHost.registerHistoryCommands(
     register("saveHighlights") { args ->
         access.withLock {
             val key = args.getString(0)
-            val highlights = args.getJSONArray(1)
+            val highlights = JSONArray(args.getJSONArray(1).toString())
             history("saveHighlights", JSONArray().put(key).put(highlights))
             current.updateSnapshot(key, "highlights", highlights)
             "null"
@@ -97,8 +95,8 @@ internal fun ReaderHost.registerHistoryCommands(
             history("deleteConversation", JSONArray().put(key).put(id))
             val currentSnapshot = current.value
                 ?.takeIf { it.clipKey == key }
-                ?.let { JSONObject(it.json).getJSONObject("snapshot") }
-            if (currentSnapshot?.optString("conversationId") == id) {
+                ?.snapshotModel
+            if (currentSnapshot?.conversationId == id) {
                 current.updateSnapshot(key, "conversationId", null)
             }
             "null"
