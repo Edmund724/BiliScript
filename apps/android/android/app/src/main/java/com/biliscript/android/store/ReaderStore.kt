@@ -34,6 +34,7 @@ import com.biliscript.android.model.WatchHistoryCursor
 import com.biliscript.android.model.WatchHistoryPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -61,6 +62,7 @@ internal class ReaderStore(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val settingsMutex = Mutex()
+    private val backgroundEdits = Mutex()
 
     private val _settings: MutableStateFlow<MobileSettings>
     private val _settingsLoaded = MutableStateFlow(false)
@@ -112,6 +114,8 @@ internal class ReaderStore(
             fetchSettingsLocked()
         }
     }
+
+    suspend fun committedSettings(): MobileSettings = settingsMutex.withLock { _settings.value }
 
     suspend fun updateSettings(patch: JSONObject): Result<MobileSettings> = safeCall {
         settingsMutex.withLock {
@@ -326,14 +330,23 @@ internal class ReaderStore(
 
     fun saveNoteDraftInBackground(clipKey: String, markdown: String) {
         if (clipKey.isBlank()) return
-        scope.launch {
-            saveNoteDraft(clipKey, markdown)
+        enqueueEdit { saveNoteDraft(clipKey, markdown) }
+    }
+
+    fun saveHighlightsInBackground(clipKey: String, highlights: List<HighlightItem>) {
+        enqueueEdit {
+            safeCall {
+                val array = JSONArray().apply { highlights.forEach { put(it.toJson()) } }
+                host.dispatch("saveHighlights", JSONArray().put(clipKey).put(array))
+            }
         }
     }
 
-    suspend fun saveHighlights(clipKey: String, highlights: List<HighlightItem>): Result<Unit> = safeCall {
-        val array = JSONArray().apply { highlights.forEach { put(it.toJson()) } }
-        host.dispatch("saveHighlights", JSONArray().put(clipKey).put(array))
+    // 关闭页面时的草稿不能抢在先前的高亮前落盘，先按调用顺序排队再切到后台。
+    private fun enqueueEdit(save: suspend () -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            backgroundEdits.withLock { save() }
+        }
     }
 
     suspend fun listAllConversations(keyword: String = ""): Result<List<ConversationSummaryModel>> = safeCall {

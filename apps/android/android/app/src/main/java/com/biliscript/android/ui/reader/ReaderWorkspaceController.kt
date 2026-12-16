@@ -435,31 +435,9 @@ internal class ReaderWorkspaceController(
     }
 
     fun selectSegmentationStrategy(strategy: String) {
-        val current = currentMatchedSnapshot() ?: return
-        if (strategy == settings.subtitleSegmentationStrategy) return
-        val previousStrategy = settings.subtitleSegmentationStrategy
-        val shouldRetranslate = effectiveBilingualEnabled(current)
-        appliedSegmentationStrategy = strategy
+        if (currentMatchedSnapshot() == null || strategy == settings.subtitleSegmentationStrategy) return
         scope.launch {
-            val saved = store.updateSettings(
-                JSONObject().put("subtitleSegmentationStrategy", strategy)
-            )
-            if (saved.isFailure) {
-                appliedSegmentationStrategy = previousStrategy
-                return@launch
-            }
-            val latest = currentMatchedSnapshot() ?: current
-            if (effectiveSubtitles(latest).isNotEmpty() || latest.clip.selectedSubtitleId != null) {
-                val retranslateTarget = if (shouldRetranslate) {
-                    resolveEffectiveTargetLanguage(
-                        latest.clip.selectedSubtitleLang,
-                        settings.readerBilingualTargetLang
-                    )
-                } else {
-                    null
-                }
-                reloadSubtitlesTrack(latest.clipKey, latest.clip.selectedSubtitleId, retranslateTarget)
-            }
+            store.updateSettings(JSONObject().put("subtitleSegmentationStrategy", strategy))
         }
     }
 
@@ -895,9 +873,7 @@ internal class ReaderWorkspaceController(
         val clipKey = currentMatchedSnapshot()?.clipKey ?: return
         highlights = updated
         publishState()
-        scope.launch {
-            store.saveHighlights(clipKey, updated)
-        }
+        store.saveHighlightsInBackground(clipKey, updated)
     }
 
     fun deleteHighlight(id: String) {
@@ -1069,27 +1045,23 @@ internal class ReaderWorkspaceController(
             }
         }
 
-        val current = currentMatchedSnapshot() ?: return
-        val nextStrategy = currentSettings.subtitleSegmentationStrategy
-        val previousStrategy = appliedSegmentationStrategy
-        appliedSegmentationStrategy = nextStrategy
-        if (previousStrategy != null &&
-            previousStrategy != nextStrategy &&
-            activeTasks.none { it.kind == "asr" || it.kind == "translation" } &&
-            (effectiveSubtitles(current).isNotEmpty() || current.clip.selectedSubtitleId != null)
-        ) {
-            // Respect per-clip bilingualVisibleOverride (including explicit false) over global setting,
-            // while avoiding races with optimistic settings before saveSettings invalidates secondary cues.
-            val shouldRetranslate = bilingualVisibleOverride ?: currentSettings.bilingualSubtitles
-            val retranslateTarget = if (shouldRetranslate) {
-                resolveEffectiveTargetLanguage(
-                    current.clip.selectedSubtitleLang,
-                    currentSettings.readerBilingualTargetLang
-                )
-            } else {
-                null
-            }
-            reloadSubtitlesTrack(current.clipKey, current.clip.selectedSubtitleId, retranslateTarget)
+        val clipKey = currentMatchedSnapshot()?.clipKey ?: return
+        val strategy = currentSettings.subtitleSegmentationStrategy
+        if (appliedSegmentationStrategy == null) appliedSegmentationStrategy = strategy
+        if (appliedSegmentationStrategy == strategy) return
+
+        // 设置会先乐观显示。等宿主保存并使旧译文失效，避免快照和设置分别触发重载。
+        scope.launch {
+            val saved = store.committedSettings()
+            val current = currentMatchedSnapshot()?.takeIf { it.clipKey == clipKey } ?: return@launch
+            if (saved.subtitleSegmentationStrategy != strategy || appliedSegmentationStrategy == strategy) return@launch
+            appliedSegmentationStrategy = strategy
+            if (activeTasks.any { it.kind == "asr" || it.kind == "translation" }) return@launch
+            if (effectiveSubtitles(current).isEmpty() && current.clip.selectedSubtitleId == null) return@launch
+            val target = if (bilingualVisibleOverride ?: saved.bilingualSubtitles) {
+                resolveEffectiveTargetLanguage(current.clip.selectedSubtitleLang, saved.readerBilingualTargetLang)
+            } else null
+            reloadSubtitlesTrack(clipKey, current.clip.selectedSubtitleId, target)
         }
     }
 

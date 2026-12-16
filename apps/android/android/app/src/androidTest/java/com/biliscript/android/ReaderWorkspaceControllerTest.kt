@@ -187,10 +187,10 @@ class ReaderWorkspaceControllerTest {
             assertEquals(1, server.translationReads.get())
 
             // Changing segmentation strategy while bilingual is ON reloads subtitles and retranslates
-            controller.selectSegmentationStrategy("none")
+            controller.selectSegmentationStrategy("off")
             val retranslated = withTimeout(15_000L) {
                 controller.state.first {
-                    it.settings.subtitleSegmentationStrategy == "none" &&
+                    it.settings.subtitleSegmentationStrategy == "off" &&
                         it.activeTranslationTask == null &&
                         it.effectiveSecondary.isNotEmpty() &&
                         server.translationReads.get() >= 2
@@ -375,7 +375,7 @@ class ReaderWorkspaceControllerTest {
                         when (aiCalls.incrementAndGet()) {
                             1 -> request.reply(200, "${sse("重写后的第二答")}$CHAT_DONE".toByteArray(), "Content-Type", "text/event-stream")
                             2 -> request.reply(200, "${sse("重生成后的第一答")}$CHAT_DONE".toByteArray(), "Content-Type", "text/event-stream")
-                            3 -> request.reply(500, """{"error":{"message":"临时失败"}}""".toByteArray())
+                            3 -> request.reply(401, """{"error":{"message":"认证失败"}}""".toByteArray())
                             else -> request.reply(200, "${sse("费用确认后的回答")}$CHAT_DONE".toByteArray(), "Content-Type", "text/event-stream")
                         }
                     } else {
@@ -392,6 +392,7 @@ class ReaderWorkspaceControllerTest {
         var controller: ReaderWorkspaceController? = null
         try {
             host.configureAi()
+            host.dispatch("saveSettings", JSONArray().put(JSONObject().put("autoGenerateOverview", false)))
             store.refreshSettings().getOrThrow()
             val snap = store.openVideo("BV1mAam6tEL8").getOrThrow()
             val messagesJson = JSONArray()

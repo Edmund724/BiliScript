@@ -1030,7 +1030,7 @@ class ReaderShellAndShareTest {
 
             // Changing segmentation strategy invalidates snapshot.secondary in MobileReaderCommands -> UI immediately drops stale cue
             runBlocking {
-                store.updateSettings(JSONObject().put("subtitleSegmentationStrategy", "none")).getOrThrow()
+                store.updateSettings(JSONObject().put("subtitleSegmentationStrategy", "off")).getOrThrow()
             }
             composeRule.waitUntil(5_000) { store.snapshot.value?.secondaryBody?.isEmpty() == true }
             composeRule.waitForIdle()
