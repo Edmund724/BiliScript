@@ -137,13 +137,13 @@ open class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         visible = true
-        QuickCompanion.readerVisible(true)
+        QuickCompanion.readerStarted()
         (application as ReaderApplication).keepAlive.started()
     }
 
     override fun onStop() {
         visible = false
-        QuickCompanion.readerVisible(false)
+        QuickCompanion.readerStopped(this)
         (application as ReaderApplication).keepAlive.stopped()
         super.onStop()
     }

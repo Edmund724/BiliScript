@@ -5,38 +5,124 @@ import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.StatusBarManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import com.biliscript.android.ui.reader.ReaderSessionState
+
+internal enum class BallMode { OFF, SHARE, AUTO }
 
 internal object QuickCompanion {
     private const val ENTRY = "com.biliscript.android.QuickCompanionActivity"
+    private const val RESUME = "com.biliscript.android.RESUME_COMPANION"
     private const val BALL = "showBall"
+    private const val AUTO = "autoPlayback"
     private var visibleReaders = 0
+    private var sharedSession: ReaderSessionState? = null
+    private var playbackActive = false
+    private var playbackDismissed = false
+    private var ball: CompanionBall? = null
     internal var listener: CompanionMediaService? = null
 
-    fun readerVisible(visible: Boolean) {
-        visibleReaders += if (visible) 1 else -1
-        listener?.refresh()
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = render(context.applicationContext)
     }
-
-    fun canShowBall(context: Context) = visibleReaders == 0 && isBallEnabled(context) &&
-        Settings.canDrawOverlays(context) && !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     private fun prefs(context: Context) = context.getSharedPreferences("quick_companion", Context.MODE_PRIVATE)
 
-    fun isBallEnabled(context: Context): Boolean = prefs(context).getBoolean(BALL, false)
+    fun mode(context: Context): BallMode {
+        val prefs = prefs(context)
+        if (!prefs.getBoolean(BALL, false) || !Settings.canDrawOverlays(context)) return BallMode.OFF
+        return if (prefs.getBoolean(AUTO, false) && hasMediaAccess(context)) BallMode.AUTO else BallMode.SHARE
+    }
 
-    fun setBallEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(BALL, enabled).apply()
+    fun setMode(context: Context, mode: BallMode) {
+        prefs(context).edit()
+            .putBoolean(BALL, mode != BallMode.OFF)
+            .putBoolean(AUTO, mode == BallMode.AUTO)
+            .apply()
+        playbackDismissed = false
         listener?.refresh()
+        render(context.applicationContext)
+    }
+
+    fun readerStarted() {
+        visibleReaders++
+        ball?.hide()
+    }
+
+    fun readerStopped(context: Context, shared: ReaderSessionState? = null) {
+        visibleReaders--
+        if (shared != null) sharedSession = shared
+        render(context.applicationContext)
+    }
+
+    fun playbackChanged(source: CompanionMediaService, active: Boolean) {
+        if (listener !== source) return
+        playbackActive = active
+        if (!active) playbackDismissed = false
+        render(source.applicationContext)
+    }
+
+    fun resumeSession(intent: Intent): ReaderSessionState? =
+        if (isInternalLaunch(intent) && intent.action == RESUME) sharedSession else null
+
+    private fun usePlayback(mode: BallMode) = mode == BallMode.AUTO && playbackActive && !playbackDismissed
+
+    private fun openBall(app: Context) {
+        val launch = intent(app)
+        if (!usePlayback(mode(app))) {
+            if (sharedSession == null) return
+            launch.action = RESUME
+        }
+        app.startActivity(launch)
+    }
+
+    private fun createBall(app: Context): CompanionBall {
+        ContextCompat.registerReceiver(app, screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        return CompanionBall(
+            app,
+            onOpen = { openBall(app) },
+            onClose = {
+                sharedSession = null
+                playbackDismissed = playbackActive
+                render(app)
+            }
+        )
+    }
+
+    private fun render(app: Context) {
+        val currentMode = mode(app)
+        if (currentMode == BallMode.OFF) sharedSession = null
+        if (!usePlayback(currentMode) && sharedSession == null) {
+            val previous = ball ?: return
+            previous.hide()
+            app.unregisterReceiver(screenReceiver)
+            ball = null
+            return
+        }
+        val button = ball ?: createBall(app).also { ball = it }
+        if (visibleReaders == 0 && app.getSystemService(PowerManager::class.java).isInteractive &&
+            !app.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            button.show()
+        } else {
+            button.hide()
+        }
     }
 
     fun hasMediaAccess(context: Context): Boolean =
@@ -96,7 +182,9 @@ internal object QuickCompanion {
     // 外部分享入口只处理显式分享的文本，不接受触发本机播放识别的 action 或 extras。
     fun intent(context: Context) = Intent().setClassName(context, ENTRY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    fun isInternalLaunch(intent: Intent): Boolean =
+    fun isLookup(intent: Intent): Boolean = isInternalLaunch(intent) && intent.action != RESUME
+
+    private fun isInternalLaunch(intent: Intent): Boolean =
         intent.component?.className == ENTRY && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
 }
 

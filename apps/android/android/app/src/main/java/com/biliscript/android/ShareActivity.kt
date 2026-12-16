@@ -82,13 +82,13 @@ class ShareActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         visible = true
-        QuickCompanion.readerVisible(true)
+        QuickCompanion.readerStarted()
         (application as ReaderApplication).keepAlive.started()
     }
 
     override fun onStop() {
         visible = false
-        QuickCompanion.readerVisible(false)
+        QuickCompanion.readerStopped(this, activeSession.value?.takeUnless { QuickCompanion.isLookup(intent) })
         (application as ReaderApplication).keepAlive.stopped()
         super.onStop()
     }
@@ -108,17 +108,11 @@ class ShareActivity : ComponentActivity() {
             if (granted) app.keepAlive.refreshNotifications()
         }
 
-        val restored = ReaderSessionState.fromBundle(savedInstanceState)
-        val initialSession = if (restored != null && restored.hasTarget()) {
-            if (restored.clipKey.isNotBlank()) {
-                restored.resolveWithActiveTask(app.reader.activeTask(restored.clipKey))
-            } else {
-                restored
-            }
+        val restored = ReaderSessionState.fromBundle(savedInstanceState) ?: QuickCompanion.resumeSession(intent)
+        val initialSession = if (restored != null && restored.clipKey.isNotBlank()) {
+            restored.resolveWithActiveTask(app.reader.activeTask(restored.clipKey))
         } else {
-            sharedVideo(intent)?.let {
-                ReaderSessionState(input = it, activeTab = READER_TAB_CHAT)
-            }
+            restored ?: sharedVideo(intent)?.let(::chatSession)
         }
         activeSession.value = initialSession
         launchTarget.value = 0L to initialSession
@@ -189,14 +183,14 @@ class ShareActivity : ComponentActivity() {
                         val currentSession = session
                         if (currentSession == null || !currentSession.hasTarget()) {
                             BackHandler(onBack = requestDismiss)
-                            if (QuickCompanion.isInternalLaunch(intent)) {
+                            if (QuickCompanion.isLookup(intent)) {
                                 val generation = incomingLaunch.first
                                 key(generation) {
                                     QuickCompanionContent(
                                         store = store,
                                         onOpen = { input ->
                                             if (generation == launchTarget.value.first) {
-                                                launchSession(input)
+                                                launchSession(chatSession(input))
                                             }
                                         },
                                         onClose = requestDismiss,
@@ -383,14 +377,15 @@ class ShareActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val resumed = QuickCompanion.resumeSession(intent)
+        if (resumed != null && !QuickCompanion.isLookup(this.intent) && activeSession.value != null) return
         setIntent(intent)
-        launchSession(sharedVideo(intent))
+        launchSession(resumed ?: sharedVideo(intent)?.let(::chatSession))
     }
 
-    private fun launchSession(input: String?) {
-        val nextSession = input?.let {
-            ReaderSessionState(input = it, activeTab = READER_TAB_CHAT)
-        }
+    private fun chatSession(input: String) = ReaderSessionState(input = input, activeTab = READER_TAB_CHAT)
+
+    private fun launchSession(nextSession: ReaderSessionState?) {
         activeSession.value = nextSession
         launchTarget.value = (launchTarget.value.first + 1L) to nextSession
     }

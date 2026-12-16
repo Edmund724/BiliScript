@@ -1,11 +1,8 @@
 package com.biliscript.android
 
 import android.app.KeyguardManager
-import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -13,10 +10,8 @@ import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
-import androidx.core.content.ContextCompat
 
 internal data class BiliPlayback(
     val mediaId: String,
@@ -65,14 +60,10 @@ class CompanionMediaService : NotificationListenerService() {
     private val sessionManager by lazy { requireNotNull(getSystemService(MediaSessionManager::class.java)) }
     private var observing = false
     private var sessions = emptyList<MediaController>()
-    private var ball: CompanionBall? = null
-    private val timeout = Runnable { render() }
+    private val timeout = Runnable { reportPlayback() }
 
-    private val screenReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = render()
-    }
     private val events = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) = render()
+        override fun onPlaybackStateChanged(state: PlaybackState?) = reportPlayback()
         override fun onSessionDestroyed() = updateSessions()
     }
     private val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener { updateSessions() }
@@ -94,17 +85,16 @@ class CompanionMediaService : NotificationListenerService() {
     }
 
     private fun disconnect() {
-        if (QuickCompanion.listener === this) QuickCompanion.listener = null
         stopObserving()
+        if (QuickCompanion.listener === this) QuickCompanion.listener = null
     }
 
     internal fun refresh() {
-        if (!QuickCompanion.isBallEnabled(this) || !QuickCompanion.hasMediaAccess(this) ||
-            !android.provider.Settings.canDrawOverlays(this)) {
+        if (QuickCompanion.mode(this) != BallMode.AUTO) {
             stopObserving()
             return
         }
-        if (observing) return render()
+        if (observing) return reportPlayback()
         try {
             sessionManager.addOnActiveSessionsChangedListener(
                 sessionListener, ComponentName(this, CompanionMediaService::class.java), handler
@@ -112,11 +102,6 @@ class CompanionMediaService : NotificationListenerService() {
         } catch (_: SecurityException) {
             return
         }
-        ContextCompat.registerReceiver(this, screenReceiver, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_PRESENT)
-        }, ContextCompat.RECEIVER_NOT_EXPORTED)
         observing = true
         updateSessions()
     }
@@ -125,32 +110,20 @@ class CompanionMediaService : NotificationListenerService() {
         if (!observing) return
         observing = false
         sessionManager.removeOnActiveSessionsChangedListener(sessionListener)
-        unregisterReceiver(screenReceiver)
         updateSessions()
-        ball = null
     }
 
     private fun updateSessions() {
         sessions.forEach { it.unregisterCallback(events) }
         sessions = if (observing) trustedSessions() else emptyList()
         sessions.forEach { it.registerCallback(events, handler) }
-        render()
+        reportPlayback()
     }
 
-    private fun render() {
+    private fun reportPlayback() {
         handler.removeCallbacks(timeout)
         val remaining = sessions.maxOfOrNull { it.playbackState.remainingMs() } ?: 0L
-        if (remaining == 0L || !QuickCompanion.canShowBall(this) ||
-            getSystemService(PowerManager::class.java)?.isInteractive != true) {
-            ball?.hide()
-            return
-        }
-        if (remaining < Long.MAX_VALUE) handler.postDelayed(timeout, remaining)
-        val button = ball ?: CompanionBall(
-            this,
-            onOpen = { startActivity(QuickCompanion.intent(this)) },
-            onClose = { QuickCompanion.setBallEnabled(this, false) }
-        ).also { ball = it }
-        button.show()
+        if (remaining in 1 until Long.MAX_VALUE) handler.postDelayed(timeout, remaining)
+        QuickCompanion.playbackChanged(this, remaining > 0L)
     }
 }
