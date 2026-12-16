@@ -167,6 +167,20 @@ it("概览缓存保留章节和金句时间，重复请求不再提交模型", a
   });
 });
 
+it("概览输出截断后新流的首个摘要增量替换旧预览", async () => {
+  const first = chunk({ content: '{"summary":"旧摘要' }, "length") + "data: [DONE]\n\n";
+  const retry = chunk({ content: '{"summary":"新' }, null) +
+    chunk({ content: '摘要","chapters":[],"keyQuotes":[]}' }, "stop") + "data: [DONE]\n\n";
+  const { worker, events } = nativeBindings(first, retry);
+  await worker.generate({ ...task, kind: "overview" }, clip, config);
+  expect(events.filter(event => event.type === "overview-delta")).toEqual([
+    { ...task, type: "overview-delta", text: "旧摘要" },
+    { ...task, type: "overview-delta", text: "新", reset: true },
+    { ...task, type: "overview-delta", text: "摘要" }
+  ]);
+  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "新摘要" } });
+});
+
 it("阻塞读取时停止生成立即取消原生请求并停止派发事件", async () => {
   const { worker, events } = nativeBindings();
   let release: () => void;

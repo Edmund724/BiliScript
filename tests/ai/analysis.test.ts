@@ -501,9 +501,10 @@ describe("流式聚合与 onStreamReset", () => {
   });
 
   it("读流中断重试：onStreamReset 清零已聚合正文，两代流不得拼接成重复文本", async () => {
-    const stale = JSON.stringify({ chapters: [{ title: "旧代章", timestampSeconds: 5 }], keyQuotes: [] });
+    const stale = JSON.stringify({ summary: "旧摘要", chapters: [{ title: "旧代章", timestampSeconds: 5 }], keyQuotes: [] });
     const fresh = JSON.stringify({
-      chapters: [{ title: "新代章", timestampSeconds: 5 }],
+      chapters: [{ title: "新代章", timestampSeconds: 5, summary: "章节摘要" }],
+      summary: '新"概览\\',
       keyQuotes: [{ quote: "金句1", timestampSeconds: 30 }]
     });
     const calls: ChatCompletionInput[] = [];
@@ -511,14 +512,17 @@ describe("流式聚合与 onStreamReset", () => {
       calls.push(input);
       emitTokens(input, stale, 5);
       input.onStreamReset?.();
-      emitTokens(input, fresh, 5);
+      emitTokens(input, fresh.replace("概", "\\u6982"), 1);
       return { done: true, finishReason: "stop" } as const;
     });
+    const onSummaryDelta = vi.fn<(text: string, reset?: boolean) => void>();
     const result = await mod.runOverviewAnalysis(
       { provider: makeProvider(), context: makeContext({ subtitleBody: makeSubtitleBody(50000) }) },
-      { chatCompletion }
+      { chatCompletion, onSummaryDelta }
     );
 
+    expect(onSummaryDelta).toHaveBeenCalledWith("新", true);
+    expect(onSummaryDelta.mock.calls.map(([text]) => text).join("")).toBe('旧摘要新"概览\\');
     expect(typeof calls[0].onStreamReset).toBe("function");
     expect(result.chapters.map((c) => c.title)).toEqual(["新代章"]);
     expect(result.quotes).toEqual([{ from: 30, content: "金句1" }]);

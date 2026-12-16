@@ -91,7 +91,7 @@ export type ReaderTaskEvent = ReaderTaskId & (
       fraction?: number;
       preview?: Pick<AsrPreviewSessionSnapshot, "islands" | "coveredDurationSec" | "completedChunkIndices" | "totalChunks">;
     }
-  | { type: "overview-delta"; text: string }
+  | { type: "overview-delta"; text: string; reset?: boolean }
   | { type: "overview-ready"; analysis: OverviewAnalysis }
   | { type: "asr-ready"; subtitles: ReaderSubtitles }
   | { type: "translation-delta"; startIndex: number; items: SubtitleBodyItem[] }

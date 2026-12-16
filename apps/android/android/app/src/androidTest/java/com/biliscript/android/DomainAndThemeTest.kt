@@ -64,6 +64,7 @@ import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.store.WindowCoordinator
+import com.biliscript.android.ui.chat.GenerationStream
 import com.biliscript.android.ui.theme.BiliFloatingBackButton
 import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
 import com.biliscript.android.ui.theme.BiliFloatingNavShadow
@@ -240,6 +241,27 @@ class DomainAndThemeTest {
         )
         assertFalse(normalError.ok)
         assertFalse(normalError.isLocalNetworkError)
+    }
+
+    @Test
+    fun overviewRetryReplacesSnapshotAndPendingPreview() = runBlocking {
+        val input = JSONObject().put("clipKey", "clip").put("requestId", "r1").put("kind", "overview")
+        NativeHttp().use { http ->
+            val generation = Generation(input, http)
+            val stream = GenerationStream(this)
+            fun push(delta: JSONObject) {
+                generation.accept(delta)
+                stream.appendOverview(ReaderUiEvent.fromReaderEvent(ReaderEvent(delta)) as ReaderUiEvent.OverviewDelta)
+            }
+            push(generation.event("overview-delta").put("text", "旧摘要"))
+            push(generation.event("overview-delta").put("text", "未刷新片段"))
+            push(generation.event("overview-delta").put("text", "新").put("reset", true))
+            push(generation.event("overview-delta").put("text", "摘要"))
+            stream.flush()
+            assertEquals("新摘要", generation.preview(mutableMapOf()).getString("partialText"))
+            assertEquals("新摘要", stream.state.value?.partialText)
+            stream.replace(null)
+        }
     }
 
     @Test

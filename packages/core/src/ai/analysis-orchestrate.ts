@@ -245,7 +245,7 @@ export interface RunOverviewAnalysisDeps {
   chatCompletion?: ChatCompletionFn;
   askCostGuard?: (message: string) => Promise<unknown>;
   onProgress?: (notice: string) => void;
-  onSummaryDelta?: (text: string) => void;
+  onSummaryDelta?: SummaryDeltaHandler;
   fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
   cache?: OverviewArtifactCachePort;
@@ -261,23 +261,64 @@ function makeEmptyAnalysisError(): Error {
   return new Error("模型没有产出有效的简介、章节或金句，请重试。");
 }
 
-function buildSummaryReporter(onDelta: (text: string) => void) {
-  let preview = "";
-  let complete = false;
-  return (text: string) => {
-    if (complete || !text.includes('"summary"')) return;
-    let parsed: unknown;
-    try {
-      parsed = parseLooseJson(text);
-    } catch {
-      return;
+type SummaryDeltaHandler = (text: string, reset?: boolean) => void;
+
+function buildSummaryReporter(onDelta: SummaryDeltaHandler, reset: boolean) {
+  let depth = 0;
+  let quoted = false;
+  let escape = "";
+  let key = "";
+  let phase: "key" | "colon" | "value" | "summary" | "skip" | "done" = "skip";
+
+  return (chunk: string) => {
+    if (phase === "done") return;
+    let delta = "";
+    for (let ch of chunk) {
+      if (quoted) {
+        if (escape) {
+          escape += ch;
+          if (escape[1] === "u" && escape.length < 6) continue;
+          try {
+            ch = JSON.parse('"' + escape + '"');
+          } catch {
+            phase = "done";
+            break;
+          }
+          escape = "";
+        } else if (ch === "\\") {
+          escape = ch;
+          continue;
+        } else if (ch === '"') {
+          quoted = false;
+          if (phase === "summary") {
+            phase = "done";
+            break;
+          }
+          phase = phase === "key" && key === "summary" ? "colon" : "skip";
+          continue;
+        }
+        if (phase === "summary") delta += ch;
+        if (phase === "key" && key.length <= "summary".length) key += ch;
+        continue;
+      }
+
+      if (!depth && ch !== "{") continue;
+      if (/\s/.test(ch)) continue;
+      if (ch === '"') {
+        quoted = true;
+        key = "";
+        if (phase === "value") phase = "summary";
+      } else if (ch === ":" && phase === "colon") {
+        phase = "value";
+      } else {
+        if (ch === "{" || ch === "[") depth++;
+        if (ch === "}" || ch === "]") depth--;
+        phase = depth === 1 && (ch === "{" || ch === ",") ? "key" : "skip";
+      }
     }
-    if (!isPlainObject(parsed) || typeof parsed.summary !== "string") return;
-    complete = Object.keys(parsed).at(-1) !== "summary";
-    const summary = parsed.summary;
-    if (summary.length <= preview.length || !summary.startsWith(preview)) return;
-    onDelta(summary.slice(preview.length));
-    preview = summary;
+    if (!delta) return;
+    onDelta(delta, reset);
+    reset = false;
   };
 }
 
@@ -309,7 +350,7 @@ async function requestStreamedAnalysisText({
   fetchImpl?: ProviderStreamTransport;
   http?: HttpStreamPort;
   onTokenProgress?: (state: TokenProgressState) => void;
-  onSummaryDelta?: (text: string) => void;
+  onSummaryDelta?: SummaryDeltaHandler;
   onNotice?: (notice: string) => void;
 }): Promise<string> {
   if (signal?.aborted) {
@@ -326,12 +367,17 @@ async function requestStreamedAnalysisText({
   const baseMaxTokens = estimateOutputTokens(built.transcriptChars, { ratio: 0.5, floor: 2048 });
   let text = "";
   let reasoningChars = 0;
-  const reportSummary = onSummaryDelta && buildSummaryReporter(onSummaryDelta);
+  let reportSummary = onSummaryDelta && buildSummaryReporter(onSummaryDelta, false);
+  const resetStream = () => {
+    text = "";
+    reasoningChars = 0;
+    reportSummary = onSummaryDelta && buildSummaryReporter(onSummaryDelta, true);
+  };
 
   const onEvent = (event: StreamChatEvent): void => {
     if (event.type === "token") {
       text += event.data;
-      reportSummary?.(text);
+      reportSummary?.(event.data);
     } else if (event.type === "reasoning") {
       reasoningChars += event.data.length;
     } else {
@@ -352,9 +398,7 @@ async function requestStreamedAnalysisText({
     ...(http !== undefined ? { http } : {}),
     stream: true,
     onEvent,
-    onStreamReset: () => {
-      text = "";
-    }
+    onStreamReset: resetStream
   };
 
   await runWithEmptyBodyRecovery({
@@ -370,10 +414,7 @@ async function requestStreamedAnalysisText({
         ...(attemptThinkingLevel !== undefined ? { thinkingLevel: attemptThinkingLevel } : {})
       }),
     hasBody: () => Boolean(text.trim()),
-    onReset: () => {
-      text = "";
-      reasoningChars = 0;
-    },
+    onReset: resetStream,
     ...(onNotice !== undefined ? { onNotice } : {})
   });
   if (!text.trim()) {
@@ -535,6 +576,39 @@ function normalizeOverviewContext(context: AiContext | undefined | null): { ctx:
   return { ctx, site };
 }
 
+function overviewDuration(ctx: AiContext): number {
+  return Number(ctx.videoDuration) > 0
+    ? Number(ctx.videoDuration)
+    : Number(ctx.nativeVideo?.durationSeconds) > 0
+      ? Number(ctx.nativeVideo?.durationSeconds)
+      : 0;
+}
+
+function overviewSource(ctx: AiContext, identity: ClipOverviewIdentity, duration: number) {
+  let items: ReturnType<typeof normalizeSubtitleItems> | undefined;
+  let plan: ChapterPlan | undefined;
+  let localChapters: AnalysisChapter[] | undefined;
+  return {
+    ctx,
+    identity,
+    get normalizedItems() {
+      return items ??= normalizeSubtitleItems(identity.body);
+    },
+    get chapterPlan() {
+      return plan ??= resolveChapterPlan({
+        chapterSource: identity.chapterSource,
+        context: duration > 0 ? { ...ctx, videoDuration: duration } : ctx,
+        body: this.normalizedItems
+      });
+    },
+    get localChapters() {
+      return localChapters ??= buildLocalOutlineChapters(
+        identity.chapterSource, duration || ctx.videoDuration, this.normalizedItems
+      );
+    }
+  };
+}
+
 export async function loadCachedOverviewAnalysis(
   context: AiContext,
   rawSections?: Partial<OverviewAiSections>,
@@ -547,36 +621,24 @@ export async function loadCachedOverviewAnalysis(
   }
   const { ctx } = normalizeOverviewContext(context);
   const identity = buildClipOverviewIdentity(ctx, sections);
-  if (!identity.bvid || !identity.cid) {
-    return null;
-  }
-  const normalizedItems = normalizeSubtitleItems(identity.body);
-  const hasSubtitleItems = normalizedItems.length > 0;
-  const l0Lines = hasSubtitleItems ? normalizeL0SubtitleLines(normalizedItems) : [];
-  const effectiveDuration =
-    Number(ctx.videoDuration) > 0
-      ? Number(ctx.videoDuration)
-      : Number(ctx.nativeVideo?.durationSeconds) > 0
-        ? Number(ctx.nativeVideo?.durationSeconds)
-        : 0;
-  const chapterPlan = resolveChapterPlan({
-    chapterSource: identity.chapterSource,
-    context: effectiveDuration > 0 ? { ...ctx, videoDuration: effectiveDuration } : ctx,
-    body: identity.body
-  });
-  const expectsChapterSummaries = sections.chapters && chapterPlan.hasGivenChapters && !chapterPlan.titlesOnly;
-  const localChapters = buildLocalOutlineChapters(identity.chapterSource, effectiveDuration || ctx.videoDuration, normalizedItems);
-  const effectiveFinalKey = identity.effectiveFinalKey;
+  return readOverviewCache(overviewSource(ctx, identity, overviewDuration(ctx)), sections, cache, false);
+}
+
+async function readOverviewCache(
+  source: ReturnType<typeof overviewSource>,
+  sections: OverviewAiSections,
+  cache: OverviewArtifactCachePort,
+  requireNative: boolean
+): Promise<OverviewAnalysis | null> {
+  const { ctx, identity } = source;
+  if (!identity.bvid || !identity.cid) return null;
 
   const tryValidateCached = async (cached: OverviewAnalysis | null, fromFullCache: boolean): Promise<OverviewAnalysis | null> => {
-    if (!cached) {
-      return null;
-    }
-    if (!hasSubtitleItems && cached.source !== "native-media") {
-      return null;
-    }
+    if (!cached || (requireNative && cached.source !== "native-media")) return null;
+    if (cached.source !== "native-media" && !source.normalizedItems.length) return null;
+    const expectsChapterSummaries = sections.chapters && source.chapterPlan.hasGivenChapters && !source.chapterPlan.titlesOnly;
     const shaped = fromFullCache
-      ? applyOverviewSections({ analysis: cached, sections, localChapters })
+      ? applyOverviewSections({ analysis: cached, sections, localChapters: source.localChapters })
       : cached;
     const allSummariesEmpty =
       expectsChapterSummaries &&
@@ -586,11 +648,15 @@ export async function loadCachedOverviewAnalysis(
       return null;
     }
     const result = expectsChapterSummaries ? flagMissingChapterSummaries(shaped) : shaped;
-    if (canPersistL1IndexForOverview(sections, result.chapters) && l0Lines.length > 0) {
-      await ensureL1IndexOnCacheHit({
+    if (
+      canPersistL1IndexForOverview(sections, result.chapters) &&
+      source.normalizedItems.length > 0 &&
+      !(await cache.loadL1(identity.l1Key))
+    ) {
+      await persistL1IndexForOverview({
         identity,
         videoDuration: ctx.videoDuration,
-        l0Lines,
+        l0Lines: normalizeL0SubtitleLines(source.normalizedItems),
         analysis: result,
         sections,
         cache,
@@ -600,7 +666,7 @@ export async function loadCachedOverviewAnalysis(
     return result;
   };
 
-  const direct = await tryValidateCached(await cache.loadFinal(effectiveFinalKey), false);
+  const direct = await tryValidateCached(await cache.loadFinal(identity.effectiveFinalKey), false);
   if (direct) {
     return direct;
   }
@@ -677,40 +743,6 @@ async function persistL1IndexForOverview({
   await cache.saveL1(identity.l1Key, record);
 }
 
-async function ensureL1IndexOnCacheHit({
-  identity,
-  videoDuration,
-  l0Lines,
-  analysis,
-  sections,
-  cache,
-  fallbackGlobalSummary
-}: {
-  identity: ClipOverviewIdentity;
-  videoDuration: unknown;
-  l0Lines: readonly L0SubtitleLine[];
-  analysis: OverviewAnalysis;
-  sections: OverviewAiSections;
-  cache: OverviewArtifactCachePort;
-  fallbackGlobalSummary?: string;
-}): Promise<void> {
-  if (!identity.bvid || !identity.cid || !canPersistL1IndexForOverview(sections, analysis.chapters)) {
-    return;
-  }
-  const existing = await cache.loadL1(identity.l1Key);
-  if (!existing) {
-    await persistL1IndexForOverview({
-      identity,
-      videoDuration,
-      l0Lines,
-      analysis,
-      sections,
-      cache,
-      ...(fallbackGlobalSummary ? { fallbackGlobalSummary } : {})
-    });
-  }
-}
-
 export function runOverviewAnalysis(
   { provider, context, signal, thinkingLevel, forceRefresh = false, sections: rawSections }: RunOverviewAnalysisArgs,
   deps: RunOverviewAnalysisDeps = {}
@@ -775,7 +807,7 @@ interface ExecuteOverviewRunArgs {
   cache: OverviewArtifactCachePort;
   askCostGuard?: (message: string) => Promise<unknown>;
   onProgress?: (notice: string) => void;
-  onSummaryDelta?: (text: string) => void;
+  onSummaryDelta?: SummaryDeltaHandler;
 }
 
 async function executeOverviewRun({
@@ -797,7 +829,7 @@ async function executeOverviewRun({
   onProgress,
   onSummaryDelta
 }: ExecuteOverviewRunArgs): Promise<OverviewAnalysis> {
-  const { body, chapterSource, signature } = identity;
+  const { body, signature } = identity;
   const guardOverviewCost = async (estimatedCalls: number, estimatedTokens: number): Promise<void> => {
     if (typeof askCostGuard !== "function") {
       return;
@@ -817,24 +849,7 @@ async function executeOverviewRun({
       }
     });
   };
-  const caps = getSiteCapabilities(site);
-  const includeComments = caps.supportsHotComments;
-  const includeDanmaku = caps.supportsDanmaku;
-  const communityContext =
-    includeComments && Array.isArray(ctx.hotComments) && ctx.hotComments.length > 0
-      ? formatCommunityCommentsForPrompt(ctx.hotComments, { site })
-      : "";
-  const danmakuContext = includeDanmaku ? formatCommunityDanmakuForPrompt(ctx.danmakuDigest) : "";
-  const hasCommentsContext = Boolean(communityContext);
-  const hasDanmakuContext = Boolean(danmakuContext);
-  const hasCommunityContext = hasCommentsContext || hasDanmakuContext;
-  const normalizedItems = normalizeSubtitleItems(body);
-  const effectiveDuration =
-    Number(ctx.videoDuration) > 0
-      ? Number(ctx.videoDuration)
-      : Number(ctx.nativeVideo?.durationSeconds) > 0
-        ? Number(ctx.nativeVideo?.durationSeconds)
-        : 0;
+  const effectiveDuration = overviewDuration(ctx);
   const nativeVideoRun = resolveNativeVideoRun({
     purpose: "overview",
     site,
@@ -847,31 +862,36 @@ async function executeOverviewRun({
     throw new Error(nativeVideoRun.error);
   }
 
-  if (nativeVideoRun.status === "active") {
-    const resolvedDuration = nativeVideoRun.payload.durationSeconds ?? effectiveDuration;
-    const localChapters = buildLocalOutlineChapters(chapterSource, resolvedDuration || ctx.videoDuration, normalizedItems);
-    if (!hasAnyOverviewAiSection(sections)) {
-      return {
-        summary: "",
-        chapters: localChapters,
-        quotes: [],
-        source: "native-media"
-      };
-    }
-    const l0Lines = normalizedItems.length > 0 ? normalizeL0SubtitleLines(normalizedItems) : [];
-    const chapterPlan = resolveChapterPlan({
-      chapterSource,
-      context: resolvedDuration > 0 ? { ...ctx, videoDuration: resolvedDuration } : ctx,
-      body
-    });
+  const native = nativeVideoRun.status === "active";
+  const resolvedDuration = native ? nativeVideoRun.payload.durationSeconds ?? effectiveDuration : Number(ctx.videoDuration) || 0;
+  const source = overviewSource(ctx, identity, resolvedDuration);
+  const hasAi = hasAnyOverviewAiSection(sections);
+  const cached = hasAi && !forceRefresh ? await readOverviewCache(source, sections, cache, native) : null;
+  if (!native && !source.normalizedItems.length) throw new Error("没有可用的字幕");
+  if (cached) return cached;
 
-    if (!forceRefresh) {
-      const cached = await loadCachedOverviewAnalysis(ctx, sections, { cache });
-      if (cached && cached.source === "native-media") {
-        return cached;
-      }
-    }
+  const { localChapters } = source;
+  if (!hasAi) {
+    return {
+      summary: "",
+      chapters: localChapters,
+      quotes: [],
+      ...(native ? { source: "native-media" } : {})
+    };
+  }
+  const { normalizedItems, chapterPlan } = source;
+  const l0Lines = normalizeL0SubtitleLines(normalizedItems);
+  const caps = getSiteCapabilities(site);
+  const communityContext =
+    caps.supportsHotComments && Array.isArray(ctx.hotComments) && ctx.hotComments.length > 0
+      ? formatCommunityCommentsForPrompt(ctx.hotComments, { site })
+      : "";
+  const danmakuContext = caps.supportsDanmaku ? formatCommunityDanmakuForPrompt(ctx.danmakuDigest) : "";
+  const hasCommentsContext = Boolean(communityContext);
+  const hasDanmakuContext = Boolean(danmakuContext);
+  const hasCommunityContext = hasCommentsContext || hasDanmakuContext;
 
+  if (native) {
     const built = buildNativeVideoAnalysisPrompt({
       ...chapterPlan.promptVars,
       videoDuration: resolvedDuration,
@@ -945,27 +965,6 @@ async function executeOverviewRun({
       });
     }
     return analysis;
-  }
-
-  if (normalizedItems.length === 0) {
-    throw new Error("没有可用的字幕");
-  }
-  const localChapters = buildLocalOutlineChapters(chapterSource, ctx.videoDuration, normalizedItems);
-  if (!hasAnyOverviewAiSection(sections)) {
-    return {
-      summary: "",
-      chapters: localChapters,
-      quotes: []
-    };
-  }
-  const l0Lines = normalizeL0SubtitleLines(normalizedItems);
-  const chapterPlan = resolveChapterPlan({ chapterSource, context: ctx, body });
-
-  if (!forceRefresh) {
-    const cached = await loadCachedOverviewAnalysis(ctx, sections, { cache });
-    if (cached) {
-      return cached;
-    }
   }
 
   const relayDecision = decideOverviewRelaySplit(l0Lines, {
