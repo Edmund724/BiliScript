@@ -436,6 +436,20 @@ async function loadRetainedAsrTrack({
   return false;
 }
 
+async function loadClipMetadata<T>(
+  request: Promise<T>,
+  runId: number,
+  signal?: AbortSignal
+): Promise<T> {
+  const [settings, metadata] = await Promise.allSettled([getSettings(), request]);
+  ensureRunActive(runId, state.clip.fetchRunId);
+  if (signal?.aborted) throw makeStaleRunError();
+  if (settings.status === "rejected") throw settings.reason;
+  state.setSettings(settings.value);
+  if (metadata.status === "rejected") throw metadata.reason;
+  return metadata.value;
+}
+
 async function refreshYoutubeClip({
   runId,
   prevRef,
@@ -466,11 +480,11 @@ async function refreshYoutubeClip({
   clipState.setAid("");
 
   const youtubeGateway = await import("../youtube/gateway.js");
-  const ytBundle = await youtubeGateway.fetchYoutubeVideoBundle(videoRef.videoId);
-  ensureRunActive(runId, state.clip.fetchRunId);
-  if (signal?.aborted) {
-    throw makeStaleRunError();
-  }
+  const ytBundle = await loadClipMetadata(
+    youtubeGateway.fetchYoutubeVideoBundle(videoRef.videoId),
+    runId,
+    signal
+  );
 
   clipState.setYoutubeIsLiveNow(Boolean(ytBundle.meta.isLiveNow));
   clipState.setYoutubeBroadcastPhase(ytBundle.meta.broadcastPhase);
@@ -620,12 +634,6 @@ export async function refreshClip(options?: {
     if (isReaderViewOpen()) {
       notifyReaderPresenter({ kind: "rerender" });
     }
-    state.setSettings(await getSettings());
-    ensureRunActive(runId, state.clip.fetchRunId);
-    if (signal?.aborted) {
-      throw makeStaleRunError();
-    }
-
     const forceRefresh = options?.forceRefresh === true;
     const manualAsr = options?.manualAsr === true;
     switch (activeSite) {
@@ -648,7 +656,7 @@ export async function refreshClip(options?: {
       }
     }
 
-    const unit = await resolveClipMeta(runId, prevRef);
+    const unit = await resolveClipMeta(runId, prevRef, signal);
     if (signal?.aborted) {
       throw makeStaleRunError();
     }
@@ -879,7 +887,11 @@ function readActiveEpisodeHintFromHost(): { activeEpId?: string; activeCid?: str
   };
 }
 
-async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise<ResolvedBiliTargetUnit> {
+async function resolveClipMeta(
+  runId: number,
+  prevRef: VideoRef | null,
+  signal?: AbortSignal
+): Promise<ResolvedBiliTargetUnit> {
   const prevBvid = state.clip.bvid;
   const prevCid = state.clip.cid;
   const target = parseBiliUrlTarget(location.href);
@@ -890,7 +902,7 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
     throw new Error("当前页面不是支持的 B 站视频地址，无法抓取字幕。");
   }
 
-  let meta: VideoMeta;
+  let request: Promise<VideoMeta>;
   switch (target.kind) {
     case "ugc": {
       clipState.setBvid(target.bvid);
@@ -898,7 +910,7 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
       clipState.setEpId("");
       clipState.setSeasonId("");
       clipState.setIsPreview(false);
-      meta = await retryAsync(() => gatewayFetchVideoMeta(contentFetchJson, target.bvid), 2, 250);
+      request = retryAsync(() => gatewayFetchVideoMeta(contentFetchJson, target.bvid), 2, 250);
       break;
     }
     case "ugc-av": {
@@ -906,13 +918,13 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
       clipState.setEpId("");
       clipState.setSeasonId("");
       clipState.setIsPreview(false);
-      meta = await retryAsync(() => gatewayFetchBiliTargetMeta(contentFetchJson, target), 2, 250);
+      request = retryAsync(() => gatewayFetchBiliTargetMeta(contentFetchJson, target), 2, 250);
       break;
     }
     case "bangumi":
     case "cheese": {
       const hint = target.targetType === "ss" ? readActiveEpisodeHintFromHost() : {};
-      meta = await retryAsync(
+      request = retryAsync(
         () => gatewayFetchBiliTargetMeta(contentFetchJson, target, hint),
         2,
         250
@@ -924,7 +936,7 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
       return _exhaustive;
     }
   }
-  ensureRunActive(runId, state.clip.fetchRunId);
+  const meta = await loadClipMetadata(request, runId, signal);
 
   const pageContext = resolvePageContext(location.href, meta);
   const unit = resolveBiliTargetUnit(target, meta, {

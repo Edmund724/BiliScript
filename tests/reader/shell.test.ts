@@ -442,7 +442,7 @@ describe("enterReaderShellOnUrlNavigation：URL 跳转编排入口", () => {
   });
 });
 
-describe("exitReaderShell：退出逆事务（吸收 reader-close 处理器与关闭按钮链）", () => {
+describe("exitReaderShell：退出逆事务", () => {
   it("阅读模式 URL：先收敛地址栏，再 closeReadingView + 摘阅读表", async () => {
     setLocationUrl(READER_MODE_URL);
     mountShell();

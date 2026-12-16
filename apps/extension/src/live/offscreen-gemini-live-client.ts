@@ -28,6 +28,8 @@ export const DEFAULT_GEMINI_HANDSHAKE_TIMEOUT_MS = DEFAULT_LIVE_HANDSHAKE_TIMEOU
 export const DEFAULT_GEMINI_OVERVIEW_TOOL_TIMEOUT_MS = DEFAULT_LIVE_OVERVIEW_TOOL_TIMEOUT_MS;
 export const DEFAULT_GEMINI_PAGE_TOOL_TIMEOUT_MS = DEFAULT_LIVE_PAGE_TOOL_TIMEOUT_MS;
 
+const liveDecoder = new TextDecoder();
+
 const GEMINI_LIVE_VIDEO_TASK_PARAMETERS = {
   type: "OBJECT",
   properties: {
@@ -678,13 +680,13 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
       if (typeof data === "string") {
         text = data;
       } else if (data instanceof ArrayBuffer) {
-        text = new TextDecoder().decode(data);
+        text = liveDecoder.decode(data);
       } else if (ArrayBuffer.isView(data)) {
-        text = new TextDecoder().decode(
+        text = liveDecoder.decode(
           new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
         );
       } else if (typeof Blob !== "undefined" && data instanceof Blob) {
-        text = new TextDecoder().decode(await data.arrayBuffer());
+        text = liveDecoder.decode(await data.arrayBuffer());
       } else {
         return;
       }

@@ -3,7 +3,7 @@ import type { KnownSettings, Settings } from "@biliscript/core/settings/defaults
 import { getReaderShellState, state, transitionReaderShell } from "@biliscript/reader/core/state";
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import {
   activeById,
   getOpenerDocument,
@@ -105,7 +105,7 @@ import {
   registerOverviewUiActions,
   renderReadingOverview as renderReadingOverviewUi
 } from "./overview-ui.js";
-import { ensureOnDemandAsrSubtitle } from "./on-demand-asr.js";
+import { ensureOnDemandAsrSubtitle } from "../asr/asr-trigger.js";
 import { nativeVideoState } from "./native-video-state.js";
 import { registerReaderOverviewSource } from "./live-overview-source.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";

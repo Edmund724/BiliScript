@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
 import { resetModuleState } from "../setup.js";
 import {
   createPageAudioCapture,
@@ -42,9 +43,10 @@ class FakeMediaStreamTrack {
   }
 }
 
-class FakeMediaStream {
+class FakeMediaStream extends EventTarget {
   tracks: FakeMediaStreamTrack[];
   constructor(tracks = [new FakeMediaStreamTrack()]) {
+    super();
     this.tracks = tracks;
   }
   getAudioTracks() {
@@ -606,6 +608,41 @@ describe("createPageAudioCapture", () => {
     expect(capture.isSharingVideoAudio()).toBe(false);
 
     capture.stop();
+  });
+
+  it("切换视频后跟随迟到的音轨与新播放器音量，停止后释放捕获", async () => {
+    const firstTrack = new FakeMediaStreamTrack();
+    const firstStream = new FakeMediaStream([firstTrack]);
+    const nextStream = new FakeMediaStream([]);
+    const firstVideo = document.createElement("video");
+    const nextVideo = document.createElement("video");
+    let currentVideo = firstVideo;
+    const captureStream = vi.fn().mockReturnValueOnce(firstStream).mockReturnValue(nextStream);
+    const capture = await createPageAudioCapture({
+      onPcmFrame: () => {},
+      shareVideoAudio: true,
+      getVideoElement: () => currentVideo,
+      captureVideoStream: captureStream,
+      getUserMedia: async () => new FakeMediaStream() as unknown as MediaStream,
+      createAudioContext: () => new FakeCaptureAudioContext()
+    });
+    try {
+      currentVideo = nextVideo;
+      contentEventBus.emit("host:url-change", { url: location.href });
+      expect(capture.getVideoAudioStatus()).toBe("未检测到音轨");
+      expect(firstTrack.stopped).toBe(true);
+      nextVideo.dispatchEvent(new Event("loadedmetadata"));
+      nextStream.tracks.push(new FakeMediaStreamTrack());
+      nextStream.dispatchEvent(new Event("addtrack"));
+      expect(capture.getVideoAudioStatus()).toBe("已获取音轨");
+      expect(captureStream).toHaveBeenCalledTimes(2);
+      nextVideo.muted = true;
+      nextVideo.dispatchEvent(new Event("volumechange"));
+      expect(capture.getVideoAudioStatus()).toBe("视频已静音");
+    } finally {
+      capture.stop();
+    }
+    expect(nextStream.tracks[0]?.stopped).toBe(true);
   });
 
   it("blocks muted in-flight worklet PCM frames even when shareVideoAudio is enabled, and resumes after unmute", async () => {

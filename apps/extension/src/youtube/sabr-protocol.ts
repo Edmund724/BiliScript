@@ -1,4 +1,4 @@
-import { concatByteArrays } from "@biliscript/core/shared/bytes";
+import { base64ToBytes, concatByteArrays } from "@biliscript/core/shared/bytes";
 
 export {
   YOUTUBE_SABR_CHANNEL,
@@ -530,12 +530,7 @@ export function decodeBase64UrlToBytes(input: string): Uint8Array {
     .replace(/_/g, "/");
   if (!normalized) return new Uint8Array(0);
   const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-  const binary = atob(padded);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    out[i] = binary.charCodeAt(i);
-  }
-  return out;
+  return base64ToBytes(padded);
 }
 
 export function readUmpVarint(

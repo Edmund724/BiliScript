@@ -37,7 +37,7 @@ import {
   type ChatDisplaySettingsPatch
 } from "./chat-display-settings.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import {
   CONVERSATIONS_STORAGE_KEY,
   CONVERSATIONS_SYNC_SIGNAL_KEY,
@@ -57,8 +57,7 @@ import { contentEventBus } from "../shared/content-event-bus.js";
 import { subscribeSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { isReaderTranscribing } from "./transcribe-banner.js";
 import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
-import { requestReaderManualAsr } from "../asr/asr-trigger.js";
-import { ensureOnDemandAsrSubtitle } from "./on-demand-asr.js";
+import { ensureOnDemandAsrSubtitle, requestReaderManualAsr } from "../asr/asr-trigger.js";
 import { createChatBatchUi } from "@biliscript/reader/reader/chat-batch-ui";
 import type {
   BatchSummaryAdvanceMode,

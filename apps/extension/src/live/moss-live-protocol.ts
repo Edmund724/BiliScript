@@ -1,3 +1,4 @@
+import { base64ToBytes, bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import {
   MOSS_DOWNSTREAM_SAMPLE_RATE,
@@ -113,14 +114,7 @@ export function unpackTaggedBinary(data: ArrayBufferLike): { tag: MossBinaryTag;
 
 export function encodeBase64Bytes(bytes: Uint8Array | ArrayBufferLike): string {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (view.byteLength === 0) return "";
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let i = 0; i < view.byteLength; i += chunkSize) {
-    const sub = view.subarray(i, Math.min(i + chunkSize, view.byteLength));
-    binary += String.fromCharCode(...sub);
-  }
-  return btoa(binary);
+  return bytesToBase64(view);
 }
 
 export function decodeBase64Bytes(base64: string): Uint8Array<ArrayBuffer> {
@@ -128,12 +122,7 @@ export function decodeBase64Bytes(base64: string): Uint8Array<ArrayBuffer> {
     return new Uint8Array(0);
   }
   try {
-    const binary = atob(base64);
-    const out = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      out[i] = binary.charCodeAt(i);
-    }
-    return out;
+    return base64ToBytes(base64);
   } catch {
     return new Uint8Array(0);
   }

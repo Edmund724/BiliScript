@@ -1031,29 +1031,11 @@ export async function startSidePanelRuntime(
         type: "side-panel-bridge-capture-video-frames",
         ...payload
       });
-      let resp: unknown;
-      if (signal) {
-        resp = await new Promise<unknown>((resolve, reject) => {
-          const onAbort = () => reject(new DOMException("视频截帧已中止", "AbortError"));
-          if (signal.aborted) {
-            onAbort();
-            return;
-          }
-          signal.addEventListener("abort", onAbort, { once: true });
-          rpcPromise.then(
-            (value) => {
-              signal.removeEventListener("abort", onAbort);
-              resolve(value);
-            },
-            (err) => {
-              signal.removeEventListener("abort", onAbort);
-              reject(err);
-            }
-          );
-        });
-      } else {
-        resp = await rpcPromise;
+      const outcome = await racePromiseWithAbort(rpcPromise, signal);
+      if (outcome.aborted) {
+        throw new DOMException("视频截帧已中止", "AbortError");
       }
+      const resp = outcome.value;
       if (!isVideoFramesResponse(resp)) {
         throw new Error("跨上下文视频截帧未返回有效响应");
       }

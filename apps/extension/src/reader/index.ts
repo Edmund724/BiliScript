@@ -29,7 +29,7 @@ export {
   type EnsureOnDemandAsrOptions,
   type EnsureOnDemandAsrResult,
   type RunWithOnDemandAsrResult
-} from "./on-demand-asr.js";
+} from "../asr/asr-trigger.js";
 
 export {
   openReaderExplainCard,

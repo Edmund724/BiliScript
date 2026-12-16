@@ -31,7 +31,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function base64ToBytes(encoded: string): Uint8Array {
+export function base64ToBytes(encoded: string): Uint8Array<ArrayBuffer> {
   if (!encoded) return new Uint8Array(0);
   const binary = atob(encoded);
   const out = new Uint8Array(binary.length);
