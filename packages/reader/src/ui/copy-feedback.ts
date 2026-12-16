@@ -129,7 +129,8 @@ export function flashCopySweep(
     for (const animation of target.getAnimations?.({ subtree: true }) ?? []) {
       if (!("animationName" in animation)) continue;
       if (animation.animationName !== "biliscript-copy-sweep" && animation.animationName !== "biliscript-copy-sweep-flat") continue;
-      if ((animation.effect as KeyframeEffect | null)?.target === target) animation.currentTime = 0;
+      const effect = animation.effect;
+      if (effect && "target" in effect && effect.target === target) animation.currentTime = 0;
     }
   }
   const durationMs = options.durationMs ?? DEFAULT_COPY_SWEEP_MS;

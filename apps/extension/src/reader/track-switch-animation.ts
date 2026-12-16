@@ -1,7 +1,9 @@
+import { prefersReducedMotion } from "@biliscript/reader/ui/spring-motion";
+
 const TRACK_SWITCH_CLASS = "is-track-switching";
 
 export function playTrackSwitchAnimation(listEl: HTMLElement | null | undefined): void {
-  if (!listEl) {
+  if (!listEl?.isConnected || prefersReducedMotion(listEl)) {
     return;
   }
   if (listEl.classList.contains(TRACK_SWITCH_CLASS)) {
