@@ -655,15 +655,11 @@ date: "{{date}}"
     ): String {
         if (cues.isEmpty()) return ""
         val translationFirst = bilingualDisplayOrder == "translation-first"
-        val hasSecondary = secondaryCues.any { it.content.isNotBlank() }
+        val secondaryLines = SubtitleExporter.alignSecondaryLines(cues, secondaryCues)
         return cues.mapIndexedNotNull { index, cue ->
             val text = cue.content.trim()
             if (text.isEmpty()) return@mapIndexedNotNull null
-            val secondary = if (hasSecondary) {
-                SubtitleExporter.resolveSecondaryLine(index, cue, cues, secondaryCues)
-            } else {
-                ""
-            }
+            val secondary = secondaryLines.getOrNull(index).orEmpty()
             val top = if (secondary.isNotEmpty() && translationFirst) secondary else text
             val bottom = if (secondary.isNotEmpty() && translationFirst) text else secondary
             val firstLine = "`${formatClock(cue.from, withHours)}` $top"

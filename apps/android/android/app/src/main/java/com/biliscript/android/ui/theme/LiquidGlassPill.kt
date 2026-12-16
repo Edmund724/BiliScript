@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -261,32 +263,17 @@ private fun buildLiquidGlassRenderEffect(
     AndroidRenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
 }.getOrNull()
 
-private fun DrawScope.drawSoftCapsuleShadow(
-    left: Float,
-    top: Float,
-    width: Float,
-    height: Float,
-    offsetY: Float,
-    blurRadius: Float,
-    color: Color
-) {
-    if (width <= 1f || height <= 1f || blurRadius <= 0.5f) return
-    val radius = min(width, height) * 0.5f
+private fun shadowPaint(tint: Color, blurRadius: Float) = AndroidPaint().apply {
+    isAntiAlias = true
+    color = tint.toArgb()
+    maskFilter = BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL)
+}
+
+private fun DrawScope.drawSoftCapsuleShadow(offsetY: Float, paint: AndroidPaint) {
+    if (size.width <= 1f || size.height <= 1f) return
+    val radius = size.minDimension * 0.5f
     drawIntoCanvas { canvas ->
-        val paint = AndroidPaint().apply {
-            isAntiAlias = true
-            this.color = color.toArgb()
-            maskFilter = BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL)
-        }
-        canvas.nativeCanvas.drawRoundRect(
-            left,
-            top + offsetY,
-            left + width,
-            top + height + offsetY,
-            radius,
-            radius,
-            paint
-        )
+        canvas.nativeCanvas.drawRoundRect(0f, offsetY, size.width, size.height + offsetY, radius, radius, paint)
     }
 }
 
@@ -384,10 +371,12 @@ internal fun BiliLiquidGlassPillTrack(
         }
     }
 
-    val targetCenter = targetSlot?.center ?: centerX.value
-    val targetWidth = targetSlot?.width ?: pillWidth.value
-    val isTraveling = initialized && !reducedMotion &&
-        abs(centerX.value - targetCenter) > max(targetWidth * 0.08f, 8f)
+    val isTraveling by remember(targetSlot, reducedMotion) {
+        derivedStateOf {
+            initialized && !reducedMotion && targetSlot != null &&
+                abs(centerX.value - targetSlot.center) > max(targetSlot.width * 0.08f, 8f)
+        }
+    }
     val wantGlass = !colors.isEditorial && !reducedMotion && initialized &&
         (isPressingPill || isDragging || isTraveling)
 
@@ -407,7 +396,7 @@ internal fun BiliLiquidGlassPillTrack(
         }
     }
 
-    val effectiveVelocityNorm = if (isDragging) {
+    fun velocityNorm(): Float = if (isDragging) {
         dragVelocityNorm
     } else if (reducedMotion || trackSize.width <= 0) {
         0f
@@ -416,39 +405,50 @@ internal fun BiliLiquidGlassPillTrack(
     }
 
     val activeDisplayIndex = if (isDragging && previewIndex in 0 until count) previewIndex else safeSelected
-    val glassProgress = glassAnim.value.coerceIn(0f, 1f)
     val supportsAgslRuntime = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && runtimeShader != null
-    val canUseAgslNow =
-        supportsAgslRuntime &&
-            !colors.isEditorial &&
-            !reducedMotion &&
-            initialized &&
-            trackSize.width > 4 &&
-            trackSize.height > 4 &&
-            pillWidth.value > 2f &&
-            glassProgress > 0.004f
-
-    val absVel = abs(effectiveVelocityNorm)
-    val restingHalfW = if (initialized && pillWidth.value > 2f) pillWidth.value * 0.5f else 0f
     val restingHalfH = if (trackSize.height > 4) {
         max(4f, trackSize.height * 0.5f - outerPaddingPx)
     } else {
         0f
     }
 
-    val lensHalfW = if (restingHalfW > 2f) {
-        max(4f, restingHalfW * (1f + 0.10f * glassProgress) * (1f + 0.12f * absVel * glassProgress))
-    } else {
-        0f
+    val shaderEffect by remember(
+        colors.isEditorial, colors.isDark, reducedMotion, density, restingHalfH, contentHalfHeightPx, backdropColor
+    ) {
+        derivedStateOf {
+            val glassProgress = glassAnim.value.coerceIn(0f, 1f)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || runtimeShader == null ||
+                colors.isEditorial || reducedMotion || !initialized || trackSize.width <= 4 ||
+                trackSize.height <= 4 || pillWidth.value <= 2f || glassProgress <= 0.004f
+            ) return@derivedStateOf null
+            val velocity = velocityNorm()
+            val absVel = abs(velocity)
+            val restingHalfW = pillWidth.value * 0.5f
+            val lensHalfW = if (restingHalfW > 2f) {
+                max(4f, restingHalfW * (1f + 0.10f * glassProgress) * (1f + 0.12f * absVel * glassProgress))
+            } else {
+                0f
+            }
+            val lensHalfH = max(4f, restingHalfH * (1f + 0.22f * glassProgress) * (1f - 0.04f * absVel * glassProgress))
+            buildLiquidGlassRenderEffect(
+                shader = runtimeShader,
+                widthPx = trackSize.width.toFloat() + bleedXPxF * 2f,
+                heightPx = trackSize.height.toFloat() + bleedYPxF * 2f,
+                trackHeightPx = trackSize.height.toFloat(),
+                centerX = bleedXPxF + centerX.value,
+                centerY = bleedYPxF + trackSize.height * 0.5f,
+                halfWidth = lensHalfW,
+                halfHeight = lensHalfH,
+                velocityNorm = velocity,
+                dpr = density.density,
+                glyphHalfHPx = contentHalfHeightPx,
+                pressAmount = pressAnim.value,
+                isDark = colors.isDark,
+                glassProgress = glassProgress,
+                backdropColor = backdropColor
+            )
+        }
     }
-    val lensHalfH = if (restingHalfH > 2f) {
-        max(4f, restingHalfH * (1f + 0.22f * glassProgress) * (1f - 0.04f * absVel * glassProgress))
-    } else {
-        0f
-    }
-    val pillCenterX = centerX.value
-    val lensCenterX = bleedXPxF + pillCenterX
-    val lensCenterY = bleedYPxF + trackSize.height * 0.5f
 
     val dragModifier = if (count > 1) {
         Modifier.pointerInput(count, allSlotsMeasured, reducedMotion) {
@@ -634,29 +634,14 @@ internal fun BiliLiquidGlassPillTrack(
                 }
             }
             .onSizeChanged { trackSize = it }
-            .drawBehind {
-                if (drawFloatingShadow) {
-                    val ambientAlpha = if (colors.isDark) 0.34f else 0.10f
-                    val contactAlpha = if (colors.isDark) 0.22f else 0.05f
-                    val shadowTint = if (colors.isDark) Color.Black else Color(0xFF0F172A)
-                    drawSoftCapsuleShadow(
-                        left = 0f,
-                        top = 0f,
-                        width = size.width,
-                        height = size.height,
-                        offsetY = 6.dp.toPx(),
-                        blurRadius = 16.dp.toPx(),
-                        color = shadowTint.copy(alpha = ambientAlpha)
-                    )
-                    drawSoftCapsuleShadow(
-                        left = 0f,
-                        top = 0f,
-                        width = size.width,
-                        height = size.height,
-                        offsetY = 1.5.dp.toPx(),
-                        blurRadius = 4.dp.toPx(),
-                        color = shadowTint.copy(alpha = contactAlpha)
-                    )
+            .drawWithCache {
+                if (!drawFloatingShadow) return@drawWithCache onDrawBehind {}
+                val tint = if (colors.isDark) Color.Black else Color(0xFF0F172A)
+                val ambient = shadowPaint(tint.copy(alpha = if (colors.isDark) 0.34f else 0.10f), 16.dp.toPx())
+                val contact = shadowPaint(tint.copy(alpha = if (colors.isDark) 0.22f else 0.05f), 4.dp.toPx())
+                onDrawBehind {
+                    drawSoftCapsuleShadow(6.dp.toPx(), ambient)
+                    drawSoftCapsuleShadow(1.5.dp.toPx(), contact)
                 }
             }
             .then(dragModifier)
@@ -681,31 +666,6 @@ internal fun BiliLiquidGlassPillTrack(
                     }
             )
         }
-        val shaderEffect = if (canUseAgslNow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runtimeShader?.let { shader ->
-                buildLiquidGlassRenderEffect(
-                    shader = shader,
-                    widthPx = trackSize.width.toFloat() + bleedXPxF * 2f,
-                    heightPx = trackSize.height.toFloat() + bleedYPxF * 2f,
-                    trackHeightPx = trackSize.height.toFloat(),
-                    centerX = lensCenterX,
-                    centerY = lensCenterY,
-                    halfWidth = lensHalfW,
-                    halfHeight = lensHalfH,
-                    velocityNorm = effectiveVelocityNorm,
-                    dpr = density.density,
-                    glyphHalfHPx = contentHalfHeightPx,
-                    pressAmount = pressAnim.value,
-                    isDark = colors.isDark,
-                    glassProgress = glassProgress,
-                    backdropColor = backdropColor
-                )
-            }
-        } else {
-            null
-        }
-        val useAgslNow = shaderEffect != null
-
         // RenderNode 扩展四周透明 bleed 区域，使液态玻璃膨大与浮空阴影超出轨道时不被裁切，同时外层占位与触控坐标保持原始轨道尺寸。
         Layout(
             content = {
@@ -769,7 +729,10 @@ internal fun BiliLiquidGlassPillTrack(
                                     style = Stroke(width = strokePx)
                                 )
 
+                                val restingHalfW = pillWidth.value * 0.5f
                                 if (initialized && restingHalfW > 2f && restingHalfH > 2f) {
+                                    val pillCenterX = centerX.value
+                                    val absVel = abs(velocityNorm())
                                     if (colors.isEditorial) {
                                         val stretchX = if (reducedMotion) 1f else 1f + 0.16f * absVel + 0.022f * pressAnim.value
                                         val stretchY = if (reducedMotion) 1f else 1f - 0.045f * absVel - 0.025f * pressAnim.value
@@ -802,7 +765,7 @@ internal fun BiliLiquidGlassPillTrack(
                                             )
                                         }
                                     } else {
-                                        val flatAlpha = if (useAgslNow) (1f - glassProgress).coerceIn(0f, 1f) else 1f
+                                        val flatAlpha = if (shaderEffect != null) (1f - glassAnim.value).coerceIn(0f, 1f) else 1f
                                         if (flatAlpha > 0.004f) {
                                             val fallbackScaleX = if (!supportsAgslRuntime && !reducedMotion) {
                                                 1f + 0.08f * absVel + 0.02f * pressAnim.value

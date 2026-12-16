@@ -2,7 +2,6 @@ package com.biliscript.android.ui.reader
 
 import android.net.Uri
 import androidx.compose.runtime.Immutable
-import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
@@ -51,8 +50,7 @@ internal fun buildSubtitleQuoteDraft(
     clipKey: String,
     selectedIndices: Collection<Int>,
     cues: List<SubtitleCue>,
-    secondaryCues: List<SubtitleCue> = emptyList(),
-    includeSecondary: Boolean = false
+    secondaryLines: List<String>
 ): SubtitleQuoteDraft? {
     val sorted = selectedIndices
         .asSequence()
@@ -67,18 +65,9 @@ internal fun buildSubtitleQuoteDraft(
         .filter { it.isNotEmpty() }
         .joinToString("\n")
     if (primaryText.isEmpty()) return null
-    val secondaryText = if (includeSecondary && secondaryCues.isNotEmpty()) {
-        sorted.map { index ->
-            SubtitleExporter.resolveSecondaryLine(
-                index = index,
-                cue = cues[index],
-                mainCues = cues,
-                secondaryCues = secondaryCues
-            )
-        }.filter { it.isNotEmpty() }.joinToString("\n")
-    } else {
-        ""
-    }
+    val secondaryText = sorted.mapNotNull { secondaryLines.getOrNull(it) }
+        .filter { it.isNotEmpty() }
+        .joinToString("\n")
     val startSec = selectedCues.minOf { it.from }.coerceAtLeast(0.0)
     val endSec = selectedCues.maxOf { maxOf(it.to, it.from) }.coerceAtLeast(startSec)
     return SubtitleQuoteDraft(
