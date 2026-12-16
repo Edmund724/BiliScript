@@ -5,7 +5,8 @@ import {
   buildExplainCardHostHtml,
   buildExplainPopHtml,
   computeSelectionPopPosition,
-  formatSelectionTimestampCopy
+  formatSelectionTimestampCopy,
+  unbindReadingExplainEvents
 } from "../../apps/extension/src/reader/explain-pop-ui.js";
 import { ids } from "../../packages/reader/src/reader/state.js";
 import { clipState } from "../../packages/reader/src/core/state.js";
@@ -152,9 +153,36 @@ describe("划词悬浮胶囊交互（4 动作 + 自动关闭）", () => {
   });
 
   afterEach(() => {
+    unbindReadingExplainEvents();
     resetSubtitleHighlightsUiForTests();
     resetHighlightMemoryStoreForTests();
     vi.restoreAllMocks();
+  });
+
+  it("解除绑定后悬浮条不再拦截按下事件", () => {
+    const pop = document.getElementById(ids.readingExplainPop)!;
+    unbindReadingExplainEvents();
+    const press = new MouseEvent("mousedown", { cancelable: true });
+    pop.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(false);
+  });
+
+  it("首帧按实际按钮宽度在选区上方居中", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.mocked(window.requestAnimationFrame).mockImplementation((callback) => frames.push(callback));
+    const pop = document.getElementById(ids.readingExplainPop)!;
+    const item = document.querySelector<HTMLElement>(".biliscript-reading-item")!;
+    vi.spyOn(pop.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 400));
+    vi.spyOn(item, "getBoundingClientRect").mockReturnValue(new DOMRect(200, 180, 100, 20));
+    Object.defineProperties(pop, { offsetWidth: { value: 220 }, offsetHeight: { value: 40 } });
+
+    selectTextNode(item.querySelector(".biliscript-reading-text")!.firstChild as Text);
+    frames[0]!(16);
+
+    expect(pop.hidden).toBe(false);
+    expect(pop.style.visibility).not.toBe("hidden");
+    expect(pop.style.left).toBe("140px");
+    expect(pop.style.top).toBe("136px");
   });
 
   it("字幕选区浮出 4 动作胶囊：高亮存笔记 / AI 解释 / 生成金句卡 / 复制带时间戳", async () => {

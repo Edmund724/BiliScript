@@ -1,29 +1,18 @@
 import { state } from "@biliscript/reader/core/state";
 import { getRenderableSubtitleItems } from "@biliscript/reader/core/reader-transcribing";
-import { activeById, onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { activeById } from "@biliscript/reader/shared/active-host";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import {
   isElementNode,
-  isNode,
-  isTextNode,
   requireActiveById,
-  resolveNodeDocument,
   resolveNodeWindow,
-  safeRemoveListener,
-  scheduleActiveAnimationFrame,
-  writeActiveClipboardText,
-  type ActiveAnimationFrameHandle,
+  writeActiveClipboardText
 } from "@biliscript/reader/shared/cross-doc";
 import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import type { NoteHighlightSource } from "../notes/highlights-store.js";
 import { withReader } from "../ui/reader-gate.js";
 import { flashCopySweep } from "@biliscript/reader/ui/copy-feedback";
-import {
-  animateTriggerEnter,
-  animateTriggerExit,
-  cancelTriggerAnimations,
-  cancelTriggerExit
-} from "@biliscript/reader/ui/trigger-motion";
+import { createSelectionPopover, elementFromNode } from "./selection-popover.js";
 import { ids } from "@biliscript/reader/reader/state";
 import {
   closestSubtitleItem,
@@ -90,65 +79,7 @@ export function formatSelectionTimestampCopy(
   return `[${formatClock(from, { hours: withHours ? "always" : "never" })}] ${cleanText}`;
 }
 
-export function computeSelectionPopPosition(params: {
-  containerRect: { left: number; top: number; width: number; height: number };
-  selectionRect: { left: number; top: number; right: number; bottom: number; width: number; height: number };
-  popWidth: number;
-  popHeight: number;
-  viewportWidth: number;
-  viewportHeight: number;
-  margin?: number;
-  gap?: number;
-}): { left: number; top: number; placedAbove: boolean; originX: number; originY: number } {
-  const margin = params.margin ?? 8;
-  const gap = params.gap ?? 4;
-  const { containerRect, selectionRect, popWidth, popHeight, viewportWidth, viewportHeight } = params;
-
-  const selectionCenter = Math.round(selectionRect.left + selectionRect.width / 2 - containerRect.left);
-  const containerMaxLeft = Math.max(margin, Math.round(containerRect.width) - popWidth - margin);
-
-  const viewportMinLeft = Math.max(margin, Math.round(margin - containerRect.left));
-  const viewportMaxLeft =
-    viewportWidth > 0
-      ? Math.min(containerMaxLeft, Math.round(viewportWidth - margin - popWidth - containerRect.left))
-      : containerMaxLeft;
-  const minLeft = Math.min(viewportMinLeft, containerMaxLeft);
-  const maxLeft = Math.max(minLeft, viewportMaxLeft);
-  const left = Math.min(Math.max(minLeft, selectionCenter - Math.round(popWidth / 2)), maxLeft);
-
-  const aboveTop = Math.round(selectionRect.top - containerRect.top) - popHeight - gap;
-  const belowTop = Math.round(selectionRect.bottom - containerRect.top) + gap;
-  const containerMaxTop = Math.max(margin, Math.round(containerRect.height) - popHeight - margin);
-
-  const aboveInContainer = aboveTop >= margin;
-  const aboveInViewport = selectionRect.top - popHeight - gap >= margin;
-  const belowInContainer = belowTop + popHeight <= containerRect.height - margin;
-  const belowInViewport =
-    viewportHeight <= 0 || selectionRect.bottom + gap + popHeight <= viewportHeight - margin;
-
-  let top: number;
-  let placedAbove: boolean;
-  if (aboveInContainer && aboveInViewport) {
-    top = aboveTop;
-    placedAbove = true;
-  } else if (belowInContainer && belowInViewport) {
-    top = Math.max(margin, belowTop);
-    placedAbove = false;
-  } else if (aboveInContainer) {
-    top = aboveTop;
-    placedAbove = true;
-  } else {
-    top = Math.min(Math.max(margin, belowTop), containerMaxTop);
-    placedAbove = false;
-  }
-
-  const originX = Math.max(-24, Math.min(popWidth + 24, selectionCenter - left));
-  const originY = placedAbove
-    ? Math.round(selectionRect.top - containerRect.top) - top
-    : Math.round(selectionRect.bottom - containerRect.top) - top;
-
-  return { left, top, placedAbove, originX, originY };
-}
+export { computeSelectionPopPosition } from "./selection-popover.js";
 
 type ExplainCardClickHandler = (event: MouseEvent) => void;
 
@@ -184,20 +115,7 @@ export function bindReadingExplainEvents(): void {
   const subtitleList = requireActiveById(ids.readingSubtitleList);
   const overviewBody = activeById(ids.readingOverviewBody);
 
-  let pendingSelection: SelectionSnapshot | null = null;
-  let pendingTarget: PendingPlacementTarget | null = null;
-  let lastPlacedTarget: PendingPlacementTarget | null = null;
-  let showFrameHandle: ActiveAnimationFrameHandle | null = null;
-  let measureFrameHandle: ActiveAnimationFrameHandle | null = null;
   let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const POP_WIDTH_FALLBACK = 356;
-  const POP_HEIGHT_FALLBACK = 34;
-  let popWidth = POP_WIDTH_FALLBACK;
-  let popHeight = POP_HEIGHT_FALLBACK;
-  let popSizeMeasured = false;
-  let lastSelectionRect: DOMRect | null = null;
-  let lastFallbackOrigin = "bottom center";
 
   const clearFeedbackTimer = () => {
     if (feedbackTimer !== null) {
@@ -207,172 +125,13 @@ export function bindReadingExplainEvents(): void {
   };
 
   const resetActionButtonLabels = () => {
-    readingExplainPop.querySelectorAll<HTMLButtonElement>("[data-selection-action]").forEach((btn) => {
+    readingExplainPop.querySelectorAll<HTMLButtonElement>("[data-selection-action].is-feedback").forEach((btn) => {
       const action = btn.dataset.selectionAction;
       if (isSelectionToolbarAction(action)) {
         btn.textContent = SELECTION_TOOLBAR_LABELS[action];
       }
       btn.classList.remove("is-feedback");
     });
-  };
-
-  const cancelPopFrames = () => {
-    if (showFrameHandle) {
-      showFrameHandle.cancel();
-      showFrameHandle = null;
-    }
-    if (measureFrameHandle) {
-      measureFrameHandle.cancel();
-      measureFrameHandle = null;
-    }
-    pendingTarget = null;
-  };
-
-  const hideExplainPop = (options?: { immediate?: boolean }) => {
-    const immediate = Boolean(options?.immediate);
-    cancelPopFrames();
-    clearFeedbackTimer();
-    popSizeMeasured = false;
-    lastPlacedTarget = null;
-    if (immediate) {
-      delete readingExplainPop.dataset.itemIndex;
-      delete readingExplainPop.dataset.source;
-      delete readingExplainPop.dataset.placement;
-      pendingSelection = null;
-      lastSelectionRect = null;
-      cancelTriggerAnimations(readingExplainPop);
-      cancelTriggerExit(readingExplainPop);
-      readingExplainPop.hidden = true;
-      resetActionButtonLabels();
-      return;
-    }
-    if (readingExplainPop.hidden && !pendingSelection) {
-      return;
-    }
-    const savedFallbackOrigin =
-      readingExplainPop.dataset.placement === "below" ? "top center" : lastFallbackOrigin;
-    delete readingExplainPop.dataset.itemIndex;
-    delete readingExplainPop.dataset.source;
-    delete readingExplainPop.dataset.placement;
-    pendingSelection = null;
-    const savedRect = lastSelectionRect;
-    lastSelectionRect = null;
-    if (readingExplainPop.hidden) {
-      return;
-    }
-    readingExplainPop.hidden = true;
-    animateTriggerExit({
-      target: readingExplainPop,
-      trigger: savedRect,
-      fallbackOrigin: savedFallbackOrigin,
-      onFinish: () => {
-        readingExplainPop.hidden = true;
-        resetActionButtonLabels();
-      }
-    });
-  };
-
-  const explainAnchorRect = (range: Range, fallbackEl: HTMLElement): DOMRect => {
-    const rect = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : null;
-    if (rect && (rect.width || rect.height || rect.top || rect.left)) {
-      return rect;
-    }
-    return fallbackEl.getBoundingClientRect();
-  };
-
-  const placeExplainPop = (target: PendingPlacementTarget) => {
-    const containerRect = popContainer.getBoundingClientRect();
-    const rect = explainAnchorRect(target.range, target.anchorEl);
-    const width = popWidth || POP_WIDTH_FALLBACK;
-    const height = popHeight || POP_HEIGHT_FALLBACK;
-
-    const activeWin = resolveNodeWindow(readingExplainPop);
-    const placed = computeSelectionPopPosition({
-      containerRect,
-      selectionRect: rect,
-      popWidth: width,
-      popHeight: height,
-      viewportWidth: activeWin ? activeWin.innerWidth : 0,
-      viewportHeight: activeWin ? activeWin.innerHeight : 0
-    });
-
-    const wasHidden = readingExplainPop.hidden || readingExplainPop.hasAttribute("data-biliscript-closing");
-    const fallbackOrigin = placed.placedAbove ? "bottom center" : "top center";
-    lastFallbackOrigin = fallbackOrigin;
-    clearFeedbackTimer();
-    resetActionButtonLabels();
-    lastSelectionRect = rect;
-    pendingSelection = target.snapshot;
-    lastPlacedTarget = target;
-    const abLoopBtn = readingExplainPop.querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]');
-    if (abLoopBtn) {
-      abLoopBtn.hidden = target.snapshot.source !== "subtitle";
-    }
-    readingExplainPop.dataset.itemIndex = target.snapshot.itemIndex;
-    readingExplainPop.dataset.source = target.snapshot.source;
-    readingExplainPop.dataset.placement = placed.placedAbove ? "above" : "below";
-    readingExplainPop.style.left = `${placed.left}px`;
-    readingExplainPop.style.top = `${placed.top}px`;
-    readingExplainPop.hidden = false;
-    if (wasHidden) {
-      animateTriggerEnter({
-        target: readingExplainPop,
-        trigger: rect,
-        fallbackOrigin
-      });
-    }
-    readingExplainPop.style.transformOrigin = `${Math.round(placed.originX)}px ${Math.round(placed.originY)}px`;
-  };
-
-  const runExplainPopFrame = () => {
-    showFrameHandle = null;
-    const target = pendingTarget;
-    pendingTarget = null;
-    if (!target) {
-      return;
-    }
-    placeExplainPop(target);
-    if (!popSizeMeasured && !measureFrameHandle) {
-      measureFrameHandle = scheduleActiveAnimationFrame(() => {
-        measureFrameHandle = null;
-        if (readingExplainPop.hidden) {
-          return;
-        }
-        const prevWidth = popWidth;
-        const prevHeight = popHeight;
-        popWidth = readingExplainPop.offsetWidth || POP_WIDTH_FALLBACK;
-        popHeight = readingExplainPop.offsetHeight || POP_HEIGHT_FALLBACK;
-        popSizeMeasured = true;
-        if ((popWidth !== prevWidth || popHeight !== prevHeight) && lastPlacedTarget) {
-          placeExplainPop(lastPlacedTarget);
-        }
-      }, resolveNodeWindow(readingExplainPop));
-    }
-  };
-
-  const showExplainPopForTarget = (target: PendingPlacementTarget) => {
-    pendingTarget = {
-      anchorEl: target.anchorEl,
-      range: target.range.cloneRange(),
-      snapshot: target.snapshot
-    };
-    if (!showFrameHandle) {
-      let ranSynchronously = false;
-      const handle = scheduleActiveAnimationFrame(() => {
-        ranSynchronously = true;
-        runExplainPopFrame();
-      }, resolveNodeWindow(readingExplainPop));
-      if (!ranSynchronously) {
-        showFrameHandle = handle;
-      }
-    }
-  };
-
-  const elementFromNode = (node: Node | null | undefined): Element | null => {
-    if (!node) {
-      return null;
-    }
-    return isTextNode(node) ? node.parentElement : isElementNode(node) ? node : null;
   };
 
   const resolveSubtitleSelection = (
@@ -497,108 +256,40 @@ export function bindReadingExplainEvents(): void {
     };
   };
 
-  const syncExplainPopWithSelection = () => {
-    if (state.reader.readingSettingsExpanded) {
-      hideExplainPop();
-      return;
-    }
-    const selection = resolveNodeWindow(readingExplainPop).getSelection?.();
-    const text = selection?.toString().trim() || "";
-    if (!selection || !text || selection.rangeCount === 0) {
-      hideExplainPop();
-      return;
-    }
-    const range = selection.getRangeAt(0);
-    const startEl = elementFromNode(range.startContainer);
-    const endEl = elementFromNode(range.endContainer);
-
-    const target =
-      resolveSubtitleSelection(range, startEl, endEl, text) ??
-      resolveOverviewSelection(range, startEl, endEl, text);
-    if (!target) {
-      hideExplainPop();
-      return;
-    }
-    showExplainPopForTarget(target);
-  };
-
-  const onDocumentKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && !readingExplainPop.hidden) {
-      event.preventDefault();
-      hideExplainPop();
-    }
-  };
-
-  const onDocumentPointerDown = (event: PointerEvent) => {
-    if (readingExplainPop.hidden) {
-      return;
-    }
-    if (isNode(event.target) && readingExplainPop.contains(event.target)) {
-      return;
-    }
-    hideExplainPop();
-  };
-
-  const onWindowResize = () => {
-    if (!readingExplainPop.hidden) {
-      hideExplainPop();
-    }
-  };
-
-  let boundDoc: Document | null = null;
-  let boundWin: Window | null = null;
-
-  const unbindHostListeners = () => {
-    safeRemoveListener(boundDoc, "selectionchange", syncExplainPopWithSelection);
-    safeRemoveListener(boundDoc, "keydown", onDocumentKeyDown);
-    safeRemoveListener(boundDoc, "pointerdown", onDocumentPointerDown);
-    safeRemoveListener(boundWin, "resize", onWindowResize);
-    boundDoc = null;
-    boundWin = null;
-  };
-
-  const bindHostListeners = (doc: Document, win: Window) => {
-    unbindHostListeners();
-    boundDoc = doc;
-    boundWin = win;
-    doc.addEventListener("selectionchange", syncExplainPopWithSelection);
-    doc.addEventListener("keydown", onDocumentKeyDown);
-    doc.addEventListener("pointerdown", onDocumentPointerDown);
-    win.addEventListener("resize", onWindowResize);
-  };
-
-  bindHostListeners(resolveNodeDocument(readingExplainPop), resolveNodeWindow(readingExplainPop));
-  const stopHostWatch = onActiveHostChange((ctx) => {
-    cancelPopFrames();
-    hideExplainPop({ immediate: true });
-    let connected = false;
-    try {
-      connected = Boolean(readingExplainPop.isConnected);
-    } catch {
-      connected = false;
-    }
-    if (connected) {
-      bindHostListeners(ctx.doc, ctx.win);
-    } else {
-      unbindHostListeners();
-    }
+  const popover = createSelectionPopover<PendingPlacementTarget>({
+    pop: readingExplainPop,
+    container: popContainer,
+    fallbackWidth: 356,
+    scrollTargets: [subtitleList, overviewBody, requireActiveById(ids.readingTabBodyOverview)],
+    resolveTarget(selection) {
+      if (state.reader.readingSettingsExpanded || !selection?.rangeCount) return null;
+      const text = selection.toString().trim();
+      if (!text) return null;
+      const range = selection.getRangeAt(0);
+      const startEl = elementFromNode(range.startContainer);
+      const endEl = elementFromNode(range.endContainer);
+      return resolveSubtitleSelection(range, startEl, endEl, text) ??
+        resolveOverviewSelection(range, startEl, endEl, text);
+    },
+    prepare({ snapshot }) {
+      clearFeedbackTimer();
+      resetActionButtonLabels();
+      if (readingExplainPop.dataset.source !== snapshot.source) {
+        const abLoopBtn = readingExplainPop.querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]');
+        if (abLoopBtn) abLoopBtn.hidden = snapshot.source !== "subtitle";
+        readingExplainPop.dataset.source = snapshot.source;
+      }
+      readingExplainPop.dataset.itemIndex = snapshot.itemIndex;
+    },
+    onHide() {
+      clearFeedbackTimer();
+      delete readingExplainPop.dataset.itemIndex;
+      delete readingExplainPop.dataset.source;
+    },
+    onHidden: resetActionButtonLabels
   });
-  cleanupExplainHostBindings = () => {
-    stopHostWatch();
-    unbindHostListeners();
-    hideExplainPop({ immediate: true });
-  };
-
-  const onScrollHide = () => {
-    hideExplainPop();
-  };
-
-  readingExplainPop.addEventListener("mousedown", (event) => {
-    event.preventDefault();
-  });
-  subtitleList.addEventListener("scroll", onScrollHide, { passive: true });
-  overviewBody?.addEventListener("scroll", onScrollHide, { passive: true });
-  requireActiveById(ids.readingTabBodyOverview).addEventListener("scroll", onScrollHide, { passive: true });
+  const signal = popover.bind();
+  cleanupExplainHostBindings = popover.unbind;
 
   const flashButtonAndClose = (btn: HTMLButtonElement, message: string) => {
     clearFeedbackTimer();
@@ -607,7 +298,7 @@ export function bindReadingExplainEvents(): void {
     resolveNodeWindow(readingExplainPop).getSelection?.()?.removeAllRanges();
     feedbackTimer = setTimeout(() => {
       feedbackTimer = null;
-      hideExplainPop();
+      popover.hide();
     }, 450);
   };
 
@@ -624,9 +315,9 @@ export function bindReadingExplainEvents(): void {
       btn.dataset.selectionAction ||
       (btn.classList.contains("biliscript-reading-explain-btn") ? "explain" : "");
     const action: SelectionToolbarAction | "" = isSelectionToolbarAction(rawAction) ? rawAction : "";
-    const snapshot = pendingSelection;
+    const snapshot = popover.getTarget()?.snapshot;
     if (!action || !snapshot) {
-      hideExplainPop();
+      popover.hide();
       return;
     }
 
@@ -645,7 +336,7 @@ export function bindReadingExplainEvents(): void {
         from = Number(itemNode.dataset.seconds || 0) || 0;
       }
       if (!line) {
-        hideExplainPop();
+        popover.hide();
         return;
       }
       const payload = {
@@ -655,7 +346,7 @@ export function bindReadingExplainEvents(): void {
         index: itemNode ? itemIndex : -1
       };
       resolveNodeWindow(readingExplainPop).getSelection?.()?.removeAllRanges();
-      hideExplainPop();
+      popover.hide();
       withReader("open explain card", (reader) => reader.openReaderExplainCard(payload));
       return;
     }
@@ -663,7 +354,7 @@ export function bindReadingExplainEvents(): void {
     if (action === "quote-card") {
       const content = snapshot.selection;
       resolveNodeWindow(readingExplainPop).getSelection?.()?.removeAllRanges();
-      hideExplainPop();
+      popover.hide();
       withReader("open quote share modal", (reader) =>
         reader.openQuoteShareModal({ content, triggerEl: btn })
       );
@@ -679,6 +370,7 @@ export function bindReadingExplainEvents(): void {
       void (async () => {
         try {
           await writeActiveClipboardText(copyText, resolveNodeWindow(readingExplainPop));
+          if (popover.getTarget()?.snapshot !== snapshot) return;
           if (snapshot.source === "subtitle" && Number.isInteger(startIndex) && startIndex >= 0) {
             const lastIndex =
               Number.isInteger(endIndex) && endIndex >= startIndex ? endIndex : startIndex;
@@ -690,7 +382,7 @@ export function bindReadingExplainEvents(): void {
           }
           flashButtonAndClose(btn, "已复制 ✓");
         } catch {
-          flashButtonAndClose(btn, "复制失败");
+          if (popover.getTarget()?.snapshot === snapshot) flashButtonAndClose(btn, "复制失败");
         }
       })();
       return;
@@ -700,7 +392,7 @@ export function bindReadingExplainEvents(): void {
       const startIndex = snapshot.itemIndex !== "" ? Number(snapshot.itemIndex) : -1;
       const endIndex = snapshot.endItemIndex !== "" ? Number(snapshot.endItemIndex) : startIndex;
       resolveNodeWindow(readingExplainPop).getSelection?.()?.removeAllRanges();
-      hideExplainPop();
+      popover.hide();
       if (
         snapshot.source === "subtitle" &&
         Number.isInteger(startIndex) &&
@@ -722,7 +414,7 @@ export function bindReadingExplainEvents(): void {
           ? parsedIdx
           : undefined;
       resolveNodeWindow(readingExplainPop).getSelection?.()?.removeAllRanges();
-      hideExplainPop();
+      popover.hide();
       void addSubtitleItemHighlight({
         text: snapshot.selection,
         from: snapshot.from,
@@ -730,7 +422,7 @@ export function bindReadingExplainEvents(): void {
         ...(subtitleIndex !== undefined ? { subtitleIndex } : {})
       });
     }
-  });
+  }, { signal });
 
   const readingExplainCard = requireActiveById(ids.readingExplainCard);
   readingExplainCard.addEventListener("click", (event) => {
@@ -739,5 +431,5 @@ export function bindReadingExplainEvents(): void {
       return;
     }
     withReader("explain card click", (reader) => reader.onReaderExplainCardClick(event as MouseEvent));
-  });
+  }, { signal });
 }
