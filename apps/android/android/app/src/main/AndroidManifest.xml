@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <queries>
         <package android:name="tv.danmaku.bili" />
         <package android:name="com.bilibili.app.in" />
@@ -31,6 +32,27 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <service
+            android:name=".CompanionMediaService"
+            android:exported="false"
+            android:label="BiliScript 播放识别"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data android:name="android.service.notification.default_filter_types" android:value="" />
+            <meta-data android:name="android.service.notification.disabled_filter_types" android:value="conversations|alerting|silent|ongoing" />
+        </service>
+        <service
+            android:name=".CompanionTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_reader_task"
+            android:label="BiliScript 伴读"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <service
             android:name=".ReaderTaskService"
             android:exported="false"
@@ -76,5 +98,9 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <activity-alias
+            android:name=".QuickCompanionActivity"
+            android:exported="false"
+            android:targetActivity=".ShareActivity" />
     </application>
 </manifest>
