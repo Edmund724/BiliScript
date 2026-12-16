@@ -57,6 +57,7 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.AccountStatusCard
+import com.biliscript.android.ui.settings.SettingsSection
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -387,16 +388,26 @@ private fun AccountAndServicesStep(
         BiliSectionHeader(title = "模型与扩展服务")
         Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
         Text(
-            text = "AI 对话、语音转写与联网搜索平台可在「设置」中随时配置，不影响直接阅读公开字幕。",
+            text = "阅读公开字幕无需配置。AI 和语音服务可稍后在「设置」中添加。",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textSecondary
         )
         Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-        BiliSecondaryButton(
-            text = "前往设置",
-            onClick = { onOpenSettings("ai") },
-            modifier = Modifier.testTag("onboarding_open_settings_button")
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
+        ) {
+            BiliSecondaryButton(
+                text = "AI 模型",
+                onClick = { onOpenSettings(SettingsSection.AI_PROVIDERS.wireKey) },
+                modifier = Modifier.weight(1f).testTag("onboarding_open_ai_button")
+            )
+            BiliSecondaryButton(
+                text = "语音转写",
+                onClick = { onOpenSettings(SettingsSection.VOICE_SEARCH.wireKey) },
+                modifier = Modifier.weight(1f).testTag("onboarding_open_voice_button")
+            )
+        }
     }
 }
 

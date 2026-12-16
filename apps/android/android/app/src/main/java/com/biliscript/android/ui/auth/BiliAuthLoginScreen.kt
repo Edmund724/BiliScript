@@ -65,12 +65,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.biliscript.android.auth.BILI_CONFIRM_REQUEST
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.QrGenerateResult
 import com.biliscript.android.auth.QrPollResult
 import com.biliscript.android.auth.generateQrBitmap
 import com.biliscript.android.auth.isSafeOfficialHttpsUrl
-import com.biliscript.android.auth.launchBiliAppConfirm
 import com.biliscript.android.auth.launchBiliAppScanner
 import com.biliscript.android.auth.saveQrBitmapToGallery
 import com.biliscript.android.auth.showLoginReturnNotification
@@ -230,6 +230,7 @@ internal fun BiliAuthLoginScreen(
                 if (launchedSession?.qrcodeKey == qrcodeKey &&
                     !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                 ) {
+                    context.findActivity()?.finishActivity(BILI_CONFIRM_REQUEST)
                     showLoginReturnNotification(context)
                 }
                 onBack()
@@ -265,7 +266,7 @@ internal fun BiliAuthLoginScreen(
         onOneTapConfirm = { session ->
             actionNotice = null
             actionIsError = false
-            val launched = context.findActivity()?.let { launchBiliAppConfirm(it, session) } == true
+            val launched = context.findActivity()?.let { authManager.launchBiliAppConfirm(it, session) } == true
             if (!launched) {
                 actionNotice = "无法打开已验证的 B 站客户端，请用其他设备扫码或选择官方网页登录。"
                 actionIsError = true

@@ -478,7 +478,8 @@ internal fun SettingsScreen(
                 }
             }
 
-            BackHandler(enabled = !isWide && activeSection != null) {
+            val backToOverview = !isWide && activeSection != null && !route.fromOnboarding
+            BackHandler(enabled = backToOverview) {
                 activeSectionWire = null
             }
 
@@ -511,7 +512,7 @@ internal fun SettingsScreen(
                     title = activeSection?.title ?: "设置",
                     isScrolled = activePaneScrolled,
                     onBack = {
-                        if (activeSection != null) {
+                        if (backToOverview) {
                             activeSectionWire = null
                         } else {
                             onBack()

@@ -275,7 +275,7 @@ internal fun AppNavHost(
                     }
                 },
                 onOpenSettings = { group ->
-                    navController.navigate(SettingsRoute(initialGroup = group)) {
+                    navController.navigate(SettingsRoute(initialGroup = group, fromOnboarding = true)) {
                         launchSingleTop = true
                     }
                 },

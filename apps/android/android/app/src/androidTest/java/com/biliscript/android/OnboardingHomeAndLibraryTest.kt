@@ -2,6 +2,7 @@ package com.biliscript.android
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.auth.BiliAuthManager
+import com.biliscript.android.auth.BiliCredentialStore
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.model.PersonalLibraryPage
@@ -44,6 +47,7 @@ import com.biliscript.android.ui.home.CompanionTabContent
 import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -53,6 +57,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.security.KeyStore
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(AndroidJUnit4::class)
 class OnboardingHomeAndLibraryTest {
@@ -61,7 +66,10 @@ class OnboardingHomeAndLibraryTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private fun withIsolatedStore(block: (ReaderStore, UiBootstrapPrefs) -> Unit) {
+    private fun withIsolatedStore(
+        createAuthManager: (BiliCredentialStore) -> BiliAuthManager = { BiliAuthManager(context, it) },
+        block: (ReaderStore, UiBootstrapPrefs) -> Unit
+    ) {
         val database = "ui-test-${UUID.randomUUID()}.db"
         val prefs = UiBootstrapPrefs(context)
         context.applicationContext
@@ -70,7 +78,7 @@ class OnboardingHomeAndLibraryTest {
             .clear()
             .commit()
         val host = ReaderHost(context, NativeStorage(context, database))
-        val store = ReaderStore(context, host, prefs)
+        val store = ReaderStore(context, host, prefs, createAuthManager(BiliCredentialStore(host.storage)))
         try {
             block(store, prefs)
         } finally {
@@ -168,6 +176,109 @@ class OnboardingHomeAndLibraryTest {
                 assertTrue(persisted.onboarded)
                 assertEquals(ReaderThemeMode.LIGHT, persisted.readerTheme)
                 assertEquals(ReaderPalette.FLYME, persisted.readerPalette)
+            }
+        }
+    }
+
+    @Test
+    fun onboardingServiceSettingsReturnToAccountStep() {
+        withIsolatedStore { store, prefs ->
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(
+                        store = store,
+                        initialOnboarded = false,
+                        launchRequest = null,
+                        onLaunchRequestConsumed = {}
+                    )
+                }
+            }
+
+            composeRule.onNodeWithTag("onboarding_next_button").performClick()
+            composeRule.onNodeWithTag("onboarding_open_ai_button").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_panel_ai").assertIsDisplayed()
+            Espresso.pressBack()
+            composeRule.onNodeWithText("2 / 3").assertIsDisplayed()
+
+            composeRule.onNodeWithTag("onboarding_open_voice_button").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_panel_voice_search").assertIsDisplayed()
+            Espresso.pressBack()
+            composeRule.onNodeWithText("2 / 3").assertIsDisplayed()
+
+            composeRule.onNodeWithTag("onboarding_open_ai_button").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_back_button").performClick()
+            composeRule.onNodeWithText("账号与服务").assertIsDisplayed()
+            assertFalse(prefs.read().onboarded)
+        }
+    }
+
+    @Test
+    fun clientConfirmationReturnsToOnboardingAccountStep() {
+        withClientLogin(initialOnboarded = false, openLogin = {
+            composeRule.onNodeWithTag("onboarding_next_button").performClick()
+            composeRule.onNodeWithTag("account_login_button").performScrollTo().performClick()
+        }) {
+            composeRule.onNodeWithText("2 / 3").assertIsDisplayed()
+            composeRule.onNodeWithTag("account_uname").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun clientConfirmationReturnsToMeTab() {
+        withClientLogin(initialOnboarded = true, openLogin = {
+            composeRule.onNodeWithTag("main_tab_me").performClick()
+            composeRule.onNodeWithTag("me_account_login_row").performClick()
+        }) {
+            composeRule.onNodeWithTag("me_tab_screen").assertIsDisplayed()
+            composeRule.onNodeWithText("扫码用户").assertIsDisplayed()
+        }
+    }
+
+    private fun withClientLogin(initialOnboarded: Boolean, openLogin: () -> Unit, verifyReturn: () -> Unit) {
+        val confirmed = AtomicBoolean(false)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val data = when (request.url.encodedPath) {
+                "/x/passport-login/web/qrcode/generate" ->
+                    """{"url":"https://account.bilibili.com/h5/account-h5/auth/scan-web?qrcode_key=test","qrcode_key":"test"}"""
+                "/x/passport-login/web/qrcode/poll" -> if (confirmed.get()) {
+                    """{"code":0,"url":"https://passport.biligame.com/x/passport-login/web/crossDomain?DedeUserID=7788&SESSDATA=test&bili_jct=test"}"""
+                } else """{"code":86101}"""
+                "/x/frontend/finger/spi" -> """{"b_3":"test3","b_4":"test4"}"""
+                "/x/web-interface/nav" -> """{"isLogin":true,"mid":7788,"uname":"扫码用户"}"""
+                else -> return@addInterceptor request.reply(404)
+            }
+            request.reply(200, """{"code":0,"data":$data}""".toByteArray())
+        }.build()
+        withIsolatedStore(createAuthManager = { credentials ->
+            BiliAuthManager(context, credentials, client, confirmIntents = { activity, _ ->
+                sequenceOf(Intent(activity, ComponentActivity::class.java))
+            })
+        }) { store, _ ->
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            openLogin()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("auth_one_tap_bili_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val monitor = instrumentation.addMonitor(ComponentActivity::class.java.name, null, false)
+            try {
+                composeRule.onNodeWithTag("auth_one_tap_bili_button").performScrollTo().performClick()
+                val confirmation = requireNotNull(monitor.waitForActivityWithTimeout(5_000))
+                try {
+                    confirmed.set(true)
+                    composeRule.waitUntil(10_000) { store.accountState.value is AuthAccountState.Authenticated }
+                    composeRule.waitUntil(5_000) { confirmation.isDestroyed }
+                    verifyReturn()
+                } finally {
+                    instrumentation.runOnMainSync { confirmation.finish() }
+                }
+            } finally {
+                instrumentation.removeMonitor(monitor)
             }
         }
     }

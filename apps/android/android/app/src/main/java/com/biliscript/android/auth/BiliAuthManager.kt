@@ -64,6 +64,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
 -----END PUBLIC KEY-----"""
 
 private const val REFRESH_CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
+internal const val BILI_CONFIRM_REQUEST = 1
 private const val QR_GENERATE_URL = "https://passport.bilibili.com/x/passport-login/web/qrcode/generate"
 private const val QR_POLL_URL = "https://passport.bilibili.com/x/passport-login/web/qrcode/poll"
 private const val COOKIE_INFO_URL = "https://passport.bilibili.com/x/passport-login/web/cookie/info"
@@ -166,22 +167,12 @@ internal fun isSafeOfficialHttpsUrl(raw: String?): Boolean {
         host == "biligame.com" || host.endsWith(".biligame.com")
 }
 
-internal fun launchBiliAppConfirm(activity: Activity, session: QrGenerateResult): Boolean {
+private fun biliAppConfirmIntents(context: Context, session: QrGenerateResult): Sequence<Intent> {
     val deepLink = session.buildBiliQrDeepLink()
-    for (pkg in biliClientPackages) {
-        if (!isTrustedBiliClient(activity, pkg)) continue
-        val intent = Intent(Intent.ACTION_VIEW, deepLink).setPackage(pkg)
-        if (intent.resolveActivity(activity.packageManager) == null) continue
-        try {
-            activity.startActivity(intent)
-            return true
-        } catch (_: ActivityNotFoundException) {
-            continue
-        } catch (_: SecurityException) {
-            continue
-        }
-    }
-    return false
+    return biliClientPackages.asSequence()
+        .filter { isTrustedBiliClient(context, it) }
+        .map { Intent(Intent.ACTION_VIEW, deepLink).setPackage(it) }
+        .filter { it.resolveActivity(context.packageManager) != null }
 }
 
 internal fun launchBiliAppScanner(context: Context): Boolean {
@@ -217,7 +208,8 @@ internal class BiliAuthManager(
     val credentialStore: BiliCredentialStore,
     client: OkHttpClient = OkHttpClient(),
     private val clockMs: () -> Long = System::currentTimeMillis,
-    internal val requests: BiliRequests = BiliRequests()
+    internal val requests: BiliRequests = BiliRequests(),
+    private val confirmIntents: (Context, QrGenerateResult) -> Sequence<Intent> = ::biliAppConfirmIntents
 ) {
     private sealed interface NavProbeOutcome {
         data class Authenticated(val account: AuthAccountState.Authenticated) : NavProbeOutcome
@@ -289,6 +281,21 @@ internal class BiliAuthManager(
             .apply {
                 if (includeOrigin) header("Origin", BILI_ORIGIN)
             }
+
+    fun launchBiliAppConfirm(activity: Activity, session: QrGenerateResult): Boolean {
+        for (intent in confirmIntents(activity, session)) {
+            try {
+                // finishActivity 需要启动时的请求码，登录结果仍以二维码轮询为准。
+                activity.startActivityForResult(intent, BILI_CONFIRM_REQUEST)
+                return true
+            } catch (_: ActivityNotFoundException) {
+                continue
+            } catch (_: SecurityException) {
+                continue
+            }
+        }
+        return false
+    }
 
     suspend fun generateQrCode(): Result<QrGenerateResult> = withContext(Dispatchers.IO) {
         runCatching {
