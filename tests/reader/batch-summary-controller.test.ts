@@ -16,7 +16,7 @@ import {
   type BatchSummaryTurnCommitInfo,
   type CreateBatchSummaryControllerDeps
 } from "../../apps/extension/src/reader/batch-summary-controller.js";
-import type { EnsureOnDemandAsrResult } from "../../apps/extension/src/reader/on-demand-asr.js";
+import type { EnsureOnDemandAsrResult } from "../../apps/extension/src/asr/asr-trigger.js";
 
 function makeClip(
   index: number,

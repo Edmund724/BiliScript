@@ -155,12 +155,6 @@ export type ReaderEnterResponse =
   | { ok: true }
   | { ok: false; error?: string };
 
-export type ReaderCloseMessage = {
-  type: "reader-close";
-};
-
-export type ReaderCloseResponse = { ok: true } | { ok: false; error?: string };
-
 export type ReaderToggleMessage = {
   type: "reader-toggle";
   readerUrl?: string;
@@ -384,7 +378,6 @@ export type HostUrlChangedResponse = { ok: true; version: string } | { ok: false
 export type ContentScriptMessage =
   | HostUrlChangedMessage
   | ReaderEnterMessage
-  | ReaderCloseMessage
   | ReaderToggleMessage
   | ReaderRestoreMessage
   | SidePanelStateChangedMessage
@@ -2098,7 +2091,6 @@ export type BackgroundResponseOf<K extends BackgroundMessageType> =
 
 export type ResponseOf<M> = M extends ReaderEnterMessage ? ReaderEnterResponse
   : M extends HostUrlChangedMessage ? HostUrlChangedResponse
-  : M extends ReaderCloseMessage ? ReaderCloseResponse
   : M extends ReaderToggleMessage ? ReaderToggleResponse
   : M extends ReaderRestoreMessage ? ReaderRestoreResponse
   : M extends SidePanelStateChangedMessage ? SidePanelStateChangedResponse

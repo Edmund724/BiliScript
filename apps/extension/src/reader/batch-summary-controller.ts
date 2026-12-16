@@ -24,7 +24,7 @@ import {
   resolveSafeVideoNavigationUrl
 } from "../bilibili/video-id-shared.js";
 import type { PlayerBridge } from "../shared/player-bridge.js";
-import type { EnsureOnDemandAsrResult } from "./on-demand-asr.js";
+import type { EnsureOnDemandAsrResult } from "../asr/asr-trigger.js";
 
 const DEFAULT_ADVANCE_TIMEOUT_MS = 12_000;
 const DEFAULT_CONTEXT_READY_TIMEOUT_MS = 30_000;

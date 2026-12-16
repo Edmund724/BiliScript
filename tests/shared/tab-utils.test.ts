@@ -16,8 +16,8 @@ describe("shared/tab-utils sendMessageToTab", () => {
       tabs: { sendMessage }
     });
 
-    await expect(sendMessageToTab(7, { type: "reader-close" })).resolves.toEqual({ ok: true });
-    expect(sendMessage).toHaveBeenCalledWith(7, { type: "reader-close" }, expect.any(Function));
+    await expect(sendMessageToTab(7, { type: "reader-enter" })).resolves.toEqual({ ok: true });
+    expect(sendMessage).toHaveBeenCalledWith(7, { type: "reader-enter" }, expect.any(Function));
   });
 
   it("chrome.runtime.lastError 存在时以错误消息 reject", async () => {
@@ -58,9 +58,9 @@ describe("shared/tab-utils sendMessageToTab", () => {
       tabs: { sendMessage }
     });
 
-    await expect(sendMessageToTab(7, { type: "reader-close" })).resolves.toEqual({ ok: false });
-    await expect(sendMessageToTab(7, { type: "reader-close" })).resolves.toEqual({ ok: false });
-    await expect(sendMessageToTab(7, { type: "reader-close" })).resolves.toEqual({ ok: false });
-    await expect(sendMessageToTab(7, { type: "reader-close" })).resolves.toEqual({ ok: false });
+    await expect(sendMessageToTab(7, { type: "reader-enter" })).resolves.toEqual({ ok: false });
+    await expect(sendMessageToTab(7, { type: "reader-enter" })).resolves.toEqual({ ok: false });
+    await expect(sendMessageToTab(7, { type: "reader-enter" })).resolves.toEqual({ ok: false });
+    await expect(sendMessageToTab(7, { type: "reader-enter" })).resolves.toEqual({ ok: false });
   });
 });

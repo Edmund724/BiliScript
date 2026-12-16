@@ -61,7 +61,7 @@ import {
 } from "./conversation-store.js";
 import { createContextLoad, isPinnedContextStrict } from "./context-load.js";
 import { createSendGate, type StartSubtitleFetchOptions } from "./send-gate.js";
-import type { EnsureOnDemandAsrResult } from "../reader/on-demand-asr.js";
+import type { EnsureOnDemandAsrResult } from "../asr/asr-trigger.js";
 import { createConversationReplay } from "@biliscript/reader/chat/replay";
 
 export {

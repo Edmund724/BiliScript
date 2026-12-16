@@ -40,7 +40,7 @@ import type { ConfirmDialogOptions } from "@biliscript/reader/ui/confirm-dialog"
 import type { NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "@biliscript/reader/core/state";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { canTriggerOnDemandAsrReason } from "@biliscript/core/settings/asr-failure-notice";
-import type { EnsureOnDemandAsrResult } from "./on-demand-asr.js";
+import type { EnsureOnDemandAsrResult } from "../asr/asr-trigger.js";
 import {
   getHostPermissionGateStatus,
   toPermissionMatchPattern,

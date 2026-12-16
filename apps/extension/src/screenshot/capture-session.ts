@@ -1,5 +1,5 @@
 import type { ImagePart } from "@biliscript/core/ai/types";
-import { bytesToBase64 } from "@biliscript/core/shared/bytes";
+import { base64ToBytes, bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { IMAGE_STREAMING_REJECT_MESSAGE } from "@biliscript/reader/chat/chat-input-images";
 import { IMAGE_MAX_COUNT } from "@biliscript/reader/chat/image-compress";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
@@ -251,12 +251,7 @@ export function screenshotPayloadToImagePart(payload: {
 
 export function imagePartToScreenshotFile(part: ImagePart, filename: string): File | null {
   try {
-    const binary = atob(part.data);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new File([bytes], filename, { type: part.mime || "image/png" });
+    return new File([base64ToBytes(part.data)], filename, { type: part.mime || "image/png" });
   } catch {
     return null;
   }

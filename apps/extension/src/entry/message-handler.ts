@@ -222,11 +222,6 @@ const baseContentMessageHandlers = {
   },
   "reader-enter": handleReaderShellEnter,
   "reader-restore": handleReaderShellEnter,
-  "reader-close": (_message, sendResponse) =>
-    runAsyncMessage(sendResponse, async () => {
-      await (await ensureReaderShell()).exitReaderShell({ reason: "manual" });
-      return { ok: true };
-    }),
   "reader-toggle": (message, sendResponse) => {
     if (!isNativeSidePanelHost() && isBrowserSidePanelModeEnabled()) {
       sendResponse({ ok: true, open: false });

@@ -1,3 +1,4 @@
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import type { SubtitleBodyItem, SubtitleTrack, SubtitleWord } from "@biliscript/core/shared/video-dto";
 import {
   getYoutubeSameOriginFetch,
@@ -788,11 +789,7 @@ export function encodeModernYoutubeTranscriptParams(videoId: string): string {
   }
   bytes[16] = 0x18;
   bytes[17] = 0x01;
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i] ?? 0);
-  }
-  return btoa(binary);
+  return bytesToBase64(bytes);
 }
 
 function parseTimestampTextMs(raw: unknown): number {

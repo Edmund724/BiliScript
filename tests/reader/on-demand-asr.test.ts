@@ -3,7 +3,7 @@ import { clipState, state } from "../../packages/reader/src/core/state.js";
 import {
   ensureOnDemandAsrSubtitle,
   runWithOnDemandAsr
-} from "../../apps/extension/src/reader/on-demand-asr.js";
+} from "../../apps/extension/src/asr/asr-trigger.js";
 import { resetModuleState } from "../setup.js";
 
 const READY_BODY = [{ from: 0, to: 8, content: "按需转写完成的字幕" }];

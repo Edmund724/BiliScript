@@ -57,8 +57,7 @@ import { contentEventBus } from "../shared/content-event-bus.js";
 import { subscribeSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { isReaderTranscribing } from "./transcribe-banner.js";
 import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
-import { requestReaderManualAsr } from "../asr/asr-trigger.js";
-import { ensureOnDemandAsrSubtitle } from "./on-demand-asr.js";
+import { ensureOnDemandAsrSubtitle, requestReaderManualAsr } from "../asr/asr-trigger.js";
 import { createChatBatchUi } from "@biliscript/reader/reader/chat-batch-ui";
 import type {
   BatchSummaryAdvanceMode,

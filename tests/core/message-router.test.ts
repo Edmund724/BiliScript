@@ -226,9 +226,9 @@ describe("消息 router：注册表外类型的回包口径", () => {
   });
 
   it("无登记 = handler 返回值即通道口径（返回 true 即持有通道）", () => {
-    const router = createMessageRouter({ handlers: { "reader-close": vi.fn(() => true) } });
+    const router = createMessageRouter({ handlers: { "reader-enter": vi.fn(() => true) } });
 
-    expect(router({ type: "reader-close" }, undefined, vi.fn())).toBe(true);
+    expect(router({ type: "reader-enter" }, undefined, vi.fn())).toBe(true);
   });
 });
 

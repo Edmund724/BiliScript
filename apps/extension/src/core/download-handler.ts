@@ -1,3 +1,4 @@
+import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import {
   normalizeNoteDownloadSubdir,
   WINDOWS_RESERVED_PATH_SEGMENT_RE
@@ -14,7 +15,6 @@ import type {
 
 const DEFAULT_NOTE_ARTIFACT_FILENAME = "video-note.md";
 const MAX_NOTE_ARTIFACT_FILENAME_LENGTH = 120;
-const BASE64_CHUNK_SIZE = 0x4000;
 
 export interface DownloadsApiLike {
   download?: (options: {
@@ -60,12 +60,7 @@ export function buildSafeNoteDownloadPath(fileName: unknown, subdir?: unknown): 
 
 export function encodeMarkdownAsDataUrl(markdown: string): string {
   const bytes = new TextEncoder().encode(markdown);
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_SIZE) {
-    const chunk = bytes.subarray(offset, offset + BASE64_CHUNK_SIZE);
-    binary += String.fromCharCode(...chunk);
-  }
-  return `data:text/markdown;charset=utf-8;base64,${btoa(binary)}`;
+  return `data:text/markdown;charset=utf-8;base64,${bytesToBase64(bytes)}`;
 }
 
 type DownloadMessage = Extract<BackgroundMessage, { type: "download-note-artifact" }>;

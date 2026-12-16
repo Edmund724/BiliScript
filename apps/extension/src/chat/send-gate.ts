@@ -13,7 +13,7 @@ import {
 } from "@biliscript/core/settings/asr-failure-notice";
 import type { AsrAutoFallbackMode } from "@biliscript/core/settings/defaults";
 import { normalizeAsrAutoFallback } from "@biliscript/core/settings/validators";
-import type { EnsureOnDemandAsrResult } from "../reader/on-demand-asr.js";
+import type { EnsureOnDemandAsrResult } from "../asr/asr-trigger.js";
 import { buildCanonicalVideoUrl } from "../bilibili/video-id-shared.js";
 import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { parseVideoRef } from "@biliscript/core/shared/video-ref";
