@@ -13,9 +13,11 @@ import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -304,11 +306,19 @@ class OnboardingHomeAndLibraryTest {
             composeRule.onNodeWithTag("home_view_mode_toggle").performClick()
             composeRule.onNodeWithTag("home_history_grouped_list").assertDoesNotExist()
 
-            // Search bar expands on demand and filters items
-            composeRule.onNodeWithTag("home_history_search_input").assertDoesNotExist()
+            val search = composeRule.onNodeWithTag("home_history_search_input")
+            val firstItem = composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1")
+            val firstTop = firstItem.getUnclippedBoundsInRoot().top
+            val viewToggle = composeRule.onNodeWithTag("home_view_mode_toggle")
+            val toggleBounds = viewToggle.getUnclippedBoundsInRoot()
+            search.assertDoesNotExist()
             composeRule.onNodeWithTag("home_history_search_toggle").assertHeightIsAtLeast(44.dp).performClick()
-            composeRule.onNodeWithTag("home_history_search_input").performTextInput("Kotlin")
-            composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1").assertIsDisplayed()
+            assertEquals(firstTop, firstItem.getUnclippedBoundsInRoot().top)
+            composeRule.onNodeWithText("最近伴读").assertDoesNotExist()
+            search.assertIsFocused().performTextInput("Kotlin")
+            assertEquals(toggleBounds, viewToggle.getUnclippedBoundsInRoot())
+            assertEquals(firstTop, firstItem.getUnclippedBoundsInRoot().top)
+            firstItem.assertIsDisplayed()
             composeRule.onNodeWithTag("home_history_item_bilibili|BV1bB2222222|2").assertDoesNotExist()
 
             // Selecting an item opens it
@@ -327,8 +337,10 @@ class OnboardingHomeAndLibraryTest {
             composeRule.onNodeWithTag("home_history_empty_filtered").assertIsDisplayed()
             composeRule.onNodeWithText("无匹配伴读记录").assertIsDisplayed()
 
-            composeRule.onNodeWithContentDescription("清空筛选").performClick()
-            composeRule.waitForIdle()
+            composeRule.onNodeWithContentDescription("退出搜索").assertHeightIsAtLeast(44.dp).performClick()
+            search.assertDoesNotExist()
+            composeRule.onNodeWithText("最近伴读").assertIsDisplayed()
+            assertEquals(firstTop, firstItem.getUnclippedBoundsInRoot().top)
 
             // Long-press delete both items -> quiet unboxed empty state without search bar
             composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1")
@@ -419,7 +431,22 @@ class OnboardingHomeAndLibraryTest {
         composeRule.onNodeWithTag("home_wide_layout").assertIsDisplayed()
         composeRule.onNodeWithTag("home_compact_layout").assertDoesNotExist()
         composeRule.onNodeWithTag("home_video_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1").assertIsDisplayed()
+        val firstItem = composeRule.onNodeWithTag("home_history_item_bilibili|BV1aA1111111|1")
+        val firstTop = firstItem.assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val search = composeRule.onNodeWithTag("home_history_search_input")
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithTag("home_history_search_toggle").performClick()
+        composeRule.mainClock.advanceTimeBy(96L)
+        val entering = search.fetchSemanticsNode().boundsInRoot
+        assertEquals(firstTop, firstItem.getUnclippedBoundsInRoot().top)
+        composeRule.mainClock.autoAdvance = true
+        val expanded = search.assertIsFocused().fetchSemanticsNode().boundsInRoot
+        assertTrue(entering.width > 0 && entering.width < expanded.width)
+        assertEquals(expanded.right, entering.right, 1f)
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
+        search.assertDoesNotExist()
+        composeRule.onNodeWithText("最近伴读").assertIsDisplayed()
     }
 
     @Test

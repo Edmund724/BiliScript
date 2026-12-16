@@ -1,5 +1,11 @@
 package com.biliscript.android.ui.home
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
@@ -62,6 +69,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -84,7 +93,6 @@ import androidx.compose.ui.unit.sp
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
-import com.biliscript.android.ui.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -96,6 +104,7 @@ import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.android.ui.theme.inputRadius
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
 
@@ -242,14 +251,22 @@ internal fun CompanionTabContent(
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var pendingDeleteItem by remember { mutableStateOf<HistoryItem?>(null) }
 
-    LaunchedEffect(history.isEmpty(), historyKeyword) {
+    LaunchedEffect(history.isEmpty()) {
         if (history.isEmpty() && historyKeyword.isBlank()) {
             searchExpanded = false
         }
     }
 
-    val showSectionHeader = history.isNotEmpty() || historyKeyword.isNotBlank()
-    val showSearchBar = showSectionHeader && (searchExpanded || historyKeyword.isNotBlank())
+    val showSearchBar = searchExpanded || historyKeyword.isNotBlank()
+    val showSectionHeader = history.isNotEmpty() || showSearchBar
+
+    fun closeSearch() {
+        keyboard?.hide()
+        searchExpanded = false
+        if (historyKeyword.isNotEmpty()) onHistoryKeywordChange("")
+    }
+
+    BackHandler(enabled = showSearchBar, onBack = ::closeSearch)
 
     Surface(
         modifier = modifier
@@ -313,14 +330,8 @@ internal fun CompanionTabContent(
                                 item(key = "history_header") {
                                     HomeHistorySectionBar(
                                         searchExpanded = showSearchBar,
-                                        onToggleSearch = {
-                                            if (showSearchBar) {
-                                                if (historyKeyword.isNotEmpty()) onHistoryKeywordChange("")
-                                                searchExpanded = false
-                                            } else {
-                                                searchExpanded = true
-                                            }
-                                        },
+                                        onOpenSearch = { searchExpanded = true },
+                                        onCloseSearch = ::closeSearch,
                                         isBookshelfView = isBookshelfView,
                                         onToggleBookshelfView = { onToggleBookshelfView(!isBookshelfView) },
                                         keyword = historyKeyword,
@@ -401,14 +412,8 @@ internal fun CompanionTabContent(
                                 HomeHistorySectionBar(
                                     modifier = Modifier.padding(top = BiliScriptSpacing.section - BiliScriptSpacing.item),
                                     searchExpanded = showSearchBar,
-                                    onToggleSearch = {
-                                        if (showSearchBar) {
-                                            if (historyKeyword.isNotEmpty()) onHistoryKeywordChange("")
-                                            searchExpanded = false
-                                        } else {
-                                            searchExpanded = true
-                                        }
-                                    },
+                                    onOpenSearch = { searchExpanded = true },
+                                    onCloseSearch = ::closeSearch,
                                     isBookshelfView = isBookshelfView,
                                     onToggleBookshelfView = { onToggleBookshelfView(!isBookshelfView) },
                                     keyword = historyKeyword,
@@ -737,7 +742,8 @@ private fun HomeOmniBar(
 @Composable
 private fun HomeHistorySectionBar(
     searchExpanded: Boolean,
-    onToggleSearch: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onCloseSearch: () -> Unit,
     isBookshelfView: Boolean,
     onToggleBookshelfView: () -> Unit,
     keyword: String,
@@ -745,93 +751,149 @@ private fun HomeHistorySectionBar(
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = BiliScriptSpacing.detail),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+    val focusRequester = remember { FocusRequester() }
+    var focusOnOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+    ) {
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterEnd
         ) {
-            Text(
-                text = "最近伴读",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.02.em
-                ),
-                color = colors.textFaint,
-                maxLines = 1
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !searchExpanded,
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(100))
             ) {
-                BiliTouchIconButton(
-                    onClick = onToggleSearch,
-                    contentDescription = if (searchExpanded) "收起筛选" else "筛选最近伴读",
-                    tint = if (searchExpanded) colors.tintedAccentText else colors.textSecondary,
-                    modifier = Modifier.testTag("home_history_search_toggle")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "最近伴读",
+                        modifier = Modifier.weight(1f).padding(start = BiliScriptSpacing.detail),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.02.em
+                        ),
+                        color = colors.textFaint,
+                        maxLines = 1
                     )
-                }
-                BiliTouchIconButton(
-                    onClick = onToggleBookshelfView,
-                    contentDescription = if (isBookshelfView) "切换为列表视图" else "切换为封面书架视图",
-                    tint = colors.textSecondary,
-                    modifier = Modifier.testTag("home_view_mode_toggle")
-                ) {
-                    Icon(
-                        imageVector = if (isBookshelfView) {
-                            Icons.AutoMirrored.Outlined.FormatListBulleted
-                        } else {
-                            Icons.Outlined.GridView
+                    BiliTouchIconButton(
+                        onClick = {
+                            focusOnOpen = true
+                            onOpenSearch()
                         },
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
+                        contentDescription = "搜索最近伴读",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.testTag("home_history_search_toggle")
+                    ) {
+                        Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = searchExpanded,
+                enter = expandHorizontally(tween(200), expandFrom = Alignment.End) + fadeIn(tween(120)),
+                exit = shrinkHorizontally(tween(160), shrinkTowards = Alignment.End) + fadeOut(tween(120))
+            ) {
+                HistorySearchField(keyword, onKeywordChange, onCloseSearch, focusRequester)
+                LaunchedEffect(searchExpanded) {
+                    if (searchExpanded && focusOnOpen) {
+                        focusRequester.requestFocus()
+                        focusOnOpen = false
+                    }
                 }
             }
         }
-
-        if (searchExpanded) {
-            BiliInputField(
-                value = keyword,
-                onValueChange = onKeywordChange,
-                placeholder = "筛选最近伴读",
-                inputTestTag = "home_history_search_input",
-                minHeight = 46.dp,
-                leading = {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = null,
-                        tint = colors.textFaint,
-                        modifier = Modifier.size(19.dp)
-                    )
-                },
-                trailing = if (keyword.isNotEmpty()) {
-                    {
-                        BiliTouchIconButton(
-                            onClick = { onKeywordChange("") },
-                            contentDescription = "清空筛选",
-                            tint = colors.textSecondary,
-                            modifier = Modifier.testTag("home_history_filter_clear")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+        BiliTouchIconButton(
+            onClick = onToggleBookshelfView,
+            contentDescription = if (isBookshelfView) "切换为列表视图" else "切换为封面书架视图",
+            tint = colors.textSecondary,
+            modifier = Modifier.testTag("home_view_mode_toggle")
+        ) {
+            Icon(
+                imageVector = if (isBookshelfView) {
+                    Icons.AutoMirrored.Outlined.FormatListBulleted
                 } else {
-                    null
-                }
+                    Icons.Outlined.GridView
+                },
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun HistorySearchField(
+    keyword: String,
+    onKeywordChange: (String) -> Unit,
+    onCloseSearch: () -> Unit,
+    focusRequester: FocusRequester
+) {
+    val colors = BiliScriptTheme.colors
+    val keyboard = LocalSoftwareKeyboardController.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(colors.inputRadius)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(BiliScriptTouchMin)
+            .biliSurfaceShadow(cornerRadius = colors.inputRadius, subtle = true)
+            .clip(shape)
+            .background(colors.card)
+            .border(biliSurfaceBorder(colors, focused), shape),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BiliTouchIconButton(
+            onClick = onCloseSearch,
+            contentDescription = "退出搜索",
+            tint = colors.textSecondary
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(20.dp))
+        }
+        BasicTextField(
+            value = keyword,
+            onValueChange = onKeywordChange,
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
+                .testTag("home_history_search_input"),
+            interactionSource = interactionSource,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+            cursorBrush = SolidColor(colors.accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            decorationBox = { innerTextField ->
+                Box(
+                    modifier = Modifier.fillMaxHeight(),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (keyword.isEmpty()) {
+                        Text(
+                            text = "搜索最近伴读",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textFaint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    innerTextField()
+                }
+            }
+        )
+        if (keyword.isNotEmpty()) {
+            BiliTouchIconButton(
+                onClick = { onKeywordChange("") },
+                contentDescription = "清空筛选",
+                tint = colors.textSecondary,
+                modifier = Modifier.testTag("home_history_filter_clear")
+            ) {
+                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }
