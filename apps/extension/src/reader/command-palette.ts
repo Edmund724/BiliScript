@@ -1,4 +1,5 @@
 import { state } from "@biliscript/reader/core/state";
+import { activateListboxOption } from "./listbox-selection.js";
 import {
   activeById,
   getActiveReaderDocument,
@@ -572,6 +573,7 @@ interface PaletteRuntime {
   list: HTMLElement;
   statusEl: HTMLElement;
   items: CommandPaletteItem[];
+  buttons: HTMLButtonElement[];
   activeIndex: number;
   statusTimer: ReturnType<typeof setTimeout> | null;
   returnFocusEl: HTMLElement | null;
@@ -609,6 +611,7 @@ function onFallbackEscKeyDown(event: KeyboardEvent): void {
 function renderList(rt: PaletteRuntime): void {
   const { list, items, activeIndex } = rt;
   if (items.length === 0) {
+    rt.buttons = [];
     list.innerHTML = `<div class="biliscript-cmd-empty">未找到匹配的命令或字幕</div>`;
     rt.input.removeAttribute("aria-activedescendant");
     return;
@@ -648,11 +651,12 @@ function renderList(rt: PaletteRuntime): void {
   });
 
   list.innerHTML = parts.join("");
+  rt.buttons = Array.from(list.querySelectorAll<HTMLButtonElement>(".biliscript-cmd-item"));
   const activeOptionId = `${COMMAND_PALETTE_ID}-opt-${activeIndex}`;
   rt.input.setAttribute("aria-activedescendant", activeOptionId);
 }
 
-function setActiveIndex(rt: PaletteRuntime, nextIndex: number): void {
+function setActiveIndex(rt: PaletteRuntime, nextIndex: number, source: "keyboard" | "pointer" = "keyboard"): void {
   if (rt.items.length === 0) {
     rt.activeIndex = -1;
     rt.input.removeAttribute("aria-activedescendant");
@@ -660,18 +664,10 @@ function setActiveIndex(rt: PaletteRuntime, nextIndex: number): void {
   }
   const len = rt.items.length;
   const wrapped = ((nextIndex % len) + len) % len;
+  const button = activateListboxOption(rt.buttons, rt.activeIndex, wrapped, source);
+  if (!button) return;
   rt.activeIndex = wrapped;
-
-  const buttons = rt.list.querySelectorAll<HTMLButtonElement>(".biliscript-cmd-item");
-  buttons.forEach((btn, idx) => {
-    const active = idx === wrapped;
-    btn.classList.toggle("is-active", active);
-    btn.setAttribute("aria-selected", active ? "true" : "false");
-    if (active) {
-      rt.input.setAttribute("aria-activedescendant", btn.id);
-      btn.scrollIntoView?.({ block: "nearest" });
-    }
-  });
+  rt.input.setAttribute("aria-activedescendant", button.id);
 }
 
 function showPaletteStatus(rt: PaletteRuntime, message: string): void {
@@ -767,6 +763,7 @@ function ensurePaletteDom(): PaletteRuntime {
     list,
     statusEl,
     items: [],
+    buttons: [],
     activeIndex: 0,
     statusTimer: null,
     returnFocusEl: null
@@ -865,7 +862,7 @@ function ensurePaletteDom(): PaletteRuntime {
     }
     const idx = Number(btn.dataset.cmdIndex);
     if (Number.isInteger(idx) && idx !== rt.activeIndex) {
-      setActiveIndex(rt, idx);
+      setActiveIndex(rt, idx, "pointer");
     }
   });
 

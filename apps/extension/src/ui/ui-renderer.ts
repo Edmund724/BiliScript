@@ -15,9 +15,13 @@ import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   isDefaultChromeCommandCombo,
   isEditableKeyboardTarget,
+  isFunctionShortcutKey,
   isShortcutRecordingActive,
   matchShortcutEvent,
-  resolveShortcuts
+  parseShortcutCombo,
+  resolveShortcuts,
+  SHORTCUT_ACTION_IDS,
+  type ShortcutActionId
 } from "../shared/shortcuts.js";
 import { READING_HEADER_ICONS } from "@biliscript/reader/ui/reading-header-icons";
 import { READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
@@ -618,6 +622,16 @@ async function runNoteExportShortcut(target: "download" | "obsidian"): Promise<v
   }
 }
 
+function compileReaderShortcuts(source: typeof state.settings.shortcuts) {
+  const bindings = resolveShortcuts({ shortcuts: source });
+  const combos = new Map(SHORTCUT_ACTION_IDS.map(id => [id, parseShortcutCombo(bindings[id])] as const));
+  return {
+    source,
+    bindings,
+    matches: (event: KeyboardEvent, id: ShortcutActionId) => matchShortcutEvent(event, combos.get(id) ?? null)
+  };
+}
+
 function rebindActiveHostDocumentListeners(doc: Document): void {
   clearActiveHostDocListeners();
   const onDocClick = (event: MouseEvent) => {
@@ -637,19 +651,9 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       closeReaderSettingsMode({ restoreFocus: false });
     }
   };
+  let shortcuts: ReturnType<typeof compileReaderShortcuts> | undefined;
   const onDocKeydown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || isShortcutRecordingActive()) {
-      return;
-    }
-    const shortcuts = resolveShortcuts(state.settings);
-    if (
-      shortcuts.commandPalette &&
-      isReaderViewOpen() &&
-      matchShortcutEvent(event, shortcuts.commandPalette)
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-      withReader("toggle command palette", (reader) => reader.toggleCommandPalette());
       return;
     }
     if (event.key === "Escape" && state.reader.readingSettingsExpanded) {
@@ -658,12 +662,23 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       stepBackReaderSettings();
       return;
     }
-    if (!isReaderViewOpen() || isEditableKeyboardTarget(event.target) || hasReaderSettingsOverlayOpen()) {
+    if (!isReaderViewOpen() || event.isComposing || event.keyCode === 229 || event.key === "Process") return;
+    if (!event.altKey && !event.ctrlKey && !event.metaKey &&
+        !isFunctionShortcutKey(event.code) && !isFunctionShortcutKey(event.key.toUpperCase())) return;
+    const source = state.settings.shortcuts;
+    if (!shortcuts || shortcuts.source !== source) shortcuts = compileReaderShortcuts(source);
+    if (shortcuts.matches(event, "commandPalette")) {
+      event.preventDefault();
+      event.stopPropagation();
+      withReader("toggle command palette", (reader) => reader.toggleCommandPalette());
       return;
     }
-    if (shortcuts.toggleReader && matchShortcutEvent(event, shortcuts.toggleReader)) {
+    if (isEditableKeyboardTarget(event.target) || hasReaderSettingsOverlayOpen()) {
+      return;
+    }
+    if (shortcuts.matches(event, "toggleReader")) {
       if (isNativeSidePanelHost()) {
-        if (isDefaultChromeCommandCombo("toggleReader", shortcuts.toggleReader)) {
+        if (isDefaultChromeCommandCombo("toggleReader", shortcuts.bindings.toggleReader)) {
           return;
         }
         event.preventDefault();
@@ -678,10 +693,10 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       );
       return;
     }
-    if (shortcuts.generateOverview && matchShortcutEvent(event, shortcuts.generateOverview)) {
+    if (shortcuts.matches(event, "generateOverview")) {
       if (
         isNativeSidePanelHost() &&
-        isDefaultChromeCommandCombo("generateOverview", shortcuts.generateOverview)
+        isDefaultChromeCommandCombo("generateOverview", shortcuts.bindings.generateOverview)
       ) {
         return;
       }
@@ -690,13 +705,13 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       void runGenerateOverviewShortcut();
       return;
     }
-    if (shortcuts.toggleSubtitleLoop && matchShortcutEvent(event, shortcuts.toggleSubtitleLoop)) {
+    if (shortcuts.matches(event, "toggleSubtitleLoop")) {
       event.preventDefault();
       event.stopPropagation();
       withReader("toggle subtitle loop shortcut", (reader) => reader.toggleCurrentSubtitleLoop());
       return;
     }
-    if (shortcuts.openSettings && matchShortcutEvent(event, shortcuts.openSettings)) {
+    if (shortcuts.matches(event, "openSettings")) {
       event.preventDefault();
       event.stopPropagation();
       if (state.reader.readingSettingsExpanded) {
@@ -706,7 +721,7 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       }
       return;
     }
-    if (shortcuts.toggleTheme && matchShortcutEvent(event, shortcuts.toggleTheme)) {
+    if (shortcuts.matches(event, "toggleTheme")) {
       event.preventDefault();
       event.stopPropagation();
       const next = state.reader.readingTheme === "dark" ? "light" : "dark";
@@ -717,8 +732,7 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
     }
     if (
       getRuntimeCapabilities().supportsDetachedWindow &&
-      shortcuts.toggleDetachedWindow &&
-      matchShortcutEvent(event, shortcuts.toggleDetachedWindow)
+      shortcuts.matches(event, "toggleDetachedWindow")
     ) {
       event.preventDefault();
       event.stopPropagation();
@@ -726,25 +740,25 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       void run.catch((error) => logWarn("[BILISCRIPT] detach/redock shortcut failed", error));
       return;
     }
-    if (shortcuts.generateVideoNote && matchShortcutEvent(event, shortcuts.generateVideoNote)) {
+    if (shortcuts.matches(event, "generateVideoNote")) {
       event.preventDefault();
       event.stopPropagation();
       void runGenerateVideoNoteShortcut();
       return;
     }
-    if (shortcuts.copyNote && matchShortcutEvent(event, shortcuts.copyNote)) {
+    if (shortcuts.matches(event, "copyNote")) {
       event.preventDefault();
       event.stopPropagation();
       void runCopyNoteShortcut();
       return;
     }
-    if (shortcuts.downloadNote && matchShortcutEvent(event, shortcuts.downloadNote)) {
+    if (shortcuts.matches(event, "downloadNote")) {
       event.preventDefault();
       event.stopPropagation();
       void runNoteExportShortcut("download");
       return;
     }
-    if (shortcuts.exportObsidian && matchShortcutEvent(event, shortcuts.exportObsidian)) {
+    if (shortcuts.matches(event, "exportObsidian")) {
       event.preventDefault();
       event.stopPropagation();
       void runNoteExportShortcut("obsidian");

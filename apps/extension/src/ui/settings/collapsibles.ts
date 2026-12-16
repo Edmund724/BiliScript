@@ -25,7 +25,7 @@ export interface SettingsCollapsiblesController {
   setExpanded: (id: SettingsCollapsibleId, expanded: boolean) => void;
   toggle: (id: SettingsCollapsibleId) => boolean;
   collapseAll: () => void;
-  syncStatuses: () => void;
+  syncStatuses: (id?: SettingsCollapsibleId) => void;
   dispose: () => void;
 }
 
@@ -169,8 +169,9 @@ export function bindSettingsCollapsibles(
     }
   }
 
-  function syncStatuses(): void {
+  function syncStatuses(id?: SettingsCollapsibleId): void {
     for (const binding of bindings) {
+      if (id && binding.id !== id) continue;
       const status = binding.computeStatus();
       binding.statusEl.textContent = status.text;
       binding.statusEl.dataset.modified = status.modified ? "true" : "false";

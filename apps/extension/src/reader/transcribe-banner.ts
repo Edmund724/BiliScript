@@ -79,7 +79,7 @@ import {
 import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { subtitleScrollFollow } from "./subtitle-scroll-follow.js";
 import {
-  findLiteralMatches,
+  compileSubtitleQuery,
   TRANSCRIBING_SEARCH_EMPTY_CLASS,
   TRANSCRIBING_SEARCH_EMPTY_TEXT
 } from "./subtitle-search.js";
@@ -872,10 +872,11 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
       if (searchQuery) {
         resetSubtitleSurface(subtitleList, "transcribe-search");
         const renderableItems = getRenderableReadingSubtitleItems();
+        const matcher = compileSubtitleQuery(searchQuery, "i");
         let matchedHtml = "";
         let matchedCount = 0;
         for (const item of renderableItems) {
-          if (findLiteralMatches(item.content, searchQuery).length > 0) {
+          if (matcher.test(item.content)) {
             matchedHtml += buildReadingSubtitleItemHtml(item, withHours);
             matchedCount += 1;
           }

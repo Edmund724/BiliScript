@@ -34,7 +34,7 @@ export interface SuggestionMenuMotionController {
   open: (renderContent: () => void) => void;
   updateContent: (renderContent: () => void) => void;
   close: (options?: SuggestionMenuCloseOptions) => void;
-  syncActiveIndicator: (source: SuggestionNavSource) => void;
+  syncActiveIndicator: (source: SuggestionNavSource, item?: HTMLElement) => void;
   destroy: () => void;
 }
 
@@ -213,9 +213,9 @@ export function createSuggestionMenuMotion(
     });
   };
 
-  const syncActiveIndicator = (source: SuggestionNavSource): void => {
+  const syncActiveIndicator = (source: SuggestionNavSource, item?: HTMLElement): void => {
     if (destroyed) return;
-    const activeItem = menu.querySelector<HTMLElement>(`${activeItemSelector}.is-active`);
+    const activeItem = item ?? menu.querySelector<HTMLElement>(`${activeItemSelector}.is-active`);
     if (!activeItem) {
       hideIndicator();
       return;

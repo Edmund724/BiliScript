@@ -1,6 +1,6 @@
 import { AI_PROVIDERS_STORAGE, AI_PROVIDER_MODELS_LOCAL_KEY } from "../core/ai-provider-store.js";
 import { ASR_PROVIDERS_STORAGE } from "../asr/asr-provider-store.js";
-import type { Settings } from "@biliscript/core/settings/defaults";
+import type { KnownSettingKey, Settings } from "@biliscript/core/settings/defaults";
 import { LIVE_PROVIDERS_STORAGE } from "../live/live-provider-store.js";
 import { SEARCH_PROVIDERS_STORAGE } from "../search/search-provider-store.js";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
@@ -182,7 +182,23 @@ function syncSummaries(ctx: MountedSettingsHost): void {
     shortcutsBindings: ctx.shortcuts?.getBindings() ?? null,
     capabilities: ctx.capabilities
   });
-  ctx.collapsibles?.syncStatuses();
+}
+
+function syncScalarSummary(ctx: MountedSettingsHost, key: KnownSettingKey): void {
+  switch (key) {
+    case "enableAgentBridge":
+      syncSummaries(ctx);
+      break;
+    case "aiSystemPrompt":
+      ctx.collapsibles?.syncStatuses("system-prompt");
+      break;
+    case "subtitleTranslateGlossary":
+      ctx.collapsibles?.syncStatuses("subtitle-glossary");
+      break;
+    case "noteExportTemplate":
+      ctx.collapsibles?.syncStatuses("note-export-template");
+      break;
+  }
 }
 
 const navigator = createSettingsNavigator({
@@ -400,6 +416,7 @@ async function loadPanelSettings(ctx: MountedSettingsHost): Promise<void> {
 
   ctx.settings = settings;
   hydrateScalarSettings(ctx.elements, settings);
+  ctx.collapsibles?.syncStatuses();
   ctx.dataRetention?.sync(settings);
   ctx.shortcuts?.sync(settings);
   if (ctx.capabilities.agentAvailable) {
@@ -418,8 +435,6 @@ async function loadPanelSettings(ctx: MountedSettingsHost): Promise<void> {
     syncPlayerLiveQuickActionAvailability(ctx.elements, liveReady);
   }
   await syncLiveVoiceFallbackHint(ctx.elements, ctx.capabilities.liveAvailable);
-  if (mounted !== ctx) return;
-  syncSummaries(ctx);
 }
 
 async function syncSettingsAndReaderFromStorage(
@@ -448,13 +463,12 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
   ctx.unwatchChatDisplay = watchChatDisplaySettings((patch) => {
     if (mounted !== ctx || !ctx.host.isConnected) return;
     applyChatDisplayPatch(ctx.elements, patch);
-    syncSummaries(ctx);
   });
 
   ctx.unwatchStorageSync = watchStorageKeys(
     (changes) => {
       if (mounted !== ctx || !ctx.host.isConnected) return;
-      applyScalarStorageChanges(ctx.elements, changes);
+      applyScalarStorageChanges(ctx.elements, changes, key => syncScalarSummary(ctx, key));
       if (ctx.settings) {
         for (const key of ["shortcuts", "chatHistoryMaxCount", "videoCacheMaxMb", "agentBridgeUrl", "enableAgentBridge"] as const) {
           if (changes[key]) {
@@ -498,7 +512,7 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
           });
         });
       }
-      syncSummaries(ctx);
+      if (changes.shortcuts) syncSummaries(ctx);
     },
     {
       sync: [
@@ -681,7 +695,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   });
 
   bindScalarSettings(elements, {
-    syncSummaries: () => syncSummaries(ctx),
+    syncSummary: key => syncScalarSummary(ctx, key),
     reloadSettings: () => loadPanelSettings(ctx),
     hooks: createScalarHooks(ctx)
   });

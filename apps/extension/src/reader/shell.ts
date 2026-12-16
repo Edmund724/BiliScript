@@ -279,17 +279,35 @@ interface ScrollSnapshotEntry {
   left: number;
 }
 
+const SCROLL_CONTAINERS = [
+  `[${SCROLL_TOP_ACTIVE_ATTR}]`,
+  `#${ids.readingSubtitleList}, #${ids.readingChatMessages}, #${ids.readingSettingsPanel}`,
+  ".biliscript-reading-overview, .biliscript-bilingual-col, .biliscript-reading-chat-batch-popover",
+  ".biliscript-reading-explain-card-quote, .biliscript-reading-explain-card-content",
+  "textarea, input, pre, table, .chat-input-backdrop, .chat-msg-edit-backdrop",
+  ".biliscript-md-table-scroll, .biliscript-md-table-dialog-body, .biliscript-md-math",
+  ".biliscript-md-mermaid-svg, .biliscript-md-svg-stage, .biliscript-md-svg-dialog-body",
+  ".chat-thinking-text, .chat-live-tool-records, .chat-batch-summary-list, .chat-mcp-server-list",
+  ".chat-model-panel, .chat-model-list, .chat-history-list, .chat-slash-menu, .chat-text-viewer-body",
+  ".chat-note-draft-preview, .chat-note-draft-editor, .chat-search-sources, .chat-tool-approval-args",
+  ".provider-editor-body, .provider-editor-fetch-list, .ai-provider-model-dropdown",
+  ".agent-bridge-install-prompt, .agent-bridge-install-mcp-config, .custom-select-dropdown",
+  ".biliscript-cmd-list, .biliscript-quote-share-dialog, .biliscript-quote-share-patterns, .confirm-dialog"
+].join(", ");
+
 function captureScrollPositions(readingView: HTMLElement | null): ScrollSnapshotEntry[] {
   if (!readingView) {
     return [];
   }
   const entries: ScrollSnapshotEntry[] = [];
-  const candidates = [readingView, ...Array.from(readingView.querySelectorAll<HTMLElement>("*"))];
-  for (const element of candidates) {
-    if (element.scrollTop > 0 || element.scrollLeft > 0 || element.hasAttribute(SCROLL_TOP_ACTIVE_ATTR)) {
-      entries.push({ element, top: element.scrollTop, left: element.scrollLeft });
+  const capture = (element: HTMLElement) => {
+    const { scrollTop: top, scrollLeft: left } = element;
+    if (top !== 0 || left !== 0 || element.hasAttribute(SCROLL_TOP_ACTIVE_ATTR)) {
+      entries.push({ element, top, left });
     }
-  }
+  };
+  capture(readingView);
+  readingView.querySelectorAll<HTMLElement>(SCROLL_CONTAINERS).forEach(capture);
   return entries;
 }
 

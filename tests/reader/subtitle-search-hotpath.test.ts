@@ -65,25 +65,26 @@ afterEach(() => {
 });
 
 describe("字幕搜索热路径（100 条全量命中夹具）", () => {
-  it("修1：清除高亮只 normalize 列表一次，且文本逐字还原", () => {
-    const { input } = buildFixture();
+  it("清除高亮只合并命中行文本，保留其他节点的文本边界", () => {
+    const { input, list } = buildFixture();
+    const untouched = document.createElement("span");
+    untouched.append("甲", "乙");
+    list.appendChild(untouched);
     input.value = KEYWORD;
     search.refresh({ scroll: false });
     expect(markCount()).toBe(TOTAL_ITEMS);
 
-    const normalizeSpy = vi.spyOn(Node.prototype, "normalize");
     input.value = "";
     search.refresh({ scroll: false });
 
     expect(markCount()).toBe(0);
-    expect(normalizeSpy).toHaveBeenCalledTimes(1);
-    expect((normalizeSpy.mock.instances[0] as Element).id).toBe(ids.readingSubtitleList);
+    expect(untouched.childNodes).toHaveLength(2);
+    expect(itemText(0).childNodes).toHaveLength(1);
     expect(itemText(0).textContent).toBe(`第0条含${KEYWORD}的句子`);
     expect(itemText(TOTAL_ITEMS - 1).textContent).toBe(`第${TOTAL_ITEMS - 1}条含${KEYWORD}的句子`);
 
     const querySpy = vi.spyOn(document.getElementById(ids.readingSubtitleList)!, "querySelectorAll");
     search.refresh({ scroll: false });
-    expect(normalizeSpy).toHaveBeenCalledTimes(1);
     expect(querySpy).not.toHaveBeenCalled();
   });
 

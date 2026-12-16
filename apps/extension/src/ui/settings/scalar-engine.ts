@@ -112,7 +112,7 @@ export interface OptimisticSettingChannel<TCommitted> {
 }
 
 export interface ScalarSettingsBindDeps {
-  syncSummaries: () => void;
+  syncSummary: (key: KnownSettingKey) => void;
   reloadSettings: () => Promise<void>;
   hooks?: ScalarBindingRuntimeHooks;
 }
@@ -922,30 +922,22 @@ export function syncBrowserSidePanelAvailability(
   elements.autoOpenReaderSidePanelHint.hidden = !active;
 }
 
-function syncScalarSideEffects(key: KnownSettingKey, elements: SettingsElements): void {
-  if (
-    key === "overviewAiSummary" ||
-    key === "overviewAiChapters" ||
-    key === "overviewAiQuotes" ||
-    key === "autoGenerateOverview"
-  ) {
-    syncOverviewAutoGenerateAvailability(elements);
-  } else if (key === "enablePlayerAiQuickAction" || key === "playerAiActionMode") {
-    syncPlayerQuickPromptVisibility(elements);
-  } else if (key === "notePromptPreset") {
-    syncNoteCustomPromptVisibility(elements);
-  } else if (key === "noteExportTarget") {
-    syncNoteExportTargetAvailability(elements);
-  } else if (key === "readerPalette") {
-    syncChatInputGlowAvailability(elements);
-  } else if (
-    key === "readerSplitLayout" ||
-    key === "showReaderDetachButton" ||
-    key === "detachedWindowMode"
-  ) {
-    syncBrowserSidePanelAvailability(elements);
-  }
-}
+type ScalarEffect = (elements: SettingsElements) => void;
+const scalarEffects: Partial<Record<KnownSettingKey, ScalarEffect>> = {
+  overviewAiSummary: syncOverviewAutoGenerateAvailability,
+  overviewAiChapters: syncOverviewAutoGenerateAvailability,
+  overviewAiQuotes: syncOverviewAutoGenerateAvailability,
+  autoGenerateOverview: syncOverviewAutoGenerateAvailability,
+  enablePlayerAiQuickAction: syncPlayerQuickPromptVisibility,
+  playerAiActionMode: syncPlayerQuickPromptVisibility,
+  notePromptPreset: syncNoteCustomPromptVisibility,
+  noteExportTarget: syncNoteExportTargetAvailability,
+  readerPalette: syncChatInputGlowAvailability,
+  readerSplitLayout: syncBrowserSidePanelAvailability,
+  showReaderDetachButton: syncBrowserSidePanelAvailability,
+  detachedWindowMode: syncBrowserSidePanelAvailability
+};
+const allScalarEffects = new Set(Object.values(scalarEffects));
 
 const pendingDebounceCancels = new Set<() => void>();
 const debouncedTextResetters = new WeakMap<HTMLElement, (nextValue: string) => void>();
@@ -1134,7 +1126,6 @@ function hydrateScalarField(
       return _exhaustive;
     }
   }
-  syncScalarSideEffects(binding.key, elements);
 }
 
 export function hydrateScalarSettings(elements: SettingsElements, settings: Settings): void {
@@ -1145,18 +1136,25 @@ export function hydrateScalarSettings(elements: SettingsElements, settings: Sett
         : settings[binding.key];
     hydrateScalarField(binding, elements, rawValue, settings);
   }
+  for (const effect of allScalarEffects) effect(elements);
 }
 
 export function applyScalarStorageChanges(
   elements: SettingsElements,
-  changes: Record<string, chrome.storage.StorageChange>
+  changes: Record<string, chrome.storage.StorageChange>,
+  syncSummary: ScalarSettingsBindDeps["syncSummary"]
 ): void {
+  const effects = new Set<ScalarEffect>();
   for (const binding of WATCHED_SCALAR_BINDINGS) {
     const change = changes[binding.key];
     if (change) {
       hydrateScalarField(binding, elements, change.newValue);
+      const effect = scalarEffects[binding.key];
+      if (effect) effects.add(effect);
+      syncSummary(binding.key);
     }
   }
+  for (const effect of effects) effect(elements);
 }
 
 export function applyChatDisplayPatch(
@@ -1224,7 +1222,7 @@ async function resetPreferences(
 function bindScalarFieldEvents(
   binding: ScalarFieldBinding,
   elements: SettingsElements,
-  deps: Pick<ScalarSettingsBindDeps, "syncSummaries" | "hooks">
+  deps: Pick<ScalarSettingsBindDeps, "syncSummary" | "hooks">
 ): void {
   switch (binding.kind) {
     case "select": {
@@ -1259,8 +1257,7 @@ function bindScalarFieldEvents(
               change.notifyChange(deps.hooks ?? {}, elements);
             } catch {
             }
-            syncScalarSideEffects(binding.key, elements);
-            deps.syncSummaries();
+            scalarEffects[binding.key]?.(elements);
           },
           onCommitted: () => {
             change.notifySaved(deps.hooks ?? {}, elements);
@@ -1274,8 +1271,7 @@ function bindScalarFieldEvents(
             state.patchSettings(rollbackPatch);
             setCustomSelectValue(el, baseline.value);
             rollbackChange.apply();
-            syncScalarSideEffects(binding.key, elements);
-            deps.syncSummaries();
+            scalarEffects[binding.key]?.(elements);
           }
         });
       });
@@ -1304,8 +1300,8 @@ function bindScalarFieldEvents(
               state.patchSettings(patch);
             }
             binding.onApply?.(val);
-            syncScalarSideEffects(binding.key, elements);
-            deps.syncSummaries();
+            scalarEffects[binding.key]?.(elements);
+            deps.syncSummary(binding.key);
           },
           onCommitted: () => {
             binding.onSaved?.(val, deps.hooks ?? {}, elements);
@@ -1315,8 +1311,8 @@ function bindScalarFieldEvents(
             el.checked = baseline;
             syncToggleSwitch(el);
             binding.onApply?.(baseline);
-            syncScalarSideEffects(binding.key, elements);
-            deps.syncSummaries();
+            scalarEffects[binding.key]?.(elements);
+            deps.syncSummary(binding.key);
           }
         });
       });
@@ -1346,10 +1342,7 @@ function bindScalarFieldEvents(
           next: { value: val, ...(extras ? { extras } : {}) },
           patch,
           ...(binding.persist ? { persist: binding.persist } : {}),
-          applyOptimistic: () => {
-            beforeCommit?.();
-            deps.syncSummaries();
-          },
+          applyOptimistic: () => beforeCommit?.(),
           applyRollback: (baseline) => {
             const rollbackPatch: KnownSettingsPatch = {
               ...buildSingleSettingPatch(binding.key, baseline.value),
@@ -1360,8 +1353,6 @@ function bindScalarFieldEvents(
             withSuppressedChatDisplaySync(() => {
               binding.onPreview?.(baseline.value);
             });
-            syncScalarSideEffects(binding.key, elements);
-            deps.syncSummaries();
           }
         });
       };
@@ -1383,7 +1374,6 @@ function bindScalarFieldEvents(
           withSuppressedChatDisplaySync(() => {
             binding.onPreview?.(val);
           });
-          deps.syncSummaries();
         },
         onCommit: (val) => {
           commitSlider(val, binding.commitExtras?.());
@@ -1432,8 +1422,7 @@ function bindScalarFieldEvents(
           applyRollback: (baseline) => {
             state.patchSettings(buildSingleSettingPatch(binding.key, baseline));
             el.value = baseline;
-            syncScalarSideEffects(binding.key, elements);
-            deps.syncSummaries();
+            deps.syncSummary(binding.key);
           }
         });
       };
@@ -1442,13 +1431,13 @@ function bindScalarFieldEvents(
       debouncedTextResetters.set(el, (nextValue: string) => {
         debouncedSave.cancel();
         el.value = nextValue;
-        deps.syncSummaries();
+        deps.syncSummary(binding.key);
         save(normalizeScalarBindingValue(binding, nextValue));
       });
       el.addEventListener("input", () => {
         channel.invalidateInFlight(readBaseline);
         debouncedSave();
-        deps.syncSummaries();
+        deps.syncSummary(binding.key);
       });
       el.addEventListener("change", () => {
         debouncedSave.cancel();
@@ -1471,7 +1460,7 @@ function bindScalarFieldEvents(
 
 function bindScalarSectionActions(
   elements: SettingsElements,
-  deps: Pick<ScalarSettingsBindDeps, "syncSummaries" | "reloadSettings">
+  deps: Pick<ScalarSettingsBindDeps, "syncSummary" | "reloadSettings">
 ): void {
   elements.resetBtn.addEventListener("click", () => {
     void resetPreferences(elements, { reloadSettings: deps.reloadSettings });
@@ -1484,7 +1473,7 @@ function bindScalarSectionActions(
     }
     elements.aiSystemPrompt.value = DEFAULT_AI_SYSTEM_PROMPT;
     state.patchSettings({ aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT });
-    deps.syncSummaries();
+    deps.syncSummary("aiSystemPrompt");
     void saveSettingField(elements, { aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT });
   });
   elements.noteExportResetTemplateBtn.addEventListener("click", () => {
@@ -1495,7 +1484,7 @@ function bindScalarSectionActions(
     }
     elements.noteExportTemplate.value = DEFAULT_NOTE_TEMPLATE;
     state.patchSettings({ noteExportTemplate: DEFAULT_NOTE_TEMPLATE });
-    deps.syncSummaries();
+    deps.syncSummary("noteExportTemplate");
     void saveSettingField(elements, { noteExportTemplate: DEFAULT_NOTE_TEMPLATE });
   });
   elements.openOnboardingBtn.addEventListener("click", () => {

@@ -54,17 +54,15 @@ export interface SubtitleSearch {
   handleRangeAppended(fromIndex: number, toIndex: number): void;
 }
 
-export function findLiteralMatches(text: string, needle: string): SearchRange[] {
-  const source = String(text || "");
-  const target = String(needle || "").trim();
-  if (!target) {
-    return [];
-  }
-  const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const matcher = new RegExp(escaped, "gi");
+export function compileSubtitleQuery(needle: string, flags: "gi" | "i"): RegExp {
+  return new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
+}
+
+function findLiteralMatches(text: string, matcher: RegExp): SearchRange[] {
   const ranges: SearchRange[] = [];
-  for (const match of source.matchAll(matcher)) {
-    ranges.push({ start: match.index, end: match.index + match[0].length });
+  let match: RegExpExecArray | null;
+  while ((match = matcher.exec(text)) !== null) {
+    ranges.push({ start: match.index, end: matcher.lastIndex });
   }
   return ranges;
 }
@@ -106,7 +104,6 @@ function buildHighlightFragment(
 export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
   let query = "";
   let matches: SearchMatch[] = [];
-  let matchesByItem = new Map<number, SearchMatch[]>();
   let itemRanges = new Map<number, ItemHighlightRanges>();
   let currentIndex = -1;
 
@@ -131,14 +128,12 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
   }
 
   function computeMatches(needle: string): void {
-    matches = [];
-    matchesByItem = new Map();
-    itemRanges = new Map();
+    const matcher = compileSubtitleQuery(needle, "gi");
     const secondary = resolveSecondarySearchAlignment();
     for (const item of getRenderableReadingSubtitleItems()) {
-      const mainRanges = findLiteralMatches(item.content, needle);
+      const mainRanges = findLiteralMatches(item.content, matcher);
       const secondaryText = secondary ? secondary.query(item) : null;
-      const secondaryRanges = secondaryText ? findLiteralMatches(secondaryText, needle) : [];
+      const secondaryRanges = secondaryText ? findLiteralMatches(secondaryText, matcher) : [];
       const total = mainRanges.length + secondaryRanges.length;
       if (total === 0) {
         continue;
@@ -149,13 +144,9 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
         secondaryText,
         secondaryRanges
       });
-      const itemList: SearchMatch[] = [];
       for (let ordinal = 0; ordinal < total; ordinal += 1) {
-        const match: SearchMatch = { itemIndex: item.index, ordinal };
-        matches.push(match);
-        itemList.push(match);
+        matches.push({ itemIndex: item.index, ordinal });
       }
-      matchesByItem.set(item.index, itemList);
     }
   }
 
@@ -179,17 +170,19 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
     if (!list) {
       return;
     }
+    const parents = new Set<Element>();
     list.querySelectorAll(`mark.${SEARCH_HIT_MARK_CLASS}`).forEach((mark) => {
+      if (mark.parentElement) parents.add(mark.parentElement);
       mark.replaceWith(resolveNodeDocument(mark).createTextNode(mark.textContent || ""));
     });
-    list.normalize();
+    for (const parent of parents) parent.normalize();
   }
 
   function applyHighlightsToRendered(needle: string): void {
     if (!needle || matches.length === 0) {
       return;
     }
-    for (const itemIndex of matchesByItem.keys()) {
+    for (const itemIndex of itemRanges.keys()) {
       const node = getItemNode(itemIndex);
       if (node) {
         highlightItemNode(node, itemIndex);
@@ -294,7 +287,6 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
     if (!nextQuery && !query) {
       clearCurrentMatchHighlight();
       matches = [];
-      matchesByItem = new Map();
       itemRanges = new Map();
       currentIndex = -1;
       updateSearchControls();
@@ -303,7 +295,6 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
     const previousIndex = currentIndex;
     clearSearchHighlights();
     matches = [];
-    matchesByItem = new Map();
     itemRanges = new Map();
     currentIndex = -1;
     query = nextQuery;
@@ -347,7 +338,6 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
       clearCurrentMatchHighlight();
     }
     matches = [];
-    matchesByItem = new Map();
     itemRanges = new Map();
     currentIndex = -1;
     query = "";

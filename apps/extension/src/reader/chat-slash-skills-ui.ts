@@ -13,6 +13,7 @@ import {
   type SlashSkillMeta
 } from "../chat/slash-skills.js";
 import { isElementNode, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { activateListboxOption } from "./listbox-selection.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   createSuggestionMenuMotion,
@@ -72,6 +73,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
   let menuOpen = false;
   let filteredSkills: SlashSkillDefinition[] = [];
   let activeIndex = 0;
+  const buttons: HTMLButtonElement[] = [];
   let activeTriggerEnd = 0;
   let dismissedValue: string | null = null;
 
@@ -161,6 +163,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     }
     menuOpen = false;
     filteredSkills = [];
+    buttons.length = 0;
     activeIndex = 0;
     activeTriggerEnd = 0;
     if (menu && menuMotion) {
@@ -185,6 +188,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
       return;
     }
     const doc = resolveNodeDocument(menu);
+    buttons.length = 0;
     menu.innerHTML = "";
     if (!filteredSkills.length) {
       const empty = doc.createElement("div");
@@ -241,6 +245,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
         selectSkillFromMenu(skill);
       });
 
+      buttons.push(item);
       menu.appendChild(item);
     });
   }
@@ -267,17 +272,10 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
       return;
     }
     const clamped = ((nextIndex % filteredSkills.length) + filteredSkills.length) % filteredSkills.length;
+    const button = activateListboxOption(buttons, activeIndex, clamped, source);
+    if (!button) return;
     activeIndex = clamped;
-    const items = menu.querySelectorAll<HTMLButtonElement>(".chat-slash-item");
-    items.forEach((item, idx) => {
-      const active = idx === activeIndex;
-      item.classList.toggle("is-active", active);
-      item.setAttribute("aria-selected", active ? "true" : "false");
-      if (active && typeof item.scrollIntoView === "function") {
-        item.scrollIntoView({ block: "nearest" });
-      }
-    });
-    menuMotion?.syncActiveIndicator(source);
+    menuMotion?.syncActiveIndicator(source, button);
     syncInputAria();
   }
 

@@ -133,6 +133,24 @@ describe("command-palette 交互与高频动作", () => {
     expect(isCommandPaletteOpen()).toBe(false);
   });
 
+  it("悬停只切换选项，键盘导航会把选项滚入视口", () => {
+    openCommandPalette();
+    const input = document.querySelector<HTMLInputElement>(".biliscript-cmd-input")!;
+    const items = document.querySelectorAll<HTMLButtonElement>(".biliscript-cmd-item");
+    items[1].scrollIntoView = vi.fn();
+    items[0].scrollIntoView = vi.fn();
+
+    items[1].dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    expect(input.getAttribute("aria-activedescendant")).toBe(items[1].id);
+    expect(items[0].getAttribute("aria-selected")).toBe("false");
+    expect(items[1].scrollIntoView).not.toHaveBeenCalled();
+
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    expect(items[0].getAttribute("aria-selected")).toBe("true");
+    expect(items[0].scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    closeCommandPalette();
+  });
+
   it("输入时间戳或字幕关键词可直接跳转指定字幕，输入设置可打开设置", async () => {
     openCommandPalette();
     const dialog = document.getElementById("biliscript-command-palette") as HTMLDialogElement;

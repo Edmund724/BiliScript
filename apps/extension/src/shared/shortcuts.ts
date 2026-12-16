@@ -315,12 +315,12 @@ export function getShortcutBinding(
 
 export function matchShortcutEvent(
   event: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "isComposing" | "keyCode">,
-  combo: string
+  combo: string | ParsedShortcutCombo | null
 ): boolean {
   if (!combo || event.isComposing || event.key === "Process" || event.keyCode === 229) {
     return false;
   }
-  const parsed = parseShortcutCombo(combo);
+  const parsed = typeof combo === "string" ? parseShortcutCombo(combo) : combo;
   if (!parsed) {
     return false;
   }

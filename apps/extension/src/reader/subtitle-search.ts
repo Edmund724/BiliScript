@@ -5,7 +5,7 @@ export {
   TRANSCRIBING_SEARCH_COUNT_TEXT,
   TRANSCRIBING_SEARCH_EMPTY_CLASS,
   TRANSCRIBING_SEARCH_EMPTY_TEXT,
-  findLiteralMatches,
+  compileSubtitleQuery,
   type SubtitleSearch,
   type SubtitleSearchDeps
 } from "@biliscript/reader/reader/subtitle-search";

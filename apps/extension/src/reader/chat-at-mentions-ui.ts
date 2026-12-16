@@ -6,6 +6,7 @@ import {
   type AtMentionItem
 } from "../chat/at-mentions.js";
 import { isElementNode, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { activateListboxOption } from "./listbox-selection.js";
 import {
   createComposerStripMotion,
   type ComposerStripMotion
@@ -60,6 +61,7 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
   let menuOpen = false;
   let filteredItems: AtMentionItem[] = [];
   let activeIndex = 0;
+  const buttons: HTMLButtonElement[] = [];
   let activeTriggerStart = 0;
   let activeTriggerEnd = 0;
   let activeQuery = "";
@@ -179,6 +181,7 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
     }
     menuOpen = false;
     filteredItems = [];
+    buttons.length = 0;
     activeIndex = 0;
     activeTriggerStart = 0;
     activeTriggerEnd = 0;
@@ -202,6 +205,7 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
   function populateMenuDom(): void {
     if (!menu) return;
     const doc = resolveNodeDocument(menu);
+    buttons.length = 0;
     menu.innerHTML = "";
 
     if (loadingCandidates && !cachedCandidates.length) {
@@ -276,6 +280,7 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
         selectItemFromMenu(item);
       });
 
+      buttons.push(btn);
       menu.appendChild(btn);
     });
   }
@@ -298,17 +303,10 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
   function setActiveIndex(nextIndex: number, source: SuggestionNavSource = "keyboard"): void {
     if (!filteredItems.length || !menu) return;
     const clamped = ((nextIndex % filteredItems.length) + filteredItems.length) % filteredItems.length;
+    const button = activateListboxOption(buttons, activeIndex, clamped, source);
+    if (!button) return;
     activeIndex = clamped;
-    const nodes = menu.querySelectorAll<HTMLButtonElement>(".chat-mention-item");
-    nodes.forEach((node, idx) => {
-      const active = idx === activeIndex;
-      node.classList.toggle("is-active", active);
-      node.setAttribute("aria-selected", active ? "true" : "false");
-      if (active && typeof node.scrollIntoView === "function") {
-        node.scrollIntoView({ block: "nearest" });
-      }
-    });
-    menuMotion?.syncActiveIndicator(source);
+    menuMotion?.syncActiveIndicator(source, button);
     syncInputAria();
   }
 
