@@ -91,6 +91,7 @@ import {
   SILICONFLOW_TRANSLATE_PROVIDER_ID
 } from "../ai/subtitle-translate-config.js";
 import { isConfirmDialogOpen } from "@biliscript/reader/ui/confirm-dialog";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 
 ensureInterpretSubtitleStyles();
 
@@ -1226,13 +1227,10 @@ function renderSettingsView(prefs: InterpretSubtitleMenuPreferences): void {
   backBtn.className = "biliscript-interpret-menu-settings-back";
   backBtn.dataset.action = "back-main";
   backBtn.setAttribute("aria-label", "返回字幕菜单");
-  const backArrow = document.createElement("span");
-  backArrow.className = "biliscript-interpret-menu-chevron";
-  backArrow.setAttribute("aria-hidden", "true");
-  backArrow.textContent = "‹";
+  backBtn.innerHTML = renderUiIcon("chevronLeft", { className: "biliscript-interpret-menu-chevron", size: 14 });
   const backLabel = document.createElement("span");
   backLabel.textContent = "字幕设置";
-  backBtn.append(backArrow, backLabel);
+  backBtn.append(backLabel);
   backBtn.addEventListener("click", () => {
     openDropdownKey = null;
     menuView = "main";
@@ -1800,11 +1798,8 @@ async function renderMenu(): Promise<void> {
   const settingsLabel = document.createElement("span");
   settingsLabel.className = "biliscript-interpret-menu-item-label";
   settingsLabel.textContent = "字幕设置";
-  const settingsChevron = document.createElement("span");
-  settingsChevron.className = "biliscript-interpret-menu-chevron";
-  settingsChevron.setAttribute("aria-hidden", "true");
-  settingsChevron.textContent = "›";
-  settingsEntry.append(settingsLabel, settingsChevron);
+  settingsEntry.innerHTML = renderUiIcon("chevronRight", { className: "biliscript-interpret-menu-chevron", size: 14 });
+  settingsEntry.prepend(settingsLabel);
   settingsEntry.addEventListener("click", () => {
     openDropdownKey = null;
     menuView = "settings";

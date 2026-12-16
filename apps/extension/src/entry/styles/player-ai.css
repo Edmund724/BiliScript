@@ -777,8 +777,6 @@
 .biliscript-interpret-menu-chevron {
   color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.72);
   flex: 0 0 auto;
-  font-size: var(--biliscript-font-size-base, 14px);
-  line-height: 1;
 }
 
 .biliscript-interpret-menu-ai {
