@@ -493,6 +493,8 @@ internal fun ReaderWorkspaceScreen(
                     defaultProviderId = settings.defaultModel,
                     defaultModel = settings.defaultAiModel,
                     defaultThinkingLevel = settings.aiThinkingLevel,
+                    chatThinkingLevel = settings.chatThinkingLevel,
+                    onThinkingLevelChange = activeController::selectThinkingLevel,
                     errorMessage = uiState.chatError,
                     costGuardMessage = uiState.chatCostGuardMessage,
                     onSendMessage = { activeController.sendChatMessage() },

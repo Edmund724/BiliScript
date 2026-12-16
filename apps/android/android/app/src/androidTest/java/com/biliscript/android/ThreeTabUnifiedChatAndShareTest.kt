@@ -1,9 +1,13 @@
 package com.biliscript.android
 
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PatternMatcher
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -12,6 +16,7 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -19,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -93,6 +99,76 @@ class ThreeTabUnifiedChatAndShareTest {
                 load(null)
                 if (containsAlias(database)) deleteEntry(database)
             }
+        }
+    }
+
+    @Test
+    fun firstAiSetupOpensDeepSeekKeyPageAndCustomHasNoLink() {
+        withIsolatedStore { store, _ ->
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(
+                        store = store,
+                        initialOnboarded = true,
+                        launchRequest = null,
+                        onLaunchRequestConsumed = {}
+                    )
+                }
+            }
+            composeRule.onNodeWithTag("main_tab_me").performClick()
+            composeRule.onNodeWithTag("me_item_settings").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_entry_ai").performScrollTo().performClick()
+            composeRule.onNodeWithTag("provider_add_ai").performScrollTo().performClick()
+            composeRule.waitUntil(5000) {
+                composeRule.onAllNodesWithTag("provider_field_id").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("provider_field_id").assertTextContains("deepseek")
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val filter = IntentFilter(Intent.ACTION_VIEW).apply {
+                addDataScheme("https")
+                addDataAuthority("platform.deepseek.com", null)
+                addDataPath("/api_keys", PatternMatcher.PATTERN_LITERAL)
+            }
+            val monitor = instrumentation.addMonitor(filter, null, true)
+            try {
+                composeRule.onNodeWithTag("provider_get_api_key").performScrollTo().performClick()
+                composeRule.runOnIdle { assertEquals(1, monitor.hits) }
+            } finally {
+                instrumentation.removeMonitor(monitor)
+            }
+            composeRule.onNodeWithText("自定义 HTTPS").performScrollTo().performClick()
+            composeRule.onNodeWithTag("provider_get_api_key").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun chatThinkingSurvivesReopeningWithoutChangingOverview() {
+        withIsolatedStore { store, _ ->
+            runBlocking { store.updateSettings(JSONObject().put("aiThinkingLevel", "low")).getOrThrow() }
+            var generation by mutableStateOf(0)
+            composeRule.setContent {
+                key(generation) {
+                    BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                        AppNavHost(
+                            store = store,
+                            initialOnboarded = true,
+                            launchRequest = null,
+                            onLaunchRequestConsumed = {},
+                            imeVisibleOverride = false
+                        )
+                    }
+                }
+            }
+            composeRule.onNodeWithTag("main_tab_chat").performClick()
+            composeRule.onNodeWithText("Low").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_model_selector").performClick()
+            composeRule.onNodeWithTag("chat_thinking_option_high").performClick()
+            composeRule.onNodeWithText("High").assertIsDisplayed()
+            composeRule.runOnIdle { generation++ }
+            val saved = runBlocking { store.refreshSettings().getOrThrow() }
+            assertEquals("low", saved.aiThinkingLevel)
+            composeRule.onNodeWithTag("main_tab_chat").performClick()
+            composeRule.onNodeWithText("High").assertIsDisplayed()
         }
     }
 
