@@ -16,10 +16,6 @@ function declaredIds(): string[] {
   return Object.values(SETTINGS_PANEL_DOM_IDS);
 }
 
-function templateIdAttributes(): string[] {
-  return [...buildSettingsHtml().matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
-}
-
 function hostIds(host: HTMLElement): (string | null)[] {
   return declaredIds().map((id) => host.querySelector(`#${id}`)?.id ?? null);
 }
@@ -67,11 +63,18 @@ async function mountAndRecordCollectorReads(): Promise<{
 }
 
 describe("设置抽屉 DOM 词汇表：声明表 ↔ 模板", () => {
-  it("模板 id 属性集合与声明表双向相等（漏登记 / 模板多写即红）", () => {
+  it("设置项与声明表一致，提示引用有效，包含 SVG 在内的所有 id 唯一", () => {
     const declared = declaredIds();
-    const rendered = templateIdAttributes();
+    const host = document.createElement("div");
+    host.innerHTML = buildSettingsHtml();
+    const rendered = Array.from(host.querySelectorAll("[id]"), el => el.id);
+    const settings = Array.from(host.querySelectorAll("[id]:not(svg mask)"), el => el.id);
+    const hint = `${SETTINGS_PANEL_DOM_IDS.summaryIncludeDanmaku}Hint`;
 
-    expect(new Set(rendered)).toEqual(new Set(declared));
+    expect(new Set(settings)).toEqual(new Set([...declared, hint]));
+    expect(host.querySelector("#summaryIncludeDanmaku")?.getAttribute("aria-describedby")).toBe(hint);
+    expect(host.querySelector("#configBackupIncludeSecrets")?.getAttribute("aria-describedby"))
+      .toBe(SETTINGS_PANEL_DOM_IDS.configBackupSecretsWarning);
     expect(rendered).toHaveLength(new Set(rendered).size);
     expect(declared).toHaveLength(new Set(declared).size);
   });
@@ -100,11 +103,12 @@ describe("设置抽屉 DOM 词汇表：声明表 ↔ 模板", () => {
 });
 
 describe("设置抽屉 DOM 词汇表：收集器读取的 id", () => {
-  it("收集器读到的 id 集合 = 声明表（模板已建出对应元素）", async () => {
+  it("收集器读取除常显备份提示外的声明项，模板包含全部声明项", async () => {
     const { host, readIds } = await mountAndRecordCollectorReads();
     const declared = declaredIds();
 
-    expect([...readIds].sort()).toEqual([...declared].sort());
+    const collected = declared.filter(id => id !== SETTINGS_PANEL_DOM_IDS.configBackupSecretsWarning);
+    expect([...readIds].sort()).toEqual(collected.sort());
     expect(hostIds(host)).toEqual(declared);
     expect([...readIds].filter((id) => id.includes("."))).toEqual([]);
   });

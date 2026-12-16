@@ -33,6 +33,9 @@
 > [!NOTE]
 > **环境与隐私边界**：支持 Chrome / Edge 120+ 与桌面端 Firefox 153+（暂不支持移动端 Firefox；桌面端 Firefox 暂不提供浏览器原生侧边栏、浏览器内置离线语音模型、实时音画伴看与原生视频画中画双语字幕跟随，无字幕转写沿用云端或自建服务），首次安装提供内置交互式新手引导页。本项目无后端服务器，也不售卖或中转 API Key；所有请求由浏览器直连目标服务商，密钥与历史仅保存在本机（详见 [PRIVACY.md](PRIVACY.md)）。
 
+> [!IMPORTANT]
+> **无字幕语音转写默认采用「按需自动」**。从 v2.9.0 升级时，原来关闭自动转写的用户会切换到「按需自动」，原来开启的用户会切换到「全部自动」。按需模式下，仅打开视频不会转写，发起总结、对话、概览或使用 AI 字幕时可能触发转写。使用付费平台可能产生费用。如需每次手动启动，请在设置的「转写策略」中将「无字幕语音转写」改为「从不自动」。
+
 ### 1. 安装扩展
 
 - **商店安装（推荐）**：[Chrome 应用商店](https://chromewebstore.google.com/detail/phffdhelmfigcncecodfdjhlocbeommh) / [Edge 加载项商店](https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn) / [Firefox Add-ons（桌面端）](https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/)，支持自动更新。
