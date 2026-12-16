@@ -1,4 +1,6 @@
 import { installDesktopReaderControls } from "../ui/desktop-controls.js";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
 import {
   getAiCredentialStatusText,
   resolveAiCredentialReference
@@ -474,6 +476,14 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const topbarScrollState = topbarEl ? bindSubpageScrollState(win, { target: topbarEl }) : null;
   const versionEl = byId("onboardingVersion");
   const themeBtn = byId("onboardingThemeBtn", "button");
+  if (themeBtn) {
+    themeBtn.innerHTML = renderUiIcon("sun", { className: "theme-icon-sun", size: 18 })
+      + renderUiIcon("moon", { className: "theme-icon-moon", size: 18 });
+  }
+  const lockIcon = byId("privacyLockIcon");
+  if (lockIcon) lockIcon.outerHTML = renderUiIcon("lock", { size: 15 });
+  const closeBtn = byId("keyGuideCloseBtn", "button");
+  if (closeBtn) closeBtn.innerHTML = renderUiIcon("close", { size: 18 });
   const paletteBtns = Array.from(doc.querySelectorAll<HTMLButtonElement>("[data-palette-option]"));
 
   const aiForm = byId("onboardingAiForm", "form");
@@ -644,6 +654,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     onEdit: (input: HTMLInputElement) => void
   ) {
     if (!input || !toggle || !dropdown) return null;
+    toggle.innerHTML = READING_CHEVRON_DOWN_ICON;
     const picker = createModelCombobox({
       input,
       toggle,

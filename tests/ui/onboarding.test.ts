@@ -19,6 +19,7 @@ import { AI_PRESET_CREDENTIAL_META } from "../../packages/reader/src/ui/preset-c
 import { KEY_GUIDE_PROVIDERS, resolveKeyGuideId } from "../../apps/extension/src/ui/onboarding-key-guide.js";
 import { ASR_MSG_PROBE_RESULT, ASR_PROBE_ACTION } from "../../apps/extension/src/asr/protocol.js";
 import { mountOnboardingPage } from "../../apps/extension/src/entry/onboarding.js";
+import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
 import { resetUiState, waitForFast } from "../helpers/reset-ui-state.js";
 
 const ONBOARDING_HTML = readFileSync(join(process.cwd(), "apps", "extension", "public", "onboarding.html"), "utf8");
@@ -522,7 +523,7 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     const modelInput = document.getElementById("asrModelInput") as HTMLInputElement;
     const apiKeyInput = document.getElementById("asrApiKeyInput") as HTMLInputElement;
 
-    expect(toggle.querySelector("svg path")?.getAttribute("d")).toBe("m6 9 6 6 6-6");
+    expect(toggle.querySelector("svg")?.outerHTML).toBe(READING_CHEVRON_DOWN_ICON);
 
     toggle.click();
     expect(dropdown.hidden).toBe(false);
@@ -783,18 +784,14 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     installOnboardingRuntimeMock();
     const ctrl = await mountOnboardingPage(document);
 
-    const modelArrowPath = document
-      .querySelector("#aiModelDropdownToggle svg path")
-      ?.getAttribute("d");
-    expect(modelArrowPath).toBe("m6 9 6 6 6-6");
+    expect(document.querySelector("#aiModelDropdownToggle svg")?.outerHTML).toBe(READING_CHEVRON_DOWN_ICON);
 
     for (const selectId of ["aiPresetSelect", "aiProtocolSelect", "asrPresetSelect"]) {
       const select = document.getElementById(selectId) as HTMLSelectElement;
       const wrapper = select.closest(".custom-select-wrapper");
       expect(wrapper, `${selectId} 应接入 custom-select-wrapper`).not.toBeNull();
       expect(select.style.display).toBe("none");
-      const arrowPath = wrapper?.querySelector(".custom-select-arrow svg path")?.getAttribute("d");
-      expect(arrowPath).toBe(modelArrowPath);
+      expect(wrapper?.querySelector(".custom-select-arrow svg")?.outerHTML).toBe(READING_CHEVRON_DOWN_ICON);
     }
 
     const onboardingCss = readFileSync(join(process.cwd(), "apps", "extension", "src", "entry", "styles", "onboarding.css"), "utf8");

@@ -4,7 +4,7 @@ import { prefersActiveReducedMotion } from "@biliscript/reader/shared/cross-doc"
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { ensurePlaybackRateStyles, removePlaybackRateStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { renderPlayerIcon } from "@biliscript/reader/ui/icon-svg";
 import { createNumberFlow, type NumberFlowController } from "@biliscript/reader/ui/number-flow";
 
 const ENHANCED_ATTR = "data-biliscript-rate-enhanced";
@@ -605,7 +605,7 @@ function createPopoverDom(): {
   decreaseBtn.className = "biliscript-rate-step";
   decreaseBtn.dataset.rateStep = String(-PLAYBACK_RATE_STEP);
   decreaseBtn.setAttribute("aria-label", `降低倍速 ${PLAYBACK_RATE_STEP}x`);
-  decreaseBtn.innerHTML = renderUiIcon("minimize", { size: 12, strokeWidth: 2 });
+  decreaseBtn.innerHTML = renderPlayerIcon("minimize", { size: 12, strokeWidth: 2 });
 
   const sliderEl = document.createElement("input");
   sliderEl.type = "range";
@@ -622,7 +622,7 @@ function createPopoverDom(): {
   increaseBtn.className = "biliscript-rate-step";
   increaseBtn.dataset.rateStep = String(PLAYBACK_RATE_STEP);
   increaseBtn.setAttribute("aria-label", `提高倍速 ${PLAYBACK_RATE_STEP}x`);
-  increaseBtn.innerHTML = renderUiIcon("plus", { size: 12, strokeWidth: 2 });
+  increaseBtn.innerHTML = renderPlayerIcon("plus", { size: 12, strokeWidth: 2 });
 
   sliderRow.append(decreaseBtn, sliderEl, increaseBtn);
   popover.appendChild(sliderRow);

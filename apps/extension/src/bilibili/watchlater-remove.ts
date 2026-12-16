@@ -6,7 +6,7 @@ import {
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { state } from "@biliscript/reader/core/state";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { renderPlayerIcon } from "@biliscript/reader/ui/icon-svg";
 import { findNextVideoButton } from "../reader/player-next-video.js";
 import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
 import {
@@ -573,7 +573,7 @@ function mountButtonToHost(playerHost: HTMLElement): void {
     button.className = "biliscript-watchlater-remove-btn";
     button.title = DEFAULT_BUTTON_LABEL;
     button.setAttribute("aria-label", DEFAULT_BUTTON_LABEL);
-    button.innerHTML = renderUiIcon("trash", { size: 24, strokeWidth: 2 });
+    button.innerHTML = renderPlayerIcon("trash", { size: 24, strokeWidth: 2 });
     button.addEventListener("click", handleWatchLaterRemoveClick, true);
     button.addEventListener("dblclick", stopButtonPropagation, true);
   }

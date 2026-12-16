@@ -8,6 +8,7 @@ import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
 import { SELECTED_PROVIDER_KEY } from "@biliscript/core/shared/selected-provider";
 import type { TestState } from "./reader-test-env.js";
+import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
 
 const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
   gatewayMock: {
@@ -2402,7 +2403,7 @@ describe("消息区滚底按钮：显隐跟随机动、点一下回底", () => {
     expect(btn.hidden).toBe(true);
     expect(btn.getAttribute("aria-label")).toBe("回到底部");
     expect(btn.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
-    expect(btn.querySelector("svg path")?.getAttribute("d")).toBe("m6 9 6 6 6-6");
+    expect(btn.querySelector("svg")?.outerHTML).toBe(READING_CHEVRON_DOWN_ICON);
   });
 
   it("双阈值迟滞：40px 内跟随且不显按钮，40px~120px 间不显按钮，>120px 按钮亮起，回底退场", async () => {

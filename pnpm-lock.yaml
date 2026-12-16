@@ -196,9 +196,9 @@ importers:
       katex:
         specifier: ^0.16.47
         version: 0.16.47
-      lucide-static:
-        specifier: ^1.79.0
-        version: 1.79.0
+      kubai-icons-static:
+        specifier: 0.24.1
+        version: 0.24.1
       mermaid:
         specifier: ^12.0.0
         version: 12.0.0
@@ -1250,6 +1250,9 @@ packages:
   khroma@2.1.0:
     resolution: {integrity: sha512-Ls993zuzfayK269Svk9hzpeGUKob/sIgZzyHYdjQoAdQetRKpOLj+k/QQQ/6Qi0Yz65mlROrfd+Ev+1+7dz9Kw==}
 
+  kubai-icons-static@0.24.1:
+    resolution: {integrity: sha512-Fq4HteFbltsJyU//ixzEZwm8AiyS6slMLUq4kJ6rG3SSRFQdkM2qtRZg4aEBfvHBmyowDQQ/O9V1NuXTQ3CQPg==}
+
   layout-base@1.0.2:
     resolution: {integrity: sha512-8h2oVEZNktL4BH2JCOI90iD1yXwL6iNW7KcCKT2QZgQJR2vbqDsldCTPRU9NifTCqHZci57XvQQ15YTu+sTYPg==}
 
@@ -1339,9 +1342,6 @@ packages:
   lru-cache@11.5.2:
     resolution: {integrity: sha512-4pfM1Ff0x50o0tQwb5ucw/RzNyD0/YJME6IVcStalZuMWxdt3sR3huStTtxz4PUmvZfRguvDejasvQ2kifR11g==}
     engines: {node: 20 || >=22}
-
-  lucide-static@1.79.0:
-    resolution: {integrity: sha512-1Oq9qzywx2Sa16LRGju97VvqSMBxq2R9GtBWYW4sfX+qpNJRLNLJq2wWvA4NODfdgknHOJBkqhjxpFRlvXehLg==}
 
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
@@ -2524,6 +2524,8 @@ snapshots:
 
   khroma@2.1.0: {}
 
+  kubai-icons-static@0.24.1: {}
+
   layout-base@1.0.2: {}
 
   layout-base@2.0.1: {}
@@ -2582,8 +2584,6 @@ snapshots:
   long@5.3.2: {}
 
   lru-cache@11.5.2: {}
-
-  lucide-static@1.79.0: {}
 
   magic-string@0.30.21:
     dependencies:

@@ -45,6 +45,19 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
     }
   });
 
+  it("同页重复渲染图标时，每个蒙版引用都指向自身 SVG 内的唯一元素", () => {
+    const container = document.createElement("div");
+    const names = Object.keys(UI_ICON_PATHS) as UiIconName[];
+    container.innerHTML = [...names, ...names].map((name) => renderUiIcon(name)).join("");
+    const ids = Array.from(container.querySelectorAll("[id]"), (node) => node.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const masked = Array.from(container.querySelectorAll<SVGElement>("[mask]"));
+    expect(masked.every((node) => {
+      const id = node.getAttribute("mask")?.match(/^url\(#(.+)\)$/)?.[1];
+      return id && node.ownerSVGElement?.getElementById(id)?.localName === "mask";
+    })).toBe(true);
+  });
+
   it("reading-icons 与 reading-header-icons 均从统一图标注册表派生", () => {
     expect(READING_COPY_ICON).toBe(renderUiIcon("copy"));
     expect(READING_CHECK_ICON).toBe(renderUiIcon("check"));
@@ -80,7 +93,7 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
       "apps/extension/src/live"
     ];
     const exemptMaxCounts = new Map<string, number>([
-      ["packages/reader/src/ui/icon-registry.ts", 1],
+      ["packages/reader/src/ui/icon-svg.ts", 1],
       ["packages/reader/src/ui/source-site-icons.ts", 1],
       ["packages/reader/src/ui/icons.ts", 6],
       ["apps/extension/src/reader/chat-suggestions-slot.ts", 1],

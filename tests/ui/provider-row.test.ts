@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { UI_ICON_PATHS } from "../../packages/reader/src/ui/icon-registry.js";
+import { renderUiIcon } from "../../packages/reader/src/ui/icon-registry.js";
 
 const { sendRuntimeMessageMock } = vi.hoisted(() => ({
   sendRuntimeMessageMock: vi.fn()
@@ -36,14 +36,6 @@ const ASR_PRESETS = [
   { id: "custom", name: "自定义", type: "openai-transcriptions", baseUrl: "", model: "", supportsTimestamps: true }
 ];
 
-const TRASH_PATHS = [
-  "M10 11v6",
-  "M14 11v6",
-  "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6",
-  "M3 6h18",
-  "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
-];
-
 function makeContainer() {
   document.body.innerHTML = '<div id="biliscript-reading-view"><section id="biliscript-reading-settings-panel"></section></div>';
   const listNode = document.createElement("div");
@@ -54,10 +46,6 @@ function makeContainer() {
 
 function fireClick(el: Element) {
   el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-}
-
-function readTrashPaths(row: Element) {
-  return Array.from(row.querySelectorAll(".provider-row-remove svg path")).map((p) => p.getAttribute("d"));
 }
 
 async function flushMicrotasks() {
@@ -128,8 +116,7 @@ describe("createProviderRow：AI 平台行（provider-family.js 的 AI 族声明
     expect(row.querySelectorAll("input")).toHaveLength(0);
     expect(row.querySelectorAll("select")).toHaveLength(0);
     expect(row.querySelector(".asr-provider-active-radio")).toBeNull();
-    expect(UI_ICON_PATHS.trash).toContain('d="M3 6h18"');
-    expect(readTrashPaths(row)).toEqual(TRASH_PATHS);
+    expect(row.querySelector(".provider-row-remove svg")?.outerHTML).toBe(renderUiIcon("trash"));
 
     expect(allRows[1].querySelector<HTMLElement>(".provider-row-dot")!.dataset.state).toBe("saved");
   });
@@ -257,7 +244,7 @@ describe("createProviderRow：ASR 平台行（provider-family.js 的 ASR 族声�
     expect(allRows[1].querySelector<HTMLElement>(".provider-row-dot")!.dataset.state).toBe("saved");
     expect(row.querySelector("button.provider-row-remove")).not.toBeNull();
     expect(row.querySelector(".ai-provider-remove")).toBeNull();
-    expect(readTrashPaths(row)).toEqual(TRASH_PATHS);
+    expect(row.querySelector(".provider-row-remove svg")?.outerHTML).toBe(renderUiIcon("trash"));
   });
 
   it("选用 radio：change 时持久化 activeAsrProviderId 并同步选中态", async () => {
