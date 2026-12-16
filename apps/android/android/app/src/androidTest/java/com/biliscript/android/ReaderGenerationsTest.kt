@@ -137,9 +137,11 @@ class ReaderGenerationsTest {
     fun reattachingRestoresPartialTurnAndStoppingCancelsBlockedRead() {
         val pipe = Pipe(4096)
         val cancelled = CompletableDeferred<Unit>()
-        val client = client { chain ->
-            pipe.chatStream(chain.request())
-        }.eventListener(object : EventListener() {
+        val responses = ArrayDeque(listOf(
+            Interceptor { pipe.chatStream(it.request()) },
+            Interceptor { it.request().reply(200, (sse("新回答") + CHAT_DONE).toByteArray(), "Content-Type", "text/event-stream") }
+        ))
+        val client = client { responses.removeFirst().intercept(it) }.eventListener(object : EventListener() {
             override fun canceled(call: Call) {
                 if (call.request().url.host == "service.test") {
                     cancelled.complete(Unit)
@@ -165,6 +167,9 @@ class ReaderGenerationsTest {
             val messages = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1"))).getJSONArray("messages")
             assertEquals("部分回答", messages.getJSONObject(1).getString("content"))
             assertTrue(messages.getJSONObject(1).getBoolean("stopped"))
+            next(chat().put("requestId", "chat-2").put("conversationId", "conv-2"), "done")
+            val nextTurn = JSONObject(dispatch("loadConversation", JSONArray().put("conv-2")))
+            assertEquals("新回答", nextTurn.getJSONArray("messages").getJSONObject(1).getString("content"))
         }
     }
 

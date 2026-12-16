@@ -1,11 +1,13 @@
 package com.biliscript.android
 
 import android.content.Context
+import android.content.res.AssetManager
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.QuickJsException
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -22,9 +24,21 @@ import kotlinx.coroutines.withContext
 internal class CoreRuntime(
     context: Context,
     private val storage: NativeStorage? = null,
+    private val isolatedTasks: Boolean = false,
     private val bind: QuickJs.() -> Unit = {}
 ) {
+    private companion object {
+        private var source: String? = null
+
+        @Synchronized
+        fun worker(assets: AssetManager): String = source ?: assets.open("biliscript-core.js").bufferedReader().use {
+            // 每个引擎只编译一次。重新执行打包的 IIFE 可隔离任务间的模块缓存和定时器。
+            "globalThis.__winterStart = () => {\n${it.readText()}\n};\n__winterStart()"
+        }.also { source = it }
+    }
+
     private val assets = context.applicationContext.assets
+    private var input: String? = null
     private val dispatcher = Executors.newSingleThreadExecutor { work ->
         Thread(work, "BiliScript-QuickJS")
     }.asCoroutineDispatcher()
@@ -37,15 +51,20 @@ internal class CoreRuntime(
     private var wake: Job? = null
     private var generation = 0
 
-    suspend fun evaluate(script: String): String {
+    suspend fun evaluate(script: String, json: String? = null): String {
         check(!closed) { "QuickJS 运行时已关闭" }
         return withContext(dispatcher) {
             mutex.withLock {
                 check(!closed) { "QuickJS 运行时已关闭" }
                 val js = engine ?: start().also { engine = it }
                 try {
+                    input = json
                     // quickjs-kt drains jobs but converts the Promise itself to a diagnostic string.
                     js.evaluate<Any?>("void __winterEvaluate(() => (\n$script\n)).then(__winterResolve)")
+                    if (isolatedTasks) {
+                        storage?.unbind(js)
+                        js.evaluate<Any?>("__winterStart()")
+                    }
                     checkNotNull(result) { "QuickJS 表达式未返回字符串" }
                 } catch (error: CancellationException) {
                     wake?.cancel()
@@ -53,6 +72,7 @@ internal class CoreRuntime(
                     dispose(js)
                     throw error
                 } finally {
+                    input = null
                     result = null
                 }
             }
@@ -63,12 +83,12 @@ internal class CoreRuntime(
         val js = QuickJs.create(dispatcher)
         try {
             js.function("__winterResolve") { args -> result = args.single() as? String }
+            js.function("__winterInput") { checkNotNull(input) }
             js.installWinterBindings()
             js.installTimers()
             storage?.bind(js)
             js.bind()
-            val worker = assets.open("biliscript-core.js").bufferedReader().use { it.readText() }
-            js.evaluate<Any?>(worker, filename = "biliscript-core.js")
+            js.evaluate<Any?>(worker(assets), filename = "biliscript-core.js")
             return js
         } catch (error: Throwable) {
             dispose(js)
@@ -89,7 +109,7 @@ internal class CoreRuntime(
             val evaluating = args[1] as Boolean
             val token = ++generation
             wake?.cancel()
-            wake = if (milliseconds < 0) null else scope.launch {
+            wake = if (milliseconds < 0 || (isolatedTasks && !evaluating)) null else scope.launch {
                 delay(milliseconds)
                 if (!evaluating && token == generation) {
                     wake = null
@@ -123,5 +143,37 @@ internal class CoreRuntime(
                 dispatcher.close()
             }
         }
+    }
+}
+
+// 仅保留一个空闲引擎。不同视频可并发执行，任务取消或异常时不回收其引擎。
+internal class TaskRuntimes<T : Any>(
+    private val context: Context,
+    private val storage: NativeStorage?,
+    private val bind: QuickJs.(() -> T) -> Unit
+) {
+    private inner class Worker {
+        var task: T? = null
+        val runtime = CoreRuntime(context, storage, isolatedTasks = true) {
+            this@TaskRuntimes.bind(this) { checkNotNull(task) }
+        }
+    }
+
+    private val idle = AtomicReference<Worker?>()
+
+    suspend fun evaluate(task: T, script: String, json: String): String {
+        val worker = idle.getAndSet(null) ?: Worker()
+        worker.task = task
+        var completed = false
+        try {
+            return worker.runtime.evaluate(script, json).also { completed = true }
+        } finally {
+            worker.task = null
+            if (!completed || !idle.compareAndSet(null, worker)) worker.runtime.close()
+        }
+    }
+
+    suspend fun close() {
+        idle.getAndSet(null)?.runtime?.close()
     }
 }

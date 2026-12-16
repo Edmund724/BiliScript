@@ -28,7 +28,7 @@ private fun JSONArray.optNonBlankString(index: Int): String? {
 internal fun ReaderHost.registerHistoryCommands(
     access: Mutex,
     current: MutableStateFlow<ReaderEvent?>,
-    evaluate: suspend (String, String) -> String
+    evaluate: suspend (String, String, String) -> String
 ) {
     fun selected(key: String): JSONObject {
         val event = current.value
@@ -37,13 +37,16 @@ internal fun ReaderHost.registerHistoryCommands(
     }
 
     suspend fun history(method: String, args: JSONArray): String = evaluate(
-        "biliscriptCore.reader.history.$method(...$args).then(value => JSON.stringify(value ?? null))",
-        "无法读写本地阅读记录，请检查设备存储空间后重试。"
+        "biliscriptCore.reader.history.$method(...JSON.parse(__winterInput())).then(value => JSON.stringify(value ?? null))",
+        "无法读写本地阅读记录，请检查设备存储空间后重试。", args.toString()
     )
 
     register("loadCommunity") { args ->
         val clip = selected(args.getString(0)).getJSONObject("clip")
-        evaluate("biliscriptCore.loadCommunity($clip).then(JSON.stringify)", "无法加载热评和弹幕，请检查网络连接后重试。")
+        evaluate(
+            "biliscriptCore.loadCommunity(JSON.parse(__winterInput())).then(JSON.stringify)",
+            "无法加载热评和弹幕，请检查网络连接后重试。", clip.toString()
+        )
     }
     register("loadOverview") { args ->
         history("loadOverview", JSONArray().put(args.getString(0)))

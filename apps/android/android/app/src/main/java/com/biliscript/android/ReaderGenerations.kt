@@ -19,18 +19,41 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class ReaderGenerations(
-    private val context: Context,
-    private val storage: NativeStorage,
+    context: Context,
+    storage: NativeStorage,
     private val http: NativeHttp,
     private val keepAlive: KeepAlivePort?,
     private val runtimeAccess: Mutex,
     private val current: MutableStateFlow<ReaderEvent?>,
-    private val evaluate: suspend (String, String) -> String,
+    private val evaluate: suspend (String, String, String) -> String,
     private val publish: suspend (ReaderEvent) -> Unit
 ) {
     private val lifetime = SupervisorJob()
     private val scope = CoroutineScope(lifetime + Dispatchers.Default)
     private val active = ConcurrentHashMap<Pair<String, String>, Generation>()
+
+    private class Session(val task: Generation, val events: Channel<String>)
+
+    private val runtimes = TaskRuntimes<Session>(context, storage) { current ->
+        NativeHttp.bind(this) { current().task.network }
+        function("__aiEvent") { args ->
+            current().events.trySend(args.single() as String)
+            Unit
+        }
+        asyncFunction("__aiWaitStop") { current().task.finished.await() }
+        function("__aiTranscriptMode") { args ->
+            current().task.input.put("transcriptMode", args.single() as String)
+            Unit
+        }
+        function("__aiDanmakuDigest") { args ->
+            val raw = args.single() as? String
+            val input = current().task.input
+            if (raw.isNullOrBlank()) input.remove("danmakuDigest")
+            else input.put("danmakuDigest", JSONObject(raw))
+            Unit
+        }
+        function("__aiComplete") { current().task.finished.complete(false) }
+    }
 
     fun activeTask(key: String): Pair<String, String?>? =
         (active[key to "chat"] ?: active[key to "overview"])?.let { it.kind to it.conversationId }
@@ -81,8 +104,8 @@ internal class ReaderGenerations(
                 available()
                 val args = JSONArray().put(input).put(clip)
                 val mode = evaluate(
-                    "biliscriptCore.reader.history.begin(...$args).then(mode => mode ?? '')",
-                    "无法读取对话，请检查设备存储后重试。"
+                    "biliscriptCore.reader.history.begin(...JSON.parse(__winterInput())).then(mode => mode ?? '')",
+                    "无法读取对话，请检查设备存储后重试。", args.toString()
                 )
                 input.put("transcriptMode", mode.ifEmpty { null })
                 task.job = scope.launch(start = CoroutineStart.LAZY) {
@@ -157,7 +180,10 @@ internal class ReaderGenerations(
                     .put(result)
                     .put(task.input.opt("transcriptMode"))
                     .put(task.input.opt("danmakuDigest"))
-                evaluate("biliscriptCore.reader.history.finish(...$args).then(() => 'null')", "无法保存生成结果，请检查存储空间。")
+                evaluate(
+                    "biliscriptCore.reader.history.finish(...JSON.parse(__winterInput())).then(() => 'null')",
+                    "无法保存生成结果，请检查存储空间。", args.toString()
+                )
                 if (result != null) {
                     if (task.kind == "chat") current.updateSnapshot(task.key, "conversationId", task.conversationId)
                     else current.updateSnapshot(task.key, "overview", result)
@@ -173,25 +199,6 @@ internal class ReaderGenerations(
 
     private suspend fun generate(task: Generation, clip: JSONObject, lease: KeepAliveLease?): JSONObject = coroutineScope {
         val events = Channel<String>(Channel.UNLIMITED)
-        val runtime = CoreRuntime(context, storage) {
-            task.network.bind(this)
-            function("__aiEvent") { args ->
-                events.trySend(args.single() as String)
-                Unit
-            }
-            asyncFunction("__aiWaitStop") { task.finished.await() }
-            function("__aiTranscriptMode") { args ->
-                task.input.put("transcriptMode", args.single() as String)
-                Unit
-            }
-            function("__aiDanmakuDigest") { args ->
-                val raw = args.single() as? String
-                if (raw.isNullOrBlank()) task.input.remove("danmakuDigest")
-                else task.input.put("danmakuDigest", JSONObject(raw))
-                Unit
-            }
-            function("__aiComplete") { task.finished.complete(false) }
-        }
         var terminal: JSONObject? = null
         val stream = launch {
             for (raw in events) {
@@ -205,9 +212,9 @@ internal class ReaderGenerations(
         }
         val error = try {
             // 同一 QuickJS 实例串行求值，停止信号须在当前求值内唤醒 AbortController。
-            runtime.evaluate("""
+            runtimes.evaluate(Session(task, events), """
                 (async () => {
-                    const task = ${task.input};
+                    const [task, clip] = JSON.parse(__winterInput());
                     let stopped = false;
                     __aiWaitStop().then(cancel => {
                         if (cancel) {
@@ -218,7 +225,7 @@ internal class ReaderGenerations(
                     try {
                         const config = await biliscriptCore.generationConfig(task).catch(() => null);
                         if (!config) return "无法读取 AI 配置，请在设置中检查平台、模型和密钥后重试。";
-                        if (!stopped) await biliscriptCore.generate(task, $clip, config, __aiTranscriptMode, __aiDanmakuDigest);
+                        if (!stopped) await biliscriptCore.generate(task, clip, config, __aiTranscriptMode, __aiDanmakuDigest);
                         return "";
                     } catch (error) {
                         if (error?.message?.startsWith("费用确认：")) return error.message;
@@ -227,10 +234,9 @@ internal class ReaderGenerations(
                         __aiComplete();
                     }
                 })()
-            """)
+            """, JSONArray().put(task.input).put(clip).toString())
         } finally {
             events.close()
-            runtime.close()
             stream.join()
         }
         if (error.isNotBlank()) task.failed(error) else checkNotNull(terminal)
@@ -242,5 +248,6 @@ internal class ReaderGenerations(
             active.values.forEach { it.stop() }
         }
         lifetime.join()
+        runtimes.close()
     }
 }
