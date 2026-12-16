@@ -359,8 +359,6 @@ class OverviewAndNotesExportTest {
                     OverviewPanel(
                         overview = overview,
                         activeOverviewTask = null,
-                        streamingOverviewText = "",
-                        streamingProgress = "",
                         errorMessage = null,
                         onGenerateOverview = {},
                         onForceRefresh = { refreshCount++ },
@@ -439,9 +437,13 @@ class OverviewAndNotesExportTest {
         assertTrue(isAiConfigMissingError("请在设置中填写 AI 平台密钥。"))
 
         var activeTask by mutableStateOf<ActiveTaskItem?>(
-            ActiveTaskItem(requestId = "ov-stream-1", kind = "overview", progress = "正在流式提炼章节...")
+            ActiveTaskItem(
+                requestId = "ov-stream-1",
+                kind = "overview",
+                progress = "正在流式提炼章节...",
+                partialText = "初步结论：\$a^2 + b^2 = c^2\$\n\n```mermaid\ngraph LR\n  A --> B"
+            )
         )
-        var streamText by mutableStateOf("初步结论：\$a^2 + b^2 = c^2\$\n\n```mermaid\ngraph LR\n  A --> B")
         var activeAsrTask by mutableStateOf<ActiveTaskItem?>(null)
         var chainingAsr by mutableStateOf(false)
         var costGuard by mutableStateOf<String?>(null)
@@ -463,8 +465,6 @@ class OverviewAndNotesExportTest {
                         activeAsrTask = activeAsrTask,
                         chainingAsrForOverview = chainingAsr,
                         asrProgress = "正在语音转写第 1/3 段...",
-                        streamingOverviewText = streamText,
-                        streamingProgress = "正在流式提炼章节...",
                         errorMessage = null,
                         costGuardMessage = costGuard,
                         aiProviderConfigured = aiConfigured,
@@ -499,7 +499,6 @@ class OverviewAndNotesExportTest {
         // On-demand ASR chaining displays ASR progress and cancels chain cleanly
         composeRule.runOnUiThread {
             activeTask = null
-            streamText = ""
             activeAsrTask = ActiveTaskItem(requestId = "asr-chain-1", kind = "asr", progress = "正在语音转写...")
             chainingAsr = true
         }

@@ -380,8 +380,6 @@ class ReaderShellAndShareTest {
                             OverviewPanel(
                                 overview = snapshot.overview,
                                 activeOverviewTask = null,
-                                streamingOverviewText = "",
-                                streamingProgress = "",
                                 errorMessage = null,
                                 onGenerateOverview = {},
                                 onCancelTask = {},

@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -48,6 +49,7 @@ import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
@@ -57,6 +59,7 @@ import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.chat.ChatModelChoice
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
+import com.biliscript.android.ui.chat.GenerationStream
 import com.biliscript.android.ui.chat.ImageWebpCompressor
 import com.biliscript.android.ui.chat.TextAttachmentLoader
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
@@ -341,7 +344,17 @@ class MultimodalChatWorkspaceTest {
             )
         )
 
+        val task = ActiveTaskItem(
+            requestId = "chat-live",
+            kind = "chat",
+            progress = "正在生成内容",
+            partialText = "流式补充结论...",
+            partialThinking = "正在核验最新细节..."
+        )
+        lateinit var stream: GenerationStream
         composeRule.setContent {
+            val scope = rememberCoroutineScope()
+            stream = remember(scope) { GenerationStream(scope).apply { replace(task) } }
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
                 Box(modifier = Modifier.size(width = 410.dp, height = 780.dp)) {
                     ChatPanel(
@@ -349,16 +362,8 @@ class MultimodalChatWorkspaceTest {
                             messages = listOf(userMsg, assistantMsg),
                             activeConversationTitle = "架构问答",
                             videoTitle = "Android 架构实战",
-                            activeChatTask = ActiveTaskItem(
-                                requestId = "chat-live",
-                                kind = "chat",
-                                progress = "正在生成内容",
-                                partialText = "流式补充结论...",
-                                partialThinking = "正在核验最新细节..."
-                            ),
-                            streamingText = "流式补充结论...",
-                            streamingThinking = "正在核验最新细节...",
-                            streamingProgress = "正在生成内容",
+                            activeChatTask = task,
+                            chatStream = stream.state,
                             draft = draftState,
                             onDraftChange = { draftState = it },
                             onEditAndResend = { target, next -> editedCalls += target.id to next },
@@ -377,6 +382,21 @@ class MultimodalChatWorkspaceTest {
         // Streaming card rendered
         composeRule.onNodeWithTag("reader_chat_streaming").assertIsDisplayed()
         composeRule.onNodeWithText("流式补充结论...", substring = true).assertIsDisplayed()
+
+        val delta = ReaderUiEvent.ChatStream("clip", task.requestId, "conversation", "token", "重试结果")
+        composeRule.runOnUiThread {
+            stream.acceptChat(delta) { _, _ -> "" }
+            stream.acceptChat(delta.copy(data = "过期文本")) { _, _ -> "" }
+            stream.acceptChat(delta.copy(eventType = "stream-reset")) { _, _ -> "" }
+        }
+        composeRule.onNodeWithText("流式补充结论...", substring = true).assertDoesNotExist()
+        composeRule.runOnUiThread {
+            stream.acceptChat(delta) { _, _ -> "" }
+            stream.acceptChat(delta.copy(data = "已更新")) { _, _ -> "" }
+            assertEquals("重试结果", stream.state.value?.partialText)
+            stream.flush()
+        }
+        composeRule.onNodeWithText("重试结果已更新").assertIsDisplayed()
 
         // Scroll to top to inspect user message, attachments & previews
         composeRule.onNodeWithTag("reader_chat_messages").performScrollToIndex(0)

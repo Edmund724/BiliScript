@@ -251,17 +251,19 @@ internal fun ReaderWorkspaceScreen(
         conversationTextObserver(uiState.activeConversationJson)
     }
 
-    fun jumpToBilibili(seconds: Double?) {
-        activeController.setPlayerError(null)
-        val clip = uiState.matchedSnapshot?.clip ?: return
-        val uri = playbackUri(clip.rawClipJson, seconds)
-        if (uri == null) {
-            activeController.setPlayerError("当前视频缺少有效播放定位信息，无法跳转 B 站客户端。")
-            return
-        }
-        val activity = context.findActivity()
-        if (activity == null || !activity.openPlayer(uri)) {
-            activeController.setPlayerError("未检测到可用的 B 站客户端，请安装或更新后重试。")
+    val jumpToBilibili = remember(activeController, context) {
+        fun(seconds: Double?) {
+            activeController.setPlayerError(null)
+            val clip = activeController.state.value.matchedSnapshot?.clip ?: return
+            val uri = playbackUri(clip.rawClipJson, seconds)
+            if (uri == null) {
+                activeController.setPlayerError("当前视频缺少有效播放定位信息，无法跳转 B 站客户端。")
+                return
+            }
+            val activity = context.findActivity()
+            if (activity == null || !activity.openPlayer(uri)) {
+                activeController.setPlayerError("未检测到可用的 B 站客户端，请安装或更新后重试。")
+            }
         }
     }
 
@@ -324,7 +326,7 @@ internal fun ReaderWorkspaceScreen(
                             highlights = uiState.highlights,
                             onSaveNow = activeController::saveNoteNow,
                             onDeleteHighlight = activeController::deleteHighlight,
-                            onJumpToBilibili = { sec -> jumpToBilibili(sec) },
+                            onJumpToBilibili = jumpToBilibili,
                             onRequestFullSheet = onRequestFullSheet,
                             clip = matchedSnapshot?.clip,
                             overview = uiState.effectiveOverview,
@@ -380,7 +382,7 @@ internal fun ReaderWorkspaceScreen(
         onRetryLoad = activeController::retryLoad,
         onBack = onBack,
         onOpenMultiPagePicker = { showMultiPagePicker = true },
-        onJumpToBilibili = ::jumpToBilibili,
+        onJumpToBilibili = jumpToBilibili,
         onOpenNotes = {
             if (onOpenNotesExternal != null) {
                 onOpenNotesExternal()
@@ -406,7 +408,7 @@ internal fun ReaderWorkspaceScreen(
                 onSearchQueryChange = activeController::updateSubtitleSearchQuery,
                 onSelectTrack = activeController::selectSubtitleTrack,
                 onCancelTask = activeController::cancelTask,
-                onJumpToBilibili = { sec -> jumpToBilibili(sec) },
+                onJumpToBilibili = jumpToBilibili,
                 onOpenAuthLogin = onOpenAuthLogin,
                 onRequestFullSheet = onRequestFullSheet,
                 secondaryLang = uiState.secondaryLang,
@@ -447,14 +449,13 @@ internal fun ReaderWorkspaceScreen(
             OverviewPanel(
                 overview = uiState.effectiveOverview,
                 activeOverviewTask = uiState.activeOverviewTask,
-                streamingOverviewText = uiState.overviewStreamingText,
-                streamingProgress = uiState.overviewStreamingProgress,
+                overviewStream = activeController.overviewStream,
                 errorMessage = uiState.overviewError,
                 onGenerateOverview = {
                     activeController.requestOverviewGeneration(forceRefresh = false, costConfirmed = false)
                 },
                 onCancelTask = activeController::cancelTask,
-                onJumpToBilibili = { sec -> jumpToBilibili(sec) },
+                onJumpToBilibili = jumpToBilibili,
                 activeAsrTask = uiState.activeAsrTask,
                 chainingAsrForOverview = uiState.chainingAsrForOverview,
                 asrProgress = uiState.asrProgress,
@@ -485,10 +486,7 @@ internal fun ReaderWorkspaceScreen(
                     activeConversationTitle = uiState.activeConversationTitle,
                     videoTitle = matchedSnapshot?.clip?.title.orEmpty(),
                     activeChatTask = uiState.activeChatTask,
-                    streamingText = uiState.chatStreamingText,
-                    streamingThinking = uiState.chatStreamingThinking,
-                    streamingProgress = uiState.chatStreamingProgress,
-                    streamingToolSteps = uiState.chatStreamingToolSteps,
+                    chatStream = activeController.chatStream,
                     draft = uiState.currentChatDraft,
                     onDraftChange = activeController::updateChatDraft,
                     slashSkills = settings.slashSkills,
@@ -508,7 +506,7 @@ internal fun ReaderWorkspaceScreen(
                     onCancelTask = activeController::cancelTask,
                     onOpenConversationHistory = openConversationHistory,
                     onNewConversation = { activeController.startNewConversation(switchToChatTab = false) },
-                    onJumpToTime = { sec -> jumpToBilibili(sec) },
+                    onJumpToTime = jumpToBilibili,
                     onRequestFullSheet = {
                         if (!shareFocusChatMode) {
                             onRequestFullSheet()
@@ -530,7 +528,7 @@ internal fun ReaderWorkspaceScreen(
                 highlights = uiState.highlights,
                 onSaveNow = activeController::saveNoteNow,
                 onDeleteHighlight = activeController::deleteHighlight,
-                onJumpToBilibili = { sec -> jumpToBilibili(sec) },
+                onJumpToBilibili = jumpToBilibili,
                 onRequestFullSheet = onRequestFullSheet,
                 clip = matchedSnapshot?.clip,
                 overview = uiState.effectiveOverview,
