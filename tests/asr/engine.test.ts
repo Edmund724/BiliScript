@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  SILICONFLOW_SENSEVOICE_SCHEDULING,
   createTranscriptionEngine,
   transcribeChunk
 } from "@biliscript/core/asr/engine";
@@ -60,6 +61,31 @@ describe("transcribeChunk 单片语义（镜像 pipeline transcribeChunk）", ()
 });
 
 describe("createTranscriptionEngine 活队列调度", () => {
+  it("硅基流动 SenseVoice 单片 429 退避时其余分片继续并发上传", async () => {
+    const retry = makeDeferred<void>();
+    const waiting = makeDeferred<number>();
+    const transcribe = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error("HTTP 429"), { status: 429, retryAfterMs: 2300 }))
+      .mockResolvedValue({ text: "成功" });
+    const engine = createTranscriptionEngine({
+      ...SILICONFLOW_SENSEVOICE_SCHEDULING,
+      transcribe,
+      sleepFor: ms => {
+        waiting.resolve(ms);
+        return retry.promise;
+      }
+    });
+    engine.push(makeChunk(0));
+    expect(await waiting.promise).toBe(2300);
+    engine.push(makeChunk(1));
+    engine.push(makeChunk(2));
+    expect(transcribe).toHaveBeenCalledTimes(3);
+    expect(engine.getActiveConcurrency()).toBe(8);
+    retry.resolve();
+    expect(await engine.close()).toMatchObject({ completedChunks: 3, failedChunks: 0 });
+    expect(transcribe).toHaveBeenCalledTimes(4);
+  });
+
   it("close 后 push 拒绝；close 幂等；空引擎 close 立即返回零汇总", async () => {
     const transcribe = vi.fn(async () => ({ text: "x" }));
     const engine = createTranscriptionEngine({ transcribe });

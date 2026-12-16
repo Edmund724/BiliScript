@@ -1,8 +1,11 @@
 import { encodeWav, resolveChunkPlan, type AudioChunkPlan, type AudioChunkPlanInput, type ChunkSpec } from "./chunker.js";
 import { computeCenteredFrameRms, createEnergyVadScorer, type VadFrameScorer } from "./energy-vad.js";
+import type { TranscribeChunk } from "./engine.js";
 import {
   VAD_FRAME_SAMPLES,
+  VAD_HARD_MAX_SEC,
   VAD_SAMPLE_RATE,
+  VAD_TARGET_MAX_SEC,
   createStreamingVadSegmenter,
   findLowestProbabilityValleyFrame,
   type VadSpeechSegment
@@ -31,7 +34,7 @@ export function isTimestamplessTextResult(result: TranscriptionResult | null | u
   return String(result.text || "").trim().length > 0 && !hasResultTimestamps(result);
 }
 
-export interface WavChunk extends ChunkSpec {
+export interface WavChunk extends ChunkSpec, Pick<TranscribeChunk, "speechRanges"> {
   wavBlob: Blob;
   pcm16k?: Float32Array;
 }
@@ -50,7 +53,7 @@ type VadScorerFactory = () => Promise<VadFrameScorer> | VadFrameScorer;
 export type StreamAsrAudioChunksOptions = StreamAsrAudioChunksBaseOptions &
   (
     | { readonly mode: "fixed"; readonly plan: AudioChunkPlanInput }
-    | { readonly mode: "vad"; readonly createScorer?: VadScorerFactory }
+    | { readonly mode: "vad"; readonly createScorer?: VadScorerFactory; readonly mergeShortChunks?: boolean }
     | {
         readonly mode: "adaptive-vad";
         readonly plan: AudioChunkPlanInput;
@@ -67,6 +70,7 @@ export interface StreamAsrAudioChunksResult {
 }
 
 const SAMPLE_RATE = VAD_SAMPLE_RATE;
+const MERGE_GAP_SAMPLES = 0.8 * SAMPLE_RATE;
 const SOFT_CUT_LOOKBACK_SEC = 8;
 const SOFT_CUT_WINDOW_SEC = 0.28;
 const SOFT_CUT_STEP_SEC = 0.02;
@@ -372,7 +376,7 @@ class AsrAudioStream {
     return false;
   }
 
-  async emit(pcm: Float32Array, spec: Omit<ChunkSpec, "index">): Promise<WavChunk> {
+  async emit(pcm: Float32Array, spec: Omit<ChunkSpec, "index"> & Pick<WavChunk, "speechRanges">): Promise<WavChunk> {
     const index = this.emittedChunks;
     this.emittedChunks += 1;
     const chunk: WavChunk = this.skipWavEncode
@@ -493,7 +497,7 @@ interface HighEnergyGapFallback {
   getRetainedStartSample(): number;
 }
 
-function createHighEnergyGapFallback(startSample: number): HighEnergyGapFallback {
+function createHighEnergyGapFallback(startSample: number, mergeShortChunks: boolean): HighEnergyGapFallback {
   const frameSec = VAD_FRAME_SAMPLES / SAMPLE_RATE;
   const toFrames = (sec: number): number => Math.max(1, Math.round(sec / frameSec));
   const minActiveStartFrames = toFrames(VAD_GAP_MIN_ACTIVE_START_SEC);
@@ -501,8 +505,8 @@ function createHighEnergyGapFallback(startSample: number): HighEnergyGapFallback
   const padFrames = toFrames(VAD_GAP_PAD_SEC);
   const minEmitFrames = toFrames(VAD_GAP_MIN_EMIT_SEC);
   const continuationTailMinFrames = toFrames(VAD_GAP_CONTINUATION_TAIL_MIN_SEC);
-  const searchStartFrames = toFrames(VAD_GAP_CHUNK_SEARCH_START_SEC);
-  const maxChunkFrames = Math.floor(VAD_GAP_CHUNK_MAX_SEC / frameSec);
+  const searchStartFrames = toFrames(mergeShortChunks ? VAD_TARGET_MAX_SEC : VAD_GAP_CHUNK_SEARCH_START_SEC);
+  const maxChunkFrames = Math.floor((mergeShortChunks ? VAD_HARD_MAX_SEC : VAD_GAP_CHUNK_MAX_SEC) / frameSec);
 
   const rmsRing: number[] = [];
   let rmsBaseFrame = 0;
@@ -736,7 +740,8 @@ function createHighEnergyGapFallback(startSample: number): HighEnergyGapFallback
 async function runVadStage(
   stream: AsrAudioStream,
   createScorer: VadScorerFactory | undefined,
-  startSample: number
+  startSample: number,
+  mergeShortChunks: boolean
 ): Promise<VadFrameScorer["kind"]> {
   const { buffer } = stream;
   const scorer = createScorer ? await createScorer() : createEnergyVadScorer();
@@ -744,19 +749,48 @@ async function runVadStage(
     { sampleRate: SAMPLE_RATE, frameSamples: VAD_FRAME_SAMPLES },
     startSample
   );
-  const gapFallback = scorer.kind !== "energy" ? createHighEnergyGapFallback(startSample) : null;
+  const gapFallback = scorer.kind !== "energy" ? createHighEnergyGapFallback(startSample, mergeShortChunks) : null;
   buffer.dropBefore(startSample);
   let scoredUpToSample = startSample;
   let totalFrames = 0;
 
-  const emitGapSegments = async (segments: GapFallbackSegment[]): Promise<void> => {
-    for (const seg of segments) {
-      const pcm = buffer.slice(seg.startSample, seg.endSample);
-      if (pcm.length === 0) {
-        continue;
-      }
-      await stream.emit(pcm, { startSec: seg.startSec, durationSec: seg.durationSec, overlapLeadSec: 0 });
+  let pending: GapFallbackSegment[] = [];
+  const flushPending = async (): Promise<void> => {
+    const first = pending[0];
+    const last = pending.at(-1);
+    if (!first || !last) return;
+    const pcm = buffer.slice(first.startSample, last.endSample);
+    const ranges = pending;
+    pending = [];
+    if (pcm.length > 0) {
+      await stream.emit(pcm, {
+        startSec: first.startSec,
+        durationSec: ranges.length === 1 ? first.durationSec : pcm.length / SAMPLE_RATE,
+        overlapLeadSec: 0,
+        ...(ranges.length > 1 ? { speechRanges: ranges } : {})
+      });
     }
+  };
+
+  const queueSegment = async (seg: GapFallbackSegment): Promise<void> => {
+    const first = pending[0];
+    const last = pending.at(-1);
+    if (
+      first && last &&
+      (seg.startSample - last.endSample > MERGE_GAP_SAMPLES ||
+        seg.endSample - first.startSample > VAD_HARD_MAX_SEC * SAMPLE_RATE)
+    ) {
+      await flushPending();
+    }
+    const start = pending[0]?.startSample ?? seg.startSample;
+    pending.push(seg);
+    if (!mergeShortChunks || stream.emittedChunks === 0 || seg.endSample - start >= VAD_TARGET_MAX_SEC * SAMPLE_RATE) {
+      await flushPending();
+    }
+  };
+
+  const emitGapSegments = async (segments: GapFallbackSegment[]): Promise<void> => {
+    for (const seg of segments) await queueSegment(seg);
   };
 
   const emitSegments = async (segments: VadSpeechSegment[], maxSample?: number): Promise<void> => {
@@ -764,27 +798,21 @@ async function runVadStage(
       if (gapFallback) {
         await emitGapSegments(gapFallback.flushBefore(seg.startFrame, maxSample));
       }
-      const pcm = buffer.slice(seg.startSample, seg.endSample);
-      if (pcm.length > 0) {
-        await stream.emit(pcm, { startSec: seg.startSec, durationSec: seg.durationSec, overlapLeadSec: 0 });
-      }
+      await queueSegment(seg);
       gapFallback?.markCoveredUpTo(seg.endFrame);
     }
   };
 
-  const advanceGapToSafeBoundary = async (): Promise<void> => {
-    if (!gapFallback) {
-      return;
-    }
-    const retainedStart = segmenter.getRetainedStartSample();
-    const safeFrame = Math.max(0, Math.floor((retainedStart - startSample) / VAD_FRAME_SAMPLES));
-    await emitGapSegments(gapFallback.advanceTo(safeFrame));
-  };
-
-  const dropConsumedBuffer = (): void => {
+  const advanceVadBuffer = async (): Promise<void> => {
     const segRetained = segmenter.getRetainedStartSample();
-    const gapRetained = gapFallback ? gapFallback.getRetainedStartSample() : segRetained;
-    buffer.dropBefore(Math.min(segRetained, gapRetained, scoredUpToSample));
+    if (gapFallback) {
+      const safeFrame = Math.max(0, Math.floor((segRetained - startSample) / VAD_FRAME_SAMPLES));
+      await emitGapSegments(gapFallback.advanceTo(safeFrame));
+    }
+    const retained = Math.min(segRetained, gapFallback?.getRetainedStartSample() ?? segRetained, scoredUpToSample);
+    const last = pending.at(-1);
+    if (last && retained - last.endSample > MERGE_GAP_SAMPLES) await flushPending();
+    buffer.dropBefore(Math.min(pending[0]?.startSample ?? retained, retained));
   };
 
   const frameBuf = new Float32Array(VAD_FRAME_SAMPLES);
@@ -799,8 +827,7 @@ async function runVadStage(
         totalFrames += 1;
         gapFallback?.recordFrameRms(computeCenteredFrameRms(frameBuf));
         await emitSegments(segmenter.pushFrame(await scorer.scoreFrame(frameBuf)));
-        await advanceGapToSafeBoundary();
-        dropConsumedBuffer();
+        await advanceVadBuffer();
         framesSinceYield += 1;
         if (framesSinceYield >= VAD_YIELD_FRAME_INTERVAL) {
           framesSinceYield = 0;
@@ -824,12 +851,13 @@ async function runVadStage(
       totalFrames += 1;
       gapFallback?.recordFrameRms(computeCenteredFrameRms(tailSlice));
       await emitSegments(segmenter.pushFrame(await scorer.scoreFrame(tailFrame)), buffer.end);
-      await advanceGapToSafeBoundary();
+      await advanceVadBuffer();
     }
     await emitSegments(segmenter.flush(buffer.end), buffer.end);
     if (gapFallback) {
       await emitGapSegments(gapFallback.flushAll(totalFrames, buffer.end));
     }
+    await flushPending();
   } finally {
     await scorer.dispose();
   }
@@ -844,14 +872,14 @@ export async function streamAsrAudioChunks(
   let vadBackend: VadFrameScorer["kind"] | null = null;
   try {
     if (options.mode === "vad") {
-      vadBackend = await runVadStage(stream, options.createScorer, 0);
+      vadBackend = await runVadStage(stream, options.createScorer, 0, options.mergeShortChunks === true);
     } else {
       const plan = resolveChunkPlan(options.plan);
       const onFirstChunkProbe =
         options.mode === "adaptive-vad" && plan.chunkSeconds > 0 ? options.onFirstChunkProbe : null;
       const vadStartSample = await runSoftCutStage(stream, plan, onFirstChunkProbe);
       if (vadStartSample !== null && options.mode === "adaptive-vad") {
-        vadBackend = await runVadStage(stream, options.createScorer, vadStartSample);
+        vadBackend = await runVadStage(stream, options.createScorer, vadStartSample, false);
       } else if (!onFirstChunkProbe) {
         const durationSec = stream.buffer.end / SAMPLE_RATE;
         if (stream.peak < SILENT_PEAK_THRESHOLD && durationSec > 0) {

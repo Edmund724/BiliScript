@@ -116,9 +116,14 @@ export function isBuiltinOfflineAsrProvider(
   );
 }
 
-const KNOWN_TIMESTAMPLESS_ASR_MODELS: ReadonlySet<string> = new Set([
-  SILICONFLOW_SENSEVOICE_MODEL_ID.toLowerCase()
-]);
+function isSenseVoiceModel(model: unknown): boolean {
+  return typeof model === "string" && model.trim().toLowerCase() === SILICONFLOW_SENSEVOICE_MODEL_ID.toLowerCase();
+}
+
+export function isSiliconFlowSenseVoice(provider: AsrProvider): boolean {
+  return provider.type === "openai-transcriptions" && isSenseVoiceModel(provider.model) &&
+    isSiliconFlowAsrProvider(provider);
+}
 
 export function isKnownTimestamplessAsrModel(
   provider: { type?: unknown; presetId?: unknown; model?: unknown } | null | undefined
@@ -127,8 +132,7 @@ export function isKnownTimestamplessAsrModel(
   if (isDeepSeekAsrProvider(provider)) {
     return true;
   }
-  const model = typeof provider.model === "string" ? provider.model.trim().toLowerCase() : "";
-  return Boolean(model) && KNOWN_TIMESTAMPLESS_ASR_MODELS.has(model);
+  return isSenseVoiceModel(provider.model);
 }
 
 export function shouldProbeCloudTimestamps(

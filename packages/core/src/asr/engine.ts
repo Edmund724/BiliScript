@@ -3,6 +3,7 @@ import { getErrorMessage, isRetryableNetworkError, retryAsync } from "../shared/
 import { logWarn } from "../shared/logging.js";
 import { sleep } from "../shared/utils.js";
 import { ASR_CONCURRENCY } from "./asr-provider-normalize.js";
+import type { VadSpeechSegment } from "./vad-segmenter.js";
 import {
   ASR_MAX_PENDING_CHUNKS,
   type TranscriptSegment,
@@ -15,6 +16,10 @@ export const DEFAULT_RETRY_DELAY_MS = 500;
 export const VAD_CLOUD_CONCURRENCY = 8;
 export const VAD_CLOUD_REQUEST_INTERVAL_MS = 50;
 export const VAD_CLOUD_RETRIES = 3;
+export const SILICONFLOW_SENSEVOICE_SCHEDULING = {
+  concurrency: VAD_CLOUD_CONCURRENCY,
+  adaptiveRateLimit: "retry-only"
+} as const;
 export const RATE_LIMIT_INITIAL_BACKOFF_MS = 1000;
 export const RATE_LIMIT_MAX_BACKOFF_MS = 16000;
 
@@ -29,6 +34,7 @@ export interface TranscribeChunk {
   overlapLeadSec?: number;
   wavBlob: Blob;
   pcm16k?: Float32Array;
+  speechRanges?: readonly Pick<VadSpeechSegment, "startSample" | "endSample">[];
 }
 
 export type TranscribeFn = (
@@ -68,7 +74,7 @@ export interface TranscriptionEngineOptions {
   retries?: number;
   retryDelayMs?: number;
   requestIntervalMs?: number;
-  adaptiveRateLimit?: boolean;
+  adaptiveRateLimit?: boolean | "retry-only";
   rateLimitInitialBackoffMs?: number;
   rateLimitMaxBackoffMs?: number;
   sleepFor?: (ms: number) => Promise<void>;
@@ -167,7 +173,7 @@ export function createTranscriptionEngine({
   const maxPending = Number(maxPendingChunks) > 0 ? Math.floor(Number(maxPendingChunks)) : Infinity;
   let activeRetries = Math.max(0, Math.floor(Number(retries) || 0));
   let activeIntervalMs = Math.max(0, Number(requestIntervalMs) || 0);
-  let activeAdaptiveRateLimit = Boolean(adaptiveRateLimit);
+  let activeAdaptiveRateLimit = adaptiveRateLimit;
   const initialBackoffMs = Math.max(10, Number(rateLimitInitialBackoffMs) || RATE_LIMIT_INITIAL_BACKOFF_MS);
   const maxBackoffMs = Math.max(initialBackoffMs, Number(rateLimitMaxBackoffMs) || RATE_LIMIT_MAX_BACKOFF_MS);
 
@@ -312,7 +318,6 @@ export function createTranscriptionEngine({
         const errRecord = isNonNullObject(error) ? error : null;
         const retryable = isRetryableNetworkError(error) || errRecord?.retryable === true;
         if (rateLimited && activeAdaptiveRateLimit) {
-          activeLimit = 1;
           const expDelay = Math.min(maxBackoffMs, initialBackoffMs * Math.pow(2, rateLimitHits));
           const headerDelay = readRetryAfterMs(error);
           const backoffMs =
@@ -320,6 +325,12 @@ export function createTranscriptionEngine({
               ? Math.min(maxBackoffMs, Math.max(initialBackoffMs, headerDelay))
               : expDelay;
           rateLimitHits += 1;
+          if (activeAdaptiveRateLimit === "retry-only") {
+            if (attempt >= maxAttempts || aborted()) throw error;
+            await sleepFor(backoffMs);
+            continue;
+          }
+          activeLimit = 1;
           const targetUntil = effectiveNow() + backoffMs;
           rateLimitCooldownUntilMs = Math.max(rateLimitCooldownUntilMs, targetUntil);
           onRateLimitDowngrade?.({

@@ -26,8 +26,10 @@ import type {
 } from "../asr/protocol.js";
 import { buildChunkPlan, encodeWav } from "@biliscript/core/asr/chunker";
 import { classifyAsrFailure } from "@biliscript/core/asr/failure-kind";
+import { alignVadTranscript } from "@biliscript/core/asr/pipeline";
 import {
   createTranscriptionEngine,
+  SILICONFLOW_SENSEVOICE_SCHEDULING,
   VAD_CLOUD_CONCURRENCY,
   VAD_CLOUD_REQUEST_INTERVAL_MS,
   VAD_CLOUD_RETRIES
@@ -59,6 +61,7 @@ import { logWarn } from "@biliscript/core/shared/logging";
 import {
   isAsrProviderType,
   isKnownTimestamplessAsrModel,
+  isSiliconFlowSenseVoice,
   resolveActiveAsrProviderId,
   resolveAsrConcurrency,
   shouldProbeCloudTimestamps,
@@ -499,9 +502,16 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       };
 
       const baseConcurrency = resolveAsrConcurrency(provider);
-      const initialConcurrency = directVadMode
-        ? Math.min(baseConcurrency, VAD_CLOUD_CONCURRENCY)
-        : baseConcurrency;
+      const senseVoice = isSiliconFlowSenseVoice(provider);
+      const defaultVadScheduling = {
+        concurrency: Math.min(baseConcurrency, VAD_CLOUD_CONCURRENCY),
+        requestIntervalMs: VAD_CLOUD_REQUEST_INTERVAL_MS,
+        adaptiveRateLimit: true,
+        retries: VAD_CLOUD_RETRIES
+      };
+      const vadScheduling = senseVoice
+        ? { ...SILICONFLOW_SENSEVOICE_SCHEDULING, retries: VAD_CLOUD_RETRIES }
+        : defaultVadScheduling;
 
       const engine = createTranscriptionEngine({
         transcribe: async (chunk, { onProgress }) => {
@@ -557,14 +567,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
           }
         },
         isAborted: () => aborted || abortState.fatal,
-        concurrency: initialConcurrency,
-        ...(directVadMode
-          ? {
-              requestIntervalMs: VAD_CLOUD_REQUEST_INTERVAL_MS,
-              adaptiveRateLimit: true,
-              retries: VAD_CLOUD_RETRIES
-            }
-          : {}),
+        ...(directVadMode ? vadScheduling : { concurrency: baseConcurrency }),
         ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
         offlineEngine
           ? { retries: 0 }
@@ -588,7 +591,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
             startSec: chunk.startSec,
             durationSec,
             overlapLeadSec: chunk.overlapLeadSec ?? 0,
-            result: rawAdapterResult
+            result: alignVadTranscript(rawAdapterResult, chunk.speechRanges)
           });
         },
         onProgress: (text) => {
@@ -670,7 +673,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
         }
         const stream = await streamAsrAudioChunks(segmentSource(), {
           ...(directVadMode
-            ? { mode: "vad", createScorer: createVadScorer }
+            ? { mode: "vad", createScorer: createVadScorer, mergeShortChunks: senseVoice }
             : probeVadMode
               ? {
                   mode: "adaptive-vad",
@@ -685,12 +688,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
                       return false;
                     }
                     vadModeActive = true;
-                    engine.setAdaptiveMode({
-                      concurrency: Math.min(baseConcurrency, VAD_CLOUD_CONCURRENCY),
-                      requestIntervalMs: VAD_CLOUD_REQUEST_INTERVAL_MS,
-                      adaptiveRateLimit: true,
-                      retries: VAD_CLOUD_RETRIES
-                    });
+                    engine.setAdaptiveMode(defaultVadScheduling);
                     safePostMessage(port, {
                       type: ASR_MSG_PROGRESS,
                       text: `已切换 ${VAD_TIMESTAMP_HINT_LABEL}…`

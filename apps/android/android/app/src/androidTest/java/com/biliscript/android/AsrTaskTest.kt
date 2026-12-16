@@ -49,6 +49,7 @@ internal class AsrServer : EventListener() {
     val resumeOpen = CountDownLatch(1)
     private val cancelled = CountDownLatch(1)
     private val sequence = AtomicInteger()
+    private val senseVoiceUploads = CountDownLatch(8)
     var pauseHost: String? = null
     val requestsBeforePause = AtomicInteger()
     var seconds = 3
@@ -97,6 +98,10 @@ internal class AsrServer : EventListener() {
             else -> reply(404)
         }
         "aisubtitle.hdslb.com" -> json("""{"body":[{"from":0,"to":3,"content":"原生字幕"}]}""")
+        "api.siliconflow.cn" -> {
+            senseVoiceUploads.countDown()
+            if (senseVoiceUploads.await(30, TimeUnit.SECONDS)) transcribe() else reply(400)
+        }
         "asr.cloud.tencent.com", "api.groq.com", "openrouter.ai" -> transcribe()
         else -> {
             downloads += url.encodedPath
@@ -118,7 +123,7 @@ internal class AsrServer : EventListener() {
                 val input = JSONObject(body.readUtf8()).getJSONObject("input_audio")
                 Buffer().write(Base64.decode(input.getString("data"), Base64.DEFAULT))
             }
-            "api.groq.com" -> body.apply { skip(indexOf("RIFF".encodeUtf8())) }
+            "api.groq.com", "api.siliconflow.cn" -> body.apply { skip(indexOf("RIFF".encodeUtf8())) }
             else -> body
         }
         val header = wav.readByteArray(44)
@@ -151,7 +156,8 @@ internal suspend fun ReaderHost.configureAsr() {
         [
           {"id":"tencent","presetId":"tencent-asr","model":"16k_zh","apiKey":${JSONObject.quote(tencent.toString())}},
           {"id":"groq","presetId":"groq-whisper","model":"whisper-large-v3","apiKey":"test-only"},
-          {"id":"router","presetId":"openrouter-asr","supportsTimestamps":false,"apiKey":"test-only"}
+          {"id":"router","presetId":"openrouter-asr","supportsTimestamps":false,"apiKey":"test-only"},
+          {"id":"sensevoice","presetId":"siliconflow-sensevoice","model":"FunAudioLLM/SenseVoiceSmall","apiKey":"test-only"}
         ]
     """)
     dispatch("saveProviders", JSONArray().put("asr").put(providers))
@@ -238,7 +244,7 @@ class AsrTaskTest {
         assertTrue(timeline.zipWithNext().all { (a, b) -> a.getDouble("to") - b.getDouble("from") < 1.0 / 16_000 })
         assertEquals(firstStart, items.getJSONObject(0).getDouble("from"), 0.05)
         // VAD 会裁掉夹具末尾的 0.7 秒静音。
-        val tolerance = if (provider == "router") 0.8 else 0.002
+        val tolerance = if (provider == "router" || provider == "sensevoice") 0.8 else 0.002
         assertEquals(expectedSeconds, items.getJSONObject(items.length() - 1).getDouble("to"), tolerance)
         assertEquals(items.toString(), JSONObject(loadSubtitles(CLIP)).getJSONArray("body").toString())
         val reopened = JSONObject(open(VIDEO).json).getJSONObject("snapshot")
@@ -252,6 +258,14 @@ class AsrTaskTest {
         server.seconds = 601
         transcribe("tencent", 601.6, 0.25)
         assertEquals(601.6, server.uploads.sum(), 0.001)
+    }
+
+    @Test
+    fun senseVoiceUploadsEightChunksConcurrentlyAndMergesShortSpeech() = exercise {
+        server.seconds = 96
+        transcribe("sensevoice", 96.0, 0.0)
+        assertTrue(server.uploads.size < 30)
+        assertTrue(server.uploads.all { it <= 12.0 })
     }
 
     @Test

@@ -1,11 +1,13 @@
 import { sleepWithAbort } from "@biliscript/core/ai/index-translate";
 import type { AiContext } from "@biliscript/core/ai/types";
 import {
+  SILICONFLOW_SENSEVOICE_SCHEDULING,
   TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE,
   createCloudAsrTranscriber,
   createHeadlessAsrPreviewSessionController,
   isKnownTimestamplessAsrModel,
   isOpenRouterAsrProvider,
+  isSiliconFlowSenseVoice,
   normalizeTencentFlashExhaustedMonth,
   readAsrFailureSummary,
   resolveAsrConcurrency,
@@ -141,6 +143,9 @@ export async function runAndroidAsr(
     const urls = await getAudioUrls(clip, http, signal);
     signal.throwIfAborted();
     const preview = createPreview(task, storage, signal, language, clip.videoDuration ?? 0, segmentation);
+    const scheduling = isSiliconFlowSenseVoice(provider)
+      ? SILICONFLOW_SENSEVOICE_SCHEDULING
+      : { concurrency: Math.min(2, resolveAsrConcurrency(provider)), adaptiveRateLimit: true };
     const body = await runHeadlessAsrPipeline({
       audioDecode: androidAudioDecode,
       source: { kind: "url", urls, signal },
@@ -154,10 +159,10 @@ export async function runAndroidAsr(
         isOpenRouterAsrProvider(provider)
           ? "vad"
           : "fixed",
-      concurrency: Math.min(2, resolveAsrConcurrency(provider)),
+      concurrency: scheduling.concurrency,
       engineOptions: {
         maxPendingChunks: 1,
-        adaptiveRateLimit: true,
+        adaptiveRateLimit: scheduling.adaptiveRateLimit,
         sleepFor: ms => sleepWithAbort(ms, signal).catch(error => {
           if (!signal.aborted) throw error;
         }),

@@ -25,6 +25,7 @@ import {
   isRateLimitError,
   type TranscribeChunk
 } from "@biliscript/core/asr/engine";
+import { runHeadlessAsrPipeline } from "@biliscript/core/asr/pipeline";
 import {
   formatAsrTimeRange,
   formatFailedChunkRanges,
@@ -201,6 +202,50 @@ describe("无时间戳云端 ASR 预设标注与归一化（#141）", () => {
         model: "XingChenAGI/XingChenASR-V3.2"
       })
     ).toBe(SILICONFLOW_PAID_BADGE_LABEL);
+  });
+});
+
+describe("硅基流动 SenseVoice 短片合并与时间轴", () => {
+  async function* speechWithPauses(onFirstPause: () => void) {
+    const speech = makeSpeechPcm(4.096);
+    const pause = new Float32Array(1.024 * VAD_SAMPLE_RATE);
+    for (const pcm of [pause, speech, pause]) yield { segment: new Uint8Array(pcm.buffer) };
+    onFirstPause();
+    for (const pcm of [speech, pause, speech, pause, pause, speech]) yield { segment: new Uint8Array(pcm.buffer) };
+  }
+
+  it("首片直发，后续合并相邻语音，插值跨过句间静音，长停顿后保留尾片", async () => {
+    const uploads: number[] = [];
+    const transcribe = vi.fn()
+      .mockResolvedValueOnce({ text: "这是开头。" })
+      .mockResolvedValueOnce({ text: "这是前句。这是后句。" })
+      .mockResolvedValueOnce({ text: "这是结尾。" });
+    const items = await runHeadlessAsrPipeline({
+      source: { kind: "url", urls: ["https://audio.example.com/clip"] },
+      audioDecode: {
+        targetSampleRate: VAD_SAMPLE_RATE,
+        openAudioSource: () => speechWithPauses(() => expect(uploads).toHaveLength(1)),
+        createAudioDecoder: () => ({
+          decode: async bytes => new Float32Array(bytes.buffer),
+          close() {}
+        })
+      },
+      provider: {
+        id: "sf", presetId: SILICONFLOW_ASR_PRESET_ID, name: "SiliconFlow",
+        baseUrl: "https://api.siliconflow.cn/v1", type: "openai-transcriptions",
+        model: SILICONFLOW_SENSEVOICE_MODEL_ID, enabled: true, supportsTimestamps: false, apiKey: "test-only"
+      },
+      vadMode: "vad",
+      transcribe: args => {
+        uploads.push((args.wavBlob.size - 44) / (2 * VAD_SAMPLE_RATE));
+        return transcribe();
+      }
+    });
+    expect(uploads).toEqual([4.352, 9.472, 4.224]);
+    expect(items.map(item => item.content)).toEqual(["这是开头。", "这是前句。", "这是后句。", "这是结尾。"]);
+    expect(items[1]?.to).toBeCloseTo(10.368, 4);
+    expect(items[2]?.from).toBeCloseTo(11.136, 4);
+    expect(items[3]?.to).toBeCloseTo(21.504, 4);
   });
 });
 

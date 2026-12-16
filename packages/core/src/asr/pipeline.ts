@@ -13,10 +13,10 @@ import {
   joinSubtitleText,
   splitTextIntoSentences as splitPunctuatedSentences
 } from "../subtitle/text-classification.js";
-import { resolveAsrConcurrency, type AsrProvider } from "./asr-provider-normalize.js";
+import { isSiliconFlowSenseVoice, resolveAsrConcurrency, type AsrProvider } from "./asr-provider-normalize.js";
 import { buildChunkPlan, type AudioChunkPlan, type AudioChunkPlanInput } from "./chunker.js";
 import type { VadFrameScorer } from "./energy-vad.js";
-import { createTranscriptionEngine, type TranscriptionEngineOptions } from "./engine.js";
+import { createTranscriptionEngine, type TranscribeChunk, type TranscriptionEngineOptions } from "./engine.js";
 import { classifyAsrFailure } from "./failure-kind.js";
 import {
   ASR_MSG_CHUNK_PLAN,
@@ -36,7 +36,8 @@ import {
   type TranscriptWord,
   type TranscriptionResult
 } from "./protocol.js";
-import { streamAsrAudioChunks, type WavChunk } from "./vad-pipeline.js";
+import { isTimestamplessTextResult, streamAsrAudioChunks, type WavChunk } from "./vad-pipeline.js";
+import { VAD_SAMPLE_RATE } from "./vad-segmenter.js";
 
 const STRIP_NORM_RE = /[\s\p{P}\p{S}]/u;
 const ASCII_WORD_CHAR_RE = /^[a-z0-9]$/;
@@ -156,6 +157,39 @@ export function interpolateSentenceTimestamps({
   }
 
   return out;
+}
+
+export function alignVadTranscript(
+  result: TranscriptionResult,
+  ranges: TranscribeChunk["speechRanges"]
+): TranscriptionResult {
+  if (!ranges || !isTimestamplessTextResult(result)) return result;
+  const first = ranges[0];
+  const last = ranges.at(-1);
+  if (!first || !last) return result;
+  const sentences = splitTextIntoSentences(result.text);
+  if (sentences.length < 2) return result;
+
+  const speechSamples = ranges.reduce((sum, range) => sum + range.endSample - range.startSample, 0);
+  const toChunkTime = (seconds: number, isStart: boolean): number => {
+    let remaining = Math.round(seconds * VAD_SAMPLE_RATE);
+    for (const range of ranges) {
+      const length = range.endSample - range.startSample;
+      if (remaining < length || (remaining === length && !isStart)) {
+        return (range.startSample - first.startSample + remaining) / VAD_SAMPLE_RATE;
+      }
+      remaining -= length;
+    }
+    return (last.endSample - first.startSample) / VAD_SAMPLE_RATE;
+  };
+  const segments = interpolateSentenceTimestamps({
+    sentences, startSec: 0, durationSec: speechSamples / VAD_SAMPLE_RATE
+  }).map(({ from, to, content }) => ({
+    start: toChunkTime(from, true),
+    end: toChunkTime(to, false),
+    text: content
+  }));
+  return { ...result, segments };
 }
 
 function clampChunkTime(startSec: number, relSec: number, chunkDur: number): number {
@@ -1579,7 +1613,7 @@ export async function runHeadlessAsrPipeline(
         startSec: chunk.startSec,
         durationSec: chunk.durationSec,
         ...(chunk.overlapLeadSec !== undefined ? { overlapLeadSec: chunk.overlapLeadSec } : {}),
-        result
+        result: alignVadTranscript(result, chunk.speechRanges)
       };
       results.push(record);
       if (progressiveMerger) {
@@ -1645,6 +1679,7 @@ export async function runHeadlessAsrPipeline(
         ? await streamAsrAudioChunks(rawChunks, {
             ...commonStreamOpts,
             mode: "vad",
+            mergeShortChunks: isSiliconFlowSenseVoice(provider),
             ...(args.createVadScorer ? { createScorer: args.createVadScorer } : {})
           })
         : await streamAsrAudioChunks(rawChunks, {
