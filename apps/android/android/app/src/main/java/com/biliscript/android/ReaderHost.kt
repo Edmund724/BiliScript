@@ -90,6 +90,7 @@ internal class ReaderHost(
     private val jobs = SupervisorJob()
     private val scope = CoroutineScope(jobs + Dispatchers.Default)
     private val asrTasks = ConcurrentHashMap<String, AsrTask>()
+    private val asrRuntimes = AsrTask.runtimes(application, storage)
     private var closed = false
     private val runtime = CoreRuntime(application, storage) {
         http.bind(this)
@@ -112,7 +113,7 @@ internal class ReaderHost(
     val events = updates.asSharedFlow()
 
     init {
-        registerMobileCommands(application, storage, current, ::evaluate)
+        registerMobileCommands(application, storage, current) { expression, message -> evaluate(expression, message) }
         registerHistoryCommands(runtimeAccess, current, ::evaluate)
         registerAuthCommands()
         register("startTask") { args ->
@@ -257,7 +258,7 @@ internal class ReaderHost(
             request.put(name, option)
         }
         val clip = eligibleSnapshot().getJSONObject("clip")
-        val running = AsrTask(application, storage, http.fork(), scope, request, clip)
+        val running = AsrTask(application, storage, http.fork(), asrRuntimes, scope, request, clip)
         return keepAlive.submit(task, clip, running::cancel) { lease ->
             // 转写使用独立引擎，登记和停止不应等待其他视频的网络请求。
             synchronized(asrTasks) {
@@ -317,8 +318,8 @@ internal class ReaderHost(
         }
     }
 
-    private suspend fun evaluate(expression: String, message: String): String = try {
-        runtime.evaluate(expression)
+    private suspend fun evaluate(expression: String, message: String, json: String? = null): String = try {
+        runtime.evaluate(expression, json)
     } catch (cancelled: CancellationException) {
         current.value = null
         throw cancelled
@@ -340,6 +341,7 @@ internal class ReaderHost(
             jobs.cancelAndJoin()
             asrTasks.clear()
             try {
+                asrRuntimes.close()
                 runtime.close()
             } finally {
                 storage.close()

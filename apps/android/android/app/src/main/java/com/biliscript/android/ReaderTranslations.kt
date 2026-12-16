@@ -22,15 +22,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class ReaderTranslations(
-    private val context: Context,
+    context: Context,
     private val http: NativeHttp,
     private val runtimeAccess: Mutex,
     private val current: MutableStateFlow<ReaderEvent?>,
-    private val evaluate: suspend (String, String) -> String,
+    private val evaluate: suspend (String, String, String) -> String,
     private val publish: suspend (ReaderEvent) -> Unit
 ) {
     private class Task(val clipKey: String, val id: String, val source: JSONObject, val network: NativeHttp) {
         val preview = JSONArray()
+        val cues = Channel<String>(Channel.UNLIMITED)
         lateinit var job: Job
         fun event(type: String) = JSONObject()
             .put("clipKey", clipKey).put("requestId", id).put("type", type)
@@ -40,6 +41,13 @@ internal class ReaderTranslations(
     private val scope = CoroutineScope(lifetime + Dispatchers.Default)
     private val active = ConcurrentHashMap<String, Task>()
     private val worker = Mutex()
+    private val runtimes = TaskRuntimes<Task>(context, null) { current ->
+        NativeHttp.bind(this) { current().network }
+        function("__translationCue") { args ->
+            current().cues.trySend(args.single() as String)
+            Unit
+        }
+    }
 
     suspend fun start(input: JSONObject): String = runtimeAccess.withLock {
         require(input.optString("kind") == "translation") { "当前版本仅支持双语字幕翻译。" }
@@ -51,8 +59,8 @@ internal class ReaderTranslations(
         check(!active.containsKey(key)) { "视频正在翻译，请等待完成或先停止翻译。" }
         val args = JSONArray().put(key).put(input.opt("trackId")).put(target)
         val source = evaluate(
-            "biliscriptCore.reader.prepareTranslation(...$args).then(JSON.stringify)",
-            "无法准备翻译，请检查字幕轨、目标语言和翻译平台设置。"
+            "biliscriptCore.reader.prepareTranslation(...JSON.parse(__winterInput())).then(JSON.stringify)",
+            "无法准备翻译，请检查字幕轨、目标语言和翻译平台设置。", args.toString()
         )
         val task = Task(key, id, JSONObject(source), http.fork())
         active[key] = task
@@ -104,8 +112,8 @@ internal class ReaderTranslations(
                 val args = JSONArray().put(task.clipKey).put(result)
                 try {
                     evaluate(
-                        "biliscriptCore.reader.finishTranslation(...$args).then(() => 'null')",
-                        "无法保存译文，请检查设备存储空间。"
+                        "biliscriptCore.reader.finishTranslation(...JSON.parse(__winterInput())).then(() => 'null')",
+                        "无法保存译文，请检查设备存储空间。", args.toString()
                     )
                 } catch (_: Exception) {
                     terminal.put("type", "failed").put("error", "无法保存译文，请检查设备存储空间后重试。")
@@ -127,16 +135,8 @@ internal class ReaderTranslations(
 
     // QuickJS 会等所有异步绑定完成。独立上下文让切换视频和设置读写不必等整轨翻译。
     private suspend fun translate(task: Task): JSONObject = coroutineScope {
-        val cues = Channel<String>(Channel.UNLIMITED)
-        val runtime = CoreRuntime(context) {
-            task.network.bind(this)
-            function("__translationCue") { args ->
-                cues.trySend(args.single() as String)
-                Unit
-            }
-        }
         val stream = launch {
-            for (raw in cues) {
+            for (raw in task.cues) {
                 val item = JSONObject(raw)
                 val index = synchronized(task.preview) { task.preview.put(item).length() - 1 }
                 publish(ReaderEvent(task.event("translation-delta")
@@ -144,13 +144,13 @@ internal class ReaderTranslations(
             }
         }
         try {
-            val result = runtime.evaluate(
-                "biliscriptCore.translate(biliscriptCore.http, ${task.source}).then(JSON.stringify)"
+            val result = runtimes.evaluate(
+                task, "biliscriptCore.translate(biliscriptCore.http, JSON.parse(__winterInput())).then(JSON.stringify)",
+                task.source.toString()
             )
             JSONObject(result)
         } finally {
-            cues.close()
-            runtime.close()
+            task.cues.close()
             stream.join()
         }
     }
@@ -158,5 +158,6 @@ internal class ReaderTranslations(
     suspend fun close() {
         active.values.forEach { it.network.close() }
         lifetime.cancelAndJoin()
+        runtimes.close()
     }
 }

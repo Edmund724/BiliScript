@@ -121,37 +121,42 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
     fun openAudio(exchange: HttpExchange, url: String): Response =
         network.open(exchange, JSONObject().put("url", url), null, audio = true)
 
-    fun bind(js: QuickJs) {
-        js.function("__httpTakeLocalFailure") { localConnectionFailed.getAndSet(false) }
-        js.function("__httpLocalNotice") { args -> localNetworkNotice(args.single() as String) }
-        js.function("__httpReserve") { reserve() }
-        js.asyncFunction("__httpOpen") { args ->
-            withExchange(args[0] as String) { exchange ->
-                val options = JSONObject(args[1] as String)
-                val bytes = when (val body = args[2]) {
-                    null -> null
-                    is UByteArray -> body.asByteArray()
-                    is ByteArray -> body
-                    else -> throw IllegalArgumentException()
-                }
-                network.prepareRequest(options)
-                if (exchange.cancelled) throw IOException()
-                try {
-                    exchange.open(network, options, bytes)
-                } catch (error: IOException) {
-                    if (!exchange.localConnectionFailed) throw error
-                    null
-                } finally {
-                    if (!exchange.cancelled) localConnectionFailed.set(exchange.localConnectionFailed)
+    fun bind(js: QuickJs) = Companion.bind(js) { this }
+
+    companion object {
+        fun bind(js: QuickJs, current: () -> NativeHttp) {
+            js.function("__httpTakeLocalFailure") { current().localConnectionFailed.getAndSet(false) }
+            js.function("__httpLocalNotice") { args -> localNetworkNotice(args.single() as String) }
+            js.function("__httpReserve") { current().reserve() }
+            js.asyncFunction("__httpOpen") { args ->
+                val http = current()
+                http.withExchange(args[0] as String) { exchange ->
+                    val options = JSONObject(args[1] as String)
+                    val bytes = when (val body = args[2]) {
+                        null -> null
+                        is UByteArray -> body.asByteArray()
+                        is ByteArray -> body
+                        else -> throw IllegalArgumentException()
+                    }
+                    http.network.prepareRequest(options)
+                    if (exchange.cancelled) throw IOException()
+                    try {
+                        exchange.open(http.network, options, bytes)
+                    } catch (error: IOException) {
+                        if (!exchange.localConnectionFailed) throw error
+                        null
+                    } finally {
+                        if (!exchange.cancelled) http.localConnectionFailed.set(exchange.localConnectionFailed)
+                    }
                 }
             }
-        }
-        js.asyncFunction("__httpRead") { args ->
-            withExchange(args[0] as String) { it.read()?.asUByteArray() }
-        }
-        js.function("__httpCancel") { args ->
-            active.remove(args[0] as String)?.close()
-            Unit
+            js.asyncFunction("__httpRead") { args ->
+                current().withExchange(args[0] as String) { it.read()?.asUByteArray() }
+            }
+            js.function("__httpCancel") { args ->
+                current().active.remove(args[0] as String)?.close()
+                Unit
+            }
         }
     }
 

@@ -14,12 +14,14 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal class AsrTask(
     context: Context,
     private val storage: NativeStorage,
     private val http: NativeHttp,
+    runtimes: TaskRuntimes<AsrTask>,
     scope: CoroutineScope,
     request: JSONObject,
     clip: JSONObject
@@ -34,20 +36,26 @@ internal class AsrTask(
     private var failure = "语音转写失败，请检查平台配置、音轨和网络连接后重试。"
     private val audio by lazy { NativeAudio(context.cacheDir, http) }
     private val updates = Channel<JSONObject>(Channel.CONFLATED)
-    private val runtime by lazy { createRuntime(context) }
-    private fun createRuntime(context: Context) = CoreRuntime(context, storage) {
-        http.bind(this)
-        audio.bind(this)
-        function("__asrProgress") { args ->
-            updates.trySend(JSONObject(args.single() as String))
-            Unit
+
+    companion object {
+        fun runtimes(context: Context, storage: NativeStorage) = TaskRuntimes<AsrTask>(context, storage) { current ->
+            NativeHttp.bind(this) { current().http }
+            NativeAudio.bind(this) { current().audio }
+            function("__asrProgress") { args ->
+                current().updates.trySend(JSONObject(args.single() as String))
+                Unit
+            }
+            // 只有取消或写入成稿之一可以先取得执行权。
+            function("__asrBeginSave") { current().phase.compareAndSet(Phase.RUNNING, Phase.SAVING) }
         }
-        // 只有取消或写入成稿之一可以先取得执行权。
-        function("__asrBeginSave") { phase.compareAndSet(Phase.RUNNING, Phase.SAVING) }
     }
+
     private val worker = scope.async(start = CoroutineStart.LAZY) {
         request.put("previewKey", previewKey)
-        JSONObject(runtime.evaluate("biliscriptCore.runAsr($request, $clip).then(JSON.stringify)"))
+        JSONObject(runtimes.evaluate(
+            this@AsrTask, "biliscriptCore.runAsr(...JSON.parse(__winterInput())).then(JSON.stringify)",
+            JSONArray().put(request).put(clip).toString()
+        ))
     }
 
     @Volatile private var preview: ReaderEvent? = null
@@ -112,11 +120,7 @@ internal class AsrTask(
                 try {
                     closePorts()
                 } finally {
-                    try {
-                        runtime.close()
-                    } finally {
-                        discardPreview()
-                    }
+                    discardPreview()
                 }
             }
         }

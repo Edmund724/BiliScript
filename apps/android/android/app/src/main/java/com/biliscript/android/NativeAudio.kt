@@ -16,19 +16,27 @@ internal class NativeAudio(private val cacheDir: File, private val http: NativeH
     @Volatile private var download: HttpExchange? = null
     private var decoder: AudioDecoder? = null
 
-    fun bind(js: QuickJs) {
-        js.asyncFunction("__audioOpen") { args ->
-            withContext(Dispatchers.IO) { open(args.single() as String) }
+    // quickjs-kt 1.0.5 会保留异步返回的 PCM。异步解码让出任务线程，同步取走单块数据。
+    private var pending: ByteArray? = null
+
+    fun bind(js: QuickJs) = Companion.bind(js) { this }
+
+    companion object {
+        fun bind(js: QuickJs, current: () -> NativeAudio) {
+            js.asyncFunction("__audioOpen") { args ->
+                val audio = current()
+                withContext(Dispatchers.IO) { audio.open(args.single() as String) }
+            }
+            js.asyncFunction("__audioRead") {
+                val audio = current()
+                audio.pending = withContext(Dispatchers.IO) { audio.read() }
+            }
+            js.function("__audioTake") {
+                val audio = current()
+                checkNotNull(audio.pending).also { audio.pending = null }.asUByteArray()
+            }
+            js.function("__audioClose") { current().close() }
         }
-        // quickjs-kt 1.0.5 会保留异步返回的 PCM。异步解码让出任务线程，同步取走单块数据。
-        var pending: ByteArray? = null
-        js.asyncFunction("__audioRead") {
-            pending = withContext(Dispatchers.IO) { read() }
-        }
-        js.function("__audioTake") {
-            checkNotNull(pending).also { pending = null }.asUByteArray()
-        }
-        js.function("__audioClose") { close() }
     }
 
     private fun checkActive() = check(!closed) { "音轨读取已取消" }

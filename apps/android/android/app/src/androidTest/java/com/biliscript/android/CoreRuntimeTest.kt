@@ -2,12 +2,16 @@ package com.biliscript.android
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -136,6 +140,56 @@ class CoreRuntimeTest {
         val rejected = runCatching { runtime.evaluate("Promise.reject(new Error('invalid'))") }
         assertEquals(true, rejected.isFailure)
         assertEquals("last", runtime.evaluate("Promise.resolve('last')"))
+    }
+
+    @Test
+    fun consecutiveTasksReuseTheWorkerWithFreshCoreAndCallbacks() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val workers = TaskRuntimes<String>(context, null) { current ->
+            function("__owner") { current() }
+            function("__thread") { android.os.Process.myTid().toString() }
+        }
+        val script = """
+            (() => {
+                const previous = biliscriptCore.http.marker;
+                biliscriptCore.http.marker = __owner();
+                return [__thread(), previous, __owner(), JSON.parse(__winterInput()).text].join("|");
+            })()
+        """
+        try {
+            val first = workers.evaluate("one", script, """{"text":"第一段"}""")
+            val thread = first.substringBefore('|')
+            assertEquals("$thread||one|第一段", first)
+            assertEquals("$thread||two|第二段", workers.evaluate("two", script, """{"text":"第二段"}"""))
+        } finally {
+            workers.close()
+        }
+    }
+
+    @Test
+    fun cancellingBlockedTaskLeavesConcurrentWorkAndNextTaskIndependent() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val blocked = CompletableDeferred<String>()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val workers = TaskRuntimes<String>(context, null) { current ->
+            asyncFunction("__block") {
+                started.complete(Unit)
+                blocked.await()
+            }
+            function("__owner") { current() }
+        }
+        try {
+            withTimeout(10_000) {
+                val first = async { workers.evaluate("first", "__block()", "null") }
+                started.await()
+                assertEquals("parallel", workers.evaluate("parallel", "__owner()", "null"))
+                first.cancelAndJoin()
+                assertEquals("next", workers.evaluate("next", "__owner()", "null"))
+            }
+        } finally {
+            blocked.cancel()
+            workers.close()
+        }
     }
 
     private suspend fun submitConcurrently(count: Int) = coroutineScope {
