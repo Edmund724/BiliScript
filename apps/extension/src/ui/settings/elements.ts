@@ -31,12 +31,6 @@ export function resolveSettingsCapabilities(): SettingsCapabilities {
   };
 }
 
-export function applySectionContainment(host: HTMLElement): void {
-  host.querySelectorAll<HTMLElement>(".biliscript-set-group").forEach((group) => {
-    group.style.contain = "layout style";
-  });
-}
-
 export function queryElementByIdIn<T extends HTMLElement>(host: HTMLElement, id: SettingsPanelDomId): T | null {
   const doc = host.ownerDocument;
   if (host.isConnected && doc) {

@@ -36,7 +36,6 @@ const state: ConfirmState = {
 };
 
 let nextDialogId = 0;
-let viewGeneration = 0;
 let resolvePending: (result: ConfirmDialogResult) => void = () => {};
 
 function isHostFullscreenActive(doc: Document): boolean {
@@ -84,13 +83,11 @@ function mountHostConfirmPortal(): { portal: HTMLElement; cleanup: () => void } 
     }
   };
   doc.addEventListener("fullscreenchange", onFullscreenChange);
-  doc.addEventListener("webkitfullscreenchange", onFullscreenChange);
 
   return {
     portal,
     cleanup: () => {
       safeRemoveListener(doc, "fullscreenchange", onFullscreenChange);
-      safeRemoveListener(doc, "webkitfullscreenchange", onFullscreenChange);
       try {
         portal.remove();
       } catch {
@@ -127,13 +124,8 @@ export function closeConfirmDialog(): void {
   settle(state.generation, "cancelled");
 }
 
-export function getConfirmDialogViewGeneration(): number {
-  return viewGeneration;
-}
-
 export function dismissConfirmDialog(): void {
   settle(state.generation, "view-destroyed");
-  viewGeneration += 1;
 }
 
 export async function confirmDialog(options: ConfirmDialogOptions): Promise<boolean> {

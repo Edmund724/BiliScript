@@ -1,54 +1,30 @@
-#biliscript-reading-view .biliscript-reading-chat .chat-thinking-text::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-reading-chat .chat-history-list::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-reading-chat .chat-note-draft-preview::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-reading-chat .chat-note-draft-editor::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-reading-chat .chat-search-sources::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-reading-chat .chat-model-panel::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-reading-chat .chat-model-list::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-reading-chat .chat-slash-menu::-webkit-scrollbar,
+#biliscript-reading-view .biliscript-reading-chat :is(.chat-thinking-text, .chat-history-list, .chat-note-draft-preview, .chat-note-draft-editor, .chat-search-sources, .chat-model-panel, .chat-model-list, .chat-slash-menu, .chat-batch-summary-list)::-webkit-scrollbar,
 #biliscript-reading-view .markdown-body pre::-webkit-scrollbar,
 #biliscript-reading-view .markdown-body .biliscript-md-table-scroll::-webkit-scrollbar,
 #biliscript-reading-view .biliscript-reading-chat #biliscript-reading-chat-input::-webkit-scrollbar,
 #biliscript-reading-view .biliscript-reading-chat-batch-popover::-webkit-scrollbar,
 #biliscript-reading-view .biliscript-reading-chat-batch-popover .chat-batch-textarea::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-reading-chat .chat-batch-summary-list::-webkit-scrollbar,
 .chat-text-viewer-body::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
-#biliscript-reading-view .biliscript-reading-chat .chat-thinking-text::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-reading-chat .chat-history-list::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-reading-chat .chat-note-draft-preview::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-reading-chat .chat-note-draft-editor::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-reading-chat .chat-search-sources::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-reading-chat .chat-model-panel::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-reading-chat .chat-model-list::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-reading-chat .chat-slash-menu::-webkit-scrollbar-track,
+#biliscript-reading-view .biliscript-reading-chat :is(.chat-thinking-text, .chat-history-list, .chat-note-draft-preview, .chat-note-draft-editor, .chat-search-sources, .chat-model-panel, .chat-model-list, .chat-slash-menu, .chat-batch-summary-list)::-webkit-scrollbar-track,
 #biliscript-reading-view .markdown-body pre::-webkit-scrollbar-track,
 #biliscript-reading-view .markdown-body .biliscript-md-table-scroll::-webkit-scrollbar-track,
 #biliscript-reading-view .biliscript-reading-chat #biliscript-reading-chat-input::-webkit-scrollbar-track,
 #biliscript-reading-view .biliscript-reading-chat-batch-popover::-webkit-scrollbar-track,
 #biliscript-reading-view .biliscript-reading-chat-batch-popover .chat-batch-textarea::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-reading-chat .chat-batch-summary-list::-webkit-scrollbar-track,
 .chat-text-viewer-body::-webkit-scrollbar-track {
   background: transparent;
 }
 
-#biliscript-reading-view .biliscript-reading-chat .chat-thinking-text::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-reading-chat .chat-history-list::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-reading-chat .chat-note-draft-preview::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-reading-chat .chat-note-draft-editor::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-reading-chat .chat-search-sources::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-reading-chat .chat-model-panel::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-reading-chat .chat-model-list::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-reading-chat .chat-slash-menu::-webkit-scrollbar-thumb,
+#biliscript-reading-view .biliscript-reading-chat :is(.chat-thinking-text, .chat-history-list, .chat-note-draft-preview, .chat-note-draft-editor, .chat-search-sources, .chat-model-panel, .chat-model-list, .chat-slash-menu, .chat-batch-summary-list)::-webkit-scrollbar-thumb,
 #biliscript-reading-view .markdown-body pre::-webkit-scrollbar-thumb,
 #biliscript-reading-view .markdown-body .biliscript-md-table-scroll::-webkit-scrollbar-thumb,
 #biliscript-reading-view .biliscript-reading-chat #biliscript-reading-chat-input::-webkit-scrollbar-thumb,
 #biliscript-reading-view .biliscript-reading-chat-batch-popover::-webkit-scrollbar-thumb,
 #biliscript-reading-view .biliscript-reading-chat-batch-popover .chat-batch-textarea::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-reading-chat .chat-batch-summary-list::-webkit-scrollbar-thumb,
 .chat-text-viewer-body::-webkit-scrollbar-thumb {
   background: var(--biliscript-reader-faint);
   border: 2px solid transparent;
@@ -56,40 +32,24 @@
   background-clip: content-box;
 }
 
-#biliscript-reading-view .biliscript-reading-chat .chat-thinking-text::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-reading-chat .chat-history-list::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-reading-chat .chat-note-draft-preview::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-reading-chat .chat-note-draft-editor::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-reading-chat .chat-search-sources::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-reading-chat .chat-model-panel::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-reading-chat .chat-model-list::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-reading-chat .chat-slash-menu::-webkit-scrollbar-thumb:hover,
+#biliscript-reading-view .biliscript-reading-chat :is(.chat-thinking-text, .chat-history-list, .chat-note-draft-preview, .chat-note-draft-editor, .chat-search-sources, .chat-model-panel, .chat-model-list, .chat-slash-menu, .chat-batch-summary-list)::-webkit-scrollbar-thumb:hover,
 #biliscript-reading-view .markdown-body pre::-webkit-scrollbar-thumb:hover,
 #biliscript-reading-view .markdown-body .biliscript-md-table-scroll::-webkit-scrollbar-thumb:hover,
 #biliscript-reading-view .biliscript-reading-chat #biliscript-reading-chat-input::-webkit-scrollbar-thumb:hover,
 #biliscript-reading-view .biliscript-reading-chat-batch-popover::-webkit-scrollbar-thumb:hover,
 #biliscript-reading-view .biliscript-reading-chat-batch-popover .chat-batch-textarea::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-reading-chat .chat-batch-summary-list::-webkit-scrollbar-thumb:hover,
 .chat-text-viewer-body::-webkit-scrollbar-thumb:hover {
   background: var(--biliscript-reader-muted);
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
-#biliscript-reading-view .biliscript-reading-chat .chat-thinking-text::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-reading-chat .chat-history-list::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-reading-chat .chat-note-draft-preview::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-reading-chat .chat-note-draft-editor::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-reading-chat .chat-search-sources::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-reading-chat .chat-model-panel::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-reading-chat .chat-model-list::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-reading-chat .chat-slash-menu::-webkit-scrollbar-button,
+#biliscript-reading-view .biliscript-reading-chat :is(.chat-thinking-text, .chat-history-list, .chat-note-draft-preview, .chat-note-draft-editor, .chat-search-sources, .chat-model-panel, .chat-model-list, .chat-slash-menu, .chat-batch-summary-list)::-webkit-scrollbar-button,
 #biliscript-reading-view .markdown-body pre::-webkit-scrollbar-button,
 #biliscript-reading-view .markdown-body .biliscript-md-table-scroll::-webkit-scrollbar-button,
 #biliscript-reading-view .biliscript-reading-chat #biliscript-reading-chat-input::-webkit-scrollbar-button,
 #biliscript-reading-view .biliscript-reading-chat-batch-popover::-webkit-scrollbar-button,
 #biliscript-reading-view .biliscript-reading-chat-batch-popover .chat-batch-textarea::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-reading-chat .chat-batch-summary-list::-webkit-scrollbar-button,
 .chat-text-viewer-body::-webkit-scrollbar-button {
   display: none;
   width: 0;
@@ -3456,6 +3416,14 @@
       visibility 0s linear 0s;
   }
 
+  @starting-style {
+    .chat-mcp-body[data-expanded="true"] {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      visibility: hidden;
+    }
+  }
+
   .chat-tools-note-presets-inner,
   .chat-mcp-body-inner {
     min-height: 0;
@@ -5006,8 +4974,6 @@
     .chat-chip,
     .chat-scroll-bottom,
     .chat-tools-btn,
-    .chat-note-pill-main,
-    .chat-note-pill-toggle,
     .chat-image-remove,
     .chat-model-chip,
     .chat-send-btn,
@@ -6409,7 +6375,6 @@
     .chat-thought-step-panel-inner,
     .chat-model-chip svg,
     .chat-tools-note-toggle svg,
-    .chat-note-pill-toggle svg,
     .chat-tools-note-presets,
     .chat-tools-note-presets[data-expanded="true"],
     .chat-mcp-body,
@@ -6665,94 +6630,96 @@
   display: none;
 }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-chat .chat-send-btn svg {
-  filter: none;
-  transition: none;
-}
+:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) {
+  & .biliscript-reading-chat .chat-send-btn svg {
+    filter: none;
+    transition: none;
+  }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-chat :is(.chat-stream-reveal, .chat-msg-user[data-live-enter="1"]) {
-  animation: none;
-  opacity: 1;
-  transform: none;
-  filter: none;
-}
+  & .biliscript-reading-chat :is(.chat-stream-reveal, .chat-msg-user[data-live-enter="1"]) {
+    animation: none;
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-chat :is(
-  .chat-thought-source-capsule,
-  .chat-thinking,
-  .chat-thought-chain,
-  .chat-thought-chain-body,
-  .chat-thought-chain-inner,
-  .chat-thought-step-panel,
-  .chat-thought-step-panel-inner,
-  .chat-tool-approval-badge,
-  .chat-tool-approval-actions,
-  .chat-tool-approval-actions[hidden],
-  .chat-tool-approval-actions-inner,
-  .chat-model-chip svg,
-  .chat-tools-note-toggle svg,
-  .chat-thinking-chevron,
-  .chat-msg-action-btn,
-  .chat-model-chip,
-  .chat-chip,
-  .chat-tools-btn,
-  .chat-send-btn,
-  .chat-history-clear-btn,
-  .chat-history-item,
-  .chat-history-open,
-  .chat-history-remove,
-  .chat-msg-retry-subtitle-btn,
-  .chat-msg-grant-permission-btn,
-  .chat-scroll-bottom,
-  .chat-notice-shell,
-  .chat-native-video-bar,
-  .chat-slash-menu,
-  .chat-suggestion-glide-indicator,
-  .chat-tools-note-presets,
-  .chat-mcp-body,
-  .chat-mcp-expand-toggle svg,
-  .chat-batch-bar-btn,
-  .chat-batch-summary-item
-) {
-  transition: none;
-}
+  & .biliscript-reading-chat :is(
+    .chat-thought-source-capsule,
+    .chat-thinking,
+    .chat-thought-chain,
+    .chat-thought-chain-body,
+    .chat-thought-chain-inner,
+    .chat-thought-step-panel,
+    .chat-thought-step-panel-inner,
+    .chat-tool-approval-badge,
+    .chat-tool-approval-actions,
+    .chat-tool-approval-actions[hidden],
+    .chat-tool-approval-actions-inner,
+    .chat-model-chip svg,
+    .chat-tools-note-toggle svg,
+    .chat-thinking-chevron,
+    .chat-msg-action-btn,
+    .chat-model-chip,
+    .chat-chip,
+    .chat-tools-btn,
+    .chat-send-btn,
+    .chat-history-clear-btn,
+    .chat-history-item,
+    .chat-history-open,
+    .chat-history-remove,
+    .chat-msg-retry-subtitle-btn,
+    .chat-msg-grant-permission-btn,
+    .chat-scroll-bottom,
+    .chat-notice-shell,
+    .chat-native-video-bar,
+    .chat-slash-menu,
+    .chat-suggestion-glide-indicator,
+    .chat-tools-note-presets,
+    .chat-mcp-body,
+    .chat-mcp-expand-toggle svg,
+    .chat-batch-bar-btn,
+    .chat-batch-summary-item
+  ) {
+    transition: none;
+  }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) :is(
-  .biliscript-reading-chat-batch-popover,
-  .biliscript-reading-chat-batch-popover .chat-batch-segment,
-  .biliscript-reading-chat-batch-popover .chat-batch-btn-secondary,
-  .biliscript-reading-chat-batch-popover .chat-batch-btn-primary
-) {
-  transition: none;
-}
+  & :is(
+    .biliscript-reading-chat-batch-popover,
+    .biliscript-reading-chat-batch-popover .chat-batch-segment,
+    .biliscript-reading-chat-batch-popover .chat-batch-btn-secondary,
+    .biliscript-reading-chat-batch-popover .chat-batch-btn-primary
+  ) {
+    transition: none;
+  }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-chat :is(
-  .chat-thought-source-capsule:not(.is-visible),
-  .chat-thought-chain-collapsed .chat-thought-chain-inner,
-  .chat-thought-step.is-step-collapsed .chat-thought-step-panel-inner,
-  .chat-tool-approval-actions[hidden] .chat-tool-approval-actions-inner
-) {
-  transform: none;
-}
+  & .biliscript-reading-chat :is(
+    .chat-thought-source-capsule:not(.is-visible),
+    .chat-thought-chain-collapsed .chat-thought-chain-inner,
+    .chat-thought-step.is-step-collapsed .chat-thought-step-panel-inner,
+    .chat-tool-approval-actions[hidden] .chat-tool-approval-actions-inner
+  ) {
+    transform: none;
+  }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-chat .chat-note-draft-mode-group > .biliscript-seg-indicator {
-  transition: none;
-}
+  & .biliscript-reading-chat .chat-note-draft-mode-group > .biliscript-seg-indicator {
+    transition: none;
+  }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-chat .chat-note-draft-mode-group > .biliscript-seg-glass {
-  display: none;
-}
+  & .biliscript-reading-chat .chat-note-draft-mode-group > .biliscript-seg-glass {
+    display: none;
+  }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-chat :is(.chat-note-draft-preview, .chat-note-draft-editor)[data-biliscript-closing="1"] {
-  animation: none;
-  transition: none;
-  transform: none;
-  filter: none;
-}
+  & .biliscript-reading-chat :is(.chat-note-draft-preview, .chat-note-draft-editor)[data-biliscript-closing="1"] {
+    animation: none;
+    transition: none;
+    transform: none;
+    filter: none;
+  }
 
-:is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) .biliscript-reading-chat :is(.chat-composer-strip, .chat-composer-strip-inner, .chat-selection-quote-pop) {
-  transition: none;
-  transform: none;
+  & .biliscript-reading-chat :is(.chat-composer-strip, .chat-composer-strip-inner, .chat-selection-quote-pop) {
+    transition: none;
+    transform: none;
+  }
 }
 
 dialog.chat-image-viewer,

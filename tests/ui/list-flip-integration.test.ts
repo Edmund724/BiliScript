@@ -173,6 +173,7 @@ describe("Issue #164：三类高频列表 FLIP 布局补位与平滑删退", () 
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     restoreAnimate();
     window.matchMedia = origMatchMedia;
     document.documentElement.removeAttribute("data-biliscript-panel-resizing");
@@ -207,9 +208,11 @@ describe("Issue #164：三类高频列表 FLIP 布局补位与平滑删退", () 
 
       wireProviderRowDrag(list, { onCommit: vi.fn() });
       const crisp = getSpringLinearPreset("crisp");
+      vi.useFakeTimers();
 
       handles.a.dispatchEvent(makePointerEvent("pointerdown", 20));
       handles.a.dispatchEvent(makePointerEvent("pointermove", 70));
+      vi.advanceTimersToNextFrame();
 
       const firstFlip = records.find((r) => r.element === rows[1]);
       expect(firstFlip).toBeDefined();
@@ -226,6 +229,7 @@ describe("Issue #164：三类高频列表 FLIP 布局补位与平滑删退", () 
       expect(hasActiveFlipAnimation(rows[1])).toBe(true);
 
       handles.a.dispatchEvent(makePointerEvent("pointermove", 120));
+      vi.advanceTimersToNextFrame();
       expect(firstFlip?.anim.cancel).toHaveBeenCalledTimes(1);
       const cFlip = records.find((r) => r.element === rows[2]);
       expect(cFlip).toBeDefined();

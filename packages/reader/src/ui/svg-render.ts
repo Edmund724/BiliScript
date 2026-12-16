@@ -566,43 +566,18 @@ function sanitizeCssRules(
   return out.join("");
 }
 
-function readCssRulesWithCleanup(
+function readCssRules(
   cssText: string,
   targetDoc: Document,
   reader: (rules: CSSRuleList) => string
 ): string {
-  const win = resolveNodeWindow(targetDoc) as Window & {
-    CSSStyleSheet?: typeof CSSStyleSheet;
-  };
-  const SheetCtor = win?.CSSStyleSheet;
-  if (typeof SheetCtor === "function") {
-    try {
-      const sheet = new SheetCtor();
-      if (typeof sheet.replaceSync === "function") {
-        sheet.replaceSync(cssText);
-        return reader(sheet.cssRules);
-      }
-    } catch {
-    }
-  }
-  const host = targetDoc.head ?? targetDoc.documentElement;
-  if (!host) {
-    return "";
-  }
-  const styleEl = targetDoc.createElement("style");
-  styleEl.media = "not all";
-  styleEl.textContent = cssText.replace(/@(?:import\b|\\)[^;{}]*(?:;|$)/gi, "");
-  host.appendChild(styleEl);
   try {
-    const sheet = styleEl.sheet;
-    if (!sheet || !sheet.cssRules) {
-      return "";
-    }
+    const win = resolveNodeWindow(targetDoc) as Window & typeof globalThis;
+    const sheet = new win.CSSStyleSheet();
+    sheet.replaceSync(cssText);
     return reader(sheet.cssRules);
   } catch {
     return "";
-  } finally {
-    styleEl.remove();
   }
 }
 
@@ -612,7 +587,7 @@ function sanitizeInlineStyleAttribute(
   idMap: Map<string, string>,
   targetDoc: Document
 ): string | null {
-  const decls = readCssRulesWithCleanup(`svg{${rawStyle}}`, targetDoc, (rules) => {
+  const decls = readCssRules(`svg{${rawStyle}}`, targetDoc, (rules) => {
     const first = rules[0] as StyleRuleLike | undefined;
     if (!first || first.type !== 1 || !first.style) {
       return "";
@@ -628,7 +603,7 @@ function sanitizeStyleElementContent(
   idMap: Map<string, string>,
   targetDoc: Document
 ): string {
-  return readCssRulesWithCleanup(rawCss, targetDoc, (rules) =>
+  return readCssRules(rawCss, targetDoc, (rules) =>
     sanitizeCssRules(rules, rootId, idMap)
   );
 }

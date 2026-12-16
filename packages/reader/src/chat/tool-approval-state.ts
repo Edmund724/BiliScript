@@ -61,10 +61,6 @@ export function createSessionToolApprovalStore(): SessionToolApprovalStore {
 
 export const sessionToolApprovals: SessionToolApprovalStore = createSessionToolApprovalStore();
 
-export function isSessionToolApproved(conversationId: string, approvalKey: string): boolean {
-  return sessionToolApprovals.isAllowed(conversationId, approvalKey);
-}
-
 export function approveToolForSession(conversationId: string, approvalKey: string): void {
   sessionToolApprovals.allowForSession(conversationId, approvalKey);
 }

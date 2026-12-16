@@ -312,6 +312,7 @@
   }
 
   .biliscript-set-group {
+    contain: layout style;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--biliscript-space-sm);
