@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -26,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,13 +35,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -50,12 +56,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 internal enum class CompanionSheetDetent {
@@ -78,7 +87,6 @@ internal fun DraggableCompanionSheet(
     content: @Composable (requestFullSheet: () -> Unit) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
     val currentDetent by rememberUpdatedState(detent)
@@ -156,11 +164,11 @@ internal fun DraggableCompanionSheet(
             }
         }
 
-        var childConsumedScrollInGesture by remember { mutableStateOf(false) }
-        var nestedSheetDragActive by remember { mutableStateOf(false) }
-
         val nestedScrollConnection = remember(viewportHeightPx, halfOffsetPx, dismissThresholdPx) {
             object : NestedScrollConnection {
+                private var childConsumedScrollInGesture = false
+                private var nestedSheetDragActive = false
+
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (source != NestedScrollSource.UserInput || dismissed) return Offset.Zero
                     if (nestedSheetDragActive && available.y < 0f) {
@@ -220,22 +228,26 @@ internal fun DraggableCompanionSheet(
             }
         }
 
-        val clampedOffset = offsetY.value.coerceIn(0f, viewportHeightPx)
-        val visibleProgress = ((viewportHeightPx - clampedOffset) / (viewportHeightPx - halfOffsetPx).coerceAtLeast(1f))
-            .coerceIn(0f, 1f)
-        val expandFraction = (1f - (clampedOffset / halfOffsetPx.coerceAtLeast(1f))).coerceIn(0f, 1f)
-        val dismissTranslationPx = (clampedOffset - halfOffsetPx).coerceAtLeast(0f)
-        val sheetHeightPx = (viewportHeightPx - clampedOffset.coerceAtMost(halfOffsetPx)).coerceAtLeast(1f)
-        val sheetHeightDp = with(density) { sheetHeightPx.toDp() }
-        val topCornerDp = BiliScriptRadius.panel * (1f - expandFraction)
-        val statusBarTopPx = WindowInsets.statusBars.getTop(density)
-        val topSafeInsetDp = with(density) { (statusBarTopPx * expandFraction).toDp() }
+        val statusBars = WindowInsets.statusBars
+        val expandFraction by remember(halfOffsetPx) {
+            derivedStateOf { (1f - offsetY.value / halfOffsetPx.coerceAtLeast(1f)).coerceIn(0f, 1f) }
+        }
+        val sheetShape by remember(halfOffsetPx) {
+            derivedStateOf {
+                val corner = BiliScriptRadius.panel * (1f - expandFraction)
+                RoundedCornerShape(topStart = corner, topEnd = corner)
+            }
+        }
+        val borderColor = if (colors.isDark) Color.White.copy(alpha = 0.12f) else colors.border
 
         // Scrim behind the companion overlay: tapping dismisses overlay & removes task.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.scrim.copy(alpha = colors.scrim.alpha * visibleProgress))
+                .drawBehind {
+                    val progress = (viewportHeightPx - offsetY.value) / (viewportHeightPx - halfOffsetPx).coerceAtLeast(1f)
+                    drawRect(colors.scrim.copy(alpha = colors.scrim.alpha * progress.coerceIn(0f, 1f)))
+                }
                 .semantics {
                     contentDescription = "关闭伴读浮层"
                     role = Role.Button
@@ -254,31 +266,44 @@ internal fun DraggableCompanionSheet(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(sheetHeightDp)
-                .offset { IntOffset(0, dismissTranslationPx.roundToInt()) }
+                .layout { measurable, bounds ->
+                    val height = bounds.constrainHeight(
+                        (viewportHeightPx - offsetY.value.coerceIn(0f, halfOffsetPx)).roundToInt()
+                    )
+                    val child = measurable.measure(bounds.copy(minHeight = height, maxHeight = height))
+                    layout(child.width, child.height) { child.place(0, 0) }
+                }
+                .offset { IntOffset(0, (offsetY.value - halfOffsetPx).coerceAtLeast(0f).roundToInt()) }
+                .graphicsLayer {
+                    shape = sheetShape
+                    clip = true
+                    shadowElevation = if (colors.isEditorial) 0f else 6.dp.toPx()
+                }
+                .drawWithCache {
+                    val outline = sheetShape.createOutline(size, layoutDirection, this)
+                    // The layer clips the outer half of the stroke, leaving the original inset border.
+                    val stroke = Stroke(width = 2f * ceil(0.5.dp.toPx()))
+                    onDrawWithContent {
+                        drawContent()
+                        if (expandFraction < 1f) drawOutline(outline, borderColor, style = stroke)
+                    }
+                }
                 .nestedScroll(nestedScrollConnection)
                 .semantics {
                     stateDescription = if (detent == CompanionSheetDetent.Full) "full" else "half"
                 }
                 .testTag("companion_sheet_surface"),
-            shape = RoundedCornerShape(topStart = topCornerDp, topEnd = topCornerDp),
             color = colors.canvas,
-            contentColor = colors.textPrimary,
-            border = if (topCornerDp > 0.dp) {
-                androidx.compose.foundation.BorderStroke(
-                    0.5.dp,
-                    if (colors.isDark) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f) else colors.border
-                )
-            } else {
-                null
-            },
-            tonalElevation = 0.dp,
-            shadowElevation = if (colors.isEditorial) 0.dp else 6.dp
+            contentColor = colors.textPrimary
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = topSafeInsetDp)
+                    .layout { measurable, bounds ->
+                        val inset = (statusBars.getTop(this) * expandFraction).roundToInt().coerceAtMost(bounds.maxHeight)
+                        val child = measurable.measure(bounds.offset(vertical = -inset))
+                        layout(child.width, child.height + inset) { child.place(0, inset) }
+                    }
                     .navigationBarsPadding()
                     .imePadding()
             ) {

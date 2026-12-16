@@ -5,6 +5,7 @@ import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.LinkedList
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
@@ -59,39 +60,78 @@ internal object SubtitleExporter {
         return String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
     }
 
-    fun resolveSecondaryLine(
-        index: Int,
-        cue: SubtitleCue,
-        mainCues: List<SubtitleCue>,
+    private val SubtitleCue.endTime: Double get() = if (to > from) to else from + 0.01
+
+    fun alignSecondaryLines(
+        cues: List<SubtitleCue>,
         secondaryCues: List<SubtitleCue>
-    ): String {
-        if (secondaryCues.isEmpty()) return ""
-        val direct = secondaryCues.getOrNull(index)
-        if (direct != null && direct.content.isNotBlank()) {
-            val sameCount = secondaryCues.size == mainCues.size
-            val timeAligned = abs(direct.from - cue.from) <= ALIGNMENT_TOLERANCE_SEC ||
-                (direct.from == 0.0 && direct.to == 0.0)
-            if (sameCount || timeAligned) {
-                return direct.content.trim()
+    ): List<String> {
+        if (cues.isEmpty() || secondaryCues.isEmpty()) return emptyList()
+        val pending = ArrayList<Int>()
+        val lines = MutableList(cues.size) { index ->
+            val direct = secondaryCues.getOrNull(index)
+            if (direct != null && direct.content.isNotBlank() &&
+                (cues.size == secondaryCues.size || abs(direct.from - cues[index].from) <= ALIGNMENT_TOLERANCE_SEC ||
+                    (direct.from == 0.0 && direct.to == 0.0))
+            ) {
+                direct.content.trim()
+            } else {
+                pending.add(index)
+                ""
             }
         }
-        val cueEnd = if (cue.to > cue.from) cue.to else cue.from + 0.01
-        val overlapping = secondaryCues.filter { sec ->
-            if (sec.content.isBlank()) return@filter false
-            val secEnd = if (sec.to > sec.from) sec.to else sec.from + 0.01
-            secEnd > cue.from && sec.from < cueEnd
+        if (pending.isEmpty()) return lines
+
+        val timed = secondaryCues.indices.filterTo(ArrayList()) { secondaryCues[it].content.isNotBlank() }
+        if (timed.isEmpty()) return emptyList()
+        val reordered = timed.orderByStart(secondaryCues)
+        pending.orderByStart(cues)
+
+        // Keep long-running cues across rows, even when shorter cues inside them have ended.
+        val active = LinkedList<Int>()
+        val overlaps = ArrayList<Int>()
+        var next = 0
+        var previous = -1
+        for (index in pending) {
+            val cue = cues[index]
+            while (next < timed.size && secondaryCues[timed[next]].from <= cue.from) {
+                val candidate = timed[next++]
+                if (previous < 0 || secondaryCues[previous].from < secondaryCues[candidate].from) previous = candidate
+                if (secondaryCues[candidate].endTime > cue.from) active.add(candidate)
+            }
+            overlaps.clear()
+            val iterator = active.iterator()
+            while (iterator.hasNext()) {
+                val candidate = iterator.next()
+                if (secondaryCues[candidate].endTime <= cue.from) iterator.remove() else overlaps.add(candidate)
+            }
+            var ahead = next
+            while (ahead < timed.size && secondaryCues[timed[ahead]].from < cue.endTime) {
+                overlaps.add(timed[ahead++])
+            }
+            if (overlaps.isNotEmpty()) {
+                if (reordered) overlaps.sort()
+                lines[index] = overlaps.joinToString(" ") { secondaryCues[it].content.trim() }
+                continue
+            }
+
+            val before = cue.from - (secondaryCues.getOrNull(previous)?.from ?: Double.NEGATIVE_INFINITY)
+            val after = (timed.getOrNull(next)?.let { secondaryCues[it].from } ?: Double.POSITIVE_INFINITY) - cue.from
+            if (minOf(before, after) > ALIGNMENT_TOLERANCE_SEC) continue
+            val nearest = when {
+                before < after -> previous
+                after < before -> timed[next]
+                else -> minOf(previous, timed[next])
+            }
+            lines[index] = secondaryCues[nearest].content.trim()
         }
-        if (overlapping.isNotEmpty()) {
-            return overlapping.joinToString(" ") { it.content.trim() }
-        }
-        val nearest = secondaryCues
-            .filter { it.content.isNotBlank() }
-            .minByOrNull { abs(it.from - cue.from) }
-        return if (nearest != null && abs(nearest.from - cue.from) <= ALIGNMENT_TOLERANCE_SEC) {
-            nearest.content.trim()
-        } else {
-            ""
-        }
+        return lines
+    }
+
+    private fun MutableList<Int>.orderByStart(cues: List<SubtitleCue>): Boolean {
+        if ((1 until size).none { cues[this[it - 1]].from > cues[this[it]].from }) return false
+        sortBy { cues[it].from }
+        return true
     }
 
     fun buildSrt(
@@ -102,12 +142,12 @@ internal object SubtitleExporter {
     ): String {
         if (cues.isEmpty()) return ""
         val translationFirst = bilingualDisplayOrder == "translation-first"
-        val useBilingual = bilingual && secondaryCues.isNotEmpty()
+        val secondaryLines = if (bilingual) alignSecondaryLines(cues, secondaryCues) else emptyList()
         return cues.mapIndexed { index, cue ->
             val from = formatSrtTimestamp(cue.from)
             val to = formatSrtTimestamp(cue.to)
             val text = cue.content.trim()
-            val secondary = if (useBilingual) resolveSecondaryLine(index, cue, cues, secondaryCues) else ""
+            val secondary = secondaryLines.getOrNull(index).orEmpty()
             val body = when {
                 secondary.isNotEmpty() && text.isNotEmpty() ->
                     if (translationFirst) "$secondary\n$text" else "$text\n$secondary"
@@ -126,11 +166,11 @@ internal object SubtitleExporter {
     ): String {
         if (cues.isEmpty()) return ""
         val translationFirst = bilingualDisplayOrder == "translation-first"
-        val useBilingual = bilingual && secondaryCues.isNotEmpty()
+        val secondaryLines = if (bilingual) alignSecondaryLines(cues, secondaryCues) else emptyList()
         val blocks = buildList(cues.size) {
             cues.forEachIndexed { index, cue ->
                 val text = cue.content.trim()
-                val secondary = if (useBilingual) resolveSecondaryLine(index, cue, cues, secondaryCues) else ""
+                val secondary = secondaryLines.getOrNull(index).orEmpty()
                 val body = when {
                     text.isNotEmpty() && secondary.isNotEmpty() ->
                         if (translationFirst) "$secondary\n$text" else "$text\n$secondary"
@@ -162,11 +202,11 @@ internal object SubtitleExporter {
                 (cue.from.isFinite() && cue.from >= HOUR_SECONDS)
         }
         val translationFirst = bilingualDisplayOrder == "translation-first"
-        val useBilingual = bilingual && secondaryCues.isNotEmpty()
+        val secondaryLines = if (bilingual) alignSecondaryLines(cues, secondaryCues) else emptyList()
         return cues.mapIndexedNotNull { index, cue ->
             val text = cue.content.trim()
             if (text.isEmpty()) return@mapIndexedNotNull null
-            val secondary = if (useBilingual) resolveSecondaryLine(index, cue, cues, secondaryCues) else ""
+            val secondary = secondaryLines.getOrNull(index).orEmpty()
             val topText = if (secondary.isNotEmpty() && translationFirst) secondary else text
             val bottomText = if (secondary.isNotEmpty() && translationFirst) text else secondary
             val firstLine = if (includeTimestampInBody) {

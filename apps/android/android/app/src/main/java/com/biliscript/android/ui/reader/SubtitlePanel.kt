@@ -16,12 +16,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -76,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -93,6 +93,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,6 +136,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.floor
 
 internal fun subtitleLangFamily(raw: String?): String {
     val trimmed = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
@@ -170,45 +172,54 @@ internal fun segmentationStrategyShortLabel(strategy: String): String = when (st
     else -> "自动断句"
 }
 
-internal fun findMatchingSubtitleHighlight(
+private const val HIGHLIGHT_WINDOW_SECONDS = 1.5
+
+internal fun indexSubtitleHighlights(
     highlights: List<HighlightItem>,
-    index: Int,
-    cue: SubtitleCue
-): HighlightItem? {
-    val trimmedContent = cue.content.trim()
-    return highlights.firstOrNull { item ->
-        if (item.source != "subtitle") return@firstOrNull false
-        val itemPrimary = item.text.lineSequence().firstOrNull()?.trim().orEmpty()
-        val textMatches = trimmedContent.isNotEmpty() && itemPrimary.isNotEmpty() && (
-            itemPrimary == trimmedContent ||
-                itemPrimary.contains(trimmedContent) ||
-                trimmedContent.contains(itemPrimary)
-            )
-        val itemFrom = item.from
-        val timeNear = itemFrom != null && abs(cue.from - itemFrom) < 1.5
-        if (item.subtitleIndex != null && item.subtitleIndex == index) {
-            return@firstOrNull textMatches || timeNear
+    cues: List<SubtitleCue>
+): Map<Int, HighlightItem> {
+    if (cues.isEmpty() || highlights.none { it.source == "subtitle" }) return emptyMap()
+    fun bucket(from: Double) = floor(from / HIGHLIGHT_WINDOW_SECONDS).toLong()
+
+    val byTime = cues.indices.groupBy { bucket(cues[it].from) }
+    val matches = mutableMapOf<Int, HighlightItem>()
+    for (item in highlights) {
+        if (item.source != "subtitle") continue
+        val primary = item.text.lineSequence().first().trim()
+        val from = item.from
+        fun match(index: Int) {
+            if (index in matches) return
+            val cue = cues.getOrNull(index) ?: return
+            val sameIndex = index == item.subtitleIndex
+            val near = from != null && abs(cue.from - from) < HIGHLIGHT_WINDOW_SECONDS
+            if (!sameIndex && !near) return
+            val text = cue.content.trim()
+            val textMatches = primary.isNotEmpty() && text.isNotEmpty() &&
+                (primary.contains(text) || text.contains(primary))
+            if ((sameIndex && near) || textMatches) matches[index] = item
         }
-        timeNear && textMatches
+
+        // Re-segmentation can move a matching line away from its saved index.
+        item.subtitleIndex?.let(::match)
+        if (from == null || primary.isEmpty()) continue
+        val center = bucket(from)
+        for (key in center - 1..center + 1) byTime[key]?.forEach(::match)
     }
+    return matches
 }
 
-internal fun toggleSubtitleHighlights(
+private fun toggleSubtitleHighlights(
     existing: List<HighlightItem>,
-    selectedIndices: Collection<Int>,
+    selectedIndices: List<Int>,
     cues: List<SubtitleCue>,
-    secondaryCues: List<SubtitleCue>,
-    includeSecondary: Boolean,
+    secondaryLines: List<String>,
+    matchedByIndex: Map<Int, HighlightItem>,
     nowMillis: Long = System.currentTimeMillis()
 ): Pair<List<HighlightItem>, Boolean> {
-    val sorted = selectedIndices.distinct().filter { it in cues.indices }.sorted()
+    val sorted = selectedIndices.filter { it in cues.indices }
     if (sorted.isEmpty()) return existing to false
-    val matchedByIndex = sorted.associateWith { idx ->
-        findMatchingSubtitleHighlight(existing, idx, cues[idx])
-    }
-    val allHighlighted = matchedByIndex.values.all { it != null }
-    if (allHighlighted) {
-        val removeIds = matchedByIndex.values.filterNotNull().map { it.id }.toSet()
+    if (sorted.all { it in matchedByIndex }) {
+        val removeIds = sorted.map { matchedByIndex.getValue(it).id }.toSet()
         return existing.filterNot { it.id in removeIds } to false
     }
     val additions = buildList {
@@ -217,11 +228,7 @@ internal fun toggleSubtitleHighlights(
             val cue = cues[idx]
             val primary = cue.content.trim()
             if (primary.isEmpty()) return@forEachIndexed
-            val secondary = if (includeSecondary && secondaryCues.isNotEmpty()) {
-                SubtitleExporter.resolveSecondaryLine(idx, cue, cues, secondaryCues)
-            } else {
-                ""
-            }
+            val secondary = secondaryLines.getOrNull(idx).orEmpty()
             val text = if (secondary.isNotEmpty()) "$primary\n$secondary" else primary
             add(
                 HighlightItem(
@@ -312,14 +319,14 @@ internal fun SubtitlePanel(
     val isDark = BiliScriptTheme.isDark
     val themeFontScale = BiliScriptTheme.fontScale
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
     val effectiveTargetLang = remember(clip.selectedSubtitleLang, targetLanguage) {
         resolveEffectiveTargetLanguage(clip.selectedSubtitleLang, targetLanguage)
     }
-    val hasSecondary = remember(secondaryCues) { secondaryCues.any { it.content.isNotBlank() } }
+    val translatedCount = remember(secondaryCues) { secondaryCues.count { it.content.isNotBlank() } }
+    val hasSecondary = translatedCount > 0
     val showBilingual = remember(bilingualEnabled, hasSecondary, activeTranslationTask) {
         (bilingualEnabled || activeTranslationTask != null) && hasSecondary
     }
@@ -372,17 +379,17 @@ internal fun SubtitlePanel(
     }
 
     val trimmedQuery = searchQuery.trim()
-    val matchIndices = remember(displayCues, secondaryCues, showBilingual, trimmedQuery) {
+    val secondaryLines = remember(cues, secondaryCues, showBilingual) {
+        if (showBilingual) SubtitleExporter.alignSecondaryLines(cues, secondaryCues) else emptyList()
+    }
+    val highlighted = remember(cues, highlights) { indexSubtitleHighlights(highlights, cues) }
+    val matchIndices = remember(displayCues, secondaryLines, trimmedQuery) {
         if (trimmedQuery.isEmpty()) {
             emptyList()
         } else {
             buildList {
                 displayCues.forEachIndexed { index, cue ->
-                    val secondary = if (showBilingual && !isStreamingPreview) {
-                        SubtitleExporter.resolveSecondaryLine(index, cue, displayCues, secondaryCues)
-                    } else {
-                        ""
-                    }
+                    val secondary = secondaryLines.getOrNull(index).orEmpty()
                     if (cue.content.contains(trimmedQuery, ignoreCase = true) ||
                         secondary.contains(trimmedQuery, ignoreCase = true)
                     ) {
@@ -526,7 +533,6 @@ internal fun SubtitlePanel(
                         "$label$suffix" to BiliStatusTone.ACCENT
                     }
                     busyTranslating -> {
-                        val translatedCount = secondaryCues.count { it.content.isNotBlank() }
                         val label = if (translatedCount > 0 && cues.isNotEmpty()) {
                             "双语翻译中 · $translatedCount/${cues.size}"
                         } else {
@@ -997,140 +1003,44 @@ internal fun SubtitlePanel(
                             if (isStreamingPreview) "preview_${index}_${cue.from}" else "${index}_${cue.from}"
                         }
                     ) { index, cue ->
-                        val secondary = if (showBilingual && !isStreamingPreview) {
-                            SubtitleExporter.resolveSecondaryLine(index, cue, displayCues, secondaryCues)
-                        } else {
-                            ""
-                        }
-                        val isHighlighted = !isStreamingPreview &&
-                            findMatchingSubtitleHighlight(highlights, index, cue) != null
-                        val isSelected = !isStreamingPreview && index in selectedIndices
-                        val isActiveSearchMatch = activeMatchCueIndex == index
-                        val translationFirst = bilingualDisplayOrder == "translation-first"
-                        val topRaw = if (secondary.isNotEmpty() && translationFirst) secondary else cue.content
-                        val bottomRaw = if (secondary.isNotEmpty() && translationFirst) cue.content else secondary
-
-                        val rowShape = RoundedCornerShape(14.dp)
-                        val rowBg = when {
-                            isSelected -> colors.accentSoft
-                            isActiveSearchMatch -> colors.surface2
-                            else -> Color.Transparent
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Min)
-                                .heightIn(min = BiliScriptTouchMin)
-                                .clip(rowShape)
-                                .background(rowBg, rowShape)
-                                .testTag(if (isStreamingPreview) "subtitle_asr_preview_cue_$index" else "reader_subtitle_cue_$index"),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            if (isHighlighted) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.dp)
-                                        .fillMaxHeight()
-                                        .background(colors.accent)
-                                        .testTag("subtitle_cue_highlight_bar_$index")
+                        SubtitleCueRow(
+                            index = index,
+                            cue = cue,
+                            secondary = secondaryLines.getOrNull(index).orEmpty(),
+                            translationFirst = bilingualDisplayOrder == "translation-first",
+                            isStreamingPreview = isStreamingPreview,
+                            isHighlighted = index in highlighted,
+                            isSelected = !isStreamingPreview && index in selectedIndices,
+                            isActiveSearchMatch = activeMatchCueIndex == index,
+                            trimmedQuery = trimmedQuery,
+                            primaryCueTextStyle = primaryCueTextStyle,
+                            secondaryCueTextStyle = secondaryCueTextStyle,
+                            onJumpToBilibili = onJumpToBilibili,
+                            onSelect = {
+                                val (nextSel, nextAnchor, nextMulti) = applyNextSelectionStep(
+                                    currentSelection = selectedIndices,
+                                    anchorIndex = selectionAnchor,
+                                    multiSelectMode = multiSelectMode,
+                                    tappedIndex = index
                                 )
+                                selectedIndices = nextSel
+                                selectionAnchor = nextAnchor
+                                multiSelectMode = nextMulti
+                            },
+                            onLongPress = {
+                                multiSelectMode = true
+                                selectionAnchor = index
+                                selectedIndices = selectedIndices + index
                             }
-
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .sizeIn(minWidth = 56.dp, minHeight = BiliScriptTouchMin)
-                                    .clip(RoundedCornerShape(BiliScriptRadius.sm))
-                                    .clickable(role = Role.Button) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onJumpToBilibili(cue.from)
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 10.dp)
-                                    .semantics {
-                                        contentDescription = "跳转到 ${formatTimestampSeconds(cue.from)}"
-                                    }
-                                    .testTag("subtitle_cue_timestamp_$index")
-                            ) {
-                                Text(
-                                    text = formatTimestampSeconds(cue.from),
-                                    style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                    color = colors.timeAccent,
-                                    maxLines = 1
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = BiliScriptTouchMin)
-                                    .clip(RoundedCornerShape(BiliScriptRadius.sm))
-                                    .combinedClickable(
-                                        enabled = !isStreamingPreview,
-                                        onClick = {
-                                            val (nextSel, nextAnchor, nextMulti) = applyNextSelectionStep(
-                                                currentSelection = selectedIndices,
-                                                anchorIndex = selectionAnchor,
-                                                multiSelectMode = multiSelectMode,
-                                                tappedIndex = index
-                                            )
-                                            selectedIndices = nextSel
-                                            selectionAnchor = nextAnchor
-                                            multiSelectMode = nextMulti
-                                        },
-                                        onLongClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            multiSelectMode = true
-                                            selectionAnchor = index
-                                            selectedIndices = selectedIndices + index
-                                        }
-                                    )
-                                    .padding(
-                                        start = BiliScriptSpacing.xs,
-                                        end = BiliScriptSpacing.md,
-                                        top = 10.dp,
-                                        bottom = 10.dp
-                                    )
-                                    .semantics {
-                                        this.selected = isSelected
-                                    }
-                                    .testTag("subtitle_cue_body_$index"),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Text(
-                                    text = highlightQueryMatches(
-                                        text = topRaw,
-                                        query = trimmedQuery,
-                                        highlightBg = colors.accentSoft,
-                                        highlightFg = colors.accent
-                                    ),
-                                    style = primaryCueTextStyle,
-                                    color = if (isStreamingPreview) colors.textSecondary else colors.textPrimary
-                                )
-                                if (bottomRaw.isNotBlank()) {
-                                    Text(
-                                        text = highlightQueryMatches(
-                                            text = bottomRaw,
-                                            query = trimmedQuery,
-                                            highlightBg = colors.accentSoft,
-                                            highlightFg = colors.accent
-                                        ),
-                                        style = secondaryCueTextStyle,
-                                        color = colors.textSecondary
-                                    )
-                                }
-                            }
-                        }
+                        )
                     }
                 }
             }
 
             if (hasSelection) {
                 val sortedSelection = remember(selectedIndices) { selectedIndices.sorted() }
-                val allSelectedHighlighted = remember(sortedSelection, highlights, cues) {
-                    sortedSelection.isNotEmpty() && sortedSelection.all { idx ->
-                        idx in cues.indices && findMatchingSubtitleHighlight(highlights, idx, cues[idx]) != null
-                    }
+                val allSelectedHighlighted = remember(sortedSelection, highlighted) {
+                    sortedSelection.all { it in highlighted }
                 }
                 SubtitleSelectionCapsule(
                     selectedCount = sortedSelection.size,
@@ -1139,10 +1049,10 @@ internal fun SubtitlePanel(
                     onToggleHighlight = {
                         val (updated, added) = toggleSubtitleHighlights(
                             existing = highlights,
+                            matchedByIndex = highlighted,
                             selectedIndices = sortedSelection,
                             cues = cues,
-                            secondaryCues = secondaryCues,
-                            includeSecondary = showBilingual
+                            secondaryLines = secondaryLines
                         )
                         onSaveHighlights(updated)
                         actionNotice = if (added) "已高亮并同步至笔记摘录" else "已取消选中字幕高亮"
@@ -1152,8 +1062,7 @@ internal fun SubtitlePanel(
                             clipKey = clip.clipKey,
                             selectedIndices = sortedSelection,
                             cues = cues,
-                            secondaryCues = secondaryCues,
-                            includeSecondary = showBilingual
+                            secondaryLines = secondaryLines
                         )
                         if (draft != null) {
                             clearSelection()
@@ -1164,8 +1073,7 @@ internal fun SubtitlePanel(
                         val text = buildSelectedSubtitleCopyText(
                             sortedIndices = sortedSelection,
                             cues = cues,
-                            secondaryCues = secondaryCues,
-                            includeSecondary = showBilingual,
+                            secondaryLines = secondaryLines,
                             bilingualDisplayOrder = bilingualDisplayOrder
                         )
                         if (text.isNotBlank()) {
@@ -1182,11 +1090,7 @@ internal fun SubtitlePanel(
                     onOpenQuoteCard = {
                         val lines = sortedSelection.mapNotNull { idx ->
                             val cue = cues.getOrNull(idx) ?: return@mapNotNull null
-                            val sec = if (showBilingual) {
-                                SubtitleExporter.resolveSecondaryLine(idx, cue, cues, secondaryCues)
-                            } else {
-                                ""
-                            }
+                            val sec = secondaryLines.getOrNull(idx).orEmpty()
                             QuoteCardLine(primary = cue.content.trim(), secondary = sec)
                         }
                         if (lines.isNotEmpty()) {
@@ -1222,11 +1126,134 @@ internal fun SubtitlePanel(
     }
 }
 
+private val subtitleRowShape = RoundedCornerShape(14.dp)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SubtitleCueRow(
+    index: Int,
+    cue: SubtitleCue,
+    secondary: String,
+    translationFirst: Boolean,
+    isStreamingPreview: Boolean,
+    isHighlighted: Boolean,
+    isSelected: Boolean,
+    isActiveSearchMatch: Boolean,
+    trimmedQuery: String,
+    primaryCueTextStyle: TextStyle,
+    secondaryCueTextStyle: TextStyle,
+    onJumpToBilibili: (Double) -> Unit,
+    onSelect: () -> Unit,
+    onLongPress: () -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    val haptic = LocalHapticFeedback.current
+    val secondaryOnTop = secondary.isNotEmpty() && translationFirst
+    val topRaw = if (secondaryOnTop) secondary else cue.content
+    val bottomRaw = if (secondaryOnTop) cue.content else secondary
+    val rowBg = when {
+        isSelected -> colors.accentSoft
+        isActiveSearchMatch -> colors.surface2
+        else -> Color.Transparent
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = BiliScriptTouchMin)
+            .clip(subtitleRowShape)
+            .background(rowBg)
+            .testTag(if (isStreamingPreview) "subtitle_asr_preview_cue_$index" else "reader_subtitle_cue_$index")
+    ) {
+        if (isHighlighted) {
+            Spacer(
+                modifier = Modifier
+                    .matchParentSize()
+                    .wrapContentWidth(Alignment.Start)
+                    .width(3.dp)
+                    .drawBehind { drawRect(colors.accent) }
+                    .testTag("subtitle_cue_highlight_bar_$index")
+            )
+        }
+        Row(modifier = Modifier.fillMaxWidth().padding(start = if (isHighlighted) 3.dp else 0.dp)) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .sizeIn(minWidth = 56.dp, minHeight = BiliScriptTouchMin)
+                    .clip(RoundedCornerShape(BiliScriptRadius.sm))
+                    .clickable(role = Role.Button) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onJumpToBilibili(cue.from)
+                    }
+                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                    .semantics {
+                        contentDescription = "跳转到 ${formatTimestampSeconds(cue.from)}"
+                    }
+                    .testTag("subtitle_cue_timestamp_$index")
+            ) {
+                Text(
+                    text = formatTimestampSeconds(cue.from),
+                    style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                    color = colors.timeAccent,
+                    maxLines = 1
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = BiliScriptTouchMin)
+                    .clip(RoundedCornerShape(BiliScriptRadius.sm))
+                    .combinedClickable(
+                        enabled = !isStreamingPreview,
+                        onClick = onSelect,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPress()
+                        }
+                    )
+                    .padding(
+                        start = BiliScriptSpacing.xs,
+                        end = BiliScriptSpacing.md,
+                        top = 10.dp,
+                        bottom = 10.dp
+                    )
+                    .semantics {
+                        this.selected = isSelected
+                    }
+                    .testTag("subtitle_cue_body_$index"),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = highlightQueryMatches(
+                        text = topRaw,
+                        query = trimmedQuery,
+                        highlightBg = colors.accentSoft,
+                        highlightFg = colors.accent
+                    ),
+                    style = primaryCueTextStyle,
+                    color = if (isStreamingPreview) colors.textSecondary else colors.textPrimary
+                )
+                if (bottomRaw.isNotBlank()) {
+                    Text(
+                        text = highlightQueryMatches(
+                            text = bottomRaw,
+                            query = trimmedQuery,
+                            highlightBg = colors.accentSoft,
+                            highlightFg = colors.accent
+                        ),
+                        style = secondaryCueTextStyle,
+                        color = colors.textSecondary
+                    )
+                }
+            }
+        }
+    }
+}
+
 private fun buildSelectedSubtitleCopyText(
     sortedIndices: List<Int>,
     cues: List<SubtitleCue>,
-    secondaryCues: List<SubtitleCue>,
-    includeSecondary: Boolean,
+    secondaryLines: List<String>,
     bilingualDisplayOrder: String
 ): String {
     val translationFirst = bilingualDisplayOrder == "translation-first"
@@ -1234,11 +1261,7 @@ private fun buildSelectedSubtitleCopyText(
         val cue = cues.getOrNull(idx) ?: return@mapNotNull null
         val primary = cue.content.trim()
         if (primary.isEmpty()) return@mapNotNull null
-        val secondary = if (includeSecondary && secondaryCues.isNotEmpty()) {
-            SubtitleExporter.resolveSecondaryLine(idx, cue, cues, secondaryCues)
-        } else {
-            ""
-        }
+        val secondary = secondaryLines.getOrNull(idx).orEmpty()
         when {
             secondary.isEmpty() -> primary
             translationFirst -> "$secondary\n$primary"
@@ -1247,22 +1270,21 @@ private fun buildSelectedSubtitleCopyText(
     }.joinToString("\n")
 }
 
+@Composable
 private fun highlightQueryMatches(
     text: String,
     query: String,
     highlightBg: Color,
     highlightFg: Color
-): AnnotatedString {
-    if (query.isEmpty() || text.isEmpty()) return AnnotatedString(text)
-    val lowerText = text.lowercase(Locale.ROOT)
-    val lowerQuery = query.lowercase(Locale.ROOT)
-    return buildAnnotatedString {
+): AnnotatedString = remember(text, query, highlightBg, highlightFg) {
+    if (query.isEmpty() || text.isEmpty()) return@remember AnnotatedString(text)
+    buildAnnotatedString {
         append(text)
         var start = 0
-        while (start < lowerText.length) {
-            val match = lowerText.indexOf(lowerQuery, startIndex = start)
+        while (start < text.length) {
+            val match = text.indexOf(query, startIndex = start, ignoreCase = true)
             if (match < 0) break
-            val end = (match + lowerQuery.length).coerceAtMost(text.length)
+            val end = match + query.length
             addStyle(
                 style = SpanStyle(
                     background = highlightBg,

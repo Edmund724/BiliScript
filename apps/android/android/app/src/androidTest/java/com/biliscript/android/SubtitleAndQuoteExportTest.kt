@@ -67,7 +67,7 @@ import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.SubtitlePanel
 import com.biliscript.android.ui.reader.SubtitleQuoteDraft
 import com.biliscript.android.ui.reader.buildTimestampedBilibiliUrl
-import com.biliscript.android.ui.reader.findMatchingSubtitleHighlight
+import com.biliscript.android.ui.reader.indexSubtitleHighlights
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.EditorialDarkColors
 import com.biliscript.android.ui.theme.EditorialLightColors
@@ -286,8 +286,38 @@ class SubtitleAndQuoteExportTest {
         )
         val mismatchedCueAtOldIndex = SubtitleCue(from = 48.0, to = 52.0, content = "完全不同的新句子")
         val movedCueAtNewIndex = SubtitleCue(from = 12.4, to = 16.0, content = "核心架构原理")
-        assertNull(findMatchingSubtitleHighlight(listOf(savedHighlight), index = 1, cue = mismatchedCueAtOldIndex))
-        assertEquals(savedHighlight, findMatchingSubtitleHighlight(listOf(savedHighlight), index = 3, cue = movedCueAtNewIndex))
+        val matches = indexSubtitleHighlights(
+            listOf(savedHighlight, savedHighlight.copy(id = "later", subtitleIndex = 3)),
+            listOf(main.first(), mismatchedCueAtOldIndex, main.last(), movedCueAtNewIndex)
+        )
+        assertNull(matches[1])
+        assertEquals(savedHighlight, matches[3])
+    }
+
+    @Test
+    fun bilingualExportRetainsSourceOrderAcrossSparseAndOverlappingTracks() {
+        val cues = listOf(
+            SubtitleCue(11.0, 11.5, "同距"),
+            SubtitleCue(1.0, 3.0, "重叠"),
+            SubtitleCue(4.0, 5.0, "跨行"),
+            SubtitleCue(20.0, 21.0, "无匹配"),
+            SubtitleCue(40.0, 40.1, "按索引"),
+            SubtitleCue(30.0, 30.0, "零时长")
+        )
+        val secondary = listOf(
+            SubtitleCue(0.0, 0.0, ""),
+            SubtitleCue(11.5, 11.6, "later"),
+            SubtitleCue(2.0, 2.1, "short"),
+            SubtitleCue(0.25, 8.0, "long"),
+            SubtitleCue(0.0, 0.0, "untimed"),
+            SubtitleCue(10.5, 10.7, "earlier"),
+            SubtitleCue(30.005, 30.006, "instant")
+        )
+
+        assertEquals(
+            "同距\n  later\n重叠\n  short long\n跨行\n  long\n无匹配\n按索引\n  untimed\n零时长\n  instant",
+            SubtitleExporter.buildTxt(cues, secondary, bilingual = true, includeTimestampInBody = false)
+        )
     }
 
     @Test
