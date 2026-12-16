@@ -164,7 +164,7 @@ afterEach(() => {
 });
 
 describe("配置备份与迁移：结构化导出（默认脱敏与严格白名单）", () => {
-  it("默认未勾选「包含 API Key 密钥」，导出脱敏包并剥离全部密钥与非白名单资产", async () => {
+  it("默认未勾选「包含 API Key」时仍显示安全提醒，导出脱敏包并剥离全部密钥与非白名单资产", async () => {
     const host = document.getElementById("biliscript-reading-settings-host")!;
     const elements = collectElements(host);
     const { sync, local } = seedRichStorage();
@@ -180,7 +180,7 @@ describe("配置备份与迁移：结构化导出（默认脱敏与严格白名�
       const statusRow = host.querySelector<HTMLElement>(".biliscript-config-backup-status-row")!;
       expect(elements.configBackupIncludeSecrets.checked).toBe(false);
       expect(elements.configBackupIncludeSecrets.dataset.toggleSwitchInitialized).toBe("1");
-      expect(elements.configBackupSecretsWarning.hidden).toBe(true);
+      expect(host.querySelector<HTMLElement>("#configBackupSecretsWarning")?.hidden).toBe(false);
       expect(statusRow.hidden).toBe(true);
 
       elements.configBackupExportBtn.click();
@@ -229,7 +229,7 @@ describe("配置备份与迁移：结构化导出（默认脱敏与严格白名�
     }
   });
 
-  it("勾选「包含 API Key 密钥」后显示安全提醒，导出保留密钥并附加 -with-keys 文件名标识，仍硬性排除桥接令牌与外部 MCP", async () => {
+  it("勾选「包含 API Key」后保留安全提醒，导出保留密钥并附加 -with-keys 文件名标识，仍硬性排除桥接令牌与外部 MCP", async () => {
     const host = document.getElementById("biliscript-reading-settings-host")!;
     const elements = collectElements(host);
     const { sync, local } = seedRichStorage();
@@ -244,7 +244,7 @@ describe("配置备份与迁移：结构化导出（默认脱敏与严格白名�
     try {
       elements.configBackupIncludeSecrets.checked = true;
       elements.configBackupIncludeSecrets.dispatchEvent(new Event("change"));
-      expect(elements.configBackupSecretsWarning.hidden).toBe(false);
+      expect(host.querySelector<HTMLElement>("#configBackupSecretsWarning")?.hidden).toBe(false);
 
       elements.configBackupExportBtn.click();
       await vi.waitFor(() => expect(downloaded).toHaveLength(1));

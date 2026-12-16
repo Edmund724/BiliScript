@@ -323,13 +323,13 @@ ${shortcuts}
         <div class="biliscript-set-h">配置备份与迁移</div>
         <div class="biliscript-set-card biliscript-config-backup-card">
           <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">包含 API Key 密钥（仅限本人设备迁移，请勿公开分享）</span>
+            <span class="biliscript-toggle-text">包含 API Key</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.configBackupIncludeSecrets}" type="checkbox" class="biliscript-toggle-input" aria-label="包含 API Key 密钥（仅限本人设备迁移，请勿公开分享）" />
+              <input id="${ids.configBackupIncludeSecrets}" type="checkbox" class="biliscript-toggle-input" aria-label="包含 API Key" aria-describedby="${ids.configBackupSecretsWarning}" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
-          <p id="${ids.configBackupSecretsWarning}" class="biliscript-config-backup-warning" role="alert" hidden>导出文件将包含明文 API Key，请妥善保管，切勿公开分享或上传到公共仓库。</p>
+          <p id="${ids.configBackupSecretsWarning}" class="biliscript-config-backup-warning">开启后，导出文件包含明文 API Key。仅限本人设备迁移，请勿公开分享。</p>
           <div class="biliscript-set-row biliscript-config-backup-actions">
             <button id="${ids.configBackupExportBtn}" type="button" class="biliscript-agent-bridge-secondary biliscript-config-backup-btn">导出配置（.json）</button>
             <button id="${ids.configBackupImportBtn}" type="button" class="biliscript-agent-bridge-secondary biliscript-config-backup-btn">导入配置（.json）</button>

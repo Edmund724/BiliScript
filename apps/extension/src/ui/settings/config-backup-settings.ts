@@ -198,7 +198,6 @@ export function bindConfigBackupSettings(
   let activeDialogClose: (() => void) | null = null;
 
   const includeSecretsCheckbox = elements.configBackupIncludeSecrets;
-  const secretsWarning = elements.configBackupSecretsWarning;
   const exportBtn = elements.configBackupExportBtn;
   const importBtn = elements.configBackupImportBtn;
   const fileInput = elements.configBackupFileInput;
@@ -218,7 +217,6 @@ export function bindConfigBackupSettings(
   includeSecretsCheckbox.checked = false;
   initToggleSwitch(includeSecretsCheckbox);
   syncToggleSwitch(includeSecretsCheckbox);
-  secretsWarning.hidden = true;
   grantOriginsBtn.hidden = true;
   syncStatusRowVisibility();
 
@@ -277,10 +275,6 @@ export function bindConfigBackupSettings(
     statusEl.hidden = !text;
     syncStatusRowVisibility();
   }
-
-  const onIncludeSecretsChange = (): void => {
-    secretsWarning.hidden = !includeSecretsCheckbox.checked;
-  };
 
   const onExportClick = async (): Promise<void> => {
     if (disposed || busy) return;
@@ -458,7 +452,6 @@ export function bindConfigBackupSettings(
     void onFileSelected();
   };
 
-  includeSecretsCheckbox.addEventListener("change", onIncludeSecretsChange);
   exportBtn.addEventListener("click", exportListener);
   importBtn.addEventListener("click", onImportBtnClick);
   fileInput.addEventListener("change", fileChangeListener);
@@ -469,7 +462,6 @@ export function bindConfigBackupSettings(
       disposed = true;
       activeDialogClose?.();
       activeDialogClose = null;
-      includeSecretsCheckbox.removeEventListener("change", onIncludeSecretsChange);
       exportBtn.removeEventListener("click", exportListener);
       importBtn.removeEventListener("click", onImportBtnClick);
       fileInput.removeEventListener("change", fileChangeListener);

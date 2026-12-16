@@ -86,7 +86,8 @@ describe("Issue #186 Pillar 1: 设置页迁移、BM25 缓存签名剥离与成�
     expect(chatSlice).toContain('id="summaryIncludeComments"');
     expect(chatSlice).toContain('id="summaryIncludeDanmaku"');
     expect(chatSlice).toContain("对话初始上下文附带评论区");
-    expect(chatSlice).toContain("对话初始上下文附带弹幕（精选 + UP 主，仅 B 站生效）");
+    expect(chatSlice).toContain(">对话初始上下文附带弹幕</span>");
+    expect(chatSlice).toContain(">仅 B 站生效</p>");
     expect(chatSlice).toContain("按需调用评论工具查询");
     expect(chatSlice).toContain("按需调用弹幕工具查询");
   });

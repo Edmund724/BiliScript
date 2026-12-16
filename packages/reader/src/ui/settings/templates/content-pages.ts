@@ -349,12 +349,13 @@ export function buildOverviewPreferencesHtml(): string {
             </label>
           </div>
           <div class="biliscript-set-check biliscript-toggle-row" title="开启后在对话初始上下文中附带 UP 主与精选弹幕（仅 B 站生效）；关闭时 AI 仍可在需要时按需调用弹幕工具查询">
-            <span class="biliscript-toggle-text">对话初始上下文附带弹幕（精选 + UP 主，仅 B 站生效）</span>
+            <span class="biliscript-toggle-text">对话初始上下文附带弹幕</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.summaryIncludeDanmaku}" type="checkbox" class="biliscript-toggle-input" aria-label="对话初始上下文附带弹幕（精选 + UP 主，仅 B 站生效）" />
+              <input id="${ids.summaryIncludeDanmaku}" type="checkbox" class="biliscript-toggle-input" aria-label="对话初始上下文附带弹幕" aria-describedby="${ids.summaryIncludeDanmaku}Hint" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
+          <p id="${ids.summaryIncludeDanmaku}Hint" class="biliscript-set-hint">仅 B 站生效</p>
         </div>
       </section>`;
 }

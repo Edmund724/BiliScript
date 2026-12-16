@@ -189,7 +189,6 @@ export function collectElements(host: HTMLElement) {
     videoCacheMaxMb: byIdIn<HTMLSelectElement>(dom.videoCacheMaxMb),
     videoCacheUsage: byIdIn<HTMLElement>(dom.videoCacheUsage),
     configBackupIncludeSecrets: byIdIn<HTMLInputElement>(dom.configBackupIncludeSecrets),
-    configBackupSecretsWarning: byIdIn<HTMLElement>(dom.configBackupSecretsWarning),
     configBackupExportBtn: byIdIn<HTMLButtonElement>(dom.configBackupExportBtn),
     configBackupImportBtn: byIdIn<HTMLButtonElement>(dom.configBackupImportBtn),
     configBackupFileInput: byIdIn<HTMLInputElement>(dom.configBackupFileInput),

@@ -1892,10 +1892,6 @@
     color: var(--biliscript-reader-danger);
   }
 
-  .biliscript-config-backup-warning[hidden] {
-    display: none;
-  }
-
   .biliscript-config-backup-actions {
     display: flex;
     align-items: center;
