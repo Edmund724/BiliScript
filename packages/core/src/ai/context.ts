@@ -514,19 +514,8 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
 
     if (activeNativeVideo) {
       const rawDuration = Number(activeNativeVideo.durationSeconds ?? ctx.videoDuration);
-      const metaLines: string[] = [];
       if (Number.isFinite(rawDuration) && rawDuration > 0) {
-        metaLines.push(`视频时长：${formatClock(Math.floor(rawDuration), { hours: "auto" })}`);
-      }
-      if (
-        typeof playbackCursorSeconds === "number" &&
-        Number.isFinite(playbackCursorSeconds) &&
-        playbackCursorSeconds >= 0
-      ) {
-        metaLines.push(`当前播放时刻：${formatClock(Math.floor(playbackCursorSeconds), { hours: "auto" })}`);
-      }
-      if (metaLines.length > 0) {
-        sections.push(metaLines.join(" | "));
+        sections.push(`视频时长：${formatClock(Math.floor(rawDuration), { hours: "auto" })}`);
       }
       const chaptersText = formatNativeVideoChapters(
         Array.isArray(ctx.chapters) ? ctx.chapters : [],
@@ -631,15 +620,15 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
   }
 
   const attachedFilesMarkdown = formatAttachedFilesXml(normalizeTextAttachmentParts(attachments));
-  const trimmedPrompt = String(userPrompt || "").trim();
-  const nativeVideoUserContent = attachedFilesMarkdown
-    ? (trimmedPrompt ? `${attachedFilesMarkdown}\n\n${trimmedPrompt}` : attachedFilesMarkdown)
-    : trimmedPrompt;
+  const cursorNote = activeNativeVideo && typeof playbackCursorSeconds === "number" &&
+    Number.isFinite(playbackCursorSeconds) && playbackCursorSeconds >= 0
+    ? `当前播放时刻：${formatClock(playbackCursorSeconds, { hours: "auto" })}`
+    : "";
 
   const userMessage: ChatMessage = {
     role: "user",
     content: activeNativeVideo
-      ? nativeVideoUserContent
+      ? [cursorNote, attachedFilesMarkdown, String(userPrompt || "").trim()].filter(Boolean).join("\n\n")
       : formatDynamicTurnUserContent({
           hybridRetrievalMarkdown: hybridRetrieval,
           frameContextNote: String(ctx.frameContextNote || ""),

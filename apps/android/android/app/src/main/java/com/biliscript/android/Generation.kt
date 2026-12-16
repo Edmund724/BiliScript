@@ -74,7 +74,10 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
         check(update.getString("clipKey") == key && update.getString("requestId") == id)
         when (update.getString("type")) {
             "progress" -> progress = update.getString("message")
-            "overview-delta" -> text.append(update.getString("text"))
+            "overview-delta" -> {
+                if (update.optBoolean("reset")) text.clear()
+                text.append(update.getString("text"))
+            }
             "overview-ready" -> return false
             "chat" -> {
                 check(update.getString("conversationId") == conversationId)

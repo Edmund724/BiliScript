@@ -106,14 +106,14 @@ describe("YouTube AI chat native video context and Gemini payload", () => {
     const turn1Messages = buildMessages({
       context,
       nativeVideo,
-      playbackCursorSeconds: 95,
+      playbackCursorSeconds: 96,
       userPrompt: "视频开头展示了什么界面？"
     });
     const turn1System = turn1Messages[0]?.content ?? "";
     expect(turn1System).toContain("原生看片测试视频");
     expect(turn1System).toContain("Test Creator");
     expect(turn1System).toContain("5:20");
-    expect(turn1System).toContain("1:35");
+    expect(turn1System).not.toContain("当前播放时刻");
     expect(turn1System).toContain("核心演示");
     expect(turn1System).not.toContain("SECRET_SUBTITLE_LINE_ONE");
     expect(turn1System).not.toContain("SHOULD_NOT_APPEAR_DIRECTORY");
@@ -137,7 +137,7 @@ describe("YouTube AI chat native video context and Gemini payload", () => {
         role: "user",
         parts: [
           { fileData: { fileUri: CANONICAL_URL }, mediaProcessing: "STATIC" },
-          { text: "视频开头展示了什么界面？" }
+          { text: "当前播放时刻：1:36\n\n视频开头展示了什么界面？" }
         ]
       }
     ]);
@@ -150,8 +150,10 @@ describe("YouTube AI chat native video context and Gemini payload", () => {
       context,
       nativeVideo,
       history: turn2History,
+      playbackCursorSeconds: 0,
       userPrompt: "那第 1 分 35 秒的图表说明了什么？"
     });
+    expect(turn2Messages[0]?.content).toBe(turn1System);
     const turn2Body = buildGeminiRequestBody({
       model: GEMINI_MODEL,
       messages: turn2Messages,
@@ -174,7 +176,7 @@ describe("YouTube AI chat native video context and Gemini payload", () => {
       },
       {
         role: "user",
-        parts: [{ text: "那第 1 分 35 秒的图表说明了什么？" }]
+        parts: [{ text: "当前播放时刻：0:00\n\n那第 1 分 35 秒的图表说明了什么？" }]
       }
     ]);
   });

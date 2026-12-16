@@ -598,7 +598,8 @@ internal sealed interface ReaderUiEvent {
     data class OverviewDelta(
         override val clipKey: String,
         override val requestId: String,
-        val text: String
+        val text: String,
+        val reset: Boolean
     ) : ReaderUiEvent
 
     @Immutable
@@ -684,7 +685,8 @@ internal sealed interface ReaderUiEvent {
                 "overview-delta" -> OverviewDelta(
                     clipKey = clipKey,
                     requestId = requestId,
-                    text = payload.optStringOrDefault("text", "")
+                    text = payload.optStringOrDefault("text", ""),
+                    reset = payload.optBoolean("reset")
                 )
                 "overview-ready" -> {
                     val analysisJson = payload.optJSONObject("analysis") ?: JSONObject()

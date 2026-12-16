@@ -1,4 +1,4 @@
-import { normalizeSubtitleItems } from "../subtitle/signature.js";
+import type { SubtitleBodyItem } from "../shared/video-dto.js";
 import {
   ANALYSIS_SYSTEM_PROMPT,
   GIVEN_CHAPTERS_SYSTEM_PROMPT,
@@ -43,11 +43,12 @@ export function resolveChapterPlan({
 }: {
   chapterSource: ChapterSource;
   context?: ChapterPlanContext | null;
-  body?: unknown[];
+  body?: readonly SubtitleBodyItem[];
 }): ChapterPlan {
   const ctx = context || {};
-  const bodyItems = Array.isArray(body) ? body : [];
-  const endSeconds = resolveEndSeconds(ctx, bodyItems);
+  const last = body?.at(-1);
+  const lastSeconds = last ? Math.floor(last.to || last.from) : 0;
+  const endSeconds = Math.max(Math.floor(Number(ctx.videoDuration) || 0), lastSeconds, 0);
   const givenChapters = chapterSource.chapters.filter((chapter) => chapter.seconds <= endSeconds);
   const hasGivenChapters = givenChapters.length > 0;
   const titlesOnly =
@@ -137,11 +138,4 @@ function takeNearestSummary(remaining: AnalysisChapter[], from: number): string 
     }
   }
   return bestIndex < 0 ? "" : String(remaining.splice(bestIndex, 1)[0]?.summary ?? "");
-}
-
-function resolveEndSeconds(ctx: ChapterPlanContext, body: unknown[]): number {
-  const items = normalizeSubtitleItems(body);
-  const last = items.length ? items[items.length - 1] : null;
-  const lastSeconds = last ? Math.max(0, Math.floor(Number(last?.to) || Number(last?.from) || 0)) : 0;
-  return Math.max(Math.floor(Number(ctx.videoDuration) || 0), lastSeconds);
 }

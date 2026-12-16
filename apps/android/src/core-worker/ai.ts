@@ -167,7 +167,9 @@ export async function generate(
         cache,
         askCostGuard: confirmCost,
         onProgress: message => emit({ clipKey, requestId, type: "progress", message: redact(message) }),
-        onSummaryDelta: text => emit({ clipKey, requestId, type: "overview-delta", text })
+        onSummaryDelta: (text, reset) => emit({
+          clipKey, requestId, type: "overview-delta", text, ...(reset ? { reset } : {})
+        })
       });
       emit({ clipKey, requestId, type: "overview-ready", analysis });
       return;

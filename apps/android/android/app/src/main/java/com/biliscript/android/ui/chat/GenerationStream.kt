@@ -67,6 +67,7 @@ internal class GenerationStream(private val scope: CoroutineScope) {
     fun appendOverview(event: ReaderUiEvent.OverviewDelta) {
         if (preview.value == null) replace(ActiveTaskItem(event.requestId, "overview"))
         if (preview.value?.requestId != event.requestId) return
+        if (event.reset) replace(preview.value?.copy(partialText = ""))
         text.append(event.text)
         scheduleFrame()
     }
