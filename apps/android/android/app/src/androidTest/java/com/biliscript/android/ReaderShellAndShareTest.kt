@@ -524,7 +524,7 @@ class ReaderShellAndShareTest {
         composeRule.onNodeWithTag("companion_sheet_scrim").performTouchInput {
             click(Offset(centerX, 40f))
         }
-        composeRule.waitUntil(3_000) { dismissed }
+        composeRule.waitForIdle()
         assertTrue(dismissed)
     }
 
