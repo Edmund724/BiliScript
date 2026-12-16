@@ -1,5 +1,5 @@
 import { getActiveReaderDocument, onActiveHostChange } from "../../shared/active-host.js";
-import { resolveNodeDocument, resolveNodeWindow, safeRemoveListener } from "../../shared/cross-doc.js";
+import { resolveNodeDocument, scheduleNodeTimeout, safeRemoveListener } from "../../shared/cross-doc.js";
 import { READING_CHEVRON_DOWN_ICON } from "../../ui/reading-icons.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
 import { createNumberFlow, type NumberFlowController } from "../../ui/number-flow.js";
@@ -398,62 +398,6 @@ function isGridRowsTransitionEvent(event: Event): boolean {
   return typeof propertyName !== "string" || propertyName === "" || propertyName === "grid-template-rows";
 }
 
-function scheduleTrackTimeout(node: Node, callback: () => void, delayMs: number): () => void {
-  const win = resolveNodeWindow(node);
-  let active = true;
-  let winTimer: number | null = null;
-  let globalTimer: ReturnType<typeof setTimeout> | null = null;
-  let timerWin: Window | null = null;
-
-  const run = () => {
-    if (!active) return;
-    active = false;
-    winTimer = null;
-    globalTimer = null;
-    timerWin = null;
-    callback();
-  };
-
-  try {
-    if (win && win.closed !== true && typeof win.setTimeout === "function") {
-      timerWin = win;
-      winTimer = win.setTimeout(run, delayMs);
-    } else {
-      globalTimer = setTimeout(run, delayMs);
-    }
-  } catch {
-    timerWin = null;
-    winTimer = null;
-    globalTimer = setTimeout(run, delayMs);
-  }
-
-  return () => {
-    if (!active) return;
-    active = false;
-    const targetWin = timerWin;
-    const targetWinTimer = winTimer;
-    const targetGlobalTimer = globalTimer;
-    timerWin = null;
-    winTimer = null;
-    globalTimer = null;
-    if (targetWinTimer !== null && targetWin) {
-      try {
-        targetWin.clearTimeout(targetWinTimer);
-        return;
-      } catch {
-      }
-    }
-    try {
-      if (targetGlobalTimer !== null) {
-        clearTimeout(targetGlobalTimer);
-      } else if (targetWinTimer !== null) {
-        clearTimeout(targetWinTimer);
-      }
-    } catch {
-    }
-  };
-}
-
 function releaseChainMotionFlagsIfIdle(chain: ThoughtChainState): void {
   if (chain.activeMotionCleanups.size > 0) {
     return;
@@ -553,7 +497,7 @@ function beginTrackMotionExemption(chain: ThoughtChainState, trackEl: HTMLElemen
   trackEl.addEventListener("transitionend", onTransitionDone);
   trackEl.addEventListener("transitioncancel", onTransitionDone);
 
-  const cancelFallback = scheduleTrackTimeout(trackEl, settle, THOUGHT_TRACK_FALLBACK_MS);
+  const cancelFallback = scheduleNodeTimeout(trackEl, settle, THOUGHT_TRACK_FALLBACK_MS);
   chain.activeMotionCleanups.set(trackEl, detach);
   activeMotionChains.add(chain);
 

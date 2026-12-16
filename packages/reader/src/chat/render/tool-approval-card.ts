@@ -1,6 +1,6 @@
 import type { ToolApprovalDecision, ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";
 import { onActiveHostChange } from "../../shared/active-host.js";
-import { isHtmlElement, resolveNodeDocument, resolveNodeWindow } from "../../shared/cross-doc.js";
+import { isHtmlElement, resolveNodeDocument, scheduleNodeTimeout } from "../../shared/cross-doc.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
 import {
   getSpringLinearPreset,
@@ -29,62 +29,6 @@ const LOCK_ICON_SVG = renderUiIcon("lock");
 const BADGE_EXIT_DURATION_MS = 140;
 const BADGE_ENTER_DURATION_MS = 200;
 const BADGE_CROSSFADE_FALLBACK_MS = 260;
-
-function scheduleCardTimeout(node: Node, callback: () => void, delayMs: number): () => void {
-  const win = resolveNodeWindow(node);
-  let active = true;
-  let winTimer: number | null = null;
-  let globalTimer: ReturnType<typeof setTimeout> | null = null;
-  let timerWin: Window | null = null;
-
-  const run = () => {
-    if (!active) return;
-    active = false;
-    winTimer = null;
-    globalTimer = null;
-    timerWin = null;
-    callback();
-  };
-
-  try {
-    if (win && win.closed !== true && typeof win.setTimeout === "function") {
-      timerWin = win;
-      winTimer = win.setTimeout(run, delayMs);
-    } else {
-      globalTimer = setTimeout(run, delayMs);
-    }
-  } catch {
-    timerWin = null;
-    winTimer = null;
-    globalTimer = setTimeout(run, delayMs);
-  }
-
-  return () => {
-    if (!active) return;
-    active = false;
-    const targetWin = timerWin;
-    const targetWinTimer = winTimer;
-    const targetGlobalTimer = globalTimer;
-    timerWin = null;
-    winTimer = null;
-    globalTimer = null;
-    if (targetWinTimer !== null && targetWin) {
-      try {
-        targetWin.clearTimeout(targetWinTimer);
-        return;
-      } catch {
-      }
-    }
-    try {
-      if (targetGlobalTimer !== null) {
-        clearTimeout(targetGlobalTimer);
-      } else if (targetWinTimer !== null) {
-        clearTimeout(targetWinTimer);
-      }
-    } catch {
-    }
-  };
-}
 
 function attachAnimSettled(anim: Animation, onDone: () => void): void {
   if (typeof anim.addEventListener === "function") {
@@ -294,7 +238,7 @@ export function createToolApprovalCard({
       }
     };
 
-    const cancelFallback = scheduleCardTimeout(root, finish, BADGE_CROSSFADE_FALLBACK_MS);
+    const cancelFallback = scheduleNodeTimeout(root, finish, BADGE_CROSSFADE_FALLBACK_MS);
     const stopHostWatch = onActiveHostChange(finish);
     cleanupBadgeMotion = finish;
 
