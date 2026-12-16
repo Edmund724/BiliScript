@@ -131,7 +131,8 @@ internal fun AppNavHost(
         chatUiState.isVideoContext,
         chatUiState.videoSnapshot?.clipKey,
         chatUiState.videoSnapshot?.clip?.title,
-        chatUiState.activeConversationId
+        chatUiState.activeConversationId,
+        chatUiState.messages
     ) {
         if (onHomeDestination && selectedTab == MainTab.CHAT) {
             keepAlive?.watch(chatWatchOwner, chatUiState.contextKey)
@@ -146,7 +147,8 @@ internal fun AppNavHost(
                             conversationId = chatUiState.activeConversationId,
                             isNewConversation = chatUiState.isNewConversation
                         ),
-                        title = snap.clip.title
+                        title = snap.clip.title,
+                        conversationText = chatUiState.messages.joinToString("\n") { it.content }
                     )
                 )
             } else {
