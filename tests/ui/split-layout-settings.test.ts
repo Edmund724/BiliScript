@@ -111,9 +111,7 @@ describe("Chromium 浏览器侧边栏模式设置与关联控件联动", () => {
     const toggleRow = toggle.closest<HTMLElement>(".biliscript-toggle-row");
 
     expect(toggleRow?.hidden).toBe(false);
-    expect(toggleRow?.querySelector(".biliscript-toggle-text")?.textContent).toBe(
-      "浏览器侧边栏模式（独立容器，不遮挡网页）"
-    );
+    expect(toggleRow?.querySelector(".biliscript-toggle-text")?.textContent).toBe("浏览器侧边栏模式");
     expect(toggle.checked).toBe(false);
     expect(document.documentElement.getAttribute("data-biliscript-split-layout")).toBe(null);
     expectOverlayControlsDisabled(host, false);

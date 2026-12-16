@@ -47,9 +47,9 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
           </div>
 
           <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="browser-side-panel">
-            <span class="biliscript-toggle-text">浏览器侧边栏模式（独立容器，不遮挡网页）</span>
+            <span class="biliscript-toggle-text">浏览器侧边栏模式</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.readerSplitLayout}" type="checkbox" class="biliscript-toggle-input" aria-label="浏览器侧边栏模式（独立容器，不遮挡网页）" />
+              <input id="${ids.readerSplitLayout}" type="checkbox" class="biliscript-toggle-input" aria-label="浏览器侧边栏模式" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
