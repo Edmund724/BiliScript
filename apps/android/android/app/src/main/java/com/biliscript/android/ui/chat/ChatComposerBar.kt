@@ -162,7 +162,6 @@ internal fun ChatComposerBar(
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var autoFocusConsumed by remember { mutableStateOf(false) }
-    var inputFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(autoFocus) {
         if (autoFocus && !autoFocusConsumed) {
@@ -227,16 +226,6 @@ internal fun ChatComposerBar(
             }
             result.errorMessage?.let(onAttachmentError)
         }
-    }
-
-    val cardRadius = if (colors.isEditorial) 18.dp else 24.dp
-    val cardShape = RoundedCornerShape(cardRadius)
-    val cardBorder: BorderStroke? = when {
-        colors.isEditorial && inputFocused -> BorderStroke(1.dp, colors.accent)
-        colors.isEditorial -> BorderStroke(1.dp, colors.border)
-        inputFocused -> BorderStroke(1.dp, colors.accent.copy(alpha = if (colors.isDark) 0.48f else 0.36f))
-        colors.isDark -> BorderStroke(0.5.dp, Color.White.copy(alpha = 0.09f))
-        else -> BorderStroke(0.5.dp, Color(0xFF14171C).copy(alpha = 0.08f))
     }
 
     Column(
@@ -346,93 +335,145 @@ internal fun ChatComposerBar(
             }
         }
 
-        // Clean floating composer card with hairline border and subtle contact shadow
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .drawBehind {
-                    if (!colors.isEditorial && !colors.isDark) {
-                        val cornerPx = cardRadius.toPx()
-                        drawIntoCanvas { canvas ->
-                            val shadowPaint = AndroidPaint().apply {
-                                isAntiAlias = true
-                                color = Color(0xFF0F172A).copy(alpha = if (inputFocused) 0.055f else 0.035f).toArgb()
-                                maskFilter = BlurMaskFilter(4.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-                            }
-                            canvas.nativeCanvas.drawRoundRect(
-                                0f,
-                                1.5.dp.toPx(),
-                                size.width,
-                                size.height + 1.5.dp.toPx(),
-                                cornerPx,
-                                cornerPx,
-                                shadowPaint
+                .testTag("chat_composer_card"),
+            shape = RoundedCornerShape(if (colors.isEditorial) 18.dp else 24.dp),
+            color = if (colors.isDark) colors.elevated else colors.card
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                // Inner quote / slash skill / image / text attachment strips
+                if (draft.quote != null) {
+                    ChatQuoteCapsule(
+                        quote = draft.quote,
+                        onDismiss = { onDraftChange(draft.copy(quote = null)) },
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp)
+                            .testTag("reader_chat_quote_banner")
+                    )
+                }
+
+                if (draft.selectedSlashSkill != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp)
+                            .testTag("chat_selected_slash_pill"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 34.dp)
+                                .clip(RoundedCornerShape(BiliScriptRadius.pill))
+                                .background(colors.accentSoft)
+                                .padding(start = BiliScriptSpacing.md, end = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "/${draft.selectedSlashSkill.command}",
+                                style = codeTextStyle(MaterialTheme.typography.labelMedium),
+                                color = colors.accent
                             )
+                            Text(
+                                text = draft.selectedSlashSkill.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            BiliTouchIconButton(
+                                onClick = { onDraftChange(draft.copy(selectedSlashSkill = null)) },
+                                contentDescription = "移除斜杠技能",
+                                tint = colors.textSecondary,
+                                modifier = Modifier.testTag("chat_selected_slash_clear")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 }
-        ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("chat_composer_card"),
-                shape = cardShape,
-                color = colors.card,
-                border = cardBorder,
-                tonalElevation = 0.dp,
-                shadowElevation = if (colors.isEditorial && !colors.isDark) 1.dp else 0.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    // Inner quote / slash skill / image / text attachment strips
-                    if (draft.quote != null) {
-                        ChatQuoteCapsule(
-                            quote = draft.quote,
-                            onDismiss = { onDraftChange(draft.copy(quote = null)) },
-                            modifier = Modifier
-                                .padding(horizontal = 6.dp)
-                                .testTag("reader_chat_quote_banner")
-                        )
-                    }
 
-                    if (draft.selectedSlashSkill != null) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp)
-                                .testTag("chat_selected_slash_pill"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                if (draft.images.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 6.dp)
+                            .testTag("chat_composer_images"),
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                    ) {
+                        draft.images.forEach { img ->
                             Row(
                                 modifier = Modifier
-                                    .heightIn(min = 34.dp)
-                                    .clip(RoundedCornerShape(BiliScriptRadius.pill))
-                                    .background(colors.accentSoft)
-                                    .padding(start = BiliScriptSpacing.md, end = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    .clip(RoundedCornerShape(BiliScriptRadius.md))
+                                    .background(colors.surface2)
+                                    .padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
+                                    .testTag("chat_composer_image_${img.id}"),
+                                verticalAlignment = Alignment.Top
                             ) {
-                                Text(
-                                    text = "/${draft.selectedSlashSkill.command}",
-                                    style = codeTextStyle(MaterialTheme.typography.labelMedium),
-                                    color = colors.accent
-                                )
-                                Text(
-                                    text = draft.selectedSlashSkill.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                ChatImageThumbnail(
+                                    image = img,
+                                    onClick = { onPreviewImage(img) }
                                 )
                                 BiliTouchIconButton(
-                                    onClick = { onDraftChange(draft.copy(selectedSlashSkill = null)) },
-                                    contentDescription = "移除斜杠技能",
+                                    onClick = {
+                                        onDraftChange(draft.copy(images = draft.images.filterNot { it.id == img.id }))
+                                    },
+                                    contentDescription = "移除图片 ${img.name}",
                                     tint = colors.textSecondary,
-                                    modifier = Modifier.testTag("chat_selected_slash_clear")
+                                    modifier = Modifier.testTag("chat_composer_image_remove_${img.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (draft.attachments.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 6.dp)
+                            .testTag("chat_composer_files"),
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                    ) {
+                        draft.attachments.forEach { file ->
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = BiliScriptTouchMin)
+                                    .clip(RoundedCornerShape(BiliScriptRadius.md))
+                                    .background(colors.surface2)
+                                    .testTag("chat_composer_file_${file.id}"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ChatTextAttachmentPill(
+                                    attachment = file,
+                                    onClick = { onPreviewTextAttachment(file) }
+                                )
+                                BiliTouchIconButton(
+                                    onClick = {
+                                        onDraftChange(draft.copy(attachments = draft.attachments.filterNot { it.id == file.id }))
+                                    },
+                                    contentDescription = "移除文件 ${file.name}",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.testTag("chat_composer_file_remove_${file.id}")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
@@ -443,560 +484,467 @@ internal fun ChatComposerBar(
                             }
                         }
                     }
+                }
 
-                    if (draft.images.isNotEmpty()) {
-                        Row(
+                // Borderless multiline text editor
+                val placeholderText = when {
+                    draft.selectedSlashSkill != null ->
+                        "输入 /${draft.selectedSlashSkill.command} 的补充要求（可选）"
+                    isVideoContext ->
+                        "聊聊这个视频，/ 调用技能"
+                    else ->
+                        "输入问题，/ 调用技能"
+                }
+                BasicTextField(
+                    value = draft.text,
+                    onValueChange = { next -> onDraftChange(draft.copy(text = next)) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 32.dp)
+                        .padding(horizontal = 6.dp)
+                        .focusRequester(focusRequester)
+                        .onFocusChanged { state ->
+                            if (state.isFocused && !autoFocus) onRequestFullSheet()
+                        }
+                        .testTag("reader_chat_input"),
+                    maxLines = 6,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(colors.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            if (draft.hasPayload && !busy) onSend()
+                        }
+                    ),
+                    decorationBox = { innerTextField ->
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 6.dp)
-                                .testTag("chat_composer_images"),
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                .padding(vertical = 2.dp),
+                            contentAlignment = Alignment.CenterStart
                         ) {
-                            draft.images.forEach { img ->
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(BiliScriptRadius.md))
-                                        .background(colors.surface2)
-                                        .padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
-                                        .testTag("chat_composer_image_${img.id}"),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    ChatImageThumbnail(
-                                        image = img,
-                                        onClick = { onPreviewImage(img) }
-                                    )
-                                    BiliTouchIconButton(
-                                        onClick = {
-                                            onDraftChange(draft.copy(images = draft.images.filterNot { it.id == img.id }))
-                                        },
-                                        contentDescription = "移除图片 ${img.name}",
-                                        tint = colors.textSecondary,
-                                        modifier = Modifier.testTag("chat_composer_image_remove_${img.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
+                            if (draft.text.isEmpty()) {
+                                Text(
+                                    text = placeholderText,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.textFaint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
+                            innerTextField()
                         }
                     }
+                )
 
-                    if (draft.attachments.isNotEmpty()) {
-                        Row(
+                // Bottom toolbar row inside the composer card: [+]  ...  [Model Level v] [↑]
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    // Left circular '+' tools menu anchor
+                    Box {
+                        val hasActiveTools = draft.images.isNotEmpty() ||
+                            draft.attachments.isNotEmpty() ||
+                            draft.selectedSlashSkill != null
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 6.dp)
-                                .testTag("chat_composer_files"),
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                                .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
+                                .clip(CircleShape)
+                                .semantics {
+                                    contentDescription = "添加附件与技能"
+                                    role = Role.Button
+                                    if (busy) stateDescription = "处理中"
+                                }
+                                .clickable(enabled = !busy, role = Role.Button) {
+                                    toolsMenuOpen = true
+                                }
+                                .testTag("chat_tools_button")
                         ) {
-                            draft.attachments.forEach { file ->
-                                Row(
-                                    modifier = Modifier
-                                        .heightIn(min = BiliScriptTouchMin)
-                                        .clip(RoundedCornerShape(BiliScriptRadius.md))
-                                        .background(colors.surface2)
-                                        .testTag("chat_composer_file_${file.id}"),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    ChatTextAttachmentPill(
-                                        attachment = file,
-                                        onClick = { onPreviewTextAttachment(file) }
-                                    )
-                                    BiliTouchIconButton(
-                                        onClick = {
-                                            onDraftChange(draft.copy(attachments = draft.attachments.filterNot { it.id == file.id }))
-                                        },
-                                        contentDescription = "移除文件 ${file.name}",
-                                        tint = colors.textSecondary,
-                                        modifier = Modifier.testTag("chat_composer_file_remove_${file.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Borderless multiline text editor
-                    val placeholderText = when {
-                        draft.selectedSlashSkill != null ->
-                            "输入 /${draft.selectedSlashSkill.command} 的补充要求（可选）"
-                        isVideoContext ->
-                            "聊聊这个视频，/ 调用技能"
-                        else ->
-                            "输入问题，/ 调用技能"
-                    }
-                    BasicTextField(
-                        value = draft.text,
-                        onValueChange = { next -> onDraftChange(draft.copy(text = next)) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 32.dp)
-                            .padding(horizontal = 6.dp)
-                            .focusRequester(focusRequester)
-                            .onFocusChanged { state ->
-                                inputFocused = state.isFocused
-                                if (state.isFocused && !autoFocus) onRequestFullSheet()
-                            }
-                            .testTag("reader_chat_input"),
-                        maxLines = 6,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
-                        cursorBrush = SolidColor(colors.accent),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(
-                            onSend = {
-                                if (draft.hasPayload && !busy) onSend()
-                            }
-                        ),
-                        decorationBox = { innerTextField ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 2.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (draft.text.isEmpty()) {
-                                    Text(
-                                        text = placeholderText,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = colors.textFaint,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        }
-                    )
-
-                    // Bottom toolbar row inside the composer card: [+]  ...  [Model Level v] [↑]
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        // Left circular '+' tools menu anchor
-                        Box {
-                            val hasActiveTools = draft.images.isNotEmpty() ||
-                                draft.attachments.isNotEmpty() ||
-                                draft.selectedSlashSkill != null
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (toolsMenuOpen) colors.hoverFill else Color.Transparent)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = when {
+                                        hasActiveTools -> colors.accent
+                                        toolsMenuOpen -> colors.textPrimary
+                                        else -> colors.textSecondary
+                                    },
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+
+                        ChatFloatingMenu(
+                            expanded = toolsMenuOpen,
+                            onDismissRequest = { toolsMenuOpen = false },
+                            cornerRadius = if (colors.isEditorial) 16.dp else 20.dp,
+                            preferEndAligned = false,
+                            verticalGap = 4.dp,
+                            modifier = Modifier.widthIn(min = 196.dp)
+                        ) {
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Image,
+                                        contentDescription = null,
+                                        tint = if (draft.images.isNotEmpty()) colors.accent else colors.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = if (draft.images.isNotEmpty()) {
+                                            "添加图片 (${draft.images.size}/${ImageWebpCompressor.IMAGE_MAX_COUNT})"
+                                        } else {
+                                            "添加图片"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary
+                                    )
+                                },
+                                enabled = draft.images.size < ImageWebpCompressor.IMAGE_MAX_COUNT && !busy,
+                                onClick = {
+                                    toolsMenuOpen = false
+                                    imagePickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                modifier = Modifier.testTag("chat_attach_image_button")
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AttachFile,
+                                        contentDescription = null,
+                                        tint = if (draft.attachments.isNotEmpty()) colors.accent else colors.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = if (draft.attachments.isNotEmpty()) {
+                                            "添加文件 (${draft.attachments.size}/${TextAttachmentLoader.TEXT_ATTACHMENT_MAX_COUNT})"
+                                        } else {
+                                            "添加文件"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary
+                                    )
+                                },
+                                enabled = draft.attachments.size < TextAttachmentLoader.TEXT_ATTACHMENT_MAX_COUNT && !busy,
+                                onClick = {
+                                    toolsMenuOpen = false
+                                    textFileLauncher.launch(arrayOf("text/*", "application/json", "application/xml", "*/*"))
+                                },
+                                modifier = Modifier.testTag("chat_attach_file_button")
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = if (draft.selectedSlashSkill != null) colors.accent else colors.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = "调用技能",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary
+                                    )
+                                },
+                                enabled = hasEnabledSlashSkills && !busy,
+                                onClick = {
+                                    toolsMenuOpen = false
+                                    manualSlashMenuOpen = !manualSlashMenuOpen
+                                },
+                                modifier = Modifier.testTag("chat_slash_button")
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        Box {
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = BiliScriptTouchMin)
                                     .clip(CircleShape)
                                     .semantics {
-                                        contentDescription = "添加附件与技能"
+                                        contentDescription = "选择模型与思考强度"
                                         role = Role.Button
                                         if (busy) stateDescription = "处理中"
                                     }
                                     .clickable(enabled = !busy, role = Role.Button) {
-                                        toolsMenuOpen = true
+                                        modelMenuOpen = true
                                     }
-                                    .testTag("chat_tools_button")
+                                    .testTag("chat_model_selector")
+                                    .padding(horizontal = BiliScriptSpacing.md, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
+                                Text(
+                                    text = activeModelLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Text(
+                                    text = "·",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textFaint,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = thinkingChipText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (draft.overrideThinkingLevel != null && draft.overrideThinkingLevel != defaultThinkingLevel) {
+                                        colors.tintedAccentText
+                                    } else {
+                                        colors.textSecondary
+                                    },
+                                    maxLines = 1
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = colors.textFaint,
                                     modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(if (toolsMenuOpen) colors.hoverFill else Color.Transparent)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = when {
-                                            hasActiveTools -> colors.accent
-                                            toolsMenuOpen -> colors.textPrimary
-                                            else -> colors.textSecondary
-                                        },
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
+                                        .size(16.dp)
+                                        .rotate(if (modelMenuOpen) 180f else 0f)
+                                )
                             }
 
                             ChatFloatingMenu(
-                                expanded = toolsMenuOpen,
-                                onDismissRequest = { toolsMenuOpen = false },
+                                expanded = modelMenuOpen,
+                                onDismissRequest = { modelMenuOpen = false },
                                 cornerRadius = if (colors.isEditorial) 16.dp else 20.dp,
-                                preferEndAligned = false,
+                                preferEndAligned = true,
                                 verticalGap = 4.dp,
-                                modifier = Modifier.widthIn(min = 196.dp)
+                                modifier = Modifier.widthIn(min = 252.dp, max = 304.dp)
                             ) {
-                                DropdownMenuItem(
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Image,
-                                            contentDescription = null,
-                                            tint = if (draft.images.isNotEmpty()) colors.accent else colors.textSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    text = {
-                                        Text(
-                                            text = if (draft.images.isNotEmpty()) {
-                                                "添加图片 (${draft.images.size}/${ImageWebpCompressor.IMAGE_MAX_COUNT})"
-                                            } else {
-                                                "添加图片"
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = colors.textPrimary
-                                        )
-                                    },
-                                    enabled = draft.images.size < ImageWebpCompressor.IMAGE_MAX_COUNT && !busy,
-                                    onClick = {
-                                        toolsMenuOpen = false
-                                        imagePickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("chat_attach_image_button")
-                                )
-                                DropdownMenuItem(
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Outlined.AttachFile,
-                                            contentDescription = null,
-                                            tint = if (draft.attachments.isNotEmpty()) colors.accent else colors.textSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    text = {
-                                        Text(
-                                            text = if (draft.attachments.isNotEmpty()) {
-                                                "添加文件 (${draft.attachments.size}/${TextAttachmentLoader.TEXT_ATTACHMENT_MAX_COUNT})"
-                                            } else {
-                                                "添加文件"
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = colors.textPrimary
-                                        )
-                                    },
-                                    enabled = draft.attachments.size < TextAttachmentLoader.TEXT_ATTACHMENT_MAX_COUNT && !busy,
-                                    onClick = {
-                                        toolsMenuOpen = false
-                                        textFileLauncher.launch(arrayOf("text/*", "application/json", "application/xml", "*/*"))
-                                    },
-                                    modifier = Modifier.testTag("chat_attach_file_button")
-                                )
-                                DropdownMenuItem(
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Outlined.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = if (draft.selectedSlashSkill != null) colors.accent else colors.textSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    text = {
-                                        Text(
-                                            text = "调用技能",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = colors.textPrimary
-                                        )
-                                    },
-                                    enabled = hasEnabledSlashSkills && !busy,
-                                    onClick = {
-                                        toolsMenuOpen = false
-                                        manualSlashMenuOpen = !manualSlashMenuOpen
-                                    },
-                                    modifier = Modifier.testTag("chat_slash_button")
-                                )
-                            }
-                        }
-
-                        // Inline unified Model + Thinking chip pushed right next to Send button
-                        Box(
-                            modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.CenterEnd
-                        ) {
-                            Box {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .heightIn(min = BiliScriptTouchMin)
-                                        .clip(CircleShape)
-                                        .semantics {
-                                            contentDescription = "选择模型与思考强度"
-                                            role = Role.Button
-                                            if (busy) stateDescription = "处理中"
-                                        }
-                                        .clickable(enabled = !busy, role = Role.Button) {
-                                            modelMenuOpen = true
-                                        }
-                                        .padding(horizontal = 2.dp)
-                                        .testTag("chat_model_selector")
-                                ) {
-                                    Row(
+                                if (groupedModels.isEmpty()) {
+                                    Box(
                                         modifier = Modifier
-                                            .heightIn(min = 30.dp)
-                                            .clip(CircleShape)
-                                            .background(if (modelMenuOpen) colors.hoverFill else colors.surface2)
-                                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
                                     ) {
                                         Text(
-                                            text = activeModelLabel,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colors.textPrimary,
+                                            text = "暂未配置可用模型",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.textFaint
+                                        )
+                                    }
+                                } else {
+                                    groupedModels.forEach { (providerName, choices) ->
+                                        Text(
+                                            text = providerName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.textFaint,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
+                                            modifier = Modifier.padding(
+                                                start = 14.dp,
+                                                end = 14.dp,
+                                                top = 6.dp,
+                                                bottom = 2.dp
+                                            )
                                         )
+                                        choices.forEach { choice ->
+                                            val isSelected = choice.providerId == effectiveProviderId &&
+                                                choice.model == effectiveModel
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Text(
+                                                            text = choice.shortLabel,
+                                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                                            ),
+                                                            color = if (isSelected) colors.accent else colors.textPrimary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        if (isSelected) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Check,
+                                                                contentDescription = null,
+                                                                tint = colors.accent,
+                                                                modifier = Modifier
+                                                                    .padding(start = 8.dp)
+                                                                    .size(16.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                onClick = {
+                                                    modelMenuOpen = false
+                                                    onDraftChange(
+                                                        draft.copy(
+                                                            overrideProviderId = choice.providerId,
+                                                            overrideModel = choice.model
+                                                        )
+                                                    )
+                                                },
+                                                modifier = Modifier.testTag("chat_model_option_${choice.model}")
+                                            )
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider(
+                                    color = colors.border,
+                                    thickness = 1.dp,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+
+                                // Thinking level selector footer inside the same model panel
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        .testTag("chat_thinking_panel_section"),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         Text(
-                                            text = "·",
+                                            text = "思考强度",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = colors.textFaint,
-                                            maxLines = 1
+                                            color = colors.textSecondary
                                         )
                                         Text(
                                             text = thinkingChipText,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (draft.overrideThinkingLevel != null && draft.overrideThinkingLevel != defaultThinkingLevel) {
-                                                colors.tintedAccentText
-                                            } else {
-                                                colors.textSecondary
-                                            },
-                                            maxLines = 1
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Rounded.ExpandMore,
-                                            contentDescription = null,
-                                            tint = colors.textFaint,
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .rotate(if (modelMenuOpen) 180f else 0f)
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = colors.textPrimary
                                         )
                                     }
-                                }
-
-                                ChatFloatingMenu(
-                                    expanded = modelMenuOpen,
-                                    onDismissRequest = { modelMenuOpen = false },
-                                    cornerRadius = if (colors.isEditorial) 16.dp else 20.dp,
-                                    preferEndAligned = true,
-                                    verticalGap = 4.dp,
-                                    modifier = Modifier.widthIn(min = 252.dp, max = 304.dp)
-                                ) {
-                                    if (groupedModels.isEmpty()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                                        ) {
-                                            Text(
-                                                text = "暂未配置可用模型",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = colors.textFaint
-                                            )
-                                        }
-                                    } else {
-                                        groupedModels.forEach { (providerName, choices) ->
-                                            Text(
-                                                text = providerName,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.textFaint,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(
-                                                    start = 14.dp,
-                                                    end = 14.dp,
-                                                    top = 6.dp,
-                                                    bottom = 2.dp
-                                                )
-                                            )
-                                            choices.forEach { choice ->
-                                                val isSelected = choice.providerId == effectiveProviderId &&
-                                                    choice.model == effectiveModel
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.SpaceBetween
-                                                        ) {
-                                                            Text(
-                                                                text = choice.shortLabel,
-                                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                                                ),
-                                                                color = if (isSelected) colors.accent else colors.textPrimary,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                                modifier = Modifier.weight(1f)
-                                                            )
-                                                            if (isSelected) {
-                                                                Icon(
-                                                                    imageVector = Icons.Rounded.Check,
-                                                                    contentDescription = null,
-                                                                    tint = colors.accent,
-                                                                    modifier = Modifier
-                                                                        .padding(start = 8.dp)
-                                                                        .size(16.dp)
-                                                                )
-                                                            }
-                                                        }
-                                                    },
-                                                    onClick = {
-                                                        modelMenuOpen = false
-                                                        onDraftChange(
-                                                            draft.copy(
-                                                                overrideProviderId = choice.providerId,
-                                                                overrideModel = choice.model
-                                                            )
-                                                        )
-                                                    },
-                                                    modifier = Modifier.testTag("chat_model_option_${choice.model}")
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    HorizontalDivider(
-                                        color = colors.border,
-                                        thickness = 1.dp,
-                                        modifier = Modifier.padding(vertical = 4.dp)
-                                    )
-
-                                    // Thinking level selector footer inside the same model panel
-                                    Column(
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                                            .testTag("chat_thinking_panel_section"),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            .clip(RoundedCornerShape(BiliScriptRadius.pill))
+                                            .background(colors.surface2)
+                                            .padding(3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "思考强度",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = colors.textSecondary
-                                            )
-                                            Text(
-                                                text = thinkingChipText,
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                color = colors.textPrimary
-                                            )
-                                        }
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(BiliScriptRadius.pill))
-                                                .background(colors.surface2)
-                                                .padding(3.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            CHAT_THINKING_LEVEL_OPTIONS.forEach { option ->
-                                                val isSelected = option.wireValue == effectiveThinking
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .heightIn(min = 32.dp)
-                                                        .clip(RoundedCornerShape(BiliScriptRadius.pill))
-                                                        .background(
-                                                            if (isSelected) colors.card else Color.Transparent
-                                                        )
-                                                        .clickable(role = Role.Button) {
-                                                            modelMenuOpen = false
-                                                            onDraftChange(draft.copy(overrideThinkingLevel = option.wireValue))
-                                                        }
-                                                        .padding(horizontal = 4.dp)
-                                                        .testTag("chat_thinking_option_${option.wireValue}")
-                                                ) {
-                                                    Text(
-                                                        text = option.label,
-                                                        style = MaterialTheme.typography.labelMedium.copy(
-                                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                                        ),
-                                                        color = if (isSelected) colors.accent else colors.textSecondary,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                        CHAT_THINKING_LEVEL_OPTIONS.forEach { option ->
+                                            val isSelected = option.wireValue == effectiveThinking
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 32.dp)
+                                                    .clip(RoundedCornerShape(BiliScriptRadius.pill))
+                                                    .background(
+                                                        if (isSelected) colors.card else Color.Transparent
                                                     )
-                                                }
+                                                    .clickable(role = Role.Button) {
+                                                        modelMenuOpen = false
+                                                        onDraftChange(draft.copy(overrideThinkingLevel = option.wireValue))
+                                                    }
+                                                    .padding(horizontal = 4.dp)
+                                                    .testTag("chat_thinking_option_${option.wireValue}")
+                                            ) {
+                                                Text(
+                                                    text = option.label,
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                                    ),
+                                                    color = if (isSelected) colors.accent else colors.textSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                    }
 
-                        // Right circular Send / Stop button matching web .chat-send-btn
-                        if (busy && activeTaskRequestId != null) {
+                    // Right circular Send / Stop button matching web .chat-send-btn
+                    if (busy && activeTaskRequestId != null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
+                                .clip(CircleShape)
+                                .semantics {
+                                    contentDescription = "停止生成"
+                                    role = Role.Button
+                                    stateDescription = "处理中"
+                                }
+                                .clickable(role = Role.Button) { onCancelTask(activeTaskRequestId) }
+                                .testTag("reader_chat_send")
+                        ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
+                                    .size(34.dp)
                                     .clip(CircleShape)
-                                    .semantics {
-                                        contentDescription = "停止生成"
-                                        role = Role.Button
-                                        stateDescription = "处理中"
-                                    }
-                                    .clickable(role = Role.Button) { onCancelTask(activeTaskRequestId) }
-                                    .testTag("reader_chat_send")
+                                    .background(colors.dangerSoft)
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.dangerSoft)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Stop,
-                                        contentDescription = null,
-                                        tint = colors.danger,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Stop,
+                                    contentDescription = null,
+                                    tint = colors.danger,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
-                        } else {
-                            val canSend = draft.hasPayload && !busy
-                            val trueDisabled = !draft.hasPayload && !busy
-                            val circleBg = if (trueDisabled) colors.surface2 else colors.accent
-                            val iconTint = if (trueDisabled) colors.textFaint else colors.onAccent
+                        }
+                    } else {
+                        val canSend = draft.hasPayload && !busy
+                        val trueDisabled = !draft.hasPayload && !busy
+                        val circleBg = if (trueDisabled) colors.surface2 else colors.accent
+                        val iconTint = if (trueDisabled) colors.textFaint else colors.onAccent
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
+                                .clip(CircleShape)
+                                .semantics {
+                                    contentDescription = "发送提问"
+                                    role = Role.Button
+                                    if (busy) stateDescription = "处理中"
+                                }
+                                .clickable(enabled = canSend, role = Role.Button, onClick = onSend)
+                                .testTag("reader_chat_send")
+                        ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
+                                    .size(34.dp)
                                     .clip(CircleShape)
-                                    .semantics {
-                                        contentDescription = "发送提问"
-                                        role = Role.Button
-                                        if (busy) stateDescription = "处理中"
-                                    }
-                                    .clickable(enabled = canSend, role = Role.Button, onClick = onSend)
-                                    .testTag("reader_chat_send")
+                                    .background(circleBg)
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(circleBg)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ArrowUpward,
-                                        contentDescription = null,
-                                        tint = iconTint,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowUpward,
+                                    contentDescription = null,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
