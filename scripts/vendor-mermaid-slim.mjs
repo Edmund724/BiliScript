@@ -571,7 +571,7 @@ export function auditMermaidTransitionCalls(rawSource, sourceLabel = "<memory>")
   return { calls, violations };
 }
 
-async function buildMermaidSlim() {
+export async function buildMermaidSlim() {
   const pkg = JSON.parse(fs.readFileSync(packagePath, "utf8"));
   if (pkg.version !== expectedVersion) {
     throw new Error(`Expected Mermaid ${expectedVersion}, got ${pkg.version}${RECALIBRATION_HINT}`);
