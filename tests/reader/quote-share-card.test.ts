@@ -89,6 +89,7 @@ describe("quote-share-modal 模态弹窗与卡片渲染", () => {
     const dialog = host?.querySelector(".biliscript-quote-share-dialog");
     expect(dialog).not.toBeNull();
     expect(dialog?.getAttribute("role")).toBe("dialog");
+    expect(dialog?.querySelector(".biliscript-quote-share-title")?.classList.contains("biliscript-subpage-nav-title")).toBe(true);
 
     const textEl = host?.querySelector(".biliscript-quote-card-text");
     expect(textEl?.textContent).toBe("代码如诗，简洁至上。");

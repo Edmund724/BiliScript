@@ -196,16 +196,19 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(nativeActive![0]).toContain("background: var(--chip-active-bg, var(--biliscript-reader-accent-soft));");
     });
 
-    it("短标题使用 balance 与 -0.015em，窄栏左对齐概览与 Markdown h1–h3 使用 pretty", () => {
+    it.each([
+      ".confirm-dialog-title",
+      ".biliscript-subpage-nav-title",
+      ".biliscript-reading-explain-card-title"
+    ])("短标题 %s 使用 balance 与 -0.015em 字距", (selector) => {
+      const block = extractBlock(readStyleFile("packages/reader/src/styles/reader.css"), selector, selector);
+      expect(block).toContain("text-wrap: balance;");
+      expect(block).toContain("letter-spacing: -0.015em;");
+    });
+
+    it("窄栏左对齐概览与 Markdown h1–h3 使用 pretty", () => {
       const readerCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader.css"));
       const mdThemeCss = stripCssComments(readStyleFile("packages/reader/src/styles/github-markdown-theme.css"));
-
-      for (const selector of [".confirm-dialog-title", ".biliscript-quote-share-title", ".biliscript-reading-explain-card-title"]) {
-        const block = readerCss.match(new RegExp(`${selector.replace(".", "\\.")}\\s*\\{[^}]*\\}`));
-        expect(block, `缺少 ${selector}`).not.toBeNull();
-        expect(block![0]).toContain("text-wrap: balance;");
-        expect(block![0]).toContain("letter-spacing: -0.015em;");
-      }
 
       const chapterTitle = readerCss.match(/\.biliscript-reading-ov-chapter-title\s*\{[^}]*\}/);
       expect(chapterTitle).not.toBeNull();
