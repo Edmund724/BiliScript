@@ -6,7 +6,7 @@ import {
   buildAgentBridgeMcpConfig
 } from "../../apps/extension/src/ui/agent-bridge-install-dialog.js";
 import { state } from "../../packages/reader/src/core/state.js";
-import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
+import { openAgentSettings, openLiveSettings, renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 let clipboardWrite: ReturnType<typeof vi.fn>;
@@ -45,6 +45,7 @@ async function mountPanel(overrides: Record<string, BusResponder> = {}) {
     </div>`;
   const bus = installSettingsPanelBus<BusMessage>(overrides);
   await renderReaderSettingsPanel();
+  await openAgentSettings();
   const host = document.getElementById("biliscript-reading-settings-host")!;
   expect(host.dataset.biliscriptSettingsRendered).toBe("1");
   return { host, sent: bus.sent };
@@ -149,8 +150,6 @@ describe("本地 Agent 设置", () => {
     const { host, sent } = await mountPanel({
       "agent-bridge-test": () => ({ ok: true, connected: true })
     });
-    host.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
-    host.querySelector<HTMLButtonElement>("#openAgentSettingsBtn")!.click();
     expect(host.querySelector<HTMLElement>("#agentBridgeAddressSummary")?.textContent).toBe("ws://127.0.0.1:18492");
 
     host.querySelector<HTMLButtonElement>("#agentBridgeAddressBtn")!.click();
@@ -193,8 +192,6 @@ describe("本地 Agent 设置", () => {
     const { host, sent } = await mountPanel({
       "agent-bridge-test": () => ({ ok: true, connected: true })
     });
-    host.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
-    host.querySelector<HTMLButtonElement>("#openAgentSettingsBtn")!.click();
     host.querySelector<HTMLButtonElement>("#agentBridgeAddressBtn")!.click();
     const input = host.querySelector<HTMLInputElement>("#agentBridgeUrl")!;
     const status = host.querySelector<HTMLElement>("#agentBridgeAddressStatus")!;
@@ -707,6 +704,7 @@ describe("本地 Agent 设置", () => {
       }
     });
 
+    await openLiveSettings("live");
     const statusEl = host.querySelector<HTMLElement>("#liveRoomPermissionStatus")!;
     const btn = host.querySelector<HTMLButtonElement>("#liveRoomPermissionBtn")!;
     await waitForFast(() => expect(statusEl.textContent).toBe("未授权"));

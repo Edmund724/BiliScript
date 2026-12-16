@@ -732,6 +732,7 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
     await waitForFast(() => {
       expect(host.querySelector<HTMLSelectElement>("#aiDefaultModel")?.value).toBe(`p1${String.fromCharCode(1)}deepseek-chat`);
     });
+    host.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
     const statusCallsBefore = sent.filter((m) => m.type === "agent-bridge-status").length;
 
     currentSettings = { ...currentSettings, defaultAiModel: "deepseek-reasoner" };
@@ -1103,6 +1104,7 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     );
 
     const host = await mountPanel();
+    host.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
     const cacheSelect = host.querySelector<HTMLSelectElement>("#videoCacheMaxMb")!;
     expect(cacheSelect.value).toBe("150");
 

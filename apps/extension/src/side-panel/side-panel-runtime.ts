@@ -1367,6 +1367,12 @@ export async function startSidePanelRuntime(
 
   readyPromise = (async () => {
     try {
+      const startupSeq = switchSeq;
+      const context = requestTabWithRetry(
+        { type: "side-panel-bridge-get-context" },
+        isOkContextResponse,
+        () => disposed || startupSeq !== switchSeq
+      );
       const settings = await loadSettings().catch(() => state.settings);
       if (disposed) {
         return;
@@ -1377,14 +1383,11 @@ export async function startSidePanelRuntime(
       bindWatcher();
       await applyPrePaint(state.settings).catch(() => {});
 
-      const ctxResp = await requestTabWithRetry(
-        { type: "side-panel-bridge-get-context" },
-        isOkContextResponse
-      );
+      const ctxResp = await context;
       if (disposed) {
         return;
       }
-      if (ctxResp) {
+      if (ctxResp && startupSeq === switchSeq) {
         currentContext = ctxResp.context;
         currentClipIdentity = buildClipIdentity(ctxResp.context);
         playbackState = {

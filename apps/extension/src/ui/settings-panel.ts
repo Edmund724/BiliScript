@@ -5,6 +5,7 @@ import { LIVE_PROVIDERS_STORAGE } from "../live/live-provider-store.js";
 import { SEARCH_PROVIDERS_STORAGE } from "../search/search-provider-store.js";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { getSettings } from "../core/runtime.js";
+import { normalizeSettingField } from "../core/settings-store.js";
 import { state } from "@biliscript/reader/core/state";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import {
@@ -111,7 +112,8 @@ import {
   resolveSystemHubTitle,
   resolveVoiceSearchLiveSegment,
   resolveVoiceSearchLiveSubtitle,
-  resolveVoiceSearchLiveTitle
+  resolveVoiceSearchLiveTitle,
+  type VoiceSearchLiveSegment
 } from "./settings/navigation.js";
 import {
   WATCHED_SCALAR_SYNC_KEYS,
@@ -150,6 +152,7 @@ interface MountedSettingsHost {
   readonly host: HTMLElement;
   readonly elements: SettingsElements;
   capabilities: SettingsCapabilities;
+  settings: Settings | null;
   agentBridge: AgentBridgeSettingsController | null;
   agentMcp: AgentMcpSettingsController | null;
   liveRoomPermission: LiveRoomPermissionSettingsController | null;
@@ -187,41 +190,64 @@ const navigator = createSettingsNavigator({
   ensureRendered: () => renderReaderSettingsPanel(),
   onAgentAddressClosed: (options) => mounted?.agentBridge?.onAddressViewClosed(options),
   onViewEntered: (view, context) => {
+    const ctx = mounted;
+    if (!ctx) return;
+    const { elements } = ctx;
     if (view !== "shortcuts") {
-      mounted?.shortcuts?.cancelRecording({ restoreFocus: false });
+      ctx.shortcuts?.cancelRecording({ restoreFocus: false });
     }
     if (view === "system") {
-      void mounted?.dataRetention?.refreshUsage();
-      if (mounted?.capabilities.agentAvailable) {
-        void mounted?.agentBridge?.refresh();
+      if (!ctx.dataRetention) {
+        ctx.dataRetention = bindDataRetentionSettings(elements, {
+          syncSummaries: () => syncSummaries(ctx)
+        });
+        if (ctx.settings) ctx.dataRetention.sync(ctx.settings);
+      } else {
+        void ctx.dataRetention.refreshUsage();
+      }
+      ctx.configBackup ??= bindConfigBackupSettings(elements, {
+        onImported: (result) => syncSettingsAndReaderFromStorage(ctx, result.settings),
+        onImportRollback: () => syncSettingsAndReaderFromStorage(ctx)
+      });
+    }
+    if ((view === "shortcuts" || view === "system") && !ctx.shortcuts) {
+      ctx.shortcuts = bindShortcutsSettings(ctx.host, elements, {
+        savePatch: saveSettingField,
+        syncSummaries: () => syncSummaries(ctx)
+      });
+      if (ctx.settings) ctx.shortcuts.sync(ctx.settings);
+      syncSummaries(ctx);
+    }
+    if (view === "ai-prompt" && !ctx.slashSkills) {
+      ctx.slashSkills = bindSlashSkillsSettings(elements, {
+        onStatus: (message, isError) => setStatus(elements, message, isError),
+        onChange: () => syncSummaries(ctx)
+      });
+      void ctx.slashSkills.load();
+    }
+    if (view === "about") {
+      ctx.aboutSettings ??= bindAboutSettings(elements, {
+        onStatus: (message, isError) => setStatus(elements, message, isError)
+      });
+    }
+    if (view === "voice-search-live" && context?.segment) {
+      enterVoiceSearchLiveSegment(context.segment);
+    }
+    if (ctx.capabilities.agentAvailable && (view === "system" || view === "agent" || view === "agent-address")) {
+      ensureAgentBridge(ctx);
+      if (view === "agent") {
+        if (!ctx.agentMcp) {
+          ctx.agentMcp = bindAgentMcpSettings(elements, {
+            onStatus: (text, isError) => setStatus(elements, text, isError)
+          });
+          ctx.agentMcp.setBridgeConnected(ctx.lastAgentBridgeState?.connected === true);
+        } else {
+          void ctx.agentMcp.refresh();
+        }
       }
     }
-    if (view === "voice-search-live" && context?.segment === "live") {
-      void mounted?.liveRoomPermission?.refresh();
-    }
-    if (
-      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-      view === "voice-search-live" &&
-      (context?.segment === undefined || context.segment === "asr")
-    ) {
-      void mounted?.offlineAsrModel?.refresh();
-    }
-    if (view === "agent") {
-      void mounted?.agentBridge?.refresh();
-      void mounted?.agentMcp?.refresh();
-    }
   },
-  onVoiceSearchLiveSegmentEntered: (segment) => {
-    if (segment === "live") {
-      void mounted?.liveRoomPermission?.refresh();
-    }
-    if (
-      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-      segment === "asr"
-    ) {
-      void mounted?.offlineAsrModel?.refresh();
-    }
-  },
+  onVoiceSearchLiveSegmentEntered: enterVoiceSearchLiveSegment,
   openLinkedCredentialEditor: (target) => mounted?.providerHost?.openLinkedCredentialEditor(target)
 });
 
@@ -371,17 +397,12 @@ async function loadPanelSettings(ctx: MountedSettingsHost): Promise<void> {
   const settings = await getSettings();
   if (mounted !== ctx) return;
 
+  ctx.settings = settings;
   hydrateScalarSettings(ctx.elements, settings);
   ctx.dataRetention?.sync(settings);
   ctx.shortcuts?.sync(settings);
   if (ctx.capabilities.agentAvailable) {
     ctx.agentBridge?.sync(settings);
-  }
-  if (ctx.capabilities.liveAvailable) {
-    void ctx.liveRoomPermission?.refresh();
-  }
-  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-    void ctx.offlineAsrModel?.refresh();
   }
   syncSummaries(ctx);
 
@@ -433,6 +454,13 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
     (changes) => {
       if (mounted !== ctx || !ctx.host.isConnected) return;
       applyScalarStorageChanges(ctx.elements, changes);
+      if (ctx.settings) {
+        for (const key of ["shortcuts", "chatHistoryMaxCount", "videoCacheMaxMb", "agentBridgeUrl", "enableAgentBridge"] as const) {
+          if (changes[key]) {
+            ctx.settings = { ...ctx.settings, [key]: normalizeSettingField(key, changes[key].newValue) };
+          }
+        }
+      }
       ctx.dataRetention?.applyStorageChanges(changes);
       ctx.shortcuts?.applyStorageChanges(changes);
       ctx.slashSkills?.applyStorageChanges(changes);
@@ -496,6 +524,7 @@ function teardownMountedHost(): void {
   const prev = mounted;
   mounted = null;
   if (!prev) return;
+  delete prev.host.dataset.biliscriptSettingsRendered;
   prev.unwatchChatDisplay?.();
   prev.unwatchChatDisplay = null;
   prev.unwatchStorageSync?.();
@@ -528,6 +557,64 @@ function teardownMountedHost(): void {
   prev.lastAgentBridgeState = null;
 }
 
+function ensureAgentBridge(ctx: MountedSettingsHost): void {
+  if (ctx.agentBridge) {
+    void ctx.agentBridge.refresh();
+    return;
+  }
+  const { elements } = ctx;
+  ctx.agentBridge = bindAgentBridgeSettings(
+    elements,
+    (text, isError) => setStatus(elements, text, isError),
+    {
+      onOpenAddress: () => {
+        if (mounted !== ctx || !ctx.capabilities.agentAvailable) return;
+        navigator.navigateSettingsView("agent-address", { focusOnEnter: false });
+      },
+      onStateChange: (bridgeState) => {
+        if (mounted !== ctx) return;
+        ctx.lastAgentBridgeState = bridgeState;
+        ctx.agentMcp?.setBridgeConnected(bridgeState.connected);
+        syncSummaries(ctx);
+      }
+    }
+  );
+  if (ctx.settings) ctx.agentBridge.sync(ctx.settings);
+}
+
+function enterVoiceSearchLiveSegment(segment: VoiceSearchLiveSegment): void {
+  const ctx = mounted;
+  if (!ctx) return;
+  const { capabilities, elements } = ctx;
+  if (segment === "live" && capabilities.liveAvailable) {
+    ctx.liveRoomPermission ??= bindLiveRoomPermissionSettings(
+      elements,
+      (text, isError) => setStatus(elements, text, isError)
+    );
+    void ctx.liveRoomPermission.refresh();
+  }
+
+  if (
+    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    segment === "asr" && capabilities.asrAvailable &&
+    supportsBuiltinOfflineAsr()
+  ) {
+    if (ctx.offlineAsrModel) {
+      void ctx.offlineAsrModel.refresh();
+      return;
+    }
+    const asrPrefSection = elements.voiceSearchLivePanelAsr.querySelector(
+      '[data-settings-section="asr-preferences"]'
+    );
+    ctx.offlineAsrModel = mountOfflineAsrModelPanel({
+      container: elements.voiceSearchLivePanelAsr,
+      insertBefore: asrPrefSection,
+      onStatus: (text, isError) => setStatus(elements, text, isError)
+    });
+    void ctx.offlineAsrModel.refresh();
+  }
+}
+
 function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   teardownMountedHost();
 
@@ -537,6 +624,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     host,
     elements,
     capabilities,
+    settings: null,
     agentBridge: null,
     agentMcp: null,
     liveRoomPermission: null,
@@ -556,29 +644,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   };
   mounted = ctx;
 
-  ctx.dataRetention = bindDataRetentionSettings(elements, {
-    syncSummaries: () => syncSummaries(ctx)
-  });
-  ctx.configBackup = bindConfigBackupSettings(elements, {
-    onImported: async (result) => {
-      await syncSettingsAndReaderFromStorage(ctx, result.settings);
-    },
-    onImportRollback: async () => {
-      await syncSettingsAndReaderFromStorage(ctx);
-    }
-  });
-  ctx.shortcuts = bindShortcutsSettings(host, elements, {
-    savePatch: saveSettingField,
-    syncSummaries: () => syncSummaries(ctx)
-  });
-  ctx.slashSkills = bindSlashSkillsSettings(elements, {
-    onStatus: (message, isError) => setStatus(elements, message, isError),
-    onChange: () => syncSummaries(ctx)
-  });
   ctx.collapsibles = bindSettingsCollapsibles(elements);
-  ctx.aboutSettings = bindAboutSettings(elements, {
-    onStatus: (message, isError) => setStatus(elements, message, isError)
-  });
 
   navigator.bindSettingsNavigation(host, elements);
   applySiteSettingsGating(elements, capabilities);
@@ -595,50 +661,6 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     event.stopPropagation();
     stepBackReaderSettings();
   });
-
-  if (capabilities.agentAvailable) {
-    ctx.agentMcp = bindAgentMcpSettings(elements, {
-      onStatus: (text, isError) => setStatus(elements, text, isError)
-    });
-    ctx.agentBridge = bindAgentBridgeSettings(
-      elements,
-      (text, isError) => setStatus(elements, text, isError),
-      {
-        onOpenAddress: () => {
-          if (mounted !== ctx || !ctx.capabilities.agentAvailable) return;
-          navigator.navigateSettingsView("agent-address", { focusOnEnter: false });
-        },
-        onStateChange: (bridgeState) => {
-          if (mounted !== ctx) return;
-          ctx.lastAgentBridgeState = bridgeState;
-          ctx.agentMcp?.setBridgeConnected(bridgeState.connected);
-          syncSummaries(ctx);
-        }
-      }
-    );
-  }
-
-  if (capabilities.liveAvailable) {
-    ctx.liveRoomPermission = bindLiveRoomPermissionSettings(
-      elements,
-      (text, isError) => setStatus(elements, text, isError)
-    );
-  }
-
-  if (
-    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    capabilities.asrAvailable &&
-    supportsBuiltinOfflineAsr()
-  ) {
-    const asrPrefSection = elements.voiceSearchLivePanelAsr.querySelector(
-      '[data-settings-section="asr-preferences"]'
-    );
-    ctx.offlineAsrModel = mountOfflineAsrModelPanel({
-      container: elements.voiceSearchLivePanelAsr,
-      insertBefore: asrPrefSection,
-      onStatus: (text, isError) => setStatus(elements, text, isError)
-    });
-  }
 
   const mountedFamilies: Array<"ai" | "live" | "asr" | "search"> = ["ai"];
   if (capabilities.liveAvailable) {
@@ -717,74 +739,45 @@ export function renderReaderSettingsPanel(): Promise<void> {
   if (!host) {
     return Promise.resolve();
   }
-  if (!host.dataset.biliscriptSettingsRendered) {
-    if (renderSettingsPromise && renderSettingsHost === host) {
-      return renderSettingsPromise;
+  if (renderSettingsPromise && renderSettingsHost === host) {
+    return renderSettingsPromise;
+  }
+  if (mounted?.host === host && host.contains(mounted.elements.status)) {
+    mounted.capabilities = resolveSettingsCapabilities();
+    applySiteSettingsGating(mounted.elements, mounted.capabilities);
+    return loadPanelSettings(mounted);
+  }
+  renderSettingsHost = host;
+  const promise = whenReaderSettingsStylesReady().then(async () => {
+    if (!host.isConnected || renderSettingsPromise !== promise || activeById(ids.readingSettingsHost) !== host) {
+      return;
     }
-    renderSettingsHost = host;
-    const promise = (async () => {
-      await whenReaderSettingsStylesReady();
-      if (!host.isConnected || host.dataset.biliscriptSettingsRendered) {
-        return;
-      }
-      const shouldRestoreBackFocus = getActiveReaderDocument().activeElement?.id === ids.readingSettingsBackBtn;
-      const wrappedSettingsNodes = setInnerHtmlPreservingOpenerRealm(host, buildSettingsHtml());
-      pinOpenerRealmWrappers(wrappedSettingsNodes);
-      applySectionContainment(host);
-      const ctx = mountSettingsHost(host);
-      if (shouldRestoreBackFocus) {
-        activeById(ids.readingSettingsBackBtn)?.focus({ preventScroll: true });
-      }
-      host.dataset.biliscriptSettingsRendered = "1";
-      const settingsPanel = activeById(ids.readingSettingsPanel);
-      if (settingsPanel && !settingsPanel.hidden) {
-        const visibleView = host.querySelector<HTMLElement>(".biliscript-settings-view:not([hidden])");
-        animateNavFadeIn(visibleView, 140);
-      }
-      await loadPanelSettings(ctx);
-      if (mounted === ctx) {
-        navigator.flushPendingTarget();
-      }
-    })().finally(() => {
-      if (renderSettingsPromise === promise) {
-        renderSettingsPromise = null;
-        renderSettingsHost = null;
-      }
-    });
-    renderSettingsPromise = promise;
-    return promise;
-  }
-
-  const capabilities = resolveSettingsCapabilities();
-  if (!mounted || mounted.host !== host || !host.contains(mounted.elements.status)) {
-    teardownMountedHost();
-    mounted = {
-      host,
-      elements: collectElements(host),
-      capabilities,
-      agentBridge: null,
-      agentMcp: null,
-      liveRoomPermission: null,
-      offlineAsrModel: null,
-      dataRetention: null,
-      configBackup: null,
-      shortcuts: null,
-      slashSkills: null,
-      collapsibles: null,
-      aboutSettings: null,
-      providerHost: null,
-      lastProviderSnapshot: null,
-      lastAgentBridgeState: null,
-      unwatchStorageSync: null,
-      unwatchChatDisplay: null,
-      unwatchLiveCredentialReady: null
-    };
-  } else {
-    mounted.capabilities = capabilities;
-  }
-
-  applySiteSettingsGating(mounted.elements, capabilities);
-  return loadPanelSettings(mounted);
+    const shouldRestoreBackFocus = getActiveReaderDocument().activeElement?.id === ids.readingSettingsBackBtn;
+    const wrappedSettingsNodes = setInnerHtmlPreservingOpenerRealm(host, buildSettingsHtml());
+    pinOpenerRealmWrappers(wrappedSettingsNodes);
+    applySectionContainment(host);
+    const ctx = mountSettingsHost(host);
+    if (shouldRestoreBackFocus) {
+      activeById(ids.readingSettingsBackBtn)?.focus({ preventScroll: true });
+    }
+    host.dataset.biliscriptSettingsRendered = "1";
+    const settingsPanel = activeById(ids.readingSettingsPanel);
+    if (settingsPanel && !settingsPanel.hidden) {
+      const visibleView = host.querySelector<HTMLElement>(".biliscript-settings-view:not([hidden])");
+      animateNavFadeIn(visibleView, 140);
+    }
+    await loadPanelSettings(ctx);
+    if (mounted === ctx) {
+      navigator.flushPendingTarget();
+    }
+  }).finally(() => {
+    if (renderSettingsPromise === promise) {
+      renderSettingsPromise = null;
+      renderSettingsHost = null;
+    }
+  });
+  renderSettingsPromise = promise;
+  return promise;
 }
 
 export function disposeReaderSettingsPanel(): void {

@@ -44,7 +44,7 @@ function isUnchangedPayload(payload: unknown): payload is { unchanged: true } {
 }
 
 export function createContextLoad(deps: CreateContextLoadDeps): ContextLoad {
-  async function loadContextState({ forceRefresh = false, silent = false, preserveInput = false }: LoadContextStateOptions = {}): Promise<boolean> {
+  async function loadContextState({ forceRefresh = false, silent = false, preserveInput = false, deferRestore = false }: LoadContextStateOptions = {}): Promise<boolean> {
     const hasPinnedConversation = isPinnedContextStrict(chatSessionState.currentConversationMeta);
     const isLiveActive = Boolean(deps.isLiveActive?.());
     const outcome = await deps
@@ -101,7 +101,7 @@ export function createContextLoad(deps: CreateContextLoadDeps): ContextLoad {
       const isVideoSwitch = Boolean(oldKey && nextKey && nextKey !== oldKey);
 
       if (isVideoSwitch) {
-        await commitContextPayload(payload, preserveInput);
+        await commitContextPayload(payload, preserveInput, deferRestore);
         return true;
       }
 
@@ -110,11 +110,11 @@ export function createContextLoad(deps: CreateContextLoadDeps): ContextLoad {
       return true;
     }
 
-    await commitContextPayload(payload, preserveInput);
+    await commitContextPayload(payload, preserveInput, deferRestore);
     return true;
   }
 
-  async function commitContextPayload(payload: ChatSessionContextSnapshot | null, preserveInput: boolean): Promise<void> {
+  async function commitContextPayload(payload: ChatSessionContextSnapshot | null, preserveInput: boolean, deferRestore: boolean): Promise<void> {
     const contextChanged = applyContextSnapshot(payload);
 
     if (contextChanged) {
@@ -123,7 +123,7 @@ export function createContextLoad(deps: CreateContextLoadDeps): ContextLoad {
       deps.renderSuggestions();
     }
     deps.renderHistoryList();
-    if (contextChanged) {
+    if (contextChanged && !deferRestore) {
       await (preserveInput ? deps.restoreLatest({ preserveStream: true }) : deps.restoreLatest());
       deps.renderInitialState();
     }

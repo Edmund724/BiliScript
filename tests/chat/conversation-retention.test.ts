@@ -164,6 +164,7 @@ describe("高级设置页：聊天保留条数、视频缓存合并上限与占�
     });
 
     await renderReaderSettingsPanel();
+    document.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
     const chatSelect = document.querySelector<HTMLSelectElement>("#chatHistoryMaxCount")!;
     expect(chatSelect.value).toBe("0");
 
@@ -237,6 +238,7 @@ describe("高级设置页：聊天保留条数、视频缓存合并上限与占�
     });
 
     await renderReaderSettingsPanel();
+    document.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
     const usageEl = document.querySelector<HTMLElement>("#videoCacheUsage")!;
     const cacheSelect = document.querySelector<HTMLSelectElement>("#videoCacheMaxMb")!;
     await vi.waitFor(() => {
@@ -297,6 +299,7 @@ describe("高级设置页：聊天保留条数、视频缓存合并上限与占�
       });
 
       await renderReaderSettingsPanel();
+      document.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
       const chatSelect = document.querySelector<HTMLSelectElement>("#chatHistoryMaxCount")!;
       chatSelect.value = "20";
       chatSelect.dispatchEvent(new Event("change", { bubbles: true }));

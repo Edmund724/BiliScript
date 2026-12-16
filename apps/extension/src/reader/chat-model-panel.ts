@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import type { ThinkingLevelInput } from "@biliscript/core/ai/thinking-levels";
 import { sendRuntimeMessage } from "../shared/messaging.js";
+import { normalizeSettingField } from "../core/settings-store.js";
 import { ensureSearchChainHostPermissions } from "../search/search-host-permissions.js";
 import type { GetSettingsResponse } from "../shared/messaging-protocol.js";
 import {
@@ -149,6 +150,7 @@ export interface CreateReaderChatModelPanelDeps {
 }
 
 export interface ReaderChatModelPanel {
+  applyPreferenceChanges: (changes: Record<string, chrome.storage.StorageChange>) => void;
   reload: (opts?: { preferredProviderId?: string }) => Promise<void>;
   setThinkingLevel: (level: ThinkingLevelInput) => Promise<void>;
   setWebSearchEnabled: (enabled: boolean) => Promise<void>;
@@ -671,6 +673,29 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     }
   }
 
+  function applyPreferenceChanges(changes: Record<string, chrome.storage.StorageChange>): void {
+    if (changes.aiSystemPrompt) {
+      const aiSystemPrompt = normalizeSettingField("aiSystemPrompt", changes.aiSystemPrompt.newValue).trim();
+      applyProviderPrefs({
+        providers: chatSessionState.providers,
+        aiPrefs: { ...chatSessionState.aiPrefs, aiSystemPrompt },
+        aiThinkingLevel: chatSessionState.aiThinkingLevel,
+        webSearchEnabled: chatSessionState.webSearchEnabled
+      });
+    }
+    if (changes.aiThinkingLevel) {
+      const level = normalizeSettingField("aiThinkingLevel", changes.aiThinkingLevel.newValue);
+      if (level !== chatSessionState.aiThinkingLevel) {
+        setAiThinkingLevel(level);
+        refreshThinkingUi();
+      }
+    }
+    if (changes.webSearchEnabled) {
+      setWebSearchEnabledState(normalizeSettingField("webSearchEnabled", changes.webSearchEnabled.newValue));
+      renderWebSearchEnabled();
+    }
+  }
+
   async function loadStoredPrefs(): Promise<Record<string, unknown>> {
     if (!storage) {
       return {};
@@ -1155,6 +1180,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
 
   return {
     reload,
+    applyPreferenceChanges,
     setThinkingLevel,
     setWebSearchEnabled,
     getSelectedValue,
