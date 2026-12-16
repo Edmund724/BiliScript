@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
-const { execFileSync, spawn } = require("child_process");
-const { build, context } = require("esbuild");
+const { Script } = require("node:vm");
+const { build, context, transform } = require("esbuild");
 const {
   createLocalImportGuard,
   sourcesFromMap,
@@ -14,6 +14,7 @@ const {
 } = require("./build-guards.js");
 const { moduleIdToAbsPath, workspaceOwner, workspaceSourceRoots } = require("./b2-shared-closure.js");
 const {
+  buildContent,
   RESIDENT_RT_EXPORTS,
   ALL_GROUPS,
   rewriteDynamicImportsInJs,
@@ -92,19 +93,6 @@ const watchRebuildLog = {
   },
 };
 
-function runContentBuild() {
-  const args = [path.join(root, "scripts", "build-content.js")];
-  if (targetPlatform !== "chromium") {
-    args.push(`--target=${targetPlatform}`);
-  }
-  if (enforceSizeBudget) {
-    args.push("--check-budget");
-  }
-  execFileSync(process.execPath, args, {
-    stdio: "inherit",
-  });
-}
-
 function writeTargetManifest() {
   const src = path.join(extensionPublicRoot, "manifest.json");
   if (!fs.existsSync(src)) {
@@ -163,22 +151,9 @@ function copyStaticAssets() {
       console.error(`build.js: missing expected directory: apps/extension/public/${dir}`);
       process.exit(1);
     }
-    copyDirRecursive(src, path.join(distDir, dir));
+    fs.cpSync(src, path.join(distDir, dir), { recursive: true });
   }
   copyOrtWasmAssets();
-}
-
-function copyDirRecursive(src, dest) {
-  fs.mkdirSync(dest, { recursive: true });
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const s = path.join(src, entry.name);
-    const d = path.join(dest, entry.name);
-    if (entry.isDirectory()) {
-      copyDirRecursive(s, d);
-    } else {
-      fs.copyFileSync(s, d);
-    }
-  }
 }
 
 function youtubeMainScriptsOptions() {
@@ -592,11 +567,9 @@ function cssOptions() {
   };
 }
 
-function syntaxCheckEsm(file) {
-  execFileSync(process.execPath, ["--input-type=module", "--check"], {
-    input: fs.readFileSync(file),
-    stdio: ["pipe", "ignore", "inherit"],
-  });
+async function syntaxCheckEsm(file) {
+  const moduleSource = fs.readFileSync(file, "utf8") + "\nexport {};";
+  await transform(moduleSource, { format: "esm", sourcefile: file });
 }
 
 function assertManifestReferences() {
@@ -1132,8 +1105,7 @@ function printDistSummary() {
 
 async function main() {
   process.chdir(root);
-  cleanDist();
-  runContentBuild();
+  const contentContexts = await buildContent({ cleanDist });
   copyStaticAssets();
 
   const jobOptions = [
@@ -1162,19 +1134,15 @@ async function main() {
   const outputs = [jsResult, offscreenResult]
     .flatMap((result) => Object.keys(result.metafile.outputs))
     .filter((f) => f.endsWith(".js") || f.endsWith(".ts"));
-  for (const outfile of outputs) {
-    syntaxCheckEsm(path.resolve(root, outfile));
-  }
+  await Promise.all(outputs.map((outfile) => syntaxCheckEsm(path.resolve(root, outfile))));
   for (const outfile of [
     ...Object.keys(onboardingResult.metafile.outputs),
     ...Object.keys(youtubeMainResult.metafile.outputs),
     ...(sidePanelResult ? Object.keys(sidePanelResult.metafile.outputs) : []),
   ]) {
     if (outfile.endsWith(".js")) {
-      execFileSync(process.execPath, ["--check"], {
-        input: fs.readFileSync(path.resolve(root, outfile)),
-        stdio: ["pipe", "ignore", "inherit"],
-      });
+      const filename = path.resolve(root, outfile);
+      new Script(fs.readFileSync(filename, "utf8"), { filename });
     }
   }
   Object.assign(
@@ -1216,28 +1184,11 @@ async function main() {
   console.log(`${distDirName}/ assembled at ${distDir}`);
 
   if (watchMode) {
-    await startWatch(esbuildContexts);
+    await startWatch([...contentContexts, ...esbuildContexts]);
   }
 }
 
 async function startWatch(esbuildContexts) {
-  const watchArgs = [path.join(root, "scripts", "build-content.js"), "--watch"];
-  if (targetPlatform !== "chromium") {
-    watchArgs.push(`--target=${targetPlatform}`);
-  }
-  const child = spawn(
-    process.execPath,
-    watchArgs,
-    { stdio: "inherit" }
-  );
-  const shutdown = () => {
-    child.kill();
-    process.exit(0);
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
-  process.on("exit", () => child.kill());
-
   let recopyTimer = null;
   const scheduleRecopy = () => {
     if (recopyTimer) clearTimeout(recopyTimer);

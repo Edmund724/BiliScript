@@ -286,7 +286,6 @@ describe("常驻内容包与后台静态隔离守卫及发版预算接线", () =
 
     expect(buildContentText).toContain("shouldEnforceSizeBudget");
     expect(buildJsText).toContain("shouldEnforceSizeBudget");
-    expect(buildJsText).toContain('args.push("--check-budget")');
     expect(buildReleaseText).toContain('"--check-budget"');
     expect(buildReleaseText).toContain("assert_zip_budget");
     expect(buildReleaseText).toContain("assert_chromium_core_zip_budget");

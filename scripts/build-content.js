@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
-const { execFileSync } = require("child_process");
-const { build, buildSync, context } = require("esbuild");
+const { Script } = require("node:vm");
+const { build, context } = require("esbuild");
 const {
   createLocalImportGuard,
   sourcesFromMap,
@@ -36,7 +36,6 @@ const enforceSizeBudget = shouldEnforceSizeBudget(process.argv, process.env);
 const extensionDir = path.join(__dirname, "..", "apps", "extension");
 const extensionRoot = path.join(extensionDir, "src");
 const extensionPublicRoot = path.join(extensionDir, "public");
-const vendorMermaidSlimScript = path.join(__dirname, "vendor-mermaid-slim.mjs");
 const slimMermaidEntry = path.join(
   __dirname,
   "..",
@@ -244,22 +243,21 @@ const ACTIVE_GROUPS = Object.fromEntries(
   Object.entries(ALL_GROUPS).filter(([, cfg]) => !(targetPlatform === "firefox" && cfg.chromiumOnly))
 );
 
-const manifestPath = path.join(extensionPublicRoot, "manifest.json");
-execFileSync(
-  process.execPath,
-  [path.join(__dirname, "check-version-sync.mjs"), "--allow-missing-android", "--quiet"],
-  { stdio: "inherit" }
-);
-
-if (targetPlatform === "chromium") {
+async function assertBuildVersions() {
+  const { checkVersionSync } = await import("./check-version-sync.mjs");
+  const result = checkVersionSync({ allowMissingAndroid: true });
+  if (!result.ok) {
+    throw new Error(result.errors.map((message) => `[version-sync] ${message}`).join("\n"));
+  }
+  if (targetPlatform !== "chromium") return;
+  const manifestPath = path.join(extensionPublicRoot, "manifest.json");
   const manifestMinimumChromeVersion = JSON.parse(fs.readFileSync(manifestPath, "utf8")).minimum_chrome_version;
   const buildTargetChromeVersion = esbuildTarget.replace(/^chrome/, "");
   if (manifestMinimumChromeVersion !== buildTargetChromeVersion) {
-    console.error(
+    throw new Error(
       `Minimum-Chrome mismatch: ${manifestPath} has "minimum_chrome_version": ${manifestMinimumChromeVersion}, ` +
         `but BUILD_TARGET (${esbuildTarget}) implies ${buildTargetChromeVersion}`
     );
-    process.exit(1);
   }
 }
 
@@ -604,20 +602,14 @@ function writeRewrittenOutputFiles(outputFiles) {
   }
 }
 
-async function buildClassicWithDynamicRewrite(buildOptions) {
-  const result = await build({ ...buildOptions, write: false });
-  writeRewrittenOutputFiles(result.outputFiles);
-  return result;
-}
-
-function createWatchDynamicRewriteOptions(buildOptions) {
+function withDynamicRewrite(buildOptions) {
   return {
     ...buildOptions,
     write: false,
     plugins: [
       ...(buildOptions.plugins || []),
       {
-        name: "b2-watch-dynamic-rewrite",
+        name: "b2-dynamic-rewrite",
         setup(buildApi) {
           buildApi.onEnd((result) => {
             if (result.errors.length === 0 && result.outputFiles) {
@@ -638,16 +630,10 @@ function cleanLegacyOutput() {
 }
 
 function cleanPreviousOutput() {
-  cleanLegacyOutput();
   for (const stale of [residentOutfile, residentOutfile + ".map"]) {
     fs.rmSync(stale, { force: true });
   }
   fs.rmSync(chunksDir, { recursive: true, force: true });
-  fs.mkdirSync(chunksDir, { recursive: true });
-}
-
-function syntaxCheck(file) {
-  execFileSync(process.execPath, ["--check", file], { stdio: "inherit" });
 }
 
 function sizeInBytes(file) {
@@ -978,28 +964,33 @@ async function assertStaticSeedGuards(groupResults) {
   }
 }
 
-function assertResidentRtExportsComplete() {
+async function assertResidentRtExportsComplete() {
+  const { metafile } = await build({
+    entryPoints: [...residentRtMap.keys()],
+    outdir: outDir,
+    bundle: false,
+    write: false,
+    format: "esm",
+    metafile: true,
+  });
+  const exportsById = new Map();
+  for (const output of Object.values(metafile.outputs)) {
+    const id = residentRtMap.get(toCanonicalAbsPath(output.entryPoint));
+    exportsById.set(id, output.exports);
+  }
   for (const item of RESIDENT_RT_EXPORTS) {
-    const res = buildSync({
-      entryPoints: [moduleIdToAbsPath(item.id, extensionRoot)],
-      bundle: false,
-      write: false,
-      format: "esm",
-      metafile: true,
-    });
-    const out = Object.values(res.metafile.outputs)[0];
-    const actualExports = (out && out.exports) || [];
+    const actualExports = exportsById.get(item.id);
+    if (!actualExports) {
+      throw new Error(`Self-check failed: 缺少常驻导出校验入口 ${item.id}`);
+    }
     const declared = new Set(item.names);
     const missing = actualExports.filter((name) => !declared.has(name));
     if (missing.length > 0) {
-      console.error(
+      throw new Error(
         `Self-check failed: RESIDENT_RT_EXPORTS["${item.id}"] 漏列导出：${missing.join(", ")}`
       );
-      process.exitCode = 1;
-      return false;
     }
   }
-  return true;
 }
 
 function findContentReadableStreamViolations(entries) {
@@ -1034,14 +1025,8 @@ function assertNoContentReadableStream(groupResults) {
 }
 
 function selfCheck(groupResults) {
-  if (!assertResidentRtExportsComplete()) {
-    return false;
-  }
-  syntaxCheck(residentOutfile);
-  for (const gInfo of Object.values(groupResults)) {
-    syntaxCheck(gInfo.outfile);
-  }
   const residentText = fs.readFileSync(residentOutfile, "utf8");
+  new Script(residentText, { filename: residentOutfile });
   if (!residentText.includes("globalThis.__BILISCRIPT_RT__") && !residentText.includes("__BILISCRIPT_RT__")) {
     console.error(`Self-check failed: ${residentOutfile} 未写入 __BILISCRIPT_RT__`);
     process.exitCode = 1;
@@ -1059,6 +1044,7 @@ function selfCheck(groupResults) {
   }
   for (const [gName, gInfo] of Object.entries(groupResults)) {
     const text = fs.readFileSync(gInfo.outfile, "utf8");
+    new Script(text, { filename: gInfo.outfile });
     if (text.includes("import(")) {
       console.error(`Self-check failed: ${gInfo.outfile} 仍残留 ESM import(`);
       process.exitCode = 1;
@@ -1544,7 +1530,7 @@ function printReport(groupResults) {
   }
 }
 
-async function runOnce(coreModules, coreExportsMap, sharedModules, subtitleExportsMap) {
+async function buildBundles(coreModules, coreExportsMap, sharedModules, subtitleExportsMap) {
   const coreModuleMap =
     coreModules.length > 0
       ? new Map(coreModules.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id]))
@@ -1558,50 +1544,31 @@ async function runOnce(coreModules, coreExportsMap, sharedModules, subtitleExpor
       ? new Map([...subtitleExportsMap.keys()].map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id]))
       : null;
 
-  await buildClassicWithDynamicRewrite(
-    getResidentOptions(Boolean(coreModuleMap), Boolean(sharedModuleMap), Boolean(subtitleModuleMap))
-  );
-  const groupSpecs = getGroupBuildEntries(
-    coreModuleMap,
-    sharedModuleMap,
-    subtitleExportsMap,
-    subtitleModuleMap
+  const specs = [
+    { options: getResidentOptions(Boolean(coreModuleMap), Boolean(sharedModuleMap), Boolean(subtitleModuleMap)) },
+    ...(coreModuleMap ? [{ groupName: "g-core", ...getCoreGroupOptions(coreExportsMap, coreModuleMap) }] : []),
+    ...getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap, subtitleModuleMap),
+    ...(sharedModuleMap
+      ? [{ groupName: "g-shared", ...getSharedGroupOptions(sharedModules, sharedModuleMap, coreModuleMap) }]
+      : []),
+    ...(targetPlatform !== "firefox" ? [{ options: workletOptions }] : []),
+  ];
+  const jobs = specs.map(({ options }) => options.format === "iife" ? withDynamicRewrite(options) : options);
+  const contexts = watchMode ? await Promise.all(jobs.map((job) => context(job))) : [];
+  const results = await Promise.all(
+    jobs.map((job, index) => watchMode ? contexts[index].rebuild() : build(job))
   );
   const groupResults = {};
-  if (coreModules.length > 0) {
-    const coreSpec = getCoreGroupOptions(coreExportsMap, coreModuleMap);
-    const coreBuildRes = await buildClassicWithDynamicRewrite(coreSpec.options);
-    groupResults["g-core"] = {
-      outfile: coreSpec.outfile,
-      bytes: sizeInBytes(coreSpec.outfile),
-      metafile: coreBuildRes.metafile,
-    };
+  for (const [index, { groupName, outfile }] of specs.entries()) {
+    if (!groupName) continue;
+    groupResults[groupName] = { outfile, bytes: sizeInBytes(outfile), metafile: results[index].metafile };
   }
-  for (const spec of groupSpecs) {
-    const res = await buildClassicWithDynamicRewrite(spec.options);
-    groupResults[spec.groupName] = {
-      outfile: spec.outfile,
-      bytes: sizeInBytes(spec.outfile),
-      metafile: res.metafile,
-    };
-  }
-  if (sharedModules.length > 0) {
-    const sharedSpec = getSharedGroupOptions(sharedModules, sharedModuleMap, coreModuleMap);
-    const sharedBuildRes = await buildClassicWithDynamicRewrite(sharedSpec.options);
-    groupResults["g-shared"] = {
-      outfile: sharedSpec.outfile,
-      bytes: sizeInBytes(sharedSpec.outfile),
-      metafile: sharedBuildRes.metafile,
-    };
-  }
-  if (targetPlatform !== "firefox") {
-    await build(workletOptions);
-  }
-  await assertStaticSeedGuards(groupResults);
+  await Promise.all([assertStaticSeedGuards(groupResults), assertResidentRtExportsComplete()]);
   if (!selfCheck(groupResults)) {
     process.exit(1);
   }
   printReport(groupResults);
+  return contexts;
 }
 
 function collectActualBundleInputs(metafile) {
@@ -1704,14 +1671,14 @@ async function expandCoreAndSharedByActualBundles(closure, initialCoreExportsMap
   };
 }
 
-async function main() {
-  execFileSync(process.execPath, [vendorMermaidSlimScript], { stdio: "inherit" });
-  if (watchMode) {
-    cleanLegacyOutput();
-    fs.mkdirSync(chunksDir, { recursive: true });
-  } else {
-    cleanPreviousOutput();
-  }
+async function buildContent({ cleanDist } = {}) {
+  await assertBuildVersions();
+  const { buildMermaidSlim } = await import("./vendor-mermaid-slim.mjs");
+  await buildMermaidSlim();
+  if (cleanDist) cleanDist();
+  else if (!watchMode) cleanPreviousOutput();
+  cleanLegacyOutput();
+  fs.mkdirSync(chunksDir, { recursive: true });
 
   const closure = await computeCurrentCoreAndShared();
   const initialCoreExportsMap = computeCoreExportsMap(closure);
@@ -1731,44 +1698,12 @@ async function main() {
   fs.writeFileSync(sharedCacheFile, JSON.stringify(sharedModules), "utf8");
   fs.writeFileSync(subtitleCacheFile, JSON.stringify([...subtitleExportsMap.keys()].sort()), "utf8");
 
-  if (!watchMode) {
-    await runOnce(coreModules, coreExportsMap, sharedModules, subtitleExportsMap);
-    return;
-  }
+  return buildBundles(coreModules, coreExportsMap, sharedModules, subtitleExportsMap);
+}
 
-  const coreModuleMap =
-    coreModules.length > 0
-      ? new Map(coreModules.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id]))
-      : null;
-  const sharedModuleMap =
-    sharedModules.length > 0
-      ? new Map(sharedModules.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id]))
-      : null;
-  const subtitleModuleMap =
-    subtitleExportsMap.size > 0
-      ? new Map([...subtitleExportsMap.keys()].map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id]))
-      : null;
-  const watchSpecs = [
-    {
-      name: "resident",
-      options: createWatchDynamicRewriteOptions(
-        getResidentOptions(Boolean(coreModuleMap), Boolean(sharedModuleMap), Boolean(subtitleModuleMap))
-      ),
-    },
-    ...(coreModules.length > 0
-      ? [{ name: "g-core", options: createWatchDynamicRewriteOptions(getCoreGroupOptions(coreExportsMap, coreModuleMap).options) }]
-      : []),
-    ...getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap, subtitleModuleMap).map((s) => ({
-      name: s.groupName,
-      options: createWatchDynamicRewriteOptions(s.options),
-    })),
-    ...(sharedModules.length > 0
-      ? [{ name: "g-shared", options: createWatchDynamicRewriteOptions(getSharedGroupOptions(sharedModules, sharedModuleMap, coreModuleMap).options) }]
-      : []),
-    ...(targetPlatform !== "firefox" ? [{ name: "worklet", options: workletOptions }] : []),
-  ];
-  const ctxs = await Promise.all(watchSpecs.map((item) => context(item.options)));
-  await Promise.all(ctxs.map((ctx) => ctx.watch()));
+async function main() {
+  const contexts = await buildContent();
+  await Promise.all(contexts.map((ctx) => ctx.watch()));
 }
 
 if (require.main === module) {
@@ -1779,6 +1714,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  buildContent,
   findContentReadableStreamViolations,
   RESIDENT_RT_EXPORTS,
   ALL_GROUPS,
