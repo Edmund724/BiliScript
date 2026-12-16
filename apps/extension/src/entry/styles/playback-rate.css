@@ -1,3 +1,5 @@
+@import "@biliscript/reader/styles/tokens/spacing.css";
+
 .bpx-player-ctrl-playbackrate[data-biliscript-rate-enhanced="true"] {
   position: relative;
   cursor: pointer;
@@ -17,10 +19,10 @@
   left: calc(50% - 140px + var(--biliscript-rate-shift-x, 0px));
   box-sizing: border-box;
   width: 280px;
-  padding: 10px 12px;
+  padding: var(--biliscript-space-sm) var(--biliscript-space-md);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--bs-gap-related);
   background: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb, 21, 21, 21), 0.82);
   border: 0;
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
@@ -167,7 +169,7 @@
 .biliscript-rate-slider-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--bs-gap-related);
 }
 
 .biliscript-rate-step {
@@ -310,7 +312,7 @@
 .biliscript-rate-presets {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
+  gap: var(--bs-gap-detail);
 }
 
 .biliscript-rate-preset {
@@ -319,7 +321,7 @@
   justify-content: center;
   min-width: 0;
   height: 28px;
-  padding: 0 2px;
+  padding: 0 var(--biliscript-space-xs);
   border: 0;
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));

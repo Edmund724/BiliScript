@@ -25,7 +25,7 @@ function check(name, ok, detail) {
   log(`${ok ? "PASS" : "FAIL"}  ${name}  ${JSON.stringify(detail)}`);
 }
 
-const browser = await launchBrowser();
+const browser = await launchBrowser({ loadExtension: false });
 const page = await attachPage(browser);
 try {
   await page.cdp.send("Page.setDocumentContent", {
@@ -41,12 +41,12 @@ try {
       mobile: false
     });
     for (const fontScale of [1, 1.1, 1.2, 1.4, 1.6]) {
-      for (const width of [540, 650]) {
+      for (const width of [320, 340, 344, 540, 650]) {
         const metric = await page.cdp.evaluate(`(async () => {
           const view = document.getElementById('biliscript-reading-view');
           view.style.width = '${width}px';
           view.style.setProperty('--biliscript-reader-font-scale', '${fontScale}');
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          await document.fonts.ready;
           const active = document.querySelector('.biliscript-reading-item.is-active');
           const inactive = document.querySelector('.biliscript-reading-item:not(.is-active)');
           const time = active.querySelector('.biliscript-reading-time');
@@ -59,6 +59,7 @@ try {
             dpr: devicePixelRatio,
             fontScale: ${fontScale},
             width: ${width},
+            overflow: active.scrollWidth - active.clientWidth,
             timeWidth: round(timeRect.width),
             visualGap: round(textRect.left - timeRect.right),
             textAlignmentDelta: round(Math.abs(textRect.left - inactiveText.getBoundingClientRect().left)),
@@ -68,6 +69,7 @@ try {
         measurements.push(metric);
         check(`spacing-dpr${dpr}-font${fontScale}-width${width}`, metric.visualGap >= 12, metric);
         check(`alignment-dpr${dpr}-font${fontScale}-width${width}`, metric.textAlignmentDelta <= 0.1, metric);
+        check(`overflow-dpr${dpr}-font${fontScale}-width${width}`, metric.overflow === 0, metric);
       }
     }
   }

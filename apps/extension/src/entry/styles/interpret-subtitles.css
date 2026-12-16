@@ -1,3 +1,5 @@
+@import "@biliscript/reader/styles/tokens/spacing.css";
+
 .biliscript-interpret-subtitle-container {
   position: absolute;
   inset: 0;
@@ -29,7 +31,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--bs-gap-detail);
   width: max-content;
   max-width: 84%;
   pointer-events: auto;
@@ -97,7 +99,7 @@
 .biliscript-interpret-subtitle-translation {
   box-sizing: border-box;
   max-width: 100%;
-  padding: 4px 12px;
+  padding: var(--biliscript-space-xs) var(--biliscript-space-md);
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   background: rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), var(--biliscript-interpret-bg-alpha, 0.68));
@@ -172,7 +174,7 @@
   z-index: 45;
   box-sizing: border-box;
   max-width: min(560px, calc(100% - 32px));
-  padding: 8px 12px;
+  padding: var(--biliscript-space-sm) var(--biliscript-space-md);
   border-radius: var(--biliscript-radius-sm, var(--biliscript-primitive-radius-8, 8px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   background: rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.78);

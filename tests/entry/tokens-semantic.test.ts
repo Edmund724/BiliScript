@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractBlock, readStyleFile } from "./css-token-test-utils.js";
+import { extractBlock, readStyleFile, resolveSpacing } from "./css-token-test-utils.js";
 
 const GATE_CSS = "packages/reader/src/styles/reader-gate.css";
 
@@ -68,13 +68,11 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(baseBlock).toContain("--biliscript-reader-subtitle-font-size:");
     });
 
-    it("提供基础间距语义阶梯", () => {
-      const baseBlock = FLYME_LIGHT();
-      expect(baseBlock).toContain("--biliscript-space-xs: var(--biliscript-primitive-space-4)");
-      expect(baseBlock).toContain("--biliscript-space-sm: var(--biliscript-primitive-space-8)");
-      expect(baseBlock).toContain("--biliscript-space-md: var(--biliscript-primitive-space-12)");
-      expect(baseBlock).toContain("--biliscript-space-lg: var(--biliscript-primitive-space-16)");
-      expect(baseBlock).toContain("--biliscript-space-xl: var(--biliscript-primitive-space-20)");
+    it("按附属信息、组内、条目、组间和分区逐级增大间距", () => {
+      const roles = ["detail", "related", "item", "group", "section"];
+      expect(roles.map((role) => resolveSpacing(`var(--bs-gap-${role})`))).toEqual([4, 8, 12, 16, 24]);
+      expect(resolveSpacing("var(--bs-gutter)")).toBe(16);
+      expect(resolveSpacing("var(--bs-gutter-compact)")).toBe(12);
     });
   });
 

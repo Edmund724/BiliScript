@@ -51,7 +51,7 @@
     background: var(--biliscript-reader-overlay-bg, var(--biliscript-reader-surface));
     -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(180%));
     backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(180%));
-    padding: var(--biliscript-space-md) var(--biliscript-space-lg) var(--biliscript-space-lg);
+    padding: var(--biliscript-space-md) var(--bs-gutter) var(--biliscript-space-lg);
   }
 
   .biliscript-reading-settings-panel[hidden] {
@@ -141,7 +141,7 @@
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--biliscript-space-2xl);
+    gap: var(--bs-gap-section);
     padding-bottom: var(--biliscript-space-2xl);
   }
 
@@ -151,7 +151,7 @@
 
   .biliscript-settings-nav-bar {
     top: -12px;
-    margin: calc(-1 * var(--biliscript-space-md)) calc(-1 * var(--biliscript-space-lg)) 0;
+    margin: calc(-1 * var(--biliscript-space-md)) calc(-1 * var(--bs-gutter)) 0;
   }
 
   .biliscript-settings-nav-bar::before {
@@ -177,13 +177,10 @@
   .biliscript-settings-view {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--biliscript-space-2xl);
+    gap: var(--bs-gap-section);
   }
 
   .biliscript-settings-segmented {
-    --biliscript-tab-gap: 4px;
-    --biliscript-tab-pad-x: 4px;
-    --biliscript-tab-pad-y: 4px;
     position: relative;
     isolation: isolate;
     width: 100%;
@@ -193,8 +190,8 @@
     grid-auto-columns: 1fr;
     align-items: center;
     justify-content: center;
-    gap: var(--biliscript-tab-gap);
-    padding: var(--biliscript-tab-pad-y) var(--biliscript-tab-pad-x);
+    gap: var(--pill-gap);
+    padding: var(--pill-pad-y) var(--pill-pad-x);
     background: var(--pill-track-bg, var(--biliscript-reader-pill-bg));
     border: 1px solid var(--pill-track-border, transparent);
     box-shadow: var(--pill-track-shadow, none);
@@ -208,7 +205,7 @@
     width: 100%;
     min-width: 0;
     box-sizing: border-box;
-    padding: 8px 12px;
+    padding: var(--biliscript-space-sm) var(--biliscript-space-md);
     border: none;
     border-radius: var(--biliscript-radius-pill);
     background: transparent;
@@ -249,26 +246,20 @@
 
   @container (max-width: 560px) {
     .biliscript-settings-segment-btn {
-      padding: 8px 8px;
+      padding: var(--biliscript-space-sm);
     }
   }
 
   @container (max-width: 460px) {
-    .biliscript-settings-segmented {
-      --biliscript-tab-gap: 2px;
-      --biliscript-tab-pad-x: 3px;
-      --biliscript-tab-pad-y: 3px;
-    }
-
     .biliscript-settings-segment-btn {
-      padding: 8px 4px;
+      padding: var(--biliscript-space-sm) var(--biliscript-space-xs);
     }
   }
 
   .biliscript-settings-segment-panel {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--biliscript-space-2xl);
+    gap: var(--bs-gap-section);
   }
 
   .biliscript-settings-segment-panel[hidden] {
@@ -315,7 +306,7 @@
     contain: layout style;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     scroll-margin-top: 56px;
   }
 
@@ -327,7 +318,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     min-height: 32px;
   }
 
@@ -361,7 +352,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--biliscript-space-md);
+    gap: var(--bs-gap-item);
   }
 
   .biliscript-settings-view[hidden],
@@ -389,7 +380,7 @@
   .biliscript-set-card > .biliscript-set-row.biliscript-set-row-stack {
     flex-direction: column;
     align-items: stretch;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
   }
 
   .biliscript-toggle-row.is-disabled,
@@ -414,7 +405,7 @@
     display: inline-block;
     width: 5px;
     height: 5px;
-    margin-right: 4px;
+    margin-right: var(--bs-gap-detail);
     border-radius: var(--biliscript-radius-circle, 50%);
     background: var(--biliscript-primitive-color-amber-500);
     vertical-align: 1px;
@@ -448,7 +439,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     cursor: pointer;
     transition: background-color 150ms ease-out;
   }
@@ -485,18 +476,18 @@
   }
 
   #biliscriptSettingsRootView {
-    gap: var(--biliscript-space-3xl);
+    gap: var(--bs-gap-section);
   }
 
   #biliscriptSettingsRootView > .biliscript-set-group {
-    gap: var(--biliscript-space-md);
+    gap: var(--bs-gap-related);
   }
 
   .biliscript-set-card > .biliscript-root-entry-row {
     position: relative;
     min-height: 68px;
-    padding: var(--biliscript-space-lg) var(--biliscript-space-xl);
-    gap: var(--biliscript-space-lg);
+    padding: var(--biliscript-space-md) var(--bs-gutter);
+    gap: var(--bs-gap-item);
     border-bottom: 0;
   }
 
@@ -507,8 +498,8 @@
   .biliscript-set-card > .biliscript-root-entry-row:not([hidden]):has(~ .biliscript-root-entry-row:not([hidden]))::after {
     content: "";
     position: absolute;
-    left: calc(var(--biliscript-space-xl) + 20px + var(--biliscript-space-lg));
-    right: var(--biliscript-space-xl);
+    left: calc(var(--bs-gutter) + 20px + var(--bs-gap-item));
+    right: var(--bs-gutter);
     bottom: 0;
     height: 1px;
     background: var(--biliscript-reader-border);
@@ -531,7 +522,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--biliscript-space-xs);
+    gap: var(--bs-gap-detail);
   }
 
   .biliscript-entry-copy > .biliscript-set-label {
@@ -561,7 +552,7 @@
   .biliscript-entry-summary {
     display: inline-flex;
     align-items: center;
-    gap: var(--biliscript-space-xs);
+    gap: var(--bs-gap-detail);
     color: var(--biliscript-reader-muted);
     font-size: var(--biliscript-font-size-base);
     min-width: 0;
@@ -590,7 +581,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     cursor: pointer;
     transition: background-color 150ms ease-out;
   }
@@ -652,7 +643,7 @@
   .biliscript-collapsible-content {
     display: flex;
     flex-direction: column;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     padding: var(--biliscript-space-md) var(--biliscript-space-lg);
     border-top: 1px solid var(--biliscript-reader-border);
     border-bottom-left-radius: calc(var(--biliscript-radius-panel) - 1px);
@@ -685,14 +676,14 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
   }
 
   .search-chain-footer-bar {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     padding: var(--biliscript-space-md) var(--biliscript-space-lg);
   }
 
@@ -750,12 +741,12 @@
   }
 
   .biliscript-set-hint + .biliscript-set-hint {
-    margin-top: var(--biliscript-space-xs);
+    margin-top: var(--bs-gap-detail);
   }
 
   .biliscript-set-row {
     display: grid;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
   }
 
   .biliscript-set-label {
@@ -767,7 +758,7 @@
   .biliscript-set-inline-input {
     display: flex;
     align-items: center;
-    gap: var(--biliscript-space-xs);
+    gap: var(--bs-gap-detail);
     width: 100%;
     min-width: 0;
   }
@@ -848,7 +839,7 @@
   .biliscript-set-check {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
+    gap: var(--bs-gap-related);
     margin: 0;
     font-size: var(--biliscript-font-size-base);
     line-height: 1.45;
@@ -866,7 +857,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: var(--biliscript-space-md);
+    gap: var(--bs-gap-item);
   }
 
   .biliscript-set-actions > button {
@@ -1011,7 +1002,7 @@
   .biliscript-about-brand-row {
     display: flex;
     align-items: center;
-    gap: var(--biliscript-space-md);
+    gap: var(--bs-gap-item);
   }
 
   .biliscript-about-brand-badge {
@@ -1032,7 +1023,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--bs-gap-detail);
   }
 
   .biliscript-about-brand-title {
@@ -1089,7 +1080,7 @@
   .biliscript-about-update-feedback {
     display: flex;
     flex-direction: column;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     padding: var(--biliscript-space-md) var(--biliscript-space-lg);
     background: var(--biliscript-reader-surface-2);
     border-bottom-left-radius: calc(var(--biliscript-radius-panel) - 1px);
@@ -1100,7 +1091,7 @@
   .biliscript-about-update-status {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--bs-gap-detail);
     font-size: var(--biliscript-font-size-sm);
     font-weight: 600;
     line-height: 1.4;
@@ -1157,7 +1148,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
   }
 
   .biliscript-about-update-actions > a {
@@ -1172,7 +1163,7 @@
   }
 
   .biliscript-about-license-content {
-    gap: var(--biliscript-space-md);
+    gap: var(--bs-gap-item);
   }
 
   .biliscript-about-subheading {
@@ -1187,7 +1178,7 @@
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: var(--biliscript-space-xs);
+    gap: var(--bs-gap-detail);
   }
 
   .biliscript-about-attribution-item {
@@ -1195,7 +1186,7 @@
     flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: var(--biliscript-space-xs) var(--biliscript-space-sm);
+    gap: var(--bs-gap-detail) var(--bs-gap-related);
     font-size: var(--biliscript-font-size-sm);
     line-height: 1.45;
   }
@@ -1239,7 +1230,7 @@
   .biliscript-about-disclaimer-item {
     display: flex;
     flex-direction: column;
-    gap: var(--biliscript-space-xs);
+    gap: var(--bs-gap-detail);
     padding: var(--biliscript-space-md) var(--biliscript-space-lg);
   }
 

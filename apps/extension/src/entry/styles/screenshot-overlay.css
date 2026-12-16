@@ -196,7 +196,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 .biliscript-screenshot-size-badge {
   position: absolute;
   z-index: 5;
-  padding: 2px 8px;
+  padding: 0 var(--biliscript-space-sm);
   border-radius: var(--biliscript-radius-xs);
   corner-shape: var(--biliscript-corner-shape);
   background: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb), 0.86);
@@ -223,7 +223,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   align-items: center;
   justify-content: flex-end;
   max-width: calc(100vw - 16px);
-  gap: var(--biliscript-space-xs);
+  gap: var(--bs-gap-related);
   padding: var(--biliscript-space-xs);
   border-radius: var(--biliscript-radius-md);
   corner-shape: var(--biliscript-corner-shape);
@@ -243,8 +243,8 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--biliscript-space-xs);
-  padding-right: var(--biliscript-space-xs);
+  gap: var(--bs-gap-detail);
+  padding-right: var(--biliscript-space-sm);
   border-right: 1px solid var(--biliscript-reader-border);
 }
 
@@ -255,7 +255,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 .biliscript-screenshot-toolbar-extra-tools {
   display: inline-flex;
   align-items: center;
-  gap: var(--biliscript-space-xs);
+  gap: var(--bs-gap-detail);
 }
 
 .biliscript-screenshot-toolbar-extra-tools[hidden] {
@@ -272,7 +272,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 .biliscript-screenshot-toolbar-actions {
   display: inline-flex;
   align-items: center;
-  gap: var(--biliscript-space-xs);
+  gap: var(--bs-gap-detail);
 }
 
 .biliscript-screenshot-action-btn {
@@ -330,8 +330,8 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 .biliscript-screenshot-color-trigger {
   width: auto;
   min-width: 42px;
-  padding: 0 7px;
-  gap: 4px;
+  padding: 0 calc(var(--biliscript-space-sm) - 1px);
+  gap: var(--bs-gap-detail);
 }
 
 .biliscript-screenshot-color-dot {
@@ -362,7 +362,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   z-index: 8;
   display: inline-flex;
   align-items: center;
-  gap: var(--biliscript-space-xs);
+  gap: var(--bs-gap-detail);
   padding: var(--biliscript-space-xs);
   border-radius: var(--biliscript-radius-md);
   corner-shape: var(--biliscript-corner-shape);

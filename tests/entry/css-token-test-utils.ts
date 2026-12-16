@@ -26,6 +26,23 @@ export function readStyleFile(relPath: string): string {
   return readFileSync(join(ROOT, relPath), "utf8");
 }
 
+const spacingTokens = new Map(
+  [...readStyleFile("packages/reader/src/styles/tokens/spacing.css").matchAll(/(--[\w-]+):\s*([^;]+);/g)]
+    .map((match) => [`var(${match[1]})`, match[2]])
+);
+
+export function resolveSpacing(value: string): number {
+  const seen = new Set<string>();
+  while (value.startsWith("var(")) {
+    const next = spacingTokens.get(value);
+    if (!next || seen.has(value)) throw new Error(`间距变量缺失或循环引用 ${value}`);
+    seen.add(value);
+    value = next;
+  }
+  expect(value).toMatch(/^\d+px$/);
+  return Number.parseFloat(value);
+}
+
 export function stripCssComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, "");
 }

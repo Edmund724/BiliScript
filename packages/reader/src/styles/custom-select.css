@@ -9,7 +9,7 @@
   max-height: 320px;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 8px;
+  padding: var(--biliscript-space-sm);
   border: 1px solid var(--select-dropdown-border, var(--biliscript-reader-border));
   border-radius: var(--select-dropdown-radius, var(--biliscript-radius-panel));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
@@ -55,7 +55,7 @@
   position: sticky;
   top: -8px;
   z-index: 2;
-  padding: 2px 2px 8px;
+  padding: var(--biliscript-space-xs) var(--biliscript-space-xs) var(--biliscript-space-sm);
   background: var(--biliscript-reader-popover-bg, var(--select-dropdown-bg, var(--biliscript-reader-card)));
   list-style: none;
 }
@@ -64,7 +64,7 @@
   box-sizing: border-box;
   width: 100%;
   height: 28px;
-  padding: 2px 8px;
+  padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
   border: 1px solid var(--biliscript-reader-border);
   border-radius: var(--select-search-radius, var(--biliscript-radius-pill));
   font: inherit;
@@ -84,7 +84,7 @@
   width: 100%;
   min-height: 38px;
   line-height: 30px;
-  padding: 4px 12px;
+  padding: var(--biliscript-space-xs) var(--biliscript-space-md);
   text-align: center;
   font: inherit;
   font-size: var(--select-search-font-size, var(--biliscript-font-size-sm));
@@ -97,7 +97,7 @@
 #biliscript-reading-view .custom-select-group-label {
   box-sizing: border-box;
   width: 100%;
-  padding: 2px 12px;
+  padding: var(--biliscript-space-xs) var(--biliscript-space-md);
   font-size: var(--biliscript-font-size-sm);
   line-height: 18px;
   color: var(--biliscript-reader-faint);
@@ -107,8 +107,8 @@
 }
 
 #biliscript-reading-view .custom-select-option:not([hidden]) ~ .custom-select-group-label {
-  margin-top: 4px;
-  padding-top: 6px;
+  margin-top: var(--bs-gap-detail);
+  padding-top: var(--bs-gap-related);
   border-top: 1px solid var(--biliscript-reader-border);
 }
 
@@ -120,7 +120,7 @@
   border-radius: var(--select-option-radius, var(--biliscript-radius-panel-inner));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   background: transparent;
-  padding: 4px 12px;
+  padding: var(--biliscript-space-xs) var(--biliscript-space-md);
   text-align: start;
   font: inherit;
   font-size: var(--select-option-font-size, var(--biliscript-font-size-base));
@@ -177,8 +177,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
-  padding: 0 8px;
+  gap: var(--bs-gap-detail);
+  padding: 0 var(--biliscript-space-sm);
   border: 1px solid var(--select-trigger-border, var(--biliscript-reader-border));
   border-radius: var(--select-trigger-radius, var(--biliscript-radius-panel));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));

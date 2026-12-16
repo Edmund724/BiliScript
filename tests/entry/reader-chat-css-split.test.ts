@@ -196,7 +196,7 @@ describe("对话域分割线样式", () => {
     });
     expect(rule, `${CHAT_CSS} 缺对话域 hr 瘦身规则`).toBeTruthy();
     expect(rule).toMatch(/height: 1px;/);
-    expect(rule).toMatch(/margin: 16px 0;/);
+    expect(rule).toContain("margin: var(--bs-gap-group) 0;");
   });
 
   it("解释卡域（reader.css）无 markdown-body hr 高度覆盖", () => {

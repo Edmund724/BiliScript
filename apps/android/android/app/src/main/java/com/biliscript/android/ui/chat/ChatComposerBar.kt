@@ -232,13 +232,13 @@ internal fun ChatComposerBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                start = BiliScriptSpacing.md,
-                end = BiliScriptSpacing.md,
-                top = BiliScriptSpacing.xs,
-                bottom = 6.dp
+                start = BiliScriptTheme.pageGutter,
+                end = BiliScriptTheme.pageGutter,
+                top = BiliScriptSpacing.detail,
+                bottom = BiliScriptSpacing.related
             )
             .testTag("reader_chat_input_bar"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
         if (showQuickPrompts) {
             ChatQuickPromptsBar(
@@ -262,8 +262,8 @@ internal fun ChatComposerBar(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -300,10 +300,10 @@ internal fun ChatComposerBar(
                                     val cleanedText = if (leadingSlashQuery != null) "" else draft.text
                                     onDraftChange(draft.copy(text = cleanedText, selectedSlashSkill = skill))
                                 }
-                                .padding(horizontal = BiliScriptSpacing.sm, vertical = 6.dp)
+                                .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.related)
                                 .testTag("chat_slash_item_${skill.command}"),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                         ) {
                             Text(
                                 text = "/${skill.command}",
@@ -345,8 +345,13 @@ internal fun ChatComposerBar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(
+                        start = BiliScriptSpacing.item,
+                        end = BiliScriptSpacing.item,
+                        top = BiliScriptSpacing.item,
+                        bottom = BiliScriptSpacing.detail
+                    ),
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 // Inner quote / slash skill / image / text attachment strips
                 if (draft.quote != null) {
@@ -354,7 +359,7 @@ internal fun ChatComposerBar(
                         quote = draft.quote,
                         onDismiss = { onDraftChange(draft.copy(quote = null)) },
                         modifier = Modifier
-                            .padding(horizontal = 6.dp)
+                            .padding(horizontal = BiliScriptSpacing.detail)
                             .testTag("reader_chat_quote_banner")
                     )
                 }
@@ -363,7 +368,7 @@ internal fun ChatComposerBar(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 6.dp)
+                            .padding(horizontal = BiliScriptSpacing.detail)
                             .testTag("chat_selected_slash_pill"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -372,9 +377,9 @@ internal fun ChatComposerBar(
                                 .heightIn(min = 34.dp)
                                 .clip(RoundedCornerShape(BiliScriptRadius.pill))
                                 .background(colors.accentSoft)
-                                .padding(start = BiliScriptSpacing.md, end = 2.dp),
+                                .padding(start = BiliScriptSpacing.item, end = BiliScriptSpacing.detail),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                         ) {
                             Text(
                                 text = "/${draft.selectedSlashSkill.command}",
@@ -409,16 +414,16 @@ internal fun ChatComposerBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 6.dp)
+                            .padding(horizontal = BiliScriptSpacing.detail)
                             .testTag("chat_composer_images"),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
                         draft.images.forEach { img ->
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(BiliScriptRadius.md))
                                     .background(colors.surface2)
-                                    .padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
+                                    .padding(start = BiliScriptSpacing.detail, top = BiliScriptSpacing.detail, bottom = BiliScriptSpacing.detail)
                                     .testTag("chat_composer_image_${img.id}"),
                                 verticalAlignment = Alignment.Top
                             ) {
@@ -450,9 +455,9 @@ internal fun ChatComposerBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 6.dp)
+                            .padding(horizontal = BiliScriptSpacing.detail)
                             .testTag("chat_composer_files"),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         draft.attachments.forEach { file ->
                             Row(
@@ -501,7 +506,7 @@ internal fun ChatComposerBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 32.dp)
-                        .padding(horizontal = 6.dp)
+                        .padding(horizontal = BiliScriptSpacing.detail)
                         .focusRequester(focusRequester)
                         .onFocusChanged { state ->
                             if (state.isFocused && !autoFocus) onRequestFullSheet()
@@ -520,7 +525,7 @@ internal fun ChatComposerBar(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 2.dp),
+                                .padding(vertical = BiliScriptSpacing.detail),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (draft.text.isEmpty()) {
@@ -541,7 +546,7 @@ internal fun ChatComposerBar(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     // Left circular '+' tools menu anchor
                     Box {
@@ -588,7 +593,6 @@ internal fun ChatComposerBar(
                             onDismissRequest = { toolsMenuOpen = false },
                             cornerRadius = if (colors.isEditorial) 16.dp else 20.dp,
                             preferEndAligned = false,
-                            verticalGap = 4.dp,
                             modifier = Modifier.widthIn(min = 196.dp)
                         ) {
                             DropdownMenuItem(
@@ -691,9 +695,9 @@ internal fun ChatComposerBar(
                                         modelMenuOpen = true
                                     }
                                     .testTag("chat_model_selector")
-                                    .padding(horizontal = BiliScriptSpacing.md, vertical = 4.dp),
+                                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                             ) {
                                 Text(
                                     text = activeModelLabel,
@@ -734,14 +738,13 @@ internal fun ChatComposerBar(
                                 onDismissRequest = { modelMenuOpen = false },
                                 cornerRadius = if (colors.isEditorial) 16.dp else 20.dp,
                                 preferEndAligned = true,
-                                verticalGap = 4.dp,
                                 modifier = Modifier.widthIn(min = 252.dp, max = 304.dp)
                             ) {
                                 if (groupedModels.isEmpty()) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item)
                                     ) {
                                         Text(
                                             text = "暂未配置可用模型",
@@ -758,10 +761,10 @@ internal fun ChatComposerBar(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.padding(
-                                                start = 14.dp,
-                                                end = 14.dp,
-                                                top = 6.dp,
-                                                bottom = 2.dp
+                                                start = BiliScriptSpacing.group,
+                                                end = BiliScriptSpacing.group,
+                                                top = BiliScriptSpacing.related,
+                                                bottom = BiliScriptSpacing.detail
                                             )
                                         )
                                         choices.forEach { choice ->
@@ -790,7 +793,7 @@ internal fun ChatComposerBar(
                                                                 contentDescription = null,
                                                                 tint = colors.accent,
                                                                 modifier = Modifier
-                                                                    .padding(start = 8.dp)
+                                                                    .padding(start = BiliScriptSpacing.related)
                                                                     .size(16.dp)
                                                             )
                                                         }
@@ -814,16 +817,16 @@ internal fun ChatComposerBar(
                                 HorizontalDivider(
                                     color = colors.border,
                                     thickness = 1.dp,
-                                    modifier = Modifier.padding(vertical = 4.dp)
+                                    modifier = Modifier.padding(vertical = BiliScriptSpacing.detail)
                                 )
 
                                 // Thinking level selector footer inside the same model panel
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                                         .testTag("chat_thinking_panel_section"),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -846,8 +849,8 @@ internal fun ChatComposerBar(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(BiliScriptRadius.pill))
                                             .background(colors.surface2)
-                                            .padding(3.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            .padding(BiliScriptSpacing.detail),
+                                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                                     ) {
                                         CHAT_THINKING_LEVEL_OPTIONS.forEach { option ->
                                             val isSelected = option.wireValue == effectiveThinking
@@ -864,7 +867,7 @@ internal fun ChatComposerBar(
                                                         modelMenuOpen = false
                                                         onDraftChange(draft.copy(overrideThinkingLevel = option.wireValue))
                                                     }
-                                                    .padding(horizontal = 4.dp)
+                                                    .padding(horizontal = BiliScriptSpacing.detail)
                                                     .testTag("chat_thinking_option_${option.wireValue}")
                                             ) {
                                                 Text(
@@ -970,7 +973,7 @@ internal fun ChatFloatingMenu(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 20.dp,
     preferEndAligned: Boolean = false,
-    verticalGap: Dp = 4.dp,
+    verticalGap: Dp = BiliScriptSpacing.detail,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val expandedState = remember { MutableTransitionState(false) }
@@ -1187,7 +1190,7 @@ internal fun ChatFloatingMenu(
                         modifier = modifier
                             .width(IntrinsicSize.Max)
                             .verticalScroll(rememberScrollState())
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = BiliScriptSpacing.related),
                         content = content
                     )
                 }

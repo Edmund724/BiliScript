@@ -166,11 +166,13 @@
 
         <div class="setup-grid">
           <form id="onboardingAiForm" class="onboarding-card setup-card" aria-labelledby="aiCardTitle" novalidate>
-            <div class="card-head">
-              <h3 id="aiCardTitle" class="card-title">总结与对话 AI 平台</h3>
-              <span id="aiReadyBadge" class="status-pill" data-ready="false">未配置</span>
+            <div class="setup-cluster">
+              <div class="card-head">
+                <h3 id="aiCardTitle" class="card-title">总结与对话 AI 平台</h3>
+                <span id="aiReadyBadge" class="status-pill" data-ready="false">未配置</span>
+              </div>
+              <p class="card-subtitle">优先列出免费平台（ModelScope / 商汤 / AMD / 书生·端砚等），配完即可总结、对话与划词讲解。</p>
             </div>
-            <p class="card-subtitle">优先列出免费平台（ModelScope / 商汤 / AMD / 书生·端砚等），配完即可总结、对话与划词讲解。</p>
 
             <div class="field-group">
               <label for="aiPresetSelect">平台预设</label>
@@ -296,11 +298,13 @@
               </div>
             </details>
 
-            <div class="card-actions">
-              <button id="aiSaveBtn" type="submit" class="btn-primary" aria-label="验证并保存（总结与对话 AI 平台）">验证并保存</button>
-              <button id="aiSaveDirectBtn" type="button" class="btn-secondary" hidden>跳过验证直接保存</button>
+            <div class="setup-cluster">
+              <div class="card-actions">
+                <button id="aiSaveBtn" type="submit" class="btn-primary" aria-label="验证并保存（总结与对话 AI 平台）">验证并保存</button>
+                <button id="aiSaveDirectBtn" type="button" class="btn-secondary" hidden>跳过验证直接保存</button>
+              </div>
+              <p id="aiPermissionHint" class="permission-hint" hidden></p>
             </div>
-            <p id="aiPermissionHint" class="permission-hint" hidden></p>
             <div class="card-status-row">
               <p id="aiStatus" class="card-status" role="status" aria-live="polite"></p>
               <button id="aiRetryPermissionBtn" type="button" class="inline-action-btn" hidden>重新请求权限</button>
@@ -309,11 +313,13 @@
 
           <div class="setup-side-column">
             <form id="onboardingAsrForm" class="onboarding-card setup-card" aria-labelledby="asrCardTitle" novalidate>
-              <div class="card-head">
-                <h3 id="asrCardTitle" class="card-title">无字幕语音转写（ASR）</h3>
-                <span id="asrReadyBadge" class="status-pill" data-ready="false">未配置</span>
+              <div class="setup-cluster">
+                <div class="card-head">
+                  <h3 id="asrCardTitle" class="card-title">无字幕语音转写（ASR）</h3>
+                  <span id="asrReadyBadge" class="status-pill" data-ready="false">未配置</span>
+                </div>
+                <p class="card-subtitle">默认按需自动转写（触发 AI 总结、对话、概览或 AI 字幕时自动转写）；推荐阿里云百炼（国内直连，每月 10h 免费），亦支持 Groq（需国外网络）、腾讯云 ASR、DeepSeek 或本地 Whisper。</p>
               </div>
-              <p class="card-subtitle">默认按需自动转写（触发 AI 总结、对话、概览或 AI 字幕时自动转写）；推荐阿里云百炼（国内直连，每月 10h 免费），亦支持 Groq（需国外网络）、腾讯云 ASR、DeepSeek 或本地 Whisper。</p>
 
               <div class="field-group">
                 <label for="asrPresetSelect">转写平台</label>
@@ -469,11 +475,13 @@
                 </select>
               </div>
 
-              <div class="card-actions">
-                <button id="asrSaveBtn" type="submit" class="btn-primary" aria-label="验证并保存（无字幕语音转写）">验证并保存</button>
-                <button id="asrSaveDirectBtn" type="button" class="btn-secondary" hidden>跳过验证直接保存</button>
+              <div class="setup-cluster">
+                <div class="card-actions">
+                  <button id="asrSaveBtn" type="submit" class="btn-primary" aria-label="验证并保存（无字幕语音转写）">验证并保存</button>
+                  <button id="asrSaveDirectBtn" type="button" class="btn-secondary" hidden>跳过验证直接保存</button>
+                </div>
+                <p id="asrPermissionHint" class="permission-hint" hidden></p>
               </div>
-              <p id="asrPermissionHint" class="permission-hint" hidden></p>
               <div class="card-status-row">
                 <p id="asrStatus" class="card-status" role="status" aria-live="polite"></p>
                 <button id="asrRetryPermissionBtn" type="button" class="inline-action-btn" hidden>重新请求权限</button>

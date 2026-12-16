@@ -67,7 +67,7 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(block).toContain("--pill-indicator-glass-bg:");
       expect(block).toContain("--pill-active-text: var(--btn-tinted-text)");
       expect(block).toContain("--pill-indicator-shadow:");
-      expect(block).toContain("--pill-gap: var(--biliscript-space-sm)");
+      expect(block).toContain("--pill-gap: var(--bs-gap-detail)");
       expect(block).toContain("--pill-pad-x: var(--biliscript-space-xs)");
       expect(block).toContain("--pill-pad-y: var(--biliscript-space-xs)");
     });
@@ -246,7 +246,7 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(gateCss).toContain(".chat-hero-stop-start");
 
       const tabBody = readerCss.match(/\.biliscript-reading-tab-body\s*\{[^}]*\}/)?.[0] ?? "";
-      expect(tabBody).toMatch(/margin:\s*8px 0 4px;/);
+      expect(tabBody).toContain("margin: var(--bs-gap-related) 0 var(--bs-gap-detail);");
     });
   });
 });

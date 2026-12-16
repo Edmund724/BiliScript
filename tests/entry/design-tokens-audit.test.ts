@@ -16,7 +16,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       expect(primitiveCss).toContain("--biliscript-primitive-font-size-base:");
       expect(primitiveCss).toContain("--biliscript-primitive-radius-28:");
       expect(primitiveCss).toContain("--biliscript-primitive-corner-shape-continuous: superellipse(1.25);");
-      expect(primitiveCss).toContain("--biliscript-primitive-space-12:");
+      expect(primitiveCss).toContain('@import "./tokens/spacing.css";');
 
       expect(primitiveCss).not.toContain("#biliscript-reading-view");
       expect(primitiveCss).not.toContain(".biliscript-");
@@ -77,6 +77,16 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       "onboarding.css",
       "permission-grant.css"
     ];
+
+    it("业务布局的同级间距通过令牌赋值", () => {
+      const literals = AUDITED_STYLES.flatMap((file) => {
+        const css = stripCssComments(readStyleFile(stylePath(file)));
+        return [...css.matchAll(/^\s*(?:row-|column-)?gap:\s*([^;}]+)/gm)]
+          .filter(([, value]) => /\d+px\b/.test(value))
+          .map(([, value]) => `${file} ${value}`);
+      });
+      expect(literals).toEqual([]);
+    });
 
     const createReaderQuoteCardPresetExemption = () => {
       let inPresetRule = false;
@@ -294,7 +304,11 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
     it("tokens-primitive.css 与 reader-gate.css 遵守 4px 栅格、圆角与 12px 最小字号契约", () => {
       const primitiveCss = stripCssComments(readStyleFile("packages/reader/src/styles/tokens-primitive.css"));
       const gateCss = stripCssComments(readStyleFile("packages/reader/src/styles/reader-gate.css"));
-      expect(primitiveCss).not.toMatch(/--biliscript-primitive-space-(?:6|10|14)\b/);
+      const spacing = readStyleFile("packages/reader/src/styles/tokens/spacing.css");
+      const steps = [...spacing.matchAll(/--biliscript-primitive-space-(\d+):\s*(\d+)px;/g)];
+      expect(steps.map(([, name, px]) => [Number(name), Number(px)])).toEqual(
+        [4, 8, 12, 16, 20, 24, 28, 32].map((px) => [px, px])
+      );
       expect(primitiveCss).not.toMatch(/--biliscript-primitive-font-size-(?:10|11)\b/);
       expect(primitiveCss).not.toMatch(/--biliscript-primitive-radius-(?:2|6|10|14)\b/);
       expect(gateCss).not.toMatch(/--biliscript-space-(?:6|10|14)\b/);

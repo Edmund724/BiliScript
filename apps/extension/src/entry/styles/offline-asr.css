@@ -45,7 +45,7 @@
 
   .biliscript-set-card > .biliscript-set-row.offline-asr-act {
     justify-content: flex-end;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     flex-wrap: wrap;
   }
 
@@ -97,7 +97,7 @@
   .biliscript-reading-offline-asr-inner {
     display: flex;
     flex-direction: column;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     min-height: 0;
     overflow: hidden;
   }
@@ -120,7 +120,7 @@
   .biliscript-reading-offline-asr-actions {
     display: flex;
     align-items: center;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     flex-wrap: wrap;
   }
 

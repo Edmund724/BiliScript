@@ -7,8 +7,8 @@
   max-height: 320px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px;
+  gap: var(--bs-gap-detail);
+  padding: var(--biliscript-space-sm);
   box-sizing: border-box;
   overflow: hidden;
 }
@@ -36,7 +36,7 @@
 #biliscript-reading-view .biliscript-bilingual-cols {
   display: flex;
   flex: 1 1 auto;
-  gap: 8px;
+  gap: var(--bs-gap-related);
   min-width: 0;
   min-height: 0;
 }
@@ -87,7 +87,7 @@
 }
 
 #biliscript-reading-view .biliscript-bilingual-col-head {
-  padding: 2px 12px;
+  padding: var(--biliscript-space-xs) var(--biliscript-space-md);
   font-size: var(--biliscript-font-size-sm);
   line-height: 18px;
   color: var(--biliscript-reader-faint);
@@ -140,7 +140,7 @@
   box-sizing: border-box;
   min-height: 38px;
   max-width: 140px;
-  padding: 4px 12px;
+  padding: var(--biliscript-space-xs) var(--biliscript-space-md);
   font-size: var(--biliscript-font-size-base);
   line-height: 30px;
   color: var(--biliscript-reader-faint);
@@ -151,7 +151,7 @@
 
 #biliscript-reading-view .biliscript-bilingual-hint {
   box-sizing: border-box;
-  padding: 4px 12px;
+  padding: var(--biliscript-space-xs) var(--biliscript-space-md);
   font-size: var(--biliscript-font-size-sm);
   line-height: 18px;
   color: var(--biliscript-reader-faint);
@@ -165,7 +165,7 @@
   width: 100%;
   box-sizing: border-box;
   min-height: 38px;
-  padding: 4px 12px;
+  padding: var(--biliscript-space-xs) var(--biliscript-space-md);
   border: 0;
   border-radius: var(--btn-radius, var(--biliscript-radius-panel));
   corner-shape: round;
@@ -210,8 +210,8 @@
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px 2px;
+  gap: var(--bs-gap-related);
+  padding: var(--biliscript-space-sm) var(--biliscript-space-md) var(--biliscript-space-xs);
   border-top: 1px solid var(--biliscript-reader-border);
 }
 
@@ -347,7 +347,7 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-bi
 #biliscript-reading-view .biliscript-reading-track-picker .biliscript-bilingual-badge {
   flex: 0 0 auto;
   margin-right: auto;
-  padding: 0 2px;
+  padding: 0 var(--biliscript-space-xs);
   background: transparent;
   color: var(--biliscript-reader-muted);
   font-size: var(--biliscript-font-size-sm);
@@ -356,7 +356,7 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-bi
 
 #biliscript-reading-view .biliscript-reading-text .biliscript-reading-subtext {
   display: block;
-  margin-top: 1px;
+  margin-top: var(--bs-gap-detail);
   font-size: var(--biliscript-font-size-sm);
   line-height: 18px;
   color: var(--biliscript-reader-faint);
@@ -364,7 +364,7 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-bi
 
 #biliscript-reading-view .biliscript-reading-text .biliscript-reading-subtext:first-child {
   margin-top: 0;
-  margin-bottom: 1px;
+  margin-bottom: var(--bs-gap-detail);
 }
 
 #biliscript-reading-view .biliscript-reading-text .biliscript-reading-subtext[data-state="loading"],

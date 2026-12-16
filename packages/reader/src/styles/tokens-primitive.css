@@ -1,3 +1,5 @@
+@import "./tokens/spacing.css";
+
 :root {
   --biliscript-primitive-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "HarmonyOS_Regular", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --biliscript-primitive-font-serif: Georgia, "Times New Roman", "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif CN", "LXGW Neo ZhiSong", "Songti SC", "STSong", "STZhongsong", "SimSun", serif;
@@ -20,15 +22,6 @@
   --biliscript-primitive-radius-pill: 999px;
   --biliscript-primitive-radius-circle: 50%;
   --biliscript-primitive-corner-shape-continuous: superellipse(1.25);
-
-  --biliscript-primitive-space-4: 4px;
-  --biliscript-primitive-space-8: 8px;
-  --biliscript-primitive-space-12: 12px;
-  --biliscript-primitive-space-16: 16px;
-  --biliscript-primitive-space-20: 20px;
-  --biliscript-primitive-space-24: 24px;
-  --biliscript-primitive-space-28: 28px;
-  --biliscript-primitive-space-32: 32px;
 
   --biliscript-primitive-surface-bg-light: oklch(0.968 0.004 255);
   --biliscript-primitive-surface-panel-light: oklch(0.946 0.005 255);

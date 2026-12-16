@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { resolveSpacing } from "../entry/css-token-test-utils.js";
 
 const CUSTOM_SELECT_CSS = "packages/reader/src/styles/custom-select.css";
 
@@ -242,7 +243,7 @@ describe("选项行文字纵向居中（行盒 = 内容盒 30px）", () => {
       .match(/(?:^|[;{\s])padding:\s*([^;]+);/)![1]
       .trim()
       .split(/\s+/)
-      .map((value) => Number.parseFloat(value));
+      .map(resolveSpacing);
     const top = pad[0];
     const bottom = pad.length === 1 ? pad[0] : pad.length === 2 ? pad[0] : pad[2];
     expect(top, "上下 padding 不等，行盒居中就无从谈起").toBe(bottom);
@@ -253,7 +254,7 @@ describe("选项行文字纵向居中（行盒 = 内容盒 30px）", () => {
 
   it("源码守卫：padding 4px 12px / min-height 38px / line-height 30px 三项同时在场", () => {
     const block = optionBlock();
-    expect(block, "选项行左右 padding 是 4px 栅格统一度量，不得为居中而改").toMatch(/padding:\s*4px 12px/);
+    expect(block, "选项行左右 padding 是 4px 栅格统一度量，不得为居中而改").toMatch(/padding:\s*var\(--biliscript-space-xs\) var\(--biliscript-space-md\)/);
     expect(block, "行高 38px 是既有度量，不得为居中而改").toMatch(/min-height:\s*38px/);
     expect(block, "缺 line-height 即回到「文字偏上」的旧形态").toMatch(/line-height:\s*30px/);
   });
@@ -284,7 +285,7 @@ describe("弹层横向溢出（选项行盒子宽于弹层内容盒）", () => {
     expect(optionBlock![0]).toMatch(/box-sizing:\s*border-box/);
     expect(optionBlock![0]).toMatch(/width:\s*100%/);
     expect(optionBlock![0], "选项行左右 padding 是 4px 栅格统一度量，不得为消溢出而改").toMatch(
-      /padding:\s*4px 12px/
+      /padding:\s*var\(--biliscript-space-xs\) var\(--biliscript-space-md\)/
     );
     expect(optionBlock![0], "min-height 必须记边框盒数（内容 30 + 上下 padding 8 = 38）").toMatch(
       /min-height:\s*38px/

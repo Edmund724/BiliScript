@@ -156,7 +156,7 @@ export function renderUnsupportedPageToast(message: string, durationMs: number):
     "z-index:2147483000",
     "box-sizing:border-box",
     "max-width:80vw",
-    "padding:10px 18px",
+    "padding:var(--biliscript-space-sm, 8px) var(--biliscript-space-lg, 16px)",
     "border-radius:8px",
     "corner-shape:superellipse(1.25)",
     "font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif",

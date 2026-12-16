@@ -1,0 +1,27 @@
+:root {
+  --biliscript-primitive-space-4: 4px;
+  --biliscript-primitive-space-8: 8px;
+  --biliscript-primitive-space-12: 12px;
+  --biliscript-primitive-space-16: 16px;
+  --biliscript-primitive-space-20: 20px;
+  --biliscript-primitive-space-24: 24px;
+  --biliscript-primitive-space-28: 28px;
+  --biliscript-primitive-space-32: 32px;
+
+  --biliscript-space-xs: var(--biliscript-primitive-space-4);
+  --biliscript-space-sm: var(--biliscript-primitive-space-8);
+  --biliscript-space-md: var(--biliscript-primitive-space-12);
+  --biliscript-space-lg: var(--biliscript-primitive-space-16);
+  --biliscript-space-xl: var(--biliscript-primitive-space-20);
+  --biliscript-space-2xl: var(--biliscript-primitive-space-24);
+  --biliscript-space-3xl: var(--biliscript-primitive-space-28);
+  --biliscript-space-4xl: var(--biliscript-primitive-space-32);
+
+  --bs-gap-detail: var(--biliscript-space-xs);
+  --bs-gap-related: var(--biliscript-space-sm);
+  --bs-gap-item: var(--biliscript-space-md);
+  --bs-gap-group: var(--biliscript-space-lg);
+  --bs-gap-section: var(--biliscript-space-2xl);
+  --bs-gutter: var(--biliscript-space-lg);
+  --bs-gutter-compact: var(--biliscript-space-md);
+}

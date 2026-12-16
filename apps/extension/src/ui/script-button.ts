@@ -62,13 +62,13 @@ const REINJECT_INTERVAL_MS = SELF_HEAL_INTERVAL_MS;
 const PAUSED_INTERVAL_MS = 2000;
 
 const BUTTON_BASE_STYLE =
-  "display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;" +
-  "height:34px;padding:0 20px;border:none;border-radius:8px;cursor:pointer;" +
+  "display:inline-flex;align-items:center;justify-content:center;gap:var(--bs-gap-detail, 4px);box-sizing:border-box;" +
+  "height:34px;padding:0 var(--biliscript-space-xl, 20px);border:none;border-radius:8px;cursor:pointer;" +
   "font-size:14px;font-weight:500;line-height:20px;color:#fff;white-space:nowrap;";
 
 const YOUTUBE_BUTTON_BASE_STYLE =
-  "display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;" +
-  "height:36px;padding:0 16px;border-radius:18px;cursor:pointer;flex-shrink:0;" +
+  "display:inline-flex;align-items:center;justify-content:center;gap:var(--bs-gap-detail, 4px);box-sizing:border-box;" +
+  "height:36px;padding:0 var(--biliscript-space-lg, 16px);border-radius:18px;cursor:pointer;flex-shrink:0;" +
   "font-size:14px;font-weight:500;line-height:36px;white-space:nowrap;";
 
 const YOUTUBE_SHORTS_BUTTON_BASE_STYLE =

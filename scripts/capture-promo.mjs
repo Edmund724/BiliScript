@@ -5,6 +5,7 @@ import path from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
+import { tokensCss } from "./reader-tokens.mjs";
 import {
   REPO_ROOT,
   attachPage,
@@ -45,10 +46,6 @@ function readDataUri(relPath, mime) {
   return `data:${mime};base64,${b64}`;
 }
 
-const tokensCss = readFileSync(
-  path.join(REPO_ROOT, "packages", "reader", "src", "styles", "tokens-primitive.css"),
-  "utf8"
-);
 const logoSvgUri = readDataUri("assets/biliscript-logo.svg", "image/svg+xml");
 const overviewShotUri = readDataUri("assets/demo-overview.png", "image/png");
 const chatShotUri = readDataUri("assets/demo-ai-chat.png", "image/png");

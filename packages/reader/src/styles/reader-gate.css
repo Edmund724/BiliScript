@@ -167,7 +167,7 @@ body[data-biliscript-reader-mode="1"],
   --biliscript-font-size-xl: calc(var(--biliscript-primitive-font-size-20) * var(--biliscript-reader-font-scale, 1));
 
   --biliscript-chat-line-height: 1.6;
-  --biliscript-chat-paragraph-spacing: 12px;
+  --biliscript-chat-paragraph-spacing: var(--biliscript-space-md);
   --biliscript-reader-subtitle-font-size: var(--biliscript-font-size-md);
   --biliscript-reader-subtitle-line-height: 1.5;
   --biliscript-reader-letter-spacing: 0em;
@@ -184,15 +184,6 @@ body[data-biliscript-reader-mode="1"],
   --biliscript-radius-pill: var(--biliscript-primitive-radius-pill);
   --biliscript-radius-circle: var(--biliscript-primitive-radius-circle);
   --biliscript-corner-shape: var(--biliscript-primitive-corner-shape-continuous);
-
-  --biliscript-space-xs: var(--biliscript-primitive-space-4);
-  --biliscript-space-sm: var(--biliscript-primitive-space-8);
-  --biliscript-space-md: var(--biliscript-primitive-space-12);
-  --biliscript-space-lg: var(--biliscript-primitive-space-16);
-  --biliscript-space-xl: var(--biliscript-primitive-space-20);
-  --biliscript-space-2xl: var(--biliscript-primitive-space-24);
-  --biliscript-space-3xl: var(--biliscript-primitive-space-28);
-  --biliscript-space-4xl: var(--biliscript-primitive-space-32);
 
   color-scheme: light;
   --biliscript-reader-surface: var(--biliscript-primitive-color-gray-50);
@@ -353,7 +344,7 @@ body[data-biliscript-reader-mode="1"],
   --pill-indicator-shadow: none;
   --pill-active-text: var(--btn-tinted-text);
   --pill-font-size: var(--biliscript-font-size-sm);
-  --pill-gap: var(--biliscript-space-sm);
+  --pill-gap: var(--bs-gap-detail);
   --pill-pad-x: var(--biliscript-space-xs);
   --pill-pad-y: var(--biliscript-space-xs);
 
@@ -361,7 +352,7 @@ body[data-biliscript-reader-mode="1"],
   --chat-input-border: var(--biliscript-reader-border);
   --chat-input-radius: var(--biliscript-radius-panel);
   --chat-input-inner-radius: max(0px, calc(var(--chat-input-radius) - var(--biliscript-space-md) - 1px));
-  --chat-input-pad: 12px 12px 8px;
+  --chat-input-pad: var(--biliscript-space-md) var(--biliscript-space-md) var(--biliscript-space-sm);
   --chat-input-font-size: var(--biliscript-font-size-base);
   --chat-input-line-height: 1.6;
   --chat-input-focus-border: var(--biliscript-reader-accent);
@@ -713,9 +704,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 
 @scope (#biliscript-reading-view) {
   :scope#biliscript-reading-view :is(.biliscript-reading-tabs, .biliscript-settings-segmented, .agent-bridge-install-tabs) {
-    --biliscript-tab-gap: 4px;
-    --biliscript-tab-pad-x: 4px;
-    --biliscript-tab-pad-y: 4px;
     position: relative;
     isolation: isolate;
     width: 100%;
@@ -725,8 +713,8 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     grid-auto-columns: 1fr;
     align-items: center;
     justify-content: center;
-    gap: var(--biliscript-tab-gap);
-    padding: var(--biliscript-tab-pad-y) var(--biliscript-tab-pad-x);
+    gap: var(--pill-gap);
+    padding: var(--pill-pad-y) var(--pill-pad-x);
     background: var(--pill-track-bg, var(--biliscript-reader-pill-bg));
     border: 1px solid var(--pill-track-border, transparent);
     border-radius: var(--biliscript-radius-pill);
@@ -750,11 +738,11 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 
   :scope#biliscript-reading-view :is(.biliscript-reading-tabs > .biliscript-seg-indicator, .biliscript-settings-segmented > .biliscript-seg-indicator, .agent-bridge-install-tabs > .biliscript-seg-indicator) {
     position: absolute;
-    top: var(--biliscript-tab-pad-y);
-    bottom: var(--biliscript-tab-pad-y);
+    top: var(--pill-pad-y);
+    bottom: var(--pill-pad-y);
     left: 0;
     box-sizing: border-box;
-    width: calc((100% - 2 * var(--biliscript-tab-pad-x) - 2 * var(--biliscript-tab-gap)) / 3);
+    width: calc((100% - 2 * var(--pill-pad-x) - 2 * var(--pill-gap)) / 3);
     border-radius: var(--biliscript-radius-pill);
     background: var(--pill-indicator-glass-bg, var(--pill-indicator-bg, var(--biliscript-reader-card)));
     border: 1px solid var(--pill-indicator-border, transparent);
@@ -763,15 +751,15 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     z-index: 1;
     transform-origin: center center;
     will-change: transform;
-    transform: translate3d(var(--biliscript-tab-pad-x), 0, 0);
+    transform: translate3d(var(--pill-pad-x), 0, 0);
   }
 
   :scope#biliscript-reading-view [data-segment-count="2"] > .biliscript-seg-indicator {
-    width: calc((100% - 2 * var(--biliscript-tab-pad-x) - var(--biliscript-tab-gap)) / 2);
+    width: calc((100% - 2 * var(--pill-pad-x) - var(--pill-gap)) / 2);
   }
 
   :scope#biliscript-reading-view [data-segment-count="1"] > .biliscript-seg-indicator {
-    width: calc(100% - 2 * var(--biliscript-tab-pad-x));
+    width: calc(100% - 2 * var(--pill-pad-x));
   }
 
   :scope#biliscript-reading-view [data-segment-count="0"] > .biliscript-seg-indicator {
@@ -780,12 +768,12 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
 
   :scope#biliscript-reading-view .biliscript-reading-tabs[data-active-tab="overview"] > .biliscript-seg-indicator,
   :scope#biliscript-reading-view [data-active-index="1"] > .biliscript-seg-indicator {
-    transform: translate3d(calc(var(--biliscript-tab-pad-x) + 100% + var(--biliscript-tab-gap)), 0, 0);
+    transform: translate3d(calc(var(--pill-pad-x) + 100% + var(--pill-gap)), 0, 0);
   }
 
   :scope#biliscript-reading-view .biliscript-reading-tabs[data-active-tab="chat"] > .biliscript-seg-indicator,
   :scope#biliscript-reading-view [data-active-index="2"] > .biliscript-seg-indicator {
-    transform: translate3d(calc(var(--biliscript-tab-pad-x) + 200% + 2 * var(--biliscript-tab-gap)), 0, 0);
+    transform: translate3d(calc(var(--pill-pad-x) + 200% + 2 * var(--pill-gap)), 0, 0);
   }
 
   :scope#biliscript-reading-view [data-seg-gl-active="1"] > .biliscript-seg-indicator {
@@ -822,7 +810,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     box-sizing: border-box;
     border: none;
     background: transparent;
-    padding: 8px 12px;
+    padding: var(--biliscript-space-sm) var(--biliscript-space-md);
     border-radius: var(--biliscript-radius-pill);
     color: var(--pill-text, var(--biliscript-reader-muted));
     font-family: var(--biliscript-reader-font-sans);
@@ -838,7 +826,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   }
 
   :scope#biliscript-reading-view .agent-bridge-install-tab {
-    padding: 8px 8px;
+    padding: var(--biliscript-space-sm);
     font-size: var(--biliscript-font-size-sm);
   }
 
@@ -859,27 +847,14 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   }
 
   @container (max-width: 560px) {
-    :scope#biliscript-reading-view :is(.biliscript-reading-tabs, .biliscript-settings-segmented) {
-      --biliscript-tab-gap: 4px;
-      gap: var(--biliscript-tab-gap);
-    }
-
     :scope#biliscript-reading-view .biliscript-reading-tab {
-      padding: 8px 8px;
+      padding: var(--biliscript-space-sm);
     }
   }
 
   @container (max-width: 460px) {
-    :scope#biliscript-reading-view :is(.biliscript-reading-tabs, .biliscript-settings-segmented) {
-      --biliscript-tab-gap: 2px;
-      --biliscript-tab-pad-x: 3px;
-      --biliscript-tab-pad-y: 3px;
-      gap: var(--biliscript-tab-gap);
-      padding: var(--biliscript-tab-pad-y) var(--biliscript-tab-pad-x);
-    }
-
     :scope#biliscript-reading-view .biliscript-reading-tab {
-      padding: 8px 4px;
+      padding: var(--biliscript-space-sm) var(--biliscript-space-xs);
       font-size: var(--biliscript-font-size-base);
     }
   }
@@ -887,7 +862,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view :is(.biliscript-reading-ov-chapter, .biliscript-reading-ov-quote) {
     background: var(--biliscript-reader-card);
     border: none;
-    margin-bottom: 12px;
     box-shadow: var(--biliscript-reader-card-highlight);
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape);
@@ -898,11 +872,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     box-shadow:
       inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.14),
       0 2px 6px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.06);
-  }
-
-  :scope#biliscript-reading-view .biliscript-reading-overview {
-    margin-inline: -12px;
-    padding: 8px 16px 12px 12px;
   }
 
   :scope#biliscript-reading-view .biliscript-reading-ov-h {
@@ -1286,7 +1255,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   :scope#biliscript-reading-view .chat-hero-icon {
     width: 64px;
     height: 64px;
-    margin-bottom: -4px;
+    margin-bottom: calc(-1 * var(--bs-gap-detail));
     background: none;
     box-shadow: none;
   }

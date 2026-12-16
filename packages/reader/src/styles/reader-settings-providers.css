@@ -6,7 +6,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    padding: var(--biliscript-space-2xl);
     pointer-events: auto;
   }
 
@@ -55,7 +55,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--biliscript-space-md);
+    gap: var(--bs-gap-item);
     padding: var(--biliscript-space-md) var(--biliscript-space-lg);
     border-bottom: none;
   }
@@ -123,7 +123,7 @@
     scroll-padding-top: calc(var(--biliscript-subpage-nav-fade, 20px) + var(--biliscript-space-sm, 8px));
     display: flex;
     flex-direction: column;
-    gap: var(--biliscript-space-md);
+    gap: var(--bs-gap-item);
     padding: var(--biliscript-space-lg);
   }
 
@@ -146,7 +146,7 @@
   .provider-editor-field {
     display: flex;
     flex-direction: column;
-    gap: var(--biliscript-space-xs);
+    gap: var(--bs-gap-detail);
     min-width: 0;
   }
 
@@ -155,21 +155,21 @@
   }
 
   .provider-editor-field.provider-editor-field-gemini-search {
-    margin-top: var(--biliscript-space-xs);
+    margin-top: var(--bs-gap-detail);
   }
 
   .provider-editor-field.provider-editor-field-gemini-search .biliscript-toggle-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--biliscript-space-md);
+    gap: var(--bs-gap-item);
   }
 
   .provider-editor-label-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     min-width: 0;
   }
 
@@ -246,14 +246,14 @@
   .provider-editor-dialog .ai-provider-model-wrapper .provider-editor-model {
     flex: 1;
     min-width: 0;
-    padding-right: 32px !important;
+    padding-right: var(--biliscript-space-4xl) !important;
   }
 
   .provider-editor-testrow {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     min-width: 0;
   }
 
@@ -379,7 +379,7 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     min-width: 0;
   }
 
@@ -419,7 +419,7 @@
     align-items: center;
     justify-content: flex-end;
     flex-wrap: wrap;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     padding: var(--biliscript-space-md) var(--biliscript-space-lg) var(--biliscript-space-lg);
     border-top: 1px solid var(--biliscript-reader-border);
   }
@@ -465,7 +465,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     min-width: 0;
   }
 
@@ -487,7 +487,7 @@
   .provider-editor-model-list {
     display: flex;
     flex-direction: column;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     min-width: 0;
   }
 
@@ -495,7 +495,7 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     min-width: 0;
   }
 
@@ -512,7 +512,7 @@
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
-    gap: var(--biliscript-space-xs);
+    gap: var(--bs-gap-detail);
     font-size: var(--biliscript-font-size-sm);
     line-height: 1;
     color: var(--biliscript-reader-faint);
@@ -524,7 +524,7 @@
   }
 
   .provider-editor-model-badge {
-    padding: 2px var(--biliscript-space-xs);
+    padding: 0 var(--biliscript-space-xs);
     border-radius: var(--biliscript-radius-xs);
     corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-surface-3);
@@ -572,7 +572,7 @@
 
   .provider-editor-model-result[data-unsaved="true"]::after {
     content: "未保存";
-    padding-left: 4px;
+    padding-left: var(--biliscript-space-xs);
     font-size: var(--biliscript-font-size-sm);
     font-weight: 400;
     color: var(--biliscript-reader-faint);
@@ -701,7 +701,7 @@
     inset: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--biliscript-space-md);
+    gap: var(--bs-gap-item);
     padding: var(--biliscript-space-lg);
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape);
@@ -711,7 +711,7 @@
   .provider-editor-fetch-head {
     position: relative;
     top: auto;
-    margin: calc(-1 * var(--biliscript-space-lg)) calc(-1 * var(--biliscript-space-lg)) 0;
+    margin: calc(-1 * var(--bs-gap-group)) calc(-1 * var(--bs-gap-group)) 0;
     padding-top: var(--biliscript-space-md);
   }
 
@@ -733,7 +733,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     padding: var(--biliscript-space-lg);
     font-size: var(--biliscript-font-size-base);
     line-height: 1.5;
@@ -769,7 +769,7 @@
   .provider-editor-fetch-all-row {
     display: flex;
     align-items: center;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     font-size: var(--biliscript-font-size-base);
     color: var(--biliscript-reader-muted);
     cursor: pointer;
@@ -795,7 +795,7 @@
     background: var(--biliscript-reader-card);
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 0;
   }
 
   :scope:not([data-palette="editorial"]) .provider-editor-fetch-list {
@@ -813,7 +813,7 @@
   .provider-editor-fetch-item {
     display: flex;
     align-items: center;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     min-height: 30px;
     padding: 0 var(--biliscript-space-sm);
     border-radius: var(--select-option-radius, var(--biliscript-radius-panel-inner));
@@ -829,7 +829,7 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     font-size: var(--biliscript-font-size-base);
     color: var(--biliscript-reader-text);
     cursor: pointer;
@@ -883,7 +883,7 @@
   .provider-editor-fetch-retry {
     min-height: 28px;
     padding: var(--biliscript-space-xs) var(--biliscript-space-md);
-    margin-left: var(--biliscript-space-xs);
+    margin-left: var(--bs-gap-detail);
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--btn-radius);
     background: var(--btn-secondary-bg, var(--biliscript-reader-surface-2));
@@ -901,7 +901,7 @@
     align-items: center;
     justify-content: flex-end;
     flex-wrap: wrap;
-    gap: var(--biliscript-space-sm);
+    gap: var(--bs-gap-related);
     min-width: 0;
   }
 

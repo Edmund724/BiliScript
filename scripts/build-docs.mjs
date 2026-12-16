@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
+import { tokensCss } from "./reader-tokens.mjs";
 import {
   HOME_REFERENCED_ASSETS,
   REPO_BLOB_BASE,
@@ -17,7 +18,6 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const OUT_DIR = path.join(ROOT, ".pages-dist");
-const TOKENS_CSS_PATH = path.join(ROOT, "packages/reader/src/styles/tokens-primitive.css");
 const SITE_CSS_PATH = path.join(__dirname, "docs-site/docs.css");
 const SITE_JS_PATH = path.join(__dirname, "docs-site/docs.js");
 
@@ -808,7 +808,6 @@ async function buildDocs() {
     fs.copyFileSync(srcAsset, destAsset);
   }
 
-  const tokensCss = fs.readFileSync(TOKENS_CSS_PATH, "utf8");
   const siteCss = fs.readFileSync(SITE_CSS_PATH, "utf8");
   const bundledCss = `${tokensCss}\n\n${siteCss}`;
   const siteJs = await bundleSiteScript();
