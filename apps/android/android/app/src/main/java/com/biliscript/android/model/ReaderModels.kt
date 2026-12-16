@@ -163,7 +163,7 @@ internal data class VideoClip(
                 noSubtitleReason = json.optNullableString("noSubtitleReason"),
                 subtitleTracks = SubtitleTrack.listFromJsonArray(tracksArray),
                 subtitleBody = SubtitleCue.listFromJsonArray(json.optJSONArray("subtitleBody")),
-                rawClipJson = JSONObject(json.toString())
+                rawClipJson = json
             )
         }
     }
@@ -345,36 +345,37 @@ internal data class ReaderSnapshotModel(
     val activeTasks: List<ActiveTaskItem> = emptyList()
 ) {
     companion object {
-        fun fromSnapshotPayload(clipKey: String, snapshot: JSONObject): ReaderSnapshotModel {
+        fun fromEventJson(payload: JSONObject, previous: ReaderEvent?): ReaderSnapshotModel? {
+            if (payload.optString("type") != "snapshot") return null
+            val clipKey = payload.optNullableString("clipKey") ?: return null
+            val snapshot = payload.optJSONObject("snapshot") ?: return null
+            val original = previous?.payload?.optJSONObject("snapshot")
+            fun unchanged(field: String) = previous?.snapshotModel?.takeIf {
+                original?.opt(field) === snapshot.opt(field)
+            }
+
             val clipJson = snapshot.optJSONObject("clip") ?: JSONObject()
             val secondary = snapshot.optJSONObject("secondary")
             val overviewJson = snapshot.optJSONObject("overview")
             return ReaderSnapshotModel(
                 clipKey = clipKey,
-                clip = VideoClip.fromJson(clipKey, clipJson),
+                clip = unchanged("clip")?.clip ?: VideoClip.fromJson(clipKey, clipJson),
                 asrEligible = snapshot.optBooleanOrDefault("asrEligible", false),
-                pages = VideoPageItem.listFromJsonArray(snapshot.optJSONArray("pages")),
-                secondaryBody = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body")),
+                pages = unchanged("pages")?.pages ?: VideoPageItem.listFromJsonArray(snapshot.optJSONArray("pages")),
+                secondaryBody = unchanged("secondary")?.secondaryBody
+                    ?: SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body")),
                 secondaryLang = secondary?.optNullableString("language"),
                 conversationId = snapshot.optNullableString("conversationId"),
-                overview = overviewJson?.let(OverviewAnalysisModel::fromJson),
+                overview = unchanged("overview")?.overview ?: overviewJson?.let(OverviewAnalysisModel::fromJson),
                 noteDraft = snapshot.optStringOrDefault("noteDraft", ""),
-                highlights = HighlightItem.listFromJsonArray(snapshot.optJSONArray("highlights")),
-                activeTasks = ActiveTaskItem.listFromJsonArray(snapshot.optJSONArray("activeTasks"))
+                highlights = unchanged("highlights")?.highlights
+                    ?: HighlightItem.listFromJsonArray(snapshot.optJSONArray("highlights")),
+                activeTasks = unchanged("activeTasks")?.activeTasks
+                    ?: ActiveTaskItem.listFromJsonArray(snapshot.optJSONArray("activeTasks"))
             )
         }
 
-        fun fromEventJson(payload: JSONObject): ReaderSnapshotModel? {
-            if (payload.optString("type") != "snapshot") return null
-            val clipKey = payload.optNullableString("clipKey") ?: return null
-            val snapshot = payload.optJSONObject("snapshot") ?: return null
-            return fromSnapshotPayload(clipKey, snapshot)
-        }
-
-        fun fromReaderEvent(event: ReaderEvent): ReaderSnapshotModel? {
-            if (event.type != "snapshot") return null
-            return runCatching { fromEventJson(JSONObject(event.json)) }.getOrNull()
-        }
+        fun fromReaderEvent(event: ReaderEvent): ReaderSnapshotModel? = event.snapshotModel
     }
 }
 
@@ -642,12 +643,12 @@ internal sealed interface ReaderUiEvent {
 
     companion object {
         fun fromReaderEvent(event: ReaderEvent): ReaderUiEvent? {
-            val payload = runCatching { JSONObject(event.json) }.getOrNull() ?: return null
+            val payload = event.payload
             val clipKey = event.clipKey
             val requestId = event.requestId
             return when (event.type) {
                 "snapshot" -> {
-                    val snapshot = ReaderSnapshotModel.fromEventJson(payload) ?: return null
+                    val snapshot = event.snapshotModel ?: return null
                     Snapshot(clipKey = clipKey, snapshot = snapshot, requestId = requestId)
                 }
                 "progress" -> Progress(

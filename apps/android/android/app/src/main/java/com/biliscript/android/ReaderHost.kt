@@ -2,6 +2,7 @@ package com.biliscript.android
 
 import android.content.Context
 import com.biliscript.android.auth.registerAuthCommands
+import com.biliscript.android.model.ReaderSnapshotModel
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,11 +26,39 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class ReaderEvent(payload: JSONObject, val offset: Long = 0) {
+private fun JSONObject.shallowCopy() = JSONObject(this, keys().asSequence().toList().toTypedArray())
+
+internal fun JSONObject.editClip(): JSONObject =
+    getJSONObject("clip").shallowCopy().also { put("clip", it) }
+
+internal fun JSONArray.shallowCopy(): JSONArray {
+    val copy = JSONArray()
+    for (index in 0 until length()) copy.put(get(index))
+    return copy
+}
+
+internal fun JSONObject.editActiveTasks(): JSONArray =
+    getJSONArray("activeTasks").shallowCopy().also { put("activeTasks", it) }
+
+internal class ReaderEvent private constructor(
+    val payload: JSONObject,
+    val offset: Long,
+    previous: ReaderEvent?
+) {
+    constructor(payload: JSONObject, offset: Long = 0) : this(payload, offset, null)
+
     val requestId: String = payload.optString("requestId")
     val type: String = payload.getString("type")
     val clipKey: String = payload.getString("clipKey")
-    val json: String = payload.toString()
+    val snapshotModel: ReaderSnapshotModel? = ReaderSnapshotModel.fromEventJson(payload, previous)
+    val json: String by lazy { payload.toString() }
+
+    // 已发布的字段由各代快照共享，嵌套写入须先用 editClip 或 editActiveTasks 分离。
+    fun editSnapshot(edit: (JSONObject) -> Unit): ReaderEvent {
+        val next = payload.getJSONObject("snapshot").shallowCopy()
+        edit(next)
+        return ReaderEvent(payload.shallowCopy().put("snapshot", next), offset, this)
+    }
 }
 
 internal typealias ReaderCommand = suspend (JSONArray) -> String
@@ -175,7 +204,7 @@ internal class ReaderHost(
         emitAll(events.onSubscription {
             val snapshot = runtimeAccess.withLock {
                 current.value?.takeIf { it.clipKey == clipKey }
-                    ?.let { generations.replay(translations.replay(it), offsets) }
+                    ?.let { generations.replay(translations.replay(it, offsets), offsets) }
                     ?: generations.replayActiveEvent(clipKey, offsets)
             }
             if (snapshot != null) emit(snapshot)
@@ -231,8 +260,8 @@ internal class ReaderHost(
     }
 
     private fun refresh(clipKey: String, fields: JSONObject? = null) = current.updateSnapshot(clipKey) { snapshot ->
-        val clip = snapshot.getJSONObject("clip")
-        if (fields != null && clip.getString("subtitleFetchState") != "ready") {
+        if (fields != null && snapshot.getJSONObject("clip").getString("subtitleFetchState") != "ready") {
+            val clip = snapshot.editClip()
             fields.keys().forEach { clip.put(it, fields.get(it)) }
             snapshot.put("asrEligible", false)
         }
@@ -244,7 +273,7 @@ internal class ReaderHost(
         fun eligibleSnapshot(): JSONObject {
             val currentVideo = current.value
             require(currentVideo != null && currentVideo.clipKey == clipKey) { "当前视频已切换，请重新打开视频。" }
-            val snapshot = JSONObject(currentVideo.json).getJSONObject("snapshot")
+            val snapshot = currentVideo.payload.getJSONObject("snapshot")
             require(snapshot.getBoolean("asrEligible")) { "仅可转写已确认无字幕且可完整访问的视频，请检查字幕列表和访问权限。" }
             require(!asrTasks.containsKey(clipKey)) { "该视频正在转写，请等待完成或取消后重试。" }
             return snapshot
@@ -302,18 +331,20 @@ internal class ReaderHost(
         ).also { json ->
             val track = JSONObject(json)
             current.updateSnapshot(clipKey) { snapshot ->
-                val clip = snapshot.getJSONObject("clip")
-                val sameTrack = clip.optString("selectedSubtitleId") == track.optString("trackId")
-                val bodyChanged = clip.optJSONArray("subtitleBody")?.toString() != track.getJSONArray("body").toString()
+                val clip = snapshot.editClip()
+                val body = track.getJSONArray("body")
                 val restored = track.optJSONObject("secondary")
                 if (restored != null) {
                     snapshot.put("secondary", restored)
-                } else if (!sameTrack || bodyChanged) {
+                } else if (snapshot.has("secondary") && (
+                    clip.optString("selectedSubtitleId") != track.optString("trackId") ||
+                        clip.optJSONArray("subtitleBody")?.toString() != body.toString()
+                )) {
                     snapshot.remove("secondary")
                 }
                 clip.put("selectedSubtitleId", track.opt("trackId"))
                     .put("selectedSubtitleLang", track.opt("language"))
-                    .put("subtitleBody", track.getJSONArray("body"))
+                    .put("subtitleBody", body)
             }
         }
     }

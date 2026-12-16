@@ -3,23 +3,59 @@ package com.biliscript.android
 import android.content.Context
 import com.dokar.quickjs.binding.function
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal suspend fun ReceiveChannel<String>.emitTranslationBatches(
+    preview: JSONArray,
+    emit: suspend (Int, JSONArray) -> Unit
+) {
+    var first = true
+    for (raw in this) {
+        val batch = JSONArray().put(JSONObject(raw))
+        val started = TimeSource.Monotonic.markNow()
+        while (!first && batch.length() < 16) {
+            val remaining = 100L - started.elapsedNow().inWholeMilliseconds
+            if (remaining <= 0) break
+            val next = select<String?> {
+                onReceiveCatching { it.getOrNull() }
+                onTimeout(remaining) { null }
+            } ?: break
+            batch.put(JSONObject(next))
+        }
+        currentCoroutineContext().ensureActive()
+        val start = synchronized(preview) {
+            val index = preview.length()
+            for (i in 0 until batch.length()) preview.put(batch.get(i))
+            index
+        }
+        emit(start, batch)
+        first = false
+    }
+}
 
 internal class ReaderTranslations(
     context: Context,
@@ -33,6 +69,14 @@ internal class ReaderTranslations(
         val preview = JSONArray()
         val cues = Channel<String>(Channel.UNLIMITED)
         lateinit var job: Job
+
+        fun selectSource(snapshot: JSONObject) {
+            snapshot.editClip()
+                .put("selectedSubtitleId", source.getString("track"))
+                .put("selectedSubtitleLang", source.optString("source"))
+                .put("subtitleBody", source.getJSONArray("items"))
+        }
+
         fun event(type: String) = JSONObject()
             .put("clipKey", clipKey).put("requestId", id).put("type", type)
     }
@@ -78,20 +122,15 @@ internal class ReaderTranslations(
         return "null"
     }
 
-    fun replay(event: ReaderEvent): ReaderEvent {
+    fun replay(event: ReaderEvent, offsets: MutableMap<String, Long>): ReaderEvent {
         val task = active[event.clipKey] ?: return event
-        val payload = JSONObject(event.json)
-        val snapshot = payload.getJSONObject("snapshot")
-        snapshot.remove("secondary")
-        snapshot.getJSONObject("clip")
-            .put("selectedSubtitleId", task.source.getString("track"))
-            .put("selectedSubtitleLang", task.source.optString("source"))
-            .put("subtitleBody", task.source.getJSONArray("items"))
-        snapshot.getJSONArray("activeTasks").put(JSONObject()
-            .put("kind", "translation").put("requestId", task.id).put("progress", "正在翻译…"))
-        synchronized(task.preview) {
-            if (task.preview.length() > 0) snapshot.put("secondary", JSONObject().put("body", task.preview))
-            return ReaderEvent(payload)
+        val preview = synchronized(task.preview) { task.preview.shallowCopy() }
+        offsets[task.id] = preview.length().toLong()
+        return event.editSnapshot { snapshot ->
+            task.selectSource(snapshot)
+            snapshot.editActiveTasks().put(JSONObject()
+                .put("kind", "translation").put("requestId", task.id).put("progress", "正在翻译…"))
+            snapshot.put("secondary", if (preview.length() == 0) null else JSONObject().put("body", preview))
         }
     }
 
@@ -122,10 +161,7 @@ internal class ReaderTranslations(
                 }
                 active.remove(task.clipKey)
                 current.updateSnapshot(task.clipKey) { snapshot ->
-                    snapshot.getJSONObject("clip")
-                        .put("selectedSubtitleId", task.source.getString("track"))
-                        .put("selectedSubtitleLang", task.source.optString("source"))
-                        .put("subtitleBody", task.source.getJSONArray("items"))
+                    task.selectSource(snapshot)
                     snapshot.put("secondary", result)
                 }
             }
@@ -136,11 +172,9 @@ internal class ReaderTranslations(
     // QuickJS 会等所有异步绑定完成。独立上下文让切换视频和设置读写不必等整轨翻译。
     private suspend fun translate(task: Task): JSONObject = coroutineScope {
         val stream = launch {
-            for (raw in task.cues) {
-                val item = JSONObject(raw)
-                val index = synchronized(task.preview) { task.preview.put(item).length() - 1 }
-                publish(ReaderEvent(task.event("translation-delta")
-                    .put("startIndex", index).put("items", JSONArray().put(item))))
+            task.cues.emitTranslationBatches(task.preview) { start, batch ->
+                val delta = task.event("translation-delta").put("startIndex", start).put("items", batch)
+                publish(ReaderEvent(delta, (start + batch.length()).toLong()))
             }
         }
         try {

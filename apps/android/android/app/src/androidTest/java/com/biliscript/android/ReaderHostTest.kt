@@ -12,11 +12,14 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -282,6 +285,64 @@ class ReaderHostTest {
         assertEquals("11", JSONObject(loadSubtitles(PRIMARY_KEY)).getString("trackId"))
         assertEquals(1, server.chineseReads.get())
         assertTrue(runCatching { dispatch("storage", JSONArray()) }.isFailure)
+    }
+
+    @Test
+    fun changingTrackAndEditingHistoryKeepEarlierSnapshotsIntact() = exercise {
+        val initial = open(VIDEO)
+        val highlight = JSONObject().put("id", "hl-1").put("text", "公开字幕")
+            .put("from", 0).put("source", "subtitle").put("createdAt", 1)
+        dispatch("saveHighlights", JSONArray().put(PRIMARY_KEY).put(JSONArray().put(highlight)))
+        highlight.put("text", "外部修改")
+        val annotated = checkNotNull(state.value)
+        dispatch("saveNoteDraft", JSONArray().put(PRIMARY_KEY).put("草稿"))
+        loadSubtitles(PRIMARY_KEY, "12")
+        val latest = subscribe(PRIMARY_KEY).first()
+        assertEquals(0, initial.snapshot().getJSONArray("highlights").length())
+        assertEquals("公开字幕", annotated.snapshot().getJSONArray("highlights").getJSONObject(0).getString("text"))
+        assertEquals("", annotated.snapshot().getString("noteDraft"))
+        assertEquals("11", annotated.clip().getString("selectedSubtitleId"))
+        assertEquals("公开字幕", checkNotNull(annotated.snapshotModel).clip.subtitleBody.single().content)
+        assertEquals("草稿", latest.snapshot().getString("noteDraft"))
+        assertEquals("Public captions", checkNotNull(latest.snapshotModel).clip.subtitleBody.single().content)
+        assertEquals("12", latest.clip().getString("selectedSubtitleId"))
+    }
+
+    private fun queuedCues(count: Int) = Channel<String>(Channel.UNLIMITED).apply {
+        repeat(count) { trySend("""{"content":"$it"}""").getOrThrow() }
+    }
+
+    @Test
+    fun translationPublishesFirstCueThenFullBatchesAndDrainsTheTailInOrder() = runBlocking {
+        val cues = queuedCues(20)
+        cues.close()
+        val batches = mutableListOf<Pair<Int, Int>>()
+        val preview = JSONArray()
+        cues.emitTranslationBatches(preview) { start, items -> batches.add(start to items.length()) }
+        assertEquals(listOf(0 to 1, 1 to 16, 17 to 3), batches)
+        assertEquals("0", preview.getJSONObject(0).getString("content"))
+        assertEquals("16", preview.getJSONObject(16).getString("content"))
+        assertEquals("19", preview.getJSONObject(19).getString("content"))
+    }
+
+    @Test
+    fun slowTranslationFlushesWhileOpenAndCancellationDropsBufferedCues() = runBlocking {
+        withTimeout(10_000) {
+            val stream = Channel<String>()
+            val published = Channel<Int>(Channel.UNLIMITED)
+            val preview = JSONArray()
+            val worker = launch {
+                stream.emitTranslationBatches(preview) { start, _ -> published.send(start) }
+            }
+            stream.send("""{"content":"首条"}""")
+            assertEquals(0, published.receive())
+            stream.send("""{"content":"待刷新"}""")
+            assertEquals(1, published.receive())
+            stream.send("""{"content":"已取消"}""")
+            worker.cancelAndJoin()
+            assertEquals(2, preview.length())
+            assertTrue(published.tryReceive().isFailure)
+        }
     }
 
     @Test

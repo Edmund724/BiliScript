@@ -151,8 +151,11 @@ class ReaderGenerationsTest {
         }).build()
         exercise(client) {
             next(chat(), "token")
+            val foreground = checkNotNull(state.value)
             val active = JSONObject(subscribe(KEY).first().json).getJSONObject("snapshot")
                 .getJSONArray("activeTasks").getJSONObject(0)
+            assertEquals(0, JSONObject(foreground.json).getJSONObject("snapshot").getJSONArray("activeTasks").length())
+            assertEquals(1, checkNotNull(subscribe(KEY).first().snapshotModel).activeTasks.size)
             assertEquals("部分回答", active.getString("partialText"))
             assertEquals("思考", active.getString("partialThinking"))
             assertTrue(runCatching { dispatch("startTask", JSONArray().put(chat())) }.isFailure)
