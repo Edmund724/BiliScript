@@ -42,6 +42,8 @@ import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
+import com.biliscript.android.ui.share.CompanionSheetDetent
+import com.biliscript.android.ui.share.DraggableCompanionSheet
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -230,9 +232,17 @@ class ThreeTabUnifiedChatAndShareTest {
         composeRule.onNodeWithTag("chat_quick_prompt_2").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_quick_prompt_3").assertDoesNotExist()
 
-        // Keyboard closed -> 3 stacked rows above input left
+        val lastChip = composeRule.onNodeWithTag("chat_quick_prompt_2")
+        val row = lastChip.getUnclippedBoundsInRoot()
+        composeRule.mainClock.autoAdvance = false
         imeVisible = false
+        composeRule.mainClock.advanceTimeBy(128L)
+        val moving = lastChip.getUnclippedBoundsInRoot()
+        composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
+        val column = lastChip.getUnclippedBoundsInRoot()
+        assertTrue(moving != row && moving != column)
+        assertTrue(column.left < row.left && column.top > row.top)
         composeRule.onNodeWithTag("chat_quick_prompts_column").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_quick_prompts_row").assertDoesNotExist()
 
@@ -295,10 +305,18 @@ class ThreeTabUnifiedChatAndShareTest {
         )
         var fullscreen by mutableStateOf(false)
         var detailsOpen by mutableStateOf(false)
+        var dismissed = 0
+        composeRule.mainClock.autoAdvance = false
 
         composeRule.setContent {
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
-                Box(modifier = Modifier.size(width = 400.dp, height = 720.dp)) {
+                DraggableCompanionSheet(
+                    detent = if (fullscreen) CompanionSheetDetent.Full else CompanionSheetDetent.Half,
+                    onDetentChange = { fullscreen = it == CompanionSheetDetent.Full },
+                    onDismiss = { dismissed++ },
+                    inlineHandle = !detailsOpen,
+                    modifier = Modifier.size(width = 400.dp, height = 720.dp)
+                ) { _, close ->
                     ReaderWorkspaceContent(
                         snapshot = snapshot,
                         loadingVideo = false,
@@ -307,7 +325,7 @@ class ThreeTabUnifiedChatAndShareTest {
                         activeTab = READER_TAB_CHAT,
                         onSelectTab = {},
                         onRetryLoad = {},
-                        onBack = {},
+                        onBack = close,
                         onOpenMultiPagePicker = {},
                         onJumpToBilibili = {},
                         onOpenNotes = {},
@@ -319,6 +337,7 @@ class ThreeTabUnifiedChatAndShareTest {
                         notesContent = { androidx.compose.material3.Text("笔记区内容") },
                         includeChatTab = false,
                         shareFocusChatMode = true,
+                        onOpenConversationHistory = {},
                         sheetIsFullscreen = fullscreen,
                         onToggleSheetFullscreen = { fullscreen = !fullscreen },
                         shareDetailsOpen = detailsOpen,
@@ -328,13 +347,25 @@ class ThreeTabUnifiedChatAndShareTest {
             }
         }
 
-        // Starts directly in focused chat without tab bar
+        val sheet = composeRule.onNodeWithTag("companion_sheet_surface")
+        composeRule.mainClock.advanceTimeBy(96L)
+        val entering = sheet.getUnclippedBoundsInRoot()
+        composeRule.mainClock.autoAdvance = true
         composeRule.onNodeWithText("浮层对话主体").assertIsDisplayed()
+        val settled = sheet.getUnclippedBoundsInRoot()
+        assertTrue(entering.top > settled.top && entering.top < settled.bottom)
+        composeRule.onNodeWithTag("reader_title").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_chat_history_button").assertDoesNotExist()
+        val close = composeRule.onNodeWithTag("share_close_button").assertIsDisplayed()
+        val handle = composeRule.onNodeWithTag("companion_sheet_handle").getUnclippedBoundsInRoot()
+        val closeBounds = close.getUnclippedBoundsInRoot()
+        assertTrue(closeBounds.right < handle.left && closeBounds.top == handle.top)
         composeRule.onNodeWithTag("reader_toggle_fullscreen_button")
             .assertIsDisplayed()
             .performClick()
         assertTrue(fullscreen)
         composeRule.onNodeWithContentDescription("恢复半屏").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_chat_history_button").assertIsDisplayed()
 
         // Tap details icon -> shows Subtitle / Overview / Notes without duplicate Chat tab
         composeRule.onNodeWithTag("share_open_details_button").performClick()
@@ -342,6 +373,18 @@ class ThreeTabUnifiedChatAndShareTest {
         assertTrue(detailsOpen)
         composeRule.onNodeWithText("字幕区内容").assertIsDisplayed()
         composeRule.onNodeWithText("对话").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("返回对话").performClick()
+        composeRule.onNodeWithContentDescription("恢复半屏").performClick()
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        close.performClick()
+        composeRule.mainClock.advanceTimeBy(112L)
+        val exiting = sheet.getUnclippedBoundsInRoot()
+        assertTrue(exiting.top > settled.top && exiting.top < settled.bottom)
+        assertEquals(0, dismissed)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(1, dismissed)
     }
 
     @Test

@@ -118,7 +118,8 @@ internal class CompanionBall(
             return true
         }
     }.apply {
-        setImageResource(R.drawable.ic_reader_task)
+        setImageResource(R.drawable.ic_launcher_foreground)
+        background = window.getDrawable(R.drawable.companion_ball_background)
         contentDescription = "打开 BiliScript 伴读"
         filterTouchesWhenObscured = true
         setOnClickListener { if (!keyguard.isKeyguardLocked) onOpen() }
@@ -161,7 +162,6 @@ internal class CompanionBall(
         val config = window.resources.configuration
         val density = window.resources.displayMetrics.density
         val size = (48 * density).roundToInt()
-        val padding = size / 4
         params.width = size
         params.height = size
         targetParams.width = size
@@ -184,9 +184,6 @@ internal class CompanionBall(
             ReaderThemeMode.SYSTEM -> (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
         val colors = resolveBiliScriptColors(dark, ReaderPalette.fromWire(prefs.readerPalette))
-        button.setPadding(padding, padding, padding, padding)
-        button.background = circle(colors.accent.toArgb())
-        button.setColorFilter(colors.onAccent.toArgb())
         target.background = circle(colors.card.toArgb())
         target.setTextColor(colors.danger.toArgb())
     }

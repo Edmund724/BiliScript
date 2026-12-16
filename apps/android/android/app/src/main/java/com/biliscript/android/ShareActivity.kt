@@ -182,11 +182,13 @@ class ShareActivity : ComponentActivity() {
                         detent = sheetDetent,
                         onDetentChange = { sheetDetent = it },
                         onDismiss = ::dismissOverlay,
-                        modifier = Modifier.testTag("share_reader_host")
-                    ) { requestFullSheet ->
+                        modifier = Modifier.testTag("share_reader_host"),
+                        inlineHandle = session?.hasTarget() == true &&
+                            navigator.current == InSheetRoute.ReaderRoot && !shareDetailsOpen
+                    ) { requestFullSheet, requestDismiss ->
                         val currentSession = session
                         if (currentSession == null || !currentSession.hasTarget()) {
-                            BackHandler { dismissOverlay() }
+                            BackHandler(onBack = requestDismiss)
                             if (QuickCompanion.isInternalLaunch(intent)) {
                                 val generation = incomingLaunch.first
                                 key(generation) {
@@ -197,12 +199,12 @@ class ShareActivity : ComponentActivity() {
                                                 launchSession(input)
                                             }
                                         },
-                                        onClose = ::dismissOverlay,
+                                        onClose = requestDismiss,
                                         onLogin = ::openAuthLoginInMainApp
                                     )
                                 }
                             } else {
-                                ShareInvalidInputContent(onClose = ::dismissOverlay)
+                                ShareInvalidInputContent(onClose = requestDismiss)
                             }
                         } else {
                             // Scope controller to valid share targets so invalid input never binds stale store snapshots.
@@ -236,14 +238,14 @@ class ShareActivity : ComponentActivity() {
 
                             InSheetNavigatorHost(
                                 navigator = navigator,
-                                onDismissRoot = ::dismissOverlay
+                                onDismissRoot = requestDismiss
                             ) { sheetRoute ->
                                 when (sheetRoute) {
                                     InSheetRoute.ReaderRoot -> {
                                         ReaderWorkspaceScreen(
                                             route = currentSession.toRoute(),
                                             store = store,
-                                            onBack = ::dismissOverlay,
+                                            onBack = requestDismiss,
                                             onOpenSettings = { group ->
                                                 navigator.push(InSheetRoute.QuickSettings(group))
                                             },

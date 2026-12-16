@@ -471,7 +471,7 @@ class ReaderShellAndShareTest {
                         detent = detent,
                         onDetentChange = { detent = it },
                         onDismiss = { dismissed = true }
-                    ) { _ ->
+                    ) { _, _ ->
                         val listState = rememberLazyListState()
                         LazyColumn(
                             state = listState,
@@ -544,7 +544,7 @@ class ReaderShellAndShareTest {
                         detent = detent,
                         onDetentChange = { detent = it },
                         onDismiss = {}
-                    ) { requestFullSheet ->
+                    ) { requestFullSheet, _ ->
                         ReaderWorkspaceContent(
                             snapshot = snapshot,
                             loadingVideo = false,
@@ -630,10 +630,10 @@ class ReaderShellAndShareTest {
                         detent = CompanionSheetDetent.Half,
                         onDetentChange = {},
                         onDismiss = { rootDismissCount++ }
-                    ) { _ ->
+                    ) { _, requestDismiss ->
                         InSheetNavigatorHost(
                             navigator = navigator,
-                            onDismissRoot = { rootDismissCount++ }
+                            onDismissRoot = requestDismiss
                         ) { route ->
                             when (route) {
                                 InSheetRoute.ReaderRoot -> Column(

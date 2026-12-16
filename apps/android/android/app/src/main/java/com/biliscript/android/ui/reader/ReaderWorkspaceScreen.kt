@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.MoreVert
@@ -94,6 +95,7 @@ import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.findActivity
 import com.biliscript.android.ui.richmedia.RichMediaSandboxEngine
+import com.biliscript.android.ui.share.CompanionInlineHandleWidth
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -694,15 +696,7 @@ internal fun ReaderWorkspaceContent(
                 when {
                     isShareChatFocused -> {
                         ShareFocusChatHeaderBar(
-                            title = activeClip?.title?.ifBlank { "加载中..." }
-                                ?: if (loadingVideo) {
-                                    "加载中..."
-                                } else if (!loadError.isNullOrBlank()) {
-                                    "加载失败"
-                                } else {
-                                    "AI 伴读"
-                                },
-                            loading = loadingVideo,
+                            onClose = onBack,
                             hasMultiPages = hasMultiPages,
                             multiPageLabel = multiPageLabel,
                             canOpenDetails = activeClip != null,
@@ -921,8 +915,7 @@ internal fun ReaderWorkspaceContent(
 
 @Composable
 private fun ShareFocusChatHeaderBar(
-    title: String,
-    loading: Boolean,
+    onClose: () -> Unit,
     hasMultiPages: Boolean,
     multiPageLabel: String,
     canOpenDetails: Boolean,
@@ -934,48 +927,26 @@ private fun ShareFocusChatHeaderBar(
     onTransferToMain: (() -> Unit)?,
     applyStatusBarPadding: Boolean
 ) {
-    val colors = BiliScriptTheme.colors
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
-            .testTag("reader_top_bar")
+            .padding(horizontal = BiliScriptSpacing.sm)
+            .testTag("reader_top_bar"),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BiliScriptSpacing.sm, vertical = BiliScriptSpacing.xs),
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .padding(start = BiliScriptSpacing.xs)
-                        .size(14.dp),
-                    strokeWidth = 1.8.dp,
-                    color = colors.accent
-                )
-                Spacer(modifier = Modifier.width(BiliScriptSpacing.xs))
+            BiliTouchIconButton(
+                onClick = onClose,
+                contentDescription = "关闭伴读",
+                modifier = Modifier.testTag("share_close_button")
+            ) {
+                Icon(Icons.Outlined.Close, contentDescription = null)
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.textPrimary,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = BiliScriptSpacing.xs)
-                    .testTag("reader_title")
-            )
-            if (hasMultiPages) {
-                MultiPageChip(
-                    label = multiPageLabel,
-                    onClick = onOpenMultiPagePicker
-                )
-            }
-            if (onOpenConversationHistory != null) {
+            if (sheetIsFullscreen && onOpenConversationHistory != null) {
                 BiliTouchIconButton(
                     onClick = onOpenConversationHistory,
                     contentDescription = "历史对话",
@@ -989,6 +960,16 @@ private fun ShareFocusChatHeaderBar(
                     )
                 }
             }
+            if (hasMultiPages) {
+                MultiPageChip(label = multiPageLabel, onClick = onOpenMultiPagePicker)
+            }
+        }
+        Spacer(Modifier.width(CompanionInlineHandleWidth))
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             BiliTouchIconButton(
                 onClick = onOpenDetails,
                 contentDescription = "字幕、概览与笔记",

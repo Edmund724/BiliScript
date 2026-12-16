@@ -1,15 +1,17 @@
 package com.biliscript.android.ui.share
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +51,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -73,6 +77,7 @@ internal enum class CompanionSheetDetent {
 }
 
 internal const val COMPANION_SHEET_HALF_HEIGHT_FRACTION = 0.70f
+internal val CompanionInlineHandleWidth = 64.dp
 private const val COMPANION_SHEET_HALF_TOP_FRACTION = 1f - COMPANION_SHEET_HALF_HEIGHT_FRACTION
 private const val DISMISS_REMAINING_FRACTION = 0.28f
 private const val FLING_VELOCITY_THRESHOLD_PX = 1200f
@@ -83,7 +88,8 @@ internal fun DraggableCompanionSheet(
     onDetentChange: (CompanionSheetDetent) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable (requestFullSheet: () -> Unit) -> Unit
+    inlineHandle: Boolean = false,
+    content: @Composable (requestFullSheet: () -> Unit, requestDismiss: () -> Unit) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val scope = rememberCoroutineScope()
@@ -110,11 +116,11 @@ internal fun DraggableCompanionSheet(
         val halfOffsetPx = viewportHeightPx * COMPANION_SHEET_HALF_TOP_FRACTION
         val dismissThresholdPx = halfOffsetPx + (viewportHeightPx - halfOffsetPx) * DISMISS_REMAINING_FRACTION
 
-        val offsetY = remember {
-            Animatable(if (detent == CompanionSheetDetent.Full) fullOffsetPx else halfOffsetPx)
-        }
+        val offsetY = remember { Animatable(viewportHeightPx) }
+        val keyboard = LocalSoftwareKeyboardController.current
         var dragging by remember { mutableStateOf(false) }
         var dismissed by remember { mutableStateOf(false) }
+        val requestDismiss = remember { { dismissed = true } }
 
         val settleSpec = remember {
             spring<Float>(
@@ -123,10 +129,10 @@ internal fun DraggableCompanionSheet(
             )
         }
 
-        suspend fun dismissWithAnimation() {
-            if (dismissed) return
-            dismissed = true
-            offsetY.animateTo(viewportHeightPx, settleSpec)
+        LaunchedEffect(dismissed, viewportHeightPx) {
+            if (!dismissed) return@LaunchedEffect
+            keyboard?.hide()
+            offsetY.animateTo(viewportHeightPx, tween(210, easing = FastOutLinearInEasing))
             currentOnDismiss()
         }
 
@@ -147,7 +153,7 @@ internal fun DraggableCompanionSheet(
                 else -> CompanionSheetDetent.Half
             }
             if (nextTarget == null) {
-                dismissWithAnimation()
+                requestDismiss()
             } else {
                 currentOnDetentChange(nextTarget)
                 val targetPx = if (nextTarget == CompanionSheetDetent.Full) fullOffsetPx else halfOffsetPx
@@ -159,7 +165,12 @@ internal fun DraggableCompanionSheet(
             if (dragging || dismissed) return@LaunchedEffect
             val targetPx = if (detent == CompanionSheetDetent.Full) fullOffsetPx else halfOffsetPx
             if (abs(offsetY.value - targetPx) > 0.5f) {
-                offsetY.animateTo(targetPx, settleSpec)
+                val spec = if (offsetY.value > halfOffsetPx) {
+                    tween<Float>(280, easing = LinearOutSlowInEasing)
+                } else {
+                    settleSpec
+                }
+                offsetY.animateTo(targetPx, spec)
             }
         }
 
@@ -256,7 +267,7 @@ internal fun DraggableCompanionSheet(
                     indication = null,
                     onClickLabel = "关闭伴读浮层"
                 ) {
-                    scope.launch { dismissWithAnimation() }
+                    requestDismiss()
                 }
                 .testTag("companion_sheet_scrim")
         )
@@ -295,7 +306,7 @@ internal fun DraggableCompanionSheet(
             color = colors.canvas,
             contentColor = colors.textPrimary
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .layout { measurable, bounds ->
@@ -306,10 +317,18 @@ internal fun DraggableCompanionSheet(
                     .navigationBarsPadding()
                     .imePadding()
             ) {
-                // 44dp+ draggable header area with centered 36dp×4dp handle pill fused into canvas.
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .fillMaxSize()
+                        .padding(top = if (inlineHandle) 0.dp else BiliScriptTouchMin)
+                ) {
+                    content(requestFullSheet, requestDismiss)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .then(if (inlineHandle) Modifier.width(CompanionInlineHandleWidth) else Modifier.fillMaxWidth())
                         .heightIn(min = BiliScriptTouchMin)
                         .pointerInput(viewportHeightPx, halfOffsetPx, dismissThresholdPx) {
                             val tracker = VelocityTracker()
@@ -321,6 +340,7 @@ internal fun DraggableCompanionSheet(
                                     tracker.resetTracking()
                                 },
                                 onVerticalDrag = { change, dragAmount ->
+                                    if (dismissed) return@detectVerticalDragGestures
                                     change.consume()
                                     trackedY = (trackedY + dragAmount).coerceIn(fullOffsetPx, viewportHeightPx)
                                     tracker.addPosition(change.uptimeMillis, Offset(0f, trackedY))
@@ -370,14 +390,6 @@ internal fun DraggableCompanionSheet(
                             .clip(CircleShape)
                             .background(colors.textFaint.copy(alpha = 0.45f))
                     )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    content(requestFullSheet)
                 }
             }
         }

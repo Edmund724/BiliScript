@@ -1,14 +1,19 @@
 package com.biliscript.android.ui.chat
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -22,12 +27,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -49,6 +58,7 @@ internal val FEATURED_VIDEO_QUICK_PROMPTS: List<ChatQuickPromptItem> = listOf(
     )
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatQuickPromptsBar(
     prompts: List<ChatQuickPromptItem> = FEATURED_VIDEO_QUICK_PROMPTS,
@@ -60,45 +70,50 @@ internal fun ChatQuickPromptsBar(
     if (prompts.isEmpty()) return
     val colors = BiliScriptTheme.colors
     val density = LocalDensity.current
-    val imeVisible = imeVisibleOverride ?: (WindowInsets.ime.getBottom(density) > 0)
+    val source = WindowInsets.imeAnimationSource.getBottom(density)
+    val target = WindowInsets.imeAnimationTarget.getBottom(density)
+    val imeVisible = imeVisibleOverride ?: (target > 0)
+    val tracking = imeVisibleOverride == null && (source == 0) != (target == 0)
+    val progress = animateFloatAsState(
+        targetValue = when {
+            tracking -> (WindowInsets.ime.getBottom(density).toFloat() / maxOf(source, target)).coerceIn(0f, 1f)
+            imeVisible -> 1f
+            else -> 0f
+        },
+        animationSpec = if (tracking) snap() else tween(240),
+        label = "quick_prompt_reflow"
+    )
 
-    if (imeVisible) {
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .background(colors.canvas)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs)
-                .testTag("chat_quick_prompts_row"),
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    Layout(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.canvas)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = BiliScriptSpacing.md)
+            .testTag(if (imeVisible) "chat_quick_prompts_row" else "chat_quick_prompts_column"),
+        content = {
             prompts.forEachIndexed { index, item ->
-                ChatQuickPromptChip(
-                    item = item,
-                    index = index,
-                    busy = busy,
-                    onSendQuickPrompt = onSendQuickPrompt
-                )
+                ChatQuickPromptChip(item, index, busy, onSendQuickPrompt)
             }
         }
-    } else {
-        Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .background(colors.canvas)
-                .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
-                .testTag("chat_quick_prompts_column"),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+    ) { measurables, constraints ->
+        val chips = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val gap = BiliScriptSpacing.xs.roundToPx()
+        val height = chips.maxOf { it.height }
+        // 先横向错开再压缩行距，让每个问题在换位时保持可读。
+        val horizontal = (progress.value * 2f).coerceAtMost(1f)
+        val vertical = (progress.value * 2f - 1f).coerceAtLeast(0f)
+        val step = lerp(height + gap, 0, vertical)
+        val padding = lerp(BiliScriptSpacing.sm.roundToPx(), gap, progress.value)
+        val width = chips.dropLast(1).sumOf { it.width + gap }
+        layout(
+            constraints.constrainWidth(lerp(0, width, horizontal) + chips.last().width),
+            constraints.constrainHeight(height + step * chips.lastIndex + padding * 2)
         ) {
-            prompts.forEachIndexed { index, item ->
-                ChatQuickPromptChip(
-                    item = item,
-                    index = index,
-                    busy = busy,
-                    onSendQuickPrompt = onSendQuickPrompt
-                )
+            var x = 0
+            chips.forEachIndexed { index, chip ->
+                chip.placeRelative(lerp(0, x, horizontal), padding + index * step)
+                x += chip.width + gap
             }
         }
     }
