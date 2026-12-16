@@ -16,6 +16,7 @@ internal suspend fun ReaderStore.resolvePlayback(playback: BiliPlayback): List<P
             .put("mediaId", playback.mediaId)
             .put("title", playback.title)
             .put("durationMs", playback.durationMs)
+            .put("coverPath", playback.coverPath)
         try {
             val choices = JSONArray(host.dispatch("resolvePlayback", JSONArray().put(query)))
             List(choices.length()) { index ->

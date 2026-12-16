@@ -348,7 +348,7 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_entry_appearance")
                 .performScrollTo()
                 .assertIsDisplayed()
-                .assertTextContains("明暗模式 · 色板 · 字号 · 双语排版")
+                .assertTextContains("快捷伴读 · 明暗模式 · 色板 · 字号 · 双语排版")
             composeRule.onNodeWithTag("settings_entry_about")
                 .performScrollTo()
                 .assertIsDisplayed()

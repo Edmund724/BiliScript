@@ -2,7 +2,9 @@ package com.biliscript.android
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import org.json.JSONObject
 import kotlin.math.roundToLong
@@ -30,7 +32,16 @@ internal fun sharedVideo(intent: Intent): String? {
 }
 
 private val episode = Regex("""/(bangumi|cheese)/play/ep[1-9]\d*""")
-private val clients = listOf("tv.danmaku.bili", "com.bilibili.app.in", "tv.danmaku.bilibilihd")
+internal val biliClientPackages = listOf("tv.danmaku.bili", "com.bilibili.app.in", "tv.danmaku.bilibilihd")
+
+// 官网手机端与 HD 客户端的签名证书。系统同时核对签名轮换链。
+private val biliCertificate = "93ba270f5521139ecafe4bb638ac5b1198bc548f62d9fd8f8580a079faf5910e"
+    .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+internal fun isTrustedBiliClient(context: Context, packageName: String): Boolean =
+    packageName in biliClientPackages && context.packageManager.hasSigningCertificate(
+        packageName, biliCertificate, PackageManager.CERT_INPUT_SHA256
+    )
 
 internal fun playbackUri(clip: JSONObject, seconds: Double?): Uri? {
     val path = Uri.parse(clip.optString("url")).path.orEmpty()
@@ -50,7 +61,7 @@ internal fun playbackUri(clip: JSONObject, seconds: Double?): Uri? {
 }
 
 internal fun Activity.openPlayer(uri: Uri): Boolean {
-    for (client in clients) {
+    for (client in biliClientPackages) {
         val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(client).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent.resolveActivity(packageManager) == null) continue
         try {

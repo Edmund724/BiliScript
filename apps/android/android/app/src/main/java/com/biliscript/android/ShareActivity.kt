@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,11 +82,13 @@ class ShareActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         visible = true
+        QuickCompanion.readerVisible(true)
         (application as ReaderApplication).keepAlive.started()
     }
 
     override fun onStop() {
         visible = false
+        QuickCompanion.readerVisible(false)
         (application as ReaderApplication).keepAlive.stopped()
         super.onStop()
     }
@@ -183,7 +186,23 @@ class ShareActivity : ComponentActivity() {
                         val currentSession = session
                         if (currentSession == null || !currentSession.hasTarget()) {
                             BackHandler { dismissOverlay() }
-                            ShareInvalidInputContent(onClose = ::dismissOverlay)
+                            if (QuickCompanion.isInternalLaunch(intent)) {
+                                val generation = incomingLaunch.first
+                                key(generation) {
+                                    QuickCompanionContent(
+                                        store = store,
+                                        onOpen = { input ->
+                                            if (generation == launchTarget.value.first) {
+                                                launchSession(input)
+                                            }
+                                        },
+                                        onClose = ::dismissOverlay,
+                                        onLogin = ::openAuthLoginInMainApp
+                                    )
+                                }
+                            } else {
+                                ShareInvalidInputContent(onClose = ::dismissOverlay)
+                            }
                         } else {
                             // Scope controller to valid share targets so invalid input never binds stale store snapshots.
                             val controllerScope = rememberCoroutineScope()
@@ -362,7 +381,11 @@ class ShareActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val nextSession = sharedVideo(intent)?.let {
+        launchSession(sharedVideo(intent))
+    }
+
+    private fun launchSession(input: String?) {
+        val nextSession = input?.let {
             ReaderSessionState(input = it, activeTab = READER_TAB_CHAT)
         }
         activeSession.value = nextSession

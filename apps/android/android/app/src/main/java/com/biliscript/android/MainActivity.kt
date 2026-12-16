@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
+import com.biliscript.android.auth.clearLoginReturnNotification
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.store.WindowCoordinator
 import com.biliscript.android.ui.navigation.ActiveReaderObserverState
@@ -109,14 +110,21 @@ open class MainActivity : ComponentActivity() {
     internal val activeConversationText = renderedConversationText.asStateFlow()
     internal val activeReaderRoute = MutableStateFlow<ReaderRoute?>(null)
 
+    override fun onResume() {
+        super.onResume()
+        clearLoginReturnNotification(this)
+    }
+
     override fun onStart() {
         super.onStart()
         visible = true
+        QuickCompanion.readerVisible(true)
         (application as ReaderApplication).keepAlive.started()
     }
 
     override fun onStop() {
         visible = false
+        QuickCompanion.readerVisible(false)
         (application as ReaderApplication).keepAlive.stopped()
         super.onStop()
     }
