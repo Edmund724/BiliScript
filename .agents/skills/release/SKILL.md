@@ -47,6 +47,27 @@ pnpm run build:android
 
 **完成条件**：四源版本守卫、类型检查、全量测试、桌面发布打包（含全部字节级体积预算门禁）、Firefox 静态校验以及按需执行的 `pnpm build:android` 全部退出码为 `0`，产出三份桌面归档（及按需产出的 `release/BiliScript-v<version>-Android.apk`）。
 
+### Chrome 商店权限理由预检
+
+优先使用已确认的 Chrome 上架版本标签作为 `$chromeBase`。无法确认时用 `$lastTag` 作参考并注明基线未核实。构建后执行：
+
+```powershell
+if (!$chromeBase) { $chromeBase = $lastTag }
+$manifestPath = git ls-tree -r --name-only $chromeBase -- apps/extension/public/manifest.json extension/manifest.json
+if (@($manifestPath).Count -ne 1) { throw "请核对 Chrome 基线标签及 manifest 路径" }
+$previous = git show "${chromeBase}:$manifestPath" | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$previous) { throw "无法读取 Chrome 权限基线，请核对标签和 manifest 路径" }
+$current = Get-Content -Raw dist/manifest.json -ErrorAction Stop | ConvertFrom-Json
+if (!$current) { throw "无法读取 Chromium 构建结果，请检查 dist/manifest.json" }
+foreach ($field in 'permissions','optional_permissions','host_permissions','optional_host_permissions') {
+  foreach ($item in $current.$field) {
+    if ($item -cnotin $previous.$field) { "新增 $field  $item" }
+  }
+}
+```
+
+逐项核对新增权限（含重新引入、可选转必需）和新增主机范围的实际调用点。在第 5 步审批消息中单列 Chrome 后台填写清单，与公开发行说明分开。按后台字段生成可粘贴的中文理由，每项不超过 1000 字，写清触发条件、访问范围、具体功能及必要性。主机权限合并说明各域名用途。基线未核实或上次有未补填项时，核对全部现有权限，不能凭差异为空推断后台已保存。
+
 ## 4. 提交并推送 `main`
 
 核对 `git status` 并仅提交本次发版改动路径，推送至 `origin/main` 后记录提交哈希。
@@ -85,9 +106,13 @@ GitHub Release 页面创建后（三大商店提交仅依赖本地 `release/` �
 ```powershell
 pnpm run publish:amo -- --notes-file "<amo-notes-file>"
 pnpm run publish:edge -- --notes-file "<github-notes-file>"
-pnpm run publish:chrome
 ```
+
+Chrome 单独处理：
+
+- 权限预检无新增且无待核实项时，执行 `pnpm run publish:chrome`。
+- 有新增权限、基线未核实或理由待补填时，提醒维护者在 Chrome 开发者后台核对隐私权页面。若需上传新包才能看到字段，使用本次 Chromium ZIP 手动上传草稿，补齐理由并保存，然后在后台提审。自动脚本上传后立即提审，不会填写理由，已手动上传时勿重复运行。若维护者确认理由已保存且尚未上传本次包，可执行 `pnpm run publish:chrome`。
 
 全部命令结束后删除两份临时说明文件，并向维护者逐一回报各商店通道的执行结果（已提交或因缺凭据跳过及人工上传提醒）。
 
-**完成条件**：三份提交命令均已运行完毕、临时文件已清理且通道结果已汇报。
+**完成条件**：临时文件已清理，逐渠道汇报结果。Chrome 待补填或待手动提审时明确列出未完成项，不影响其他渠道。
