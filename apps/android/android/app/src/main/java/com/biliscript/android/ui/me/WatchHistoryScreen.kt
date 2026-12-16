@@ -29,6 +29,7 @@ import com.biliscript.android.model.WatchHistoryCursor
 import com.biliscript.android.model.WatchHistoryItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -238,10 +239,10 @@ internal fun WatchHistoryContent(
                         .fillMaxSize()
                         .navigationBarsPadding()
                         .padding(
-                            start = BiliScriptSpacing.lg,
-                            top = topOverlayPadding + BiliScriptSpacing.lg,
-                            end = BiliScriptSpacing.lg,
-                            bottom = BiliScriptSpacing.lg
+                            start = BiliScriptTheme.pageGutter,
+                            top = topOverlayPadding + BiliScriptSpacing.group,
+                            end = BiliScriptTheme.pageGutter,
+                            bottom = BiliScriptSpacing.group
                         )
                 ) {
                     MeLoginRequiredCard(
@@ -262,10 +263,10 @@ internal fun WatchHistoryContent(
                         .fillMaxSize()
                         .navigationBarsPadding()
                         .padding(
-                            start = BiliScriptSpacing.lg,
-                            top = topOverlayPadding + BiliScriptSpacing.lg,
-                            end = BiliScriptSpacing.lg,
-                            bottom = BiliScriptSpacing.lg
+                            start = BiliScriptTheme.pageGutter,
+                            top = topOverlayPadding + BiliScriptSpacing.group,
+                            end = BiliScriptTheme.pageGutter,
+                            bottom = BiliScriptSpacing.group
                         )
                 ) {
                     MeAccountRefreshingCard()
@@ -287,12 +288,12 @@ internal fun WatchHistoryContent(
                             .imePadding()
                             .testTag("watch_history_list"),
                         contentPadding = PaddingValues(
-                            start = BiliScriptSpacing.lg,
-                            top = topOverlayPadding + BiliScriptSpacing.lg,
-                            end = BiliScriptSpacing.lg,
-                            bottom = BiliScriptSpacing.lg
+                            start = BiliScriptTheme.pageGutter,
+                            top = topOverlayPadding + BiliScriptSpacing.group,
+                            end = BiliScriptTheme.pageGutter,
+                            bottom = BiliScriptSpacing.group
                         ),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
                         item(key = "search") {
                             MeLibrarySearchField(
@@ -301,8 +302,7 @@ internal fun WatchHistoryContent(
                                 placeholder = "搜索已加载的历史记录",
                                 clearContentDescription = "清空历史搜索",
                                 inputTestTag = "watch_history_search_input",
-                                clearTestTag = "watch_history_search_clear",
-                                modifier = Modifier.padding(bottom = BiliScriptSpacing.xs)
+                                clearTestTag = "watch_history_search_clear"
                             )
                         }
 

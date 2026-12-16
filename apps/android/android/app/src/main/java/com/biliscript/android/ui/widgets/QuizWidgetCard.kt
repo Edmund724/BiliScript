@@ -143,8 +143,8 @@ internal fun QuizWidgetCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
+                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related),
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -183,7 +183,7 @@ internal fun QuizWidgetCard(
                                     explanationExpanded.clear()
                                 }
                             )
-                            .padding(horizontal = BiliScriptSpacing.sm)
+                            .padding(horizontal = BiliScriptSpacing.related)
                             .testTag(TAG_WIDGET_QUIZ_RESET)
                     ) {
                         Text(
@@ -207,8 +207,8 @@ internal fun QuizWidgetCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(BiliScriptSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                        .padding(BiliScriptSpacing.item),
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -216,7 +216,7 @@ internal fun QuizWidgetCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -248,7 +248,7 @@ internal fun QuizWidgetCard(
                         color = colors.textPrimary
                     )
 
-                    Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)) {
                         question.options.forEachIndexed { optIndex, optionText ->
                             val isSelected = optIndex in selectedSet
                             val isAnswer = optIndex in answerSet
@@ -316,10 +316,10 @@ internal fun QuizWidgetCard(
                                             }
                                         }
                                     )
-                                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                                     .testTag(quizOptionTag(qIndex, optIndex)),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                             ) {
                                 Text(
                                     text = optionLetter,
@@ -396,7 +396,7 @@ internal fun QuizWidgetCard(
                                                 explanationExpanded[question.id] = !isExpanded
                                             }
                                         )
-                                        .padding(horizontal = BiliScriptSpacing.sm)
+                                        .padding(horizontal = BiliScriptSpacing.related)
                                         .testTag("$TAG_WIDGET_QUIZ_EXPLAIN_TOGGLE_PREFIX$qIndex")
                                 ) {
                                     Text(
@@ -404,7 +404,7 @@ internal fun QuizWidgetCard(
                                         style = MaterialTheme.typography.labelMedium,
                                         color = colors.textSecondary
                                     )
-                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Spacer(modifier = Modifier.width(BiliScriptSpacing.detail))
                                     Icon(
                                         imageVector = if (isExpanded) {
                                             Icons.Outlined.ExpandLess
@@ -446,10 +446,10 @@ internal fun QuizWidgetCard(
                                     )
                                 }
                                 .padding(
-                                    start = BiliScriptSpacing.md,
-                                    end = BiliScriptSpacing.md,
-                                    top = BiliScriptSpacing.sm,
-                                    bottom = BiliScriptSpacing.sm
+                                    start = BiliScriptSpacing.item,
+                                    end = BiliScriptSpacing.item,
+                                    top = BiliScriptSpacing.related,
+                                    bottom = BiliScriptSpacing.related
                                 )
                                 .testTag("$TAG_WIDGET_QUIZ_EXPLANATION_PREFIX$qIndex")
                         ) {

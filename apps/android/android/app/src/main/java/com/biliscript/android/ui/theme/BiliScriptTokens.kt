@@ -220,6 +220,18 @@ internal object BiliScriptSpacing {
     val lg: Dp = 16.dp
     val xl: Dp = 20.dp
     val xxl: Dp = 24.dp
+
+    val detail = xs
+    val related = sm
+    val item = md
+    val group = lg
+    val section = xxl
+    val gutter = lg
+    val gutterCompact = md
+
+    fun gutterFor(width: Dp): Dp = if (width <= 340.dp) gutterCompact else gutter
 }
 
+internal val BiliMenuIconSize = 21.dp
+internal val BiliMenuTextIndent = BiliScriptSpacing.group + BiliMenuIconSize + BiliScriptSpacing.item
 internal val BiliScriptTouchMin: Dp = 44.dp

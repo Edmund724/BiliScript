@@ -126,16 +126,15 @@ internal fun ChatUserMessageView(
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             if (message.images.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .widthIn(max = bubbleMaxWidth)
                         .horizontalScroll(rememberScrollState())
-                        .padding(bottom = 4.dp)
                         .testTag("chat_msg_images_${message.id}"),
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     message.images.forEach { image ->
                         ChatImageThumbnail(
@@ -152,9 +151,8 @@ internal fun ChatUserMessageView(
                     modifier = Modifier
                         .widthIn(max = bubbleMaxWidth)
                         .horizontalScroll(rememberScrollState())
-                        .padding(bottom = 4.dp)
                         .testTag("chat_msg_files_${message.id}"),
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     message.attachments.forEach { file ->
                         ChatTextAttachmentPill(
@@ -178,15 +176,15 @@ internal fun ChatUserMessageView(
                 shadowElevation = 0.dp
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                    modifier = Modifier.padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related),
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     if (message.slashSkill != null) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(BiliScriptRadius.xs))
                                 .background(colors.accentSoft)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.detail)
                                 .testTag("chat_msg_slash_pill_${message.id}")
                         ) {
                             Text(
@@ -219,7 +217,7 @@ internal fun ChatUserMessageView(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm, Alignment.End),
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related, Alignment.End),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             BiliSecondaryButton(
@@ -251,7 +249,7 @@ internal fun ChatUserMessageView(
 
             if (!editing) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     BiliTouchIconButton(
@@ -358,7 +356,7 @@ internal fun ChatAssistantMessageView(
         modifier = modifier
             .fillMaxWidth()
             .testTag("chat_assistant_msg_${message.id}"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         if (!message.thinking.isNullOrBlank() || message.toolSteps.isNotEmpty()) {
             ChatThoughtChain(
@@ -392,7 +390,7 @@ internal fun ChatAssistantMessageView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("chat_msg_actions_${message.id}"),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box {
@@ -525,8 +523,8 @@ internal fun ChatQuoteCapsule(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = BiliScriptSpacing.sm, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+                .padding(BiliScriptSpacing.related),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
             Text(
                 text = quote.resolvedSourceLabel,
@@ -611,9 +609,9 @@ internal fun ChatTextAttachmentPill(
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
             .background(colors.surface2)
             .clickable(role = Role.Button, onClickLabel = "预览文件 ${attachment.name}", onClick = onClick)
-            .padding(horizontal = BiliScriptSpacing.sm, vertical = 6.dp),
+            .padding(BiliScriptSpacing.related),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         Icon(
             imageVector = Icons.Outlined.Description,
@@ -689,7 +687,7 @@ internal fun PartialSelectionDialog(
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
                 Text(
                     text = "拖动选择手柄调整区间，随后复制或引用追问。",
@@ -703,7 +701,7 @@ internal fun PartialSelectionDialog(
                         .clip(RoundedCornerShape(BiliScriptRadius.md))
                         .background(colors.surface2)
                         .verticalScroll(rememberScrollState())
-                        .padding(BiliScriptSpacing.md)
+                        .padding(BiliScriptSpacing.item)
                 ) {
                     BasicTextField(
                         value = fieldValue,
@@ -722,7 +720,7 @@ internal fun PartialSelectionDialog(
         },
         confirmButton = {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BiliSecondaryButton(
@@ -781,7 +779,7 @@ internal fun ChatImagePreviewDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(colors.card)
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.xs),
+                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -812,7 +810,7 @@ internal fun ChatImagePreviewDialog(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(BiliScriptSpacing.lg),
+                        .padding(BiliScriptSpacing.group),
                     contentAlignment = Alignment.Center
                 ) {
                     val decoded = imageBitmap
@@ -860,7 +858,7 @@ internal fun ChatTextAttachmentPreviewDialog(
         textContentColor = colors.textSecondary,
         tonalElevation = 0.dp,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)) {
                 Text(
                     text = attachment.name,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -883,7 +881,7 @@ internal fun ChatTextAttachmentPreviewDialog(
                     .clip(RoundedCornerShape(BiliScriptRadius.md))
                     .background(colors.surface2)
                     .verticalScroll(rememberScrollState())
-                    .padding(BiliScriptSpacing.md)
+                    .padding(BiliScriptSpacing.item)
             ) {
                 Text(
                     text = attachment.text,
@@ -893,7 +891,7 @@ internal fun ChatTextAttachmentPreviewDialog(
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
                 BiliSecondaryButton(
                     text = if (copied) "已复制" else "复制文本",
                     onClick = {

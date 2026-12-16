@@ -97,10 +97,10 @@ internal fun ChatThoughtChain(
                     role = Role.Button,
                     onClickLabel = if (expanded) "收起思考过程" else "展开思考过程"
                 ) { expanded = !expanded }
-                .padding(vertical = BiliScriptSpacing.xs)
+                .padding(vertical = BiliScriptSpacing.detail)
                 .testTag("chat_thought_chain_toggle"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             Icon(
                 imageVector = Icons.Outlined.AutoAwesome,
@@ -135,15 +135,15 @@ internal fun ChatThoughtChain(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = BiliScriptSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                    .padding(bottom = BiliScriptSpacing.related),
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
                 if (toolSteps.isNotEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 2.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(start = BiliScriptSpacing.detail),
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
                         toolSteps.forEach { step ->
                             ToolStepRow(step = step)
@@ -163,7 +163,7 @@ internal fun ChatThoughtChain(
                                     size = Size(2.dp.toPx(), size.height)
                                 )
                             }
-                            .padding(start = BiliScriptSpacing.md)
+                            .padding(start = BiliScriptSpacing.item)
                     ) {
                         Text(
                             text = cleanThinking,
@@ -186,10 +186,10 @@ internal fun ChatThoughtChain(
                         role = Role.Button,
                         onClickLabel = if (sourcesExpanded) "收起参考来源" else "展开参考来源"
                     ) { sourcesExpanded = !sourcesExpanded }
-                    .padding(vertical = BiliScriptSpacing.xs)
+                    .padding(vertical = BiliScriptSpacing.detail)
                     .testTag("chat_search_sources_toggle"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Public,
@@ -220,9 +220,9 @@ internal fun ChatThoughtChain(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = BiliScriptSpacing.sm)
+                        .padding(bottom = BiliScriptSpacing.related)
                         .testTag("chat_search_sources_list"),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     allSources.forEachIndexed { index, source ->
                         SearchSourceRow(
@@ -245,7 +245,7 @@ private fun ToolStepRow(step: ChatToolStep) {
             .fillMaxWidth()
             .testTag("chat_tool_step_${step.id}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         when (step.status) {
             "searching" -> CircularProgressIndicator(
@@ -300,14 +300,14 @@ private fun SearchSourceRow(
             ) {
                 if (source.url.isNotBlank()) onOpenUrl(source.url)
             }
-            .padding(horizontal = BiliScriptSpacing.sm, vertical = BiliScriptSpacing.xs)
+            .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.detail)
             .testTag("chat_search_source_item_$index"),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
             Text(
                 text = source.displayDomain.uppercase(),

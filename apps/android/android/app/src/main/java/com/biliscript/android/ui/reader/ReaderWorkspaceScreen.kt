@@ -53,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -106,6 +107,7 @@ import com.biliscript.android.ui.theme.BiliSegmentedControl
 import com.biliscript.android.ui.theme.BiliSubpageScaffold
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.LocalPageGutter
 import com.biliscript.android.ui.theme.tabularNumberStyle
 
 internal const val WIDE_SPLIT_DEFAULT = 0.5f
@@ -774,8 +776,8 @@ internal fun ReaderWorkspaceContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(
-                                        horizontal = BiliScriptSpacing.lg,
-                                        vertical = BiliScriptSpacing.sm
+                                        horizontal = BiliScriptTheme.pageGutter,
+                                        vertical = BiliScriptSpacing.related
                                     )
                                     .testTag("reader_stacked_tab_bar")
                             ) {
@@ -795,7 +797,7 @@ internal fun ReaderWorkspaceContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(colors.dangerSoft)
-                            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.xs)
+                            .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
                             .testTag("reader_player_error")
                     ) {
                         Text(
@@ -820,7 +822,7 @@ internal fun ReaderWorkspaceContent(
                             ) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                                 ) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(24.dp),
@@ -839,7 +841,7 @@ internal fun ReaderWorkspaceContent(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(BiliScriptSpacing.lg),
+                                    .padding(BiliScriptTheme.pageGutter),
                                 contentAlignment = Alignment.Center
                             ) {
                                 BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
@@ -848,7 +850,7 @@ internal fun ReaderWorkspaceContent(
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = colors.danger
                                     )
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     BiliPrimaryButton(
                                         text = "重新加载",
                                         onClick = onRetryLoad
@@ -931,7 +933,7 @@ private fun ShareFocusChatHeaderBar(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
-            .padding(horizontal = BiliScriptSpacing.sm)
+            .padding(horizontal = BiliScriptSpacing.related)
             .testTag("reader_top_bar"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1060,7 +1062,7 @@ private fun ReaderTopHeaderBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = BiliScriptSpacing.xs, vertical = BiliScriptSpacing.xs),
+                .padding(BiliScriptSpacing.detail),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BiliTouchIconButton(
@@ -1082,7 +1084,7 @@ private fun ReaderTopHeaderBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = BiliScriptSpacing.xs)
+                    .padding(horizontal = BiliScriptSpacing.detail)
                     .testTag("reader_title")
             )
             if (hasMultiPages) {
@@ -1250,7 +1252,7 @@ private fun UltraShortMergedHeaderBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .padding(horizontal = BiliScriptSpacing.xs),
+                .padding(horizontal = BiliScriptSpacing.detail),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BiliTouchIconButton(
@@ -1269,7 +1271,7 @@ private fun UltraShortMergedHeaderBar(
                     .weight(1f)
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 BiliSegmentedControl(
                     options = tabs.map { (value, label) -> BiliSegmentOption(value, label) },
@@ -1288,7 +1290,7 @@ private fun UltraShortMergedHeaderBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .padding(horizontal = BiliScriptSpacing.xs)
+                            .padding(horizontal = BiliScriptSpacing.detail)
                             .testTag("reader_title")
                     )
                 }
@@ -1365,9 +1367,9 @@ private fun MultiPageChip(
         tonalElevation = 0.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = BiliScriptSpacing.sm),
+            modifier = Modifier.padding(horizontal = BiliScriptSpacing.related),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
             Text(
                 text = label,
@@ -1415,6 +1417,9 @@ private fun WideDualPaneBody(
         val containerWidth = maxWidth
         val totalWidthPx = with(density) { containerWidth.toPx() }.coerceAtLeast(1f)
         val clampedFraction = splitFraction.coerceIn(WIDE_SPLIT_MIN, WIDE_SPLIT_MAX)
+        val panesWidth = containerWidth - BiliScriptTouchMin
+        val leftGutter = BiliScriptSpacing.gutterFor(panesWidth * clampedFraction)
+        val rightGutter = BiliScriptSpacing.gutterFor(panesWidth * (1f - clampedFraction))
         val currentFraction by rememberUpdatedState(clampedFraction)
         val currentOnSplitChange by rememberUpdatedState(onSplitFractionChange)
 
@@ -1431,7 +1436,7 @@ private fun WideDualPaneBody(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(paneHeaderBg)
-                            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                            .padding(horizontal = leftGutter, vertical = BiliScriptSpacing.related)
                     ) {
                         BiliSegmentedControl(
                             options = listOf(
@@ -1444,12 +1449,10 @@ private fun WideDualPaneBody(
                         )
                     }
                     HorizontalDivider(color = colors.border, thickness = 1.dp)
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        if (leftTab == READER_TAB_OVERVIEW) overviewContent() else subtitlesContent()
-                    }
-                } else {
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        subtitlesContent()
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    CompositionLocalProvider(LocalPageGutter provides leftGutter) {
+                        if (includeChatTab && leftTab == READER_TAB_OVERVIEW) overviewContent() else subtitlesContent()
                     }
                 }
             }
@@ -1506,7 +1509,7 @@ private fun WideDualPaneBody(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(rightHeaderBg)
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                        .padding(horizontal = rightGutter, vertical = BiliScriptSpacing.related)
                 ) {
                     BiliSegmentedControl(
                         options = if (includeChatTab) {
@@ -1527,12 +1530,12 @@ private fun WideDualPaneBody(
                 }
                 HorizontalDivider(color = colors.border, thickness = 1.dp)
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    if (effectiveRightTab == READER_TAB_NOTES) {
-                        notesContent()
-                    } else if (includeChatTab) {
-                        chatContent()
-                    } else {
-                        overviewContent()
+                    CompositionLocalProvider(LocalPageGutter provides rightGutter) {
+                        when {
+                            effectiveRightTab == READER_TAB_NOTES -> notesContent()
+                            includeChatTab -> chatContent()
+                            else -> overviewContent()
+                        }
                     }
                 }
             }

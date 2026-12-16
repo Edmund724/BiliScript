@@ -426,12 +426,12 @@ internal fun BiliAuthLoginContent(
                 .verticalScroll(scrollState)
                 .navigationBarsPadding()
                 .padding(
-                    start = BiliScriptSpacing.lg,
-                    end = BiliScriptSpacing.lg,
-                    top = topOverlayPadding + BiliScriptSpacing.lg,
-                    bottom = BiliScriptSpacing.lg
+                    start = BiliScriptTheme.pageGutter,
+                    end = BiliScriptTheme.pageGutter,
+                    top = topOverlayPadding + BiliScriptSpacing.group,
+                    bottom = BiliScriptSpacing.group
                 ),
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
         ) {
                 if (accountState is AuthAccountState.Authenticated) {
                     BiliSurfaceCard(
@@ -440,22 +440,22 @@ internal fun BiliAuthLoginContent(
                             .testTag("auth_already_logged_in_card")
                     ) {
                         BiliStatusDot(label = "已登录", tone = BiliStatusTone.SUCCESS)
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                         Text(
                             text = accountState.uname,
                             style = MaterialTheme.typography.headlineSmall,
                             color = colors.textPrimary
                         )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                         Text(
                             text = "UID ${accountState.mid}",
                             style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
                             color = colors.textSecondary
                         )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.lg))
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.group))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                         ) {
                             BiliPrimaryButton(
                                 text = "返回",
@@ -490,7 +490,7 @@ internal fun BiliAuthLoginContent(
                                 }
                             }
                         )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
 
                         when (qrState) {
                             QrLoginUiState.Loading -> {
@@ -502,7 +502,7 @@ internal fun BiliAuthLoginContent(
                                 ) {
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                                     ) {
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(24.dp),
@@ -524,7 +524,7 @@ internal fun BiliAuthLoginContent(
                                             .size(204.dp)
                                             .clip(RoundedCornerShape(BiliScriptRadius.md))
                                             .background(Color.White)
-                                            .padding(BiliScriptSpacing.sm)
+                                            .padding(BiliScriptSpacing.related)
                                             .testTag("auth_qr_image_box"),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -534,7 +534,7 @@ internal fun BiliAuthLoginContent(
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     if (qrState.scanned) {
                                         BiliStatusDot(
                                             label = "已扫码，请在 B 站客户端点确认",
@@ -548,7 +548,7 @@ internal fun BiliAuthLoginContent(
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.lg))
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.group))
 
                                 BiliPrimaryButton(
                                     text = "一键唤起 B 站客户端确认登录",
@@ -557,7 +557,7 @@ internal fun BiliAuthLoginContent(
                                         .fillMaxWidth()
                                         .testTag("auth_one_tap_bili_button")
                                 )
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                                 BiliSecondaryButton(
                                     text = "保存二维码并打开 B 站扫一扫",
                                     onClick = { onSaveAndScan(qrState.bitmap) },
@@ -580,7 +580,7 @@ internal fun BiliAuthLoginContent(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("auth_qr_expired_box"),
-                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                                 ) {
                                     BiliStatusDot(label = "二维码已过期", tone = BiliStatusTone.WARN)
                                     BiliPrimaryButton(
@@ -599,9 +599,9 @@ internal fun BiliAuthLoginContent(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(BiliScriptRadius.md))
                                         .background(colors.warnSoft)
-                                        .padding(BiliScriptSpacing.md)
+                                        .padding(BiliScriptSpacing.item)
                                         .testTag("auth_risk_verification_banner"),
-                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                                 ) {
                                     BiliStatusDot(label = "需要安全验证", tone = BiliStatusTone.WARN)
                                     Text(
@@ -621,7 +621,7 @@ internal fun BiliAuthLoginContent(
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                                     ) {
                                         BiliPrimaryButton(
                                             text = "前往安全验证",
@@ -649,7 +649,7 @@ internal fun BiliAuthLoginContent(
                             is QrLoginUiState.Error -> {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                                 ) {
                                     BiliStatusDot(label = qrState.message, tone = BiliStatusTone.DANGER)
                                     BiliSecondaryButton(
@@ -662,13 +662,13 @@ internal fun BiliAuthLoginContent(
                         }
 
                         if (!actionNotice.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(BiliScriptRadius.sm))
                                     .background(if (actionIsError) colors.dangerSoft else colors.surface2)
-                                    .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                                     .testTag("auth_action_notice")
                             ) {
                                 Text(
@@ -703,7 +703,7 @@ internal fun BiliAuthLoginContent(
                         HorizontalDivider(
                             color = colors.border,
                             thickness = 1.dp,
-                            modifier = Modifier.padding(horizontal = BiliScriptSpacing.lg)
+                            modifier = Modifier.padding(horizontal = BiliScriptSpacing.group)
                         )
                         AuthFallbackRow(
                             title = "手动粘贴 Cookie",
@@ -741,9 +741,9 @@ private fun AuthFallbackRow(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
-            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
+            .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         icon()
         Column(modifier = Modifier.weight(1f)) {
@@ -754,7 +754,7 @@ private fun AuthFallbackRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -808,7 +808,7 @@ internal fun ManualCookieLoginDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)) {
+            Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
                 Text(
                     text = "需包含 SESSDATA、bili_jct、DedeUserID，凭据仅保存于本机 Android Keystore。",
                     style = MaterialTheme.typography.bodySmall,

@@ -127,7 +127,7 @@ internal fun AiProvidersSettingsPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_panel_ai"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
         ProviderListSection(
             title = "AI 平台",
@@ -207,7 +207,7 @@ internal fun AiProvidersSettingsPanel(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     SettingsTextField(
                         label = "模型 ID（model 或 providerId::model）",
@@ -305,7 +305,7 @@ internal fun VoiceSearchSettingsPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_panel_voice_search"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
     ) {
         BiliSegmentedControl(
             options = listOf(
@@ -327,7 +327,7 @@ internal fun VoiceSearchSettingsPanel(
         ) { segment ->
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
             ) {
                 if (segment == VOICE_SEARCH_TAB_ASR) {
                     ProviderListSection(
@@ -360,7 +360,7 @@ internal fun VoiceSearchSettingsPanel(
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                         BiliSegmentedControl(
                             options = ASR_LANGUAGE_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
                             selected = settings.asrLanguage,
@@ -369,13 +369,13 @@ internal fun VoiceSearchSettingsPanel(
                             },
                             modifier = Modifier.testTag("settings_asr_language_segment")
                         )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                         Text(
                             text = "无字幕语音转写策略",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                         BiliSegmentedControl(
                             options = ASR_FALLBACK_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
                             selected = settings.asrAutoFallback,
@@ -455,7 +455,7 @@ internal fun VoiceSearchSettingsPanel(
                                         modifier = Modifier.testTag("settings_max_tool_calls_value")
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                                 BiliSlider(
                                     value = localMaxToolCalls.toFloat(),
                                     onValueChange = { value ->
@@ -497,7 +497,7 @@ internal fun AppearanceSettingsPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_panel_appearance"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
         SettingsGroupCard(title = "主题与色板") {
             Text(
@@ -505,7 +505,7 @@ internal fun AppearanceSettingsPanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             BiliSegmentedControl(
                 options = listOf(
                     BiliSegmentOption(ReaderThemeMode.SYSTEM, "跟随系统"),
@@ -519,14 +519,14 @@ internal fun AppearanceSettingsPanel(
                 modifier = Modifier.testTag("settings_theme_segment")
             )
 
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
 
             Text(
                 text = "外观色板",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             BiliSegmentedControl(
                 options = listOf(
                     BiliSegmentOption(ReaderPalette.FLYME, "Flyme"),
@@ -557,7 +557,7 @@ internal fun AppearanceSettingsPanel(
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     if (canReset) {
                         Box(
@@ -569,7 +569,7 @@ internal fun AppearanceSettingsPanel(
                                     localFontScale = 100
                                     onUpdateSettings(JSONObject().put("readerFontSizeScale", 100))
                                 }
-                                .padding(horizontal = BiliScriptSpacing.sm)
+                                .padding(horizontal = BiliScriptSpacing.related)
                                 .testTag("settings_font_scale_reset")
                         ) {
                             Text(
@@ -589,7 +589,7 @@ internal fun AppearanceSettingsPanel(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             Text(
                 text = "注意力机制把每个词映射为查询、键与值，通过缩放点积计算上下文权重，让长视频的核心推导更易浏览。",
                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -603,7 +603,7 @@ internal fun AppearanceSettingsPanel(
                     .fillMaxWidth()
                     .testTag("settings_font_scale_preview")
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
             BiliSlider(
                 value = localFontScale.toFloat(),
                 onValueChange = { value ->
@@ -618,7 +618,7 @@ internal fun AppearanceSettingsPanel(
                 steps = 11,
                 modifier = Modifier.testTag("settings_font_scale_slider")
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -659,7 +659,7 @@ internal fun AppearanceSettingsPanel(
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                     BiliSegmentedControl(
                         options = listOf(
                             BiliSegmentOption("original-first", "原文优先"),
@@ -698,7 +698,7 @@ internal fun OverviewChatSettingsPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_panel_overview_chat"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
         SettingsGroupCard(title = "视频概览") {
             SettingsToggleRow(
@@ -745,7 +745,7 @@ internal fun OverviewChatSettingsPanel(
                 },
                 testTag = "settings_overview_comments_toggle"
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             SettingsToggleRow(
                 title = "概览纳入弹幕",
                 subtitle = "参考高频弹幕捕捉高能与关键吐槽",
@@ -858,13 +858,13 @@ internal fun SubtitleSettingsPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_panel_subtitle"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
         SettingsGroupCard(
             title = "字幕断句",
             contentPadding = PaddingValues(
-                horizontal = BiliScriptSpacing.lg,
-                vertical = BiliScriptSpacing.xs
+                horizontal = BiliScriptSpacing.group,
+                vertical = BiliScriptSpacing.detail
             )
         ) {
             SettingsPickerRow(
@@ -881,8 +881,8 @@ internal fun SubtitleSettingsPanel(
         SettingsGroupCard(
             title = "字幕翻译",
             contentPadding = PaddingValues(
-                horizontal = BiliScriptSpacing.lg,
-                vertical = BiliScriptSpacing.xs
+                horizontal = BiliScriptSpacing.group,
+                vertical = BiliScriptSpacing.detail
             )
         ) {
             SettingsPickerRow(
@@ -914,7 +914,7 @@ internal fun SubtitleSettingsPanel(
             HorizontalDivider(
                 color = colors.border,
                 thickness = 1.dp,
-                modifier = Modifier.padding(vertical = BiliScriptSpacing.xs)
+                modifier = Modifier.padding(vertical = BiliScriptSpacing.detail)
             )
 
             if (isBuiltinTranslate) {
@@ -922,8 +922,8 @@ internal fun SubtitleSettingsPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = BiliScriptTouchMin)
-                        .padding(vertical = BiliScriptSpacing.xs),
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md),
+                        .padding(vertical = BiliScriptSpacing.detail),
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -941,7 +941,7 @@ internal fun SubtitleSettingsPanel(
                         textAlign = TextAlign.End,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(end = BiliScriptSpacing.xs + 18.dp)
+                            .padding(end = BiliScriptSpacing.detail + SettingsPickerChevronSize)
                     )
                 }
             } else {
@@ -963,7 +963,7 @@ internal fun SubtitleSettingsPanel(
             HorizontalDivider(
                 color = colors.border,
                 thickness = 1.dp,
-                modifier = Modifier.padding(vertical = BiliScriptSpacing.xs)
+                modifier = Modifier.padding(vertical = BiliScriptSpacing.detail)
             )
 
             SettingsPickerRow(
@@ -986,7 +986,7 @@ internal fun SubtitleSettingsPanel(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     SettingsTextField(
                         label = "翻译模型 ID",
@@ -1047,7 +1047,7 @@ internal fun SubtitleSettingsPanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             BiliSegmentedControl(
                 options = SUBTITLE_EXPORT_FORMAT_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
                 selected = settings.defaultSubtitleExportFormat,
@@ -1101,7 +1101,7 @@ internal fun NotesSettingsPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_panel_notes"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
         SettingsGroupCard(title = "笔记生成") {
             SettingsPickerRow(
@@ -1205,7 +1205,7 @@ internal fun NotesSettingsPanel(
                 placeholder = "例如 MyVault（留空则使用默认库）",
                 fieldTestTag = "settings_obsidian_vault_input"
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
             SettingsTextField(
                 label = "目标目录",
                 value = obsidianFolderDraft,
@@ -1214,7 +1214,7 @@ internal fun NotesSettingsPanel(
                 supportingText = "相对库根目录的路径，无需首尾斜杠。",
                 fieldTestTag = "settings_obsidian_folder_input"
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
             BiliSecondaryButton(
                 text = if (obsidianDirty) "保存 Obsidian 配置" else "已保存",
                 enabled = obsidianDirty,
@@ -1263,7 +1263,7 @@ internal fun StorageAccountSettingsPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_panel_storage"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.lg)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
         SettingsGroupCard(title = "存储与缓存") {
             Text(
@@ -1271,13 +1271,13 @@ internal fun StorageAccountSettingsPanel(
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.textPrimary
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             Text(
                 text = "修改后将立即按新容量执行 LRU 裁剪，仅淘汰派生缓存。",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             SettingsChoiceChips(
                 options = VIDEO_CACHE_MB_OPTIONS.map { mb -> SettingsOption(mb, formatCacheLimitMb(mb)) },
                 selected = settings.videoCacheMaxMb,
@@ -1295,7 +1295,7 @@ internal fun StorageAccountSettingsPanel(
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.textPrimary
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             SettingsChoiceChips(
                 options = CHAT_HISTORY_MAX_OPTIONS.map { count ->
                     SettingsOption(count, if (count == 0) "不限" else "$count 条")
@@ -1321,7 +1321,7 @@ internal fun StorageAccountSettingsPanel(
                         style = MaterialTheme.typography.bodyLarge,
                         color = colors.textPrimary
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                     Text(
                         text = "不含本地笔记与历史对话",
                         style = MaterialTheme.typography.bodySmall,
@@ -1335,7 +1335,7 @@ internal fun StorageAccountSettingsPanel(
                     modifier = Modifier.testTag("settings_cache_bytes")
                 )
             }
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
             BiliDangerButton(
                 text = "清空派生缓存",
                 onClick = { showClearCacheDialog = true },
@@ -1357,7 +1357,7 @@ internal fun StorageAccountSettingsPanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
             BiliPrimaryButton(
                 text = "分享脱敏配置 JSON",
                 onClick = onShareRedactedBackup,
@@ -1373,10 +1373,10 @@ internal fun StorageAccountSettingsPanel(
                     .fillMaxWidth()
                     .testTag("settings_export_share_button")
             )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
                 BiliSecondaryButton(
                     text = "另存到本地",
@@ -1411,15 +1411,15 @@ internal fun StorageAccountSettingsPanel(
             }
             if (backupFeedback != null) {
                 val (message, isError) = backupFeedback
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(BiliScriptRadius.sm))
                         .background(if (isError) colors.dangerSoft else colors.surface2)
-                        .padding(BiliScriptSpacing.md)
+                        .padding(BiliScriptSpacing.item)
                         .testTag("settings_backup_feedback"),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     BiliStatusDot(
                         label = if (isError) "操作未完成" else "已完成",

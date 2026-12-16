@@ -87,7 +87,7 @@ internal fun SlashSkillsSection(
                 text = "暂无自定义 /斜杠技能。添加后可在对话输入框中通过 /命令 快速调用模板。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary,
-                modifier = Modifier.padding(BiliScriptSpacing.lg)
+                modifier = Modifier.padding(BiliScriptSpacing.group)
             )
         } else {
             skills.forEachIndexed { index, skill ->
@@ -95,24 +95,24 @@ internal fun SlashSkillsSection(
                     HorizontalDivider(
                         color = colors.border,
                         thickness = 1.dp,
-                        modifier = Modifier.padding(horizontal = BiliScriptSpacing.lg)
+                        modifier = Modifier.padding(horizontal = BiliScriptSpacing.group)
                     )
                 }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("slash_skill_row_${skill.command}")
-                        .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
+                        .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                         ) {
                             Text(
                                 text = "/${skill.command}",
@@ -259,7 +259,7 @@ private fun SlashSkillEditorDialog(
                     .fillMaxWidth()
                     .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
             ) {
                 SettingsTextField(
                     label = "触发命令",

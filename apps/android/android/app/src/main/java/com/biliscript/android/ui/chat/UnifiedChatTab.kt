@@ -175,10 +175,10 @@ internal fun UnifiedChatTab(
                             .fillMaxWidth()
                             .statusBarsPadding()
                             .padding(
-                                horizontal = BiliScriptSpacing.lg,
-                                vertical = BiliScriptSpacing.md
+                                horizontal = BiliScriptTheme.pageGutter,
+                                vertical = BiliScriptSpacing.item
                             ),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
                         BiliSectionHeader(
                             title = "全部对话",
@@ -256,15 +256,15 @@ internal fun UnifiedChatTab(
                             .navigationBarsPadding()
                             .imePadding()
                             .testTag("unified_chat_drawer_list"),
-                        contentPadding = PaddingValues(BiliScriptSpacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                        contentPadding = PaddingValues(BiliScriptTheme.pageGutter),
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
                         if (uiState.conversationsLoading && filteredConversations.isEmpty()) {
                             item(key = "drawer_loading") {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = BiliScriptSpacing.xl),
+                                        .padding(vertical = BiliScriptSpacing.section),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     CircularProgressIndicator(
@@ -332,11 +332,11 @@ internal fun UnifiedChatTab(
                         .fillMaxWidth()
                         .statusBarsPadding()
                         .padding(
-                            horizontal = BiliScriptSpacing.sm,
-                            vertical = BiliScriptSpacing.xs
+                            horizontal = BiliScriptSpacing.related,
+                            vertical = BiliScriptSpacing.detail
                         ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     BiliTouchIconButton(
                         onClick = {
@@ -562,7 +562,7 @@ private fun UnifiedVideoContextBar(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = BiliScriptSpacing.md, vertical = 2.dp),
+            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
         shape = RoundedCornerShape(radius),
         color = surfaceColor,
         border = biliSurfaceBorder(colors = colors),
@@ -574,10 +574,10 @@ private fun UnifiedVideoContextBar(
                 .fillMaxWidth()
                 .heightIn(min = 40.dp)
                 .clickable(enabled = canOpenDetails, role = Role.Button, onClick = onOpenDetails)
-                .padding(start = 12.dp, end = 2.dp)
+                .padding(start = BiliScriptSpacing.item, end = BiliScriptSpacing.detail)
                 .testTag("unified_chat_video_bar"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             when {
                 loading -> {
@@ -610,7 +610,7 @@ private fun UnifiedVideoContextBar(
                             .heightIn(min = 40.dp)
                             .clip(RoundedCornerShape(BiliScriptRadius.sm))
                             .clickable(role = Role.Button, onClick = onRetry)
-                            .padding(horizontal = BiliScriptSpacing.sm)
+                            .padding(horizontal = BiliScriptSpacing.related)
                             .testTag("unified_chat_video_retry_button")
                     ) {
                         Text(
@@ -678,13 +678,18 @@ private fun UnifiedConversationDrawerRow(
                 .clip(RoundedCornerShape(14.dp))
                 .background(if (selected) colors.accentSoft else Color.Transparent)
                 .clickable(role = Role.Button, onClick = onSelect)
-                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
+                .padding(
+                    start = BiliScriptSpacing.item,
+                    end = BiliScriptSpacing.detail,
+                    top = BiliScriptSpacing.related,
+                    bottom = BiliScriptSpacing.related
+                )
                 .testTag("unified_chat_item_${item.id}"),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 Text(
                     text = item.title.ifBlank { "未命名对话" },
@@ -733,7 +738,7 @@ private fun UnifiedConversationDrawerRow(
             HorizontalDivider(
                 color = colors.divider,
                 thickness = 0.5.dp,
-                modifier = Modifier.padding(horizontal = 12.dp)
+                modifier = Modifier.padding(horizontal = BiliScriptSpacing.item)
             )
         }
     }

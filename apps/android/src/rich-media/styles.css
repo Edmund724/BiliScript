@@ -5,6 +5,10 @@
   --rm-text-secondary: #4e5359;
   --rm-border: #14171c1c;
   --rm-accent: #006cd8;
+  --rm-space-unit: 4px;
+  --rm-space-detail: var(--rm-space-unit);
+  --rm-space-related: calc(2 * var(--rm-space-unit));
+  --rm-space-item: calc(3 * var(--rm-space-unit));
   --rm-font-scale: 1;
   --rm-max-width: 360px;
   --rm-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -35,7 +39,7 @@ body {
   display: block;
   width: var(--rm-max-width);
   max-width: var(--rm-max-width);
-  padding: 12px;
+  padding: var(--rm-space-item);
   background: var(--rm-card);
   color: var(--rm-text-primary);
   overflow: hidden;
@@ -53,7 +57,7 @@ body {
   align-items: center;
   width: 100%;
   min-width: 0;
-  padding: 6px 2px;
+  padding: var(--rm-space-detail) 0;
   color: var(--rm-text-primary);
   overflow-x: hidden;
 }
@@ -108,7 +112,7 @@ math mo {
   align-items: baseline;
   flex: 0 1 auto;
   min-width: 0;
-  row-gap: 8px;
+  row-gap: var(--rm-space-related);
 }
 
 .biliscript-math-term {
@@ -130,7 +134,7 @@ math mo {
   flex-wrap: wrap !important;
   align-items: baseline;
   max-width: 100%;
-  row-gap: 8px;
+  row-gap: var(--rm-space-related);
 }
 
 .biliscript-md-mermaid {

@@ -43,7 +43,6 @@ declare global {
 
 const DEFAULT_MAX_WIDTH_CSS = 360;
 const MIN_WIDTH_CSS = 120;
-const STAGE_PADDING_CSS = 24;
 
 function clampFontScale(raw: unknown): number {
   if (typeof raw !== "number" || !Number.isFinite(raw)) {
@@ -259,10 +258,12 @@ async function renderBlock(requestId: string, payloadJson: string): Promise<void
       ? payload.maxWidthPx
       : DEFAULT_MAX_WIDTH_CSS * dpr;
   const maxWidthCss = Math.max(MIN_WIDTH_CSS, Math.floor(maxWidthPx / dpr));
-  const availableCssWidth = Math.max(64, maxWidthCss - STAGE_PADDING_CSS);
 
   applyTheme(payload.theme, maxWidthCss);
   stage.replaceChildren();
+  const stageStyle = getComputedStyle(stage);
+  const stagePadding = Number.parseFloat(stageStyle.paddingLeft) + Number.parseFloat(stageStyle.paddingRight);
+  const availableCssWidth = Math.max(64, maxWidthCss - stagePadding);
 
   let errorMessage: string | null = null;
   try {

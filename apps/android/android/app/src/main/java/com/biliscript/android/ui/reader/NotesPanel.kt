@@ -209,18 +209,19 @@ internal fun NotesPanel(
         }
     }
 
+    val sectionHeader = Modifier.padding(top = BiliScriptSpacing.section - BiliScriptSpacing.item)
     LazyColumn(
         state = listState,
         modifier = modifier
             .fillMaxSize()
             .testTag("reader_notes_panel"),
         contentPadding = PaddingValues(
-            start = BiliScriptSpacing.lg,
-            end = BiliScriptSpacing.lg,
-            top = topOverlayPadding + BiliScriptSpacing.lg,
-            bottom = BiliScriptSpacing.lg
+            start = BiliScriptTheme.pageGutter,
+            end = BiliScriptTheme.pageGutter,
+            top = topOverlayPadding + BiliScriptSpacing.group,
+            bottom = BiliScriptSpacing.group
         ),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {
         if (exportFeedback != null) {
             item(key = "notes_export_feedback") {
@@ -235,7 +236,7 @@ internal fun NotesPanel(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(BiliScriptRadius.md))
                         .background(bg)
-                        .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm)
+                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                         .testTag("reader_notes_export_feedback")
                 ) {
                     BiliStatusDot(label = message, tone = tone)
@@ -244,7 +245,7 @@ internal fun NotesPanel(
         }
 
         item(key = "notes_header_and_mode") {
-            Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)) {
+            Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
                 BiliSectionHeader(
                     title = "笔记草稿",
                     trailing = {
@@ -298,9 +299,9 @@ internal fun NotesPanel(
                             }
                         }
                     )
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                     HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
@@ -358,16 +359,16 @@ internal fun NotesPanel(
 
         item(key = "notes_export_section") {
             Column(
-                modifier = Modifier
+                modifier = sectionHeader
                     .fillMaxWidth()
                     .testTag("reader_notes_export_bar"),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
                 BiliSectionHeader(title = "导出笔记")
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     NotesExportActionChip(
                         label = "复制",
@@ -517,6 +518,7 @@ internal fun NotesPanel(
         item(key = "highlights_header") {
             BiliSectionHeader(
                 title = "高亮摘录",
+                modifier = sectionHeader,
                 trailing = if (highlights.isNotEmpty()) {
                     {
                         Text(
@@ -551,16 +553,16 @@ internal fun NotesPanel(
                         .fillMaxWidth()
                         .testTag("reader_notes_highlight_${highlight.id}"),
                     contentPadding = PaddingValues(
-                        start = BiliScriptSpacing.md,
-                        end = BiliScriptSpacing.xs,
-                        top = BiliScriptSpacing.sm,
-                        bottom = BiliScriptSpacing.sm
+                        start = BiliScriptSpacing.item,
+                        end = BiliScriptSpacing.detail,
+                        top = BiliScriptSpacing.related,
+                        bottom = BiliScriptSpacing.related
                     )
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
                         if (highlight.from != null) {
                             OverviewTimestampPill(
@@ -591,7 +593,7 @@ internal fun NotesPanel(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.xs))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                     RichMediaInlineTextBlock(
                         text = highlight.text,
                         style = if (highlight.source == "overview") {
@@ -600,7 +602,7 @@ internal fun NotesPanel(
                             MaterialTheme.typography.bodyMedium
                         },
                         color = colors.textPrimary,
-                        modifier = Modifier.padding(end = BiliScriptSpacing.sm, bottom = BiliScriptSpacing.xs)
+                        modifier = Modifier.padding(end = BiliScriptSpacing.related, bottom = BiliScriptSpacing.detail)
                     )
                 }
             }
@@ -655,9 +657,9 @@ private fun NotesExportActionChip(
             Row(
                 modifier = Modifier
                     .height(36.dp)
-                    .padding(horizontal = BiliScriptSpacing.md),
+                    .padding(horizontal = BiliScriptSpacing.item),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 if (busy && showSpinner) {
                     CircularProgressIndicator(

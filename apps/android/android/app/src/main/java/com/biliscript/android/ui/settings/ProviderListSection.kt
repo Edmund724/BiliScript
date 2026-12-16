@@ -96,7 +96,7 @@ internal fun ProviderListSection(
                 text = emptyHint,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary,
-                modifier = Modifier.padding(BiliScriptSpacing.lg)
+                modifier = Modifier.padding(BiliScriptSpacing.group)
             )
         } else {
             providers.forEachIndexed { index, item ->
@@ -104,7 +104,7 @@ internal fun ProviderListSection(
                     HorizontalDivider(
                         color = colors.border,
                         thickness = 1.dp,
-                        modifier = Modifier.padding(horizontal = BiliScriptSpacing.lg)
+                        modifier = Modifier.padding(horizontal = BiliScriptSpacing.group)
                     )
                 }
                 ProviderListRow(
@@ -176,13 +176,13 @@ private fun ProviderListRow(
             .fillMaxWidth()
             .testTag("provider_row_${family.wireValue}_${item.id}")
             .clickable(role = Role.Button, onClick = onEdit)
-            .padding(horizontal = BiliScriptSpacing.lg, vertical = BiliScriptSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+            .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -193,7 +193,7 @@ private fun ProviderListRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (hostText.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                     Text(
                         text = hostText,
                         style = codeTextStyle(MaterialTheme.typography.bodySmall),
@@ -217,7 +217,7 @@ private fun ProviderListRow(
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 BiliStatusDot(label = statusLabel, tone = statusTone)
                 val metaSummary = when (family) {
@@ -306,7 +306,7 @@ private fun PresetPickerDialog(
                     .fillMaxWidth()
                     .heightIn(max = 380.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.xs)
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 val filtered = presets.filter { it.id != "custom" }
                 filtered.forEach { preset ->
@@ -343,8 +343,8 @@ private fun PresetRowItem(
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
             .background(colors.surface2)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = BiliScriptSpacing.md, vertical = BiliScriptSpacing.sm),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
         Text(
             text = title,

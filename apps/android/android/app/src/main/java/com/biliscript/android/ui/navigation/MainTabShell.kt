@@ -281,7 +281,7 @@ private fun MainBottomNavigationBar(
                 }
             )
             .navigationBarsPadding()
-            .padding(top = 6.dp, bottom = 10.dp)
+            .padding(top = BiliScriptSpacing.detail, bottom = BiliScriptSpacing.item)
             .testTag("main_bottom_nav"),
         contentAlignment = Alignment.Center
     ) {
@@ -296,8 +296,6 @@ private fun MainBottomNavigationBar(
                 .width(compactBarWidth)
                 .testTag("main_bottom_nav_pill"),
             fillWidth = true,
-            outerPadding = 4.dp,
-            slotGap = 2.dp,
             elevatedFloatingBar = true,
             variant = LiquidGlassTrackVariant.FLOATING_DOCK,
             contentHalfHeight = 17.dp,
@@ -345,7 +343,7 @@ private fun FloatingBottomNavItem(
                 role = Role.Tab,
                 onClick = onClick
             )
-            .padding(vertical = 5.dp, horizontal = 4.dp)
+            .padding(vertical = BiliScriptSpacing.detail, horizontal = BiliScriptSpacing.detail)
             .testTag(tab.testTagName()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -356,7 +354,7 @@ private fun FloatingBottomNavItem(
             tint = iconTint,
             modifier = Modifier.size(21.dp)
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
         Text(
             text = tab.label,
             style = MaterialTheme.typography.labelMedium.copy(
@@ -389,9 +387,9 @@ private fun MainNavigationRail(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = BiliScriptSpacing.xs, vertical = BiliScriptSpacing.lg),
+                .padding(horizontal = BiliScriptSpacing.detail, vertical = BiliScriptSpacing.group),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
         ) {
             MainTab.entries.forEach { tab ->
                 val isSelected = tab == selectedTab
@@ -423,7 +421,7 @@ private fun MainTabNavItem(
             .clip(RoundedCornerShape(BiliScriptRadius.md))
             .semantics { this.selected = selected }
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(vertical = 4.dp)
+            .padding(vertical = BiliScriptSpacing.detail)
             .testTag(tab.testTagName()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -432,7 +430,7 @@ private fun MainTabNavItem(
             modifier = Modifier
                 .clip(pillShape)
                 .background(if (selected) colors.accentSoft else colors.card.copy(alpha = 0f))
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.detail),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -442,7 +440,7 @@ private fun MainTabNavItem(
                 modifier = Modifier.size(22.dp)
             )
         }
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
         Text(
             text = tab.label,
             style = MaterialTheme.typography.labelMedium.copy(

@@ -103,14 +103,14 @@ internal fun AccountStatusCardContent(
             .testTag(if (compact) "onboarding_account_card" else "settings_account_card")
     ) {
         BiliSectionHeader(title = "B 站账号")
-        Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+        Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
 
         when (accountState) {
             is AuthAccountState.Authenticated -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                 ) {
                     val badgeText = accountState.uname.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "B"
                     Box(
@@ -135,10 +135,10 @@ internal fun AccountStatusCardContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("account_uname")
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.md)
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                         ) {
                             BiliStatusDot(label = "已登录", tone = BiliStatusTone.SUCCESS)
                             Text(
@@ -150,7 +150,7 @@ internal fun AccountStatusCardContent(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                 BiliDangerButton(
                     text = "退出登录",
                     onClick = onRequestLogout,
@@ -164,13 +164,13 @@ internal fun AccountStatusCardContent(
 
             AuthAccountState.Anonymous -> {
                 BiliStatusDot(label = "未登录", tone = BiliStatusTone.NEUTRAL)
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.sm))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                 Text(
                     text = "登录后可自动获取 AI 字幕并在主页浏览个人片单，凭据仅存于系统密钥库。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )
-                Spacer(modifier = Modifier.height(BiliScriptSpacing.md))
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                 if (compact) {
                     BiliSecondaryButton(
                         text = "登录 B 站账号",

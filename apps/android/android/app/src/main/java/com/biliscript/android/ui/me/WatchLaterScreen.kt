@@ -28,6 +28,7 @@ import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.PersonalLibraryPage
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -216,10 +217,10 @@ internal fun WatchLaterContent(
                         .fillMaxSize()
                         .navigationBarsPadding()
                         .padding(
-                            start = BiliScriptSpacing.lg,
-                            top = topOverlayPadding + BiliScriptSpacing.lg,
-                            end = BiliScriptSpacing.lg,
-                            bottom = BiliScriptSpacing.lg
+                            start = BiliScriptTheme.pageGutter,
+                            top = topOverlayPadding + BiliScriptSpacing.group,
+                            end = BiliScriptTheme.pageGutter,
+                            bottom = BiliScriptSpacing.group
                         )
                 ) {
                     MeLoginRequiredCard(
@@ -240,10 +241,10 @@ internal fun WatchLaterContent(
                         .fillMaxSize()
                         .navigationBarsPadding()
                         .padding(
-                            start = BiliScriptSpacing.lg,
-                            top = topOverlayPadding + BiliScriptSpacing.lg,
-                            end = BiliScriptSpacing.lg,
-                            bottom = BiliScriptSpacing.lg
+                            start = BiliScriptTheme.pageGutter,
+                            top = topOverlayPadding + BiliScriptSpacing.group,
+                            end = BiliScriptTheme.pageGutter,
+                            bottom = BiliScriptSpacing.group
                         )
                 ) {
                     MeAccountRefreshingCard()
@@ -265,12 +266,12 @@ internal fun WatchLaterContent(
                             .imePadding()
                             .testTag("watch_later_list"),
                         contentPadding = PaddingValues(
-                            start = BiliScriptSpacing.lg,
-                            top = topOverlayPadding + BiliScriptSpacing.lg,
-                            end = BiliScriptSpacing.lg,
-                            bottom = BiliScriptSpacing.lg
+                            start = BiliScriptTheme.pageGutter,
+                            top = topOverlayPadding + BiliScriptSpacing.group,
+                            end = BiliScriptTheme.pageGutter,
+                            bottom = BiliScriptSpacing.group
                         ),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.sm)
+                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
                         item(key = "search") {
                             MeLibrarySearchField(
@@ -279,8 +280,7 @@ internal fun WatchLaterContent(
                                 placeholder = "搜索稍后再看",
                                 clearContentDescription = "清空稍后再看搜索",
                                 inputTestTag = "watch_later_search_input",
-                                clearTestTag = "watch_later_search_clear",
-                                modifier = Modifier.padding(bottom = BiliScriptSpacing.xs)
+                                clearTestTag = "watch_later_search_clear"
                             )
                         }
 

@@ -68,7 +68,7 @@ internal fun QuickCompanionSettings() {
     }
 
     val canShowBall = media && overlay
-    val spacing = BiliScriptSpacing.lg
+    val spacing = BiliScriptSpacing.group
     SettingsGroupCard(title = "快捷伴读", contentPadding = PaddingValues(0.dp)) {
         SettingsToggleRow(
             title = "伴读悬浮球",
@@ -81,7 +81,7 @@ internal fun QuickCompanionSettings() {
             },
             checked = enabled && canShowBall,
             onCheckedChange = ::toggle,
-            modifier = Modifier.padding(horizontal = spacing, vertical = BiliScriptSpacing.sm),
+            modifier = Modifier.padding(horizontal = spacing, vertical = BiliScriptSpacing.related),
             testTag = "quick_companion_toggle"
         )
         SettingsRowDivider()
