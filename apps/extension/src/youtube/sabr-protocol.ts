@@ -1,5 +1,4 @@
-import { base64ToBytes } from "@biliscript/core/shared/bytes";
-import { concatByteArrays } from "@biliscript/core/shared/bytes";
+import { base64ToBytes, concatByteArrays } from "@biliscript/core/shared/bytes";
 
 export {
   YOUTUBE_SABR_CHANNEL,

@@ -492,7 +492,7 @@ export type PlayerAiQuickActionMessage = {
   tabId?: number;
 };
 export type PlayerAiQuickActionResponse = { ok: true } | { ok: false; error?: string };
-export type FetchJsonMessage = { type: "fetch-json"; url?: string };
+export type FetchJsonMessage = { type: "fetch-json"; url?: string; timeoutMs?: number };
 export type FetchJsonResponse =
   | { ok: true; data: unknown }
   | { ok: false; error?: string };
@@ -1727,7 +1727,7 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   }),
   "fetch-json": registerBackgroundMessage<FetchJsonMessage, FetchJsonResponse>({
     reply: "branch",
-    shape: hasOptUrl
+    shape: (message) => hasOptUrl(message) && isOptFinite(message.timeoutMs)
   }),
   "ai-providers-list": registerBackgroundMessage<AiProvidersListMessage, AiProvidersListResponse>({
     reply: "async"
