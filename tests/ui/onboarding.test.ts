@@ -229,6 +229,50 @@ beforeEach(() => {
 });
 
 describe("onboarding.html 与引导页配置读写同步", () => {
+  it("设置返回前可切换密钥可见性，首次填充保留已经编辑的平台和地址", async () => {
+    installOnboardingRuntimeMock();
+    const pending = mountOnboardingPage(document);
+    const preset = document.querySelector<HTMLSelectElement>("#aiPresetSelect")!;
+    const baseUrl = document.querySelector<HTMLInputElement>("#aiBaseUrlInput")!;
+    const key = document.querySelector<HTMLInputElement>("#aiApiKeyInput")!;
+    preset.value = "custom";
+    preset.dispatchEvent(new Event("change", { bubbles: true }));
+    baseUrl.value = "https://example.test/v1";
+    baseUrl.dispatchEvent(new Event("input", { bubbles: true }));
+    document.getElementById("aiApiKeyToggle")!.click();
+    const visible = key.type;
+    const ctrl = await pending;
+    ctrl.dispose();
+    expect(visible).toBe("text");
+    expect(preset.value).toBe("custom");
+    expect(baseUrl.value).toBe("https://example.test/v1");
+  });
+
+  it("连续编辑地址只检查最后一个域名，同域变更路径不再检查", async () => {
+    const store = installOnboardingRuntimeMock({ hostPermissionContains: false });
+    const ctrl = await mountOnboardingPage(document);
+    const baseUrl = document.querySelector<HTMLInputElement>("#aiBaseUrlInput")!;
+    const hint = document.getElementById("aiPermissionHint")!;
+    store.containsFn.mockClear();
+    vi.useFakeTimers();
+    try {
+      baseUrl.value = "https://first.test/";
+      baseUrl.dispatchEvent(new Event("input", { bubbles: true }));
+      baseUrl.value = "https://second.test/v1";
+      baseUrl.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(store.containsFn).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(hint.textContent).toContain("second.test");
+      baseUrl.value = "https://second.test/v2";
+      baseUrl.dispatchEvent(new Event("input", { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(200);
+      expect(store.containsFn).toHaveBeenCalledTimes(1);
+    } finally {
+      ctrl.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("默认双卡均为免费平台且免费平台置顶，覆盖 YouTube 文案与全部 14 家获取链接", async () => {
     installOnboardingRuntimeMock();
     const ctrl = await mountOnboardingPage(document);

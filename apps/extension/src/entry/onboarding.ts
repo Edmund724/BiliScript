@@ -33,7 +33,7 @@ import {
   resolveReaderThemeMode,
   writeThemeSnapshot
 } from "../shared/host-theme.js";
-import { hasHostPermissionViaBackground, requestProviderOriginsViaBackground } from "../core/host-permissions.js";
+import { collectPermissionMatchPatterns, hasHostPermissionViaBackground, requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import { PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "@biliscript/core/ai/protocol-adapter";
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
 import { testAiProviderConnection } from "../ai/provider-test.js";
@@ -622,76 +622,69 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   let editingAsrId = "";
   let editingAsrHasSavedKey = false;
   let editingAsrSavedAppId = "";
+  let refreshSeq = 0;
+  const edits = { ai: 0, asr: 0 };
   let aiBaseUrlEdited = false;
   let aiModelEdited = false;
   let liveModelFetchSeq = 0;
   let fetchedAiModelsKey = "";
   let liveAsrModelFetchSeq = 0;
   let fetchedAsrModelsKey = "";
-  let aiPermissionHintSeq = 0;
-  let asrPermissionHintSeq = 0;
+  type PermissionHint = { key: string; timer?: number };
+  const permissionHints: Partial<Record<"ai" | "asr", PermissionHint>> = {};
   let retryAiAction: (() => void) | null = null;
   let retryAsrAction: (() => void) | null = null;
 
-  const aiModelCombobox =
-    aiModelInput && aiModelDropdownToggle && aiModelDropdown
-      ? createModelCombobox({
-          input: aiModelInput,
-          toggle: aiModelDropdownToggle,
-          dropdown: aiModelDropdown,
-          classes: ONBOARDING_MODEL_COMBOBOX_CLASSES,
-          searchPlaceholder: "搜索模型...",
-          searchAriaLabel: "搜索模型",
-          emptyMessage: "暂无推荐模型，填写 API Key 后展开下拉自动拉取",
-          bindToggleClick: false,
-          focusInputOnSelect: true,
-          onArrowDownOpen: () => {
-            openAiModelDropdown();
-          },
-          onSelect: () => {
-            aiModelEdited = true;
-            setFieldIssue(aiModelInput, aiModelError, null);
-            clearStatusIfError(aiStatus);
-          },
-          onInput: () => {
-            aiModelEdited = true;
-            setFieldIssue(aiModelInput, aiModelError, null);
-            clearStatusIfError(aiStatus);
-          },
-          signal
-        })
-      : null;
+  function bindModelPicker(
+    input: HTMLInputElement | null,
+    toggle: HTMLButtonElement | null,
+    dropdown: HTMLElement | null,
+    label: string,
+    open: () => void,
+    onEdit: (input: HTMLInputElement) => void
+  ) {
+    if (!input || !toggle || !dropdown) return null;
+    const picker = createModelCombobox({
+      input,
+      toggle,
+      dropdown,
+      classes: ONBOARDING_MODEL_COMBOBOX_CLASSES,
+      searchPlaceholder: "搜索" + label + "...",
+      searchAriaLabel: "搜索" + label,
+      emptyMessage: "暂无推荐模型，填写 API Key 后展开下拉自动拉取",
+      bindToggleClick: false,
+      focusInputOnSelect: true,
+      onArrowDownOpen: open,
+      onSelect: () => onEdit(input),
+      onInput: () => onEdit(input),
+      signal
+    });
+    toggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (picker.isOpen()) picker.close(false);
+      else open();
+    }, { signal });
+    return picker;
+  }
 
-  const asrModelCombobox =
-    asrModelInput && asrModelDropdownToggle && asrModelDropdown
-      ? createModelCombobox({
-          input: asrModelInput,
-          toggle: asrModelDropdownToggle,
-          dropdown: asrModelDropdown,
-          classes: ONBOARDING_MODEL_COMBOBOX_CLASSES,
-          searchPlaceholder: "搜索转写模型...",
-          searchAriaLabel: "搜索转写模型",
-          emptyMessage: "暂无推荐模型，填写 API Key 后展开下拉自动拉取",
-          bindToggleClick: false,
-          focusInputOnSelect: true,
-          onArrowDownOpen: () => {
-            openAsrModelDropdown();
-          },
-          onSelect: () => {
-            clearAsrRecoveryUi();
-            setFieldIssue(asrModelInput, asrModelError, null);
-            clearStatusIfError(asrStatus);
-            syncAsrAdvancedSummary();
-          },
-          onInput: () => {
-            clearAsrRecoveryUi();
-            setFieldIssue(asrModelInput, asrModelError, null);
-            clearStatusIfError(asrStatus);
-            syncAsrAdvancedSummary();
-          },
-          signal
-        })
-      : null;
+  const aiModelCombobox = bindModelPicker(
+    aiModelInput, aiModelDropdownToggle, aiModelDropdown, "模型", openAiModelDropdown, (input) => {
+      edits.ai += 1;
+      aiModelEdited = true;
+      setFieldIssue(input, aiModelError, null);
+      clearStatusIfError(aiStatus);
+    }
+  );
+
+  const asrModelCombobox = bindModelPicker(
+    asrModelInput, asrModelDropdownToggle, asrModelDropdown, "转写模型", openAsrModelDropdown, (input) => {
+      edits.asr += 1;
+      clearAsrRecoveryUi();
+      setFieldIssue(input, asrModelError, null);
+      clearStatusIfError(asrStatus);
+      syncAsrAdvancedSummary();
+    }
+  );
 
   const providerTransactions = createProviderTransactions({
     families: {
@@ -715,6 +708,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (disposed) return;
     disposed = true;
     mountAbort.abort();
+    win.clearTimeout(permissionHints.ai?.timer);
+    win.clearTimeout(permissionHints.asr?.timer);
     doc
       .querySelectorAll<HTMLElement>('[data-biliscript-form-shaking="1"]')
       .forEach((el) => cancelFormShake(el));
@@ -748,13 +743,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     initCustomSelect(aiProtocolSelect, "custom-select-wrapper");
   }
 
+  const asrPresetsForUi =
+    (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") || supportsBuiltinOfflineAsr()
+      ? ASR_PROVIDER_PRESETS
+      : ASR_PROVIDER_PRESETS.filter((p) => !isBuiltinOfflineAsrProvider(p));
   if (asrPresetSelect) {
-    const asrPresetsForUi =
-      typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-        ? ASR_PROVIDER_PRESETS
-        : supportsBuiltinOfflineAsr()
-          ? ASR_PROVIDER_PRESETS
-          : ASR_PROVIDER_PRESETS.filter((p) => !isBuiltinOfflineAsrProvider(p));
     asrPresetSelect.innerHTML = asrPresetsForUi.map(
       (preset) => `<option value="${preset.id}">${formatAsrPresetOptionLabel(preset)}</option>`
     ).join("");
@@ -813,44 +806,49 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (retryBtn) retryBtn.hidden = false;
   }
 
-  async function syncPermissionHint(
+  function syncPermissionHint(
     kind: "ai" | "asr",
     baseUrl: string,
-    asrPreset?: AsrProviderPreset
-  ): Promise<void> {
+    asrPreset?: AsrProviderPreset,
+    debounce = false
+  ): void {
     const hintEl = kind === "ai" ? aiPermissionHint : asrPermissionHint;
-    if (!hintEl) return;
-    const seq = kind === "ai" ? ++aiPermissionHintSeq : ++asrPermissionHintSeq;
+    if (!hintEl || refreshSeq === 0) return;
     const normalized = normalizeBaseUrl(baseUrl);
     const host = extractUrlHost(normalized);
-    if (!normalized || !host || !isValidHttpUrl(normalized)) {
+    const previous = permissionHints[kind];
+    if (!host || !isValidHttpUrl(normalized)) {
+      win.clearTimeout(previous?.timer);
+      delete permissionHints[kind];
       hintEl.hidden = true;
       hintEl.textContent = "";
       return;
     }
-    const includeTencentFlash = Boolean(String(asrAppIdInput?.value || "").trim());
-    const origins = resolveProviderPermissionOrigins(kind, {
+    const origins = collectPermissionMatchPatterns(resolveProviderPermissionOrigins(kind, {
       baseUrl: normalized,
       ...(asrPreset ? { presetId: asrPreset.id, type: asrPreset.type } : {}),
-      ...(kind === "asr" ? { includeTencentFlash } : {})
-    });
-    const checks = await Promise.all(
-      origins.map((origin) => hasHostPermissionViaBackground(origin).catch(() => true))
-    );
-    const granted = checks.every(Boolean);
-    if (disposed) return;
-    if ((kind === "ai" && seq !== aiPermissionHintSeq) || (kind === "asr" && seq !== asrPermissionHintSeq)) {
-      return;
-    }
-    if (granted) {
+      ...(kind === "asr" ? { includeTencentFlash: Boolean(asrAppIdInput?.value.trim()) } : {})
+    }));
+    const key = [host, ...origins].join(" ");
+    if (debounce && previous?.key === key) return;
+    win.clearTimeout(previous?.timer);
+    const current: PermissionHint = { key };
+    permissionHints[kind] = current;
+    if (previous?.key !== key) {
       hintEl.hidden = true;
       hintEl.textContent = "";
-      return;
     }
-    hintEl.textContent = isFirefox
-      ? `首次连接 ${host} 时将打开授权确认页，点击允许后继续。`
-      : `首次连接 ${host} 时浏览器会弹出权限确认，点击「允许」后继续。`;
-    hintEl.hidden = false;
+    const check = async () => {
+      const checks = await Promise.all(origins.map((origin) => hasHostPermissionViaBackground(origin).catch(() => true)));
+      if (disposed || permissionHints[kind] !== current) return;
+      const granted = checks.every(Boolean);
+      hintEl.hidden = granted;
+      hintEl.textContent = granted ? "" : isFirefox
+        ? `首次连接 ${host} 时将打开授权确认页，点击允许后继续。`
+        : `首次连接 ${host} 时浏览器会弹出权限确认，点击「允许」后继续。`;
+    };
+    if (debounce) current.timer = win.setTimeout(check, 200);
+    else void check();
   }
 
   function syncAiAdvancedSummary(): void {
@@ -938,7 +936,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
               syncAiAdvancedSummary();
               syncAiBaseUrlHint();
               syncAiDeepSeekAsrShortcut();
-              void syncPermissionHint("ai", aiBaseUrlInput.value);
+              syncPermissionHint("ai", aiBaseUrlInput.value);
             }
           }
         : undefined
@@ -960,7 +958,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
               setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
               syncAsrAdvancedSummary();
               syncAsrBaseUrlHint();
-              void syncPermissionHint("asr", asrBaseUrlInput.value);
+              syncPermissionHint("asr", asrBaseUrlInput.value);
             }
           }
         : undefined
@@ -1068,7 +1066,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             shakeFormTarget(aiModelDropdownToggle);
             return;
           }
-          void syncPermissionHint("ai", baseUrl);
+          syncPermissionHint("ai", baseUrl);
           return runLiveFetch();
         })
       : runLiveFetch();
@@ -1104,16 +1102,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       shakeFormTarget(aiModelDropdownToggle);
     });
   }
-
-  aiModelDropdownToggle?.addEventListener("click", (event) => {
-    event.stopPropagation();
-    if (!aiModelCombobox) return;
-    if (aiModelCombobox.isOpen()) {
-      aiModelCombobox.close(false);
-    } else {
-      openAiModelDropdown();
-    }
-  }, { signal });
 
   function buildAsrFetchFingerprint(presetId: string, baseUrl: string, apiKey: string): string {
     return `${presetId}|${baseUrl}|${apiKey ? `k:${apiKey.length}:${apiKey.slice(0, 6)}` : editingAsrId}`;
@@ -1169,7 +1157,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             shakeFormTarget(asrModelDropdownToggle);
             return;
           }
-          void syncPermissionHint("asr", baseUrl, preset);
+          syncPermissionHint("asr", baseUrl, preset);
           return runAsrLiveFetch();
         })
       : runAsrLiveFetch();
@@ -1205,16 +1193,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       shakeFormTarget(asrModelDropdownToggle);
     });
   }
-
-  asrModelDropdownToggle?.addEventListener("click", (event) => {
-    event.stopPropagation();
-    if (!asrModelCombobox) return;
-    if (asrModelCombobox.isOpen()) {
-      asrModelCombobox.close(false);
-    } else {
-      openAsrModelDropdown();
-    }
-  }, { signal });
 
   function syncAiDeepSeekAsrShortcut(): void {
     if (!aiDeepSeekAsrShortcut) return;
@@ -1287,7 +1265,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     syncAiKeyWarning();
     syncAiBaseUrlHint();
     syncAiDeepSeekAsrShortcut();
-    void syncPermissionHint("ai", aiBaseUrlInput?.value || "");
+    syncPermissionHint("ai", aiBaseUrlInput?.value || "");
   }
 
   function syncAsrPresetMetadata(
@@ -1316,7 +1294,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (asrKeyGuideBtn) asrKeyGuideBtn.hidden = true;
       syncAsrKeyWarning();
       syncAsrBaseUrlHint();
-      void syncPermissionHint("asr", "", preset);
+      syncPermissionHint("asr", "", preset);
       return;
     }
     if (asrAdvancedDetails) {
@@ -1380,7 +1358,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     syncAsrAdvancedSummary();
     syncAsrKeyWarning();
     syncAsrBaseUrlHint();
-    void syncPermissionHint(
+    syncPermissionHint(
       "asr",
       usesLinkedAiKey ? DEEPSEEK_ASR_BASE_URL : asrBaseUrlInput?.value || "",
       preset
@@ -1423,7 +1401,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     }
   }
 
-  function hydrateForms(): void {
+  function hydrateAiForm(): void {
     const preferredAi =
       aiProviders.find((p) => p.id === currentSettings.defaultModel) ??
       aiProviders[0] ??
@@ -1456,7 +1434,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (aiPresetSelect) setCustomSelectValue(aiPresetSelect, DEFAULT_AI_PRESET_ID);
       syncAiPresetMetadata(DEFAULT_AI_PRESET_ID, { updateBaseUrl: true, updateProtocol: true, updateModel: true });
     }
+  }
 
+  function hydrateAsrForm(): void {
     const activeAsrId = resolveActiveAsrProviderId(asrProviders, currentSettings.activeAsrProviderId);
     const preferredAsr =
       asrProviders.find((p) => p.id === activeAsrId) ??
@@ -1469,12 +1449,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       fetchedAsrModelsKey = "";
       const presetId = String(preferredAsr.presetId || DEFAULT_ASR_PRESET_ID);
       if (asrPresetSelect) {
-        const asrPresetsForUi =
-          typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-            ? ASR_PROVIDER_PRESETS
-            : supportsBuiltinOfflineAsr()
-              ? ASR_PROVIDER_PRESETS
-              : ASR_PROVIDER_PRESETS.filter((p) => !isBuiltinOfflineAsrProvider(p));
         setCustomSelectValue(asrPresetSelect, asrPresetsForUi.some((p) => p.id === presetId) ? presetId : "custom");
       }
       if (asrBaseUrlInput) asrBaseUrlInput.value = String(preferredAsr.baseUrl || "");
@@ -1489,7 +1463,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (asrPresetSelect) setCustomSelectValue(asrPresetSelect, DEFAULT_ASR_PRESET_ID);
       syncAsrPresetMetadata(DEFAULT_ASR_PRESET_ID, { updateFields: true });
     }
+  }
 
+  function hydrateFallback(): void {
     if (asrAutoFallbackSelect) {
       setCustomSelectValue(
         asrAutoFallbackSelect,
@@ -1499,21 +1475,39 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   }
 
   async function refresh(): Promise<void> {
+    const seq = ++refreshSeq;
+    const before = { ...edits };
+    const settingsBefore = currentSettings;
     const [settingsResp, aiResp, asrResp] = await Promise.all([
       sendRuntimeMessage({ type: "get-settings" }).catch(() => null),
       sendRuntimeMessage({ type: "ai-providers-list" }).catch(() => null),
       sendRuntimeMessage({ type: "asr-providers-list" }).catch(() => null)
     ]);
-    if (disposed) return;
-    currentSettings = { ...DEFAULT_SETTINGS, ...(settingsResp?.ok ? settingsResp.settings : {}) };
+    if (disposed || seq !== refreshSeq) return;
+    currentSettings = {
+      ...DEFAULT_SETTINGS,
+      ...(settingsResp?.ok ? settingsResp.settings : {}),
+      ...(settingsBefore.readerTheme !== currentSettings.readerTheme || settingsBefore.readerThemeUserSet !== currentSettings.readerThemeUserSet
+        ? { readerTheme: currentSettings.readerTheme, readerThemeUserSet: currentSettings.readerThemeUserSet } : {}),
+      ...(settingsBefore.readerPalette !== currentSettings.readerPalette ? { readerPalette: currentSettings.readerPalette } : {}),
+      ...(settingsBefore.asrAutoFallback !== currentSettings.asrAutoFallback ? { asrAutoFallback: currentSettings.asrAutoFallback } : {})
+    };
     aiProviders = aiResp?.ok && Array.isArray(aiResp.providers) ? aiResp.providers : [];
     asrProviders = asrResp?.ok && Array.isArray(asrResp.providers) ? asrResp.providers : [];
     applyRootAppearance(currentSettings, doc);
-    hydrateForms();
+    if (before.ai === edits.ai) {
+      hydrateAiForm();
+    } else {
+      syncAiPresetMetadata(aiPresetSelect?.value || DEFAULT_AI_PRESET_ID, { updateAdvancedOpen: false });
+    }
+    if (before.asr === edits.asr) {
+      hydrateAsrForm();
+    } else {
+      syncAsrPresetMetadata(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID, { updateAdvancedOpen: false });
+    }
+    hydrateFallback();
     renderReadiness(currentSettings, aiProviders, asrProviders);
   }
-
-  await refresh();
 
   if (aiApiKeyInput) bindPasswordToggle(aiApiKeyInput, aiApiKeyToggle, signal);
   if (asrApiKeyInput) bindPasswordToggle(asrApiKeyInput, asrApiKeyToggle, signal);
@@ -1573,7 +1567,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             return;
           }
           if (urls[0]) {
-            void syncPermissionHint(options.kind, urls[0]);
+            syncPermissionHint(options.kind, urls[0]);
           }
           return options.run();
         })
@@ -1701,7 +1695,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     syncAiAdvancedSummary();
     syncAiBaseUrlHint();
     syncAiDeepSeekAsrShortcut();
-    void syncPermissionHint("ai", aiBaseUrlInput?.value || "");
+    syncPermissionHint("ai", aiBaseUrlInput?.value || "");
   }, { signal });
 
   aiBaseUrlInput?.addEventListener("input", () => {
@@ -1713,7 +1707,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     syncAiAdvancedSummary();
     syncAiBaseUrlHint();
     syncAiDeepSeekAsrShortcut();
-    void syncPermissionHint("ai", aiBaseUrlInput.value);
+    syncPermissionHint("ai", aiBaseUrlInput.value, undefined, true);
   }, { signal });
 
   aiApiKeyInput?.addEventListener("input", () => {
@@ -1849,7 +1843,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     renderReadiness(currentSettings, aiProviders, asrProviders);
     syncAsrPresetMetadata(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID, { updateAdvancedOpen: false });
     syncAiDeepSeekAsrShortcut();
-    void syncPermissionHint("ai", draft.baseUrl);
+    syncPermissionHint("ai", draft.baseUrl);
     return { ok: true, providerId, savedName };
   }
 
@@ -1903,15 +1897,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       }
     });
   }
-
-  aiForm?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    submitAiForm(false);
-  }, { signal });
-
-  aiSaveDirectBtn?.addEventListener("click", () => {
-    submitAiForm(true);
-  }, { signal });
 
   async function enableDeepSeekAsrProvider(): Promise<
     { ok: true; providerId: string } | { ok: false; error: string; permissionDenied?: boolean }
@@ -2067,7 +2052,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       syncAsrBaseUrlHint();
       const matchedPreset = resolveAsrPreset(presetId);
       const matchedPolicy = resolveProviderPresetPolicy("asr", matchedPreset);
-      void syncPermissionHint(
+      syncPermissionHint(
         "asr",
         matchedPolicy.fixedBaseUrl ?? matched.baseUrl,
         matchedPreset
@@ -2094,14 +2079,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     clearStatusIfError(asrStatus);
     syncAsrAdvancedSummary();
     syncAsrBaseUrlHint();
-    void syncPermissionHint("asr", asrBaseUrlInput.value);
-  }, { signal });
-
-  asrModelInput?.addEventListener("input", () => {
-    clearAsrRecoveryUi();
-    setFieldIssue(asrModelInput, asrModelError, null);
-    clearStatusIfError(asrStatus);
-    syncAsrAdvancedSummary();
+    syncPermissionHint("asr", asrBaseUrlInput.value, resolveAsrPreset(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID), true);
   }, { signal });
 
   asrSecretIdInput?.addEventListener("input", () => {
@@ -2122,7 +2100,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   asrAppIdInput?.addEventListener("input", () => {
     clearAsrRecoveryUi();
     const preset = resolveAsrPreset(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID);
-    void syncPermissionHint("asr", asrBaseUrlInput?.value || "", preset);
+    syncPermissionHint("asr", asrBaseUrlInput?.value || "", preset, true);
   }, { signal });
 
   interface AsrDraft {
@@ -2395,7 +2373,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         syncAsrKeyWarning();
         renderReadiness(currentSettings, aiProviders, asrProviders);
         syncAiDeepSeekAsrShortcut();
-        void syncPermissionHint("asr", draft.baseUrl, draft.preset);
+        syncPermissionHint("asr", draft.baseUrl, draft.preset);
         const label = savedModel ? `${savedName}（${savedModel}）` : savedName;
         setStatusLine(
           asrStatus,
@@ -2410,14 +2388,24 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     });
   }
 
-  asrForm?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    submitAsrForm(false);
-  }, { signal });
+  function bindProviderForm(
+    kind: "ai" | "asr",
+    form: HTMLFormElement | null,
+    saveDirect: HTMLButtonElement | null,
+    submit: (skipVerify: boolean) => void
+  ): void {
+    const markEdited = () => { edits[kind] += 1; };
+    form?.addEventListener("input", markEdited, { signal });
+    form?.addEventListener("change", markEdited, { signal });
+    form?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      submit(false);
+    }, { signal });
+    saveDirect?.addEventListener("click", () => submit(true), { signal });
+  }
 
-  asrSaveDirectBtn?.addEventListener("click", () => {
-    submitAsrForm(true);
-  }, { signal });
+  bindProviderForm("ai", aiForm, aiSaveDirectBtn, submitAiForm);
+  bindProviderForm("asr", asrForm, asrSaveDirectBtn, submitAsrForm);
 
   asrAutoFallbackSelect?.addEventListener("change", () => {
     const mode = normalizeAsrAutoFallback(asrAutoFallbackSelect.value);
@@ -2425,6 +2413,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     void sendRuntimeMessage({ type: "save-settings", settings: { asrAutoFallback: mode } });
   }, { signal });
 
+  hydrateAiForm();
+  hydrateAsrForm();
+  await refresh();
   unwatch = watchStorageKeys(
     () => {
       void refresh();
