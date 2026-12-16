@@ -44,6 +44,7 @@ import com.biliscript.android.model.WatchHistoryItem
 import com.biliscript.android.ui.me.FavoritesContent
 import com.biliscript.android.ui.me.WatchHistoryContent
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -252,6 +253,44 @@ class BiliAuthTest {
             assertEquals("扫码用户", auth.account.uname)
             assertEquals(7788L, auth.account.mid)
             assertEquals(sessdata, credStore.read()?.sessdata)
+        }
+    }
+
+    @Test
+    fun startupAndSubtitleRequestsShareTheTwelveHourRefreshWindow() = runBlocking {
+        val checks = CopyOnWriteArrayList<String>()
+        var now = 1_700_000_000_000L
+        val client = scriptedClient { request ->
+            checks += request.url.encodedPath
+            request.reply(200, """{"code":0,"data":{"refresh":false}}""".toByteArray())
+        }
+        NativeStorage(context, newDatabase()).use { storage ->
+            val credentials = BiliCredentialStore(storage)
+            credentials.save(BiliCredentials(
+                sessdata = "session", biliJct = "csrf", dedeUserId = "42", refreshToken = "refresh"
+            ))
+            val manager = BiliAuthManager(context, credentials, client, clockMs = { now })
+            val network = HttpNetwork(
+                client,
+                authCookies = manager::currentAuthCookies,
+                beforeBiliRequest = { manager.ensureSessionFresh() },
+                requests = manager.requests
+            )
+            val subtitle = JSONObject().put("url", "https://api.bilibili.com/x/player/wbi/v2").put("credentials", "include")
+            manager.initialize()
+            val startup = async(start = CoroutineStart.UNDISPATCHED) { manager.ensureSessionFresh() }
+            network.prepareRequest(subtitle)
+            assertEquals(SessionRefreshResult.NotNeeded, startup.await())
+            val info = "/x/passport-login/web/cookie/info"
+            assertEquals(listOf(info), checks)
+
+            now += TimeUnit.HOURS.toMillis(12) - 1
+            val restarted = BiliAuthManager(context, credentials, client, clockMs = { now })
+            assertEquals(SessionRefreshResult.SkippedThrottled, restarted.ensureSessionFresh())
+            assertEquals(listOf(info), checks)
+            now++
+            network.prepareRequest(subtitle)
+            assertEquals(listOf(info, info), checks)
         }
     }
 

@@ -189,6 +189,9 @@ open class MainActivity : ComponentActivity() {
                 store.refreshSettings()
                 launch(Dispatchers.IO) {
                     app.authManager.initialize()
+                    if (app.authManager.hasStoredSession() && !app.authManager.requests.paused) {
+                        app.authManager.ensureSessionFresh()
+                    }
                 }
             }
 
