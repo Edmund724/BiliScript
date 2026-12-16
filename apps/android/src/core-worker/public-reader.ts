@@ -207,7 +207,6 @@ export interface PlaybackLookup {
 }
 
 export async function resolvePlayback(http: AndroidHttpPort, { mediaId, title, durationMs, coverPath }: PlaybackLookup) {
-  // B 站客户端的媒体编号格式不是公开契约，末位 0 也不代表分 P。
   if (!/^[1-9]\d{0,15}0$/.test(mediaId) || !Number.isSafeInteger(durationMs) || durationMs <= 0) return [];
   const aid = mediaId.slice(0, -1);
   const bvid = avToBvid(aid);
@@ -220,7 +219,6 @@ export async function resolvePlayback(http: AndroidHttpPort, { mediaId, title, d
 
   if (meta.pages.some((page, index) => page.page !== index + 1 || !isCid(page.cid) ||
       !Number.isFinite(page.duration) || page.duration <= 0)) return [];
-  // 客户端可本地化标题，原图和缩略图共享 B 站稿件封面的资源标识。
   const cover = /^\/bfs\/archive\/[a-f0-9]{40}(?=\.|$)/.exec(coverPath)?.[0];
   const sameCover = cover && meta.coverUrl && new URL(meta.coverUrl).pathname.startsWith(cover + ".");
   return meta.pages.filter(page =>
