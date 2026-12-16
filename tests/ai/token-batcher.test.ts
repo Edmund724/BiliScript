@@ -21,6 +21,12 @@ describe("TokenBatcher 合帧窗口", () => {
     expect(batches).toEqual([["a"]]);
     vi.advanceTimersByTime(1);
     expect(batches).toEqual([["a"], ["b", "c"]]);
+    batcher.push("d");
+    vi.advanceTimersByTime(39);
+    batcher.push("e");
+    expect(batches).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(batches).toEqual([["a"], ["b", "c"], ["d", "e"]]);
   });
 
   it("空闲后立即发送下一个 token，窗口结束时不发空批次", () => {

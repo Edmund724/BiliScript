@@ -23,15 +23,16 @@ export class TokenBatcher {
   push(token: string): void {
     this.pending.push(token);
     if (this.timer === null) {
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        this.drain();
-      }, this.windowMs);
-      this.drain();
+      this.flushWindow();
     } else if (this.pending.length >= this.maxPending) {
       this.drain();
     }
   }
+
+  private readonly flushWindow = (): void => {
+    this.timer = this.pending.length ? setTimeout(this.flushWindow, this.windowMs) : null;
+    this.drain();
+  };
 
   flush(): void {
     if (this.timer !== null) {
