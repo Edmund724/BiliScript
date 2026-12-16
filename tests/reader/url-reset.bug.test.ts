@@ -60,6 +60,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
@@ -74,6 +75,7 @@ describe("SPA URL 变化的阅读壳分支", () => {
     messageHandler.bindUrlChangeHandler();
 
     history.pushState(history.state, "", `${pageUrl}&biliscript_reader=1`);
+    messageHandler.dispatchContentScriptMessage({ type: "host-url-changed" }, vi.fn());
 
     await vi.waitFor(() => {
       expect(shellMocks.enterReaderShellOnUrlNavigation).toHaveBeenCalledTimes(1);
@@ -85,6 +87,7 @@ describe("SPA URL 变化的阅读壳分支", () => {
 
     transitionReaderShell("open");
     history.pushState(history.state, "", "https://www.bilibili.com/read/cv123/?biliscript_reader=1");
+    messageHandler.dispatchContentScriptMessage({ type: "host-url-changed" }, vi.fn());
 
     await vi.waitFor(() => {
       expect(shellMocks.exitReaderShell).toHaveBeenCalledTimes(1);
@@ -102,6 +105,7 @@ describe("SPA URL 变化的阅读壳分支", () => {
       "",
       "https://www.bilibili.com/list/watchlater?bvid=BV1wl000002&oid=102&biliscript_reader=1"
     );
+    messageHandler.dispatchContentScriptMessage({ type: "host-url-changed" }, vi.fn());
 
     await vi.waitFor(() => {
       expect(clipState.currentClipSignature).toBe("BV1wl000002|1");
@@ -120,6 +124,7 @@ describe("SPA URL 变化的阅读壳分支", () => {
       "",
       "https://www.bilibili.com/festival/27kaoyanshangan?bvid=BV1fest00002&biliscript_reader=1"
     );
+    messageHandler.dispatchContentScriptMessage({ type: "host-url-changed" }, vi.fn());
 
     await vi.waitFor(() => {
       expect(clipState.currentClipSignature).toBe("BV1fest00002|1");
@@ -129,22 +134,24 @@ describe("SPA URL 变化的阅读壳分支", () => {
   });
 });
 
-describe("replaceState 补丁与章节清空（5be8f39 嫌疑路径）", () => {
-  it("F1. 修复后：replaceReaderModeUrl 切换到另一视频的阅读模式 URL，已抓取章节保留", () => {
+describe("replaceState 导航通知与章节清空", () => {
+  it("replaceReaderModeUrl 同步视频签名后，收到通知仍保留已抓取章节", () => {
     seedFetchedClip();
     messageHandler.bindUrlChangeHandler();
 
     readerUrl.replaceReaderModeUrl(OTHER_VIDEO_READER_URL);
+    messageHandler.dispatchContentScriptMessage({ type: "host-url-changed" }, vi.fn());
 
     expect(state.clip.chapters.length).toBe(2);
     expect(state.clip.title).toBe("测试视频");
   });
 
-  it("F2. 旧调用模式（red-capable 对照）：replaceState 前不更新签名，章节被清空", async () => {
+  it("宿主 replaceState 换片后，收到导航通知清空旧章节", async () => {
     seedFetchedClip();
     messageHandler.bindUrlChangeHandler();
 
     history.replaceState(history.state, "", OTHER_VIDEO_READER_URL);
+    messageHandler.dispatchContentScriptMessage({ type: "host-url-changed" }, vi.fn());
 
     await vi.waitFor(() => {
       expect(state.clip.chapters.length).toBe(0);

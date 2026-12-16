@@ -226,6 +226,25 @@ describe("SW 半边：action onClicked → 同一 reader-enter 事务", () => {
     }
   });
 
+  it("同版本常驻脚本收到换片通知后跳过版本探测与重注入", async () => {
+    vi.mocked(chrome.scripting.executeScript).mockClear();
+    vi.mocked(sendMessageToTab).mockResolvedValueOnce({ ok: true, version: "9.9.9" });
+    await onUpdatedReinjectListener(17, { url: VIDEO_URL }, { id: 17, status: "complete" });
+    expect(sendMessageToTab).toHaveBeenCalledWith(17, { type: "host-url-changed" });
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+  });
+
+  it.each(["https://www.bilibili.com/read/cv123/", "https://www.youtube.com/"])(
+    "离开视频页到 %s 时通知常驻脚本且不重注入",
+    async (url) => {
+      vi.mocked(chrome.scripting.executeScript).mockClear();
+      vi.mocked(sendMessageToTab).mockRejectedValueOnce(new Error("Receiving end does not exist."));
+      await onUpdatedReinjectListener(17, { url }, { id: 17, status: "complete" });
+      expect(sendMessageToTab).toHaveBeenCalledWith(17, { type: "host-url-changed" });
+      expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+    }
+  );
+
   it("YouTube 首页 SPA changeInfo.url 切入 /watch 且非 loading 时兜底注入；status=loading 带 url 不提前注入", async () => {
     const executeScriptMock = vi.mocked(chrome.scripting.executeScript);
     executeScriptMock.mockClear();
@@ -246,11 +265,14 @@ describe("SW 半边：action onClicked → 同一 reader-enter 事务", () => {
     );
     expect(executeScriptMock).not.toHaveBeenCalled();
 
+    expect(sendMessageToTab).not.toHaveBeenCalled();
+    vi.mocked(sendMessageToTab).mockRejectedValueOnce(new Error("Receiving end does not exist."));
     await onUpdatedReinjectListener(
       17,
       { url: ytWatchUrl },
       { id: 17, status: "complete", url: "https://www.youtube.com/" }
     );
+    expect(sendMessageToTab).toHaveBeenCalledWith(17, { type: "host-url-changed" });
     expect(executeScriptMock).toHaveBeenCalled();
     expect(executeScriptMock.mock.calls.some((call) => call[0].target.tabId === 17)).toBe(true);
   });
