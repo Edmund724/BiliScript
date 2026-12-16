@@ -5,29 +5,17 @@ import {
   type ChatMessageQuote,
   type ChatMessageQuoteSourceRole
 } from "@biliscript/reader/chat/message-quote";
-import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   isElementNode,
-  isNode,
-  isTextNode,
   resolveNodeDocument,
-  resolveNodeWindow,
-  safeRemoveListener,
-  scheduleActiveAnimationFrame,
-  type ActiveAnimationFrameHandle
+  resolveNodeWindow
 } from "@biliscript/reader/shared/cross-doc";
 import {
   createComposerStripMotion,
   type ComposerStripMotion
 } from "@biliscript/reader/ui/composer-strip-motion";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
-import {
-  animateTriggerEnter,
-  animateTriggerExit,
-  cancelTriggerAnimations,
-  cancelTriggerExit
-} from "@biliscript/reader/ui/trigger-motion";
-import { computeSelectionPopPosition } from "./explain-pop-ui.js";
+import { createSelectionPopover, elementFromNode } from "./selection-popover.js";
 
 const DISALLOWED_SELECTION_SELECTOR = [
   ".chat-thought-chain",
@@ -44,9 +32,6 @@ const DISALLOWED_SELECTION_SELECTOR = [
   ".chat-stream-tail",
   ".chat-msg-cursor"
 ].join(", ");
-
-const POP_WIDTH_FALLBACK = 104;
-const POP_HEIGHT_FALLBACK = 34;
 
 export interface ChatSelectionTarget {
   anchorEl: HTMLElement;
@@ -76,13 +61,6 @@ export interface ChatQuoteUi {
   restoreQuote: (quote: ChatMessageQuote) => void;
   handleInputKeyDown: (event: KeyboardEvent) => boolean;
   cancelAnimations: () => void;
-}
-
-function elementFromNode(node: Node | null | undefined): Element | null {
-  if (!node) {
-    return null;
-  }
-  return isTextNode(node) ? node.parentElement : isElementNode(node) ? node : null;
 }
 
 function rangeIntersectsDisallowed(range: Range, msgEl: HTMLElement): boolean {
@@ -175,173 +153,28 @@ export function resolveChatSelectionTarget(
 
 export function createChatQuoteUi(deps: CreateChatQuoteUiDeps): ChatQuoteUi {
   const { root, messages, selectionPop, quoteBar, input } = deps;
-  const popContainer = selectionPop?.parentElement ?? root;
   const quoteStripMotion: ComposerStripMotion | null = quoteBar
     ? createComposerStripMotion(quoteBar)
     : null;
 
   let attachedQuote: ChatMessageQuote | null = null;
-  let pendingQuote: ChatMessageQuote | null = null;
-  let pendingTarget: ChatSelectionTarget | null = null;
-  let lastPlacedTarget: ChatSelectionTarget | null = null;
-  let showFrameHandle: ActiveAnimationFrameHandle | null = null;
-  let measureFrameHandle: ActiveAnimationFrameHandle | null = null;
-  let popWidth = POP_WIDTH_FALLBACK;
-  let popHeight = POP_HEIGHT_FALLBACK;
-  let popSizeMeasured = false;
-  let lastSelectionRect: DOMRect | null = null;
-  let lastFallbackOrigin = "bottom center";
-  let bound = false;
-  let boundDoc: Document | null = null;
-  let boundWin: Window | null = null;
-  let stopHostWatch: (() => void) | null = null;
-
-  const cancelPopFrames = (): void => {
-    if (showFrameHandle) {
-      showFrameHandle.cancel();
-      showFrameHandle = null;
-    }
-    if (measureFrameHandle) {
-      measureFrameHandle.cancel();
-      measureFrameHandle = null;
-    }
-    pendingTarget = null;
-  };
-
-  const hidePop = (options?: { immediate?: boolean }): void => {
-    cancelPopFrames();
-    popSizeMeasured = false;
-    lastPlacedTarget = null;
-    if (!selectionPop) {
-      pendingQuote = null;
-      lastSelectionRect = null;
-      return;
-    }
-    const immediate = Boolean(options?.immediate);
-    if (immediate) {
-      delete selectionPop.dataset.placement;
-      pendingQuote = null;
-      lastSelectionRect = null;
-      cancelTriggerAnimations(selectionPop);
-      cancelTriggerExit(selectionPop);
-      selectionPop.hidden = true;
-      return;
-    }
-    if (selectionPop.hidden && !pendingQuote) {
-      return;
-    }
-    const savedFallbackOrigin =
-      selectionPop.dataset.placement === "below" ? "top center" : lastFallbackOrigin;
-    delete selectionPop.dataset.placement;
-    pendingQuote = null;
-    const savedRect = lastSelectionRect;
-    lastSelectionRect = null;
-    if (selectionPop.hidden) {
-      return;
-    }
-    selectionPop.hidden = true;
-    animateTriggerExit({
-      target: selectionPop,
-      trigger: savedRect,
-      fallbackOrigin: savedFallbackOrigin,
-      onFinish: () => {
-        selectionPop.hidden = true;
-      }
-    });
-  };
-
-  const anchorRectForRange = (range: Range, fallbackEl: HTMLElement): DOMRect => {
-    const rect = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : null;
-    if (rect && (rect.width || rect.height || rect.top || rect.left)) {
-      return rect;
-    }
-    return fallbackEl.getBoundingClientRect();
-  };
-
-  const placeSelectionPop = (target: ChatSelectionTarget): void => {
-    if (!selectionPop) {
-      return;
-    }
-    const containerRect = popContainer.getBoundingClientRect();
-    const rect = anchorRectForRange(target.range, target.anchorEl);
-    const width = popWidth || POP_WIDTH_FALLBACK;
-    const height = popHeight || POP_HEIGHT_FALLBACK;
-    const activeWin = resolveNodeWindow(selectionPop);
-    const placed = computeSelectionPopPosition({
-      containerRect,
-      selectionRect: rect,
-      popWidth: width,
-      popHeight: height,
-      viewportWidth: activeWin ? activeWin.innerWidth : 0,
-      viewportHeight: activeWin ? activeWin.innerHeight : 0
-    });
-
-    const wasHidden = selectionPop.hidden || selectionPop.hasAttribute("data-biliscript-closing");
-    const fallbackOrigin = placed.placedAbove ? "bottom center" : "top center";
-    lastFallbackOrigin = fallbackOrigin;
-    lastSelectionRect = rect;
-    pendingQuote = target.quote;
-    lastPlacedTarget = target;
-    selectionPop.dataset.placement = placed.placedAbove ? "above" : "below";
-    selectionPop.style.left = `${placed.left}px`;
-    selectionPop.style.top = `${placed.top}px`;
-    selectionPop.hidden = false;
-    if (wasHidden) {
-      animateTriggerEnter({
-        target: selectionPop,
-        trigger: rect,
-        fallbackOrigin
-      });
-    }
-    selectionPop.style.transformOrigin = `${Math.round(placed.originX)}px ${Math.round(placed.originY)}px`;
-  };
-
-  const runPopFrame = (): void => {
-    showFrameHandle = null;
-    const target = pendingTarget;
-    pendingTarget = null;
-    if (!target || !selectionPop) {
-      return;
-    }
-    placeSelectionPop(target);
-    if (!popSizeMeasured && !measureFrameHandle) {
-      measureFrameHandle = scheduleActiveAnimationFrame(() => {
-        measureFrameHandle = null;
-        if (!selectionPop || selectionPop.hidden) {
-          return;
+  const popover = selectionPop
+    ? createSelectionPopover({
+        pop: selectionPop,
+        container: selectionPop.parentElement ?? root,
+        fallbackWidth: 104,
+        scrollTargets: [messages],
+        resolveTarget(selection) {
+          if (
+            deps.isSelectionAllowed?.() === false ||
+            root.closest("[hidden]") ||
+            messages.closest("[hidden]")
+          ) return null;
+          return resolveChatSelectionTarget(messages, selection);
         }
-        const prevWidth = popWidth;
-        const prevHeight = popHeight;
-        popWidth = selectionPop.offsetWidth || POP_WIDTH_FALLBACK;
-        popHeight = selectionPop.offsetHeight || POP_HEIGHT_FALLBACK;
-        popSizeMeasured = true;
-        if ((popWidth !== prevWidth || popHeight !== prevHeight) && lastPlacedTarget) {
-          placeSelectionPop(lastPlacedTarget);
-        }
-      }, resolveNodeWindow(selectionPop));
-    }
-  };
-
-  const showPopForTarget = (target: ChatSelectionTarget): void => {
-    if (!selectionPop) {
-      return;
-    }
-    pendingTarget = {
-      anchorEl: target.anchorEl,
-      range: target.range.cloneRange(),
-      quote: target.quote
-    };
-    if (!showFrameHandle) {
-      let ranSynchronously = false;
-      const handle = scheduleActiveAnimationFrame(() => {
-        ranSynchronously = true;
-        runPopFrame();
-      }, resolveNodeWindow(selectionPop));
-      if (!ranSynchronously) {
-        showFrameHandle = handle;
-      }
-    }
-  };
+      })
+    : null;
+  const hidePop: ChatQuoteUi["hidePop"] = (options) => popover?.hide(options);
 
   const renderQuoteBar = (options?: { immediate?: boolean }): void => {
     if (!quoteBar) {
@@ -467,58 +300,6 @@ export function createChatQuoteUi(deps: CreateChatQuoteUiDeps): ChatQuoteUi {
     return false;
   };
 
-  const syncPopWithSelection = (): void => {
-    if (!selectionPop) {
-      return;
-    }
-    if (
-      deps.isSelectionAllowed?.() === false ||
-      root.closest("[hidden]") ||
-      messages.closest("[hidden]")
-    ) {
-      hidePop();
-      return;
-    }
-    const selection = resolveNodeWindow(selectionPop).getSelection?.();
-    const target = resolveChatSelectionTarget(messages, selection);
-    if (!target) {
-      hidePop();
-      return;
-    }
-    showPopForTarget(target);
-  };
-
-  const onDocumentKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === "Escape" && selectionPop && !selectionPop.hidden) {
-      event.preventDefault();
-      hidePop();
-    }
-  };
-
-  const onDocumentPointerDown = (event: PointerEvent): void => {
-    if (!selectionPop || selectionPop.hidden) {
-      return;
-    }
-    if (isNode(event.target) && selectionPop.contains(event.target)) {
-      return;
-    }
-    hidePop();
-  };
-
-  const onWindowResize = (): void => {
-    if (selectionPop && !selectionPop.hidden) {
-      hidePop();
-    }
-  };
-
-  const onMessagesScroll = (): void => {
-    hidePop();
-  };
-
-  const onPopMouseDown = (event: MouseEvent): void => {
-    event.preventDefault();
-  };
-
   const onPopClick = (event: MouseEvent): void => {
     const btn = isElementNode(event.target)
       ? event.target.closest<HTMLButtonElement>('[data-chat-quote-action="quote"]')
@@ -526,7 +307,7 @@ export function createChatQuoteUi(deps: CreateChatQuoteUiDeps): ChatQuoteUi {
     if (!btn) {
       return;
     }
-    const snapshot = pendingQuote;
+    const snapshot = popover?.getTarget()?.quote;
     if (!snapshot) {
       hidePop();
       return;
@@ -538,68 +319,13 @@ export function createChatQuoteUi(deps: CreateChatQuoteUiDeps): ChatQuoteUi {
     setQuote(snapshot, { focusInput: true });
   };
 
-  const unbindHostListeners = (): void => {
-    safeRemoveListener(boundDoc, "selectionchange", syncPopWithSelection);
-    safeRemoveListener(boundDoc, "keydown", onDocumentKeyDown);
-    safeRemoveListener(boundDoc, "pointerdown", onDocumentPointerDown);
-    safeRemoveListener(boundWin, "resize", onWindowResize);
-    boundDoc = null;
-    boundWin = null;
-  };
-
-  const bindHostListeners = (doc: Document, win: Window): void => {
-    unbindHostListeners();
-    boundDoc = doc;
-    boundWin = win;
-    doc.addEventListener("selectionchange", syncPopWithSelection);
-    doc.addEventListener("keydown", onDocumentKeyDown);
-    doc.addEventListener("pointerdown", onDocumentPointerDown);
-    win.addEventListener("resize", onWindowResize);
-  };
-
   const bind = (): void => {
-    if (bound) {
-      return;
-    }
-    bound = true;
-    messages.addEventListener("scroll", onMessagesScroll, { passive: true });
-    if (selectionPop) {
-      selectionPop.addEventListener("mousedown", onPopMouseDown);
-      selectionPop.addEventListener("click", onPopClick);
-      bindHostListeners(resolveNodeDocument(selectionPop), resolveNodeWindow(selectionPop));
-      stopHostWatch = onActiveHostChange((ctx) => {
-        cancelPopFrames();
-        hidePop({ immediate: true });
-        let connected = false;
-        try {
-          connected = Boolean(selectionPop.isConnected);
-        } catch {
-          connected = false;
-        }
-        if (connected) {
-          bindHostListeners(ctx.doc, ctx.win);
-        } else {
-          unbindHostListeners();
-        }
-      });
+    if (popover && selectionPop) {
+      selectionPop.addEventListener("click", onPopClick, { signal: popover.bind() });
     }
   };
 
-  const unbind = (): void => {
-    if (!bound) {
-      return;
-    }
-    bound = false;
-    messages.removeEventListener("scroll", onMessagesScroll);
-    if (selectionPop) {
-      selectionPop.removeEventListener("mousedown", onPopMouseDown);
-      selectionPop.removeEventListener("click", onPopClick);
-    }
-    stopHostWatch?.();
-    stopHostWatch = null;
-    unbindHostListeners();
-    hidePop({ immediate: true });
-  };
+  const unbind = (): void => popover?.unbind();
 
   const cancelAnimations = (): void => {
     hidePop({ immediate: true });

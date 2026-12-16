@@ -8,7 +8,11 @@ import { isElementNode, isHtmlElement, resolveNodeDocument } from "../shared/cro
 import {
   captureFlipSnapshot,
   FLIP_MIN_DELTA_PX,
-  type FlipRect
+  attachAnimationCleanup,
+  formatPx,
+  isDocumentClosed,
+  safeCancelAnimation,
+  safeGetBoundingClientRect
 } from "../ui/flip-motion.js";
 import {
   getSpringLinearPreset,
@@ -107,97 +111,20 @@ const EDIT_FLIP_VIEWPORT_BUFFER_PX = 120;
 const EDIT_FLIP_STOP_BUFFER_PX = 240;
 const EDIT_ACTIONS_FADE_DURATION_MS = 180;
 
-function isDocumentClosed(doc: Document | null): boolean {
-  if (!doc) {
-    return true;
-  }
-  try {
-    return doc.defaultView?.closed === true;
-  } catch {
-    return true;
-  }
-}
-
-function safeReadRect(el: Element | null | undefined): FlipRect | null {
-  if (!el || typeof el.getBoundingClientRect !== "function") {
-    return null;
-  }
-  try {
-    const rect = el.getBoundingClientRect();
-    if (
-      !rect ||
-      !Number.isFinite(rect.left) ||
-      !Number.isFinite(rect.top) ||
-      !Number.isFinite(rect.width) ||
-      !Number.isFinite(rect.height)
-    ) {
-      return null;
-    }
-    return {
-      left: rect.left,
-      top: rect.top,
-      width: rect.width,
-      height: rect.height
-    };
-  } catch {
-    return null;
-  }
-}
-
-function formatPx(value: number): string {
-  const rounded = Math.round(value * 100) / 100;
-  return `${Object.is(rounded, -0) ? 0 : rounded}px`;
-}
-
 function formatScale(value: number): string {
   const rounded = Math.round(value * 10000) / 10000;
   return String(Object.is(rounded, -0) ? 0 : rounded);
 }
 
-function safeCancelAnim(anim: Animation): void {
-  try {
-    if (typeof anim.cancel === "function") {
-      anim.cancel();
-    }
-  } catch {
-  }
-}
-
-function onAnimDone(anim: Animation, cleanup: () => void): void {
-  if (typeof anim.addEventListener === "function") {
-    try {
-      anim.addEventListener("finish", cleanup, { once: true });
-      anim.addEventListener("cancel", cleanup, { once: true });
-      return;
-    } catch {
-    }
-  }
-  const prevFinish = anim.onfinish;
-  anim.onfinish = function handleFinish(this: Animation, event: AnimationPlaybackEvent): void {
-    cleanup();
-    if (typeof prevFinish === "function") {
-      prevFinish.call(this, event);
-    }
-  };
-  const prevCancel = anim.oncancel;
-  anim.oncancel = function handleCancel(this: Animation, event: AnimationPlaybackEvent): void {
-    cleanup();
-    if (typeof prevCancel === "function") {
-      prevCancel.call(this, event);
-    }
-  };
-}
-
 function collectVisibleFollowingSiblings(node: HTMLDivElement): HTMLElement[] {
-  const parent = node.parentElement;
-  const hostRect = parent ? safeReadRect(parent) : null;
+  const hostRect = safeGetBoundingClientRect(node.parentElement);
   const hasHostBounds = Boolean(hostRect && hostRect.height > 0);
   const siblings: HTMLElement[] = [];
   let cursor: Element | null = node.nextElementSibling;
   while (cursor && siblings.length < MAX_EDIT_FLIP_SIBLINGS) {
     if (isHtmlElement(cursor) && !cursor.hidden) {
       if (hasHostBounds && hostRect) {
-        const rect = safeReadRect(cursor);
+        const rect = safeGetBoundingClientRect(cursor);
         if (rect) {
           const hostBottom = hostRect.top + hostRect.height;
           const rectBottom = rect.top + rect.height;
@@ -260,7 +187,7 @@ export function createUserMessageEditController(
       }
       cleaned = true;
       activeFlipCleanups.delete(cleanup);
-      safeCancelAnim(anim);
+      safeCancelAnimation(anim);
       if (animatedNode) {
         delete animatedNode.dataset.motionAnimating;
       }
@@ -268,7 +195,7 @@ export function createUserMessageEditController(
     };
     activeFlipCleanups.add(cleanup);
     syncFlipHostWatch();
-    onAnimDone(anim, () => {
+    attachAnimationCleanup(anim, () => {
       if (cleaned) {
         return;
       }
@@ -293,7 +220,7 @@ export function createUserMessageEditController(
     }
     const capturedDoc = node.ownerDocument;
     const prevBubble = node.querySelector<HTMLElement>(".chat-msg-user-body");
-    const prevBubbleRect = safeReadRect(prevBubble);
+    const prevBubbleRect = safeGetBoundingClientRect(prevBubble);
     const visibleSiblings = collectVisibleFollowingSiblings(node);
     const siblingsSnapshot = captureFlipSnapshot(visibleSiblings);
 
@@ -319,7 +246,7 @@ export function createUserMessageEditController(
 
       const crisp = getSpringLinearPreset("crisp");
       const nextBubble = node.querySelector<HTMLElement>(".chat-msg-user-body");
-      const nextBubbleRect = safeReadRect(nextBubble);
+      const nextBubbleRect = safeGetBoundingClientRect(nextBubble);
       if (
         prevBubbleRect &&
         nextBubble &&

@@ -654,8 +654,13 @@ describe("历史无状态回放、/clips 与 /quiz 技能联动、朗读过滤�
     expect(detachedCreateObjectURL).toHaveBeenCalledTimes(1);
     expect(detachedRevokeObjectURL).toHaveBeenCalledWith("blob:detached-anki");
 
+    activeHost.notifyDetachedDocumentCleanup(realm.doc);
+    document.body.append(blocks[2]!);
     container.remove();
+    setRect(blocks[2]!, 80);
     activeHost.resetActiveReaderHost();
+    expect(blocks[2]?.getAttribute(NATIVE_WIDGET_BLOCK_ATTR)).toBe("done");
+    expect(blocks[2]?.querySelector(".biliscript-nw-stage")?.ownerDocument).toBe(document);
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
     expect(unsubscribeSpies.length).toBe(1);
     expect(unsubscribeSpies[0]).toHaveBeenCalledTimes(1);

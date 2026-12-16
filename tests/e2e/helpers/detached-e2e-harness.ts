@@ -49,6 +49,7 @@ export interface BootOptions {
 }
 
 export interface DetachedE2EHarness {
+  countWindowListeners: (type: string) => number;
   readonly fakePlatform: DetachedPlatformFake;
   readonly storage: StorageBridge;
   readonly video: HTMLVideoElement;
@@ -143,6 +144,7 @@ interface WarmedModules {
 }
 
 interface ListenerTracker {
+  count: (target: EventTarget, type: string) => number;
   removeTrackedListeners: () => void;
   restoreTargetMethods: () => void;
 }
@@ -1061,6 +1063,7 @@ function installEventListenerTracker(targets: EventTarget[]): ListenerTracker {
   }
 
   return {
+    count: (target, type) => tracked.filter(entry => entry.target === target && entry.type === type).length,
     removeTrackedListeners: (): void => {
       const snapshot = tracked.splice(0, tracked.length);
       for (const entry of snapshot) {
@@ -1621,6 +1624,7 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
     storage,
     video,
     videoPlaySpy,
+    countWindowListeners: type => listenerTracker.count(window, type),
     openerFocusSpy: fakePlatform.openerFocusSpy,
     flushStyles,
     flushTimersAndMicrotasks,

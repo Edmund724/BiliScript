@@ -476,19 +476,30 @@ export function getSavedTriggerRect(target: HTMLElement): DOMRect | null {
   return savedTriggerRects.get(target) ?? null;
 }
 
+function resolveTriggerRect(target: HTMLElement, trigger?: Element | DOMRect | null): DOMRect | null {
+  const rect = captureTriggerRect(trigger);
+  if (rect) savedTriggerRects.set(target, rect);
+  return rect ?? savedTriggerRects.get(target) ?? null;
+}
+
+function setTriggerOrigin(
+  target: HTMLElement,
+  targetRect: DOMRect | null,
+  triggerRect: DOMRect | null,
+  fallback: string
+): string {
+  const origin = targetRect ? computeRelativeOrigin(targetRect, triggerRect, fallback) : fallback;
+  target.style.transformOrigin = origin;
+  return origin;
+}
+
 export function applyElementTriggerOrigin(
   target: HTMLElement,
   trigger?: Element | DOMRect | null,
   fallback = "top right"
 ): string {
-  const rect = typeof target.getBoundingClientRect === "function" ? target.getBoundingClientRect() : null;
-  const triggerRect = captureTriggerRect(trigger) ?? savedTriggerRects.get(target) ?? null;
-  if (triggerRect) {
-    savedTriggerRects.set(target, triggerRect);
-  }
-  const origin = rect ? computeRelativeOrigin(rect, triggerRect, fallback) : fallback;
-  target.style.transformOrigin = origin;
-  return origin;
+  const rect = target.getBoundingClientRect?.() ?? null;
+  return setTriggerOrigin(target, rect, resolveTriggerRect(target, trigger), fallback);
 }
 
 export function cancelTriggerExit(hostOrTarget: Element | null | undefined): void {
@@ -515,13 +526,10 @@ export function animateTriggerEnter(options: TriggerEnterOptions): DOMRect | nul
   } = options;
 
   const allowBlur = transientBlur && canUseTransientBlur(target);
-  const resolvedRect = captureTriggerRect(trigger) ?? savedTriggerRects.get(target) ?? null;
-  if (resolvedRect) {
-    savedTriggerRects.set(target, resolvedRect);
-  }
+  const resolvedRect = resolveTriggerRect(target, trigger);
 
-  const targetRect = typeof target.getBoundingClientRect === "function" ? target.getBoundingClientRect() : null;
-  applyElementTriggerOrigin(target, resolvedRect, fallbackOrigin);
+  const targetRect = target.getBoundingClientRect?.() ?? null;
+  setTriggerOrigin(target, targetRect, resolvedRect, fallbackOrigin);
   const offset = computeRelativeOffset(targetRect, resolvedRect, fallbackOrigin, offsetPx);
 
   const defaultFromPose: VisualPose = {
@@ -622,15 +630,13 @@ export function animateTriggerExit(options: TriggerExitOptions): void {
     cancelTriggerExit(target);
   }
 
-  const resolvedRect = captureTriggerRect(trigger) ?? savedTriggerRects.get(target) ?? null;
-  if (resolvedRect) {
-    savedTriggerRects.set(target, resolvedRect);
-  }
+  const resolvedRect = resolveTriggerRect(target, trigger);
 
   if (prefersReducedMotion(target) || isPanelResizing(target) || typeof target.animate !== "function") {
     cancelTriggerAnimations(target);
     cancelTriggerAnimations(mask);
-    applyElementTriggerOrigin(target, resolvedRect, fallbackOrigin);
+    const rect = target.getBoundingClientRect?.() ?? null;
+    setTriggerOrigin(target, rect, resolvedRect, fallbackOrigin);
     onFinish();
     return;
   }
@@ -638,8 +644,8 @@ export function animateTriggerExit(options: TriggerExitOptions): void {
   closingEl.setAttribute("data-biliscript-closing", "1");
 
   const allowBlur = transientBlur && canUseTransientBlur(target);
-  const targetRect = typeof target.getBoundingClientRect === "function" ? target.getBoundingClientRect() : null;
-  applyElementTriggerOrigin(target, resolvedRect, fallbackOrigin);
+  const targetRect = target.getBoundingClientRect?.() ?? null;
+  setTriggerOrigin(target, targetRect, resolvedRect, fallbackOrigin);
   const offset = computeRelativeOffset(targetRect, resolvedRect, fallbackOrigin, offsetPx);
 
   const defaultFromPose: VisualPose = {

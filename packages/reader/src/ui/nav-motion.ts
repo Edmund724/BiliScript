@@ -1,3 +1,5 @@
+import { onActiveHostChange } from "../shared/active-host.js";
+import { scheduleNodeTimeout } from "../shared/cross-doc.js";
 import { prefersReducedMotion } from "./trigger-motion.js";
 
 export type NavDirection = "forward" | "backward";
@@ -75,7 +77,12 @@ function safeCancel(animations: readonly Animation[]): void {
   }
 }
 
-function waitForAnimations(animations: readonly Animation[], fallbackMs: number, onSettled: () => void): () => void {
+function waitForAnimations(
+  scope: HTMLElement,
+  animations: readonly Animation[],
+  fallbackMs: number,
+  onSettled: () => void
+): () => void {
   const valid = animations.filter(
     (anim): anim is Animation => Boolean(anim && typeof anim.addEventListener === "function")
   );
@@ -85,15 +92,12 @@ function waitForAnimations(animations: readonly Animation[], fallbackMs: number,
   }
   let remaining = valid.length;
   let settled = false;
-  let timer = 0;
+  let cancelTimer: (() => void) | undefined;
 
   const done = () => {
     if (settled) return;
     settled = true;
-    if (timer) {
-      window.clearTimeout(timer);
-      timer = 0;
-    }
+    cancelTimer?.();
     onSettled();
   };
 
@@ -109,14 +113,11 @@ function waitForAnimations(animations: readonly Animation[], fallbackMs: number,
     anim.addEventListener("cancel", onOne, { once: true });
   }
   if (!settled) {
-    timer = window.setTimeout(done, fallbackMs);
+    cancelTimer = scheduleNodeTimeout(scope, done, fallbackMs);
   }
 
   return () => {
-    if (timer) {
-      window.clearTimeout(timer);
-      timer = 0;
-    }
+    cancelTimer?.();
     settled = true;
   };
 }
@@ -148,6 +149,7 @@ export function runHorizontalLayerTransition(options: HorizontalLayerTransitionO
   let allSettled = false;
   const outgoingAnims: Animation[] = [];
   const incomingAnims: Animation[] = [];
+  let stopHostWatch: (() => void) | undefined;
   let cancelExitWait = () => {};
   let cancelAllWait = () => {};
 
@@ -163,6 +165,7 @@ export function runHorizontalLayerTransition(options: HorizontalLayerTransitionO
   const settleAll = () => {
     if (allSettled) return;
     allSettled = true;
+    stopHostWatch?.();
     cancelAllWait();
     if (activeScopeCleanups.get(scope) === cleanup) {
       activeScopeCleanups.delete(scope);
@@ -180,6 +183,11 @@ export function runHorizontalLayerTransition(options: HorizontalLayerTransitionO
     settleAll();
   };
 
+  const trackTransition = () => {
+    activeScopeCleanups.set(scope, cleanup);
+    stopHostWatch = onActiveHostChange(cleanup);
+  };
+
   if (prefersReducedMotion(probe)) {
     settleExit();
     for (const item of incoming) {
@@ -190,8 +198,8 @@ export function runHorizontalLayerTransition(options: HorizontalLayerTransitionO
       settleAll();
       return false;
     }
-    activeScopeCleanups.set(scope, cleanup);
-    cancelAllWait = waitForAnimations(incomingAnims, NAV_REDUCED_DURATION_MS + 80, settleAll);
+    trackTransition();
+    cancelAllWait = waitForAnimations(scope, incomingAnims, NAV_REDUCED_DURATION_MS + 80, settleAll);
     return true;
   }
 
@@ -253,16 +261,17 @@ export function runHorizontalLayerTransition(options: HorizontalLayerTransitionO
     return false;
   }
 
-  activeScopeCleanups.set(scope, cleanup);
+  trackTransition();
 
   if (outgoingAnims.length > 0) {
-    cancelExitWait = waitForAnimations(outgoingAnims, durationExitMs + 80, settleExit);
+    cancelExitWait = waitForAnimations(scope, outgoingAnims, durationExitMs + 80, settleExit);
   } else {
     settleExit();
   }
 
   if (incomingAnims.length > 0) {
     cancelAllWait = waitForAnimations(
+      scope,
       incomingAnims,
       enterDelayMs + durationEnterMs + 100,
       settleAll

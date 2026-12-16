@@ -1095,8 +1095,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
         "data-biliscript-reader-theme",
         "data-biliscript-reader-palette",
         "data-biliscript-reduce-transparency",
-        "data-biliscript-script-resizing",
-        "style"
+        "data-biliscript-script-resizing"
       ]
     });
     themeObserver = observer;

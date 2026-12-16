@@ -4,7 +4,7 @@ import { onActiveHostChange } from "../shared/active-host.js";
 import {
   dispatchCrossDocEvent,
   resolveNodeDocument,
-  resolveNodeWindow
+  scheduleNodeTimeout
 } from "../shared/cross-doc.js";
 import {
   createComposerStripMotion,
@@ -97,62 +97,6 @@ export interface ReaderChatComposer {
   sendDetachedPrompt: (text: string, options?: SendTurnOptions) => Promise<boolean>;
 }
 
-function scheduleEditorTimeout(node: Node, callback: () => void, delayMs: number): () => void {
-  const win = resolveNodeWindow(node);
-  let active = true;
-  let winTimer: number | null = null;
-  let globalTimer: ReturnType<typeof setTimeout> | null = null;
-  let timerWin: Window | null = null;
-
-  const run = () => {
-    if (!active) return;
-    active = false;
-    winTimer = null;
-    globalTimer = null;
-    timerWin = null;
-    callback();
-  };
-
-  try {
-    if (win && win.closed !== true && typeof win.setTimeout === "function") {
-      timerWin = win;
-      winTimer = win.setTimeout(run, delayMs);
-    } else {
-      globalTimer = setTimeout(run, delayMs);
-    }
-  } catch {
-    timerWin = null;
-    winTimer = null;
-    globalTimer = setTimeout(run, delayMs);
-  }
-
-  return () => {
-    if (!active) return;
-    active = false;
-    const targetWin = timerWin;
-    const targetWinTimer = winTimer;
-    const targetGlobalTimer = globalTimer;
-    timerWin = null;
-    winTimer = null;
-    globalTimer = null;
-    if (targetWinTimer !== null && targetWin) {
-      try {
-        targetWin.clearTimeout(targetWinTimer);
-        return;
-      } catch {
-      }
-    }
-    try {
-      if (targetGlobalTimer !== null) {
-        clearTimeout(targetGlobalTimer);
-      } else if (targetWinTimer !== null) {
-        clearTimeout(targetWinTimer);
-      }
-    } catch {
-    }
-  };
-}
-
 function isEditorDocClosed(node: Node): boolean {
   const doc = resolveNodeDocument(node);
   try {
@@ -167,6 +111,8 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
   const { chatRuntime, onPasteImage } = deps;
   const inputCard = input.closest(".chat-input-card");
   const editorWrap = input.closest<HTMLElement>(".chat-input-editor");
+  const supportsFieldSizing =
+    typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("field-sizing", "content");
   const waitCard = inputCard?.querySelector<HTMLElement>(".chat-subtitle-wait") ?? null;
   const waitText = waitCard?.querySelector<HTMLElement>(".chat-subtitle-wait-text") ?? null;
   const waitCancel = waitCard?.querySelector<HTMLButtonElement>(".chat-subtitle-wait-cancel") ?? null;
@@ -279,14 +225,6 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     updateSendBtnState();
   }
 
-  function supportsFieldSizing(): boolean {
-    return (
-      typeof CSS !== "undefined" &&
-      typeof CSS.supports === "function" &&
-      CSS.supports("field-sizing", "content")
-    );
-  }
-
   function measureEditorHeight(): number {
     if (!editorWrap) {
       return 0;
@@ -379,7 +317,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     if (anim.finished && typeof anim.finished.then === "function") {
       anim.finished.then(settle, settle);
     }
-    cancelShrinkFallback = scheduleEditorTimeout(
+    cancelShrinkFallback = scheduleNodeTimeout(
       editorWrap,
       settle,
       EDITOR_SHRINK_DURATION_MS + EDITOR_SHRINK_FALLBACK_BUFFER_MS
@@ -403,8 +341,12 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     if (source === "user" || input.value !== "") {
       clearEditorShrink(true);
     }
-    const prevHeight = lastObservedEditorHeight;
-    if (!supportsFieldSizing()) {
+    if (supportsFieldSizing && source === "user") {
+      lastObservedEditorHeight = 0;
+      updateSendBtnState();
+      return;
+    }
+    if (!supportsFieldSizing) {
       input.style.height = "";
       input.style.overflowY = "hidden";
       if (input.value !== "") {
@@ -415,6 +357,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
         }
       }
     }
+    const prevHeight = lastObservedEditorHeight;
     const nextHeight = measureEditorHeight();
     if (source === "programmatic" && input.value === "") {
       if (prevHeight > 0 && nextHeight > 0 && prevHeight - nextHeight > EDITOR_SHRINK_MIN_DELTA_PX) {
@@ -568,7 +511,6 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     }, options);
     input.addEventListener("input", () => {
       autosizeInputInternal("user");
-      updateSendBtnState();
     }, options);
     input.addEventListener("focus", () => {
       autosizeInputInternal("sync");
