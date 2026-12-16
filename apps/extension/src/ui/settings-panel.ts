@@ -93,6 +93,7 @@ import {
 } from "./settings/shortcuts-settings.js";
 import {
   bindSettingsCollapsibles,
+  type SettingsCollapsibleId,
   type SettingsCollapsiblesController
 } from "./settings/collapsibles.js";
 import {
@@ -184,21 +185,19 @@ function syncSummaries(ctx: MountedSettingsHost): void {
   });
 }
 
+const collapsibleBySetting: Partial<Record<KnownSettingKey, SettingsCollapsibleId>> = {
+  aiSystemPrompt: "system-prompt",
+  subtitleTranslateGlossary: "subtitle-glossary",
+  noteExportTemplate: "note-export-template"
+};
+
 function syncScalarSummary(ctx: MountedSettingsHost, key: KnownSettingKey): void {
-  switch (key) {
-    case "enableAgentBridge":
-      syncSummaries(ctx);
-      break;
-    case "aiSystemPrompt":
-      ctx.collapsibles?.syncStatuses("system-prompt");
-      break;
-    case "subtitleTranslateGlossary":
-      ctx.collapsibles?.syncStatuses("subtitle-glossary");
-      break;
-    case "noteExportTemplate":
-      ctx.collapsibles?.syncStatuses("note-export-template");
-      break;
+  if (key === "enableAgentBridge") {
+    syncSummaries(ctx);
+    return;
   }
+  const id = collapsibleBySetting[key];
+  if (id) ctx.collapsibles?.syncStatuses(id);
 }
 
 const navigator = createSettingsNavigator({

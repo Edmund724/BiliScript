@@ -737,15 +737,14 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
 
     it("T2-F13-05: rapid detach->redock->close cycle leaves zero leaked opener resize or scroll listeners", async () => {
       const h = await bootHarness();
-      const winAdd = vi.spyOn(window, "addEventListener");
-      const winRemove = vi.spyOn(window, "removeEventListener");
+      const resizeBefore = h.countWindowListeners("resize");
+      const scrollBefore = h.countWindowListeners("scroll");
       await h.openReaderInPage();
       await h.detachReader();
       await h.redockReader();
       await h.clickHeaderCloseInActiveHost();
-      const resizeAdds = winAdd.mock.calls.filter(([t]) => t === "resize").length;
-      const resizeRemoves = winRemove.mock.calls.filter(([t]) => t === "resize").length;
-      expect(resizeRemoves).toBeGreaterThanOrEqual(resizeAdds);
+      expect(h.countWindowListeners("resize")).toBeLessThanOrEqual(resizeBefore);
+      expect(h.countWindowListeners("scroll")).toBeLessThanOrEqual(scrollBefore);
     });
   });
 
