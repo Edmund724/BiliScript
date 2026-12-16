@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import {
   DEFAULT_AI_SYSTEM_PROMPT,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
@@ -164,24 +165,20 @@ interface BuildMessagesInput {
   playbackCursorSeconds?: number;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function isChatToolCall(value: unknown): value is ChatToolCall {
-  if (!isPlainObject(value)) return false;
+  if (!isRecord(value)) return false;
   const fn = value.function;
   return (
     typeof value.id === "string" &&
     value.type === "function" &&
-    isPlainObject(fn) &&
+    isRecord(fn) &&
     typeof fn.name === "string" &&
     typeof fn.arguments === "string"
   );
 }
 
 function isThinkingBlock(value: unknown): value is ThinkingBlock {
-  if (!isPlainObject(value)) return false;
+  if (!isRecord(value)) return false;
   if (value.type === "thinking") {
     return typeof value.thinking === "string" && typeof value.signature === "string";
   }
@@ -192,34 +189,34 @@ function isThinkingBlock(value: unknown): value is ThinkingBlock {
 }
 
 function isChatMessagePart(value: unknown): value is ChatMessagePart {
-  if (!isPlainObject(value)) return false;
+  if (!isRecord(value)) return false;
   if (typeof value.text === "string") {
     return (
       (value.thought === undefined || typeof value.thought === "boolean") &&
       (value.thoughtSignature === undefined || typeof value.thoughtSignature === "string")
     );
   }
-  if (isPlainObject(value.functionCall)) {
+  if (isRecord(value.functionCall)) {
     const fc = value.functionCall;
     return (
       typeof fc.name === "string" &&
-      (fc.args === undefined || isPlainObject(fc.args)) &&
+      (fc.args === undefined || isRecord(fc.args)) &&
       (fc.id === undefined || typeof fc.id === "string") &&
       (value.thoughtSignature === undefined || typeof value.thoughtSignature === "string")
     );
   }
-  if (isPlainObject(value.functionResponse)) {
+  if (isRecord(value.functionResponse)) {
     const fr = value.functionResponse;
     return (
       typeof fr.name === "string" &&
-      isPlainObject(fr.response) &&
+      isRecord(fr.response) &&
       (fr.id === undefined || typeof fr.id === "string")
     );
   }
-  if (isPlainObject(value.inlineData)) {
+  if (isRecord(value.inlineData)) {
     return typeof value.inlineData.mimeType === "string" && typeof value.inlineData.data === "string";
   }
-  if (isPlainObject(value.fileData)) {
+  if (isRecord(value.fileData)) {
     return (
       typeof value.fileData.fileUri === "string" &&
       (value.fileData.mimeType === undefined || typeof value.fileData.mimeType === "string") &&
@@ -270,7 +267,7 @@ function pickAssistantOptionalFields(
 }
 
 function projectHistoryMessage(raw: unknown, includeToolHistory: boolean): ChatMessage | null {
-  if (!isPlainObject(raw)) return null;
+  if (!isRecord(raw)) return null;
   const item = raw;
   const role = item.role;
 

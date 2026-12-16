@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import type { StorageArea } from "../shared/storage-area.js";
 import type { KnownSettings } from "./defaults.js";
@@ -115,12 +116,8 @@ export interface BackupStorageWriteStep {
 
 const utf8Encoder = new TextEncoder();
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 export function readProviderKeysMap(raw: unknown): BackupProviderKeys {
-  if (!isPlainRecord(raw)) {
+  if (!isRecord(raw)) {
     return {};
   }
   const out: BackupProviderKeys = {};
@@ -217,7 +214,7 @@ export function redactConfigBackup<
 }
 
 function readTrimmedApiKey(item: unknown): string {
-  if (!isPlainRecord(item) || typeof item.apiKey !== "string") {
+  if (!isRecord(item) || typeof item.apiKey !== "string") {
     return "";
   }
   return item.apiKey.trim();
@@ -285,7 +282,7 @@ export function parseAndValidateConfigBackupCore<
     return { ok: false, error: "文件不是有效的 JSON 格式" };
   }
 
-  if (!isPlainRecord(parsed)) {
+  if (!isRecord(parsed)) {
     return { ok: false, error: "配置文件顶层结构必须为 JSON 对象" };
   }
 
@@ -297,18 +294,18 @@ export function parseAndValidateConfigBackupCore<
     return { ok: false, error: "不支持的配置备份版本（仅支持 schemaVersion: 1）" };
   }
 
-  if (parsed.settings !== undefined && !isPlainRecord(parsed.settings)) {
+  if (parsed.settings !== undefined && !isRecord(parsed.settings)) {
     return { ok: false, error: "配置备份包中的 settings 字段格式无效" };
   }
 
-  const settings = codecs.normalizeSettingsPatch(isPlainRecord(parsed.settings) ? parsed.settings : {});
+  const settings = codecs.normalizeSettingsPatch(isRecord(parsed.settings) ? parsed.settings : {});
   const includesSecrets = parsed.includesSecrets === true;
   const exportedAt =
     typeof parsed.exportedAt === "string" && parsed.exportedAt.trim()
       ? parsed.exportedAt.trim()
       : new Date().toISOString();
 
-  const rawProviders = isPlainRecord(parsed.providers) ? parsed.providers : undefined;
+  const rawProviders = isRecord(parsed.providers) ? parsed.providers : undefined;
   const ai = parseProviderBackupList(rawProviders?.ai, codecs.normalizeAiProvider);
   const asr = parseProviderBackupList(rawProviders?.asr, codecs.normalizeAsrProvider);
   const live = parseProviderBackupList(
@@ -329,7 +326,7 @@ export function parseAndValidateConfigBackupCore<
     parsed.slashSkills !== undefined ? codecs.normalizeSlashSkills(parsed.slashSkills) : undefined;
 
   const mcpToolPrefs =
-    isPlainRecord(parsed.mcpToolPrefs) && typeof parsed.mcpToolPrefs.enabled === "boolean"
+    isRecord(parsed.mcpToolPrefs) && typeof parsed.mcpToolPrefs.enabled === "boolean"
       ? { enabled: parsed.mcpToolPrefs.enabled }
       : undefined;
 

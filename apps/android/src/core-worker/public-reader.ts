@@ -186,12 +186,12 @@ async function readAsr(storage: StoragePort, { clipKey, unit }: ActiveClip) {
 }
 
 function videoTransport(http: AndroidHttpPort, referrer: string): JsonTransport {
-  return async (url) => {
+  return async (url, options) => {
     const target = new URL(url);
     if (!/(^|\.)(?:bilibili|hdslb)\.com$/i.test(target.hostname)) {
       throw new Error("字幕地址不属于 B 站，请选择其他字幕。");
     }
-    const response = await http.request({ ...buildBiliJsonRequest(url), referrer });
+    const response = await http.request({ ...buildBiliJsonRequest(url), ...options, referrer });
     if (response.ok) return response.json();
     await response.cancel();
     throw new Error(`B 站请求失败，HTTP ${response.status}`);

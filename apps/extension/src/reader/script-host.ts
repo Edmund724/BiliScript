@@ -11,7 +11,7 @@ import {
 import { activeById, getOpenerDocument, isReaderDetached } from "@biliscript/reader/shared/active-host";
 import { detectActiveSite, parseYoutubeRouteSurface } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import {
   findYoutubePlayerHost,
   findYoutubeScriptAnchor,

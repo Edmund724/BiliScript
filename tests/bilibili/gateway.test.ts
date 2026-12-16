@@ -370,15 +370,18 @@ describe("fetchVideoMeta：字段映射", () => {
 
     vi.useFakeTimers();
     try {
-      const slowTransport = vi.fn((url: string) => {
+      const onCancel = vi.fn();
+      const slowTransport = (url: string, options?: { signal?: AbortSignal }) => {
         if (url.includes("x/web-interface/view")) {
           return Promise.resolve({ code: 0, data: { aid: 23, title: "超时兜底" } });
         }
+        options?.signal?.addEventListener("abort", onCancel, { once: true });
         return new Promise(() => {});
-      });
+      };
       const pending = fetchVideoMeta(slowTransport, "BV1slow", { tagsTimeoutMs: 50 });
       await vi.advanceTimersByTimeAsync(50);
       const timedOutMeta = await pending;
+      expect(onCancel).toHaveBeenCalledOnce();
       expect(timedOutMeta.title).toBe("超时兜底");
       expect(timedOutMeta.tags).toEqual([]);
       expect(timedOutMeta.tagsStatus).toBe("fetch_failed");

@@ -1,3 +1,4 @@
+import { escapeRegExp } from "../shared/escape-regexp.js";
 import { PRESETS } from "../settings/presets.js";
 import { resolvePlatformId } from "./platform-identity.js";
 import { isPlatformKey, type PlatformKey } from "./platform-identity-vocab.js";
@@ -493,16 +494,17 @@ function matchRuleClass(entries: readonly TaxonomyEntry[], model: string): strin
   return undefined;
 }
 
-function modelMatches(pattern: string, model: string): boolean {
-  if (!pattern.includes("*")) {
-    return model.startsWith(pattern);
+const wildcardRules = new Map<string, RegExp>();
+for (const entry of [...EXCEPTIONS, ...TAXONOMY]) {
+  for (const pattern of entry.patterns) {
+    if (pattern.includes("*")) {
+      wildcardRules.set(pattern, new RegExp(`^${pattern.split("*").map(escapeRegExp).join(".*")}$`));
+    }
   }
-  const regex = new RegExp(`^${pattern.split("*").map(escapeRegExp).join(".*")}$`);
-  return regex.test(model);
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function modelMatches(pattern: string, model: string): boolean {
+  return wildcardRules.get(pattern)?.test(model) ?? model.startsWith(pattern);
 }
 
 type ClassRuleDecision = "default" | "off-usable" | "never" | "off-cascade" | "tier";

@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import { parseBvid } from "../shared/brand.js";
 import {
   decodeBiliEpisodeStorageKey,
@@ -14,7 +15,7 @@ import {
   type SubtitleTrackOrigin,
   type VideoTagsStatus
 } from "../shared/video-dto.js";
-import { resolveJsonTransport, type BiliJsonTransport, type JsonTransport } from "./gateway-core.js";
+import { resolveJsonTransport, VIDEO_TAGS_TIMEOUT_MS, type BiliJsonTransport, type JsonTransport } from "./gateway-core.js";
 import {
   buildSubtitleInfoRequests,
   buildBiliApiError,
@@ -95,7 +96,7 @@ export interface VideoMeta {
   upowerBlocked?: boolean;
 }
 
-export const VIDEO_TAGS_TIMEOUT_MS = 2500;
+export { VIDEO_TAGS_TIMEOUT_MS };
 
 export interface VideoTagsResult {
   tags: string[];
@@ -186,10 +187,6 @@ export function resolveVideoPageFromMeta(
   };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function asRecord(value: unknown): Record<string, unknown> | null {
   return isRecord(value) ? value : null;
 }
@@ -231,62 +228,31 @@ async function fetchVideoTagsByUrl(
     return { tags: [], tagsStatus: "fetch_failed" };
   }
 
-  let requestPromise: Promise<unknown>;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, timeoutMs);
+  options.signal?.addEventListener("abort", abort, { once: true });
+  let result: unknown;
   try {
-    requestPromise = Promise.resolve(transport(url));
+    const request = transport(url, { signal: controller.signal, timeoutMs });
+    const cancelled = new Promise<never>((_, reject) => {
+      controller.signal.throwIfAborted();
+      controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
+    });
+    result = await Promise.race([request, cancelled]);
   } catch (error) {
-    logWarn("[BILISCRIPT] fetch video tags failed", { ...logKey, error: getErrorMessage(error) });
-    return { tags: [], tagsStatus: "fetch_failed" };
-  }
-
-  type RequestOutcome =
-    | { ok: true; payload: unknown }
-    | { ok: false; error: unknown }
-    | { ok: false; timedOut: true };
-
-  const settledRequest: Promise<RequestOutcome> = requestPromise.then(
-    (payload) => ({ ok: true as const, payload }),
-    (error) => ({ ok: false as const, error })
-  );
-
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let onAbort: (() => void) | null = null;
-  const timeoutPromise = new Promise<RequestOutcome>((resolve) => {
-    timer = setTimeout(() => {
-      resolve({ ok: false, timedOut: true });
-    }, timeoutMs);
-    if (options.signal) {
-      onAbort = () => {
-        resolve({ ok: false, timedOut: true });
-      };
-      options.signal.addEventListener("abort", onAbort, { once: true });
+    if (!controller.signal.aborted) {
+      logWarn("[BILISCRIPT] fetch video tags failed", { ...logKey, error: getErrorMessage(error) });
+    } else if (!options.signal?.aborted) {
+      logWarn("[BILISCRIPT] fetch video tags timed out", { ...logKey, timeoutMs });
     }
-  });
-
-  let outcome: RequestOutcome;
-  try {
-    outcome = await Promise.race([settledRequest, timeoutPromise]);
+    return { tags: [], tagsStatus: "fetch_failed" };
   } finally {
-    if (timer !== null) {
-      clearTimeout(timer);
-    }
-    if (options.signal && onAbort) {
-      options.signal.removeEventListener("abort", onAbort);
-    }
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", abort);
   }
 
-  if (!outcome.ok) {
-    if ("timedOut" in outcome) {
-      if (!options.signal?.aborted) {
-        logWarn("[BILISCRIPT] fetch video tags timed out", { ...logKey, timeoutMs });
-      }
-      return { tags: [], tagsStatus: "fetch_failed" };
-    }
-    logWarn("[BILISCRIPT] fetch video tags failed", { ...logKey, error: getErrorMessage(outcome.error) });
-    return { tags: [], tagsStatus: "fetch_failed" };
-  }
-
-  const payload = asRecord(outcome.payload);
+  const payload = asRecord(result);
   if (payload?.code !== 0) {
     logWarn("[BILISCRIPT] fetch video tags returned error code", {
       ...logKey,

@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import {
   avToBvid,
   extractPageIndexFromUrl,
@@ -336,12 +337,8 @@ export function resolveConversationStorageKey(rawKey: unknown, contextRef: AiCon
   return String(rawKey || "").trim();
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function isChapterItem(value: unknown): value is ChapterItem {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   return (

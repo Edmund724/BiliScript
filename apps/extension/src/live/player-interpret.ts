@@ -18,7 +18,7 @@ import { detectActiveSite, getSiteCapabilities } from "@biliscript/reader/shared
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { findYoutubePlayerHost, getYoutubeVideoElement } from "../youtube/host-adapter.js";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { ensureInterpretSubtitleStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";

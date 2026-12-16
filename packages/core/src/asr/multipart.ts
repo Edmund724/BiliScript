@@ -27,10 +27,7 @@ function escapeDispositionParam(value: string): string {
 }
 
 function defaultBoundary(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `----BiliScriptBoundary${crypto.randomUUID().replace(/-/g, "")}`;
-  }
-  return `----BiliScriptBoundary${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  return `----BiliScriptBoundary${crypto.randomUUID().replace(/-/g, "")}`;
 }
 
 export function encodeMultipartFormData(

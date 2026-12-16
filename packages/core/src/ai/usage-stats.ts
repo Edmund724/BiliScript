@@ -1,3 +1,4 @@
+import { createLruCache } from "../shared/lru-cache.js";
 import { CHAR_PER_TOKEN, budgetScopeKey, type BudgetScope } from "./output-budget.js";
 
 const SAMPLE_WINDOW = 8;
@@ -14,7 +15,7 @@ interface ScopeStats {
   ratios: number[];
 }
 
-const statsByScope = new Map<string, ScopeStats>();
+const statsByScope = createLruCache<string, ScopeStats>(256);
 
 function statsOf(scope: BudgetScope | null | undefined): ScopeStats | undefined {
   return statsByScope.get(budgetScopeKey(scope));

@@ -1,3 +1,4 @@
+import { isNonNullObject } from "../shared/record.js";
 import { parseBiliStorageId, parseBvid, type BiliStorageId } from "../shared/brand.js";
 import { formatClock, parseClock } from "../shared/clock-text.js";
 import {
@@ -186,10 +187,6 @@ function buildCanonicalNoteVideoUrl(
   }
 }
 
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 function formatChaptersMarkdown(
   overviewChapters: readonly unknown[] | undefined,
   nativeChapters: unknown[] | undefined,
@@ -198,7 +195,7 @@ function formatChaptersMarkdown(
   const hours = withHours ? "always" : "never";
   const aiItems = Array.isArray(overviewChapters)
     ? overviewChapters.filter(
-        (item): item is Record<string, unknown> => isObjectRecord(item) && Boolean(String(item.title || "").trim())
+        (item): item is Record<string, unknown> => isNonNullObject(item) && Boolean(String(item.title || "").trim())
       )
     : [];
   if (aiItems.length > 0) {
@@ -228,7 +225,7 @@ function formatQuotesMarkdown(
 ): string {
   const list = Array.isArray(quotes)
     ? quotes.filter(
-        (item): item is Record<string, unknown> => isObjectRecord(item) && Boolean(String(item.content || "").trim())
+        (item): item is Record<string, unknown> => isNonNullObject(item) && Boolean(String(item.content || "").trim())
       )
     : [];
   if (list.length === 0) {
@@ -526,7 +523,10 @@ export function buildNoteTimestampDeepLink(
   if (!Number.isFinite(seconds) || seconds < 0) {
     return "";
   }
-  const sec = Math.max(0, Math.floor(seconds));
+  return createTimestampLink(context)?.(seconds) ?? "";
+}
+
+function createTimestampLink(context: NoteTimestampLinkContext): ((seconds: number) => string) | null {
   const pageUrl = String(context.pageUrl || "").trim();
   const ref = parseNoteVideoRef({
     site: context.site,
@@ -534,21 +534,9 @@ export function buildNoteTimestampDeepLink(
     videoId: context.videoId,
     url: pageUrl
   });
-  if (!ref) {
-    return "";
-  }
-  switch (ref.site) {
-    case "youtube":
-      return buildCanonicalNoteVideoUrl(ref, 1, sec);
-    case "bilibili": {
-      const pageIndex = extractNotePageIndexFromUrl(pageUrl);
-      return buildCanonicalNoteVideoUrl(ref, pageIndex, sec);
-    }
-    default: {
-      const _exhaustive: never = ref;
-      return _exhaustive;
-    }
-  }
+  if (!ref) return null;
+  const pageIndex = ref.site === "bilibili" ? extractNotePageIndexFromUrl(pageUrl) : 1;
+  return (seconds) => buildCanonicalNoteVideoUrl(ref, pageIndex, seconds);
 }
 
 function findMatchingDelimiter(
@@ -597,7 +585,7 @@ function findClosingBackticks(text: string, startIndex: number, tickCount: numbe
   return -1;
 }
 
-function linkifyInlineMarkdownLine(line: string, context: NoteTimestampLinkContext): string {
+function linkifyInlineMarkdownLine(line: string, buildLink: (seconds: number) => string): string {
   let prefixOut = "";
   let cursorStart = 0;
 
@@ -606,7 +594,7 @@ function linkifyInlineMarkdownLine(line: string, context: NoteTimestampLinkConte
     const clock = prefixMatch[2];
     const seconds = parseClock(clock);
     if (seconds !== null) {
-      const deepLink = buildNoteTimestampDeepLink(seconds, context);
+      const deepLink = buildLink(seconds);
       if (deepLink) {
         prefixOut = `${prefixMatch[1]}[${clock}](${deepLink})`;
         cursorStart = prefixMatch[0].length;
@@ -677,7 +665,7 @@ function linkifyInlineMarkdownLine(line: string, context: NoteTimestampLinkConte
         if (CLOCK_TOKEN_RE.test(inner)) {
           const seconds = parseClock(inner);
           if (seconds !== null) {
-            const deepLink = buildNoteTimestampDeepLink(seconds, context);
+            const deepLink = buildLink(seconds);
             if (deepLink) {
               out += `[${inner}](${deepLink})`;
               i = closeBracket + 1;
@@ -703,7 +691,8 @@ export function linkifyNoteTimestamps(
   context: NoteTimestampLinkContext
 ): string {
   const source = String(markdown ?? "");
-  if (!source || !buildNoteTimestampDeepLink(0, context)) {
+  const buildLink = source && createTimestampLink(context);
+  if (!buildLink) {
     return source;
   }
 
@@ -711,7 +700,7 @@ export function linkifyNoteTimestamps(
   const lines = source.split(/\r?\n/);
   const output: string[] = [];
   scanMarkdownBodyLines(lines, (line, _index, inBody) => {
-    output.push(inBody ? linkifyInlineMarkdownLine(line, context) : line);
+    output.push(inBody ? linkifyInlineMarkdownLine(line, buildLink) : line);
   });
 
   return output.join(lineBreak);

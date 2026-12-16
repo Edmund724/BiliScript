@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { state } from "@biliscript/reader/core/state";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import { getSiteCapabilities } from "@biliscript/reader/shared/site";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { ensureInterpretSubtitleStyles } from "../shared/style-injector.js";
 import { releasePlayerAiStyles, retainPlayerAiStyles } from "../ui/player-host-probe.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";

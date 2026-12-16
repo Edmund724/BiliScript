@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import { parseBvid } from "../shared/brand.js";
 import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
 import { toReadableText } from "../shared/error-helpers.js";
@@ -19,10 +20,6 @@ export type {
   HotCommentsResult,
   HotCommentsStatus
 } from "../shared/video-dto.js";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return isRecord(value) ? value : null;

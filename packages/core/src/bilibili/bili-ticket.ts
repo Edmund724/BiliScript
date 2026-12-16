@@ -1,3 +1,5 @@
+import { createAbortError } from "../shared/abort.js";
+import { isRecord } from "../shared/record.js";
 import type { HttpCredentialsMode, HttpStreamPort } from "../ports/http-stream.js";
 import { BILI_DEFAULT_REFERRER } from "./gateway-core.js";
 
@@ -65,17 +67,6 @@ export interface BiliTicketProvider {
 
 const textEncoder = new TextEncoder();
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function utf8ToBuffer(text: string): ArrayBuffer {
-  const encoded = textEncoder.encode(text);
-  const copy = new Uint8Array(encoded.byteLength);
-  copy.set(encoded);
-  return copy.buffer;
-}
-
 function bytesToLowerHex(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let hex = "";
@@ -92,25 +83,16 @@ function normalizeUnixSeconds(unixSeconds: number): number {
   return Math.floor(unixSeconds);
 }
 
-function createAbortError(signal?: AbortSignal): Error {
-  if (signal?.reason instanceof Error) {
-    return signal.reason;
-  }
-  const error = new Error("Aborted");
-  error.name = "AbortError";
-  return error;
-}
-
 function raceWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) {
     return promise;
   }
   if (signal.aborted) {
-    return Promise.reject(createAbortError(signal));
+    return Promise.reject(createAbortError("Aborted", signal));
   }
   return new Promise<T>((resolve, reject) => {
     const onAbort = (): void => {
-      reject(createAbortError(signal));
+      reject(createAbortError("Aborted", signal));
     };
     signal.addEventListener("abort", onAbort, { once: true });
     promise.then(
@@ -133,12 +115,12 @@ export async function computeBiliTicketHexSign(
   const ts = normalizeUnixSeconds(unixSeconds);
   const key = await crypto.subtle.importKey(
     "raw",
-    utf8ToBuffer(hmacKey),
+    textEncoder.encode(hmacKey),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]
   );
-  const signature = await crypto.subtle.sign("HMAC", key, utf8ToBuffer(`ts${ts}`));
+  const signature = await crypto.subtle.sign("HMAC", key, textEncoder.encode(`ts${ts}`));
   return bytesToLowerHex(signature);
 }
 
@@ -166,7 +148,7 @@ export function parseBiliTicketResponse(
   payload: unknown,
   fallbackCreatedAtSec: number
 ): BiliTicketRecord {
-  if (!isPlainRecord(payload)) {
+  if (!isRecord(payload)) {
     throw new Error("GenWebTicket 响应格式无效");
   }
   const code = Number(payload.code);
@@ -174,7 +156,7 @@ export function parseBiliTicketResponse(
     const message = typeof payload.message === "string" ? payload.message.trim() : "";
     throw new Error(message ? `GenWebTicket 失败（${code}）：${message}` : `GenWebTicket 失败（${code}）`);
   }
-  const data = isPlainRecord(payload.data) ? payload.data : null;
+  const data = isRecord(payload.data) ? payload.data : null;
   const ticket = typeof data?.ticket === "string" ? data.ticket.trim() : "";
   if (!ticket) {
     throw new Error("GenWebTicket 响应缺少 ticket");
@@ -189,7 +171,7 @@ export function parseBiliTicketResponse(
     Number.isFinite(rawTtl) && rawTtl > 0 ? Math.floor(rawTtl) : DEFAULT_BILI_TICKET_TTL_SEC;
   const expiresAtMs = (createdAtSec + ttlSec) * 1000;
 
-  const rawNav = isPlainRecord(data?.nav) ? data.nav : null;
+  const rawNav = isRecord(data?.nav) ? data.nav : null;
   const img = typeof rawNav?.img === "string" && rawNav.img.trim() ? rawNav.img.trim() : undefined;
   const sub = typeof rawNav?.sub === "string" && rawNav.sub.trim() ? rawNav.sub.trim() : undefined;
   const nav: BiliTicketNav | undefined =
@@ -286,7 +268,7 @@ export function createBiliTicketProvider(options: BiliTicketProviderOptions): Bi
   return {
     async getTicket(getOptions: BiliTicketGetOptions = {}): Promise<BiliTicketRecord> {
       if (getOptions.signal?.aborted) {
-        throw createAbortError(getOptions.signal);
+        throw createAbortError("Aborted", getOptions.signal);
       }
       if (!getOptions.forceRefresh && cached && isFresh(cached)) {
         return cached;

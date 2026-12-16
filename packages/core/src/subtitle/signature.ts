@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import { fnv1a32 } from "../shared/text-primitives.js";
 import { normalizeSubtitleUrlForCache } from "./source-key.js";
 import { buildSubtitleSourceKey } from "./source-key.js";
@@ -5,10 +6,6 @@ import type { SubtitleTrack } from "../shared/video-dto.js";
 import type { SubtitleTrackCandidate } from "./selection.js";
 import type { SubtitleBodyItem } from "../shared/video-dto.js";
 import type { SubtitleWord } from "../shared/video-dto.js";
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function parseOptionalFiniteNumber(value: unknown): number | null {
   if (typeof value === "number") {
@@ -22,7 +19,7 @@ function parseOptionalFiniteNumber(value: unknown): number | null {
 }
 
 export function isSubtitleWord(value: unknown): value is SubtitleWord {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   const { word, text, start, end, startMs, endMs } = value;
@@ -42,7 +39,7 @@ export function normalizeSubtitleItems(items: unknown): SubtitleBodyItem[] {
   }
   const normalized: SubtitleBodyItem[] = [];
   for (const item of items) {
-    if (!isPlainObject(item)) {
+    if (!isRecord(item)) {
       continue;
     }
     if (typeof item.content !== "string" || item.content.trim().length === 0) {
@@ -67,7 +64,7 @@ function chapterOutlineText(chapterOutline: unknown): string {
   }
   return chapterOutline
     .map((item) => {
-      if (!isPlainObject(item)) {
+      if (!isRecord(item)) {
         return "0|";
       }
       return `${Number(item.seconds) || 0}|${String(item.title ?? "")}`;

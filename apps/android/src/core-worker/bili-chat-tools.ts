@@ -172,13 +172,18 @@ function createBiliTransport(
   signal: AbortSignal,
   referrer: string
 ): JsonTransport {
-  return async (url: string) => {
+  return async (url, options) => {
     signal.throwIfAborted();
     const target = new URL(url);
     if (!/(^|\.)(?:bilibili|hdslb)\.com$/i.test(target.hostname)) {
       throw new Error("请求地址不属于 B 站官方域名。");
     }
-    const response = await http.request({ ...buildBiliJsonRequest(url), referrer, signal });
+    const response = await http.request({
+      ...buildBiliJsonRequest(url),
+      ...options,
+      referrer,
+      signal: options?.signal ? AbortSignal.any([signal, options.signal]) : signal
+    });
     if (response.ok) return response.json();
     await response.cancel();
     throw new Error(`B 站请求失败，HTTP ${response.status}`);

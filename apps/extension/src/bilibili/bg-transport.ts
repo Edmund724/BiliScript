@@ -14,7 +14,7 @@ export { isBiliUrl, type JsonTransport };
 let bgJsonTransport: JsonTransport | null = null;
 let bgDanmakuTransport: DanmakuBinaryTransport | null = null;
 
-export const bgFetchJson: JsonTransport = (url) => {
+export const bgFetchJson: JsonTransport = (url, options) => {
   if (!bgJsonTransport) {
     bgJsonTransport = createHttpStreamJsonTransport(
       createBrowserHttpStreamPort({
@@ -24,7 +24,7 @@ export const bgFetchJson: JsonTransport = (url) => {
       })
     );
   }
-  return bgJsonTransport(url);
+  return bgJsonTransport(url, options);
 };
 
 export const fetchDanmakuSegmentBytes: DanmakuBinaryTransport = (url, signal) => {

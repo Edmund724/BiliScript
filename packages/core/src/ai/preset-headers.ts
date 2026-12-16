@@ -18,7 +18,7 @@ export function presetRequestHeaders(provider?: PresetHeaderInput | null): Recor
 
 export function sessionIdFor(identity: unknown): string {
   const normalized = String(identity || "").trim();
-  return normalized ? uuidFromSeed(normalized) : randomUuid();
+  return normalized ? uuidFromSeed(normalized) : crypto.randomUUID();
 }
 
 const SESSION_SEEDS = [0x9e3779b9, 0x85ebca6b, 0xc2b2ae35, 0x27d4eb2f] as const;
@@ -31,19 +31,6 @@ function uuidFromSeed(input: string): string {
     bytes[word * 4 + 1] = (value >>> 8) & 0xff;
     bytes[word * 4 + 2] = (value >>> 16) & 0xff;
     bytes[word * 4 + 3] = (value >>> 24) & 0xff;
-  }
-  return asUuid(bytes);
-}
-
-function randomUuid(): string {
-  const bytes = new Uint8Array(16);
-  const webCrypto = globalThis.crypto;
-  if (typeof webCrypto?.getRandomValues === "function") {
-    webCrypto.getRandomValues(bytes);
-  } else {
-    for (let index = 0; index < bytes.length; index += 1) {
-      bytes[index] = Math.floor(Math.random() * 256);
-    }
   }
   return asUuid(bytes);
 }

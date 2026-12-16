@@ -5,7 +5,7 @@ import { isReaderDetached } from "@biliscript/reader/shared/active-host";
 import { isElementNode, prefersActiveReducedMotion } from "@biliscript/reader/shared/cross-doc";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import type { DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import type { DisposableContext } from "../shared/disposable-context.js";
 import { ids } from "@biliscript/reader/reader/state";
 
 const RESIZING_VIEW_ATTR = "data-biliscript-script-resizing";

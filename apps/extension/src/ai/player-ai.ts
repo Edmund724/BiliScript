@@ -31,7 +31,7 @@ import { observePlayerControls } from "../bilibili/player-control-mount.js";
 import { PLAYER_SUBTITLE_CONTROL_ROOTS_SELECTOR } from "../bilibili/host-adapter.js";
 import { isYoutubeBroadcastRestricted, isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { YOUTUBE_PLAYER_SELECTORS, isYoutubeWatchDocument } from "../youtube/host-adapter.js";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 
 const STYLE_OWNER = "player-ai";
 

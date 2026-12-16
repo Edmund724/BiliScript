@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import { formatClock, parseClock } from "../shared/clock-text.js";
 import { truncateWithEllipsis } from "../shared/text-primitives.js";
 import { joinSubtitleText } from "../subtitle/text-classification.js";
@@ -86,10 +87,6 @@ export interface MergedRelayResult {
   l1Chapters: L1ChapterNode[];
   l1Quotes: L1QuoteRef[];
   finalStateCard: StateRelayCard | null;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function clampText(value: unknown, maxLen: number): string {
@@ -437,7 +434,7 @@ function parseStringArray(value: unknown, maxItems: number, maxItemLen: number):
     rawList = value;
   } else if (typeof value === "string") {
     rawList = value.split(/[,，、;；/|]+/);
-  } else if (isPlainObject(value)) {
+  } else if (isRecord(value)) {
     rawList = Object.entries(value).map(([k, v]) =>
       v && String(v).trim() && String(v).trim() !== k ? `${k}(${String(v).trim()})` : k
     );
@@ -471,7 +468,7 @@ export function backfillQuoteFromL0(
   rawQuote: unknown,
   bounds?: { minLineNumber?: number; maxLineNumber?: number; minSeconds?: number; maxSeconds?: number }
 ): L1QuoteRef | null {
-  if (!Array.isArray(allLines) || allLines.length === 0 || !isPlainObject(rawQuote)) {
+  if (!Array.isArray(allLines) || allLines.length === 0 || !isRecord(rawQuote)) {
     return null;
   }
   const hintText = clampText(rawQuote.hint ?? rawQuote.quote ?? rawQuote.content ?? rawQuote.text ?? "", 300);
@@ -627,7 +624,7 @@ function parseRawStateCard(
     rawSource.state,
     rawSource.relayCard
   ];
-  const rawCard = candidates.find(isPlainObject) ?? null;
+  const rawCard = candidates.find(isRecord) ?? null;
   if (!rawCard) {
     return null;
   }
@@ -692,7 +689,7 @@ function normalizeActiveTopic(
     const title = clampText(rawTopic, 24);
     return title ? { title, from: windowFromSeconds } : undefined;
   }
-  if (isPlainObject(rawTopic)) {
+  if (isRecord(rawTopic)) {
     const title = clampText(rawTopic.title ?? rawTopic.topic ?? "", 24);
     if (!title) {
       return undefined;
@@ -843,7 +840,7 @@ function parseRelayEnvelope(
   if (cleaned) {
     try {
       const parsed = parseLooseJson(cleaned);
-      if (isPlainObject(parsed)) {
+      if (isRecord(parsed)) {
         const rawChapters = Array.isArray(parsed.chapters)
           ? parsed.chapters
           : Array.isArray(parsed.sections)
@@ -904,7 +901,7 @@ export function parseStateRelayOutput(
     }> = [];
 
     for (const item of envelope.rawChapters.slice(0, MAX_ANALYSIS_CHAPTERS)) {
-      if (!isPlainObject(item)) {
+      if (!isRecord(item)) {
         continue;
       }
       const title = clampText(item.title ?? item.name ?? "", 300);
@@ -1188,7 +1185,7 @@ export function parseRelayFinalSummary(rawText: unknown): string {
   }
   try {
     const parsed = parseLooseJson(cleaned);
-    if (isPlainObject(parsed)) {
+    if (isRecord(parsed)) {
       const summary = clampText(parsed.summary ?? parsed.globalSummary ?? parsed.overview ?? "", 2000);
       if (summary) {
         return summary;

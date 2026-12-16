@@ -1,7 +1,7 @@
 import { getRuntimeVideoElement } from "./video-probe.js";
 import { observePlayerContainer } from "./player-control-mount.js";
 import { prefersActiveReducedMotion } from "@biliscript/reader/shared/cross-doc";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { ensurePlaybackRateStyles, removePlaybackRateStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";

@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  createDisposableContext,
-  createTypedEventBus
-} from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext } from "../../apps/extension/src/shared/disposable-context.js";
+import { createTypedEventBus } from "@biliscript/core/shared/typed-event-bus";
 
 interface SampleEvents {
   ping: { id: number };

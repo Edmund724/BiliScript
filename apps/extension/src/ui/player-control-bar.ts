@@ -26,7 +26,7 @@ import {
 } from "../bilibili/player-control-mount.js";
 import { isYoutubeBroadcastRestricted, isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { YOUTUBE_PLAYER_SELECTORS, isYoutubeWatchDocument } from "../youtube/host-adapter.js";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 
 const STYLE_OWNER = "player-control-bar";
 const CONTROL_BAR_FRAME_RETRY_BUDGET = 20;

@@ -1,3 +1,4 @@
+import { isNonNullObject } from "../../shared/record.js";
 import { truncateSnippet, type NormalizedSearchResult } from "./types.js";
 
 export type PickedSearchRow = {
@@ -6,16 +7,12 @@ export type PickedSearchRow = {
   snippet?: unknown;
 };
 
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 export function mapSearchResultRows(
   rows: unknown[],
   pickRow: (row: Record<string, unknown>) => PickedSearchRow
 ): NormalizedSearchResult[] {
   return rows.map((item) => {
-    const row = isObjectRecord(item) ? item : {};
+    const row = isNonNullObject(item) ? item : {};
     const picked = pickRow(row);
     return {
       title: String(picked.title || ""),

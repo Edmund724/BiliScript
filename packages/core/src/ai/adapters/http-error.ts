@@ -1,6 +1,4 @@
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+import { isRecord } from "../../shared/record.js";
 
 function extractJsonMessage(trimmed: string): string {
   if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
@@ -8,13 +6,13 @@ function extractJsonMessage(trimmed: string): string {
   }
   try {
     const parsed: unknown = JSON.parse(trimmed);
-    if (!isObjectRecord(parsed)) {
+    if (!isRecord(parsed)) {
       return "";
     }
     const candidate =
       typeof parsed.error === "string"
         ? parsed.error
-        : isObjectRecord(parsed.error) && typeof parsed.error.message === "string"
+        : isRecord(parsed.error) && typeof parsed.error.message === "string"
           ? parsed.error.message
           : typeof parsed.message === "string"
             ? parsed.message

@@ -1,3 +1,4 @@
+import { isRecord } from "../../shared/record.js";
 import { parseOpenAiUsage, parseSsePayload } from "../sse-parser.js";
 import type { HttpStreamResponse } from "../../ports/http-stream.js";
 import { formatModelListHttpError } from "./http-error.js";
@@ -103,14 +104,10 @@ export function buildChatRequestBody({ model, messages, stream = false, thinking
   return body;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 export function parseToolArgs(rawArguments: string): { query: string } {
   try {
     const parsed: unknown = JSON.parse(rawArguments);
-    if (isPlainObject(parsed) && typeof parsed.query === "string") {
+    if (isRecord(parsed) && typeof parsed.query === "string") {
       return { query: parsed.query };
     }
   } catch {}
@@ -121,7 +118,7 @@ function extractOpenAiAnnotationSources(rawAnnotations: unknown): NormalizedSear
   if (!Array.isArray(rawAnnotations)) return [];
   const raw: NormalizedSearchResult[] = [];
   for (const item of rawAnnotations) {
-    if (!isPlainObject(item) || item.type !== "url_citation" || !isPlainObject(item.url_citation)) continue;
+    if (!isRecord(item) || item.type !== "url_citation" || !isRecord(item.url_citation)) continue;
     const url = typeof item.url_citation.url === "string" ? item.url_citation.url.trim() : "";
     if (!url) continue;
     const title = typeof item.url_citation.title === "string" && item.url_citation.title.trim()
@@ -248,9 +245,9 @@ export async function listOpenAiCompatibleModels({ baseUrl, apiKey, http }: List
   }
   const payload: unknown = await resp.json();
   const models: string[] = [];
-  if (isPlainObject(payload) && Array.isArray(payload.data)) {
+  if (isRecord(payload) && Array.isArray(payload.data)) {
     for (const item of payload.data) {
-      if (!isPlainObject(item)) continue;
+      if (!isRecord(item)) continue;
       if (typeof item.id === "string" && item.id) {
         models.push(item.id);
       } else if (typeof item.id === "number" && Number.isFinite(item.id)) {
@@ -303,7 +300,7 @@ export const openaiAdapter: ProtocolAdapter = {
   extractErrorDetail(bodyText: string): string {
     try {
       const parsed: unknown = JSON.parse(bodyText);
-      if (isPlainObject(parsed) && isPlainObject(parsed.error) && typeof parsed.error.message === "string") {
+      if (isRecord(parsed) && isRecord(parsed.error) && typeof parsed.error.message === "string") {
         return parsed.error.message;
       }
     } catch {}
@@ -319,17 +316,17 @@ export const openaiAdapter: ProtocolAdapter = {
   },
 
   parseResponse(json: unknown): DrainResult {
-    if (!isPlainObject(json)) {
+    if (!isRecord(json)) {
       return { content: "", toolCalls: [], finishReason: null };
     }
-    const firstChoice = Array.isArray(json.choices) && isPlainObject(json.choices[0]) ? json.choices[0] : null;
-    const message = firstChoice && isPlainObject(firstChoice.message) ? firstChoice.message : null;
+    const firstChoice = Array.isArray(json.choices) && isRecord(json.choices[0]) ? json.choices[0] : null;
+    const message = firstChoice && isRecord(firstChoice.message) ? firstChoice.message : null;
     const content = message?.content;
     const rawToolCalls = message && Array.isArray(message.tool_calls) ? message.tool_calls : [];
     const toolCalls: ChatToolCall[] = [];
     for (const [index, call] of rawToolCalls.entries()) {
-      if (!isPlainObject(call)) continue;
-      const fn = isPlainObject(call.function) ? call.function : null;
+      if (!isRecord(call)) continue;
+      const fn = isRecord(call.function) ? call.function : null;
       const fnName = typeof fn?.name === "string" ? fn.name : "";
       if (fnName === "deepseek_web_search") continue;
       toolCalls.push({

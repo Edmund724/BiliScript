@@ -6,7 +6,7 @@ import { logWarn } from "@biliscript/core/shared/logging";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { getSiteCapabilities, type SiteId } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
-import { createDisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext } from "../shared/disposable-context.js";
 import { getYoutubeTranslationLanguages } from "@biliscript/core/subtitle/youtube-tlang";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
 import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";

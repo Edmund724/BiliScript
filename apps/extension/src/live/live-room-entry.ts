@@ -11,7 +11,7 @@ import {
   findLiveRoomPlayerHost
 } from "../bilibili/host-adapter.js";
 import { observePlayerContainer } from "../bilibili/player-control-mount.js";
-import { createDisposableContext, type DisposableContext } from "@biliscript/core/shared/typed-event-bus";
+import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { createLiveOverlayBinding } from "./live-overlay-binding.js";
 import {
   createThrottledLiveToggleHandler,

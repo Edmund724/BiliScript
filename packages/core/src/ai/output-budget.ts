@@ -1,3 +1,4 @@
+import { createLruCache } from "../shared/lru-cache.js";
 export const CHAR_PER_TOKEN = 1.0;
 
 export const DEFAULT_MAX_TOKENS = 32768;
@@ -73,7 +74,7 @@ const CONTEXT_OVERFLOW_SUBJECT_RE = /(context|tokens?|length|上下文|长度|�
 
 const CONTEXT_OVERFLOW_RE = /(exceed|limit|maximum|too many|too long|overflow|超出|超过|超限|上限|最大)/;
 
-const learned = new Map<string, number>();
+const learned = createLruCache<string, number>(256);
 
 function normalizeErrorText(detail: unknown): string {
   return String(detail ?? "").toLowerCase();

@@ -1,3 +1,4 @@
+import { isNonNullObject } from "../shared/record.js";
 import type { HttpStreamPort } from "../ports/http-stream.js";
 import { normalizeBaseUrl } from "../settings/presets.js";
 
@@ -27,10 +28,6 @@ function readHostname(url: string): string {
   } catch {
     return "";
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 function isLikelyAsrModel(item: Record<string, unknown>, id: string): boolean {
@@ -113,7 +110,7 @@ export async function probeAsrModels({
     const seenAsr = new Set<string>();
     if (typeof data === "object" && data !== null && "data" in data && Array.isArray(data.data)) {
       for (const rawItem of data.data) {
-        if (!isRecord(rawItem) || !rawItem.id) {
+        if (!isNonNullObject(rawItem) || !rawItem.id) {
           continue;
         }
         if (rawItem.active === false) {

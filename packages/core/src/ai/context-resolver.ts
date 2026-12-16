@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/record.js";
 import {
   fetchBiliTargetUnit,
   fetchSubtitleBodyJson,
@@ -220,10 +221,6 @@ function pickSegmentedTrackForSource(
   return matching[0] ?? null;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function extractValidArtifactPayload<T>(
   payload: unknown,
   field: string,
@@ -233,7 +230,7 @@ function extractValidArtifactPayload<T>(
   if (direct !== null) {
     return direct;
   }
-  if (isPlainObject(payload)) {
+  if (isRecord(payload)) {
     return parse(payload[field]);
   }
   return null;

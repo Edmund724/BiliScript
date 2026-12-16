@@ -1,3 +1,5 @@
+import { isRecord } from "./record.js";
+
 export const GITHUB_LATEST_RELEASE_API_URL =
   "https://api.github.com/repos/Edmund724/BiliScript/releases/latest";
 
@@ -243,10 +245,6 @@ function sanitizeGitHubHtmlUrl(rawUrl: unknown): string {
     return GITHUB_RELEASES_PAGE_URL;
   }
   return GITHUB_RELEASES_PAGE_URL;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function hasValidApkAsset(record: Record<string, unknown>): boolean {

@@ -16,25 +16,34 @@ const HTML_ENTITY_MAP: Record<string, string> = {
   nbsp: " "
 };
 
+const WEB_HTML_ENTITY_MAP: Record<string, string> = {
+  ...HTML_ENTITY_MAP,
+  mdash: "—",
+  ndash: "–",
+  hellip: "…",
+  copy: "©",
+  reg: "®",
+  trade: "™"
+};
+
+function decodeEntity(raw: string, body: string, names: Record<string, string>): string {
+  if (!body.startsWith("#")) return names[body] ?? raw;
+  const hex = body[1] === "x" || body[1] === "X";
+  const code = Number.parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10);
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : raw;
+}
+
 export function decodeHtmlEntities(value: unknown): string {
   return String(value ?? "").replace(
     /&(#(?:[xX][0-9a-fA-F]+|\d+)|[a-zA-Z][a-zA-Z0-9]*);/g,
-    (raw, body: string) => {
-      if (body.startsWith("#")) {
-        const hex = body[1] === "x" || body[1] === "X";
-        const code = Number.parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10);
-        if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) {
-          return raw;
-        }
-        try {
-          return String.fromCodePoint(code);
-        } catch {
-          return raw;
-        }
-      }
-      const named = HTML_ENTITY_MAP[body];
-      return named === undefined ? raw : named;
-    }
+    (raw, body: string) => decodeEntity(raw, body, HTML_ENTITY_MAP)
+  );
+}
+
+export function decodeWebHtmlEntities(input: string): string {
+  return input.replace(
+    /&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,
+    (raw, body: string) => decodeEntity(raw, body.toLowerCase(), WEB_HTML_ENTITY_MAP)
   );
 }
 
