@@ -435,12 +435,7 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
     expect(host.querySelector<HTMLElement>('[data-settings-item="extra-playback-rates"]')!.hidden).toBe(true);
     const ytEnhancedSubRow = host.querySelector<HTMLElement>('[data-settings-item="enhanced-player-subtitles"]')!;
     expect(ytEnhancedSubRow.hidden).toBe(false);
-    expect(ytEnhancedSubRow.querySelector(".biliscript-toggle-text")?.textContent?.trim()).toBe(
-      "增强播放器字幕与实时翻译入口"
-    );
-    expect(host.querySelector<HTMLInputElement>("#enableEnhancedPlayerSubtitles")?.getAttribute("aria-label")).toBe(
-      "增强播放器字幕与实时翻译入口"
-    );
+    expect(ytEnhancedSubRow.textContent?.trim()).toBe("字幕与实时翻译");
 
     expect(host.querySelector<HTMLElement>("#autoOpenReader")!.closest<HTMLElement>(".biliscript-toggle-row")!.hidden).toBe(false);
     expect(document.getElementById("openSubtitleSettingsBtn")!.hidden).toBe(false);
@@ -533,9 +528,7 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
     expect(host.querySelector<HTMLElement>('[data-settings-item="extra-playback-rates"]')!.hidden).toBe(false);
     const biliEnhancedSubRow = host.querySelector<HTMLElement>('[data-settings-item="enhanced-player-subtitles"]')!;
     expect(biliEnhancedSubRow.hidden).toBe(false);
-    expect(biliEnhancedSubRow.querySelector(".biliscript-toggle-text")?.textContent?.trim()).toBe(
-      "增强播放器字幕与实时翻译入口"
-    );
+    expect(biliEnhancedSubRow.textContent?.trim()).toBe("字幕与实时翻译");
   });
 });
 

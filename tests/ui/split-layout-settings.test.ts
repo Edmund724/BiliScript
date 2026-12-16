@@ -259,11 +259,10 @@ describe("「在视频页显示文摘按钮」设置开关（Chromium 与 Firefo
     const row = toggle.closest<HTMLElement>(".biliscript-toggle-row");
 
     expect(row?.hidden).toBe(false);
-    expect(row?.querySelector(".biliscript-toggle-text")?.textContent).toBe("在视频页显示文摘按钮");
+    expect(row?.textContent?.trim()).toBe("文摘");
     expect(toggle.checked).toBe(true);
 
-    toggle.checked = false;
-    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+    row!.click();
 
     await waitForFast(() => {
       expect(

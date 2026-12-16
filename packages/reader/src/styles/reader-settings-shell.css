@@ -383,6 +383,48 @@
     gap: var(--bs-gap-related);
   }
 
+  .biliscript-setting-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--bs-gap-related);
+  }
+
+  .biliscript-setting-chip:not([hidden]) {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 32px;
+    padding: 0 18px;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-pill);
+    font-size: var(--biliscript-font-size-base);
+    color: var(--biliscript-reader-text);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .biliscript-setting-chip:not(:has(:checked)) > svg {
+    display: none;
+  }
+
+  .biliscript-setting-chip:has(:checked) {
+    padding-inline: 9px;
+    color: var(--biliscript-reader-accent);
+    background: var(--biliscript-reader-accent-soft);
+    border-color: transparent;
+  }
+
+  .biliscript-setting-chip:has(:focus-visible) {
+    outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
+    outline-offset: 2px;
+  }
+
+  .biliscript-setting-chip:has(:disabled) {
+    cursor: not-allowed;
+  }
+
   .biliscript-toggle-row.is-disabled,
   .biliscript-set-row.is-disabled {
     opacity: 0.5;

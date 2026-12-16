@@ -15,16 +15,11 @@ const TOGGLE_IDS = [
   "overviewAiQuotes",
   "summaryIncludeComments",
   "summaryIncludeDanmaku",
-  "enablePlayerAiQuickAction",
   "playerAiAutoExportNote",
   "noteIncludeKeyframes",
   "noteIncludeDateInFilename",
   "autoOpenReader",
-  "showVideoPageReaderButton",
   "timestampSeekAutoPlay",
-  "enableExtraPlaybackRates",
-  "enableWatchLaterRemoveButton",
-  "enableEnhancedPlayerSubtitles",
   "includeDateInFilename",
   "includeTimestampInBody",
   "enableDebugLogs",
@@ -32,12 +27,9 @@ const TOGGLE_IDS = [
   "chatInputGlow",
   "reduceTransparency",
   "readerSplitLayout",
-  "showReaderThemeButton",
-  "showReaderDetachButton",
   "liveShareVideoAudio",
   "liveVoicePriority",
   "liveLowBandwidth",
-  "enablePlayerLiveQuickAction",
   "configBackupIncludeSecrets"
 ] as const;
 
@@ -102,7 +94,7 @@ describe("模板壳结构契约", () => {
   it("所有开关行都有 text/input/track/thumb，input 与 track 相邻兄弟", () => {
     const host = document.createElement("div");
     host.innerHTML = buildSettingsHtml();
-    const rows = host.querySelectorAll<HTMLElement>(".biliscript-toggle-row");
+    const rows = host.querySelectorAll<HTMLElement>(".biliscript-set-check.biliscript-toggle-row");
 
     expect(rows).toHaveLength(TOGGLE_IDS.length);
     rows.forEach((row) => {

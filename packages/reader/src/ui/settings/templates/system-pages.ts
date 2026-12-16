@@ -3,6 +3,14 @@ import { renderUiIcon } from "../../icon-registry.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 import { CHEVRON_RIGHT_SVG } from "./shell-and-root.js";
 
+function settingChip(id: string, text: string, item?: string): string {
+  return `<label class="biliscript-toggle-row biliscript-setting-chip"${item ? ` data-settings-item="${item}"` : ""}>
+    <input id="${id}" type="checkbox" class="biliscript-toggle-input" />
+    ${renderUiIcon("check", { size: 14 })}
+    <span>${text}</span>
+  </label>`;
+}
+
 export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplayRowHtml: (
   key: "chatLineHeight" | "chatParagraphSpacing" | "speechVoiceVolume",
   dom: { inputId: string; valueId: string; resetBtnId: string }
@@ -54,20 +62,12 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </label>
           </div>
 
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">右上角显示主题切换按钮</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.showReaderThemeButton}" type="checkbox" class="biliscript-toggle-input" aria-label="右上角显示主题切换按钮" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">右上角显示弹出独立窗口按钮</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.showReaderDetachButton}" type="checkbox" class="biliscript-toggle-input" aria-label="右上角显示弹出独立窗口按钮" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
+          <div class="biliscript-set-row biliscript-set-row-stack" role="group" aria-label="右上角按钮">
+            <span class="biliscript-set-label">右上角按钮</span>
+            <div class="biliscript-setting-chips">
+              ${settingChip(ids.showReaderThemeButton, "主题切换")}
+              ${settingChip(ids.showReaderDetachButton, "独立窗口")}
+            </div>
           </div>
 
           <div id="${ids.readerFontSizeScaleContainer}" class="biliscript-set-row biliscript-slider-row">
@@ -131,14 +131,6 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
           </div>
           <p id="${ids.autoOpenReaderSidePanelHint}" class="biliscript-set-hint" data-settings-item="auto-open-reader-side-panel-hint" hidden>侧边栏模式下新开视频标签页需首次点击或快捷键唤起，同标签页换片与刷新自动保持</p>
 
-          <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="video-page-reader-button">
-            <span class="biliscript-toggle-text">在视频页显示文摘按钮</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.showVideoPageReaderButton}" type="checkbox" class="biliscript-toggle-input" aria-label="在视频页显示文摘按钮" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-
           <div class="biliscript-set-check biliscript-toggle-row">
             <span class="biliscript-toggle-text">点击时间轴跳转后自动播放</span>
             <label class="biliscript-toggle-switch">
@@ -147,40 +139,18 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </label>
           </div>
 
-          <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="extra-playback-rates">
-            <span class="biliscript-toggle-text">增强播放器倍速面板</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.enableExtraPlaybackRates}" type="checkbox" class="biliscript-toggle-input" aria-label="增强播放器倍速面板" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-
-          <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="watchlater-remove-button">
-            <span class="biliscript-toggle-text">在稍后再看播放器显示移除按钮</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.enableWatchLaterRemoveButton}" type="checkbox" class="biliscript-toggle-input" aria-label="在稍后再看播放器显示移除按钮" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-
-          <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="enhanced-player-subtitles">
-            <span class="biliscript-toggle-text">增强播放器字幕与实时翻译入口</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.enableEnhancedPlayerSubtitles}" type="checkbox" class="biliscript-toggle-input" aria-label="增强播放器字幕与实时翻译入口" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-
-          <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="player-ai-quick-action">
-            <span class="biliscript-toggle-text">在视频播放器显示 AI 按钮</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.enablePlayerAiQuickAction}" type="checkbox" class="biliscript-toggle-input" aria-label="在视频播放器显示 AI 按钮" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
+          <div class="biliscript-set-row biliscript-set-row-stack" role="group" aria-label="显示按钮">
+            <span class="biliscript-set-label">显示按钮</span>
+            <div class="biliscript-setting-chips">
+              ${settingChip(ids.showVideoPageReaderButton, "文摘", "video-page-reader-button")}
+              ${settingChip(ids.enablePlayerAiQuickAction, "AI", "player-ai-quick-action")}
+              ${settingChip(ids.enablePlayerLiveQuickAction, "伴看", "player-live-quick-action")}
+              ${settingChip(ids.enableWatchLaterRemoveButton, "稍后再看移除", "watchlater-remove-button")}
+            </div>
           </div>
 
           <div class="biliscript-set-row" data-settings-item="player-ai-action-mode">
-            <label class="biliscript-set-label" for="${ids.playerAiActionMode}">点击动作</label>
+            <label class="biliscript-set-label" for="${ids.playerAiActionMode}">AI 按钮点击动作</label>
             <select id="${ids.playerAiActionMode}" class="biliscript-set-select">
               <option value="summary">当场总结</option>
               <option value="note">生成视频笔记</option>
@@ -195,12 +165,12 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             placeholder="例如：整理这期视频的内容，输出结构化总结。"
           ></textarea>
 
-          <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="player-live-quick-action">
-            <span class="biliscript-toggle-text">在视频播放器显示伴看按钮</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.enablePlayerLiveQuickAction}" type="checkbox" class="biliscript-toggle-input" aria-label="在视频播放器显示伴看按钮" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
+          <div class="biliscript-set-row biliscript-set-row-stack" role="group" aria-label="播放器增强">
+            <span class="biliscript-set-label">播放器增强</span>
+            <div class="biliscript-setting-chips">
+              ${settingChip(ids.enableExtraPlaybackRates, "倍速面板", "extra-playback-rates")}
+              ${settingChip(ids.enableEnhancedPlayerSubtitles, "字幕与实时翻译", "enhanced-player-subtitles")}
+            </div>
           </div>
         </div>
         <p id="${ids.enablePlayerLiveQuickActionHint}" class="biliscript-set-hint" data-settings-item="player-live-quick-action-hint" hidden>配妥并启用实时伴看平台后生效</p>
