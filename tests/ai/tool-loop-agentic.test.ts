@@ -143,6 +143,83 @@ function makeCounterTool(
   return { descriptor, executeSpy };
 }
 
+function batchRound(...names: string[]): string[] {
+  const calls = names.map((name, index) => ({
+    index,
+    id: `call_${index}`,
+    type: "function",
+    function: { name, arguments: JSON.stringify({ query: `q${index}` }) }
+  }));
+  return [sseData({ tool_calls: calls }), sseData({}, "tool_calls")];
+}
+
+describe("同一跳中的只读工具", () => {
+  it("并行搜索按调用顺序回填引用与回执，超限软拦截，审批前后保持串行", async () => {
+    const { calls, fetchImpl } = createScriptedFetch([
+      batchRound("web_search", "web_search", "web_search", "save", "fetch_hot_comments")
+    ]);
+    const { descriptor } = makeCounterTool("save", { requiresApproval: true });
+    const order: string[] = [];
+    const statuses: string[] = [];
+    const onToolTurn = vi.fn();
+    await runToolLoop(makeBaseInput(fetchImpl, {
+      requestProfile: { includeWebSearchTool: true },
+      maxToolCalls: 2,
+      executeSearch: vi.fn<RunToolLoopInput["executeSearch"]>()
+        .mockImplementationOnce(async () => {
+          await Promise.resolve();
+          order.push("first");
+          return { results: [{ title: "甲", url: "https://a.example", snippet: "甲" }], platform: "test" };
+        })
+        .mockImplementationOnce(async () => {
+          order.push("second");
+          return { results: [{ title: "乙", url: "https://b.example", snippet: "乙" }], platform: "test" };
+        }),
+      extraTools: [descriptor],
+      requestApproval: async () => {
+        order.push("approve");
+        return "allow";
+      },
+      fetchHotComments: async () => {
+        order.push("comments");
+        return [];
+      },
+      onToolStatus: (event) => statuses.push(`${event.status}:${event.query}`),
+      onToolTurn
+    }));
+
+    expect(order).toEqual(["second", "first", "approve", "comments"]);
+    expect(statuses).toEqual(["searching:q0", "searching:q1", "done:q0", "done:q1"]);
+    const receipts = calls[1].messages.filter((message) => message.role === "tool");
+    expect(receipts.map((message) => message.tool_call_id)).toEqual(["call_0", "call_1", "call_2", "call_3", "call_4"]);
+    expect(receipts[0].content).toContain("甲");
+    expect(receipts[1].content).toContain("乙");
+    expect(receipts[2].content).toContain("上限");
+    expect(onToolTurn.mock.calls[0][0].slice(1)).toEqual(receipts);
+  });
+
+  it("中止后忽略未响应取消的网络结果，不回填工具消息或继续下一跳", async () => {
+    const { calls, fetchImpl } = createScriptedFetch([batchRound("web_search", "web_search")]);
+    const controller = new AbortController();
+    const statuses: string[] = [];
+    const onToolTurn = vi.fn();
+    const run = runToolLoop(makeBaseInput(fetchImpl, {
+      requestProfile: { includeWebSearchTool: true, signal: controller.signal },
+      executeSearch: async () => {
+        await Promise.resolve();
+        controller.abort();
+        return { results: [], platform: "test" };
+      },
+      onToolStatus: (event) => statuses.push(event.status),
+      onToolTurn
+    }));
+    await expect(run).rejects.toMatchObject({ aborted: true });
+    expect(statuses).toEqual(["searching", "searching"]);
+    expect(onToolTurn).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe("工具注册表与 8 跳工具循环不变量", () => {
   it("默认 8 跳上限允许连续 8 跳工具执行，且全部请求体 tools 与顶层 system 逐字节一致", async () => {
     expect(MAX_TOOL_LOOP_HOPS).toBe(8);

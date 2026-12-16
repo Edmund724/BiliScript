@@ -1,7 +1,7 @@
 import { formatClock, parseClock, shouldUseHoursForRange } from "../shared/clock-text.js";
 import type { SubtitleBodyItem } from "../shared/video-dto.js";
 import type { ChatToolDefinition } from "./protocol-adapter.js";
-import type { ToolDescriptor, ToolExecutionContext } from "./tool-registry.js";
+import { parseToolArgumentsObject, type ToolDescriptor, type ToolExecutionContext } from "./tool-registry.js";
 
 export const READ_TRANSCRIPT_RANGE_TOOL_NAME = "read_transcript_range";
 export const MAX_TRANSCRIPT_RANGE_CALLS_PER_TURN = 2;
@@ -75,10 +75,6 @@ interface NormalizedTranscriptLine {
   content: string;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function formatClockRangePart(seconds: number, withHours: boolean): string {
   const formatted = formatClock(seconds, { hours: withHours ? "always" : "never" });
   if (!withHours && formatted.includes(":")) {
@@ -123,13 +119,11 @@ export function parseTranscriptRangeTime(value: unknown): number | null {
 }
 
 export function parseTranscriptRangeArgs(rawArguments: string): ParsedTranscriptRangeArgs {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(String(rawArguments ?? ""));
-  } catch {
-    throw new Error("逐字稿区间精读参数必须是合法 JSON 对象");
-  }
-  if (!isPlainRecord(parsed)) {
+  return validateTranscriptRangeArgs(parseToolArgumentsObject(rawArguments));
+}
+
+function validateTranscriptRangeArgs(parsed: Record<string, unknown> | null): ParsedTranscriptRangeArgs {
+  if (!parsed) {
     throw new Error("逐字稿区间精读参数必须是合法 JSON 对象");
   }
   const from = parseTranscriptRangeTime(parsed.from);
@@ -343,7 +337,7 @@ export function createReadTranscriptRangeToolDescriptor<TStatus = TranscriptRang
       }
       let parsed: ParsedTranscriptRangeArgs;
       try {
-        parsed = parseTranscriptRangeArgs(ctx.rawArguments);
+        parsed = validateTranscriptRangeArgs(ctx.parsedArgs);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return {

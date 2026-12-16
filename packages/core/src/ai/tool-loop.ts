@@ -5,7 +5,6 @@ import {
   type ChatCompletionResult,
   type ChatCompletionStreamResult
 } from "./completion.js";
-import { parseToolArgs } from "./adapters/openai.js";
 import {
   resolveAdapter,
   type ChatToolDefinition,
@@ -17,7 +16,7 @@ import {
   executeDeepSeekNativeSearch,
   resolveNativeWebSearchPlan
 } from "./native-web-search.js";
-import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, StreamChatEvent } from "./types.js";
+import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, ChatToolCall, StreamChatEvent } from "./types.js";
 import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "../shared/error-helpers.js";
 import { isOverflowError } from "./output-budget.js";
 import { isAgenticMediaProcessingUnsupportedError } from "./youtube-native-video.js";
@@ -132,10 +131,6 @@ export interface ParsedHistoricalFrameArgs {
   detail: VideoFrameDetail;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function readUnknownErrorMessage(error: unknown): string {
   if (error instanceof Error) {
     return error.message;
@@ -147,33 +142,27 @@ function readUnknownErrorMessage(error: unknown): string {
 }
 
 export function parseCurrentFrameArgs(rawArguments: string): ParsedCurrentFrameArgs {
-  const trimmed = String(rawArguments ?? "").trim();
-  if (!trimmed) {
+  return validateCurrentFrameArgs(rawArguments, parseToolArgumentsObject(rawArguments));
+}
+
+function validateCurrentFrameArgs(rawArguments: string, parsed: Record<string, unknown> | null): ParsedCurrentFrameArgs {
+  if (!rawArguments?.trim()) {
     return { detail: "low" };
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    throw new Error("当前帧截帧参数必须是合法 JSON 对象");
-  }
-  if (!isPlainObject(parsed)) {
+  if (!parsed) {
     throw new Error("当前帧截帧参数必须是合法 JSON 对象");
   }
   return { detail: parseVideoFrameDetail(parsed.detail) };
 }
 
 export function parseHistoricalFrameArgs(rawArguments: string): ParsedHistoricalFrameArgs {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawArguments);
-  } catch {
+  return validateHistoricalFrameArgs(parseToolArgumentsObject(rawArguments));
+}
+
+function validateHistoricalFrameArgs(record: Record<string, unknown> | null): ParsedHistoricalFrameArgs {
+  if (!record) {
     throw new Error("历史截帧参数必须是合法 JSON 对象");
   }
-  if (!isPlainObject(parsed)) {
-    throw new Error("历史截帧参数必须是合法 JSON 对象");
-  }
-  const record = parsed;
   const detail = parseVideoFrameDetail(record.detail);
   if (record.times !== undefined) {
     if (!Array.isArray(record.times) || record.times.length === 0) {
@@ -693,7 +682,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       let planned: ExpandFrameTargetsResult | undefined;
       let requestSpec: HistoricalFrameRequestSpec | undefined;
       if (isHistoricalFrame) {
-        parsedHistorical = parseHistoricalFrameArgs(ctx.rawArguments);
+        parsedHistorical = validateHistoricalFrameArgs(ctx.parsedArgs);
         requestSpec = {
           times: parsedHistorical.times,
           spanSeconds: parsedHistorical.spanSeconds,
@@ -714,7 +703,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
           ...(parsedHistorical.spanSeconds > 0 ? { spanSeconds: parsedHistorical.spanSeconds } : {})
         });
       } else {
-        parsedCurrent = parseCurrentFrameArgs(ctx.rawArguments);
+        parsedCurrent = validateCurrentFrameArgs(ctx.rawArguments, ctx.parsedArgs);
       }
       frameCallsUsed += 1;
       const requestedDetail: VideoFrameDetail = parsedHistorical?.detail ?? parsedCurrent?.detail ?? "low";
@@ -843,6 +832,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     name: toolDefinition.function.name,
     definition: toolDefinition,
     unavailableActionLabel: "联网",
+    parallelRead: true,
     async execute(ctx) {
       if (!includeWebSearchTool) {
         return { content: "本轮未启用联网搜索，请基于已有内容作答。" };
@@ -851,7 +841,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         return { content: `本轮的搜索次数已达上限（${maxToolCalls} 次），请基于已有搜索结果作答。` };
       }
       toolCallCount += 1;
-      const query = parseToolArgs(ctx.rawArguments).query;
+      const query = typeof ctx.parsedArgs?.query === "string" ? ctx.parsedArgs.query : ctx.rawArguments;
       ctx.emitStatus({ status: "searching", query, callId: ctx.call.id });
       try {
         const outcome = await runEffectiveSearch(query);
@@ -906,6 +896,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       name: FETCH_HOT_COMMENTS_TOOL_NAME,
       definition: FETCH_HOT_COMMENTS_TOOL,
       unavailableActionLabel: "获取评论",
+      parallelRead: true,
       async execute(ctx) {
         if (hotCommentsUsed) {
           return { content: "本轮已获取过视频热门评论，请基于已有评论内容作答。" };
@@ -940,6 +931,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       name: FETCH_DANMAKU_SUMMARY_TOOL_NAME,
       definition: FETCH_DANMAKU_SUMMARY_TOOL,
       unavailableActionLabel: "获取弹幕",
+      parallelRead: true,
       async execute(ctx) {
         if (danmakuUsed) {
           return { content: "本轮已获取过视频弹幕摘要，请基于已有弹幕内容作答。" };
@@ -1072,6 +1064,111 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       return "本轮未启用联网搜索，请基于已有内容作答。";
     }
     return `当前未启用工具「${toolName}」，请仅使用已声明的工具或直接基于已有信息作答。`;
+  };
+
+  const groupCalls = (calls: readonly ChatToolCall[]): ChatToolCall[][] => {
+    const groups: ChatToolCall[][] = [];
+    let reads: ChatToolCall[] | undefined;
+    for (const call of calls) {
+      const descriptor = registry.get(call.function.name);
+      if (!descriptor?.parallelRead || descriptor.requiresApproval || descriptor.resolveApproval) {
+        reads = undefined;
+        groups.push([call]);
+        continue;
+      }
+      if (!reads) {
+        reads = [];
+        groups.push(reads);
+      }
+      reads.push(call);
+    }
+    return groups;
+  };
+
+  const executeCall = async (call: ChatToolCall, deferred?: Array<() => void>): Promise<ToolExecutionOutcome> => {
+    if (signal?.aborted) {
+      throw makeAbortedError();
+    }
+    const descriptor = registry.get(call.function.name);
+    if (!descriptor) {
+      return { content: resolveDisabledToolMessage(call.function.name) };
+    }
+    const rawArguments = call.function.arguments;
+    const parsedArgs = parseToolArgumentsObject(rawArguments);
+    const approvalPrompt = resolveDescriptorApprovalPrompt(descriptor, {
+      call,
+      rawArguments,
+      parsedArgs
+    });
+    if (approvalPrompt) {
+      const approvalKey = (approvalPrompt.approvalKey || approvalPrompt.toolName || descriptor.name).trim();
+      if (!approvedKeys.has(approvalKey)) {
+        if (!requestApproval) {
+          return { content: `工具「${descriptor.name}」需要用户确认，但当前环境不支持交互式审批，已拒绝执行。` };
+        }
+        const request: ToolApprovalRequest = {
+          requestId: `tool-approval-${call.id || descriptor.name}-${++approvalSeq}`,
+          callId: call.id,
+          toolName: approvalPrompt.toolName,
+          approvalKey,
+          title: approvalPrompt.title,
+          summary: approvalPrompt.summary,
+          ...(approvalPrompt.detail !== undefined ? { detail: approvalPrompt.detail } : {}),
+          ...(approvalPrompt.argsPreview !== undefined ? { argsPreview: approvalPrompt.argsPreview } : {}),
+          ...(approvalPrompt.riskLevel !== undefined ? { riskLevel: approvalPrompt.riskLevel } : {})
+        };
+        onApprovalPause?.();
+        let decision: ToolApprovalDecision;
+        try {
+          decision = await requestApproval(request, signal);
+        } catch (error) {
+          if (isAbortedMarkerError(error) || isAbortNamedError(error) || signal?.aborted) {
+            throw error;
+          }
+          const reason = readUnknownErrorMessage(error);
+          return { content: `工具「${descriptor.name}」审批未完成（${reason}），已取消执行。` };
+        } finally {
+          if (!signal?.aborted) {
+            onApprovalResume?.();
+          }
+        }
+        if (signal?.aborted) {
+          throw makeAbortedError();
+        }
+        if (decision === "deny") {
+          return { content: formatToolDeniedContent(request) };
+        }
+        if (decision === "allow-session") {
+          approvedKeys.add(approvalKey);
+        }
+      }
+    }
+
+    const emitNotice = (text: string) => {
+      if (deferred) deferred.push(() => onNotice?.(text));
+      else onNotice?.(text);
+    };
+    try {
+      return await descriptor.execute({
+        call,
+        rawArguments,
+        parsedArgs,
+        ...(signal !== undefined ? { signal } : {}),
+        hopIndex: hopsUsed,
+        emitStatus: (payload) => {
+          if (deferred && payload.status !== "searching") deferred.push(() => onToolStatus?.(payload));
+          else onToolStatus?.(payload);
+        },
+        emitNotice
+      });
+    } catch (error) {
+      if (isAbortedMarkerError(error) || isAbortNamedError(error) || signal?.aborted) {
+        throw error;
+      }
+      const content = `工具「${descriptor.name}」执行失败：${readUnknownErrorMessage(error)}`;
+      emitNotice(content);
+      return { content };
+    }
   };
 
   let strippedThinkingForTurn = false;
@@ -1213,95 +1310,17 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       }
     } else {
       hopsUsed += 1;
-      for (const call of toolCalls) {
+      for (const group of groupCalls(toolCalls)) {
+        const results = await Promise.all(group.map(async (call) => {
+          const deferred: Array<() => void> = [];
+          const outcome = await executeCall(call, group.length > 1 ? deferred : undefined);
+          return { call, outcome, deferred };
+        }));
         if (signal?.aborted) {
           throw makeAbortedError();
         }
-        const descriptor = registry.get(call.function.name);
-        if (!descriptor) {
-          toolMessages.push({
-            role: "tool",
-            tool_call_id: call.id,
-            content: resolveDisabledToolMessage(call.function.name)
-          });
-          continue;
-        }
-        const rawArguments = call.function.arguments;
-        const parsedArgs = parseToolArgumentsObject(rawArguments);
-        const approvalPrompt = resolveDescriptorApprovalPrompt(descriptor, {
-          call,
-          rawArguments,
-          parsedArgs
-        });
-        if (approvalPrompt) {
-          const approvalKey = (approvalPrompt.approvalKey || approvalPrompt.toolName || descriptor.name).trim();
-          if (!approvedKeys.has(approvalKey)) {
-            if (!requestApproval) {
-              toolMessages.push({
-                role: "tool",
-                tool_call_id: call.id,
-                content: `工具「${descriptor.name}」需要用户确认，但当前环境不支持交互式审批，已拒绝执行。`
-              });
-              continue;
-            }
-            const request: ToolApprovalRequest = {
-              requestId: `tool-approval-${call.id || descriptor.name}-${++approvalSeq}`,
-              callId: call.id,
-              toolName: approvalPrompt.toolName,
-              approvalKey,
-              title: approvalPrompt.title,
-              summary: approvalPrompt.summary,
-              ...(approvalPrompt.detail !== undefined ? { detail: approvalPrompt.detail } : {}),
-              ...(approvalPrompt.argsPreview !== undefined ? { argsPreview: approvalPrompt.argsPreview } : {}),
-              ...(approvalPrompt.riskLevel !== undefined ? { riskLevel: approvalPrompt.riskLevel } : {})
-            };
-            onApprovalPause?.();
-            let decision: ToolApprovalDecision;
-            try {
-              decision = await requestApproval(request, signal);
-            } catch (error) {
-              if (isAbortedMarkerError(error) || isAbortNamedError(error) || signal?.aborted) {
-                throw error;
-              }
-              const reason = readUnknownErrorMessage(error);
-              toolMessages.push({
-                role: "tool",
-                tool_call_id: call.id,
-                content: `工具「${descriptor.name}」审批未完成（${reason}），已取消执行。`
-              });
-              continue;
-            } finally {
-              if (!signal?.aborted) {
-                onApprovalResume?.();
-              }
-            }
-            if (signal?.aborted) {
-              throw makeAbortedError();
-            }
-            if (decision === "deny") {
-              toolMessages.push({
-                role: "tool",
-                tool_call_id: call.id,
-                content: formatToolDeniedContent(request)
-              });
-              continue;
-            }
-            if (decision === "allow-session") {
-              approvedKeys.add(approvalKey);
-            }
-          }
-        }
-
-        try {
-          const outcome = await descriptor.execute({
-            call,
-            rawArguments,
-            parsedArgs,
-            ...(signal !== undefined ? { signal } : {}),
-            hopIndex: hopsUsed,
-            emitStatus: (payload) => onToolStatus?.(payload),
-            emitNotice: (text) => onNotice?.(text)
-          });
+        for (const { call, outcome, deferred } of results) {
+          for (const publish of deferred) publish();
           const msgIndex = toolMessages.length;
           toolMessages.push({
             role: "tool",
@@ -1314,17 +1333,6 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
           if (outcome.extraMessages?.length) {
             extraMessages.push(...outcome.extraMessages);
           }
-        } catch (error) {
-          if (isAbortedMarkerError(error) || isAbortNamedError(error) || signal?.aborted) {
-            throw error;
-          }
-          const reason = readUnknownErrorMessage(error);
-          toolMessages.push({
-            role: "tool",
-            tool_call_id: call.id,
-            content: `工具「${descriptor.name}」执行失败：${reason}`
-          });
-          onNotice?.(`工具「${descriptor.name}」执行失败：${reason}`);
         }
       }
     }

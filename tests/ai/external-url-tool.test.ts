@@ -282,6 +282,24 @@ describe("免权限公开技术源结构化提取（GitHub 与 arXiv）", () => 
     expect(prRes.content).toContain("[modified] src/engine.ts (+12/-3)");
   });
 
+  it("arXiv 元信息无效时立即取消在途 HTML 请求", async () => {
+    const cancelled = vi.fn();
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(makeTextResponse("<feed/>", "application/atom+xml"))
+      .mockImplementationOnce((_url, init) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          cancelled();
+          reject(init.signal?.reason);
+        });
+      }));
+
+    await expect(readExternalUrl(
+      { url: "https://arxiv.org/abs/1706.03762", offset: 0, maxChars: EXTERNAL_URL_MAX_CHARS },
+      { fetchImpl }
+    )).rejects.toThrow("未找到 arXiv 论文");
+    expect(cancelled).toHaveBeenCalledOnce();
+  });
+
   it("arXiv 论文优先提取 Atom 元信息、摘要与公开 HTML 正文；无 HTML 时回退元信息与摘要并标注范围", async () => {
     const atomXml = `<?xml version="1.0" encoding="UTF-8"?>
       <feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
@@ -305,10 +323,13 @@ describe("免权限公开技术源结构化提取（GitHub 与 arXiv）", () => 
         makeTextResponse(longArticleHtml, "text/html; charset=utf-8")
     });
 
-    const fullRes = await readExternalUrl(
+    const pendingFull = readExternalUrl(
       { url: "https://arxiv.org/abs/1706.03762", offset: 0, maxChars: EXTERNAL_URL_MAX_CHARS },
       { fetchImpl: fetchWithHtml }
     );
+    const concurrentRequests = vi.mocked(fetchWithHtml).mock.calls.length;
+    const fullRes = await pendingFull;
+    expect(concurrentRequests).toBe(2);
     expect(fullRes.via).toBe("arxiv");
     expect(fullRes.title).toBe("arXiv:1706.03762 Attention Is All You Need");
     expect(fullRes.content).toContain("Ashish Vaswani, Noam Shazeer");

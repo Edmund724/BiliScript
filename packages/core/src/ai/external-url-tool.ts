@@ -13,7 +13,7 @@ import {
   type ExternalUrlFetchVia
 } from "../shared/external-content.js";
 import type { ChatToolDefinition } from "./protocol-adapter.js";
-import type { ToolDescriptor, ToolExecutionContext } from "./tool-registry.js";
+import { parseToolArgumentsObject, type ToolDescriptor, type ToolExecutionContext } from "./tool-registry.js";
 
 export {
   escapeExternalContentAttr,
@@ -468,13 +468,11 @@ export function sanitizeRepoSubpath(rawPath: string): string {
 }
 
 export function parseExternalUrlArgs(rawArguments: string): ParsedExternalUrlArgs {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(String(rawArguments ?? ""));
-  } catch {
-    throw new Error("外链读取参数必须是合法 JSON 对象");
-  }
-  if (!isPlainRecord(parsed)) {
+  return validateExternalUrlArgs(parseToolArgumentsObject(rawArguments));
+}
+
+function validateExternalUrlArgs(parsed: Record<string, unknown> | null): ParsedExternalUrlArgs {
+  if (!parsed) {
     throw new Error("外链读取参数必须是合法 JSON 对象");
   }
   const rawUrl = typeof parsed.url === "string" ? parsed.url.trim() : "";
@@ -1468,45 +1466,50 @@ async function extractArxivDocument(
   const atomUrl = `https://export.arxiv.org/api/query?id_list=${encodeURIComponent(route.paperId)}`;
   const htmlUrl = route.preferredHtmlUrl || `https://arxiv.org/html/${route.paperId}`;
   const absUrl = `https://arxiv.org/abs/${route.paperId}`;
-  const transport: DirectFetchTransport = {
+  const controller = new AbortController();
+  const transport = {
     ...(opts.http !== undefined ? { http: opts.http } : {}),
-    ...(opts.fetchImpl !== undefined ? { fetchImpl: opts.fetchImpl } : {})
+    ...(opts.fetchImpl !== undefined ? { fetchImpl: opts.fetchImpl } : {}),
+    signal: opts.signal ? AbortSignal.any([opts.signal, controller.signal]) : controller.signal,
+    timeoutMs: opts.timeoutMs
   };
 
-  const atomRes = await fetchDirectText(atomUrl, {
-    ...transport,
-    headers: { Accept: "application/atom+xml, application/xml, text/xml" },
-    ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
-    timeoutMs: opts.timeoutMs
-  });
-  if (!atomRes.ok) {
-    throw new Error(`查询 arXiv 论文元信息失败（HTTP ${atomRes.status}）`);
-  }
-  const entry = parseArxivAtomXml(atomRes.text);
-  if (!entry) {
-    throw new Error(`未找到 arXiv 论文 ${route.paperId}`);
-  }
-
-  let htmlFullText = "";
-  try {
-    const htmlRes = await fetchDirectText(htmlUrl, {
+  const readEntry = async () => {
+    const atomRes = await fetchDirectText(atomUrl, {
       ...transport,
-      headers: { Accept: "text/html,application/xhtml+xml" },
-      ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
-      timeoutMs: opts.timeoutMs
+      headers: { Accept: "application/atom+xml, application/xml, text/xml" }
     });
-    if (htmlRes.ok && /html/i.test(htmlRes.contentType || "text/html")) {
-      const extracted = extractReadableHtmlText(htmlRes.text);
-      if (extracted.text.length >= 200) {
-        htmlFullText = extracted.text;
+    if (!atomRes.ok) {
+      throw new Error(`查询 arXiv 论文元信息失败（HTTP ${atomRes.status}）`);
+    }
+    const entry = parseArxivAtomXml(atomRes.text);
+    if (!entry) {
+      throw new Error(`未找到 arXiv 论文 ${route.paperId}`);
+    }
+    return entry;
+  };
+
+  const readHtml = async (): Promise<string> => {
+    try {
+      const htmlRes = await fetchDirectText(htmlUrl, {
+        ...transport,
+        headers: { Accept: "text/html,application/xhtml+xml" }
+      });
+      if (htmlRes.ok && /html/i.test(htmlRes.contentType || "text/html")) {
+        const extracted = extractReadableHtmlText(htmlRes.text);
+        if (extracted.text.length >= 200) return extracted.text;
+      }
+    } catch (error) {
+      if (isAbortedMarkerError(error) || isAbortNamedError(error) || opts.signal?.aborted) {
+        throw error;
       }
     }
-  } catch (error) {
-    if (isAbortedMarkerError(error) || isAbortNamedError(error) || opts.signal?.aborted) {
-      throw error;
-    }
-  }
+    return "";
+  };
 
+  const [entry, directText] = await Promise.all([readEntry(), readHtml()]).finally(() => controller.abort());
+  opts.signal?.throwIfAborted();
+  let htmlFullText = directText;
   if (!htmlFullText && opts.bridgeClient) {
     try {
       const bridged = await opts.bridgeClient.fetchExternalWebPage(
@@ -1937,6 +1940,7 @@ export function createReadExternalUrlToolDescriptor<TStatus = ExternalUrlToolSta
     definition: READ_EXTERNAL_URL_TOOL,
     unavailableActionLabel: "读取外链",
     requiresApproval: false,
+    parallelRead: true,
     async execute(ctx: ToolExecutionContext<TStatus>) {
       if (callsUsed >= maxCalls) {
         return {
@@ -1947,7 +1951,7 @@ export function createReadExternalUrlToolDescriptor<TStatus = ExternalUrlToolSta
       let parsed: ParsedExternalUrlArgs;
       let validatedUrl: URL;
       try {
-        parsed = parseExternalUrlArgs(ctx.rawArguments);
+        parsed = validateExternalUrlArgs(ctx.parsedArgs);
         validatedUrl = validatePublicExternalUrl(parsed.url);
       } catch (error) {
         return {

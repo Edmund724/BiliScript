@@ -61,6 +61,7 @@ export interface ToolDescriptor<TStatus = unknown> {
   readonly definition: ChatToolDefinition;
   readonly unavailableActionLabel?: string;
   readonly requiresApproval?: boolean;
+  readonly parallelRead?: true;
   readonly defaultApprovalTitle?: string;
   readonly defaultApprovalSummary?: string;
   readonly approvalRiskLevel?: ToolApprovalRiskLevel;
