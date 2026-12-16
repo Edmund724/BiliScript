@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
-const SITES = ["packages/core/src/ai/thinking-profiles.ts", "scripts/build.js"];
+const SITES = ["packages/core/src/shared/escape-regexp.ts", "scripts/build.js"];
 
 function read(rel: string): string {
   return readFileSync(join(ROOT, rel), "utf8");
@@ -31,8 +31,8 @@ describe("escapeRegExp 双份实现同步守卫", () => {
     }
   });
 
-  it("extension 侧与 build 脚本侧实现逐字一致", () => {
-    const [extensionBody, buildBody] = SITES.map(normalizedBody);
-    expect(buildBody).toBe(extensionBody);
+  it("核心与构建脚本使用相同的转义规则", () => {
+    const [coreBody, buildBody] = SITES.map(normalizedBody);
+    expect(buildBody).toBe(coreBody);
   });
 });

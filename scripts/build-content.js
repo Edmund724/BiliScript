@@ -690,6 +690,7 @@ const DUAL_INSTANCE_ALLOWLIST = [
   { source: "@biliscript/reader/shared/site.ts", mutable: false },
   { source: "@biliscript/core/shared/site.ts", mutable: false },
   { source: "@biliscript/core/shared/typed-event-bus.ts", mutable: false },
+  { source: "shared/disposable-context.ts", mutable: false },
   { source: "subtitle/subtitle-in-hand.ts", mutable: false },
   { source: "subtitle/kick-subtitle-fetch.ts", mutable: false },
 ];

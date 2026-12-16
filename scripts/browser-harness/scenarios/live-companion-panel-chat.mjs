@@ -47,7 +47,7 @@ const bundledOverlay = await build({
 });
 const liveOverlaySource = bundledOverlay.outputFiles[0].text;
 
-const browser = await launchBrowser({ autoplay: true, muted: true });
+const browser = await launchBrowser({ autoplay: true, muted: true, loadExtension: false });
 const page = await attachPage(browser);
 
 try {
@@ -208,11 +208,13 @@ try {
     frameId: page.target.id,
     html
   });
+  await page.cdp.send("Page.bringToFront");
   await page.cdp.evaluate(liveOverlaySource);
 
   await page.cdp.evaluate(`(() => {
     let liveState = "idle";
     let muted = false;
+    let volume = 1;
     const callbacks = {};
 
     const mockLiveController = {
@@ -221,8 +223,9 @@ try {
       toggleMute: () => {
         muted = !muted;
       },
-      getVolume: () => 1,
-      setVolume: () => {},
+      refreshTarget: async () => {},
+      getVolume: () => volume,
+      setVolume: (value) => { volume = value; },
       getSpeed: () => 1,
       setSpeed: () => {},
       isSharingVideoAudio: () => true,
@@ -243,14 +246,22 @@ try {
 
     window.__volumeSyncValues = [];
     window.__liveSettingsTargets = [];
+    window.chrome.runtime = {
+      sendMessage(message, reply) {
+        if (message.type === "save-settings" && message.settings.liveVoiceVolume !== undefined) {
+          window.__volumeSyncValues.push(message.settings.liveVoiceVolume);
+        }
+        reply({ ok: true });
+      }
+    };
     const binding = LiveOverlayModule.createLiveOverlayBinding({
       getPlayerHost: () => document.getElementById("player-container"),
-      getLiveController: () => mockLiveController,
-      onVolumeSync: (volume) => window.__volumeSyncValues.push(volume),
+      createController: (deps) => {
+        Object.assign(callbacks, deps);
+        return mockLiveController;
+      },
       onOpenLiveSettings: (target) => window.__liveSettingsTargets.push(target)
     });
-
-    Object.assign(callbacks, binding.bindControllerCallbacks());
 
     window.__mockLiveController = mockLiveController;
     window.__liveBinding = binding;
@@ -258,13 +269,7 @@ try {
 
     // 播放器伴看快捷按钮点击：已激活则关闭，未激活则开启
     const quickBtn = document.getElementById("biliscript-player-live-quick-action");
-    quickBtn.addEventListener("click", async () => {
-      if (mockLiveController.getState() === "connected") {
-        await mockLiveController.stop();
-      } else {
-        await binding.startOrRestoreCompanion();
-      }
-    });
+    quickBtn.addEventListener("click", () => binding.toggle());
 
     // 文摘面板文本对话
     const input = document.getElementById("biliscript-reading-chat-input");
@@ -317,9 +322,11 @@ try {
 
   async function clickCenter(selector) {
     const info = await getElementMetrics(selector);
-    if (!info) throw new Error("Element not found: " + selector);
+    if (!info || info.width <= 0 || info.height <= 0) throw new Error("点击目标不可见：" + selector);
     const px = Math.round(info.cx);
     const py = Math.round(info.cy);
+    const hit = await page.cdp.evaluate(`document.querySelector(${JSON.stringify(selector)}).contains(document.elementFromPoint(${px}, ${py}))`);
+    if (!hit) throw new Error("点击目标被遮挡：" + selector);
     await page.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py, button: "none", clickCount: 0 });
     await page.cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", buttons: 1, clickCount: 1 });
     await page.cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: px, y: py, button: "left", buttons: 0, clickCount: 1 });
@@ -349,13 +356,13 @@ try {
 
   await clickCenter("#biliscript-player-live-quick-action");
   await waitFor("非全屏首次浮窗展开", async () =>
-    page.cdp.evaluate("Boolean(document.querySelector('#biliscript-fullscreen-live-overlay:not(.is-hidden):not([hidden])'))")
+    page.cdp.evaluate("Boolean(document.querySelector('#biliscript-fullscreen-live-overlay:not(.is-hidden):not([hidden])')) && document.querySelector('.biliscript-fullscreen-live-mini-capsule')?.hidden")
   );
   check("C0-first-connection-expands-overlay", true);
 
   await clickCenter(".live-overlay-min-btn");
   await waitFor("非全屏胶囊就绪", async () =>
-    page.cdp.evaluate("Boolean(document.querySelector('.biliscript-fullscreen-live-mini-capsule:not(.is-hidden):not([hidden])'))")
+    page.cdp.evaluate("Boolean(document.querySelector('.biliscript-fullscreen-live-mini-capsule:not(.is-hidden):not([hidden])')) && document.getElementById('biliscript-fullscreen-live-overlay')?.hidden")
   );
 
   const nonFsCapsuleState = await page.cdp.evaluate(`(() => {
@@ -413,7 +420,7 @@ try {
 
   await pressKey(".biliscript-fullscreen-live-mini-capsule", "Enter", "Enter", 13);
   await waitFor("非全屏浮窗展开", async () =>
-    page.cdp.evaluate("Boolean(document.querySelector('#biliscript-fullscreen-live-overlay:not(.is-hidden):not([hidden])'))")
+    page.cdp.evaluate("Boolean(document.querySelector('#biliscript-fullscreen-live-overlay:not(.is-hidden):not([hidden])')) && document.querySelector('.biliscript-fullscreen-live-mini-capsule')?.hidden")
   );
 
   const nonFsExpandedState = await page.cdp.evaluate(`(() => {
@@ -455,9 +462,9 @@ try {
   const shot2 = path.join(OUT_DIR, "02-expanded-non-fullscreen.png");
   await screenshot(page.cdp, shot2);
 
-  await clickCenter(".live-overlay-audio-btn");
+  await clickCenter(".live-overlay-audio-menu-btn");
   const nativePopoverState = await page.cdp.evaluate(`(() => {
-    const button = document.querySelector('.live-overlay-audio-btn');
+    const button = document.querySelector('.live-overlay-audio-menu-btn');
     const popover = document.querySelector('.live-overlay-audio-popover');
     const status = document.querySelector('.live-overlay-audio-status');
     const share = document.querySelector('.live-overlay-share-switch');
@@ -508,11 +515,15 @@ try {
     volumeCommitState
   );
 
+  const waitForAudioClosed = () => waitFor("音频设置退场", () =>
+    page.cdp.evaluate("document.querySelector('.live-overlay-audio-popover')?.hidden")
+  );
   await pressKey(".live-overlay-volume-slider:not(.live-overlay-speed-slider)", "Escape", "Escape", 27);
+  await waitForAudioClosed();
   const escapeCloseState = await page.cdp.evaluate(`(() => ({
     hidden: document.querySelector('.live-overlay-audio-popover').hidden,
-    expanded: document.querySelector('.live-overlay-audio-btn').getAttribute('aria-expanded'),
-    focusReturned: document.activeElement === document.querySelector('.live-overlay-audio-btn'),
+    expanded: document.querySelector('.live-overlay-audio-menu-btn').getAttribute('aria-expanded'),
+    focusReturned: document.activeElement === document.querySelector('.live-overlay-audio-menu-btn'),
     liveState: window.__mockLiveController.getState()
   }))()`);
   check(
@@ -521,34 +532,37 @@ try {
     escapeCloseState
   );
 
-  await clickCenter(".live-overlay-audio-btn");
-  await clickCenter(".video-placeholder");
+  await clickCenter(".live-overlay-audio-menu-btn");
+  await clickCenter("#biliscript-script-button");
+  await waitForAudioClosed();
   const outsideCloseState = await page.cdp.evaluate(`(() => ({
     hidden: document.querySelector('.live-overlay-audio-popover').hidden,
-    focusReturned: document.activeElement === document.querySelector('.live-overlay-audio-btn'),
+    outsideFocused: document.activeElement === document.querySelector('#biliscript-script-button'),
     liveState: window.__mockLiveController.getState()
   }))()`);
   check(
     "C2f-outside-click-closes-only-popover",
-    outsideCloseState.hidden && outsideCloseState.focusReturned && outsideCloseState.liveState === "connected",
+    outsideCloseState.hidden && outsideCloseState.outsideFocused && outsideCloseState.liveState === "connected",
     outsideCloseState
   );
 
   await page.cdp.evaluate(`(() => {
     document.getElementById('player-container').style.height = '1000px';
     const overlay = document.getElementById('biliscript-fullscreen-live-overlay');
-    overlay.style.top = '850px';
+    overlay.style.top = '930px';
     overlay.style.right = '16px';
     overlay.style.left = 'auto';
   })()`);
-  await clickCenter(".live-overlay-audio-btn");
-  const flippedPopoverState = await page.cdp.evaluate(`(() => {
+  await clickCenter(".live-overlay-audio-menu-btn");
+  const flippedPopoverState = await page.cdp.evaluate(`(async () => {
     const popover = document.querySelector('.live-overlay-audio-popover');
-    const button = document.querySelector('.live-overlay-audio-btn');
+    const button = document.querySelector('.live-overlay-audio-menu-btn');
+    await Promise.allSettled(popover.getAnimations().map((motion) => motion.finished));
     const popoverRect = popover.getBoundingClientRect();
     const buttonRect = button.getBoundingClientRect();
     return {
       placement: popover.dataset.placement,
+      gap: buttonRect.top - popoverRect.bottom,
       flippedAbove: popoverRect.bottom <= buttonRect.top - 6,
       withinViewport: popoverRect.left >= 0 && popoverRect.top >= 0 && popoverRect.right <= innerWidth && popoverRect.bottom <= innerHeight
     };
@@ -558,14 +572,15 @@ try {
     flippedPopoverState.placement === "top" && flippedPopoverState.flippedAbove && flippedPopoverState.withinViewport,
     flippedPopoverState
   );
-  await pressKey(".live-overlay-audio-btn", "Escape", "Escape", 27);
+  await pressKey(".live-overlay-audio-menu-btn", "Escape", "Escape", 27);
+  await waitForAudioClosed();
 
   await page.cdp.evaluate(`(() => {
     document.getElementById('player-container').style.height = '562px';
     document.getElementById('biliscript-fullscreen-live-overlay').style.top = '16px';
     document.querySelector('.live-overlay-audio-popover').showPopover = undefined;
   })()`);
-  await clickCenter(".live-overlay-audio-btn");
+  await clickCenter(".live-overlay-audio-menu-btn");
   const fallbackPopoverState = await page.cdp.evaluate(`(() => {
     const popover = document.querySelector('.live-overlay-audio-popover');
     const rect = popover.getBoundingClientRect();
@@ -790,7 +805,7 @@ try {
 
   await pressKey(".live-overlay-min-btn", "Enter", "Enter", 13);
   await waitFor("全屏胶囊显形", async () =>
-    page.cdp.evaluate("Boolean(document.querySelector('.biliscript-fullscreen-live-mini-capsule:not(.is-hidden):not([hidden])'))")
+    page.cdp.evaluate("Boolean(document.querySelector('.biliscript-fullscreen-live-mini-capsule:not(.is-hidden):not([hidden])')) && document.getElementById('biliscript-fullscreen-live-overlay')?.hidden")
   );
 
   const fullscreenCapsuleState = await page.cdp.evaluate(`(() => {
@@ -846,7 +861,7 @@ try {
 
   await clickCenter(".biliscript-fullscreen-live-mini-capsule");
   await waitFor("全屏胶囊展开", async () =>
-    page.cdp.evaluate("Boolean(document.querySelector('#biliscript-fullscreen-live-overlay:not(.is-hidden):not([hidden])'))")
+    page.cdp.evaluate("Boolean(document.querySelector('#biliscript-fullscreen-live-overlay:not(.is-hidden):not([hidden])')) && document.querySelector('.biliscript-fullscreen-live-mini-capsule')?.hidden")
   );
 
   await page.cdp.evaluate(`(() => {
@@ -910,7 +925,7 @@ try {
       text: "伴看实时语音解答：这是视频主讲人。"
     });
   })()`);
-  await new Promise((r) => setTimeout(r, 150));
+  await waitFor("伴看回复上屏", () => page.cdp.evaluate("document.querySelector('.live-overlay-messages')?.textContent.includes('伴看实时语音解答')"));
 
   const concurrencyState = await page.cdp.evaluate(`(() => {
     const liveState = window.__mockLiveController.getState();
@@ -968,6 +983,7 @@ try {
   );
 
   await pressKey(".live-overlay-close-btn", " ", "Space", 32);
+  await waitFor("伴看浮窗退场", () => page.cdp.evaluate("document.getElementById('biliscript-fullscreen-live-overlay')?.hidden"));
   const keyboardStopState = await page.cdp.evaluate(`(() => {
     const overlay = document.getElementById('biliscript-fullscreen-live-overlay');
     const capsule = document.querySelector('.biliscript-fullscreen-live-mini-capsule');

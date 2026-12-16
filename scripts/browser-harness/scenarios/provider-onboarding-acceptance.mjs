@@ -87,7 +87,10 @@ function viewResponse(bvid = BVID, aid = AID, cid = CID) {
       duration: 461,
       pubdate: 1767225600,
       owner: { name: "fixture" },
-      pages: [{ cid, page: 1, part: "第一分 P", duration: 461 }]
+      pages: [
+        { cid, page: 1, part: "第一分 P", duration: 461 },
+        ...(bvid === BVID ? [{ cid: CID + 1, page: 2, part: "第二分 P", duration: 461 }] : [])
+      ]
     }
   };
 }
@@ -569,6 +572,7 @@ async function waitProviderEditor(pageCdp, expectLabel = "保存并继续") {
     const save = document.querySelector(".provider-editor-save");
     const key = document.querySelector(".provider-editor-apikey");
     if (!save || !key) return null;
+    if (save.closest(".provider-editor-dialog")?.getAnimations().some((motion) => motion.playState === "running")) return null;
     return { label: save.textContent.trim(), title: document.querySelector(".provider-editor-title")?.textContent || "" };
   })()`).then((value) => value && value.label === expectLabel ? value : null), { timeoutMs: 15000 });
 }
@@ -620,6 +624,16 @@ async function openReader(pageCdp) {
     () => pageCdp.evaluate(`document.getElementById("biliscript-reading-view")?.classList.contains("open") === true && Boolean(document.getElementById("biliscript-reading-chat-input"))`),
     "阅读视图打开"
   );
+}
+
+async function waitForAiButton(pageCdp, label) {
+  await waitFor(label, async () => {
+    if (await pageCdp.evaluate("document.hidden")) {
+      await pageCdp.send("Page.bringToFront");
+      return false;
+    }
+    return pageCdp.evaluate('Boolean(document.getElementById("biliscript-player-ai-quick-action"))');
+  }, { timeoutMs: 45000 });
 }
 
 async function waitOverviewError(pageCdp) {
@@ -746,7 +760,7 @@ try {
   await worker.evaluate(`chrome.storage.sync.set({ autoOpenReader: false })`);
 
   await page.cdp.send("Page.navigate", { url: VIDEO_URL });
-  await waitFor("视频页扩展按钮", () => page.cdp.evaluate(`Boolean(document.getElementById("biliscript-player-ai-quick-action"))`), { timeoutMs: 45000 });
+  await waitForAiButton(page.cdp, "视频页扩展按钮");
   await page.cdp.evaluate("document.querySelector('video')?.pause()");
   await openReader(page.cdp);
   await activateTab(page.cdp, "biliscript-reading-tab-overview");
@@ -940,7 +954,7 @@ try {
 
   await worker.evaluate(`chrome.storage.sync.set({ aiProviders: [], defaultModel: "" })`);
   await page.cdp.send("Page.navigate", { url: VIDEO_URL });
-  await waitFor("回到有字幕视频", () => page.cdp.evaluate(`Boolean(document.getElementById("biliscript-player-ai-quick-action"))`), { timeoutMs: 45000 });
+  await waitForAiButton(page.cdp, "回到有字幕视频");
   await page.cdp.evaluate("document.querySelector('video')?.pause()");
   await openReader(page.cdp);
   await activateTab(page.cdp, "biliscript-reading-tab-overview");
@@ -975,7 +989,6 @@ try {
   await sleep(300);
 
   await worker.evaluate(`chrome.storage.sync.set({ aiProviders: [] })`);
-  await clickCenter(page.cdp, '[data-overview-action="retry"]');
   await waitOverviewError(page.cdp);
   const completionsBeforeFailure = completions().length;
   await clickCenter(page.cdp, '[data-overview-action="setup"]');
@@ -1031,7 +1044,7 @@ try {
 
   await worker.evaluate(`chrome.storage.sync.set({ aiProviders: [], defaultModel: "" })`);
   await page.cdp.send("Page.reload", { ignoreCache: false });
-  await waitFor("刷新后视频页扩展按钮", () => page.cdp.evaluate(`Boolean(document.getElementById("biliscript-player-ai-quick-action"))`), { timeoutMs: 45000 });
+  await waitForAiButton(page.cdp, "刷新后视频页扩展按钮");
   await page.cdp.evaluate("document.querySelector('video')?.pause()");
   await openReader(page.cdp);
   await activateTab(page.cdp, "biliscript-reading-tab-overview");
@@ -1105,7 +1118,7 @@ try {
 
   await worker.evaluate(`chrome.storage.sync.set({ asrAutoFallback: true, asrProviders: [], activeAsrProviderId: "" })`);
   await page.cdp.send("Page.navigate", { url: ASR_URL });
-  await waitFor("无字幕视频页", () => page.cdp.evaluate(`Boolean(document.getElementById("biliscript-player-ai-quick-action"))`), { timeoutMs: 45000 });
+  await waitForAiButton(page.cdp, "无字幕视频页");
   await page.cdp.evaluate("document.querySelector('video')?.pause()");
   await openReader(page.cdp);
   await activateTab(page.cdp, "biliscript-reading-tab-subtitle");
