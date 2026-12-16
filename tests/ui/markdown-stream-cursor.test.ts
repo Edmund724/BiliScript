@@ -3,7 +3,6 @@ import {
   createMarkdownTailCursor,
   createThinkStripCursor,
   renderMarkdown,
-  splitMarkdownTail,
   stripThinkBlocks
 } from "../../packages/reader/src/ui/markdown.js";
 
@@ -69,6 +68,29 @@ function splitsOf(text: string) {
   return result;
 }
 
+function fullTailCut(text: string): number {
+  if (!text) return -1;
+  const lines = text.split("\n");
+  let cut = -1;
+  let fence = 0;
+  let math = false;
+  for (const [i, line] of lines.entries()) {
+    const marker = /^ {0,3}(`{3,})([^`]*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1].length >= fence && !marker[2].trim()) fence = 0;
+    } else if (marker) {
+      fence = marker[1].length;
+    } else if (math) {
+      math = !line.trimEnd().endsWith("$$");
+    } else if (line.trimStart().startsWith("$$")) {
+      math = !line.trim().slice(2).endsWith("$$");
+    } else if (!line.trim() && (!i || lines[i - 1].trim())) {
+      cut = i;
+    }
+  }
+  return cut;
+}
+
 function assertCursorEqualsFull(deltas: string[]) {
   const strip = createThinkStripCursor();
   const tail = createMarkdownTailCursor();
@@ -80,12 +102,10 @@ function assertCursorEqualsFull(deltas: string[]) {
     tail.update(lines);
     const cleaned = stripThinkBlocks(full);
     expect(lines.join("\n").trimEnd()).toBe(cleaned);
-    const expected = splitMarkdownTail(cleaned);
     const cut = tail.cut;
     const stableText = cut < 0 ? "" : lines.slice(0, cut).join("\n");
     const tailText = (cut < 0 ? lines.join("\n") : lines.slice(cut).join("\n")).trimEnd();
-    expect(stableText).toBe(expected.stableText);
-    expect(tailText).toBe(expected.tailText);
+    expect(cut).toBe(fullTailCut(cleaned));
     expect(renderMarkdown(stableText) + renderMarkdown(tailText)).toBe(renderMarkdown(cleaned));
   }
 }

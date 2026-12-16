@@ -449,9 +449,7 @@ export function createUndoCapsuleController(
 
   const events: ReadonlyArray<readonly [string, EventListener]> = [
     ["pointerenter", onEnter],
-    ["mouseenter", onEnter],
     ["pointerleave", onLeave],
-    ["mouseleave", onLeave],
     ["focusin", onFocusIn]
   ];
   for (const [t, fn] of events) capsule.addEventListener(t, fn);

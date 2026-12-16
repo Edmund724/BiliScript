@@ -232,7 +232,7 @@ describe("Undo capsule primitive and reader controller (#169 stage 1)", () => {
     });
 
     vi.advanceTimersByTime(2000);
-    controller.element.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+    controller.element.dispatchEvent(new PointerEvent("pointerenter", { bubbles: false }));
     expect(controller.isPaused()).toBe(true);
     expect(controller.element.dataset.paused).toBe("1");
 
@@ -246,7 +246,7 @@ describe("Undo capsule primitive and reader controller (#169 stage 1)", () => {
     actionBtn?.focus();
     controller.element.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
 
-    controller.element.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+    controller.element.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false }));
     expect(controller.isPaused()).toBe(true);
 
     vi.advanceTimersByTime(10000);

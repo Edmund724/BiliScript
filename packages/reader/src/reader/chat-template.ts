@@ -3,12 +3,6 @@ import { ids } from "./state.js";
 import { READING_CHEVRON_DOWN_ICON } from "../ui/reading-icons.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 
-export function chatElement<T extends HTMLElement = HTMLElement>(root: HTMLElement, selector: string): T {
-  const element = root.querySelector<T>(selector);
-  if (!element) throw new Error(`缺少对话面板元素 ${selector}`);
-  return element;
-}
-
 export function buildChatHistoryHtml(showClearAll: boolean): string {
   const navVariantClass = showClearAll
     ? "biliscript-subpage-nav-bar--trailing-auto"

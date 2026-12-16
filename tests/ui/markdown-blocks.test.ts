@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderMarkdown, splitMarkdownTail } from "../../packages/reader/src/ui/markdown.js";
+import { renderMarkdown, createMarkdownTailCursor } from "../../packages/reader/src/ui/markdown.js";
 
 describe("renderMarkdown 引用块", () => {
   it("连续 > 行收集成一块，行内格式正常解析", () => {
@@ -140,10 +140,14 @@ describe("renderMarkdown 流程箭头", () => {
   });
 });
 
-describe("splitMarkdownTail 与新增块型兼容", () => {
+describe("createMarkdownTailCursor 与新增块型兼容", () => {
   it("引用块/分割线/任务列表参与流式切分：空行边界切点不变，堆叠渲染与全文一致", () => {
     const text = "> 引用首段\n> 引用续行\n\n---\n\n- [x] 任务甲\n- [ ] 任务乙\n\n正文尾段";
-    const { stableText, tailText } = splitMarkdownTail(text);
+    const lines = text.split("\n");
+    const cursor = createMarkdownTailCursor();
+    cursor.update(lines);
+    const stableText = lines.slice(0, cursor.cut).join("\n");
+    const tailText = lines.slice(cursor.cut).join("\n");
     expect(stableText).toContain("任务乙");
     expect(tailText.trim()).toBe("正文尾段");
     expect(renderMarkdown(stableText) + renderMarkdown(tailText)).toBe(renderMarkdown(text));

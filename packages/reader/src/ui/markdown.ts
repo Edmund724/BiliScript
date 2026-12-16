@@ -613,51 +613,6 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
   return out.join("");
 }
 
-export function splitMarkdownTail(text: unknown): { stableText: string; tailText: string } {
-  const source = String(text || "");
-  const lines = source.split("\n");
-  let lastNonBlank = -1;
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    if ((lines[index] ?? "").trim() !== "") {
-      lastNonBlank = index;
-      break;
-    }
-  }
-  if (lastNonBlank < 0) {
-    return { stableText: "", tailText: source };
-  }
-  let fenceMarkerLength = 0;
-  let inBlockMath = false;
-  let cut = -1;
-  for (let index = 0; index < lastNonBlank; index += 1) {
-    const line = lines[index];
-    if (line === undefined) {
-      continue;
-    }
-    const blank = line.trim() === "";
-    if (
-      blank &&
-      fenceMarkerLength === 0 &&
-      !inBlockMath &&
-      (index === 0 || (lines[index - 1] ?? "").trim() !== "")
-    ) {
-      cut = index;
-    }
-    const nextFence = updateFenceState(line, fenceMarkerLength);
-    if (fenceMarkerLength === 0 && nextFence === 0) {
-      inBlockMath = updateBlockMathState(line, inBlockMath);
-    }
-    fenceMarkerLength = nextFence;
-  }
-  if (cut < 0) {
-    return { stableText: "", tailText: source };
-  }
-  return {
-    stableText: lines.slice(0, cut).join("\n"),
-    tailText: lines.slice(cut).join("\n")
-  };
-}
-
 export interface ThinkStripCursor {
   push(delta: string): void;
   readonly lines: readonly string[];
