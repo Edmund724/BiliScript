@@ -8,7 +8,9 @@ export function drawTransferQr(canvas: HTMLCanvasElement, text: string): void {
     const qr = qrcode(0, "M");
     qr.addData(text, "Byte");
     qr.make();
-    const size = (qr.getModuleCount() + QUIET_ZONE * 2) * CELL_SIZE;
+    const modules = qr.getModuleCount() + QUIET_ZONE * 2;
+    const size = modules * CELL_SIZE;
+    canvas.style.setProperty("--qr-step", modules + "px");
     canvas.width = canvas.height = size;
     const context = canvas.getContext("2d");
     if (context) {
