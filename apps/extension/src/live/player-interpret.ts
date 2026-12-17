@@ -1,3 +1,4 @@
+import { bindOverlayScrollbars } from "@biliscript/reader/ui/overlay-scrollbar";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { normalizeAsrAutoFallback } from "@biliscript/core/settings/validators";
 import { state } from "@biliscript/reader/core/state";
@@ -1076,6 +1077,7 @@ const MENU_EDGE_GAP_PX = 8;
 const MENU_BOUNDARY_SELECTOR = ".bpx-player-container, #movie_player, #shorts-player, .html5-video-player";
 
 let menuEl: HTMLElement | null = null;
+let disposeScrollbars: (() => void) | undefined;
 let anchorEl: HTMLElement | null = null;
 let triggerEl: HTMLElement | null = null;
 let activeDeps: InterpretSubtitleMenuDeps | null = null;
@@ -1841,6 +1843,8 @@ export function isInterpretSubtitleMenuInteracting(): boolean {
 }
 
 export function closeInterpretSubtitleMenu(restoreFocus = false): void {
+  disposeScrollbars?.();
+  disposeScrollbars = undefined;
   const closingMenu = menuEl;
   const savedTrigger = triggerEl ?? anchorEl;
   const triggerToFocus = restoreFocus ? triggerEl : null;
@@ -1893,6 +1897,8 @@ export async function openInterpretSubtitleMenu(
   currentMenu.style.opacity = "0";
   menuEl = currentMenu;
   anchor.appendChild(currentMenu);
+  const lists = ".biliscript-interpret-menu-langs,.biliscript-interpret-menu-grid-list,.biliscript-interpret-dropdown-list";
+  disposeScrollbars = bindOverlayScrollbars(currentMenu, lists, lists);
   document.addEventListener("pointerdown", handleDocumentPointerDown, true);
   document.addEventListener("keydown", handleDocumentKeyDown, true);
   window.addEventListener("resize", handleWindowResize);

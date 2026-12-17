@@ -1,3 +1,4 @@
+import { bindOverlayScrollbars } from "@biliscript/reader/ui/overlay-scrollbar";
 import type { Settings } from "@biliscript/core/settings/defaults";
 import {
   ALL_URLS_MATCH_PATTERN,
@@ -293,5 +294,6 @@ if (
   typeof location !== "undefined" &&
   location.pathname.endsWith(`/${PERMISSION_GRANT_PAGE_PATH}`)
 ) {
+  bindOverlayScrollbars(document.body, ".grant-origins");
   initPermissionGrantPage();
 }

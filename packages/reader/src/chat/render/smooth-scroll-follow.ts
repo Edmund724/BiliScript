@@ -1,3 +1,4 @@
+import { SCROLLBAR_START } from "../../ui/overlay-scrollbar.js";
 import {
   isEditableTarget,
   safeRemoveListener,
@@ -151,6 +152,7 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
     element.addEventListener("wheel", onWheel, { passive: true });
     element.addEventListener("touchmove", onTouchMove, { passive: true });
     element.addEventListener("pointerdown", onPointerDown, { passive: true });
+    element.addEventListener(SCROLLBAR_START, interruptFromUser);
     element.addEventListener("keydown", onKeyDown);
     element.addEventListener("scroll", onScroll, { passive: true });
   }
@@ -163,6 +165,7 @@ export function createSmoothScrollFollower(options: SmoothScrollFollowerOptions)
     safeRemoveListener(element, "wheel", onWheel);
     safeRemoveListener(element, "touchmove", onTouchMove);
     safeRemoveListener(element, "pointerdown", onPointerDown);
+    safeRemoveListener(element, SCROLLBAR_START, interruptFromUser);
     safeRemoveListener(element, "keydown", onKeyDown);
     safeRemoveListener(element, "scroll", onScroll);
   }

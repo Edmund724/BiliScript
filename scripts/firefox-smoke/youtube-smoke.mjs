@@ -1004,7 +1004,7 @@ export async function runYoutubeSmoke({
           surface,
           supportsMozAppearance: typeof CSS?.supports === "function" ? CSS.supports("-moz-appearance", "none") : false,
           subScrollbarWidth: subCs.scrollbarWidth || "",
-          subScrollbarColor: subCs.scrollbarColor || "",
+          subOverlay: subList.scrollHeight <= subList.clientHeight || !!subList.nextElementSibling?.matches('[data-biliscript-rail="y"]'),
           ovScrollbarWidth: ovCs.scrollbarWidth || ""
         };
         `,
@@ -1084,10 +1084,9 @@ export async function runYoutubeSmoke({
         styleAndLayoutState.allLinksInSheets &&
         styleAndLayoutState.surface &&
         styleAndLayoutState.supportsMozAppearance &&
-        styleAndLayoutState.subScrollbarWidth === "thin" &&
-        styleAndLayoutState.subScrollbarColor &&
-        styleAndLayoutState.subScrollbarColor !== "auto" &&
-        styleAndLayoutState.ovScrollbarWidth === "thin" &&
+        styleAndLayoutState.subScrollbarWidth === "none" &&
+        styleAndLayoutState.subOverlay &&
+        styleAndLayoutState.ovScrollbarWidth === "none" &&
         theaterDegradeState &&
         redockOk
       ),
@@ -1240,7 +1239,7 @@ export async function runYoutubeSmoke({
         detachedState.metaText.includes("作者：SmokeChannel") &&
         detachedState.hasSwitchedCue &&
         detachedState.allLinksInSheets &&
-        detachedState.subScrollbarWidth === "thin" &&
+        detachedState.subScrollbarWidth === "none" &&
         !detachedState.overflowX &&
         openerDetachedCleanly &&
         openerRestoredAfterClose
@@ -1741,7 +1740,7 @@ export async function runYoutubeLiveProbe({
       { newSandbox: false }
     );
 
-    const passed = Boolean(mainWorldLive?.ok && readerLive?.scrollbarWidth === "thin");
+    const passed = Boolean(mainWorldLive?.ok && readerLive?.scrollbarWidth === "none");
     log(`${passed ? "PASS" : "FAIL"}  live-youtube-probe  ${JSON.stringify({ readerLive, mainWorldLive }).slice(0, 300)}`);
     return {
       ok: passed,

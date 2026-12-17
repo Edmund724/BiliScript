@@ -1,4 +1,5 @@
 import { installDesktopReaderControls } from "../ui/desktop-controls.js";
+import { bindReaderScrollbars } from "@biliscript/reader/reader/scroll-areas";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { ensureLiveRoomSettingsStyles } from "../shared/style-injector.js";
@@ -36,6 +37,7 @@ interface LiveRoomSettingsSession {
   trigger: HTMLElement | null;
   panel: ProviderSettingsHost;
   scrollState: SubpageScrollStateController | null;
+  disposeScrollbars: () => void;
   unsubscribeStorage: () => void;
 }
 
@@ -173,6 +175,7 @@ export async function openLiveRoomSettings(
       trigger,
       panel,
       scrollState,
+      disposeScrollbars: bindReaderScrollbars(view),
       unsubscribeStorage: () => {}
     };
     current = created;
@@ -268,6 +271,7 @@ export function closeLiveRoomSettings(): void {
   nextSessionId += 1;
   current.scrollState?.reset();
   current.scrollState?.destroy();
+  current.disposeScrollbars();
   current.scrollState = null;
   current.unsubscribeStorage();
   current.panel.dispose();

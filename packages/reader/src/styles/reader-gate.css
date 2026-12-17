@@ -1,3 +1,5 @@
+@import "./components/overlay-scrollbar.css";
+
 body[data-biliscript-reader-mode="1"] #biliscript-reading-view {
   position: fixed;
   left: var(--biliscript-script-left, 16px);

@@ -1,0 +1,99 @@
+:where([data-biliscript-scrollarea]) {
+  position: relative;
+}
+
+[data-biliscript-scrollarea]::-webkit-scrollbar,
+#biliscript-reading-view .chat-input-backdrop::-webkit-scrollbar {
+  display: none !important;
+}
+
+@supports (-moz-appearance: none) {
+  [data-biliscript-scrollarea],
+  #biliscript-reading-view .chat-input-backdrop {
+    scrollbar-width: none !important;
+  }
+}
+
+span[data-biliscript-rail] {
+  all: initial;
+  display: block;
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  pointer-events: none;
+  user-select: none;
+  border-radius: var(--biliscript-radius-pill, 999px);
+  color: var(--biliscript-reader-text, currentColor);
+  transition: background-color 120ms ease;
+}
+
+span[data-biliscript-rail][popover] {
+  position: fixed;
+  inset: auto;
+}
+
+span[data-biliscript-rail]::before {
+  content: "";
+  display: block;
+  position: absolute;
+  border-radius: inherit;
+  background-color: currentColor;
+  opacity: 0.32;
+  transition: scale 120ms ease, opacity 120ms ease;
+}
+
+span[data-biliscript-rail="y"]::before {
+  top: 0;
+  left: 2px;
+  width: 8px;
+  height: var(--bs-scroll-length);
+  translate: 0 var(--bs-scroll-offset);
+  scale: 0.5 1;
+}
+
+span[data-biliscript-rail="x"]::before {
+  top: 2px;
+  left: 0;
+  width: var(--bs-scroll-length);
+  height: 8px;
+  translate: var(--bs-scroll-offset) 0;
+  scale: 1 0.5;
+}
+
+span[data-biliscript-rail][data-near] {
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+span[data-biliscript-rail][data-near]::before {
+  scale: 1;
+  opacity: 0.52;
+}
+
+span[data-biliscript-rail][data-dragging]::before {
+  opacity: 0.78;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  span[data-biliscript-rail],
+  span[data-biliscript-rail]::before {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  span[data-biliscript-rail]::before {
+    background-color: CanvasText;
+    opacity: 1;
+  }
+
+  span[data-biliscript-rail][data-near] {
+    background: Canvas;
+  }
+
+  span[data-biliscript-rail][data-near]::before {
+    background-color: Highlight;
+    opacity: 1;
+  }
+}

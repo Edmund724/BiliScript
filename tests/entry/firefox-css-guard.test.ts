@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { listStyleFiles, readStyleFile, stylePath, stripCssComments } from "./css-token-test-utils.js";
 
 const MOZ_SUPPORTS_HEADER = "@supports (-moz-appearance: none)";
+const OVERLAY = "packages/reader/src/styles/components/overlay-scrollbar.css";
 
 function readStyle(fileName: string): string {
-  return stripCssComments(readStyleFile(stylePath(fileName)));
+  return stripCssComments(readStyleFile(fileName === OVERLAY ? OVERLAY : stylePath(fileName)));
 }
 
 function findUnscopedScrollbarProps(fileName: string): string[] {
@@ -51,7 +52,7 @@ function findUnscopedScrollbarProps(fileName: string): string[] {
 }
 
 function collectAllUnscopedScrollbarProps(): string[] {
-  return listStyleFiles().flatMap(findUnscopedScrollbarProps);
+  return [...listStyleFiles(), OVERLAY].flatMap(findUnscopedScrollbarProps);
 }
 
 describe("Firefox CSS 渐进适配守卫", () => {
@@ -59,22 +60,10 @@ describe("Firefox CSS 渐进适配守卫", () => {
     expect(collectAllUnscopedScrollbarProps()).toEqual([]);
   });
 
-  it("6 份定制滚动条的样式表均在 @supports (-moz-appearance: none) 内提供细滚动条声明", () => {
-    const expectedFiles = [
-      "reader.css",
-      "reader-settings-shell.css",
-      "reader-settings-rows.css",
-      "reader-chat.css",
-      "bilingual-subtitles.css",
-      "player-ai.css"
-    ];
-
-    const missing = expectedFiles.filter((file) => {
-      const css = readStyle(file);
-      return !css.includes(MOZ_SUPPORTS_HEADER) || !/\bscrollbar-width\s*:/.test(css);
-    });
-
-    expect(missing).toEqual([]);
+  it("阅读器与播放器复用悬浮滚动条，Firefox 只隐藏已接管区域的原生条", () => {
+    expect(readStyle("reader-gate.css")).toContain("components/overlay-scrollbar.css");
+    expect(readStyle("player-ai.css")).toContain("components/overlay-scrollbar.css");
+    expect(readStyle(OVERLAY)).toMatch(/\[data-biliscript-scrollarea\][^{]*\{\s*scrollbar-width:\s*none/);
   });
 
   it("range 滑块样式表均补齐 ::-moz-range-track 与 ::-moz-range-thumb", () => {

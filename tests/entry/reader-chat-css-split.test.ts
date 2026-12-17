@@ -37,10 +37,10 @@ describe("对话分区 CSS 拆分（arch-slim-4/07）", () => {
     }
   });
 
-  it("壳常驻分区留守 reader.css（intent 卡 + 三 tab 共享滚动条）", () => {
+  it("壳常驻分区保留 intent 卡，滚动条由共享样式管理", () => {
     const text = read(READER_CSS);
     expect(text.includes("biliscript-reading-chat-intent")).toBe(true);
-    expect(text).toMatch(/\.biliscript-reading-chat \.chat-messages::-webkit-scrollbar/);
+    expect(text).not.toContain("::-webkit-scrollbar");
   });
 
   it("style-injector 暴露对话表挂载原语与三份路径（无 onload 门控）", () => {

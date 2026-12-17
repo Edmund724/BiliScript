@@ -3401,33 +3401,6 @@
     pointer-events: none;
   }
 
-  @supports (-moz-appearance: none) {
-    .biliscript-reading-subtitle,
-    .biliscript-reading-overview,
-    .biliscript-reading-chat .chat-messages,
-    .biliscript-reading-explain-card-content,
-    .biliscript-reading-explain-card-quote,
-    .biliscript-quote-share-dialog {
-      scrollbar-width: thin;
-      scrollbar-color: var(--biliscript-reader-faint) transparent;
-    }
-
-    .biliscript-md-math {
-      scrollbar-width: thin;
-      scrollbar-color: var(--biliscript-reader-border, rgba(var(--biliscript-primitive-color-black-rgb), 0.15)) transparent;
-    }
-
-    .biliscript-md-svg-stage,
-    .biliscript-md-svg-dialog-body {
-      scrollbar-width: thin;
-      scrollbar-color: var(--biliscript-reader-faint) transparent;
-    }
-
-    .biliscript-quote-share-patterns {
-      scrollbar-width: none;
-    }
-  }
-
   @media (forced-colors: active) {
     .biliscript-reading-explain-pop,
     .biliscript-copy-icon-check,
@@ -4151,72 +4124,6 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     align-items: center;
     gap: var(--bs-gap-detail);
   }
-}
-
-#biliscript-reading-view .biliscript-md-math::-webkit-scrollbar {
-  height: 3px;
-}
-
-#biliscript-reading-view .biliscript-md-math::-webkit-scrollbar-thumb {
-  background: var(--biliscript-reader-border, rgba(var(--biliscript-primitive-color-black-rgb), 0.15));
-  border-radius: var(--biliscript-radius-xs);
-  corner-shape: var(--biliscript-corner-shape);
-}
-
-#biliscript-reading-view .biliscript-reading-subtitle::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-reading-overview::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-reading-chat .chat-messages::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-reading-explain-card-content::-webkit-scrollbar,
-#biliscript-reading-view .biliscript-reading-explain-card-quote::-webkit-scrollbar,
-.biliscript-quote-share-dialog::-webkit-scrollbar {
-  width: 8px;
-}
-
-#biliscript-reading-view .biliscript-reading-subtitle::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-reading-overview::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-reading-chat .chat-messages::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-reading-explain-card-content::-webkit-scrollbar-track,
-#biliscript-reading-view .biliscript-reading-explain-card-quote::-webkit-scrollbar-track,
-.biliscript-quote-share-dialog::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-#biliscript-reading-view .biliscript-reading-subtitle::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-reading-overview::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-reading-chat .chat-messages::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-reading-explain-card-content::-webkit-scrollbar-thumb,
-#biliscript-reading-view .biliscript-reading-explain-card-quote::-webkit-scrollbar-thumb,
-.biliscript-quote-share-dialog::-webkit-scrollbar-thumb {
-  background: var(--biliscript-reader-faint);
-  border: 2px solid transparent;
-  border-radius: var(--biliscript-radius-pill);
-  background-clip: content-box;
-}
-
-#biliscript-reading-view .biliscript-reading-subtitle::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-reading-overview::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-reading-chat .chat-messages::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-reading-explain-card-content::-webkit-scrollbar-thumb:hover,
-#biliscript-reading-view .biliscript-reading-explain-card-quote::-webkit-scrollbar-thumb:hover,
-.biliscript-quote-share-dialog::-webkit-scrollbar-thumb:hover {
-  background: var(--biliscript-reader-muted);
-  border: 2px solid transparent;
-  background-clip: content-box;
-}
-
-#biliscript-reading-view .biliscript-reading-subtitle::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-reading-overview::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-reading-chat .chat-messages::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-reading-explain-card-content::-webkit-scrollbar-button,
-#biliscript-reading-view .biliscript-reading-explain-card-quote::-webkit-scrollbar-button,
-.biliscript-quote-share-dialog::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
-}
-
-.biliscript-quote-share-host .biliscript-quote-share-patterns::-webkit-scrollbar {
-  display: none;
 }
 
 @scope (.biliscript-quote-share-host) {

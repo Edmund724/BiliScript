@@ -143,6 +143,7 @@ const JS = {
             offsetWidth: el.offsetWidth,
             clientWidth: el.clientWidth,
             scrollbarWidth: el.offsetWidth - el.clientWidth,
+            hasOverlay: el.nextElementSibling?.matches('[data-biliscript-rail="y"]') === true,
             scrollable: el.scrollHeight > el.clientHeight + 1,
             scrollTop: el.scrollTop
           };
@@ -752,7 +753,12 @@ async function pausePageMedia() {
 }
 
 async function waitScriptButton(label) {
-  await waitFor(`${label}：扩展按钮注入`, async () => pageCdp.evaluate(`!!document.getElementById('biliscript-script-button')`), { timeoutMs: 30000, intervalMs: 300 });
+  await waitFor(`${label}：文摘按钮可点击`, async () => pageCdp.evaluate(`(() => {
+    const button = ${SEL.scriptButton};
+    const box = button?.getBoundingClientRect();
+    return box?.width > 0 && box.height > 0 &&
+      button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+  })()`), { timeoutMs: 30000, intervalMs: 300 });
 }
 
 async function waitReadingViewOpen(label) {
@@ -1238,7 +1244,7 @@ async function main() {
       const pickerAtBottom = await pageCdp.evaluate(JS.picker);
       s7b.pickerScrollRegions = pickerAtBottom.scrollRegions;
       s7b.cardRect = pickerAtBottom.cardEffectiveRect;
-      const scrollbars = [s7b.pickerScrollRegions?.mid, s7b.pickerScrollRegions?.main, s7b.pickerScrollRegions?.sub].filter((r) => r && r.scrollbarWidth > 0).length;
+      const scrollbars = [s7b.pickerScrollRegions?.mid, s7b.pickerScrollRegions?.main, s7b.pickerScrollRegions?.sub].filter((r) => r?.hasOverlay && r.scrollbarWidth === 0).length;
       checkEquals("S7b-two-scroll-regions", scrollbars, 2);
       check("S7b-mid-is-clip-only", s7b.pickerScrollRegions?.mid?.scrollable === false, s7b.pickerScrollRegions?.mid);
       check("S7b-columns-scroll-independently", s7b.pickerScrollRegions?.main?.scrollable === true && s7b.pickerScrollRegions?.sub?.scrollable === true, {
@@ -1293,7 +1299,7 @@ async function main() {
       checkEquals("S7b-sub-scroll-survives-inflight", s7b.inFlight.card?.sub?.scrollTop, base);
       checkEquals("S7b-sub-scroll-survives-ready", s7b.afterReady.card?.sub?.scrollTop, base);
       checkEquals("S7b-secondary-list-stays-during-inflight", s7b.inFlight.subRows, 8);
-      check("S7b-no-truncated-language-names", (s7b.pickerScrollRegions?.main?.scrollbarWidth || 0) > 0 && (pickerAtBottom.cols || []).every((c) => (c.truncatedRows || []).length === 0), {
+      check("S7b-no-truncated-language-names", s7b.pickerScrollRegions?.main?.hasOverlay && (pickerAtBottom.cols || []).every((c) => (c.truncatedRows || []).length === 0), {
         truncated: (pickerAtBottom.cols || []).map((c) => ({ col: c.col, rows: c.truncatedRows }))
       });
       await clickOptionRow(pageCdp, "S7b-reset-sub-to-ja-hittable", "副列 日本語（复位）", "sub", `(r.dataset.value || '').endsWith('-ja.json')`);

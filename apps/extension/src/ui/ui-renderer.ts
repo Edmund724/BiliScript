@@ -1,4 +1,5 @@
 import { installDesktopReaderControls } from "./desktop-controls.js";
+import { bindReaderScrollbars } from "@biliscript/reader/reader/scroll-areas";
 import type { DetachedWindowMode } from "@biliscript/core/settings/defaults";
 import { state, uiState } from "@biliscript/reader/core/state";
 import {
@@ -564,6 +565,13 @@ const ACTIVE_HOST_DOC_CLEANUP_KEY = Symbol.for("biliscript.uiActiveHostDocCleanu
 type ActiveHostDocCleanupHost = typeof globalThis & Record<symbol, (() => void) | undefined>;
 
 let activeHostUnsubscribe: (() => void) | null = null;
+let disposeScrollbars: (() => void) | undefined;
+
+function refreshReaderScrollbars(): void {
+  disposeScrollbars?.();
+  const view = activeById(ids.readingView);
+  disposeScrollbars = view ? bindReaderScrollbars(view) : undefined;
+}
 
 function clearActiveHostDocListeners(): void {
   const host = globalThis as ActiveHostDocCleanupHost;
@@ -858,7 +866,9 @@ export function bindUiEvents(): void {
   });
 
   activeHostUnsubscribe?.();
+  refreshReaderScrollbars();
   activeHostUnsubscribe = onActiveHostChange(({ doc, detached }) => {
+    refreshReaderScrollbars();
     cancelReadingTabTransition();
     rebindActiveHostDocumentListeners(doc);
     refreshDetachButton(detached);
@@ -910,6 +920,8 @@ export function ensureUiReady({ forceRecreate = false }: { forceRecreate?: boole
     clearActiveHostDocListeners();
     activeHostUnsubscribe?.();
     activeHostUnsubscribe = null;
+    disposeScrollbars?.();
+    disposeScrollbars = undefined;
     existingRoot.remove();
     uiState.setEventsBound(false);
   }

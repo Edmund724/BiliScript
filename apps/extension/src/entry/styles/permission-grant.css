@@ -153,26 +153,6 @@ body.grant-page {
   gap: var(--bs-gap-related);
 }
 
-.grant-origins::-webkit-scrollbar {
-  width: 6px;
-}
-
-.grant-origins::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.grant-origins::-webkit-scrollbar-thumb {
-  background: var(--biliscript-reader-faint);
-  border-radius: var(--biliscript-radius-pill);
-}
-
-@supports (-moz-appearance: none) {
-  .grant-origins {
-    scrollbar-width: thin;
-    scrollbar-color: var(--biliscript-reader-faint) transparent;
-  }
-}
-
 .grant-origins li {
   padding: var(--biliscript-space-sm) var(--biliscript-space-md);
   border: 1px solid var(--biliscript-reader-border);

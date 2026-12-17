@@ -1,6 +1,7 @@
 import { getActiveReaderWindow, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { isEditableTarget, isHtmlElement, isNode, scheduleMigratingFrame } from "@biliscript/reader/shared/cross-doc";
 import { isScrollbarPointerEvent } from "@biliscript/reader/chat/render/smooth-scroll-follow";
+import { SCROLLBAR_START } from "@biliscript/reader/ui/overlay-scrollbar";
 import { isPanelResizing, prefersReducedMotion, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import {
   animateTriggerEnter,
@@ -295,6 +296,7 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
     deps.messages.addEventListener("wheel", onWheel, { passive: true });
     deps.messages.addEventListener("touchmove", onTouchMove, { passive: true });
     deps.messages.addEventListener("pointerdown", onPointerDown, { passive: true });
+    deps.messages.addEventListener(SCROLLBAR_START, interruptAutoScroll);
     deps.messages.addEventListener("keydown", onKeydown);
     if ("addEventListener" in deps.scrollBottomBtn && typeof deps.scrollBottomBtn.addEventListener === "function") {
       deps.scrollBottomBtn.addEventListener("click", scrollBottomClicked);
@@ -313,6 +315,7 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
     deps.messages.removeEventListener("wheel", onWheel);
     deps.messages.removeEventListener("touchmove", onTouchMove);
     deps.messages.removeEventListener("pointerdown", onPointerDown);
+    deps.messages.removeEventListener(SCROLLBAR_START, interruptAutoScroll);
     deps.messages.removeEventListener("keydown", onKeydown);
     if ("removeEventListener" in deps.scrollBottomBtn && typeof deps.scrollBottomBtn.removeEventListener === "function") {
       deps.scrollBottomBtn.removeEventListener("click", scrollBottomClicked);

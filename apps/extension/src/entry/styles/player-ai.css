@@ -1,4 +1,5 @@
 @import "@biliscript/reader/styles/tokens/spacing.css";
+@import "@biliscript/reader/styles/components/overlay-scrollbar.css";
 
 .biliscript-player-ai-wrap {
   align-items: center;
@@ -675,48 +676,6 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-
-@supports (-moz-appearance: none) {
-  .biliscript-interpret-menu-langs,
-  .biliscript-interpret-menu-grid-list,
-  .biliscript-interpret-dropdown-list {
-    scrollbar-color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.25) transparent;
-    scrollbar-width: thin;
-  }
-}
-
-.biliscript-interpret-menu-langs::-webkit-scrollbar,
-.biliscript-interpret-menu-grid-list::-webkit-scrollbar,
-.biliscript-interpret-dropdown-list::-webkit-scrollbar {
-  width: 5px;
-}
-
-.biliscript-interpret-menu-langs::-webkit-scrollbar-track,
-.biliscript-interpret-menu-grid-list::-webkit-scrollbar-track,
-.biliscript-interpret-dropdown-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.biliscript-interpret-menu-langs::-webkit-scrollbar-thumb,
-.biliscript-interpret-menu-grid-list::-webkit-scrollbar-thumb,
-.biliscript-interpret-dropdown-list::-webkit-scrollbar-thumb {
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.25);
-  border-radius: var(--biliscript-radius-pill, 999px);
-}
-
-.biliscript-interpret-menu-langs::-webkit-scrollbar-thumb:hover,
-.biliscript-interpret-menu-grid-list::-webkit-scrollbar-thumb:hover,
-.biliscript-interpret-dropdown-list::-webkit-scrollbar-thumb:hover {
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.4);
-}
-
-.biliscript-interpret-menu-langs::-webkit-scrollbar-button,
-.biliscript-interpret-menu-grid-list::-webkit-scrollbar-button,
-.biliscript-interpret-dropdown-list::-webkit-scrollbar-button {
-  display: none;
-  height: 0;
-  width: 0;
 }
 
 .biliscript-interpret-menu-title {
@@ -2040,43 +1999,12 @@
 .live-overlay-messages {
   flex: 1;
   overflow-y: auto;
-  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding: var(--biliscript-space-md);
   display: flex;
   flex-direction: column;
   gap: var(--bs-gap-item);
   box-sizing: border-box;
-}
-
-.live-overlay-messages::-webkit-scrollbar {
-  width: 6px;
-}
-
-.live-overlay-messages::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.live-overlay-messages::-webkit-scrollbar-thumb {
-  background: rgba(var(--lo-w), 0.24);
-  border-radius: var(--biliscript-radius-pill, 999px);
-}
-
-.live-overlay-messages::-webkit-scrollbar-thumb:hover {
-  background: rgba(var(--lo-w), 0.42);
-}
-
-.live-overlay-messages::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
-}
-
-@supports (-moz-appearance: none) {
-  .live-overlay-messages {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(var(--lo-w), 0.24) transparent;
-  }
 }
 
 .live-overlay-bubble {

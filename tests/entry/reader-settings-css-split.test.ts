@@ -141,6 +141,7 @@ describe("设置分区 CSS 拆分（arch-slim-4/04）", () => {
   it("所有 ::-webkit-scrollbar 规则保持在 @scope 外部，防止作用域错放或失效", () => {
     const cssFiles = [
       READER_CSS,
+      "packages/reader/src/styles/components/overlay-scrollbar.css",
       "packages/reader/src/styles/reader-chat.css",
       "packages/reader/src/styles/reader-gate.css",
       ...SETTINGS_CSS_FILES

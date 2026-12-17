@@ -1,4 +1,5 @@
 import { confirmDialogHost } from "./dialog-host.js";
+import { bindOverlayScrollbars } from "./overlay-scrollbar.js";
 import { state as readerState } from "../core/state.js";
 import { activeById, getOpenerDocument } from "../shared/active-host.js";
 import { isElementNode, isHtmlElement, safeRemoveListener } from "../shared/cross-doc.js";
@@ -69,6 +70,7 @@ function mountHostConfirmPortal(): { portal: HTMLElement; cleanup: () => void } 
     portal.dataset.biliscriptReduceTransparency = "1";
   }
   parent.appendChild(portal);
+  const disposeScrollbars = bindOverlayScrollbars(portal, ".confirm-dialog");
 
   const onFullscreenChange = () => {
     if (!portal.isConnected) {
@@ -87,6 +89,7 @@ function mountHostConfirmPortal(): { portal: HTMLElement; cleanup: () => void } 
   return {
     portal,
     cleanup: () => {
+      disposeScrollbars();
       safeRemoveListener(doc, "fullscreenchange", onFullscreenChange);
       try {
         portal.remove();

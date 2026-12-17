@@ -1,3 +1,4 @@
+import { bindOverlayScrollbars, SCROLLBAR_START } from "@biliscript/reader/ui/overlay-scrollbar";
 import { createLiquidGlassLens } from "./liquid-glass-lens.js";
 import type { LiveAudioSettingsPatch } from "./live-audio-settings.js";
 import type { LiveChatController, LiveChatState } from "./live-chat-controller.js";
@@ -72,6 +73,7 @@ export interface FullscreenLiveOverlay {
 
 export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): FullscreenLiveOverlay {
   let rootEl: HTMLElement | null = null;
+  let disposeScrollbars: (() => void) | undefined;
   let statusCapsuleEl: HTMLElement | null = null;
   let statusDotEl: HTMLElement | null = null;
   let statusTextEl: HTMLElement | null = null;
@@ -457,6 +459,8 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
   }
 
   function bindDomReferences(overlay: HTMLElement): void {
+    disposeScrollbars?.();
+    disposeScrollbars = bindOverlayScrollbars(overlay, ".live-overlay-audio-popover,.live-overlay-messages", ".live-overlay-audio-popover");
     statusCapsuleEl = overlay.querySelector(".live-overlay-status-capsule");
     statusDotEl = overlay.querySelector(".live-overlay-status-dot");
     statusTextEl = overlay.querySelector(".live-overlay-status-text");
@@ -641,6 +645,7 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
     messagesEl?.addEventListener("scroll", updateScrollFollowState, { passive: true });
     messagesEl?.addEventListener("wheel", cancelSmoothScrollToBottom, { passive: true });
     messagesEl?.addEventListener("pointerdown", cancelSmoothScrollToBottom, { passive: true });
+    messagesEl?.addEventListener(SCROLLBAR_START, cancelSmoothScrollToBottom);
     messagesEl?.addEventListener("touchmove", cancelSmoothScrollToBottom, { passive: true });
     scrollBottomBtnEl?.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -1265,6 +1270,7 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
   function dispose(): void {
     disposed = true;
     overlayScope.dispose();
+    disposeScrollbars?.();
     audioPopoverHandle?.dispose();
     audioPopoverHandle = null;
     if (interpretNoticeTimer !== null) clearTimeout(interpretNoticeTimer);

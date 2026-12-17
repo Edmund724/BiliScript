@@ -1,3 +1,4 @@
+import { SCROLLBAR_START } from "@biliscript/reader/ui/overlay-scrollbar";
 import { getRuntimeCapabilities } from "../shared/runtime-capabilities.js";
 import { resolveActiveVideoUrl } from "../shared/side-panel-runtime-hooks.js";
 import { buildSubtitleSearchHtml } from "@biliscript/reader/reader/subtitle-tab-ui";
@@ -1215,6 +1216,10 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
     ) {
       syncManualFollowUi();
     }
+  });
+  subtitleList.addEventListener(SCROLLBAR_START, () => {
+    subtitleScrollFollow.handlePointerDown({ isDirectContainer: true, isScrollbar: true, canScroll: true });
+    syncManualFollowUi();
   });
   subtitleList.addEventListener("pointerdown", (event) => {
     const hasSelection = Boolean(resolveNodeWindow(subtitleList).getSelection()?.toString().trim());

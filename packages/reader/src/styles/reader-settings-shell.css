@@ -3,34 +3,6 @@
   display: none;
 }
 
-#biliscript-reading-view :is(.biliscript-reading-settings-panel, .ai-provider-model-dropdown, .provider-editor-dialog, .provider-editor-fetch-list, .custom-select-dropdown, .biliscript-set-textarea)::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-#biliscript-reading-view :is(.biliscript-reading-settings-panel, .ai-provider-model-dropdown, .provider-editor-dialog, .provider-editor-fetch-list, .custom-select-dropdown, .biliscript-set-textarea)::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-#biliscript-reading-view :is(.biliscript-reading-settings-panel, .ai-provider-model-dropdown, .provider-editor-dialog, .provider-editor-fetch-list, .custom-select-dropdown, .biliscript-set-textarea)::-webkit-scrollbar-thumb {
-  background: var(--biliscript-reader-faint);
-  border: 2px solid transparent;
-  border-radius: var(--biliscript-radius-pill);
-  background-clip: content-box;
-}
-
-#biliscript-reading-view :is(.biliscript-reading-settings-panel, .ai-provider-model-dropdown, .provider-editor-dialog, .provider-editor-fetch-list, .custom-select-dropdown, .biliscript-set-textarea)::-webkit-scrollbar-thumb:hover {
-  background: var(--biliscript-reader-muted);
-  border: 2px solid transparent;
-  background-clip: content-box;
-}
-
-#biliscript-reading-view :is(.biliscript-reading-settings-panel, .ai-provider-model-dropdown, .provider-editor-dialog, .provider-editor-fetch-list, .custom-select-dropdown, .biliscript-set-textarea)::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
-}
-
 @scope (#biliscript-reading-view) {
   .biliscript-reading-panel.biliscript-reading-settings-panel,
   .biliscript-reading-settings-panel {
@@ -40,7 +12,6 @@
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
-    scrollbar-gutter: stable;
     scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px);
     overscroll-behavior: contain;
     border-radius: 0;
@@ -115,18 +86,6 @@
     outline: none;
     border-color: var(--biliscript-reader-accent);
     box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft);
-  }
-
-  @supports (-moz-appearance: none) {
-    .biliscript-reading-settings-panel,
-    .ai-provider-model-dropdown,
-    .provider-editor-dialog,
-    .provider-editor-fetch-list,
-    .custom-select-dropdown,
-    .biliscript-set-textarea {
-      scrollbar-width: thin;
-      scrollbar-color: var(--biliscript-reader-faint) transparent;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {
