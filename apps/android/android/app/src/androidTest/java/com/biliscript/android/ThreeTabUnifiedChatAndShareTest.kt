@@ -12,10 +12,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -26,6 +28,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -170,6 +175,50 @@ class ThreeTabUnifiedChatAndShareTest {
             assertEquals("low", saved.aiThinkingLevel)
             composeRule.onNodeWithTag("main_tab_chat").performClick()
             composeRule.onNodeWithText("High").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun chatHistoryFollowsCenterDragAndOpensOnShortFling() {
+        withIsolatedStore { store, _ ->
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(
+                        store = store,
+                        initialOnboarded = true,
+                        launchRequest = null,
+                        onLaunchRequestConsumed = {},
+                        imeVisibleOverride = false
+                    )
+                }
+            }
+            composeRule.onNodeWithTag("main_tab_chat").performClick()
+            val chat = composeRule.onNodeWithTag("unified_chat_screen")
+            val drawer = composeRule.onNodeWithTag("unified_chat_history_drawer")
+            val closed = drawer.getUnclippedBoundsInRoot()
+            val drawerWidth = closed.right - closed.left
+            chat.performTouchInput {
+                down(center)
+                moveBy(Offset(width * 0.15f, 0f), delayMillis = 150)
+            }
+            val first = drawer.getUnclippedBoundsInRoot().right
+            chat.performTouchInput {
+                moveBy(Offset(width * 0.15f, 0f), delayMillis = 150)
+            }
+            val second = drawer.getUnclippedBoundsInRoot().right
+            chat.performTouchInput { up() }
+            assertTrue(
+                "Drawer positions: $closed, $first, $second",
+                closed.right < first && first < second && second < closed.right + drawerWidth
+            )
+            drawer.assertIsNotDisplayed()
+
+            chat.performTouchInput {
+                swipeRight(startX = centerX, endX = width * 0.78f, durationMillis = 100)
+            }
+            composeRule.onNodeWithTag("unified_chat_drawer_search").assertIsDisplayed()
+            drawer.performTouchInput { swipeLeft() }
+            drawer.assertIsNotDisplayed()
         }
     }
 

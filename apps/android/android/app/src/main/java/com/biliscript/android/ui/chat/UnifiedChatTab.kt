@@ -116,6 +116,7 @@ internal fun UnifiedChatTab(
         when (drawerState.currentValue) {
             DrawerValue.Open -> {
                 wasDrawerOpen = true
+                keyboard?.hide()
                 controller.refreshAllConversations()
             }
             DrawerValue.Closed -> {
@@ -149,7 +150,6 @@ internal fun UnifiedChatTab(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = drawerState.isOpen,
         scrimColor = colors.scrim,
         modifier = modifier,
         drawerContent = {
