@@ -1,5 +1,6 @@
 import {
   INDEX_TRANSLATE_PROVIDER_ID, INDEX_TRANSLATE_PROVIDER_NAME, SILICONFLOW_TRANSLATE_BASE_URL,
+  SILICONFLOW_TRANSLATE_BUILTIN_PROVIDER,
   SILICONFLOW_TRANSLATE_PROVIDER_ID, SILICONFLOW_TRANSLATE_PROVIDER_NAME,
   SILICONFLOW_TRANSLATE_KEY_STORAGE, isIndexTranslateProvider, isSiliconFlowTranslateProvider
 } from "@biliscript/core/ai/subtitle-translate-config";
@@ -10,12 +11,13 @@ import {
 import { decodeTencentCredentials, encodeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
 import { isRecord } from "@biliscript/core/shared/record";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
+import { isSafeTransferMetadata, isTransferText, transferSecrets } from "@biliscript/core/settings/credential-transfer";
 import { ASR_PROVIDER_PRESETS, PRESETS, effectivePresetBaseUrl } from "@biliscript/core/settings/presets";
 import {
   AI_PROVIDER_KEYS_STORAGE, AI_PROVIDER_MODELS_LOCAL_KEY, AI_PROVIDERS_STORAGE,
   normalizeAiProvider, normalizeLocalModelsMap
 } from "../core/ai-provider-store.js";
-import { LIVE_PROVIDERS_STORAGE } from "../live/live-provider-store.js";
+import { LIVE_PROVIDER_KEYS_STORAGE, LIVE_PROVIDERS_STORAGE } from "../live/live-provider-store.js";
 import { SEARCH_PROVIDER_KEYS_STORAGE, SEARCH_PROVIDERS_STORAGE } from "../search/search-provider-store.js";
 import { sealTransfer } from "./protocol.js";
 
@@ -46,16 +48,23 @@ function rows<T>(value: unknown, normalize: (item: unknown) => T | null): T[] {
   return Array.isArray(value) ? value.map(normalize).filter(item => item !== null) : [];
 }
 
+const keyStores = [
+  AI_PROVIDER_KEYS_STORAGE, ASR_PROVIDER_KEYS_STORAGE, SEARCH_PROVIDER_KEYS_STORAGE, LIVE_PROVIDER_KEYS_STORAGE
+];
+
 async function candidates() {
   const [sync, local] = await Promise.all([
     chrome.storage.sync.get([AI_PROVIDERS_STORAGE, ASR_PROVIDERS_STORAGE, SEARCH_PROVIDERS_STORAGE, LIVE_PROVIDERS_STORAGE]),
-    chrome.storage.local.get([
-      AI_PROVIDER_KEYS_STORAGE, AI_PROVIDER_MODELS_LOCAL_KEY, ASR_PROVIDER_KEYS_STORAGE,
-      SEARCH_PROVIDER_KEYS_STORAGE, SILICONFLOW_TRANSLATE_KEY_STORAGE
-    ])
+    chrome.storage.local.get([...keyStores, AI_PROVIDER_MODELS_LOCAL_KEY, SILICONFLOW_TRANSLATE_KEY_STORAGE])
   ]);
   const models = normalizeLocalModelsMap(local[AI_PROVIDER_MODELS_LOCAL_KEY]);
-  const list: { row: TransferRow; entry?: object }[] = [];
+  const apiKey = readKey(local, SILICONFLOW_TRANSLATE_KEY_STORAGE);
+  const secrets = keyStores.flatMap(store => {
+    const keys = local[store];
+    return isRecord(keys) ? Object.keys(keys).flatMap(id => transferSecrets(readKey(keys, id))) : [];
+  });
+  if (apiKey) secrets.push(apiKey);
+  const list: { row: TransferRow; entry?: { apiKey: string; [key: string]: unknown } }[] = [];
 
   function add(
     kind: "ai" | "asr" | "search",
@@ -84,7 +93,7 @@ async function candidates() {
     const preset = PRESETS.find(item => item.id === ai.presetId);
     add("ai", { ...ai, baseUrl: effectivePresetBaseUrl(ai, preset) }, readKey(local[AI_PROVIDER_KEYS_STORAGE], ai.id), {
       protocol: ai.protocol ?? preset?.protocol ?? "openai",
-      models: models[ai.id] ?? ai.models,
+      models: Object.hasOwn(models, ai.id) ? models[ai.id] : ai.models,
       requiresKey: ai.requiresKey
     });
   }
@@ -106,7 +115,6 @@ async function candidates() {
   for (const search of rows(sync[SEARCH_PROVIDERS_STORAGE], normalizeSearchProvider)) {
     add("search", search, readKey(local[SEARCH_PROVIDER_KEYS_STORAGE], search.id), { type: search.type });
   }
-  const apiKey = readKey(local, SILICONFLOW_TRANSLATE_KEY_STORAGE);
   list.push({
     row: {
       kind: "translation", id: SILICONFLOW_TRANSLATE_PROVIDER_ID, name: SILICONFLOW_TRANSLATE_PROVIDER_NAME,
@@ -130,7 +138,21 @@ async function candidates() {
     if (previous) previous.reason = row.reason = "平台标识重复，请先修改平台配置";
     seen.set(key, row);
   }
-  return list;
+  return list.map(({ row, entry }) => {
+    const metadata = row.id === SILICONFLOW_TRANSLATE_PROVIDER_ID && row.kind === "translation"
+      ? { ...SILICONFLOW_TRANSLATE_BUILTIN_PROVIDER, ...row }
+      : { ...row, ...entry };
+    if (!isSafeTransferMetadata(metadata, secrets)) {
+      return { row: {
+        kind: row.kind, id: "", name: "已隐藏平台信息", baseUrl: "",
+        reason: "平台信息含密钥或无效字符，请检查平台设置"
+      } };
+    }
+    if (entry && !row.reason && !isTransferText(entry.apiKey)) {
+      return { row: { ...row, reason: "密钥含无效字符，请重新填写" } };
+    }
+    return { row, entry };
+  });
 }
 
 export async function listTransferRows(): Promise<TransferRow[]> {

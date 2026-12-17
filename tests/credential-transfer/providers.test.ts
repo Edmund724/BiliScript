@@ -149,6 +149,48 @@ describe("桌面迁移平台选择与密文", () => {
     ] });
   });
 
+  it("发送前重新检查模型，拒绝把未选转写密钥带到手机", async () => {
+    const selected = (await listTransferRows()).filter(row => row.kind === "ai" && !row.reason);
+    await chrome.storage.local.set({ [AI_PROVIDER_MODELS_LOCAL_KEY]: { shared: ["prefix-test-asr"] } });
+    const { code, fingerprint } = await receiver();
+    await expect(encryptSelected(selected, code, fingerprint)).rejects.toThrow("所选平台已变更");
+  });
+
+  it("候选隐藏误填的独立翻译、腾讯云、孤立及不支持平台的密钥，允许其余项单独发送", async () => {
+    await chrome.storage.local.set({
+      asrProviderKeys: { voice: JSON.stringify({ secretId: "test-id", secretKey: "test-secret" }) },
+      [AI_PROVIDER_MODELS_LOCAL_KEY]: { shared: ["prefix-test-translation"] }
+    });
+    await chrome.storage.sync.set({
+      asrProviders: [{ ...asr, id: "voice", type: "tencent-asr", presetId: "tencent-asr", name: "转写 test-secret" }],
+      searchProviders: [{ id: "shared", type: "exa", baseUrl: "https://search.example/test-id" }],
+      liveProviders: [{ id: "test-orphan", name: "直播" }, { id: "live", name: "直播 test-live" }]
+    });
+    const rows = await listTransferRows();
+    expect(JSON.stringify(rows).includes("test-")).toBe(false);
+    const selected = rows.filter(row => !row.reason);
+    expect(selected.map(row => row.kind)).toEqual(["translation"]);
+    const { code, fingerprint, open } = await receiver();
+    const text = await open(await encryptSelected(selected, code, fingerprint));
+    expect(JSON.parse(text)).toEqual({ entries: [{ kind: "translation", apiKey: "test-translation" }] });
+  });
+
+  it("全选跳过名称和模型含方向控制符的平台，其余条目能在 Android 预览", async () => {
+    await chrome.storage.sync.set({
+      aiProviders: [{ ...ai, name: "AI\u202e" }],
+      asrProviders: [{ ...asr, model: "whis\u2066per" }]
+    });
+    const rows = await listTransferRows();
+    const selected = rows.filter(row => !row.reason);
+    const { code, fingerprint, open } = await receiver();
+    const text = await open(await encryptSelected(selected, code, fingerprint));
+    const { settings } = android();
+    const preview = await settings.previewTransfer("safe", text, Date.now() + 60_000);
+    await settings.cancelTransfer("safe");
+    expect(preview.map(row => row.kind)).toEqual(["search", "translation"]);
+    expect(JSON.stringify(rows)).not.toMatch(/[\u202e\u2066]/);
+  });
+
   it("选中后若同标识的平台改了地址，拒绝整批发送", async () => {
     const selected = (await listTransferRows()).filter(row => !row.reason);
     await chrome.storage.sync.set({ aiProviders: [{ ...ai, baseUrl: "https://changed.example" }] });
