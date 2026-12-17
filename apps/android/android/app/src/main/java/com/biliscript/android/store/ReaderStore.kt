@@ -31,8 +31,11 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.ReleaseCheckResultModel
+import com.biliscript.android.model.TransferPreview
 import com.biliscript.android.model.WatchHistoryCursor
 import com.biliscript.android.model.WatchHistoryPage
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -63,6 +66,7 @@ internal class ReaderStore(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val settingsMutex = Mutex()
+    private val transfer = AtomicReference<TransferPreview?>()
     private val backgroundEdits = Mutex()
 
     private val _settings: MutableStateFlow<MobileSettings>
@@ -236,6 +240,45 @@ internal class ReaderStore(
         val refreshed = settingsMutex.withLock { fetchSettingsLocked() }
         refreshCacheBytes()
         refreshed
+    }
+
+    suspend fun previewTransfer(text: String, expiresAtMillis: Long): Result<TransferPreview> {
+        val token = UUID.randomUUID().toString()
+        try {
+            val preview = safeCall {
+                val args = JSONArray().put(token).put(text).put(expiresAtMillis)
+                TransferPreview.fromJson(token, JSONArray(host.dispatch("previewTransfer", args)))
+            }
+            preview.onSuccess { transfer.set(it) }.onFailure { discardTransfer(token) }
+            return preview
+        } catch (cancelled: CancellationException) {
+            discardTransfer(token)
+            throw cancelled
+        }
+    }
+
+    private fun discardTransfer(token: String) {
+        scope.launch {
+            safeCall { host.dispatch("cancelTransfer", JSONArray().put(token)) }
+        }
+    }
+
+    fun cancelTransfer(preview: TransferPreview) {
+        if (transfer.compareAndSet(preview, null)) discardTransfer(preview.token)
+    }
+
+    suspend fun confirmTransfer(
+        preview: TransferPreview,
+        selected: Set<Int>,
+        replacements: Set<Int>
+    ): Result<Unit> = safeCall {
+        settingsMutex.withLock {
+            check(transfer.compareAndSet(preview, null)) { "接收会话已结束，请重新接收凭据。" }
+            val args = JSONArray().put(preview.token).put(JSONArray(selected)).put(JSONArray(replacements))
+            host.dispatch("confirmTransfer", args)
+            fetchSettingsLocked()
+            Unit
+        }
     }
 
     suspend fun exportRedactedSettingsJson(): Result<String> = safeCall {

@@ -27,6 +27,7 @@ import type {
   AndroidThemeMode
 } from "../settings-contract";
 import type { GenerationConfig } from "./ai";
+import { createTransferCommands } from "./credential-transfer";
 import { listModels, testProvider } from "./provider-probes";
 import { defaultAiPresetId, families, family, keyFor, keys, listPresets, normalize, publicRows, type Family, type Providers } from "./providers";
 import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
@@ -274,6 +275,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
     return storage.set("local", ANDROID_CONFIG_STORAGE_KEY, config);
   }
   return {
+    ...createTransferCommands(() => read(storage), save),
     async listPresets(kind) {
       return listPresets(kind);
     },
