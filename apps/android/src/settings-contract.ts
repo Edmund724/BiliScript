@@ -28,6 +28,15 @@ export type AndroidSettings = KnownSettings & AndroidExtraSettings & {
 
 export type AndroidSettingsPatch = Partial<KnownSettings & AndroidExtraSettings>;
 
+export interface TransferEntry {
+  index: number;
+  kind: "ai" | "asr" | "search" | "translation";
+  name: string;
+  baseUrl: string;
+  previousBaseUrl: string;
+  status: "add" | "keep" | "conflict";
+}
+
 export type AndroidSettingsCommands = Omit<
   Pick<
     ReaderHost,
@@ -39,5 +48,8 @@ export type AndroidSettingsCommands = Omit<
   saveSettings(changes: AndroidSettingsPatch): Promise<void>;
   listPresets(kind: ReaderProviderKind): Promise<ReaderProvider[]>;
   importSettings(jsonText: string): Promise<void>;
+  previewTransfer(token: string, text: string, expiresAtMillis: number): Promise<TransferEntry[]>;
+  confirmTransfer(token: string, selected: number[], replacements: number[]): Promise<void>;
+  cancelTransfer(token: string): Promise<void>;
   exportSettings(): Promise<string>;
 };

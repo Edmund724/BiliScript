@@ -3,6 +3,8 @@ package com.biliscript.android
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.model.ProviderFamily
+import com.biliscript.android.store.ReaderStore
 import kotlinx.coroutines.runBlocking
 import okhttp3.Dns
 import okhttp3.OkHttpClient
@@ -62,6 +64,46 @@ class MobileSettingsTest {
             assertFalse(probe("localhost", marker).contains("局域网"))
         } finally {
             host.close()
+        }
+    }
+
+    @Test
+    fun credentialTransferPersistsOnlyConfirmedRowsAndRejectsReuse() = runBlocking {
+        val entries = JSONArray()
+            .put(JSONObject().put("kind", "ai").put("id", "demo").put("presetId", "custom")
+                .put("name", "Demo").put("baseUrl", "https://demo.test/v1").put("protocol", "openai")
+                .put("models", JSONArray().put("model")).put("enabled", true).put("requiresKey", true)
+                .put("apiKey", marker))
+            .put(JSONObject().put("kind", "translation").put("apiKey", "unused-$marker"))
+        val payload = JSONObject().put("entries", entries).toString()
+        val host = ReaderHost(context, NativeStorage(context, database))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        try {
+            val expiresAt = System.currentTimeMillis() + 600_000L
+            val cancelled = store.previewTransfer(payload, expiresAt).getOrThrow()
+            store.cancelTransfer(cancelled)
+            assertTrue(store.confirmTransfer(cancelled, setOf(0), emptySet()).isFailure)
+            val preview = store.previewTransfer(payload, expiresAt).getOrThrow()
+            assertFalse(preview.entries.toString().contains(marker))
+            assertTrue(preview.entries.map { it.kind } == listOf("ai", "translation"))
+            assertTrue(store.listProviders(ProviderFamily.AI).getOrThrow().isEmpty())
+            store.confirmTransfer(preview, setOf(0), emptySet()).getOrThrow()
+            assertTrue(store.confirmTransfer(preview, setOf(1), emptySet()).isFailure)
+            assertFalse(store.exportRedactedSettingsJson().getOrThrow().contains(marker))
+        } finally {
+            store.close()
+            host.close()
+        }
+        assertFalse(context.getDatabasePath(database).readBytes().decodeToString().contains(marker))
+        val next = ReaderHost(context, NativeStorage(context, database))
+        try {
+            val rows = JSONArray(next.dispatch("listProviders", JSONArray().put("ai")))
+            assertTrue(rows.length() == 1)
+            assertTrue(rows.getJSONObject(0).getString("id") == "demo")
+            assertTrue(rows.getJSONObject(0).getBoolean("hasSavedKey"))
+            assertFalse(rows.toString().contains(marker))
+        } finally {
+            next.close()
         }
     }
 

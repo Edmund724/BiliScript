@@ -142,7 +142,7 @@ internal class ReaderHost(
     val events = updates.asSharedFlow()
 
     init {
-        registerMobileCommands(application, storage, current) { expression, message -> evaluate(expression, message) }
+        registerMobileCommands(application, storage, current, ::evaluate)
         registerHistoryCommands(runtimeAccess, current, ::evaluate)
         registerAuthCommands()
         register("resolvePlayback") { args ->

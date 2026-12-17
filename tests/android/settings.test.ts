@@ -120,6 +120,121 @@ it("手机端优先使用 DeepSeek，保留用户选定的平台，内置预设�
   expect(await settings.getSettings()).toMatchObject({ defaultModel: second.id, defaultAiModel: "other" });
 });
 
+const incomingAi = { ...ai, kind: "ai", enabled: true, requiresKey: true, apiKey: "fixture-ai" };
+const incomingVoice = {
+  kind: "asr", id: ai.id, presetId: "custom", name: "听写", baseUrl: "https://audio.test", enabled: true,
+  type: "openai-transcriptions", model: "whisper", supportsTimestamps: true, apiKey: "fixture-voice"
+};
+const incomingSearch = {
+  kind: "search", id: ai.id, presetId: "exa", name: "搜索", baseUrl: "https://search.test", enabled: true,
+  type: "exa", apiKey: "fixture-search"
+};
+const incomingTranslation = { kind: "translation", apiKey: "fixture-translate" };
+
+it("迁移按类别隔离同名平台，跳过冲突和取消勾选项，确认前不写入且不发请求", async () => {
+  const { settings, storage, requests } = worker();
+  await settings.saveProviders("ai", [ai]);
+  await settings.saveSettings({ readerTheme: "dark", asrSiliconFlowPaidConfirmed: true });
+  const before = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY);
+  const text = JSON.stringify({ entries: [incomingAi, incomingVoice, incomingSearch, incomingTranslation] });
+  const preview = await settings.previewTransfer("a", text, Date.now() + 60_000);
+  expect(preview).toMatchObject([
+    { index: 0, kind: "ai", status: "conflict" },
+    { index: 1, kind: "asr", status: "add" },
+    { index: 2, kind: "search", status: "add" },
+    { index: 3, kind: "translation", status: "add", baseUrl: "https://api.siliconflow.cn/v1" }
+  ]);
+  expect(JSON.stringify(preview)).not.toContain("fixture");
+  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toEqual(before);
+  await settings.confirmTransfer("a", [1, 3], []);
+  await expect(settings.confirmTransfer("a", [2], [])).rejects.toThrow();
+  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toMatchObject({
+    ai: [{ id: ai.id, apiKey: "fixture" }, { id: "siliconflow-translate", apiKey: "fixture-translate" }],
+    asr: [{ id: ai.id, apiKey: "fixture-voice", model: "whisper" }],
+    search: [],
+    settings: { readerTheme: "dark", asrSiliconFlowPaidConfirmed: false }
+  });
+  expect(await settings.exportSettings()).not.toContain("fixture");
+  expect(requests).toHaveLength(0);
+});
+
+it("异址替换须逐条确认，保留同址同密钥的本机平台", async () => {
+  const { settings, storage } = worker();
+  await settings.saveProviders("ai", [ai]);
+  await settings.saveProviders("asr", [{ ...incomingVoice, name: "保留" }]);
+  const replacement = { ...incomingAi, baseUrl: "https://other.test" };
+  const text = JSON.stringify({ entries: [replacement, incomingVoice, incomingSearch] });
+  const preview = await settings.previewTransfer("a", text, Date.now() + 60_000);
+  expect(preview).toMatchObject([
+    { status: "conflict", baseUrl: replacement.baseUrl, previousBaseUrl: ai.baseUrl },
+    { status: "keep" }, { status: "add" }
+  ]);
+  await expect(settings.confirmTransfer("a", [0, 2], [])).rejects.toThrow();
+  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toMatchObject({
+    ai: [{ baseUrl: ai.baseUrl, apiKey: "fixture" }], search: []
+  });
+  await settings.previewTransfer("b", text, Date.now() + 60_000);
+  await settings.confirmTransfer("b", [2, 0], [0]);
+  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toMatchObject({
+    ai: [{ baseUrl: replacement.baseUrl, apiKey: "fixture-ai" }],
+    asr: [{ name: "保留" }], search: [{ apiKey: "fixture-search" }]
+  });
+});
+
+it("确认时重读本机配置，冲突项仅密钥变化也会中止整次写入", async () => {
+  const { settings, storage } = worker();
+  await settings.saveProviders("ai", [ai]);
+  const text = JSON.stringify({ entries: [incomingAi, incomingVoice] });
+  await settings.previewTransfer("a", text, Date.now() + 60_000);
+  await settings.saveProviders("ai", [{ ...ai, apiKey: "fixture-changed" }]);
+  await expect(settings.confirmTransfer("a", [1, 0], [0])).rejects.toThrow("已变更");
+  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toMatchObject({
+    ai: [{ apiKey: "fixture-changed" }], asr: []
+  });
+});
+
+it("取消、错会话及过期均不保存，旧会话不能取消新预览", async () => {
+  vi.useFakeTimers();
+  const { settings, storage } = worker();
+  const text = JSON.stringify({ entries: [incomingAi] });
+  await settings.previewTransfer("a", text, Date.now() + 60_000);
+  await settings.cancelTransfer("a");
+  await expect(settings.confirmTransfer("a", [0], [])).rejects.toThrow();
+  await settings.previewTransfer("b", text, Date.now() + 60_000);
+  await expect(settings.confirmTransfer("a", [0], [])).rejects.toThrow();
+  vi.advanceTimersByTime(60_000);
+  await expect(settings.confirmTransfer("b", [0], [])).rejects.toThrow();
+  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toBeUndefined();
+  await settings.previewTransfer("c", text, Date.now() + 60_000);
+  await settings.cancelTransfer("a");
+  await settings.confirmTransfer("c", [0], []);
+  expect(await settings.listProviders("ai")).toMatchObject([{ id: ai.id, hasSavedKey: true }]);
+});
+
+it.each([
+  { entries: [] },
+  { entries: [incomingAi, incomingAi] },
+  { entries: [incomingAi], settings: { readerTheme: "dark" } },
+  { entries: [{ ...incomingAi, cookie: "extra" }] },
+  { entries: [{ ...incomingAi, name: incomingAi.apiKey }] },
+  { entries: [incomingVoice, { ...incomingAi, models: [incomingVoice.apiKey] }] },
+  { entries: [{ ...incomingAi, id: "siliconflow-translate" }] },
+  { entries: [{ ...incomingAi, protocol: "invalid" }] },
+  { entries: [{ ...incomingAi, models: [{}] }] },
+  { entries: [{ ...incomingAi, baseUrl: "https://demo.test?query" }] },
+  { entries: [{ ...incomingAi, baseUrl: "https://user:password@demo.test" }] },
+  { entries: [{ ...incomingVoice, presetId: "deepseek-asr" }] },
+  { entries: [{ ...incomingVoice, type: "builtin-offline" }] },
+  { entries: [{ ...incomingVoice, type: "tencent-asr", presetId: "tencent-asr" }] },
+  { entries: [{ ...incomingTranslation, apiKey: "" }] },
+  { entries: [{ ...incomingSearch, type: "other" }] }
+])("拒绝非法迁移包 #%#，错误不回显内容", async data => {
+  const { settings, storage } = worker();
+  await expect(settings.previewTransfer("a", JSON.stringify(data), Date.now() + 60_000))
+    .rejects.toThrow(/^凭据包无效，请在电脑上重新选择平台并生成二维码。$/);
+  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toBeUndefined();
+});
+
 it("桌面备份按标识合并，保留相同地址的密钥并校正删除后的默认选择", async () => {
   const app = worker();
   const { settings } = app;

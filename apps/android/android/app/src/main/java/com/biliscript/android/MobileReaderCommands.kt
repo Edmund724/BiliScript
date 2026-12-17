@@ -43,8 +43,9 @@ internal fun ReaderHost.registerMobileCommands(
     context: Context,
     storage: NativeStorage,
     current: MutableStateFlow<ReaderEvent?>,
-    evaluate: suspend (String, String) -> String
+    evaluateInput: suspend (String, String, String?) -> String
 ) {
+    suspend fun evaluate(expression: String, message: String) = evaluateInput(expression, message, null)
     val bootstrapPrefs = UiBootstrapPrefs(context)
 
     register("open") { args ->
@@ -69,7 +70,16 @@ internal fun ReaderHost.registerMobileCommands(
         val key = JSONObject.quote(args.getString(0))
         evaluate("biliscriptCore.reader.history.remove($key).then(() => 'null')", "无法删除本地历史，请稍后重试。")
     }
+    register("previewTransfer") { args ->
+        evaluateInput(
+            "biliscriptCore.settings.previewTransfer(...JSON.parse(__winterInput())).then(JSON.stringify)",
+            "无法读取凭据包，请在电脑上重新选择平台并生成二维码。",
+            args.toString()
+        )
+    }
     val settingsCommands = mapOf(
+        "cancelTransfer" to "无法取消凭据迁移，请退出接收页后重试。",
+        "confirmTransfer" to "无法保存凭据，请检查接收码有效期和本机平台配置，重新接收并核对。",
         "getSettings" to "无法读取阅读设置，请重试。",
         "saveSettings" to "无法保存阅读设置，请检查设备存储空间。",
         "listPresets" to "无法读取平台预设，请重新选择类型。",
