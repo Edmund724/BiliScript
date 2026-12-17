@@ -108,7 +108,8 @@ async function candidates() {
     else if (type === "tencent-asr") {
       const credentials = decodeTencentCredentials(apiKey);
       if (!credentials.secretId || !credentials.secretKey) reason = "请先补全腾讯云凭据";
-      apiKey = encodeTencentCredentials(credentials);
+      else if (!Object.values(credentials).every(isTransferText)) reason = "腾讯云凭据含无效字符，请重新填写";
+      else apiKey = encodeTencentCredentials(credentials);
     }
     add("asr", asr, apiKey, { type, model, supportsTimestamps }, reason);
   }
