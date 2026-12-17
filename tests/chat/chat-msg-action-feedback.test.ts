@@ -126,6 +126,8 @@ describe("消息操作反馈归属（06 号票）", () => {
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
 
     const assistant = deps.messages.querySelector(".chat-msg-assistant")!;
+    const copyIds = Array.from(deps.messages.querySelectorAll(".chat-msg-copy-btn [id]"), (element) => element.id);
+    expect(new Set(copyIds).size).toBe(copyIds.length);
     assistant.querySelector<HTMLButtonElement>(".chat-msg-copy-btn")!.click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("## 回答标题\n\n**粗体**"));
 

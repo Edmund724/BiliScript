@@ -16,9 +16,9 @@ import {
   type ActiveAnimationFrameHandle,
 } from "../shared/cross-doc.js";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
+import { renderUiIcon } from "../ui/icon-registry.js";
 import {
   READING_CLOSE_ICON,
-  READING_COPY_ICON,
   READING_CHECK_ICON,
   READING_DOWNLOAD_ICON
 } from "../ui/reading-icons.js";
@@ -871,7 +871,7 @@ function buildModalHtml(): string {
       </div>
       <footer class="biliscript-quote-share-actions">
         <button type="button" class="biliscript-quote-action-btn biliscript-quote-copy-btn" data-action="copy-image" title="复制卡片图片到剪贴板">
-          ${buildActionIconStackHtml(READING_COPY_ICON)}
+          ${buildActionIconStackHtml(renderUiIcon("copy"))}
           <span class="biliscript-quote-action-text">复制图片</span>
         </button>
         <button type="button" class="biliscript-quote-action-btn biliscript-quote-download-btn is-primary" data-action="download-image" title="保存卡片为 PNG 图片">

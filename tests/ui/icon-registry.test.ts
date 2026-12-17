@@ -7,7 +7,6 @@ import {
   READING_CHECK_ICON,
   READING_CHEVRON_DOWN_ICON,
   READING_CLOSE_ICON,
-  READING_COPY_ICON,
   READING_DOWNLOAD_ICON,
   READING_NOTE_DOWNLOAD_ICON,
   READING_NOTE_OBSIDIAN_ICON,
@@ -59,7 +58,6 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
   });
 
   it("reading-icons 与 reading-header-icons 均从统一图标注册表派生", () => {
-    expect(READING_COPY_ICON).toBe(renderUiIcon("copy"));
     expect(READING_CHECK_ICON).toBe(renderUiIcon("check"));
     expect(READING_DOWNLOAD_ICON).toBe(renderUiIcon("download"));
     expect(READING_PLAY_ICON).toBe(renderUiIcon("play", { fill: "currentColor" }));

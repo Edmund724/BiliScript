@@ -11,7 +11,7 @@ import {
   parseStreamingNoteKeyframeMarkerLine
 } from "@biliscript/core/notes/keyframe-marker";
 import { flashCopySuccess } from "./copy-feedback.js";
-import { READING_COPY_ICON } from "./reading-icons.js";
+import { renderUiIcon } from "./icon-registry.js";
 import { enhanceMarkdownTables, TABLE_SHELL_CLASS } from "./markdown-table.js";
 import { hydrateMermaid } from "./lazy-mermaid.js";
 import { hydrateMath } from "./lazy-math.js";
@@ -1110,13 +1110,14 @@ export function enhanceMarkdownCodeBlocks(root: ParentNode): void {
     copyBtn.className = "biliscript-md-code-copy";
     copyBtn.setAttribute("aria-label", "复制代码");
     copyBtn.setAttribute("title", "复制代码");
-    copyBtn.innerHTML = READING_COPY_ICON.trim();
+    const copyIcon = renderUiIcon("copy");
+    copyBtn.innerHTML = copyIcon;
     copyBtn.addEventListener("click", async () => {
       const text = pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
       try {
         await writeActiveClipboardText(text, resolveNodeWindow(copyBtn));
         flashCopySuccess(copyBtn, {
-          originalSvg: READING_COPY_ICON,
+          originalSvg: copyIcon,
           originalLabel: "复制代码",
           sweepTarget: wrapper
         });

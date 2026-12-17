@@ -25,7 +25,6 @@ import {
 } from "../../ui/note-export-visual.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
 import {
-  READING_COPY_ICON,
   READING_EDIT_ICON,
   READING_PLAY_ICON,
   READING_RESET_ICON,
@@ -181,12 +180,13 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
   }
 
   function createCopyButton(label: string, getRaw: () => string, doc?: Document): HTMLButtonElement {
-    const button = createActionButton("chat-msg-copy-btn", label, READING_COPY_ICON, doc);
+    const copyIcon = renderUiIcon("copy");
+    const button = createActionButton("chat-msg-copy-btn", label, copyIcon, doc);
     button.disabled = !getRaw().trim();
     button.addEventListener("click", async () => {
       try {
         await writeActiveClipboardText(getRaw(), resolveNodeWindow(button));
-        flashCopySuccess(button, { originalSvg: READING_COPY_ICON, originalLabel: label });
+        flashCopySuccess(button, { originalSvg: copyIcon, originalLabel: label });
       } catch {
         deps.onNotice?.("复制失败，请检查浏览器剪贴板权限后重试");
       }

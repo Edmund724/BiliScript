@@ -5,7 +5,6 @@ import {
 } from "../shared/cross-doc.js";
 import { flashCopySuccess } from "./copy-feedback.js";
 import { renderUiIcon } from "./icon-registry.js";
-import { READING_COPY_ICON } from "./reading-icons.js";
 
 export const GRAPHIC_TOOLS_CLASS = "biliscript-md-graphic-tools";
 export const GRAPHIC_COPY_CLASS = "biliscript-md-graphic-copy";
@@ -63,7 +62,8 @@ export function ensureGraphicCardToolbar(
   copyBtn.className = GRAPHIC_COPY_CLASS;
   copyBtn.setAttribute("aria-label", copyLabel);
   copyBtn.setAttribute("title", copyLabel);
-  copyBtn.innerHTML = READING_COPY_ICON.trim();
+  const copyIcon = renderUiIcon("copy");
+  copyBtn.innerHTML = copyIcon;
   copyBtn.addEventListener("click", async () => {
     const source = options.getSource();
     if (!source) {
@@ -72,7 +72,7 @@ export function ensureGraphicCardToolbar(
     try {
       await writeActiveClipboardText(source, resolveNodeWindow(copyBtn));
       flashCopySuccess(copyBtn, {
-        originalSvg: READING_COPY_ICON,
+        originalSvg: copyIcon,
         originalLabel: copyLabel
       });
     } catch {

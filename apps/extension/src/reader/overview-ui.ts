@@ -40,7 +40,6 @@ import { dispatchNoteExport } from "../notes/export-actions.js";
 import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import { getNoteExportActionVisual, syncNoteExportIconButton } from "@biliscript/reader/ui/note-export-visual";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
-import { READING_COPY_ICON } from "@biliscript/reader/ui/reading-icons";
 import { flashCopyFailure, flashCopySuccess } from "@biliscript/reader/ui/copy-feedback";
 import { collapseBanner } from "@biliscript/reader/ui/banner-motion";
 import { bindScrollTopRecede, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
@@ -660,7 +659,7 @@ async function copyQuoteToClipboard(quoteEl: HTMLElement): Promise<void> {
   try {
     await writeActiveClipboardText(text, resolveNodeWindow(quoteEl));
     flashCopySuccess(quoteEl, {
-      originalSvg: READING_COPY_ICON,
+      originalSvg: renderUiIcon("copy"),
       originalLabel: "复制该金句",
       sweepTarget: quoteEl.closest<HTMLElement>(".biliscript-reading-ov-quote")
     });

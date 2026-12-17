@@ -1,6 +1,5 @@
 import { renderUiIcon } from "./icon-registry.js";
 
-export const READING_COPY_ICON = renderUiIcon("copy");
 export const READING_CHECK_ICON = renderUiIcon("check");
 export const READING_DOWNLOAD_ICON = renderUiIcon("download");
 export const READING_PLAY_ICON = renderUiIcon("play", { fill: "currentColor" });

@@ -10,7 +10,6 @@ import {
 } from "../ui/trigger-motion.js";
 
 const CLOSE_ICON = renderUiIcon("close", { size: 16 });
-const COPY_ICON = renderUiIcon("copy", { size: 14 });
 const FILE_ICON = renderUiIcon("fileText", { size: 14 });
 
 export interface ChatTextViewer {
@@ -72,8 +71,9 @@ export function createChatTextViewer(): ChatTextViewer {
     const dialog = doc.createElement("dialog");
     dialog.className = "chat-text-viewer";
     dialog.setAttribute("aria-label", `预览附件：${attachment.name}`);
+    const copyIcon = renderUiIcon("copy", { size: 14 });
     dialog.innerHTML =
-      `<div class="chat-text-viewer-card"><div class="chat-text-viewer-head"><div class="chat-text-viewer-title-group"><span class="chat-text-viewer-icon" aria-hidden="true">${FILE_ICON}</span><span class="chat-text-viewer-name"></span><span class="chat-text-viewer-meta"></span></div><div class="chat-text-viewer-actions"><button type="button" class="chat-text-viewer-action-btn" aria-label="复制附件原文" title="复制原文">${COPY_ICON}</button><button type="button" class="chat-text-viewer-action-btn chat-text-viewer-close" aria-label="关闭附件预览" title="关闭">${CLOSE_ICON}</button></div></div><pre class="chat-text-viewer-body" tabindex="0"><code></code></pre></div>`;
+      `<div class="chat-text-viewer-card"><div class="chat-text-viewer-head"><div class="chat-text-viewer-title-group"><span class="chat-text-viewer-icon" aria-hidden="true">${FILE_ICON}</span><span class="chat-text-viewer-name"></span><span class="chat-text-viewer-meta"></span></div><div class="chat-text-viewer-actions"><button type="button" class="chat-text-viewer-action-btn" aria-label="复制附件原文" title="复制原文">${copyIcon}</button><button type="button" class="chat-text-viewer-action-btn chat-text-viewer-close" aria-label="关闭附件预览" title="关闭">${CLOSE_ICON}</button></div></div><pre class="chat-text-viewer-body" tabindex="0"><code></code></pre></div>`;
 
     const nameEl = dialog.querySelector<HTMLElement>(".chat-text-viewer-name")!;
     nameEl.textContent = nameEl.title = attachment.name;
@@ -84,7 +84,7 @@ export function createChatTextViewer(): ChatTextViewer {
     copyBtn.addEventListener("click", async () => {
       try {
         await writeActiveClipboardText(attachment.content, resolveNodeWindow(copyBtn));
-        flashCopySuccess(copyBtn, { originalSvg: COPY_ICON, originalLabel: "复制附件原文" });
+        flashCopySuccess(copyBtn, { originalSvg: copyIcon, originalLabel: "复制附件原文" });
       } catch {
         flashCopyFailure(copyBtn, { originalLabel: "复制附件原文", failedLabel: "复制失败" });
       }

@@ -7,7 +7,8 @@ import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { normalizeChapterSource, type ChapterSource } from "@biliscript/core/shared/video-dto";
 import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 import { state } from "../core/state.js";
-import { READING_COPY_ICON, READING_PLAY_ICON, READING_RESET_ICON, READING_SHARE_ICON } from "../ui/reading-icons.js";
+import { renderUiIcon } from "../ui/icon-registry.js";
+import { READING_PLAY_ICON, READING_RESET_ICON, READING_SHARE_ICON } from "../ui/reading-icons.js";
 
 export function getClipBody(): { from: number; to: number; content: string }[] {
   return Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
@@ -226,7 +227,7 @@ function quoteCardHtml(item: AnalysisQuote, withHours: boolean): string {
         </span>
         <span class="biliscript-reading-ov-quote-actions">
           <span class="biliscript-reading-ov-quote-share" role="button" tabindex="0" data-overview-action="share-quote" data-quote="${escapeHtml(content)}" aria-label="分享金句卡片" title="分享金句卡片">${READING_SHARE_ICON}</span>
-          <span class="biliscript-reading-ov-quote-copy" role="button" tabindex="0" data-overview-action="copy-quote" data-quote="${escapeHtml(content)}" data-seconds="${from}" aria-label="复制该金句" title="复制该金句">${READING_COPY_ICON}</span>
+          <span class="biliscript-reading-ov-quote-copy" role="button" tabindex="0" data-overview-action="copy-quote" data-quote="${escapeHtml(content)}" data-seconds="${from}" aria-label="复制该金句" title="复制该金句">${renderUiIcon("copy")}</span>
         </span>
       </span>
     </button>
