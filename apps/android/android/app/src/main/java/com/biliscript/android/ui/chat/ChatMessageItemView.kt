@@ -7,7 +7,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,10 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Check
@@ -76,6 +73,8 @@ import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.stripMarkdownToPlainText
 import com.biliscript.android.ui.markdown.MarkdownView
+import com.biliscript.android.ui.theme.biliHorizontalScroll
+import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -134,7 +133,7 @@ internal fun ChatUserMessageView(
                 Row(
                     modifier = Modifier
                         .widthIn(max = bubbleMaxWidth)
-                        .horizontalScroll(rememberScrollState())
+                        .biliHorizontalScroll()
                         .testTag("chat_msg_images_${message.id}"),
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
@@ -152,7 +151,7 @@ internal fun ChatUserMessageView(
                 Row(
                     modifier = Modifier
                         .widthIn(max = bubbleMaxWidth)
-                        .horizontalScroll(rememberScrollState())
+                        .biliHorizontalScroll()
                         .testTag("chat_msg_files_${message.id}"),
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
@@ -706,7 +705,7 @@ internal fun PartialSelectionDialog(
                         .heightIn(min = 120.dp, max = 300.dp)
                         .clip(RoundedCornerShape(BiliScriptRadius.md))
                         .background(colors.surface2)
-                        .verticalScroll(rememberScrollState())
+                        .biliVerticalScroll()
                         .padding(BiliScriptSpacing.item)
                 ) {
                     BasicTextField(
@@ -886,7 +885,7 @@ internal fun ChatTextAttachmentPreviewDialog(
                     .heightIn(min = 100.dp, max = 340.dp)
                     .clip(RoundedCornerShape(BiliScriptRadius.md))
                     .background(colors.surface2)
-                    .verticalScroll(rememberScrollState())
+                    .biliVerticalScroll()
                     .padding(BiliScriptSpacing.item)
             ) {
                 Text(

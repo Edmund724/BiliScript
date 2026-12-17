@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +57,7 @@ import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.ui.markdown.MarkdownView
 import com.biliscript.android.ui.markdown.isSafeMarkdownUrl
+import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -280,7 +280,7 @@ internal fun ChatPanel(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            LazyColumn(
+            BiliLazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
