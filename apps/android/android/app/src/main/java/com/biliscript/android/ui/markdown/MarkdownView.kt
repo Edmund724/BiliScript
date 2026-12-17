@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
+import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -530,7 +531,7 @@ internal fun CodeBlockView(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                    .biliHorizontalScroll()
                     .padding(BiliScriptSpacing.item)
             ) {
                 Text(
