@@ -1,0 +1,146 @@
+package com.biliscript.android.transfer
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.util.Size
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.compose.CameraXViewfinder
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceRequest
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.lifecycle.awaitInstance
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Observer
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.ReaderException
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+
+@Composable
+internal fun TransferScanner(onScan: (String) -> Unit, onCancel: () -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val scan by rememberUpdatedState(onScan)
+    val cancel by rememberUpdatedState(onCancel)
+    var granted by remember {
+        mutableStateOf(context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) {
+            granted = true
+        } else {
+            Toast.makeText(context, "未获相机权限，请在系统设置中允许相机访问后重新扫码。", Toast.LENGTH_LONG).show()
+            cancel()
+        }
+    }
+    if (!granted) {
+        LaunchedEffect(Unit) { permission.launch(Manifest.permission.CAMERA) }
+        return
+    }
+
+    var surface by remember(owner) { mutableStateOf<SurfaceRequest?>(null) }
+    LaunchedEffect(owner) {
+        val result = try {
+            ProcessCameraProvider.awaitInstance(context).scanTransfer(owner) { surface = it }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            Toast.makeText(context, "无法打开相机，请检查相机是否可用后重试。", Toast.LENGTH_LONG).show()
+            cancel()
+            return@LaunchedEffect
+        }
+        scan(result)
+    }
+    BackHandler { cancel() }
+    Column {
+        Box(Modifier.fillMaxWidth().height(280.dp)) {
+            surface?.let { CameraXViewfinder(surfaceRequest = it, modifier = Modifier.fillMaxSize()) }
+        }
+        TextButton(onClick = onCancel) { Text("取消扫码") }
+    }
+}
+
+private suspend fun ProcessCameraProvider.scanTransfer(
+    owner: LifecycleOwner,
+    showPreview: (SurfaceRequest) -> Unit
+): String {
+    val camera = if (hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
+        CameraSelector.DEFAULT_BACK_CAMERA
+    } else {
+        CameraSelector.DEFAULT_FRONT_CAMERA
+    }
+    val preview = Preview.Builder().build().apply { setSurfaceProvider(showPreview) }
+    val resolution = ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+    val analysis = ImageAnalysis.Builder()
+        .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(resolution).build())
+        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+        .build()
+    val result = CompletableDeferred<String>()
+    val observer = Observer<CameraState> { state ->
+        if (state.error != null) result.completeExceptionally(IllegalStateException())
+    }
+    var luma = ByteArray(0)
+    analysis.setAnalyzer(Dispatchers.Default.asExecutor()) { frame ->
+        try {
+            val plane = frame.planes.first()
+            val buffer = plane.buffer
+            if (luma.size != buffer.remaining()) luma = ByteArray(buffer.remaining())
+            buffer.get(luma)
+            decodeTransferQr(luma, plane.rowStride, frame.width, frame.height)?.let { result.complete(it) }
+        } finally {
+            frame.close()
+        }
+    }
+    try {
+        val state = bindToLifecycle(owner, camera, preview, analysis).cameraInfo.cameraState
+        state.observe(owner, observer)
+        try {
+            return result.await()
+        } finally {
+            state.removeObserver(observer)
+        }
+    } finally {
+        analysis.clearAnalyzer()
+        unbind(preview, analysis)
+    }
+}
+
+internal fun decodeTransferQr(luma: ByteArray, stride: Int, width: Int, height: Int): String? {
+    val source = PlanarYUVLuminanceSource(luma, stride, height, 0, 0, width, height, false)
+    return try {
+        QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text
+    } catch (_: ReaderException) {
+        null
+    }
+}
