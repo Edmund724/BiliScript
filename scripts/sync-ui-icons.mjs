@@ -14,7 +14,7 @@ const PLAYER_ICON_SOURCES = {
 };
 
 const ICON_SOURCE_MAP = {
-  copy: "clipboard-copy",
+  copy: "copy",
   check: "check",
   download: "download",
   play: "play",

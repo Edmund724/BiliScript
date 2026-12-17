@@ -57,7 +57,8 @@ import { READER_SETTINGS_WATCH_KEYS } from "./presentation-fields.js";
 import { state } from "@biliscript/reader/core/state";
 import { withReader } from "../ui/reader-gate.js";
 import { initCustomSelect, rebuildCustomSelectOptions, setCustomSelectSlots, setCustomSelectState, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
-import { READING_COPY_ICON, READING_DOWNLOAD_ICON, READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { READING_DOWNLOAD_ICON, READING_RESET_ICON } from "@biliscript/reader/ui/reading-icons";
 import { flashCopyFailure, flashCopySuccess } from "@biliscript/reader/ui/copy-feedback";
 import {
   canUseTransientBlur,
@@ -110,7 +111,7 @@ export function buildSubtitleTabBodyHtml(): string {
                 aria-label="重新生成译文"
                 hidden
               >${READING_RESET_ICON}</button>
-              <button id="${ids.readingCopySubtitleBtn}" type="button" class="biliscript-reading-icon-btn" title="复制字幕" aria-label="复制字幕">${READING_COPY_ICON}</button>
+              <button id="${ids.readingCopySubtitleBtn}" type="button" class="biliscript-reading-icon-btn" title="复制字幕" aria-label="复制字幕">${renderUiIcon("copy")}</button>
               <button id="${ids.readingExportSubtitleBtn}" type="button" class="biliscript-reading-icon-btn" title="导出字幕" aria-label="导出字幕">${READING_DOWNLOAD_ICON}</button>
             </div>
 
@@ -1107,7 +1108,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
       const ok = await chain.copySubtitleTranscript();
       if (ok) {
         flashCopySuccess(requireActiveById(ids.readingCopySubtitleBtn), {
-          originalSvg: READING_COPY_ICON,
+          originalSvg: renderUiIcon("copy"),
           originalLabel: "复制字幕"
         });
       } else {
