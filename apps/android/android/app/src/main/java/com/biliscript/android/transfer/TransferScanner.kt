@@ -38,6 +38,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
@@ -136,10 +137,22 @@ private suspend fun ProcessCameraProvider.scanTransfer(
     }
 }
 
+private val pureQrHints = mapOf(DecodeHintType.PURE_BARCODE to true)
+
 internal fun decodeTransferQr(luma: ByteArray, stride: Int, width: Int, height: Int): String? {
     val source = PlanarYUVLuminanceSource(luma, stride, height, 0, 0, width, height, false)
     return try {
-        QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text
+        val bitmap = BinaryBitmap(HybridBinarizer(source))
+        val reader = QRCodeReader()
+        try {
+            reader.decode(bitmap).text
+        } catch (_: ReaderException) {
+            // 高密度码的数据区可能被误认成定位图案。仅有白边时复用二值图按正向单码采样。
+            val matrix = bitmap.blackMatrix
+            val (left, top) = matrix.topLeftOnBit ?: return null
+            if (left == 0 || top == 0 || matrix.bottomRightOnBit[1] == height - 1) return null
+            reader.decode(bitmap, pureQrHints).text
+        }
     } catch (_: ReaderException) {
         null
     }
