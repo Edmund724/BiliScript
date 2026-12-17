@@ -18,6 +18,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import java.math.BigInteger
 import java.util.Base64
+import java.util.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -44,6 +45,12 @@ class TransferSessionTest {
         assertTrue(receiver.isActive())
         receiver.close()
         assertFalse(receiver.isActive())
+    }
+
+    @Test
+    fun readsFullCapacityQrWithMisleadingFinderPatterns() {
+        val qr = encodeQr(ByteArray(1745).also { Random(2L).nextBytes(it) })
+        assertEquals(qr, scanWithPaddedRows(qr, size = 740))
     }
 
     @Test
@@ -105,9 +112,9 @@ internal object TransferTestSender {
     fun encodeQr(ciphertext: ByteArray) =
         "BS1:" + Base64.getUrlEncoder().withoutPadding().encodeToString(ciphertext)
 
-    fun scanWithPaddedRows(qr: String): String {
+    fun scanWithPaddedRows(qr: String, size: Int = 512): String {
         val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M)
-        val matrix = QRCodeWriter().encode(qr, BarcodeFormat.QR_CODE, 512, 512, hints)
+        val matrix = QRCodeWriter().encode(qr, BarcodeFormat.QR_CODE, size, size, hints)
         val stride = matrix.width + 16
         val luma = ByteArray(stride * matrix.height) { index ->
             val x = index % stride
