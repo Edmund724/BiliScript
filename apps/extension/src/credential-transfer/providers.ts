@@ -30,7 +30,7 @@ export type TransferRow = {
 function supportedAddress(value: string): boolean {
   try {
     const url = new URL(value);
-    return /^https:\/\//i.test(value) && !url.username && !url.password && !/[\s?#\\]/.test(value);
+    return /^https:\/\/[^/@]+(?:\/|$)/.test(value) && !url.username && !url.password && !/[\s?#\\]/.test(value);
   } catch {
     return false;
   }
@@ -64,7 +64,8 @@ async function candidates() {
     fields: object,
     unsupported = ""
   ) {
-    const { id, presetId, name, baseUrl, enabled } = provider;
+    const { id, presetId, name, enabled } = provider;
+    const baseUrl = provider.baseUrl.replace(/^https:/i, "https:");
     const valid = supportedAddress(baseUrl);
     let reason = unsupported;
     if (isIndexTranslateProvider(provider) || isSiliconFlowTranslateProvider(provider)) {
