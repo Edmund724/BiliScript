@@ -249,7 +249,7 @@ describe("设置面板字幕翻译", () => {
     );
     expect(keyRow.hidden).toBe(false);
     expect(modelSelect.value).toBe("siliconflow-translate\u0001tencent/Hunyuan-MT-7B");
-    expect(modelSelect.options[0]?.textContent).toBe("tencent/Hunyuan-MT-7B（免费）");
+    expect(modelSelect.options[0]?.textContent).toBe("Hunyuan-MT-7B（免费）");
     await waitForFast(() => expect(keyInput.placeholder).toContain("已复用语音转写 Key"));
 
     keyInput.value = "sk-translate-override";

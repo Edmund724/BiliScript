@@ -26,6 +26,7 @@ import { trySetPointerCapture } from "@biliscript/reader/shared/dom-utils";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { setSplitLabel } from "@biliscript/reader/ui/split-label";
 import {
   SELECTED_PROVIDER_KEY,
   MODEL_OPTION_SEPARATOR,
@@ -436,7 +437,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       updateChipWidth();
       return;
     }
-    chipModel.textContent = formatProviderModelLabel(matchedGroup.label, parsed.model);
+    setSplitLabel(chipModel, formatProviderModelLabel(matchedGroup.label, parsed.model), displayModelName(parsed.model));
     chipLevel.textContent = chipLevelLabel ?? thinkingLevelValueLabel(chatSessionState.aiThinkingLevel);
     updateChipWidth();
   }

@@ -57,6 +57,7 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.displayModelName
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -105,7 +106,7 @@ internal fun AiProvidersSettingsPanel(
                     add(
                         SettingsOption(
                             value = "${provider.id}::$modelId",
-                            label = "$displayName · $modelId",
+                            label = "$displayName·${displayModelName(modelId)}",
                             description = provider.id
                         )
                     )
@@ -149,7 +150,7 @@ internal fun AiProvidersSettingsPanel(
                         ?.name
                         ?.ifBlank { settings.defaultModel }
                         ?: settings.defaultModel
-                    "$providerName · ${settings.defaultAiModel}"
+                    "$providerName·${displayModelName(settings.defaultAiModel)}"
                 }
                 enabledChatProviders.isEmpty() -> "请先启用 AI 平台"
                 else -> "未选择模型"
@@ -830,7 +831,7 @@ internal fun SubtitleSettingsPanel(
                     SettingsOption(
                         value = provider.id,
                         label = provider.name.ifBlank { provider.id },
-                        description = provider.models.firstOrNull()
+                        description = provider.models.firstOrNull()?.let(::displayModelName)
                     )
                 )
             }
@@ -932,11 +933,11 @@ internal fun SubtitleSettingsPanel(
                         maxLines = 1
                     )
                     Text(
-                        text = settings.subtitleTranslateModel.ifBlank { INDEX_TRANSLATE_DEFAULT_MODEL },
+                        text = displayModelName(settings.subtitleTranslateModel.ifBlank { INDEX_TRANSLATE_DEFAULT_MODEL }),
                         style = codeTextStyle(MaterialTheme.typography.bodySmall),
                         color = colors.textSecondary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.StartEllipsis,
                         textAlign = TextAlign.End,
                         modifier = Modifier
                             .weight(1f)
@@ -947,9 +948,9 @@ internal fun SubtitleSettingsPanel(
                 val translateModels = selectedTranslateProvider?.models.orEmpty()
                 SettingsPickerRow(
                     title = "翻译模型",
-                    options = translateModels.map { SettingsOption(it, it) },
+                    options = translateModels.map { SettingsOption(it, displayModelName(it)) },
                     selected = settings.subtitleTranslateModel,
-                    valueBelowTitle = settings.subtitleTranslateModel.ifBlank { "未选择模型" },
+                    valueBelowTitle = displayModelName(settings.subtitleTranslateModel).ifBlank { "未选择模型" },
                     enabled = translateModels.isNotEmpty(),
                     onSelect = { modelId ->
                         scope.launch { onUpdateSettings(JSONObject().put("subtitleTranslateModel", modelId)) }

@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -105,6 +106,7 @@ import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.SlashSkillItem
+import com.biliscript.android.ui.displayModelName
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -129,6 +131,34 @@ internal data class ChatComposerDraft(
             images.isNotEmpty() ||
             attachments.isNotEmpty() ||
             selectedSlashSkill != null
+}
+
+@Composable
+private fun ChatModelLabel(platform: String, model: String, modifier: Modifier) {
+    val style = MaterialTheme.typography.labelMedium
+    val color = BiliScriptTheme.colors.textPrimary
+    Layout(
+        modifier = modifier,
+        content = {
+            Text(
+                text = if (platform.isEmpty()) "" else "$platform·",
+                style = style,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(model, style = style, color = color, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+        }
+    ) { (prefix, name), constraints ->
+        val width = constraints.maxWidth
+        val reserved = minOf(width / 2, name.maxIntrinsicWidth(constraints.maxHeight))
+        val provider = prefix.measure(constraints.copy(maxWidth = width - reserved))
+        val suffix = name.measure(constraints.copy(maxWidth = width - provider.width))
+        layout(provider.width + suffix.width, maxOf(provider.height, suffix.height)) {
+            provider.placeRelative(0, 0)
+            suffix.placeRelative(provider.width, 0)
+        }
+    }
 }
 
 @Composable
@@ -195,8 +225,8 @@ internal fun ChatComposerBar(
             ?: modelChoices.firstOrNull { it.providerId == effectiveProviderId }
             ?: modelChoices.firstOrNull()
     }
-    val activeModelLabel = activeModelChoice?.providerModelLabel
-        ?: effectiveModel.substringAfterLast('/').ifBlank { "默认模型" }
+    val activeModelLabel = activeModelChoice?.shortLabel
+        ?: displayModelName(effectiveModel).ifBlank { "默认模型" }
     val effectiveThinking = chatThinkingLevel ?: defaultThinkingLevel
     val thinkingChipText = thinkingLevelChipLabel(effectiveThinking)
     val groupedModels = remember(modelChoices) {
@@ -700,12 +730,9 @@ internal fun ChatComposerBar(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                             ) {
-                                Text(
-                                    text = activeModelLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                ChatModelLabel(
+                                    platform = activeModelChoice?.providerName.orEmpty().trim(),
+                                    model = activeModelLabel,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 Text(
@@ -785,7 +812,7 @@ internal fun ChatComposerBar(
                                                             ),
                                                             color = if (isSelected) colors.accent else colors.textPrimary,
                                                             maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
+                                                            overflow = TextOverflow.StartEllipsis,
                                                             modifier = Modifier.weight(1f)
                                                         )
                                                         if (isSelected) {

@@ -4793,13 +4793,8 @@
 
   .chat-model-option-name {
     min-width: 0;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
     white-space: normal;
-    overflow: hidden;
     overflow-wrap: anywhere;
-    text-overflow: ellipsis;
   }
 
   .chat-model-check {

@@ -21,6 +21,18 @@
   color: var(--biliscript-reader-text);
 }
 
+#biliscript-reading-view .biliscript-split-label {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  white-space: nowrap;
+  text-align: left;
+}
+
+#biliscript-reading-view .biliscript-split-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 #biliscript-reading-view.open,
 #biliscript-reading-view.closing {
   display: block;

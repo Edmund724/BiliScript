@@ -958,7 +958,8 @@ internal fun ProviderEditorScreenContent(
                                                         style = codeTextStyle(MaterialTheme.typography.bodySmall),
                                                         color = colors.textPrimary,
                                                         maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        overflow = TextOverflow.StartEllipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
                                                     )
                                                     Icon(
                                                         imageVector = Icons.Outlined.Close,
@@ -1036,7 +1037,7 @@ internal fun ProviderEditorScreenContent(
                                                     style = codeTextStyle(MaterialTheme.typography.bodySmall),
                                                     color = if (checked) colors.accent else colors.textPrimary,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
+                                                    overflow = TextOverflow.StartEllipsis,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }

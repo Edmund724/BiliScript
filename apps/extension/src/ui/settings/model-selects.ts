@@ -21,6 +21,7 @@ import { state } from "@biliscript/reader/core/state";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import {
   buildModelOptionValue,
+  displayModelName,
   parseModelOptionValue,
   resolveCatalogModel
 } from "@biliscript/core/shared/selected-provider";
@@ -41,7 +42,7 @@ import {
   type SaveSettingPatchFn
 } from "./scalar-engine.js";
 
-import { buildEnabledModelSelectGroups, renderProviderModelSelect } from "@biliscript/reader/ui/settings/model-selects";
+import { buildEnabledModelSelectGroups, renderModelOptionHtml, renderProviderModelSelect } from "@biliscript/reader/ui/settings/model-selects";
 
 interface ModelSelection {
   readonly providerId: string;
@@ -83,7 +84,7 @@ function renderIndexTranslateModelSelect(selectEl: HTMLSelectElement | null, cur
   selectEl.disabled = false;
   selectEl.innerHTML = INDEX_TRANSLATE_MODEL_OPTIONS.map((option) => {
     const val = buildModelOptionValue(INDEX_TRANSLATE_PROVIDER_ID, option.id);
-    return `<option value="${escapeHtml(val)}">${escapeHtml(option.id)}</option>`;
+    return renderModelOptionHtml(val, option.id, option.id);
   }).join("");
   const resolvedModel = normalizeIndexTranslateModel(currentModel);
   const selectedValue = buildModelOptionValue(INDEX_TRANSLATE_PROVIDER_ID, resolvedModel);
@@ -99,7 +100,8 @@ function renderSiliconFlowTranslateModelSelect(selectEl: HTMLSelectElement | nul
   selectEl.disabled = false;
   selectEl.innerHTML = SILICONFLOW_TRANSLATE_MODEL_OPTIONS.map((option) => {
     const val = buildModelOptionValue(SILICONFLOW_TRANSLATE_PROVIDER_ID, option.id);
-    return `<option value="${escapeHtml(val)}">${escapeHtml(option.label)}</option>`;
+    const label = displayModelName(option.label);
+    return renderModelOptionHtml(val, label, label);
   }).join("");
   const resolvedModel = normalizeSiliconFlowTranslateModel(currentModel);
   const selectedValue = buildModelOptionValue(SILICONFLOW_TRANSLATE_PROVIDER_ID, resolvedModel);

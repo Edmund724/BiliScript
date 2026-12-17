@@ -402,7 +402,7 @@ export class FetchModelsController {
           <li class="provider-editor-fetch-item" data-model-id="${escapeHtml(m)}">
             <label class="provider-editor-fetch-item-label">
               <input type="checkbox" class="provider-editor-fetch-check" value="${escapeHtml(m)}" ${added ? "disabled" : ""} ${!added && this.selected.has(m) ? "checked" : ""} />
-              <span class="provider-editor-fetch-name">${escapeHtml(m)}</span>
+              <span class="provider-editor-fetch-name" dir="rtl"><bdi dir="ltr">${escapeHtml(m)}</bdi></span>
             </label>
             <span class="provider-editor-fetch-meta" data-model-meta hidden></span>
             ${added ? '<span class="provider-editor-fetch-added">已添加</span>' : ""}

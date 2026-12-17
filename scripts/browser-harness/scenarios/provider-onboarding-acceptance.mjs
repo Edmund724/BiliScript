@@ -861,7 +861,8 @@ try {
     return { label: save.textContent.trim(), title: document.querySelector(".provider-editor-title")?.textContent || "" };
   })()`), "平台编辑器打开（对话首配）");
   check("A3.2-对话去设置直达新增平台编辑器", Boolean(chatEditor) && chatEditor.label === "保存并继续", chatEditor);
-  await fillNewAiProvider(page.cdp, { baseUrl: AI_BASE_URL, apiKey: "fixture-chat-key", model: "fixture-chat-model" });
+  const chatModel = "deepseek-ai/DeepSeek-Long-Context-Preview-v4.1-flash";
+  await fillNewAiProvider(page.cdp, { baseUrl: AI_BASE_URL, apiKey: "fixture-chat-key", name: "ModelScope", model: chatModel });
   await clickCenter(page.cdp, ".provider-editor-save");
   const chatRestored = await waitFor("对话返回提示", () => page.cdp.evaluate(`(() => {
     const notice = document.querySelector(".chat-context-notice");
@@ -885,6 +886,23 @@ try {
       chatRestored.focused === "biliscript-reading-chat-input",
     results.chatRestored
   );
+  const chip = await page.cdp.evaluate(`(() => {
+    const label = document.querySelector(".chat-model-chip-model");
+    const name = label.querySelector("bdi");
+    const box = name.parentElement.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    const full = range.getBoundingClientRect();
+    range.setStart(name.firstChild, name.textContent.indexOf("v4.1-flash"));
+    const version = range.getBoundingClientRect();
+    return {
+      text: label.textContent,
+      clippedStart: full.left < box.left,
+      versionVisible: version.width > 0 && version.left >= box.left && version.right <= box.right + 1
+    };
+  })()`);
+  check("A3-长模型名保留平台与版本", chip.text === "ModelScope·DeepSeek-Long-Context-Preview-v4.1-flash" &&
+    chip.clippedStart && chip.versionVisible, chip);
   await screenshot(page.cdp, path.join(OUT_DIR, "04-chat-draft-restored.png"));
 
   await waitFor("发送键可用", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-chat-send-btn")?.disabled === false`), { timeoutMs: 30000 });
@@ -899,7 +917,7 @@ try {
   results.chatSent = { ...chatSent, completionDelta: completions().length - completionsBeforeChatSave, model: chatCompletion?.model };
   check(
     "A3.4-用户明确发送后使用新平台发出一次请求",
-    chatSent.userMessages === 1 && completions().length - completionsBeforeChatSave === 1 && chatCompletion?.model === "fixture-chat-model",
+    chatSent.userMessages === 1 && completions().length - completionsBeforeChatSave === 1 && chatCompletion?.model === chatModel,
     results.chatSent
   );
   await screenshot(page.cdp, path.join(OUT_DIR, "05-chat-sent.png"));

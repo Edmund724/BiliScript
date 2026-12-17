@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.biliscript.android.model.ChatSlashSkillMeta
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.SlashSkillItem
+import com.biliscript.android.ui.displayModelName
 
 @Immutable
 internal data class ChatQuickPromptItem(
@@ -24,12 +25,7 @@ internal data class ChatModelChoice(
     val model: String
 ) {
     val key: String get() = "$providerId::$model"
-    val shortLabel: String get() = model.substringAfterLast('/').ifBlank { model }
-    val providerModelLabel: String
-        get() {
-            val platform = providerName.trim()
-            return if (platform.isNotEmpty()) "$platform·$shortLabel" else shortLabel
-        }
+    val shortLabel: String get() = displayModelName(model)
 }
 
 private const val SILICONFLOW_TRANSLATE_PROVIDER_ID = "siliconflow-translate"

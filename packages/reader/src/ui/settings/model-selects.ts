@@ -1,5 +1,6 @@
 import {
   buildModelOptionValue,
+  displayModelName,
   formatProviderModelLabel,
   normalizeProviderModels,
   resolveCatalogModel
@@ -27,6 +28,10 @@ export function buildEnabledModelSelectGroups(aiProviders: ProviderRowItem[]): P
     .filter((g) => g.models.length > 0);
 }
 
+export function renderModelOptionHtml(value: string, label: string, suffix: string): string {
+  return `<option value="${escapeHtml(value)}" data-label-suffix="${escapeHtml(suffix)}">${escapeHtml(label)}</option>`;
+}
+
 function renderGroupedModelOptionsHtml(
   groups: ProviderModelSelectGroup[],
   leadingEmptyOptionLabel: string
@@ -40,7 +45,7 @@ function renderGroupedModelOptionsHtml(
           .map((model) => {
             const val = buildModelOptionValue(group.providerId, model);
             const optionLabel = formatProviderModelLabel(group.label, model);
-            return `<option value="${escapeHtml(val)}">${escapeHtml(optionLabel)}</option>`;
+            return renderModelOptionHtml(val, optionLabel, displayModelName(model));
           })
           .join("");
         return `<optgroup label="${escapeHtml(group.label)}">${optionsHtml}</optgroup>`;

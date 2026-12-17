@@ -106,6 +106,7 @@ class SettingsCenterAndBackupTest {
     fun longDefaultModelDoesNotOverlapItsTitleOrHintOnCompactScreens() = runBlocking {
         withIsolatedEnvironment { _, _, store ->
             val model = "deepseek-ai/DeepSeek-V3.2-Speciale"
+            val displayLabel = "Demo·DeepSeek-V3.2-Speciale"
             store.saveProviders(
                 ProviderFamily.AI,
                 listOf(
@@ -139,11 +140,11 @@ class SettingsCenterAndBackupTest {
             }
             val picker = composeRule.onNodeWithTag("settings_default_model_picker")
             picker.performScrollTo().performClick()
-            composeRule.onNodeWithText(model, substring = true).performClick()
+            composeRule.onNodeWithText(displayLabel).performClick()
             composeRule.waitUntil(5_000) { store.settings.value.defaultAiModel == model }
             picker.performScrollTo()
             val title = composeRule.onNodeWithText("默认对话模型", useUnmergedTree = true)
-            val value = composeRule.onNodeWithText(model, substring = true, useUnmergedTree = true)
+            val value = composeRule.onNodeWithText(displayLabel, useUnmergedTree = true)
             val hint = composeRule.onNodeWithText("用于视频概览", substring = true, useUnmergedTree = true)
             val modelBounds = value.assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(title.getUnclippedBoundsInRoot().bottom <= modelBounds.top)

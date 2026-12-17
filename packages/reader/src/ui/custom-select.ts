@@ -12,6 +12,7 @@ import {
   type MigratingFrameHandle
 } from "../shared/cross-doc.js";
 import { READING_CHEVRON_DOWN_ICON } from "./reading-icons.js";
+import { setSplitLabel } from "./split-label.js";
 import {
   animateTriggerEnter,
   animateTriggerExit,
@@ -972,7 +973,10 @@ function buildOptionNode(option: HTMLOptionElement): HTMLLIElement {
   if (option.dir) {
     li.dir = option.dir;
   }
-  li.textContent = option.textContent || option.value;
+  if (option.dataset.labelSuffix) {
+    li.dataset.labelSuffix = option.dataset.labelSuffix;
+  }
+  setSplitLabel(li, option.textContent || option.value, option.dataset.labelSuffix);
   li.setAttribute("role", "option");
   li.tabIndex = -1;
   const selected = option.selected;
@@ -1006,7 +1010,6 @@ export function initCustomSelect(
   }
 
   const doc = resolveCreationDocument(select);
-  const currentValue = select.value;
 
   const wrapper = doc.createElement("div");
   wrapper.className = wrapperClass;
@@ -1033,13 +1036,10 @@ export function initCustomSelect(
     valueSpan.id = `custom-select-value-${++customSelectSeq}`;
     trigger.setAttribute("aria-labelledby", `${fieldLabel.id} ${valueSpan.id}`);
   }
-  const currentOption = Array.from(select.options).find((o) => o.value === currentValue) ?? select.options[0];
-  valueSpan.textContent = currentOption?.dataset.triggerLabel || currentOption?.textContent || "";
   const syncLabelBasedName = (): void => {
     if (fieldLabel || !selectLabel) return;
     trigger.setAttribute("aria-label", `${selectLabel} ${valueSpan.textContent}`.trim());
   };
-  syncLabelBasedName();
 
   const arrow = doc.createElement("span");
   arrow.className = "custom-select-arrow";
@@ -1101,11 +1101,10 @@ export function initCustomSelect(
   const syncDisplayFromValue = (): void => {
     const option = optionNodes.find((o) => o.dataset.value === select.value);
     const active = option ?? optionNodes[0];
+    setSplitLabel(valueSpan, active?.dataset.triggerLabel || active?.textContent || "", active?.dataset.labelSuffix);
     if (option) {
-      valueSpan.textContent = option.dataset.triggerLabel || option.textContent || "";
       markSelected(option);
     } else {
-      valueSpan.textContent = optionNodes[0]?.dataset.triggerLabel || optionNodes[0]?.textContent || "";
       optionNodes.forEach((o) => {
         o.dataset.selected = "false";
         o.setAttribute("aria-selected", "false");

@@ -411,9 +411,7 @@ internal fun <T> SettingsPickerRow(
                 Text(
                     text = valueBelowTitle,
                     style = MaterialTheme.typography.labelLarge,
-                    color = valueColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = valueColor
                 )
             }
             if (!subtitle.isNullOrBlank()) {
