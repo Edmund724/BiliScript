@@ -3,7 +3,8 @@ import { PRESETS, ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets
 import { isBuiltinOfflineAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
-import { clearLegacySessionData, openOnboardingPage, reinjectOpenSupportedTabs, runOnInstalled } from "./on-installed.js";
+import { clearLegacySessionData, ONBOARDING_PAGE_PATH, reinjectOpenSupportedTabs, runOnInstalled } from "./on-installed.js";
+import { CREDENTIAL_TRANSFER_PATH } from "../shared/messaging-protocol.js";
 import { fetchGitHubLatestRelease } from "./release-check.js";
 import { sendMessageToTab, waitForTabComplete } from "../shared/tab-utils.js";
 import {
@@ -755,17 +756,13 @@ function handleGetDebugLogGate(_message: Msg<"get-debug-log-gate">, _sender: Mes
   );
 }
 
-function handleOpenOnboarding(_message: Msg<"open-onboarding">, _sender: MessageSender, sendResponse: Reply<"open-onboarding">): void {
-  withOkResponse(
-    (async () => {
-      const opened = await openOnboardingPage({
-        getURL: (path) => chrome.runtime.getURL(path),
-        createTab: (createProperties) => chrome.tabs.create(createProperties),
-        logWarn
-      });
-      return opened ? { ok: true } : { ok: false, error: "打开引导页失败" };
-    })(),
-    sendResponse
+function openSettingsPage(
+  path: typeof ONBOARDING_PAGE_PATH | typeof CREDENTIAL_TRANSFER_PATH,
+  reply: Reply<"open-onboarding" | "open-credential-transfer">
+): void {
+  void chrome.tabs.create({ url: chrome.runtime.getURL(path) }).then(
+    () => reply({ ok: true }),
+    () => reply({ ok: false })
   );
 }
 
@@ -828,7 +825,8 @@ const messageHandlerTable = {
   "offload-task": handleOffloadTask,
   "offscreen-request-close": handleOffscreenRequestCloseMsg,
   "get-debug-log-gate": handleGetDebugLogGate,
-  "open-onboarding": handleOpenOnboarding,
+  "open-onboarding": (_message, _sender, reply) => openSettingsPage(ONBOARDING_PAGE_PATH, reply),
+  "open-credential-transfer": (_message, _sender, reply) => openSettingsPage(CREDENTIAL_TRANSFER_PATH, reply),
   "check-update": handleCheckUpdate,
   "permission-grant-result": hostPermissionHandlers.permissionGrantResult,
   "youtube-page-snapshot": youtubeScriptingHandlers.pageSnapshot,
