@@ -1443,8 +1443,13 @@
     corner-shape: var(--biliscript-corner-shape);
   }
 
+  .chat-thought-chain-icon:has(+ .chat-thought-chain-summary:not(:empty)),
+  .chat-thought-chain-summary:empty {
+    display: none;
+  }
+
   .chat-thought-chain-summary {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1537,7 +1542,17 @@
   }
 
   .chat-thinking-duration-num {
+    inline-size: 4.5ch;
+    justify-content: center;
     font-variant-numeric: tabular-nums;
+  }
+
+  .chat-thinking-duration-num .biliscript-nf-visual {
+    flex: none;
+  }
+
+  .chat-thinking-duration-num .biliscript-nf-slot[data-nf-kind="digit"] {
+    inline-size: 1ch;
   }
 
   .chat-thinking-icon {
