@@ -6,6 +6,9 @@
   "dependencies": {
     "@biliscript/core": "workspace:*",
     "@biliscript/reader": "workspace:*",
-    "onnxruntime-web": "^1.31.1"
+    "@hpke/core": "^1.10.1",
+    "@hpke/dhkem-x25519": "^1.8.1",
+    "onnxruntime-web": "^1.31.1",
+    "qrcode-generator": "^2.0.4"
   }
 }
