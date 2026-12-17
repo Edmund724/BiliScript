@@ -1,6 +1,9 @@
 import { CipherSuite, HkdfSha256, Aes128Gcm, DhkemX25519HkdfSha256 } from "../../apps/extension/node_modules/@hpke/core";
 import { base64ToBytes } from "@biliscript/core/shared/bytes";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { createHttpPort } from "../../apps/android/src/core-worker/http";
+import { asrConfig, createSettings, generationConfig, translationConfig } from "../../apps/android/src/core-worker/settings";
+import { createStoragePort } from "../../apps/android/src/core-worker/storage";
 import { AI_PROVIDER_MODELS_LOCAL_KEY } from "@biliscript/core/settings/defaults";
 import { receiverFingerprint } from "../../apps/extension/src/credential-transfer/protocol.js";
 import { encryptSelected, listTransferRows } from "../../apps/extension/src/credential-transfer/providers.js";
@@ -24,9 +27,29 @@ async function receiver() {
     async open(qr: string) {
       const bytes = base64ToBytes(qr.slice(4).replaceAll("-", "+").replaceAll("_", "/"));
       const plaintext = await suite.open({ recipientKey, info, enc: bytes.subarray(0, 32) }, bytes.subarray(32));
-      return JSON.parse(new TextDecoder().decode(plaintext));
+      return new TextDecoder().decode(plaintext);
     }
   };
+}
+
+function android() {
+  const values = new Map<string, string>();
+  const nativeStorage = {
+    totalBytes: () => 0,
+    read: (scope: string, key: string) => values.get(scope + ":" + key) ?? null,
+    write(scope: string, data: string) {
+      const rows: { key: string; json: string }[] = JSON.parse(data);
+      rows.forEach(row => values.set(scope + ":" + row.key, row.json));
+    }
+  };
+  const reserve = vi.fn();
+  Object.assign(globalThis, { __bsStorage: nativeStorage, __httpReserve: reserve });
+  onTestFinished(() => {
+    Reflect.deleteProperty(globalThis, "__bsStorage");
+    Reflect.deleteProperty(globalThis, "__httpReserve");
+  });
+  const storage = createStoragePort();
+  return { settings: createSettings(storage, createHttpPort()), storage, reserve };
 }
 
 const ai = {
@@ -43,14 +66,18 @@ describe("桌面迁移平台选择与密文", () => {
     await chrome.storage.sync.set({
       aiProviders: [{ ...ai, unrelated: "omit" }, { ...ai, id: "bad", baseUrl: "https://ai.example/?token=omit" }],
       asrProviders: [asr, { ...asr, id: "reference", type: "deepseek-asr" }],
-      searchProviders: [{ id: "search", type: "exa", baseUrl: "https://search.example" }],
+      searchProviders: [
+        { id: "shared", type: "exa", baseUrl: "HTTPS://search.example/Api" },
+        { id: "empty-user", type: "exa", baseUrl: "https://@search.example" },
+        { id: "empty-host", type: "exa", baseUrl: "https:///search.example" }
+      ],
       liveProviders: [{ id: "live", type: "gemini-live" }]
     });
     await chrome.storage.local.set({
       [AI_PROVIDER_MODELS_LOCAL_KEY]: { shared: ["one", "two"] },
       aiProviderKeys: { shared: "test-ai", orphan: "test-orphan", bad: "test-bad" },
       asrProviderKeys: { shared: "test-asr", reference: "test-reference" },
-      searchProviderKeys: { search: "test-search" },
+      searchProviderKeys: { shared: "test-search", "empty-user": "test-user", "empty-host": "test-host" },
       liveProviderKeys: { live: "test-live" },
       subtitleTranslateSiliconFlowKey: "test-translation"
     });
@@ -64,7 +91,7 @@ describe("桌面迁移平台选择与密文", () => {
     const selection = rows.filter(row => !row.reason && row.kind !== "search");
     const qr = await encryptSelected(selection, code, fingerprint);
     expect(qr).not.toContain("test-");
-    expect(await open(qr)).toEqual({ entries: [
+    expect(JSON.parse(await open(qr))).toEqual({ entries: [
       { kind: "ai", ...ai, models: ["one", "two"], apiKey: "test-ai" },
       { kind: "asr", ...asr, apiKey: "test-asr" },
       { kind: "translation", apiKey: "test-translation" }
@@ -72,12 +99,52 @@ describe("桌面迁移平台选择与密文", () => {
     expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
   });
 
-  it("单选搜索不会附带其他平台", async () => {
+  it("同一张码迁移同标识的 ModelScope、转写、搜索及同址独立翻译，Android 按用途读取", async () => {
+    const baseUrl = "https://api.siliconflow.cn/v1";
+    await chrome.storage.sync.set({
+      aiProviders: [{ ...ai, presetId: "modelscope", name: "ModelScope", baseUrl: "", protocol: "anthropic" }],
+      asrProviders: [{ ...asr, presetId: "siliconflow-sensevoice", enabled: true, baseUrl, model: "FunAudioLLM/SenseVoiceSmall" }]
+    });
     const { code, fingerprint, open } = await receiver();
-    const selected = (await listTransferRows()).filter(row => row.kind === "search");
+    const selected = (await listTransferRows()).filter(row => !row.reason);
+    const text = await open(await encryptSelected(selected, code, fingerprint));
+    const { settings, storage, reserve } = android();
+    const preview = await settings.previewTransfer("batch", text, Date.now() + 60_000);
+    expect(preview).toMatchObject([
+      { kind: "ai", name: "ModelScope", baseUrl: "https://api-inference.modelscope.cn", status: "add" },
+      { kind: "asr", baseUrl, status: "add" },
+      { kind: "search", baseUrl: "https://search.example/Api", status: "add" },
+      { kind: "translation", baseUrl, status: "add" }
+    ]);
+    expect(JSON.stringify(preview)).not.toContain("test-");
+    await settings.confirmTransfer("batch", preview.map(row => row.index), []);
+    const task = { kind: "overview" as const, requestId: "request", clipKey: "clip" };
+    expect(await generationConfig.call({ storage }, task)).toMatchObject({
+      provider: { id: "shared", presetId: "modelscope", protocol: "anthropic", models: ["one", "two"], apiKey: "test-ai" },
+      searchProviders: [{ id: "shared", type: "exa", apiKey: "test-search" }]
+    });
+    expect(await asrConfig(storage)).toMatchObject({
+      provider: { id: "shared", baseUrl, supportsTimestamps: false }, apiKey: "test-asr"
+    });
+    await settings.saveSettings({ subtitleTranslateProviderId: "siliconflow-translate" });
+    expect(await translationConfig(storage)).toMatchObject({ provider: { baseUrl, apiKey: "test-translation" } });
+    expect(reserve).not.toHaveBeenCalled();
+  });
+
+  it("单选搜索只规范化 HTTPS 协议，保留路径大小写且不附带其他平台", async () => {
+    const { code, fingerprint, open } = await receiver();
+    const selected = (await listTransferRows()).filter(row => row.kind === "search" && !row.reason);
     const qr = await encryptSelected(selected, code, fingerprint);
-    expect(await open(qr)).toEqual({ entries: [
-      { kind: "search", id: "search", presetId: "custom", name: "自定义", baseUrl: "https://search.example",
+    const text = await open(qr);
+    const { settings } = android();
+    const preview = await settings.previewTransfer("single", text, Date.now() + 60_000);
+    expect(preview).toMatchObject([{ kind: "search", status: "add" }]);
+    await settings.confirmTransfer("single", [0], []);
+    expect(await settings.listProviders("search")).toMatchObject([{ id: "shared", hasSavedKey: true }]);
+    expect(await settings.listProviders("ai")).toEqual([]);
+    expect(await settings.listProviders("asr")).toEqual([]);
+    expect(JSON.parse(text)).toEqual({ entries: [
+      { kind: "search", id: "shared", presetId: "custom", name: "自定义", baseUrl: "https://search.example/Api",
         type: "exa", enabled: true, apiKey: "test-search" }
     ] });
   });
