@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -28,9 +29,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -491,9 +494,10 @@ class MultimodalChatWorkspaceTest {
                 enabled = false
             )
         )
+        val longName = "DeepSeek-Experimental-Long-Context-Preview-v4.1-flash"
         val models = listOf(
             ChatModelChoice("openai", "OpenAI", "gpt-4.1"),
-            ChatModelChoice("anthropic", "Anthropic", "claude-sonnet-4")
+            ChatModelChoice("ms", "ModelScope", "deepseek-ai/$longName")
         )
         val messages = listOf(
             ChatMessageRecord(id = "u-edit", role = "user", content = "原始提问", userInput = "原始提问"),
@@ -561,10 +565,16 @@ class MultimodalChatWorkspaceTest {
 
         // Unified inline Model & Thinking selector inside composer card
         composeRule.onNodeWithTag("chat_model_selector").performClick()
-        composeRule.onNodeWithTag("chat_model_option_claude-sonnet-4").performClick()
+        composeRule.onNodeWithText(longName).performClick()
         composeRule.waitForIdle()
-        assertEquals("anthropic", draft.overrideProviderId)
-        assertEquals("claude-sonnet-4", draft.overrideModel)
+        assertEquals("ms", draft.overrideProviderId)
+        assertEquals("deepseek-ai/$longName", draft.overrideModel)
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText(longName, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val label = layouts.single()
+        assertTrue(label.isLineEllipsized(0))
+        assertTrue(label.getBoundingBox(longName.lastIndex).width > 0f)
 
         composeRule.onNodeWithTag("chat_model_selector").performClick()
         composeRule.onNodeWithTag("chat_thinking_option_high").performClick()
