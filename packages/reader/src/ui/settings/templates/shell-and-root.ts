@@ -109,6 +109,16 @@ export function buildSettingsRootViewHtml(): string {
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
+          <button id="${ids.openCredentialTransferBtn}" type="button" class="biliscript-set-row biliscript-action-entry-row biliscript-root-entry-row">
+            ${rootIcon("lock")}
+            <span class="biliscript-entry-copy">
+              <span class="biliscript-set-label">凭据迁移</span>
+              <span class="biliscript-entry-subtitle">通过二维码向 Android 发送 API Key</span>
+            </span>
+            <span class="biliscript-entry-summary">
+              ${EXTERNAL_LINK_SVG}
+            </span>
+          </button>
           <button id="${ids.openOnboardingBtn}" type="button" class="biliscript-set-row biliscript-action-entry-row biliscript-root-entry-row">
             ${rootIcon("compass")}
             <span class="biliscript-entry-copy">

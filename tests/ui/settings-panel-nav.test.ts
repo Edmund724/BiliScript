@@ -59,7 +59,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!.hidden).toBe(false);
   });
 
-  it("首次渲染默认停在设置总览，3 张卡片共 9 行全实名入口（8 子页 + 新手引导），无「进阶/高级」黑盒词", async () => {
+  it("首次渲染默认停在设置总览，3 张卡片共 10 行全实名入口（8 子页 + 凭据迁移和新手引导），无「进阶/高级」黑盒词", async () => {
     const host = await mountPanel();
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
     const rootView = host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!;
@@ -76,7 +76,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     ]);
     expect(rootView.querySelectorAll(".biliscript-entry-row")).toHaveLength(8);
     const rootRows = Array.from(rootView.querySelectorAll<HTMLElement>(".biliscript-root-entry-row"));
-    expect(rootRows).toHaveLength(9);
+    expect(rootRows).toHaveLength(10);
     expect(rootRows.every((row) => row.querySelector(".biliscript-entry-icon svg") !== null)).toBe(true);
     expect(rootRows.every((row) => (row.querySelector(".biliscript-entry-subtitle")?.textContent?.trim().length ?? 0) > 0)).toBe(true);
     const allRootLabels = rootRows.map((row) => row.querySelector(".biliscript-set-label")?.textContent?.trim());
@@ -88,6 +88,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
       "字幕翻译与导出",
       "视频笔记",
       "快捷键、数据与外部连接",
+      "凭据迁移",
       "新手引导 / 快速上手",
       "关于"
     ]);
@@ -282,6 +283,13 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     } finally {
       capSpy.mockRestore();
     }
+  });
+
+  it("宿主页脚本点击凭据迁移入口不会发起打开请求", async () => {
+    const openTransfer = vi.fn(() => ({ ok: true }));
+    const host = await mountPanel({ "open-credential-transfer": openTransfer });
+    host.querySelector<HTMLButtonElement>("#openCredentialTransferBtn")!.click();
+    expect(openTransfer).not.toHaveBeenCalled();
   });
 
   it("点击设置总览中的「新手引导 / 快速上手」发送 open-onboarding 消息", async () => {
