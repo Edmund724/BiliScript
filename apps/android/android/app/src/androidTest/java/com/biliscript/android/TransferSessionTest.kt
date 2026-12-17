@@ -1,6 +1,9 @@
 package com.biliscript.android
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.biliscript.android.TransferTestSender.encodeQr
+import com.biliscript.android.TransferTestSender.encrypt
+import com.biliscript.android.TransferTestSender.scanWithPaddedRows
 import com.biliscript.android.transfer.TransferSession
 import com.biliscript.android.transfer.decodeTransferQr
 import com.google.crypto.tink.HybridEncrypt
@@ -72,7 +75,12 @@ class TransferSessionTest {
         assertFalse(receiver.isActive())
     }
 
-    private fun encrypt(code: String, json: String): ByteArray {
+}
+
+internal object TransferTestSender {
+    fun scan(code: String, json: String) = scanWithPaddedRows(encodeQr(encrypt(code, json)))
+
+    fun encrypt(code: String, json: String): ByteArray {
         val canonical = code.replace("-", "")
         val bits = canonical.fold(BigInteger.ZERO) { n, c ->
             n.shiftLeft(5) + BigInteger.valueOf("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toLong())
@@ -94,10 +102,10 @@ class TransferSessionTest {
         return sender.encrypt(json.encodeToByteArray(), "BiliScript:credentials:v1:$canonical".encodeToByteArray())
     }
 
-    private fun encodeQr(ciphertext: ByteArray) =
+    fun encodeQr(ciphertext: ByteArray) =
         "BS1:" + Base64.getUrlEncoder().withoutPadding().encodeToString(ciphertext)
 
-    private fun scanWithPaddedRows(qr: String): String {
+    fun scanWithPaddedRows(qr: String): String {
         val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M)
         val matrix = QRCodeWriter().encode(qr, BarcodeFormat.QR_CODE, 512, 512, hints)
         val stride = matrix.width + 16

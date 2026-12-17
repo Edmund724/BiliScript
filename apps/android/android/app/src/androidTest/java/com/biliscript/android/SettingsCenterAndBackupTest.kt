@@ -2,18 +2,27 @@ package com.biliscript.android
 
 import android.content.Intent
 import androidx.core.content.IntentCompat
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -39,6 +48,7 @@ import com.biliscript.android.ui.navigation.SettingsRoute
 import com.biliscript.android.ui.settings.ProviderEditorDraft
 import com.biliscript.android.ui.settings.ProviderEditorScreenContent
 import com.biliscript.android.ui.settings.SettingsScreen
+import com.biliscript.android.ui.settings.TransferSettingsPanel
 import com.biliscript.android.ui.settings.buildDraftFromExisting
 import com.biliscript.android.ui.settings.decodeTencentCredentialsJson
 import com.biliscript.android.ui.settings.encodeTencentCredentialsJson
@@ -99,6 +109,110 @@ class SettingsCenterAndBackupTest {
                 load(null)
                 if (containsAlias(database)) deleteEntry(database)
             }
+        }
+    }
+
+    private fun startTransfer(): String {
+        composeRule.onNodeWithText("接收 API Key").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("transfer_code").fetchSemanticsNodes().isNotEmpty()
+        }
+        return composeRule.onNodeWithTag("transfer_code").fetchSemanticsNode()
+            .config[SemanticsProperties.Text].single().text
+    }
+
+    @Test
+    fun leavingTransferPageAndCancellingBothDiscardTheCode() {
+        withIsolatedEnvironment { _, _, store ->
+            composeRule.setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(360.dp, 800.dp))) {
+                    BiliScriptTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, fontSizeScale = 130) {
+                        SettingsScreen(
+                            route = SettingsRoute(),
+                            store = store,
+                            onBack = {},
+                            onOpenProviderEditor = { _, _ -> },
+                            onOpenAuthLogin = {}
+                        )
+                    }
+                }
+            }
+            val entry = composeRule.onNodeWithTag("settings_entry_transfer")
+            entry.performScrollTo().performClick()
+            val first = startTransfer()
+            composeRule.onNodeWithTag("settings_back_button").performClick()
+            entry.performScrollTo().performClick()
+            val second = startTransfer()
+            assertFalse(first == second)
+            composeRule.onNodeWithText("取消接收").performScrollTo().performClick()
+            composeRule.onNodeWithTag("transfer_code").assertDoesNotExist()
+            composeRule.onNodeWithText("接收 API Key").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun scanReviewAndConfirmOnlySelectedCredentialsAcrossCategories() = runBlocking {
+        withIsolatedEnvironment { _, _, store ->
+            val old = ProviderInput(
+                id = "shared", name = "本机模型", baseUrl = "https://old.example.com/v1",
+                protocol = "openai", models = listOf("demo"), apiKey = UUID.randomUUID().toString()
+            )
+            store.saveProviders(ProviderFamily.AI, listOf(old)).getOrThrow()
+            val incoming = old.copy(name = "电脑模型", baseUrl = "https://new.example.com/v1", apiKey = UUID.randomUUID().toString())
+            val rows = JSONArray()
+                .put(incoming.toJson().put("kind", "ai"))
+                .put(JSONObject().put("kind", "asr").put("id", "shared").put("presetId", "custom")
+                    .put("name", "电脑转写").put("baseUrl", "https://voice.example.com/v1")
+                    .put("enabled", true).put("type", "openai-transcriptions").put("model", "whisper-1")
+                    .put("supportsTimestamps", true).put("apiKey", UUID.randomUUID().toString()))
+                .put(incoming.copy(id = "skipped", name = "未选模型").toJson().put("kind", "ai"))
+            val json = JSONObject().put("entries", rows).toString()
+            var qr = ""
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, fontSizeScale = 100) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        TransferSettingsPanel(store, onImported = {}) { scan, _ ->
+                            LaunchedEffect(Unit) { scan(qr) }
+                        }
+                    }
+                }
+            }
+
+            fun scanPackage() {
+                qr = TransferTestSender.scan(startTransfer(), json)
+                composeRule.onNodeWithText("扫描迁移二维码").performScrollTo().performClick()
+                composeRule.waitUntil(5_000) {
+                    composeRule.onAllNodesWithTag("transfer_entry_0").fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+
+            scanPackage()
+            composeRule.onNodeWithText("取消导入").performScrollTo().performClick()
+            assertEquals(old.baseUrl, store.listProviders(ProviderFamily.AI).getOrThrow().single().baseUrl)
+            assertTrue(store.listProviders(ProviderFamily.ASR).getOrThrow().isEmpty())
+
+            scanPackage()
+            composeRule.onNodeWithText("AI 模型").assertExists()
+            composeRule.onNodeWithText("语音转写").assertExists()
+            val conflict = composeRule.onNodeWithTag("transfer_entry_0")
+            conflict.assertIsOff().assertTextContains(old.baseUrl, substring = true)
+                .assertTextContains(incoming.baseUrl, substring = true)
+            composeRule.onNodeWithTag("transfer_entry_1").assertIsOn()
+            composeRule.onNodeWithTag("transfer_entry_2").assertIsOn().performScrollTo().performClick()
+            conflict.performScrollTo().performClick()
+            composeRule.onNodeWithText("取消").performClick()
+            conflict.assertIsOff().performClick()
+            composeRule.onNodeWithText("允许替换").performClick()
+            conflict.assertIsOn()
+            composeRule.onNodeWithText("确认导入（2）").performScrollTo().performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("已保存 2 项凭据。").fetchSemanticsNodes().isNotEmpty()
+            }
+            val ai = store.listProviders(ProviderFamily.AI).getOrThrow().single()
+            val asr = store.listProviders(ProviderFamily.ASR).getOrThrow().single()
+            assertEquals(incoming.baseUrl, ai.baseUrl)
+            assertEquals("https://voice.example.com/v1", asr.baseUrl)
+            assertTrue(ai.hasSavedKey && asr.hasSavedKey)
         }
     }
 

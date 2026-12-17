@@ -65,6 +65,12 @@ internal enum class SettingsSection(
         subtitle = "缓存上限 · 配置备份",
         category = SettingsCategory.SYSTEM
     ),
+    TRANSFER(
+        wireKey = "transfer",
+        title = "凭据迁移",
+        subtitle = "从电脑离线接收 API Key",
+        category = SettingsCategory.SYSTEM
+    ),
     ABOUT(
         wireKey = "about",
         title = "关于",
@@ -86,6 +92,7 @@ internal enum class SettingsSection(
                 "subtitle", "subtitles", "subtitle_asr", "translate" -> SUBTITLE
                 "notes", "note", "obsidian" -> NOTES
                 "storage", "backup", "cache" -> STORAGE
+                "transfer" -> TRANSFER
                 "about" -> ABOUT
                 else -> null
             }
