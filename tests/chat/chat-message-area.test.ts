@@ -430,6 +430,23 @@ describe("回合节点句柄：终态形态与徽标位置", () => {
 });
 
 describe("回合节点句柄：思维链状态条（工具活动与回放）", () => {
+  it("检索结果先于正文返回时可以查看，停止后入口移至操作栏", () => {
+    const deps = makeDeps();
+    const turn = areaOf(createChatRuntime(deps)).appendAssistantMessage({ source: "live" });
+    turn.applySearchStatus({ type: "tool-status", status: "searching", query: "文档" });
+    turn.applySearchStatus({
+      type: "tool-status", status: "done", query: "文档", resultCount: 1,
+      sources: [{ title: "文档", url: "https://docs.github.com/", snippet: "" }]
+    });
+    const button = deps.messages.querySelector<HTMLButtonElement>(".chat-sources-button")!;
+    button.click();
+    expect(deps.messages.querySelector(".chat-search-source-title")?.textContent).toBe("文档");
+    turn.stop("");
+    expect(deps.messages.querySelector(".chat-msg-actions .chat-sources-button")).toBe(button);
+    deps.messages.querySelector<HTMLElement>(".chat-sources-mask")!.click();
+    expect(deps.messages.querySelectorAll(".chat-sources-button")).toHaveLength(1);
+  });
+
   it("applySearchStatus：汇入本节点顶部的思维链状态条；reset 清条重放", () => {
     const deps = makeDeps();
     const runtime = createChatRuntime(deps);
@@ -465,9 +482,8 @@ describe("回合节点句柄：思维链状态条（工具活动与回放）", (
     const node = deps.messages.querySelector(".chat-msg-assistant")!;
     const chain = node.querySelector(".chat-thought-chain")!;
     expect(node.firstElementChild).toBe(chain);
-    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe("思考过程");
-    expect(chain.querySelector(".chat-thought-source-capsule")?.classList.contains("is-visible")).toBe(true);
-    expect(chain.querySelector(".chat-thought-source-count")?.textContent).toBe("1");
+    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe("已联网检索");
+    expect(node.querySelector(".chat-msg-actions .chat-sources-button")).toBeTruthy();
     chain.querySelector<HTMLButtonElement>(".chat-thought-chain-head")?.click();
     expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe("联网检索 1 条");
     expect(chain.querySelector(".chat-thought-step-detail")?.textContent).toBe("第一问");

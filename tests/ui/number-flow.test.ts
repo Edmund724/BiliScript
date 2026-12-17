@@ -609,7 +609,7 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
         { title: "Doc 2", url: "https://arxiv.org/abs/1", snippet: "s2" }
       ]
     });
-    expect(historyNode.querySelector(".chat-thought-source-count")?.textContent).toBe("2");
+    expect(historyNode.querySelector(".chat-thought-chain-summary")?.textContent).toBe("已联网检索");
     expect(waapi.recorded).toHaveLength(0);
 
     waapi.finishAll();
@@ -658,7 +658,7 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
         { title: "B", url: "https://arxiv.org/abs/1", snippet: "" }
       ]
     });
-    expect(accNode.querySelector(".chat-thought-source-count")?.textContent).toBe("2");
+    expect(accNode.querySelector(".chat-thought-chain-summary")?.textContent).toContain("联网检索 2 条");
 
     waapi.finishAll();
     waapi.clear();
@@ -679,7 +679,6 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
       resultCount: 3,
       sources: [{ title: "C", url: "https://developer.mozilla.org/en-US/", snippet: "" }]
     });
-    expect(accNode.querySelector(".chat-thought-source-count")?.textContent).toBe("3");
     const accSummaryEl = accNode.querySelector<HTMLElement>(".chat-thought-chain-summary")!;
     expect(accSummaryEl.textContent).toBe("采样 1 张画面 · 联网检索 5 条");
     expect(

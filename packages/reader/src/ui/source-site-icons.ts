@@ -58,7 +58,7 @@ export type ResolvedSourceSiteBadge =
       tone: SourceSiteTone;
     };
 
-const DOMAIN_ICON_RULES: ReadonlyArray<readonly [string, SourceSiteIconId]> = [
+export const DOMAIN_ICON_RULES: ReadonlyArray<readonly [string, SourceSiteIconId]> = [
   ["developer.mozilla.org", "mdn"],
   ["mdn.dev", "mdn"],
   ["mozilla.org", "mdn"],

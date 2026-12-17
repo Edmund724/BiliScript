@@ -12,6 +12,7 @@ import { createInPlaceTurnController } from "./render/in-place-turn.js";
 import { createMessageActionsController, type SaveNoteActionResult } from "./render/message-actions.js";
 import { createSmoothScrollFollower } from "./render/smooth-scroll-follow.js";
 import { bindScrollTopRecede, syncScrollTopRecedeState } from "../ui/spring-motion.js";
+import { createSourceSheet } from "./render/source-sheet.js";
 import { createSourcePreviewController } from "./render/source-preview.js";
 import { createThinkingBufferController } from "./render/thinking-buffer.js";
 import { createThoughtChainController } from "./render/thought-chain.js";
@@ -181,6 +182,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
 
   bindScrollTopRecede(deps.messages);
   const sourcePreview = createSourcePreviewController({ messages: deps.messages });
+  const sourceSheet = createSourceSheet(deps.messages, sourcePreview);
   const thinkingBuffer = createThinkingBufferController({ scrollToBottom });
   const thoughtChain = createThoughtChainController({
     messages: deps.messages,
@@ -215,6 +217,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   });
 
   function createTurnHandle(node: HTMLDivElement, opts?: { initialThinking?: string }): ChatAssistantTurn {
+    const syncSources = sourceSheet.bindTurn(node);
+    if (node.querySelector(".chat-thought-chain")) syncSources(thoughtChain.takeSearchSources(node));
     let thinkingEnded = false;
     let accumulatedThinking = opts?.initialThinking || "";
     let segmentThinking = opts?.initialThinking || "";
@@ -259,6 +263,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       segmentThinking = "";
       tokenStream.cancelFlush();
       thoughtChain.clearThoughtChain(node);
+      syncSources([]);
       tokenStream.resetStreamPreservingCursor(node);
       thinkingEnded = false;
     }
@@ -287,18 +292,20 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       }
       thoughtChain.settleTools(node, "cancelled");
       const text = raw === undefined ? tokenStream.getRaw(node) : String(raw ?? "");
+      const results = sources ?? thoughtChain.takeSearchSources(node);
       const finalThinking = typeof thinking === "string" && thinking.trim() ? thinking : accumulatedThinking;
       if (stopped) {
         const label = "已停止生成";
         if (text.trim()) {
           messageActions.renderAssistantMessage(node, text, {
             userPrompt,
-            sources: sources ?? thoughtChain.takeSearchSources(node),
+            sources: results,
             ...(historyIndex !== undefined ? { historyIndex } : {}),
             stopped: true,
             thinking: finalThinking
           });
           messageActions.appendBadge(node, "chat-msg-stopped", label);
+          syncSources(results);
           return text;
         }
         node.innerHTML = "";
@@ -317,14 +324,16 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
           })
         );
         messageActions.appendBadge(node, "chat-msg-stopped", label);
+        syncSources(results);
         return text;
       }
       messageActions.renderAssistantMessage(node, text, {
         userPrompt,
-        sources: sources ?? thoughtChain.takeSearchSources(node),
+        sources: results,
         ...(historyIndex !== undefined ? { historyIndex } : {}),
         thinking: finalThinking
       });
+      syncSources(results);
       return text;
     }
 
@@ -363,6 +372,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
           })
         );
       }
+      syncSources(thoughtChain.takeSearchSources(node));
     }
 
     function updateFailure(
@@ -395,6 +405,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
           })
         );
       }
+      syncSources(thoughtChain.takeSearchSources(node));
     }
 
     function stop(
@@ -407,16 +418,18 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       tokenStream.clearTailReveal(node);
       thoughtChain.settleTools(node, "cancelled");
       const text = tokenStream.getRaw(node);
+      const results = thoughtChain.takeSearchSources(node);
       const label = reason || "已停止生成";
       if (text.trim()) {
         messageActions.renderAssistantMessage(node, text, {
           userPrompt,
-          sources: thoughtChain.takeSearchSources(node),
+          sources: results,
           ...(historyIndex !== undefined ? { historyIndex } : {}),
           stopped: true,
           thinking: accumulatedThinking
         });
         messageActions.appendBadge(node, "chat-msg-stopped", label);
+        syncSources(results);
         return { raw: text, body: true };
       }
       thoughtChain.cancelAllThinkingFrames(node);
@@ -433,6 +446,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
           })
         );
         messageActions.appendBadge(node, "chat-msg-stopped", label);
+        syncSources(results);
         return { raw: text, body: false };
       }
       node.innerHTML = "";
@@ -446,6 +460,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
 
     function applySearchStatus(msg: ChatToolStatusEvent): void {
       thoughtChain.applySearchStatus(node, msg);
+      if (msg.status === "done") syncSources(thoughtChain.takeSearchSources(node));
       scrollToBottom(false, { smoothFollow: true });
     }
 
@@ -551,6 +566,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       syncScrollTopRecedeState(deps.messages);
     },
     closeImageViewer(opts) {
+      sourceSheet.close(opts?.restoreFocus);
       imageViewer.close(opts?.restoreFocus);
       textViewer.close(opts?.restoreFocus);
     },
@@ -560,6 +576,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       messageActions.cancelLiveEnterAnimations();
       thoughtChain.cancelAllMotion();
       deps.onClear?.();
+      sourceSheet.close(false);
       imageViewer.close(false);
       textViewer.close(false);
       deps.messages.innerHTML = "";

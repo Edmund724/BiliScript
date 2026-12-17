@@ -1065,12 +1065,11 @@ describe("联网搜索回放重建（spec §4：tool 消息 → 时间线卡 + �
     expect((card.querySelector(".chat-thought-step-title") as HTMLElement).textContent).toBe("搜索 1 个网页");
     expect((card.querySelector(".chat-thought-step-detail") as HTMLElement).textContent).toBe("MoE 新进展");
     expect((card.querySelector(".chat-thought-step-meta") as HTMLElement).textContent).toBe("");
-    expect(card.querySelectorAll(".chat-search-source-row")).toHaveLength(1);
+    expect(card.querySelector(".chat-search-source-row")).toBeNull();
     expect(card.classList.contains("chat-thought-chain-collapsed")).toBe(true);
     expect(card.querySelector(".chat-thought-chain-head")!.getAttribute("aria-expanded")).toBe("false");
-    expect((card.querySelector(".chat-thought-chain-summary") as HTMLElement).textContent).toBe("思考过程");
-    expect(card.querySelector(".chat-thought-source-capsule")!.classList.contains("is-visible")).toBe(true);
-    expect(card.querySelector(".chat-thought-source-count")!.textContent).toBe("1");
+    expect(card.querySelector(".chat-thought-chain-summary")?.textContent).toBe("已联网检索");
+    expect(messages.querySelector(".chat-msg-actions .chat-sources-button")).toBeTruthy();
     (card.querySelector(".chat-thought-chain-head") as HTMLElement).click();
     expect(card.classList.contains("chat-thought-chain-collapsed")).toBe(false);
     expect((card.querySelector(".chat-thought-chain-summary") as HTMLElement).textContent).toBe("联网检索 1 条");

@@ -455,7 +455,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       expect(steps[0].querySelector(".chat-thinking-text")!.textContent).toBe("先联网核实裁员与 Q3 财报。");
       expect(steps[1].querySelector(".chat-thought-step-title")!.textContent).toBe("搜索 2 个网页");
       expect(steps[1].querySelector(".chat-thought-step-detail")!.textContent).toBe("SAP 裁员 · SAP Q3");
-      expect(steps[1].querySelectorAll(".chat-search-source-row")).toHaveLength(2);
+      expect(replayMessages.querySelectorAll(".chat-msg-actions .chat-source-badge")).toHaveLength(2);
       expect(steps[2].querySelector(".chat-thinking-text")!.textContent).toBe("数据已交叉核对，开始写结论。");
     });
   });

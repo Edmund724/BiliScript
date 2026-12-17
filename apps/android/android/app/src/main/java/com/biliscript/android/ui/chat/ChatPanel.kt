@@ -134,6 +134,7 @@ internal fun ChatPanel(
         ChatMessageRecord.buildDisplayMessages(input.messages)
     }
 
+    var selectedSources by remember { mutableStateOf<ChatSourcesSelection?>(null) }
     var previewImage by remember { mutableStateOf<ChatImageAttachment?>(null) }
     var previewTextAttachment by remember { mutableStateOf<ChatTextAttachment?>(null) }
     var attachmentWarning by remember { mutableStateOf<String?>(null) }
@@ -180,12 +181,26 @@ internal fun ChatPanel(
         if (displayMessages.isEmpty() && !hasStreamingItem) return@LaunchedEffect
         snapshotFlow {
             val preview = stream?.value
-            Triple(preview?.partialText?.length, preview?.partialThinking?.length, preview?.partialToolSteps?.size)
+            Triple(preview?.partialText?.length, preview?.partialThinking?.length, preview?.partialToolSteps)
         }.collectLatest {
             if (autoFollow) listState.scrollToItem(expectedItemCount - 1, 10_000)
         }
     }
 
+    selectedSources?.let { selection ->
+        LaunchedEffect(selection.requestId, stream) {
+            val requestId = selection.requestId ?: return@LaunchedEffect
+            snapshotFlow { stream?.value?.takeIf { it.requestId == requestId }?.partialToolSteps }
+                .collect { steps ->
+                    if (steps != null) selectedSources = selection.copy(items = collectChatSources(steps))
+                }
+        }
+        ChatSourcesSheet(
+            sources = selection.items,
+            onOpenUrl = openUrlHandler,
+            onDismiss = { selectedSources = null }
+        )
+    }
     previewImage?.let { img ->
         ChatImagePreviewDialog(image = img, onDismiss = { previewImage = null })
     }
@@ -331,6 +346,7 @@ internal fun ChatPanel(
                                 videoTitle = input.videoTitle,
                                 onJumpToTime = input.onJumpToTime,
                                 onOpenUrl = openUrlHandler,
+                                onShowSources = { selectedSources = ChatSourcesSelection(it) },
                                 onRegenerate = { target ->
                                     autoFollow = true
                                     input.onRegenerate(target)
@@ -385,8 +401,7 @@ internal fun ChatPanel(
                                 ChatThoughtChain(
                                     thinking = preview.partialThinking,
                                     toolSteps = preview.partialToolSteps,
-                                    isStreaming = true,
-                                    onOpenUrl = openUrlHandler
+                                    isStreaming = true
                                 )
                             }
 
@@ -399,6 +414,9 @@ internal fun ChatPanel(
                                     onOpenUrl = openUrlHandler,
                                     selectable = false
                                 )
+                            }
+                            ChatSourcesButton(preview.partialToolSteps) {
+                                selectedSources = ChatSourcesSelection(it, preview.requestId)
                             }
                         }
                     }

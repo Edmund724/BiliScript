@@ -1,7 +1,6 @@
 package com.biliscript.android.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,12 +13,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.biliscript.android.model.ChatSearchSourceItem
 import com.biliscript.android.model.ChatToolStep
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -54,7 +50,6 @@ internal fun ChatThoughtChain(
     thinking: String,
     toolSteps: List<ChatToolStep>,
     isStreaming: Boolean,
-    onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cleanThinking = thinking.trim()
@@ -62,13 +57,8 @@ internal fun ChatThoughtChain(
 
     val colors = BiliScriptTheme.colors
     var expanded by remember(isStreaming) { mutableStateOf(isStreaming) }
-    var sourcesExpanded by remember { mutableStateOf(false) }
-
-    val allSources = remember(toolSteps) {
-        toolSteps.flatMap { it.sources }.distinctBy { it.url.ifBlank { it.title } }
-    }
     val activeStep = toolSteps.lastOrNull { it.status == "searching" }
-    val summaryLabel = remember(isStreaming, activeStep, cleanThinking, toolSteps.size, allSources.size) {
+    val summaryLabel = remember(isStreaming, activeStep, cleanThinking, toolSteps.size) {
         when {
             isStreaming && activeStep != null -> {
                 val query = activeStep.query?.takeIf { it.isNotBlank() }
@@ -78,7 +68,6 @@ internal fun ChatThoughtChain(
             else -> buildList {
                 if (cleanThinking.isNotEmpty()) add("思考过程")
                 if (toolSteps.isNotEmpty()) add("${toolSteps.size} 次检索")
-                if (allSources.isNotEmpty()) add("${allSources.size} 条来源")
             }.joinToString(" · ").ifBlank { "思考过程" }
         }
     }
@@ -175,65 +164,6 @@ internal fun ChatThoughtChain(
                 }
             }
         }
-
-        if (allSources.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = BiliScriptTouchMin)
-                    .clip(RoundedCornerShape(BiliScriptRadius.sm))
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = if (sourcesExpanded) "收起参考来源" else "展开参考来源"
-                    ) { sourcesExpanded = !sourcesExpanded }
-                    .padding(vertical = BiliScriptSpacing.detail)
-                    .testTag("chat_search_sources_toggle"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Public,
-                    contentDescription = null,
-                    tint = colors.textFaint,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = "联网参考来源 (${allSources.size})",
-                    style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = if (sourcesExpanded) {
-                        Icons.Outlined.ExpandMore
-                    } else {
-                        Icons.AutoMirrored.Outlined.KeyboardArrowRight
-                    },
-                    contentDescription = null,
-                    tint = colors.textFaint,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            AnimatedVisibility(visible = sourcesExpanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = BiliScriptSpacing.related)
-                        .testTag("chat_search_sources_list"),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                ) {
-                    allSources.forEachIndexed { index, source ->
-                        SearchSourceRow(
-                            source = source,
-                            index = index,
-                            onOpenUrl = onOpenUrl
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -267,88 +197,13 @@ private fun ToolStepRow(step: ChatToolStep) {
             )
         }
         val querySuffix = step.query?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-        val countSuffix = if (step.sources.isNotEmpty()) " (${step.sources.size})" else ""
         Text(
-            text = "${step.displayName}$querySuffix$countSuffix",
+            text = "${step.displayName}$querySuffix",
             style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
             color = colors.textSecondary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-    }
-}
-
-@Composable
-private fun SearchSourceRow(
-    source: ChatSearchSourceItem,
-    index: Int,
-    onOpenUrl: (String) -> Unit
-) {
-    val colors = BiliScriptTheme.colors
-    val rowShape = RoundedCornerShape(BiliScriptRadius.sm)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = BiliScriptTouchMin)
-            .clip(rowShape)
-            .background(colors.surface3.copy(alpha = 0.65f))
-            .clickable(
-                enabled = source.url.isNotBlank(),
-                role = Role.Button,
-                onClickLabel = "打开来源链接"
-            ) {
-                if (source.url.isNotBlank()) onOpenUrl(source.url)
-            }
-            .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.detail)
-            .testTag("chat_search_source_item_$index"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-        ) {
-            Text(
-                text = source.displayDomain.uppercase(),
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.04.sp),
-                color = colors.textFaint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (source.paid) {
-                Text(
-                    text = "付费源",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textFaint,
-                    maxLines = 1
-                )
-            }
-            if (source.url.isNotBlank()) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                    contentDescription = null,
-                    tint = colors.textFaint,
-                    modifier = Modifier.size(13.dp)
-                )
-            }
-        }
-        Text(
-            text = source.title,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-            color = colors.textPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (source.snippet.isNotBlank()) {
-            Text(
-                text = source.snippet,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
     }
 }

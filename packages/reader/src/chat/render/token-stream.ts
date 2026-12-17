@@ -112,8 +112,9 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
     stableEl.className = "chat-stream-stable markdown-body";
     const tailEl = doc.createElement("div");
     tailEl.className = "chat-stream-tail markdown-body";
-    node.appendChild(stableEl);
-    node.appendChild(tailEl);
+    const sources = node.querySelector(":scope > .chat-sources-button");
+    node.insertBefore(stableEl, sources);
+    node.insertBefore(tailEl, sources);
     state.stableEl = stableEl;
     state.tailEl = tailEl;
     const session = createMarkdownStreamSession(stableEl, tailEl, {

@@ -325,8 +325,10 @@ describe("工具循环代际隔离", () => {
     expect(cards).toHaveLength(1);
     expect(cards[0].textContent).toContain("新搜索");
     expect(cards[0].textContent).not.toContain("旧搜索");
-    expect(cards[0].querySelectorAll(".chat-search-source-row")).toHaveLength(1);
-    expect(cards[0].querySelector(".chat-search-source-title")?.textContent).toBe("新来源");
+    deps.messages.querySelector<HTMLButtonElement>(".chat-sources-button")!.click();
+    expect(deps.messages.querySelectorAll(".chat-search-source-row")).toHaveLength(1);
+    expect(deps.messages.querySelector(".chat-search-source-title")?.textContent).toBe("新来源");
+    deps.messages.querySelector<HTMLButtonElement>('[aria-label="关闭来源"]')!.click();
     const thumbnails = cards[0].querySelectorAll<HTMLImageElement>(".chat-video-frame-item img");
     expect(thumbnails).toHaveLength(1);
     expect(thumbnails[0].src).toContain("bmV3LWZyYW1l");
@@ -359,7 +361,9 @@ describe("重新生成的原上下文与恢复", () => {
     expect(deps.messages.querySelector(".chat-thought-chain")).toBe(originalCard);
     expect(originalAssistant.textContent).toContain("原回答");
     expect(originalAssistant.textContent).not.toContain("半截新回答");
-    expect(originalCard.textContent).toContain("原来源");
+    originalAssistant.querySelector<HTMLButtonElement>(".chat-sources-button")!.click();
+    expect(deps.messages.querySelector(".chat-search-source-title")?.textContent).toBe("原来源");
+    deps.messages.querySelector<HTMLElement>(".chat-sources-mask")!.click();
     expect(originalCard.textContent).not.toContain("新搜索");
 
     await expect(runtime.sendTurn("后续问题")).resolves.toBe("accepted");

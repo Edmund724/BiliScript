@@ -13,8 +13,8 @@ export interface SourcePreviewDeps {
 
 export interface SourcePreviewController {
   show: (anchor: Element, source: ChatSearchSource) => void;
-  hide: () => void;
-  bindAnchor: (anchor: HTMLElement, source: ChatSearchSource) => void;
+  hide: (container?: HTMLElement) => void;
+  bindAnchor: (anchor: HTMLElement, source: ChatSearchSource, container?: HTMLElement) => void;
   renderCitations: (root: HTMLElement, sources: ChatSearchSource[]) => void;
   openUrl: (url: string) => void;
 }
@@ -114,15 +114,23 @@ export function createSourcePreviewController(deps: SourcePreviewDeps): SourcePr
     showSourcePreview(deps.messages, anchor, source);
   }
 
-  function hide(): void {
-    hideSourcePreview(deps.messages);
+  function hide(container = deps.messages): void {
+    hideSourcePreview(container);
   }
 
-  function bindAnchor(anchor: HTMLElement, source: ChatSearchSource): void {
-    anchor.addEventListener("mouseenter", () => showSourcePreview(deps.messages, anchor, source));
-    anchor.addEventListener("mouseleave", () => hideSourcePreview(deps.messages));
-    anchor.addEventListener("focus", () => showSourcePreview(deps.messages, anchor, source));
-    anchor.addEventListener("blur", () => hideSourcePreview(deps.messages));
+  function bindAnchor(anchor: HTMLElement, source: ChatSearchSource, container = deps.messages): void {
+    let hovered = false;
+    anchor.addEventListener(container === deps.messages ? "mouseenter" : "mousemove", () => {
+      if (hovered) return;
+      hovered = true;
+      showSourcePreview(container, anchor, source);
+    });
+    anchor.addEventListener("mouseleave", () => {
+      hovered = false;
+      hideSourcePreview(container);
+    });
+    anchor.addEventListener("focus", () => showSourcePreview(container, anchor, source));
+    anchor.addEventListener("blur", () => hideSourcePreview(container));
   }
 
   function renderCitations(root: HTMLElement, sources: ChatSearchSource[]): void {

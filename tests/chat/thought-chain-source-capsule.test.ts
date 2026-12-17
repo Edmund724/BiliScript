@@ -83,8 +83,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("思考链收起态来源图标堆叠胶囊与单层展开联动 (#167)", () => {
-  it("汇总联网检索与读取外链有效来源，按域名首现去重最多叠放 3 枚圆标并左高右低叠压，收起态省去重复条数、展开态恢复完整摘要", async () => {
+describe("回答下方的联网来源", () => {
+  it("多次检索与读取外链合并展示，最多显示三个站点，展开面板不改变思考过程", async () => {
     const nowSpy = vi.spyOn(Date, "now");
     try {
       nowSpy.mockReturnValue(5_000_000);
@@ -138,44 +138,32 @@ describe("思考链收起态来源图标堆叠胶囊与单层展开联动 (#167)
       const chain = messages.querySelector<HTMLElement>(".chat-thought-chain");
       expect(chain).toBeTruthy();
       const headBtn = chain?.querySelector<HTMLButtonElement>(".chat-thought-chain-head");
-      const capsule = chain?.querySelector<HTMLElement>(".chat-thought-source-capsule");
-      expect(headBtn).toBeTruthy();
-      expect(capsule).toBeTruthy();
-      expect(headBtn?.querySelector("button")).toBeNull();
-      expect(capsule?.classList.contains("is-visible")).toBe(false);
-      expect(capsule?.getAttribute("aria-hidden")).toBe("true");
+      const button = messages.querySelector<HTMLButtonElement>(".chat-sources-button");
+      expect(button).toBeTruthy();
+      expect(chain?.contains(button)).toBe(false);
 
       port?.emitMessage({ type: "token", data: "结论见 [1]。" });
       port?.emitMessage({ type: "done" });
 
       expect(chain?.classList.contains("chat-thought-chain-collapsed")).toBe(true);
-      expect(capsule?.classList.contains("is-visible")).toBe(true);
-      expect(capsule?.getAttribute("aria-hidden")).toBe("false");
-      expect(capsule?.dataset.sourceCount).toBe("5");
-      expect(capsule?.querySelector(".chat-thought-source-count")?.textContent).toBe("5");
-      expect(capsule?.getAttribute("aria-label")).toBe("5 个来源");
-      expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe("已思考 2.0s");
+      expect(messages.querySelector(".chat-msg-actions .chat-sources-button")).toBe(button);
+      expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe("已思考 2.0s · 已联网检索 · 已读外链");
 
-      const badges = [...(capsule?.querySelectorAll<HTMLElement>(".chat-thought-source-badge") ?? [])];
+      const badges = [...(button?.querySelectorAll<HTMLElement>(".chat-source-badge") ?? [])];
       expect(badges).toHaveLength(3);
-      expect(badges[0]?.dataset.kind).toBe("icon");
       expect(badges[0]?.dataset.site).toBe("github");
       expect(badges[0]?.querySelector("svg")).toBeTruthy();
       expect(badges[0]?.querySelector("img")).toBeNull();
-      expect(badges[1]?.dataset.kind).toBe("monogram");
       expect(badges[1]?.dataset.host).toBe("unknown-lab.org");
       expect(badges[1]?.textContent).toBe("U");
       expect(["0", "1", "2"]).toContain(badges[1]?.dataset.tone);
-      expect(badges[2]?.dataset.kind).toBe("icon");
       expect(badges[2]?.dataset.site).toBe("wikipedia");
-      expect(Number(badges[0]?.style.zIndex)).toBeGreaterThan(Number(badges[1]?.style.zIndex));
-      expect(Number(badges[1]?.style.zIndex)).toBeGreaterThan(Number(badges[2]?.style.zIndex));
-
-      capsule?.click();
-
+      button?.click();
+      expect(messages.querySelectorAll(".chat-search-source-row")).toHaveLength(5);
+      expect(chain?.classList.contains("chat-thought-chain-collapsed")).toBe(true);
+      messages.querySelector<HTMLElement>(".chat-sources-mask")?.click();
+      headBtn?.click();
       expect(chain?.classList.contains("chat-thought-chain-collapsed")).toBe(false);
-      expect(capsule?.classList.contains("is-visible")).toBe(false);
-      expect(capsule?.getAttribute("aria-hidden")).toBe("true");
       expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe(
         "已思考 2.0s · 联网检索 4 条 · 已读外链 · Wikipedia Test"
       );
@@ -183,14 +171,14 @@ describe("思考链收起态来源图标堆叠胶囊与单层展开联动 (#167)
       const steps = [...(chain?.querySelectorAll<HTMLElement>(".chat-thought-step") ?? [])];
       expect(steps.map((s) => s.dataset.stepKind)).toEqual(["thinking", "web_search", "read_external_url"]);
       expect(steps[0]?.classList.contains("is-step-collapsed")).toBe(true);
-      expect(steps[1]?.classList.contains("is-step-collapsed")).toBe(false);
+      expect(steps[1]?.querySelector(".chat-search-source-row")).toBeNull();
       expect(steps[2]?.classList.contains("is-step-collapsed")).toBe(true);
     } finally {
       nowSpy.mockRestore();
     }
   });
 
-  it("仅含读取外链步骤时，点击收起态顶栏自动展开首个外链步骤列表", async () => {
+  it("仅含读取外链步骤时也从操作栏打开来源", async () => {
     const { messages, ports, runtime } = makeRuntimeHarness();
     await runtime.sendTurn("读这篇仓库");
     const port = ports[0];
@@ -220,20 +208,17 @@ describe("思考链收起态来源图标堆叠胶囊与单层展开联动 (#167)
     port?.emitMessage({ type: "done" });
 
     const chain = messages.querySelector<HTMLElement>(".chat-thought-chain");
-    const capsule = chain?.querySelector<HTMLElement>(".chat-thought-source-capsule");
-    expect(chain?.classList.contains("chat-thought-chain-collapsed")).toBe(true);
-    expect(capsule?.classList.contains("is-visible")).toBe(true);
-    expect(capsule?.querySelector(".chat-thought-source-count")?.textContent).toBe("1");
-
+    messages.querySelector<HTMLButtonElement>(".chat-msg-actions .chat-sources-button")?.click();
+    expect(messages.querySelector(".chat-search-source-title")?.textContent).toBe("Next.js");
+    messages.querySelector<HTMLElement>(".chat-sources-mask")?.click();
     chain?.querySelector<HTMLButtonElement>(".chat-thought-chain-head")?.click();
     const steps = [...(chain?.querySelectorAll<HTMLElement>(".chat-thought-step") ?? [])];
     expect(steps[0]?.dataset.stepKind).toBe("thinking");
     expect(steps[0]?.classList.contains("is-step-collapsed")).toBe(true);
     expect(steps[1]?.dataset.stepKind).toBe("read_external_url");
-    expect(steps[1]?.classList.contains("is-step-collapsed")).toBe(false);
   });
 
-  it("无有效外部来源时不展示来源胶囊", async () => {
+  it("无有效外部来源时不展示来源按钮", async () => {
     const { messages, ports, runtime } = makeRuntimeHarness();
     await runtime.sendTurn("直接思考");
     const port = ports[0];
@@ -241,13 +226,10 @@ describe("思考链收起态来源图标堆叠胶囊与单层展开联动 (#167)
     port?.emitMessage({ type: "token", data: "结论" });
     port?.emitMessage({ type: "done" });
 
-    const capsule = messages.querySelector<HTMLElement>(".chat-thought-source-capsule");
-    expect(capsule?.dataset.sourceCount).toBe("0");
-    expect(capsule?.classList.contains("is-visible")).toBe(false);
-    expect(capsule?.getAttribute("aria-hidden")).toBe("true");
+    expect(messages.querySelector(".chat-sources-button")).toBeNull();
   });
 
-  it("历史会话回放一致呈现收起态堆叠胶囊、摘要去重与单层展开联动", async () => {
+  it("历史消息的来源入口保留站点顺序，与思考过程独立", async () => {
     const receipt = wrapUntrustedExternalContent(
       "https://arxiv.org/abs/2401.12345",
       [
@@ -307,22 +289,19 @@ describe("思考链收起态来源图标堆叠胶囊与单层展开联动 (#167)
     await flushTurn();
 
     const chain = messages.querySelector<HTMLElement>(".chat-thought-chain");
-    const capsule = chain?.querySelector<HTMLElement>(".chat-thought-source-capsule");
+    const button = messages.querySelector<HTMLElement>(".chat-msg-actions .chat-sources-button");
     expect(chain?.classList.contains("chat-thought-chain-collapsed")).toBe(true);
-    expect(capsule?.classList.contains("is-visible")).toBe(true);
-    expect(capsule?.querySelector(".chat-thought-source-count")?.textContent).toBe("3");
-    expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe("思考过程");
+    expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe("思考过程 · 已联网检索 · 已读外链");
 
-    const badges = [...(capsule?.querySelectorAll<HTMLElement>(".chat-thought-source-badge") ?? [])];
+    const badges = [...(button?.querySelectorAll<HTMLElement>(".chat-source-badge") ?? [])];
     expect(badges).toHaveLength(3);
     expect(badges[0]?.dataset.site).toBe("mdn");
-    expect(badges[1]?.dataset.kind).toBe("monogram");
     expect(badges[1]?.textContent).toBe("N");
     expect(badges[2]?.dataset.site).toBe("arxiv");
 
     chain?.querySelector<HTMLButtonElement>(".chat-thought-chain-head")?.click();
     expect(chain?.classList.contains("chat-thought-chain-collapsed")).toBe(false);
-    expect(capsule?.classList.contains("is-visible")).toBe(false);
+    expect(messages.querySelector(".chat-msg-actions .chat-sources-button")).toBe(button);
     expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe(
       "思考过程 · 联网检索 2 条 · 已读外链 · Scaling Laws"
     );
@@ -330,7 +309,6 @@ describe("思考链收起态来源图标堆叠胶囊与单层展开联动 (#167)
     const steps = [...(chain?.querySelectorAll<HTMLElement>(".chat-thought-step") ?? [])];
     expect(steps.map((s) => s.dataset.stepKind)).toEqual(["thinking", "web_search", "read_external_url", "thinking"]);
     expect(steps[0]?.classList.contains("is-step-collapsed")).toBe(true);
-    expect(steps[1]?.classList.contains("is-step-collapsed")).toBe(false);
     expect(steps[2]?.classList.contains("is-step-collapsed")).toBe(true);
     expect(steps[3]?.classList.contains("is-step-collapsed")).toBe(true);
   });

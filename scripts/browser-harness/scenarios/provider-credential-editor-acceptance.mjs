@@ -22,7 +22,8 @@ import {
   writeEvidence
 } from "../harness.mjs";
 
-const NAME = "provider-credential-editor-acceptance";
+const sourcesOnly = process.argv.includes("--sources");
+const NAME = sourcesOnly ? "chat-sources" : "provider-credential-editor-acceptance";
 const OUT_DIR = artifactDir(path.join("scenarios", NAME));
 const BVID = "BV1mAam6tEL8";
 const AID = 117370433574328;
@@ -261,7 +262,14 @@ function completionFixture(body) {
   return { headers: sseHeaders(), body: openAiSse(content), kind };
 }
 
+const sourceResults = [
+  { title: "Markdown 语法入门", url: "https://docs.github.com/markdown", content: "如何编写和格式化文本。" },
+  { title: "Web 开发者指南", url: "https://developer.mozilla.org/zh-CN/", content: "开放网络技术文档。" },
+  { title: "视频中的延伸阅读", url: "https://example.com/article", content: "补充资料。" }
+];
+
 function searchResponseFor(url) {
+  if (sourcesOnly && url.startsWith("https://api.tavily.com/")) return fulfilled({ results: sourceResults });
   if (url.includes("api.anysearch.com")) {
     return fulfilled(CASE.searchAnySearch);
   }
@@ -1612,6 +1620,57 @@ async function phaseB() {
   await shot(page.cdp, "06-granted-saves.png");
 }
 
+async function verifyChatSources() {
+  try {
+    await boot({ grantedFixtureHosts: false });
+    await seedBaseline();
+    await seedSync({ webSearchEnabled: true, searchProviders: [SEARCH_TAVILY] });
+    await page.cdp.send("Page.navigate", { url: VIDEO_URL });
+    await waitFor("视频页扩展按钮", () => page.cdp.evaluate('Boolean(document.getElementById("biliscript-player-ai-quick-action"))'), { timeoutMs: 45000 });
+    await page.cdp.evaluate("document.querySelector('video')?.pause()");
+    await openReader(page.cdp);
+    await activateTab(page.cdp, "biliscript-reading-tab-chat");
+    await waitFor("自动总结完成", () => page.cdp.evaluate('Boolean(document.querySelector(".chat-msg-assistant .chat-msg-actions"))'));
+    toolCallBudget = 1;
+    await fillField(page.cdp, "#biliscript-reading-chat-input", "请联网核对视频中的信息");
+    await waitFor("对话可以发送", () => page.cdp.evaluate('document.querySelector("#biliscript-reading-chat-send-btn")?.disabled === false'));
+    await clickCenter(page.cdp, "#biliscript-reading-chat-send-btn");
+    const sourceSelector = ".chat-msg-assistant .chat-msg-actions .chat-sources-button";
+    await waitFor("正文下方的来源入口", () => page.cdp.evaluate(`Boolean(document.querySelector("${sourceSelector}"))`));
+    await shot(page.cdp, "chat-sources-button.png");
+    await clickCenter(page.cdp, sourceSelector);
+    const sourceLayout = await waitFor("来源面板贴合对话区底边", () => page.cdp.evaluate(`(() => {
+      const button = document.querySelector("${sourceSelector}");
+      const chat = button.closest(".biliscript-reading-chat").getBoundingClientRect();
+      const body = button.closest(".chat-msg-assistant").querySelector(".chat-msg-assistant-body").getBoundingClientRect();
+      const sheet = document.querySelector(".chat-sources-sheet");
+      const row = sheet?.querySelector(".chat-search-source-row");
+      if (!row || sheet.getAnimations().length) return null;
+      const rect = sheet.getBoundingClientRect();
+      const center = row.getBoundingClientRect();
+      return {
+        below: button.getBoundingClientRect().top >= body.bottom - 1,
+        half: Math.abs(rect.height - chat.height / 2) <= 1,
+        bottom: Math.abs(rect.bottom - chat.bottom) <= 1,
+        clickable: row.contains(document.elementFromPoint(center.x + center.width / 2, center.y + center.height / 2)),
+        title: row.querySelector(".chat-search-source-title")?.textContent
+      };
+    })()`));
+    check("对话来源入口与底部半屏面板", sourceLayout.below && sourceLayout.half && sourceLayout.bottom &&
+      sourceLayout.clickable && sourceLayout.title === sourceResults[0].title, sourceLayout);
+    await shot(page.cdp, "chat-sources-sheet.png");
+    await clickCenter(page.cdp, '.chat-sources-sheet [aria-label="关闭来源"]');
+    await waitFor("来源面板关闭", () => page.cdp.evaluate('!document.querySelector(".chat-sources-sheet")'));
+  } catch (error) {
+    if (page) await failShot(page.cdp, "chat-sources");
+    throw error;
+  } finally {
+    await shutdown();
+    await writeEvidence(OUT_DIR, { scenario: NAME, checks, screenshots, requests: requestLog.map(({ kind, hasTools }) => ({ kind, hasTools })) });
+  }
+  if (checks.some((entry) => !entry.ok)) process.exitCode = 1;
+}
+
 async function main() {
   await rm(OUT_DIR, { recursive: true, force: true }).catch(() => {});
   try {
@@ -1653,9 +1712,21 @@ async function main() {
   }
 }
 
-try {
-  await main();
-} finally {
+if (sourcesOnly) {
+  await verifyChatSources();
+} else {
+  await verifyCredentials();
+}
+
+async function verifyCredentials() {
+  try {
+    await main();
+  } finally {
+    await saveEvidence();
+  }
+}
+
+async function saveEvidence() {
   const sections = ["C1", "C2", "C3", "C4", "C5", "C6", "C7"];
   const covered = sections.filter((prefix) => checks.some((entry) => String(entry.name).startsWith(prefix)));
   const evidencePayload = {

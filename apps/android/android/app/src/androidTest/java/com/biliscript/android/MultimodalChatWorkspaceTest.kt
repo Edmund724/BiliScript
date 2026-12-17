@@ -22,6 +22,8 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -391,7 +393,23 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithText("流式补充结论...", substring = true).assertIsDisplayed()
 
         val delta = ReaderUiEvent.ChatStream("clip", task.requestId, "conversation", "token", "重试结果")
+        val firstSource = ChatSearchSourceItem("GitHub Docs", "https://docs.github.com/")
+        val search = delta.copy(eventType = "tool-result", toolId = "search", toolSources = listOf(firstSource))
+        composeRule.runOnUiThread { stream.acceptChat(search) { _, _ -> "" } }
+        composeRule.onNode(hasTestTag("chat_search_sources_toggle") and hasAnyAncestor(hasTestTag("reader_chat_streaming")))
+            .performScrollTo().performClick()
+        composeRule.onNodeWithText("GitHub Docs").assertIsDisplayed()
+        val nextSource = ChatSearchSourceItem("浏览器文档", "https://developer.mozilla.org/")
         composeRule.runOnUiThread {
+            stream.acceptChat(search.copy(toolId = "more", toolSources = listOf(firstSource.copy(paid = true), nextSource))) { _, _ -> "" }
+        }
+        composeRule.onNodeWithText("付费").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_search_source_item_2").assertDoesNotExist()
+        composeRule.onNodeWithTag("chat_search_source_item_1").performClick()
+        assertEquals(listOf(nextSource.url), openedUrls)
+
+        composeRule.runOnUiThread {
+            stream.replace(task)
             stream.acceptChat(delta) { _, _ -> "" }
             stream.acceptChat(delta.copy(data = "过期文本")) { _, _ -> "" }
             stream.acceptChat(delta.copy(eventType = "stream-reset")) { _, _ -> "" }
@@ -424,9 +442,9 @@ class MultimodalChatWorkspaceTest {
         composeRule.onAllNodesWithTag("chat_thought_chain_toggle")[0].assertHeightIsAtLeast(44.dp).performClick()
         composeRule.onNodeWithText("先核对视频字幕", substring = true).assertIsDisplayed()
 
-        composeRule.onNodeWithTag("chat_search_sources_toggle").assertHeightIsAtLeast(44.dp).performClick()
+        composeRule.onNodeWithTag("chat_search_sources_toggle").performScrollTo().assertHeightIsAtLeast(44.dp).performClick()
         composeRule.onNodeWithTag("chat_search_source_item_0").assertIsDisplayed().performClick()
-        assertEquals(listOf("https://developer.android.com/develop/ui/views/layout/sw-keyboard"), openedUrls)
+        assertEquals(listOf(nextSource.url, "https://developer.android.com/develop/ui/views/layout/sw-keyboard"), openedUrls)
 
         // Embedded native widgets rendered inside MarkdownView
         composeRule.onNodeWithText("精选片段", substring = true).performScrollTo().assertIsDisplayed()
