@@ -175,6 +175,24 @@ describe("桌面迁移平台选择与密文", () => {
     expect(JSON.parse(text)).toEqual({ entries: [{ kind: "translation", apiKey: "test-translation" }] });
   });
 
+  it("全选跳过腾讯云凭据含制表符的平台，Android 仍能预览有效转写平台", async () => {
+    const voice = { ...asr, type: "tencent-asr", presetId: "tencent-asr", name: "腾讯云" };
+    await chrome.storage.sync.set({ asrProviders: [voice, { ...voice, id: "invalid", name: "异常" }] });
+    await chrome.storage.local.set({
+      asrProviderKeys: {
+        shared: JSON.stringify({ secretId: "test-id", secretKey: "test-secret" }),
+        invalid: JSON.stringify({ secretId: "test-id", secretKey: "test-\tsecret" })
+      }
+    });
+    const selected = (await listTransferRows()).filter(row => !row.reason);
+    const { code, fingerprint, open } = await receiver();
+    const text = await open(await encryptSelected(selected, code, fingerprint));
+    const { settings } = android();
+    const preview = await settings.previewTransfer("voice", text, Date.now() + 60_000);
+    await settings.cancelTransfer("voice");
+    expect(preview.filter(row => row.kind === "asr")).toMatchObject([{ name: "腾讯云", status: "add" }]);
+  });
+
   it("全选跳过名称和模型含方向控制符的平台，其余条目能在 Android 预览", async () => {
     await chrome.storage.sync.set({
       aiProviders: [{ ...ai, name: "AI\u202e" }],
