@@ -158,6 +158,8 @@ class ReaderGenerationsTest {
             assertEquals(1, checkNotNull(subscribe(KEY).first().snapshotModel).activeTasks.size)
             assertEquals("部分回答", active.getString("partialText"))
             assertEquals("思考", active.getString("partialThinking"))
+            val elapsed = active.getLong("processElapsedMs")
+            assertTrue(elapsed >= 0L)
             assertTrue(runCatching { dispatch("startTask", JSONArray().put(chat())) }.isFailure)
             dispatch("cancelTask", JSONArray().put(chat().put("requestId", "other")))
             assertFalse(cancelled.isCompleted)
@@ -169,6 +171,7 @@ class ReaderGenerationsTest {
             }
             val messages = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1"))).getJSONArray("messages")
             assertEquals("部分回答", messages.getJSONObject(1).getString("content"))
+            assertEquals(elapsed, messages.getJSONObject(1).getLong("processElapsedMs"))
             assertTrue(messages.getJSONObject(1).getBoolean("stopped"))
             next(chat().put("requestId", "chat-2").put("conversationId", "conv-2"), "done")
             val nextTurn = JSONObject(dispatch("loadConversation", JSONArray().put("conv-2")))

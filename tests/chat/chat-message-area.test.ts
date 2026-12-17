@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { chatMarkup } from "./chat-markup.js";
 import { renderMarkdown } from "../../packages/reader/src/ui/markdown.js";
 import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 
@@ -175,7 +176,7 @@ describe("消息区句柄：装配形状与来源语义", () => {
 
     expect(replayed.className).toBe("chat-msg chat-msg-assistant");
     expect(live.className).toBe("chat-msg chat-msg-assistant chat-msg-streaming");
-    expect(replayed.innerHTML).toBe(live.innerHTML);
+    expect(chatMarkup(replayed)).toBe(chatMarkup(live));
     expect(replayed.querySelector(".chat-msg-assistant-body")?.innerHTML).toBe(renderMarkdown(raw));
   });
 
@@ -224,7 +225,7 @@ describe("回合节点句柄：流式操作面", () => {
     const turn = area.appendAssistantMessage({ source: "live" });
 
     turn.appendThinking("先想");
-    expect(deps.messages.querySelector(".chat-thinking-label")?.textContent).toBe("深度思考中…");
+    expect(deps.messages.querySelector(".chat-thinking-label")?.textContent).toMatch(/^已用 \d+ 秒$/);
     turn.appendThinking("再想");
     expect(deps.messages.querySelectorAll(".chat-thought-chain")).toHaveLength(1);
     runRafFrames(raf);
@@ -237,13 +238,13 @@ describe("回合节点句柄：流式操作面", () => {
     expect(chain.querySelectorAll(".chat-thought-step[data-step-kind='thinking']")).toHaveLength(2);
     expect(chain.classList.contains("chat-thinking-collapsible")).toBe(true);
     expect(chain.classList.contains("chat-thinking-collapsed")).toBe(true);
-    expect(chain.querySelector(".chat-thinking-label-text")?.textContent).toMatch(/^已思考 \d+\.\ds$/);
-    expect(chain.querySelector(".chat-thinking-duration-num")?.textContent).toMatch(/^\d+\.\d$/);
+    expect(chain.querySelector(".chat-thinking-label-text")?.textContent).toMatch(/^用时 \d+(?:\.\d)? 秒$/);
+    expect(chain.querySelector(".chat-thinking-duration-num")?.textContent).toMatch(/^\d+(?:\.\d)?$/);
 
     turn.finish({ raw: "正文 [01:20]" });
     const settledChain = deps.messages.querySelector(".chat-thought-chain")!;
     expect(settledChain.querySelectorAll(".chat-thought-step[data-step-kind='thinking']")).toHaveLength(2);
-    expect(settledChain.querySelector(".chat-thinking-label-text")?.textContent).toMatch(/^已思考 \d+\.\ds · 参考 1 处字幕$/);
+    expect(settledChain.querySelector(".chat-thinking-label-text")?.textContent).toMatch(/^用时 \d+(?:\.\d)? 秒$/);
     expect(deps.messages.querySelector(".chat-msg-assistant-body")?.textContent).toContain("正文");
   });
 
@@ -458,7 +459,7 @@ describe("回合节点句柄：思维链状态条（工具活动与回放）", (
     const chain = node.querySelector(".chat-thought-chain")!;
     expect(chain).toBeTruthy();
     expect(node.firstElementChild).toBe(chain);
-    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe("联网检索 · MoE…");
+    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toMatch(/^已用 \d+ 秒$/);
 
     turn.reset();
     expect(deps.messages.querySelector(".chat-thought-chain")).toBeNull();
@@ -482,10 +483,10 @@ describe("回合节点句柄：思维链状态条（工具活动与回放）", (
     const node = deps.messages.querySelector(".chat-msg-assistant")!;
     const chain = node.querySelector(".chat-thought-chain")!;
     expect(node.firstElementChild).toBe(chain);
-    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe("已联网检索");
+    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe("");
     expect(node.querySelector(".chat-msg-actions .chat-sources-button")).toBeTruthy();
     chain.querySelector<HTMLButtonElement>(".chat-thought-chain-head")?.click();
-    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe("联网检索 1 条");
+    expect(chain.querySelector(".chat-thought-chain-head")?.getAttribute("aria-expanded")).toBe("true");
     expect(chain.querySelector(".chat-thought-step-detail")?.textContent).toBe("第一问");
     expect(node.querySelector(".chat-cite[data-cite-url='https://a.com']")).toBeTruthy();
   });

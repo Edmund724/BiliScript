@@ -255,6 +255,9 @@ export function normalizeConversations(
                 if (typeof msg.thinking === "string" && msg.thinking.trim()) {
                   assistantMsg.thinking = msg.thinking;
                 }
+                if (typeof msg.processElapsedMs === "number" && Number.isFinite(msg.processElapsedMs) && msg.processElapsedMs >= 0) {
+                  assistantMsg.processElapsedMs = msg.processElapsedMs;
+                }
                 if (msg.stopped === true) {
                   assistantMsg.stopped = true;
                 }

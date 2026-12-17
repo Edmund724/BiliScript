@@ -95,9 +95,9 @@ describe("read_external_url 思维链状态条与消息引用区渲染", () => {
     });
 
     const chain = messages.querySelector<HTMLElement>(".chat-thought-chain")!;
-    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe(
-      "读取外链 · github.com/vercel/next.js…"
-    );
+    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toMatch(/^已用 \d+ 秒$/);
+    chain.querySelector<HTMLButtonElement>(".chat-thought-chain-head")?.click();
+    expect(chain.querySelector(".chat-thought-step-detail")?.textContent).toBe("github.com/vercel/next.js");
     const step = chain.querySelector<HTMLElement>('[data-step-kind="read_external_url"]')!;
     expect(step.querySelector(".chat-thought-step-title")?.textContent).toBe("读取外链");
     expect(step.querySelector(".chat-thought-step-meta")?.textContent).toBe("读取中…");
@@ -127,9 +127,6 @@ describe("read_external_url 思维链状态条与消息引用区渲染", () => {
       "vercel/next.js - The React Framework"
     );
     expect(step.querySelector(".chat-thought-step-meta")?.textContent).toBe("GitHub · 已截断");
-    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe(
-      "已读外链 · vercel/next.js - The React Framework"
-    );
 
     messages.querySelector<HTMLButtonElement>(".chat-sources-button")!.click();
     const sourceRow = messages.querySelector<HTMLElement>(".chat-search-source-row")!;
@@ -177,7 +174,7 @@ describe("read_external_url 思维链状态条与消息引用区渲染", () => {
     const step = messages.querySelector<HTMLElement>('[data-step-kind="read_external_url"]')!;
     expect(step.classList.contains("is-failed")).toBe(true);
     expect(step.querySelector(".chat-thought-step-meta")?.textContent).toBe("外链读取失败");
-    expect(messages.querySelector(".chat-thought-chain-summary")?.textContent).toBe("外链读取失败");
+    expect(messages.querySelector(".chat-thought-chain-summary")?.textContent).toMatch(/^已用 \d+ 秒$/);
   });
 
   it("同轮共存 web_search 与 read_external_url：摘要各自准确计数且正文上标编号顺延对齐", async () => {
@@ -223,10 +220,10 @@ describe("read_external_url 思维链状态条与消息引用区渲染", () => {
     port.emitMessage({ type: "token", data: "背景见 [1]，实现见 [2]。" });
     port.emitMessage({ type: "done" });
 
-    expect(messages.querySelector(".chat-thought-chain-summary")?.textContent).toBe("已联网检索 · 已读外链");
+    expect(messages.querySelector(".chat-thought-chain-summary")?.textContent).toMatch(/^用时 \d+(?:\.\d)? 秒$/);
     expect(messages.querySelectorAll(".chat-msg-actions .chat-source-badge")).toHaveLength(2);
     messages.querySelector<HTMLButtonElement>(".chat-thought-chain-head")?.click();
-    expect(messages.querySelector(".chat-thought-chain-summary")?.textContent).toBe("联网检索 1 条 · 已读外链 · org/kv");
+    expect(messages.querySelector('[data-step-kind="read_external_url"] .chat-thought-step-detail')?.textContent).toBe("org/kv");
     const cites = messages.querySelectorAll<HTMLElement>("sup.chat-cite");
     expect(cites).toHaveLength(2);
     expect(cites[0]?.getAttribute("data-cite-url")).toBe("https://search.example.com/kv");

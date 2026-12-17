@@ -86,6 +86,8 @@ export interface ChatAssistantTurn {
   appendToken: (token: unknown) => void;
   appendThinking: (text: unknown) => void;
   getThinking?: () => string;
+  getElapsedMs?: () => number | undefined;
+  restoreElapsedMs?: (elapsedMs: number) => void;
   getSegmentThinking?: () => string;
   consumeSegmentThinking?: () => string;
   reset: () => void;
@@ -494,6 +496,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       appendToken,
       appendThinking,
       getThinking,
+      getElapsedMs: () => thoughtChain.getElapsedMs(node),
+      restoreElapsedMs: (elapsedMs) => thoughtChain.restoreElapsedMs(node, elapsedMs),
       getSegmentThinking,
       consumeSegmentThinking,
       reset,

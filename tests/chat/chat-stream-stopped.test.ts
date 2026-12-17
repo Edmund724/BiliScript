@@ -59,7 +59,7 @@ beforeEach(async () => {
 });
 
 describe("Ticket 02: 中断时思考过程保留与操作栏改造", () => {
-  it("仅有思考内容被中断：保留思考节点、标记已停止、默认展开且支持折叠、仅呈现重试与继续生成", () => {
+  it("仅有思考内容被中断：保留思考节点、标记已停止、默认折叠且支持展开、仅呈现重试与继续生成", () => {
     const deps = makeDeps();
     const runtime = createChatRuntime(deps);
     const area = areaOf(runtime);
@@ -82,22 +82,22 @@ describe("Ticket 02: 中断时思考过程保留与操作栏改造", () => {
     expect(textEl?.textContent).toBe("这里是正在生成的思考过程步骤1与步骤2...");
 
     const labelTextEl = thinkingEl.querySelector(".chat-thinking-label-text");
-    expect(labelTextEl?.textContent).toBe("已停止");
+    expect(labelTextEl?.textContent).toMatch(/^用时 \d+(?:\.\d)? 秒$/);
 
     expect(thinkingEl.classList.contains("chat-thinking-collapsible")).toBe(true);
-    expect(thinkingEl.classList.contains("chat-thinking-collapsed")).toBe(false);
+    expect(thinkingEl.classList.contains("chat-thinking-collapsed")).toBe(true);
 
     const thinkingBtn = thinkingEl.querySelector<HTMLButtonElement>(".chat-thinking-label")!;
     expect(thinkingBtn.disabled).toBe(false);
-    expect(thinkingBtn.getAttribute("aria-expanded")).toBe("true");
-    thinkingBtn.click();
-    expect(thinkingEl.classList.contains("chat-thinking-collapsed")).toBe(true);
     expect(thinkingBtn.getAttribute("aria-expanded")).toBe("false");
-    expect(thinkingEl.querySelector(".chat-thinking-label-text")?.textContent).toBe("已停止");
-
     thinkingBtn.click();
     expect(thinkingEl.classList.contains("chat-thinking-collapsed")).toBe(false);
     expect(thinkingBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(thinkingEl.querySelector(".chat-thinking-label-text")?.textContent).toMatch(/^用时 \d+(?:\.\d)? 秒$/);
+
+    thinkingBtn.click();
+    expect(thinkingEl.classList.contains("chat-thinking-collapsed")).toBe(true);
+    expect(thinkingBtn.getAttribute("aria-expanded")).toBe("false");
 
     const stoppedBadge = node.querySelector(".chat-msg-stopped");
     expect(stoppedBadge?.textContent).toBe("用户中断");

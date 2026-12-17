@@ -225,8 +225,11 @@ describe("chat-runtime 流式气泡内联审批与逐字稿精读状态条", () 
     expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
 
     const chainSummary = messages.querySelector(".chat-thought-chain-summary")?.textContent;
-    expect(chainSummary).toContain("等待操作确认");
-    expect(chainSummary).toContain("覆盖导出本地笔记");
+    expect(chainSummary).toBe("已用 20 秒");
+    expect(messages.querySelector(".chat-thought-chain-head")?.getAttribute("aria-expanded")).toBe("false");
+    const approval = messages.querySelector(".chat-tool-approval-card")!;
+    expect(approval.closest(".chat-thought-chain-body")).toBeNull();
+    expect(approval.textContent).toContain("覆盖导出本地笔记");
 
     const sessionBtn = messages.querySelector<HTMLButtonElement>('[data-approval-action="allow-session"]')!;
     sessionBtn.click();
@@ -237,7 +240,7 @@ describe("chat-runtime 流式气泡内联审批与逐字稿精读状态条", () 
       decision: "allow-session"
     });
     expect(messages.querySelector<HTMLElement>(".chat-tool-approval-card")?.dataset.approvalState).toBe("allowed-session");
-
+    expect(approval.closest(".chat-thought-chain-body")).not.toBeNull();
     port1.emit({ type: "token", data: "已导出完成" });
     port1.emit({ type: "done" });
 
@@ -300,7 +303,7 @@ describe("chat-runtime 流式气泡内联审批与逐字稿精读状态条", () 
     expect(port2.port.disconnect).toHaveBeenCalledTimes(1);
   });
 
-  it("read_transcript_range 在思维链状态条准确回显精读时间段，并支持历史回放恢复", async () => {
+  it("read_transcript_range 在展开的步骤中准确回显精读时间段，并支持历史回放恢复", async () => {
     const { messages, ports, runtime } = createRuntimeHarness();
 
     await runtime.sendTurn("核对第 2 分钟原话");
@@ -316,7 +319,7 @@ describe("chat-runtime 流式气泡内联审批与逐字稿精读状态条", () 
       generation: 0
     });
 
-    expect(messages.querySelector(".chat-thought-chain-summary")?.textContent).toBe("精读逐字稿 · 02:00–04:00…");
+    expect(messages.querySelector(".chat-thought-chain-summary")?.textContent).toMatch(/^已用 \d+ 秒$/);
     expect(messages.querySelector('[data-step-kind="read_transcript_range"] .chat-thought-step-detail')?.textContent).toBe("02:00–04:00");
 
     port1.emit({
@@ -333,7 +336,6 @@ describe("chat-runtime 流式气泡内联审批与逐字稿精读状态条", () 
     });
 
     expect(messages.querySelector('[data-step-kind="read_transcript_range"] .chat-thought-step-meta')?.textContent).toBe("18 条（已截断）");
-    expect(messages.querySelector(".chat-thought-chain-summary")?.textContent).toContain("精读 02:00–04:00");
 
     port1.emit({ type: "token", data: "原话是..." });
     port1.emit({ type: "done" });

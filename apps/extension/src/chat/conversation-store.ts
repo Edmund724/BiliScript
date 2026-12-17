@@ -171,6 +171,9 @@ function normalizeHistoryMessage(item: ChatSessionMessage): ChatSessionMessage {
       if (typeof item.thinking === "string" && item.thinking.trim()) {
         assistantMsg.thinking = item.thinking;
       }
+      if (item.processElapsedMs !== undefined) {
+        assistantMsg.processElapsedMs = item.processElapsedMs;
+      }
       if (item.stopped === true) {
         assistantMsg.stopped = true;
       }

@@ -76,74 +76,26 @@ export interface ThoughtStepState {
   expectedFrameCount: number;
   resultCount?: number;
   startTime?: number;
-  elapsedMs?: number;
   implicit?: boolean;
   searchCalls: SearchSubCallState[];
 }
-
-export type SummaryMetricKey =
-  | "thinkingDuration"
-  | "frames"
-  | "searchResults"
-  | "externalUrls"
-  | "citedSubtitles"
-  | "videoNavSteps"
-  | "transcriptRanges"
-  | "customTools";
-
-interface SummaryMetricSlot {
-  el: HTMLSpanElement;
-  flow: NumberFlowController;
-}
-
-interface SummaryMetricSnapshot {
-  readonly value: number;
-  readonly text: string;
-}
-
-interface SummaryTextPart {
-  readonly kind: "text";
-  readonly text: string;
-}
-
-interface SummaryMetricPart {
-  readonly kind: "metric";
-  readonly key: SummaryMetricKey;
-  readonly prefix: string;
-  readonly value: number;
-  readonly format: (n: number) => string;
-  readonly suffix: string;
-  readonly className?: string;
-}
-
-type SummaryPart = SummaryTextPart | SummaryMetricPart;
-
-type SummaryRenderToken =
-  | { readonly type: "text"; readonly text: string }
-  | { readonly type: "metric"; readonly part: SummaryMetricPart };
 
 export interface ThoughtChainState {
   root: HTMLDivElement;
   headBtn: HTMLButtonElement;
   summaryEl: HTMLElement;
-  summaryMetrics: Map<SummaryMetricKey, SummaryMetricSlot>;
-  lastSummaryMetricCounts: Map<SummaryMetricKey, SummaryMetricSnapshot>;
-  summaryStructureSig: string;
+  clock: { prefix: Text; flow: NumberFlowController } | null;
+  startedAt: number | null;
+  elapsedMs: number | undefined;
+  ticker: ReturnType<typeof setTimeout> | null;
   stepsEl: HTMLElement;
-  innerEl: HTMLElement;
   announcerEl: HTMLElement;
   steps: ThoughtStepState[];
   approvalCards: Map<string, ToolApprovalCardHandle>;
   sources: ChatSearchSource[];
   status: ThoughtStatus;
   collapsed: boolean;
-  userToggled: boolean;
-  stoppedWithoutBody: boolean;
-  citedSubtitleCount: number;
   activeThinkingStep: ThoughtStepState | null;
-  thinkingElapsedMs: number | null;
-  thinkingTickTimer: ReturnType<typeof setTimeout> | null;
-  thinkingLiveSeconds: number;
   activeMotionCleanups: Map<HTMLElement, () => void>;
   stopMotionHostWatch: (() => void) | null;
   exemptMsgEl: HTMLElement | null;
@@ -157,7 +109,7 @@ export interface ThoughtChainDeps {
 }
 
 export type TerminalThinkingFallbackOptions =
-  | { mode: "message"; citedSubtitleCount: number; thinking?: string }
+  | { mode: "message"; thinking?: string }
   | { mode: "stopped-without-body"; thinking?: string; createIfMissing: boolean }
   | { mode: "failed" };
 
@@ -167,6 +119,8 @@ export interface ThoughtChainController {
   flushPendingThinking: (node: HTMLElement) => void;
   cancelAllThinkingFrames: (node: HTMLElement) => void;
   collapseOnBodyStart: (node: HTMLDivElement) => void;
+  getElapsedMs: (node: HTMLElement) => number | undefined;
+  restoreElapsedMs: (node: HTMLElement, elapsedMs: number) => void;
   appendThinkingStep: (node: HTMLDivElement | null, text: unknown, forceNewStep: boolean) => ThoughtStepState | null;
   applySearchStatus: (node: HTMLDivElement | null, msg: ChatToolStatusEvent) => void;
   showToolApproval: (
@@ -302,8 +256,7 @@ function formatVideoFrameDetail(msg: ChatVideoFrameToolStatusEvent): string {
 }
 
 function formatThinkingSeconds(elapsedMs: number): string {
-  const clampedMs = Math.max(100, elapsedMs);
-  return (clampedMs / 1000).toFixed(1);
+  return (elapsedMs / 1000).toFixed(1);
 }
 
 function stepTitleByKind(kind: ThoughtStepKind, status: ThoughtStatus): string {
@@ -524,300 +477,64 @@ function setStepCollapsible(step: ThoughtStepState, collapsible: boolean, defaul
   }
 }
 
-const THINKING_TICK_INTERVAL_MS = 1000;
-
-function stopThinkingTicker(chain: ThoughtChainState): void {
-  if (chain.thinkingTickTimer !== null) {
-    const id = chain.thinkingTickTimer;
-    chain.thinkingTickTimer = null;
-    globalThis.clearTimeout(id);
-  }
-  chain.thinkingLiveSeconds = 0;
-}
-
-function disposeThoughtChainMotion(chain: ThoughtChainState): void {
-  stopThinkingTicker(chain);
-  clearChainMotionExemptions(chain);
-  for (const slot of chain.summaryMetrics.values()) {
-    slot.flow.destroy();
-  }
-  chain.summaryMetrics.clear();
-  chain.lastSummaryMetricCounts.clear();
-  chain.summaryStructureSig = "";
-}
-
-function scheduleThinkingTick(chain: ThoughtChainState): void {
-  if (chain.thinkingTickTimer !== null) {
-    return;
-  }
-  const active = chain.activeThinkingStep;
-  if (
-    !chain.root.isConnected ||
-    !active ||
-    active.status !== "searching" ||
-    typeof active.startTime !== "number"
-  ) {
-    return;
-  }
-  chain.thinkingTickTimer = globalThis.setTimeout(() => {
-    chain.thinkingTickTimer = null;
-    const step = chain.activeThinkingStep;
-    if (
-      !chain.root.isConnected ||
-      !step ||
-      step.status !== "searching" ||
-      typeof step.startTime !== "number"
-    ) {
-      chain.thinkingLiveSeconds = 0;
-      return;
-    }
-    const totalMs = (chain.thinkingElapsedMs ?? 0) + Math.max(0, Date.now() - step.startTime);
-    const nextSeconds = Math.max(1, Math.floor(totalMs / 1000));
-    if (nextSeconds !== chain.thinkingLiveSeconds) {
-      chain.thinkingLiveSeconds = nextSeconds;
-      updateThoughtChainHeader(chain);
-    }
-    scheduleThinkingTick(chain);
-  }, THINKING_TICK_INTERVAL_MS);
-}
-
-function flattenSummaryParts(parts: readonly SummaryPart[]): SummaryRenderToken[] {
-  const rawTokens: SummaryRenderToken[] = [];
-  for (let i = 0; i < parts.length; i += 1) {
-    const part = parts[i];
-    if (!part) {
-      continue;
-    }
-    if (i > 0) {
-      rawTokens.push({ type: "text", text: " · " });
-    }
-    if (part.kind === "text") {
-      rawTokens.push({ type: "text", text: part.text });
-    } else {
-      if (part.prefix) {
-        rawTokens.push({ type: "text", text: part.prefix });
-      }
-      rawTokens.push({ type: "metric", part });
-      if (part.suffix) {
-        rawTokens.push({ type: "text", text: part.suffix });
-      }
-    }
-  }
-
-  const merged: SummaryRenderToken[] = [];
-  for (const token of rawTokens) {
-    const prev = merged[merged.length - 1];
-    if (token.type === "text" && prev && prev.type === "text") {
-      merged[merged.length - 1] = { type: "text", text: prev.text + token.text };
-    } else {
-      merged.push(token);
-    }
-  }
-  return merged;
-}
-
-function setSummaryPlainText(chain: ThoughtChainState, text: string): void {
-  if (chain.summaryMetrics.size > 0) {
-    for (const slot of chain.summaryMetrics.values()) {
-      slot.flow.destroy();
-    }
-    chain.summaryMetrics.clear();
-  }
-  chain.summaryStructureSig = `P:${text}`;
-  chain.summaryEl.textContent = text;
-}
-
-function renderSummaryParts(
-  chain: ThoughtChainState,
-  parts: readonly SummaryPart[],
-  immediate: boolean
-): void {
-  if (parts.length === 0) {
-    setSummaryPlainText(chain, "思考过程");
-    return;
-  }
-
-  const tokens = flattenSummaryParts(parts);
-  const hasMetric = tokens.some((token) => token.type === "metric");
-  if (!hasMetric) {
-    const plain = tokens.map((token) => (token.type === "text" ? token.text : "")).join("");
-    setSummaryPlainText(chain, plain);
-    return;
-  }
-
-  const doc = resolveNodeDocument(chain.summaryEl);
-  const structureSig = tokens
-    .map((token) => (token.type === "text" ? `T:${token.text}` : `M:${token.part.key}:${token.part.className ?? ""}`))
-    .join("|");
-
-  const nextMetricKeys = new Set<SummaryMetricKey>();
-  for (const token of tokens) {
-    if (token.type === "metric") {
-      nextMetricKeys.add(token.part.key);
-    }
-  }
-
-  let canFastPath =
-    chain.summaryStructureSig === structureSig && chain.summaryEl.childNodes.length === tokens.length;
-  if (canFastPath) {
-    for (const key of nextMetricKeys) {
-      const slot = chain.summaryMetrics.get(key);
-      if (!slot || slot.el.parentNode !== chain.summaryEl || slot.el.ownerDocument !== doc) {
-        canFastPath = false;
-        break;
-      }
-    }
-  }
-
-  if (canFastPath) {
-    for (const token of tokens) {
-      if (token.type === "metric") {
-        const slot = chain.summaryMetrics.get(token.part.key);
-        slot?.flow.setNumeric(token.part.value, token.part.format, { immediate });
-        chain.lastSummaryMetricCounts.set(token.part.key, {
-          value: token.part.value,
-          text: token.part.format(token.part.value)
-        });
-      }
-    }
-    return;
-  }
-
-  for (const [key, slot] of Array.from(chain.summaryMetrics.entries())) {
-    if (!nextMetricKeys.has(key) || slot.el.ownerDocument !== doc) {
-      slot.flow.destroy();
-      if (slot.el.parentNode === chain.summaryEl) {
-        slot.el.remove();
-      }
-      chain.summaryMetrics.delete(key);
-    }
-  }
-
-  const metricSlots = new Map<SummaryMetricKey, SummaryMetricSlot>();
-  for (const token of tokens) {
-    if (token.type !== "metric") {
-      continue;
-    }
-    let slot = chain.summaryMetrics.get(token.part.key);
-    if (!slot) {
-      const el = doc.createElement("span");
-      if (token.part.className) {
-        el.className = token.part.className;
-      }
-      const prevSnapshot = chain.lastSummaryMetricCounts.get(token.part.key);
-      const flow =
-        !immediate && prevSnapshot !== undefined && prevSnapshot.value !== token.part.value
-          ? createNumberFlow(el, {
-              initialText: prevSnapshot.text,
-              initialNumericValue: prevSnapshot.value
-            })
-          : createNumberFlow(el);
-      slot = { el, flow };
-      chain.summaryMetrics.set(token.part.key, slot);
-    } else if (token.part.className && slot.el.className !== token.part.className) {
-      slot.el.className = `${token.part.className} biliscript-nf`;
-    }
-    metricSlots.set(token.part.key, slot);
-  }
-
-  const survivingEls = new Set<Node>();
-  for (const slot of metricSlots.values()) {
-    survivingEls.add(slot.el);
-  }
-  for (const child of Array.from(chain.summaryEl.childNodes)) {
-    if (child.nodeType !== 3 && !survivingEls.has(child)) {
-      child.remove();
-    }
-  }
-
-  let cursor: ChildNode | null = chain.summaryEl.firstChild;
-  for (const token of tokens) {
-    if (token.type === "text") {
-      if (cursor && cursor.nodeType === 3) {
-        if (cursor.textContent !== token.text) {
-          cursor.textContent = token.text;
-        }
-        cursor = cursor.nextSibling;
-      } else {
-        chain.summaryEl.insertBefore(doc.createTextNode(token.text), cursor);
-      }
-    } else {
-      const slot = metricSlots.get(token.part.key);
-      if (!slot) {
-        continue;
-      }
-      const targetEl = slot.el;
-      if (targetEl.parentNode === chain.summaryEl) {
-        while (cursor && cursor !== targetEl && cursor.nodeType === 3) {
-          const next = cursor.nextSibling;
-          cursor.remove();
-          cursor = next;
-        }
-      }
-      if (cursor === targetEl) {
-        cursor = cursor.nextSibling;
-      } else {
-        chain.summaryEl.insertBefore(targetEl, cursor);
-      }
-    }
-  }
-
-  while (cursor) {
-    const next = cursor.nextSibling;
-    cursor.remove();
-    cursor = next;
-  }
-
-  chain.summaryStructureSig = structureSig;
-  for (const token of tokens) {
-    if (token.type === "metric") {
-      const slot = metricSlots.get(token.part.key);
-      slot?.flow.setNumeric(token.part.value, token.part.format, { immediate });
-      chain.lastSummaryMetricCounts.set(token.part.key, {
-        value: token.part.value,
-        text: token.part.format(token.part.value)
-      });
-    }
+function stopTicker(chain: ThoughtChainState): void {
+  if (chain.ticker !== null) {
+    globalThis.clearTimeout(chain.ticker);
+    chain.ticker = null;
   }
 }
 
-function setThoughtChainCollapsed(
-  chain: ThoughtChainState,
-  collapsed: boolean,
-  opts: { immediate?: boolean } = {}
-): void {
-  const changed = chain.collapsed !== collapsed;
-  chain.collapsed = collapsed;
-  chain.root.classList.toggle("chat-thought-chain-collapsed", collapsed);
-  chain.root.classList.toggle("chat-thinking-collapsed", collapsed);
-  chain.headBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-  if (opts.immediate) {
-    clearChainMotionExemptions(chain);
-  } else if (changed) {
-    beginTrackMotionExemption(chain, chain.root);
+function renderDuration(chain: ThoughtChainState, immediate = false): void {
+  const running = chain.startedAt !== null;
+  const elapsed = chain.startedAt === null ? chain.elapsedMs : Math.max(0, Date.now() - chain.startedAt);
+  if (elapsed === undefined) return;
+  if (!chain.clock) {
+    const doc = resolveNodeDocument(chain.summaryEl);
+    const prefix = doc.createTextNode("");
+    const number = doc.createElement("span");
+    number.className = "chat-thinking-duration-num";
+    chain.summaryEl.append(prefix, number, " 秒");
+    chain.clock = { prefix, flow: createNumberFlow(number) };
   }
-  updateThoughtChainHeader(chain, opts);
+  chain.clock.prefix.data = running ? "已用 " : "用时 ";
+  const seconds = running ? Math.floor(elapsed / 1000) : Math.round(elapsed / 100) / 10;
+  chain.clock.flow.setNumeric(seconds, String, { immediate });
+  chain.headBtn.removeAttribute("aria-label");
 }
 
-function buildThoughtChainShell(
-  opts: { collapsed?: boolean } = {},
-  doc: Document = getActiveReaderDocument()
-): ThoughtChainState {
-  const collapsed = Boolean(opts.collapsed);
+function tick(chain: ThoughtChainState): void {
+  renderDuration(chain);
+  if (!chain.root.isConnected || chain.startedAt === null) return;
+  chain.ticker = globalThis.setTimeout(() => {
+    chain.ticker = null;
+    if (chain.root.isConnected && chain.startedAt !== null) tick(chain);
+  }, 1000);
+}
+
+function finishTiming(chain: ThoughtChainState): void {
+  if (chain.startedAt === null) return;
+  stopTicker(chain);
+  chain.elapsedMs = Math.max(0, Date.now() - chain.startedAt);
+  chain.startedAt = null;
+  renderDuration(chain);
+}
+
+function buildThoughtChainShell(doc: Document): ThoughtChainState {
   const root = doc.createElement("div");
   root.className = [
     "chat-thought-chain",
     "chat-thinking",
     "chat-thinking-collapsible",
-    ...(collapsed ? ["chat-thought-chain-collapsed", "chat-thinking-collapsed"] : [])
+    "chat-thought-chain-collapsed",
+    "chat-thinking-collapsed"
   ].join(" ");
   root.dataset.status = "searching";
 
   const headBtn = doc.createElement("button");
   headBtn.type = "button";
   headBtn.className = "chat-thought-chain-head chat-thinking-label";
-  headBtn.disabled = false;
-  headBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  headBtn.setAttribute("aria-expanded", "false");
+  headBtn.setAttribute("aria-label", "展开过程");
 
   const icon = doc.createElement("span");
   icon.className = "chat-thought-chain-icon chat-thinking-icon";
@@ -825,7 +542,6 @@ function buildThoughtChainShell(
 
   const summaryEl = doc.createElement("span");
   summaryEl.className = "chat-thought-chain-summary chat-thinking-label-text";
-  summaryEl.textContent = "思考过程";
 
   headBtn.append(
     icon,
@@ -837,6 +553,7 @@ function buildThoughtChainShell(
   body.className = "chat-thought-chain-body";
   const innerEl = doc.createElement("div");
   innerEl.className = "chat-thought-chain-inner";
+  innerEl.inert = true;
   const stepsEl = doc.createElement("div");
   stepsEl.className = "chat-thought-chain-steps";
   innerEl.appendChild(stepsEl);
@@ -854,24 +571,18 @@ function buildThoughtChainShell(
     root,
     headBtn,
     summaryEl,
-    summaryMetrics: new Map(),
-    lastSummaryMetricCounts: new Map(),
-    summaryStructureSig: "P:思考过程",
+    clock: null,
+    startedAt: null,
+    elapsedMs: undefined,
+    ticker: null,
     stepsEl,
-    innerEl,
     announcerEl,
     steps: [],
     approvalCards: new Map(),
     sources: [],
     status: "searching",
-    collapsed,
-    userToggled: false,
-    stoppedWithoutBody: false,
-    citedSubtitleCount: 0,
+    collapsed: true,
     activeThinkingStep: null,
-    thinkingElapsedMs: null,
-    thinkingTickTimer: null,
-    thinkingLiveSeconds: 0,
     activeMotionCleanups: new Map(),
     stopMotionHostWatch: null,
     exemptMsgEl: null
@@ -879,8 +590,13 @@ function buildThoughtChainShell(
   chainByRoot.set(root, chain);
 
   headBtn.addEventListener("click", () => {
-    chain.userToggled = true;
-    setThoughtChainCollapsed(chain, !chain.collapsed);
+    chain.collapsed = !chain.collapsed;
+    root.classList.toggle("chat-thought-chain-collapsed", chain.collapsed);
+    root.classList.toggle("chat-thinking-collapsed", chain.collapsed);
+    headBtn.setAttribute("aria-expanded", String(!chain.collapsed));
+    if (!chain.clock) headBtn.setAttribute("aria-label", chain.collapsed ? "展开过程" : "收起过程");
+    innerEl.inert = chain.collapsed;
+    beginTrackMotionExemption(chain, root);
   });
 
   return chain;
@@ -1118,252 +834,13 @@ function syncThoughtChainStatus(chain: ThoughtChainState): void {
   chain.root.dataset.status = chain.status;
 }
 
-function updateThoughtChainHeader(
-  chain: ThoughtChainState,
-  opts: { immediate?: boolean } = {}
-): void {
-  const immediate = Boolean(opts.immediate);
+function updateThoughtChainHeader(chain: ThoughtChainState): void {
   syncThoughtChainStatus(chain);
-  const pendingApproval = findPendingApprovalCard(chain);
-  if (pendingApproval) {
-    const title = pendingApproval.root.querySelector(".chat-tool-approval-title")?.textContent?.trim() || "";
-    setSummaryPlainText(chain, title ? `等待操作确认 · ${title}` : "等待操作确认…");
-    return;
-  }
-  const running = chain.steps.filter((step) => step.status === "searching");
-  const current = running[running.length - 1];
-  if (current) {
-    const detail = current.detailEl.textContent?.trim() || "";
-    if (current.kind === "read_subtitles") {
-      setSummaryPlainText(chain, detail ? `读取字幕 · ${detail}…` : "读取字幕中…");
-    } else if (current.kind === "read_transcript_range") {
-      setSummaryPlainText(chain, detail ? `精读逐字稿 · ${detail}…` : "精读逐字稿中…");
-    } else if (current.kind === "read_external_url") {
-      setSummaryPlainText(chain, detail ? `读取外链 · ${detail}…` : "读取外链中…");
-    } else if (current.kind === "custom_tool") {
-      const title = current.titleEl.textContent?.trim() || "执行工具";
-      setSummaryPlainText(chain, detail ? `${title} · ${detail}…` : `${title}中…`);
-    } else if (current.kind === "capture_video_frame_at_time") {
-      setSummaryPlainText(chain, detail ? `采样关键帧 · ${detail}…` : "采样关键帧中…");
-    } else if (current.kind === "web_search") {
-      setSummaryPlainText(chain, detail ? `联网检索 · ${detail}…` : "联网检索中…");
-    } else if (current.kind === "video_navigation") {
-      const title = current.titleEl.textContent?.trim() || "正在浏览视频内容";
-      setSummaryPlainText(chain, detail ? `${title} · ${detail}…` : `${title}…`);
-    } else if (chain.thinkingLiveSeconds >= 1) {
-      renderSummaryParts(
-        chain,
-        [
-          {
-            kind: "metric",
-            key: "thinkingDuration",
-            prefix: "思考中 ",
-            value: chain.thinkingLiveSeconds,
-            format: String,
-            suffix: "s",
-            className: "chat-thinking-duration-num"
-          }
-        ],
-        immediate
-      );
-    } else {
-      setSummaryPlainText(chain, "深度思考中…");
-    }
-    return;
-  }
-
-  if (chain.stoppedWithoutBody) {
-    setSummaryPlainText(chain, "已停止");
-    return;
-  }
-
-  const parts: SummaryPart[] = [];
-  const hasThinking = chain.steps.some((step) => step.kind === "thinking");
-  if (hasThinking) {
-    if (chain.thinkingElapsedMs !== null) {
-      const secs = formatThinkingSeconds(chain.thinkingElapsedMs);
-      parts.push({
-        kind: "metric",
-        key: "thinkingDuration",
-        prefix: "已思考 ",
-        value: Number(secs),
-        format: () => secs,
-        suffix: "s",
-        className: "chat-thinking-duration-num"
-      });
-    } else {
-      parts.push({ kind: "text", text: "思考过程" });
+  for (const card of chain.approvalCards.values()) {
+    if (card.getState() !== "pending" && card.root.parentNode === chain.root) {
+      chain.stepsEl.appendChild(card.root);
     }
   }
-
-  const videoNavSteps = chain.steps.filter((step) => step.kind === "video_navigation");
-  if (videoNavSteps.length > 0) {
-    const doneNavSteps = videoNavSteps.filter((step) => step.status === "done");
-    if (doneNavSteps.length === 1 && doneNavSteps[0]) {
-      const singleTitle = doneNavSteps[0].titleEl.textContent?.trim() || "已浏览视频内容";
-      parts.push({ kind: "text", text: singleTitle });
-    } else if (doneNavSteps.length > 1) {
-      parts.push({
-        kind: "metric",
-        key: "videoNavSteps",
-        prefix: "已浏览视频 ",
-        value: doneNavSteps.length,
-        format: String,
-        suffix: " 步"
-      });
-    } else if (videoNavSteps.some((step) => step.status === "failed")) {
-      parts.push({ kind: "text", text: "视频导航失败" });
-    } else if (videoNavSteps.some((step) => step.status === "cancelled")) {
-      parts.push({ kind: "text", text: "已取消" });
-    }
-  }
-
-  const frameSteps = chain.steps.filter((step) => step.kind === "capture_video_frame_at_time");
-  if (frameSteps.length > 0) {
-    const totalFrames = frameSteps.reduce((sum, step) => sum + step.frameCount, 0);
-    if (totalFrames > 0) {
-      parts.push({
-        kind: "metric",
-        key: "frames",
-        prefix: "采样 ",
-        value: totalFrames,
-        format: String,
-        suffix: " 张画面"
-      });
-    } else if (frameSteps.some((step) => step.status === "failed")) {
-      parts.push({ kind: "text", text: "未取到画面" });
-    } else if (frameSteps.some((step) => step.status === "cancelled")) {
-      parts.push({ kind: "text", text: "已取消" });
-    }
-  }
-
-  const searchSteps = chain.steps.filter((step) => step.kind === "web_search");
-  if (searchSteps.length > 0) {
-    const searchCount = searchSteps.reduce((sum, step) => sum + (step.resultCount ?? 0), 0);
-    if (searchCount > 0) {
-      if (chain.collapsed) {
-        parts.push({ kind: "text", text: "已联网检索" });
-      } else {
-        parts.push({
-          kind: "metric",
-          key: "searchResults",
-          prefix: "联网检索 ",
-          value: searchCount,
-          format: String,
-          suffix: " 条"
-        });
-      }
-    } else if (searchSteps.some((step) => step.status === "failed")) {
-      parts.push({ kind: "text", text: "搜索失败" });
-    } else if (searchSteps.some((step) => step.status === "cancelled")) {
-      parts.push({ kind: "text", text: "已取消" });
-    } else {
-      parts.push({ kind: "text", text: "联网检索 0 条" });
-    }
-  }
-
-  const externalUrlSteps = chain.steps.filter((step) => step.kind === "read_external_url");
-  if (externalUrlSteps.length > 0) {
-    const doneExt = externalUrlSteps.filter((step) => step.status === "done");
-    if (doneExt.length > 0) {
-      if (chain.collapsed) {
-        parts.push({ kind: "text", text: "已读外链" });
-      } else {
-        if (doneExt.length === 1 && doneExt[0]) {
-          const extDetail = doneExt[0].detailEl.textContent?.trim() || "";
-          parts.push({ kind: "text", text: extDetail ? `已读外链 · ${extDetail}` : "已读外链" });
-        } else {
-          parts.push({
-            kind: "metric",
-            key: "externalUrls",
-            prefix: "已读 ",
-            value: doneExt.length,
-            format: String,
-            suffix: " 个外链"
-          });
-        }
-      }
-    } else if (externalUrlSteps.some((step) => step.status === "failed")) {
-      parts.push({ kind: "text", text: "外链读取失败" });
-    } else if (externalUrlSteps.some((step) => step.status === "cancelled")) {
-      parts.push({ kind: "text", text: "已取消" });
-    }
-  }
-
-  const transcriptRangeSteps = chain.steps.filter((step) => step.kind === "read_transcript_range");
-  if (transcriptRangeSteps.length > 0) {
-    const doneRangeSteps = transcriptRangeSteps.filter((step) => step.status === "done");
-    if (doneRangeSteps.length === 1 && doneRangeSteps[0]) {
-      const rangeDetail = doneRangeSteps[0].detailEl.textContent?.trim() || "";
-      parts.push({ kind: "text", text: rangeDetail ? `精读 ${rangeDetail}` : "已精读逐字稿" });
-    } else if (doneRangeSteps.length > 1) {
-      parts.push({
-        kind: "metric",
-        key: "transcriptRanges",
-        prefix: "精读 ",
-        value: doneRangeSteps.length,
-        format: String,
-        suffix: " 段逐字稿"
-      });
-    } else if (transcriptRangeSteps.some((step) => step.status === "failed")) {
-      parts.push({ kind: "text", text: "逐字稿精读失败" });
-    } else if (transcriptRangeSteps.some((step) => step.status === "cancelled")) {
-      parts.push({ kind: "text", text: "已取消" });
-    }
-  }
-
-  const customToolSteps = chain.steps.filter((step) => step.kind === "custom_tool");
-  if (customToolSteps.length > 0) {
-    const doneCustom = customToolSteps.filter((step) => step.status === "done");
-    if (doneCustom.length === 1 && doneCustom[0]) {
-      parts.push({ kind: "text", text: doneCustom[0].titleEl.textContent?.trim() || "已执行工具" });
-    } else if (doneCustom.length > 1) {
-      parts.push({
-        kind: "metric",
-        key: "customTools",
-        prefix: "执行 ",
-        value: doneCustom.length,
-        format: String,
-        suffix: " 次工具"
-      });
-    } else if (customToolSteps.some((step) => step.status === "failed")) {
-      parts.push({ kind: "text", text: "工具执行失败" });
-    } else if (customToolSteps.some((step) => step.status === "cancelled")) {
-      parts.push({ kind: "text", text: "已取消" });
-    }
-  }
-
-  const explicitSubtitleSteps = chain.steps.filter((step) => step.kind === "read_subtitles" && !step.implicit);
-  if (chain.citedSubtitleCount > 0) {
-    parts.push({
-      kind: "metric",
-      key: "citedSubtitles",
-      prefix: "参考 ",
-      value: chain.citedSubtitleCount,
-      format: String,
-      suffix: " 处字幕"
-    });
-  } else if (explicitSubtitleSteps.length > 0) {
-    const doneCount = explicitSubtitleSteps.reduce((sum, step) => sum + (step.resultCount ?? 0), 0);
-    if (doneCount > 0) {
-      parts.push({
-        kind: "metric",
-        key: "citedSubtitles",
-        prefix: "参考 ",
-        value: doneCount,
-        format: String,
-        suffix: " 处字幕"
-      });
-    } else if (explicitSubtitleSteps.some((step) => step.status === "failed")) {
-      parts.push({ kind: "text", text: "字幕读取失败" });
-    } else if (explicitSubtitleSteps.some((step) => step.status === "cancelled")) {
-      parts.push({ kind: "text", text: "已取消" });
-    } else if (parts.length === 0) {
-      parts.push({ kind: "text", text: "已读取字幕" });
-    }
-  }
-
-  renderSummaryParts(chain, parts, immediate);
 }
 
 function announceToolTerminal(
@@ -1434,9 +911,40 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
   const thoughtChainStates = new WeakMap<HTMLElement, ThoughtChainState>();
   const subtitleContextCounts = new WeakMap<HTMLElement, number>();
   const settledSearchTurns = new WeakSet<HTMLElement>();
+  const restoredTimes = new WeakMap<HTMLElement, number>();
+
+  function getElapsedMs(node: HTMLElement): number | undefined {
+    const chain = thoughtChainStates.get(node);
+    if (!chain) return restoredTimes.get(node);
+    return chain.startedAt === null ? chain.elapsedMs : Math.max(0, Date.now() - chain.startedAt);
+  }
+
+  function restoreElapsedMs(node: HTMLElement, elapsedMs: number): void {
+    if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return;
+    const chain = thoughtChainStates.get(node);
+    if (!chain) {
+      restoredTimes.set(node, elapsedMs);
+      return;
+    }
+    stopTicker(chain);
+    chain.startedAt = null;
+    chain.elapsedMs = elapsedMs;
+    renderDuration(chain, true);
+  }
+
+  function createChain(node: HTMLDivElement): ThoughtChainState {
+    const chain = buildThoughtChainShell(resolveNodeDocument(node));
+    thoughtChainStates.set(node, chain);
+    const restored = restoredTimes.get(node);
+    if (restored !== undefined) {
+      restoredTimes.delete(node);
+      restoreElapsedMs(node, restored);
+    }
+    return chain;
+  }
 
   function cancelChainThinkingFrames(chain: ThoughtChainState): void {
-    stopThinkingTicker(chain);
+    stopTicker(chain);
     for (const step of chain.steps) {
       if (step.kind === "thinking") {
         deps.thinkingBuffer.cancelFrame(step.bodyEl);
@@ -1520,12 +1028,15 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     chain.stepsEl.prepend(step.row);
   }
 
-  function ensureThoughtChain(node: HTMLDivElement, opts: { collapsed?: boolean } = {}): ThoughtChainState {
+  function ensureThoughtChain(node: HTMLDivElement): ThoughtChainState {
     let chain = thoughtChainStates.get(node);
     if (!chain) {
-      chain = buildThoughtChainShell({ collapsed: opts.collapsed ?? false }, resolveNodeDocument(node));
-      thoughtChainStates.set(node, chain);
+      chain = createChain(node);
       node.prepend(chain.root);
+      if (chain.elapsedMs === undefined) {
+        chain.startedAt = Date.now();
+        tick(chain);
+      }
     } else if (!chain.root.parentNode) {
       node.prepend(chain.root);
     }
@@ -1536,7 +1047,6 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     chain: ThoughtChainState,
     opts: { stopped?: boolean; autoCollapse?: boolean } = {}
   ): ThoughtStepState | null {
-    stopThinkingTicker(chain);
     let settledAny = false;
     let lastSettled: ThoughtStepState | null = null;
     for (const step of chain.steps) {
@@ -1552,8 +1062,6 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         } else {
           const elapsed =
             typeof step.startTime === "number" ? Math.max(0, Date.now() - step.startTime) : 0;
-          step.elapsedMs = elapsed;
-          chain.thinkingElapsedMs = (chain.thinkingElapsedMs ?? 0) + elapsed;
           applyStepStatus(step, "done", `${formatThinkingSeconds(elapsed)}s`, "思考已完成");
         }
         step.bodyEl.scrollTop = 0;
@@ -1609,31 +1117,20 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     if (!chain) {
       return;
     }
-    const hadRunningThinking = chain.steps.some((step) => step.kind === "thinking" && step.status === "searching");
-    const hadRunningVideoNav = chain.steps.some(
-      (step) => step.kind === "video_navigation" && step.status === "searching"
-    );
-    const hasUncollapsedVideoNav =
-      !chain.collapsed && !chain.userToggled && chain.steps.some((step) => step.kind === "video_navigation");
-    if (!hadRunningThinking && !hadRunningVideoNav && !hasUncollapsedVideoNav) {
-      return;
-    }
+    if (chain.startedAt === null && !chain.activeThinkingStep && chain.status !== "searching") return;
+    finishTiming(chain);
     settleThoughtChainThinking(chain, { autoCollapse: true });
-    const settledNav = settleRunningVideoNavigationSteps(chain, "done");
-    collapseStepsForOverview(chain);
-    if (settledNav) {
+    if (settleRunningVideoNavigationSteps(chain, "done")) {
       updateThoughtChainHeader(chain);
     }
-    if (!chain.steps.some((step) => step.status === "searching") && !findPendingApprovalCard(chain)) {
-      setThoughtChainCollapsed(chain, true);
-    }
+    collapseStepsForOverview(chain);
   }
 
   function appendThinkingStep(node: HTMLDivElement | null, text: unknown, forceNewStep: boolean): ThoughtStepState | null {
     if (!node) {
       return null;
     }
-    const chain = ensureThoughtChain(node, { collapsed: false });
+    const chain = ensureThoughtChain(node);
     ensureImplicitSubtitleStep(node, chain, "thinking");
     if (forceNewStep && chain.activeThinkingStep) {
       settleThoughtChainThinking(chain, { autoCollapse: true });
@@ -1651,11 +1148,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       chain.steps.push(step);
       chain.stepsEl.appendChild(step.row);
       chain.activeThinkingStep = step;
-      if (!chain.userToggled) {
-        setThoughtChainCollapsed(chain, false);
-      }
       updateThoughtChainHeader(chain);
-      scheduleThinkingTick(chain);
     }
     deps.thinkingBuffer.append(step.bodyEl, text);
     return step;
@@ -1745,7 +1238,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       return;
     }
     const kind = resolveToolKind(msg);
-    const chain = ensureThoughtChain(node, { collapsed: false });
+    const chain = ensureThoughtChain(node);
     ensureImplicitSubtitleStep(node, chain, kind);
 
     const detailText =
@@ -1790,9 +1283,6 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
           chain.stepsEl.appendChild(step.row);
         }
         chain.announcerEl.textContent = "";
-        if (!chain.userToggled) {
-          setThoughtChainCollapsed(chain, false);
-        }
         updateThoughtChainHeader(chain);
         return;
       }
@@ -1874,9 +1364,6 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         });
         syncMergedSearchStep(step);
         chain.announcerEl.textContent = "";
-        if (!chain.userToggled) {
-          setThoughtChainCollapsed(chain, false);
-        }
         updateThoughtChainHeader(chain);
         return;
       }
@@ -1924,9 +1411,6 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       chain.steps.push(step);
       chain.stepsEl.appendChild(step.row);
       chain.announcerEl.textContent = "";
-      if (!chain.userToggled) {
-        setThoughtChainCollapsed(chain, false);
-      }
       updateThoughtChainHeader(chain);
       return;
     }
@@ -2093,7 +1577,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     if (!node || !node.parentNode || settledSearchTurns.has(node)) {
       return null;
     }
-    const chain = ensureThoughtChain(node, { collapsed: false });
+    const chain = ensureThoughtChain(node);
     settleThoughtChainThinking(chain, { autoCollapse: true });
     const existing = chain.approvalCards.get(request.requestId);
     if (existing) {
@@ -2110,8 +1594,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       }
     });
     chain.approvalCards.set(request.requestId, card);
-    chain.stepsEl.appendChild(card.root);
-    setThoughtChainCollapsed(chain, false);
+    // 待审批卡要能直接操作，决定后再归入折叠的步骤列表。
+    chain.root.appendChild(card.root);
     updateThoughtChainHeader(chain);
     chain.announcerEl.setAttribute("role", "alert");
     chain.announcerEl.setAttribute("aria-live", "assertive");
@@ -2158,6 +1642,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     if (!chain) {
       return;
     }
+    finishTiming(chain);
     let settledApproval = false;
     for (const card of chain.approvalCards.values()) {
       if (card.getState() === "pending") {
@@ -2219,6 +1704,10 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
   }
 
   function cancelAllMotion(): void {
+    for (const root of deps.messages.querySelectorAll<HTMLElement>(".chat-thought-chain")) {
+      const chain = chainByRoot.get(root);
+      if (chain) stopTicker(chain);
+    }
     for (const chain of Array.from(activeMotionChains)) {
       if (!chain.root.isConnected || deps.messages.contains(chain.root)) {
         clearChainMotionExemptions(chain);
@@ -2233,7 +1722,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     const chain = thoughtChainStates.get(node);
     if (chain) {
       cancelChainThinkingFrames(chain);
-      disposeThoughtChainMotion(chain);
+      clearChainMotionExemptions(chain);
+      chain.clock?.flow.destroy();
       for (const card of chain.approvalCards.values()) {
         card.dispose();
       }
@@ -2241,6 +1731,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       chain.root.remove();
     }
     thoughtChainStates.delete(node);
+    restoredTimes.delete(node);
     settledSearchTurns.delete(node);
     deps.sourcePreview.hide();
   }
@@ -2371,17 +1862,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
   function attachHistorySearchToThoughtChain(node: HTMLDivElement, turn: HistorySearchTurn): void {
     const doc = resolveNodeDocument(node);
     const existing = thoughtChainStates.get(node);
-    const chain = existing ?? buildThoughtChainShell({ collapsed: true }, doc);
-    if (!existing) {
-      thoughtChainStates.set(node, chain);
-      const uniqueTs = new Set(
-        Array.from(node.querySelectorAll<HTMLElement>(".chat-timestamp-link"))
-          .map((el) => el.dataset.timestampSeconds)
-          .filter(Boolean)
-      );
-      chain.citedSubtitleCount = uniqueTs.size;
-      node.prepend(chain.root);
-    }
+    const chain = existing ?? createChain(node);
+    if (!existing) node.prepend(chain.root);
 
     const timeline: HistoryTimelineStep[] =
       Array.isArray(turn.timeline) && turn.timeline.length > 0
@@ -2412,11 +1894,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       }
     }
 
-    if (!chain.stoppedWithoutBody) {
-      collapseStepsForOverview(chain, { immediate: true });
-      setThoughtChainCollapsed(chain, true, { immediate: true });
-    }
-    updateThoughtChainHeader(chain, { immediate: true });
+    collapseStepsForOverview(chain, { immediate: true });
+    updateThoughtChainHeader(chain);
   }
 
   function applyTerminalThinkingFallback(
@@ -2426,17 +1905,15 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     if (opts.mode === "message") {
       let chain = thoughtChainStates.get(node);
       if (chain) {
-        chain.stoppedWithoutBody = false;
+        finishTiming(chain);
         settleThoughtChainThinking(chain, { autoCollapse: true });
         collapseStepsForOverview(chain);
-        chain.citedSubtitleCount = opts.citedSubtitleCount;
-        setThoughtChainCollapsed(chain, true);
         updateThoughtChainHeader(chain);
         return chain.root;
       }
       if (typeof opts.thinking === "string" && opts.thinking.trim()) {
         const doc = resolveNodeDocument(node);
-        chain = buildThoughtChainShell({ collapsed: true }, doc);
+        chain = createChain(node);
         const step = createThoughtStep("thinking", "", "", "done", {
           thinkingText: opts.thinking,
           collapsible: true,
@@ -2446,9 +1923,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         });
         chain.steps.push(step);
         chain.stepsEl.appendChild(step.row);
-        chain.citedSubtitleCount = opts.citedSubtitleCount;
-        thoughtChainStates.set(node, chain);
-        updateThoughtChainHeader(chain, { immediate: true });
+        updateThoughtChainHeader(chain);
         return chain.root;
       }
       return null;
@@ -2459,7 +1934,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       if (opts.createIfMissing) {
         if (!chain && typeof opts.thinking === "string" && opts.thinking.trim()) {
           const doc = resolveNodeDocument(node);
-          chain = buildThoughtChainShell({ collapsed: false }, doc);
+          chain = createChain(node);
           const step = createThoughtStep("thinking", "", "", "cancelled", {
             thinkingText: opts.thinking,
             collapsible: true,
@@ -2469,7 +1944,6 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
           });
           chain.steps.push(step);
           chain.stepsEl.appendChild(step.row);
-          thoughtChainStates.set(node, chain);
         }
         if (!chain) {
           return null;
@@ -2477,10 +1951,9 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       } else if (!chain || (chain.steps.length === 0 && chain.approvalCards.size === 0)) {
         return null;
       }
-      chain.stoppedWithoutBody = true;
+      finishTiming(chain);
       const lastStopped = settleThoughtChainThinking(chain, { stopped: true, autoCollapse: false });
       collapseStepsForOverview(chain, { exclude: lastStopped ?? chain.steps[chain.steps.length - 1] ?? null });
-      setThoughtChainCollapsed(chain, false);
       updateThoughtChainHeader(chain);
       return chain.root;
     }
@@ -2490,9 +1963,9 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       chain && (chain.steps.some((step) => step.kind !== "thinking") || chain.approvalCards.size > 0)
     );
     if (chain) {
+      finishTiming(chain);
       settleThoughtChainThinking(chain, { stopped: true, autoCollapse: true });
       collapseStepsForOverview(chain);
-      setThoughtChainCollapsed(chain, true);
       updateThoughtChainHeader(chain);
     }
     return keepChain && chain ? chain.root : null;
@@ -2504,6 +1977,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     flushPendingThinking,
     cancelAllThinkingFrames,
     collapseOnBodyStart,
+    getElapsedMs,
+    restoreElapsedMs,
     appendThinkingStep,
     applySearchStatus,
     showToolApproval,

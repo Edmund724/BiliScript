@@ -1068,11 +1068,11 @@ describe("联网搜索回放重建（spec §4：tool 消息 → 时间线卡 + �
     expect(card.querySelector(".chat-search-source-row")).toBeNull();
     expect(card.classList.contains("chat-thought-chain-collapsed")).toBe(true);
     expect(card.querySelector(".chat-thought-chain-head")!.getAttribute("aria-expanded")).toBe("false");
-    expect(card.querySelector(".chat-thought-chain-summary")?.textContent).toBe("已联网检索");
+    expect(card.querySelector(".chat-thought-chain-summary")?.textContent).toBe("");
     expect(messages.querySelector(".chat-msg-actions .chat-sources-button")).toBeTruthy();
     (card.querySelector(".chat-thought-chain-head") as HTMLElement).click();
     expect(card.classList.contains("chat-thought-chain-collapsed")).toBe(false);
-    expect((card.querySelector(".chat-thought-chain-summary") as HTMLElement).textContent).toBe("联网检索 1 条");
+    expect(card.querySelector(".chat-thought-chain-head")?.getAttribute("aria-label")).toBe("收起过程");
     expect(messages.textContent).not.toContain('{"title"');
     expect(messages.querySelectorAll("sup.chat-cite")).toHaveLength(1);
     const runtime = window.chrome.runtime as unknown as { sendMessage: Sendstub };

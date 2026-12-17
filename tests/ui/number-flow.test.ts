@@ -537,7 +537,7 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
     drawer.dispose();
   });
 
-  it("④ 思考链顶栏：思考中 1s 低频读秒、收敛定格 0.1s 精度、历史回放静默直出且零计时器泄漏", () => {
+  it("④ 思考链顶栏：过程每秒读数，正文开始时定格到 0.1 秒，回放不启动计时器", () => {
     vi.useFakeTimers({ now: 1_000_000 });
 
     const messages = document.createElement("div");
@@ -554,19 +554,19 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
 
     controller.appendThinkingStep(node, "第一步分析", false);
     const summaryEl = node.querySelector<HTMLElement>(".chat-thought-chain-summary")!;
-    expect(summaryEl.textContent).toBe("深度思考中…");
+    expect(summaryEl.textContent).toBe("已用 0 秒");
     vi.advanceTimersByTime(20);
     expect(vi.getTimerCount()).toBe(1);
 
     vi.advanceTimersByTime(980);
-    expect(summaryEl.textContent).toBe("思考中 1s");
+    expect(summaryEl.textContent).toBe("已用 1 秒");
     const durationEl = summaryEl.querySelector<HTMLElement>(".chat-thinking-duration-num")!;
     expect(durationEl.classList.contains("biliscript-nf")).toBe(true);
 
     waapi.finishAll();
     waapi.clear();
     vi.advanceTimersByTime(1000);
-    expect(summaryEl.textContent).toBe("思考中 2s");
+    expect(summaryEl.textContent).toBe("已用 2 秒");
     expect(summaryEl.querySelector(".chat-thinking-duration-num")).toBe(durationEl);
     expect(
       waapi.recorded.some((r) => r.target.classList.contains("biliscript-nf-glyph-curr"))
@@ -575,14 +575,14 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
     waapi.finishAll();
     waapi.clear();
     vi.advanceTimersByTime(1000);
-    expect(summaryEl.textContent).toBe("思考中 3s");
+    expect(summaryEl.textContent).toBe("已用 3 秒");
 
     waapi.finishAll();
     waapi.clear();
     vi.advanceTimersByTime(400);
     controller.collapseOnBodyStart(node);
 
-    expect(summaryEl.textContent).toBe("已思考 3.4s");
+    expect(summaryEl.textContent).toBe("用时 3.4 秒");
     expect(summaryEl.querySelector(".chat-thinking-duration-num")).toBe(durationEl);
     expect(durationEl.textContent).toBe("3.4");
     expect(waapi.recorded.length).toBeGreaterThan(0);
@@ -609,8 +609,20 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
         { title: "Doc 2", url: "https://arxiv.org/abs/1", snippet: "s2" }
       ]
     });
-    expect(historyNode.querySelector(".chat-thought-chain-summary")?.textContent).toBe("已联网检索");
+    expect(historyNode.querySelector(".chat-thought-chain-summary")?.textContent).toBe("");
+    const historyHead = historyNode.querySelector<HTMLButtonElement>(".chat-thought-chain-head")!;
+    expect(historyHead.getAttribute("aria-label")).toBe("展开过程");
+    expect(controller.getElapsedMs(historyNode)).toBeUndefined();
+    controller.restoreElapsedMs(historyNode, 0);
+    expect(historyHead.textContent).toBe("用时 0 秒");
+
+    const replay = document.createElement("div");
+    messages.appendChild(replay);
+    controller.restoreElapsedMs(replay, 1480);
+    const replayChain = controller.applyTerminalThinkingFallback(replay, { mode: "message", thinking: "推理" });
+    expect(replayChain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe("用时 1.5 秒");
     expect(waapi.recorded).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
 
     waapi.finishAll();
     waapi.clear();
@@ -624,6 +636,8 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
       callId: "f-1",
       targetTime: 10
     });
+    vi.advanceTimersByTime(1000);
+    expect(accNode.querySelector(".chat-thought-chain-summary")?.textContent).toBe("已用 1 秒");
     controller.applySearchStatus(accNode, {
       type: "tool-status",
       tool: "capture_video_frame_at_time",
@@ -634,10 +648,6 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
       expectedCount: 1,
       frames: []
     });
-    expect(accNode.querySelector(".chat-thought-chain-summary")?.textContent).toBe("采样 1 张画面");
-    waapi.finishAll();
-    waapi.clear();
-
     vi.advanceTimersByTime(300);
     controller.applySearchStatus(accNode, {
       type: "tool-status",
@@ -658,10 +668,6 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
         { title: "B", url: "https://arxiv.org/abs/1", snippet: "" }
       ]
     });
-    expect(accNode.querySelector(".chat-thought-chain-summary")?.textContent).toContain("联网检索 2 条");
-
-    waapi.finishAll();
-    waapi.clear();
     vi.advanceTimersByTime(300);
     controller.applySearchStatus(accNode, {
       type: "tool-status",
@@ -680,13 +686,13 @@ describe("四处关键读数 NumberFlow 接入集成校验 (#168)", () => {
       sources: [{ title: "C", url: "https://developer.mozilla.org/en-US/", snippet: "" }]
     });
     const accSummaryEl = accNode.querySelector<HTMLElement>(".chat-thought-chain-summary")!;
-    expect(accSummaryEl.textContent).toBe("采样 1 张画面 · 联网检索 5 条");
-    expect(
-      waapi.recorded.some(
-        (r) =>
-          accSummaryEl.contains(r.target) && r.target.classList.contains("biliscript-nf-glyph-curr")
-      )
-    ).toBe(true);
+    controller.collapseOnBodyStart(accNode);
+    expect(controller.getElapsedMs(accNode)).toBe(1600);
+    expect(accSummaryEl.textContent).toBe("用时 1.6 秒");
+    vi.advanceTimersByTime(1000);
+    controller.settleTools(accNode, "cancelled");
+    expect(controller.getElapsedMs(accNode)).toBe(1600);
+    expect(vi.getTimerCount()).toBe(0);
     controller.clearThoughtChain(accNode);
 
     const detachedNode = document.createElement("div");

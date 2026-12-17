@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
@@ -108,15 +110,8 @@ internal fun ChatUserMessageView(
     val context = LocalContext.current
     var editing by remember(message.id) { mutableStateOf(false) }
     var editDraft by remember(message.id) { mutableStateOf(message.displayUserText()) }
-    var copiedUserText by remember(message.id) { mutableStateOf(false) }
+    var menuOpen by remember(message.id) { mutableStateOf(false) }
     val displayText = remember(message) { message.displayUserText() }
-
-    LaunchedEffect(copiedUserText) {
-        if (copiedUserText) {
-            delay(1600L)
-            copiedUserText = false
-        }
-    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -169,7 +164,18 @@ internal fun ChatUserMessageView(
             val bubbleShape = RoundedCornerShape(bubbleRadius)
 
             Surface(
-                modifier = if (editing) Modifier.fillMaxWidth() else Modifier.widthIn(max = bubbleMaxWidth),
+                modifier = if (editing) Modifier.fillMaxWidth() else Modifier
+                    .widthIn(max = bubbleMaxWidth)
+                    .heightIn(min = BiliScriptTouchMin)
+                    .clip(bubbleShape)
+                    .combinedClickable(
+                        role = Role.Button,
+                        onClickLabel = "提问操作",
+                        onLongClickLabel = "提问操作",
+                        onLongClick = { menuOpen = true },
+                        onClick = { menuOpen = true }
+                    )
+                    .testTag("chat_msg_user_menu_${message.id}"),
                 shape = bubbleShape,
                 color = colors.surface2,
                 border = null,
@@ -178,7 +184,7 @@ internal fun ChatUserMessageView(
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related, Alignment.CenterVertically)
                 ) {
                     if (message.slashSkill != null) {
                         Box(
@@ -248,48 +254,34 @@ internal fun ChatUserMessageView(
                 }
             }
 
-            if (!editing) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BiliTouchIconButton(
+            ChatFloatingMenu(
+                expanded = menuOpen,
+                preferEndAligned = true,
+                onDismissRequest = { menuOpen = false }
+            ) {
+                if (displayText.isNotBlank()) {
+                    DropdownMenuItem(
+                        text = { Text("复制提问", color = colors.textPrimary) },
+                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = colors.textSecondary) },
                         onClick = {
-                            editDraft = displayText
-                            editing = true
-                            onRequestFullSheet()
+                            menuOpen = false
+                            copyPlainToClipboard(context, "提问内容", displayText)
                         },
-                        contentDescription = "编辑重发",
-                        busy = busy,
-                        showBusyIndicator = false,
-                        tint = colors.textFaint,
-                        modifier = Modifier.testTag("chat_msg_edit_${message.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                    if (displayText.isNotBlank()) {
-                        BiliTouchIconButton(
-                            onClick = {
-                                copyPlainToClipboard(context, "提问内容", displayText)
-                                copiedUserText = true
-                            },
-                            contentDescription = if (copiedUserText) "已复制提问" else "复制提问",
-                            active = copiedUserText,
-                            tint = colors.textFaint,
-                            modifier = Modifier.testTag("chat_user_copy_${message.id}")
-                        ) {
-                            Icon(
-                                imageVector = if (copiedUserText) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
+                        modifier = Modifier.testTag("chat_user_copy_${message.id}")
+                    )
                 }
+                DropdownMenuItem(
+                    text = { Text("编辑重发", color = if (busy) colors.textFaint else colors.textPrimary) },
+                    leadingIcon = { Icon(Icons.Outlined.Edit, null, tint = colors.textSecondary) },
+                    enabled = !busy,
+                    onClick = {
+                        menuOpen = false
+                        editDraft = displayText
+                        editing = true
+                        onRequestFullSheet()
+                    },
+                    modifier = Modifier.testTag("chat_msg_edit_${message.id}")
+                )
             }
         }
     }
@@ -299,6 +291,8 @@ internal fun ChatUserMessageView(
 internal fun ChatAssistantMessageView(
     message: ChatMessageRecord,
     isStreaming: Boolean,
+    notice: String?,
+    processStartedAtMs: Long?,
     busy: Boolean,
     videoTitle: String,
     onJumpToTime: (Double) -> Unit,
@@ -309,12 +303,13 @@ internal fun ChatAssistantMessageView(
     onSaveToNotes: (String) -> Unit,
     onCopyFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier,
-    showSaveToNotes: Boolean = true
+    isVideoContext: Boolean
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
     var showCopyMenu by remember(message.id) { mutableStateOf(false) }
     var copiedLabel by remember(message.id) { mutableStateOf<String?>(null) }
+    var moreOpen by remember(message.id) { mutableStateOf(false) }
     var savedNote by remember(message.id) { mutableStateOf(false) }
     var showPartialSelect by remember(message.id) { mutableStateOf(false) }
 
@@ -357,25 +352,33 @@ internal fun ChatAssistantMessageView(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("chat_assistant_msg_${message.id}"),
+            .testTag(if (isStreaming) "reader_chat_streaming" else "chat_assistant_msg_${message.id}"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
-        if (!message.thinking.isNullOrBlank() || message.toolSteps.isNotEmpty()) {
-            ChatThoughtChain(
-                thinking = message.thinking.orEmpty(),
-                toolSteps = message.toolSteps,
-                isStreaming = isStreaming
-            )
-        }
+        val text = rememberChatStreamText(message.id, message.content, isStreaming)
+        ChatProcess(
+            thinking = message.thinking.orEmpty(),
+            toolSteps = message.toolSteps,
+            isStreaming = isStreaming,
+            hasBody = text.isNotBlank(),
+            notice = notice,
+            startedAtMs = processStartedAtMs,
+            elapsedMs = message.processElapsedMs
+        )
 
-        if (message.content.isNotBlank()) {
+        if (text.isNotBlank()) {
+            val citationUrls = remember(message.toolSteps) {
+                message.toolSteps.flatMap { step -> step.sources.map { it.url } }
+            }
             MarkdownView(
-                markdown = message.content,
+                markdown = text,
                 isStreaming = isStreaming,
                 videoTitle = videoTitle,
                 onJumpToTime = onJumpToTime,
                 onOpenUrl = onOpenUrl,
-                selectable = !isStreaming
+                timestampsEnabled = isVideoContext,
+                citationUrls = citationUrls,
+                selectable = true
             )
         }
 
@@ -451,35 +454,42 @@ internal fun ChatAssistantMessageView(
                         }
                     }
 
-                    BiliTouchIconButton(
-                        onClick = { showPartialSelect = true },
-                        contentDescription = "划选引用",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.testTag("chat_msg_partial_select_${message.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FormatQuote,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    if (showSaveToNotes) {
+                    Box {
                         BiliTouchIconButton(
-                            onClick = {
-                                onSaveToNotes(message.content)
-                                savedNote = true
-                            },
-                            contentDescription = if (savedNote) "已存入笔记" else "存入笔记",
+                            onClick = { moreOpen = true },
+                            contentDescription = if (savedNote) "已存入笔记" else "更多回复操作",
                             active = savedNote,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.testTag("chat_msg_save_note_${message.id}")
+                            tint = colors.textFaint,
+                            modifier = Modifier.testTag("chat_msg_more_${message.id}")
                         ) {
                             Icon(
-                                imageVector = if (savedNote) Icons.Outlined.Check else Icons.Outlined.BookmarkAdd,
+                                imageVector = if (savedNote) Icons.Outlined.Check else Icons.Outlined.MoreHoriz,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(22.dp)
                             )
+                        }
+                        ChatFloatingMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("划选引用", color = colors.textPrimary) },
+                                leadingIcon = { Icon(Icons.Outlined.FormatQuote, null, tint = colors.textSecondary) },
+                                onClick = {
+                                    moreOpen = false
+                                    showPartialSelect = true
+                                },
+                                modifier = Modifier.testTag("chat_msg_partial_select_${message.id}")
+                            )
+                            if (isVideoContext) {
+                                DropdownMenuItem(
+                                    text = { Text("存入笔记", color = colors.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null, tint = colors.textSecondary) },
+                                    onClick = {
+                                        moreOpen = false
+                                        onSaveToNotes(message.content)
+                                        savedNote = true
+                                    },
+                                    modifier = Modifier.testTag("chat_msg_save_note_${message.id}")
+                                )
+                            }
                         }
                     }
 

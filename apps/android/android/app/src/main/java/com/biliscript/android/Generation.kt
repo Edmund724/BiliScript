@@ -1,9 +1,19 @@
 package com.biliscript.android
 
+import android.os.SystemClock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal fun assistantMessageId(requestId: String): String = "assistant_$requestId"
+
+internal fun chatToolResultProgress(status: String, sourceCount: Int): String = when {
+    status == "failed" -> "工具调用失败"
+    status == "cancelled" -> "工具调用已取消"
+    sourceCount > 0 -> "已检索 ${sourceCount} 条资料"
+    else -> "正在整理资料"
+}
 
 internal class Generation(val input: JSONObject, val network: NativeHttp) {
     val key = input.getString("clipKey")
@@ -18,6 +28,9 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
     private val thinking = StringBuilder()
     private val toolSteps = mutableListOf<JSONObject>()
     private val toolTurnMessages = mutableListOf<JSONObject>()
+    private var processStartedAtMs: Long? = null
+    private var processElapsedMs: Long? = null
+    private var chatNotice: String? = null
     var progress = ""
         private set
 
@@ -36,15 +49,16 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
         }
         return JSONObject().put("kind", kind).put("requestId", id).put("conversationId", conversationId)
             .put("progress", progress).put("partialText", text.toString()).put("partialThinking", thinking.toString())
-            .put("partialToolSteps", stepsArray)
+            .put("partialToolSteps", stepsArray).put("chatNotice", chatNotice)
+            .put("processStartedAtMs", processStartedAtMs).put("processElapsedMs", processElapsedMs)
     }
 
     private fun upsertToolStep(id: String?, name: String, query: String?, status: String, sources: JSONArray?) {
         val resolvedId = id?.takeIf { it.isNotBlank() } ?: "tool_${toolSteps.size}_$name"
         val existingIndex = toolSteps.indexOfFirst { step ->
             val stepId = step.optString("id")
-            if (!id.isNullOrBlank() && stepId == id) {
-                true
+            if (!id.isNullOrBlank()) {
+                stepId == id
             } else {
                 step.optString("name") == name &&
                     step.optString("query") == (query ?: "") &&
@@ -54,7 +68,8 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
         val payload = JSONObject().apply {
             put("id", if (existingIndex >= 0) toolSteps[existingIndex].optString("id", resolvedId) else resolvedId)
             put("name", name)
-            if (!query.isNullOrBlank()) put("query", query)
+            val effectiveQuery = query ?: toolSteps.getOrNull(existingIndex)?.optString("query")
+            if (!effectiveQuery.isNullOrBlank()) put("query", effectiveQuery)
             put("status", status)
             if (sources != null && sources.length() > 0) {
                 put("sources", JSONArray(sources.toString()))
@@ -82,14 +97,27 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
             "chat" -> {
                 check(update.getString("conversationId") == conversationId)
                 val event = update.getJSONObject("event")
-                when (event.getString("type")) {
+                val type = event.getString("type")
+                if (processStartedAtMs == null && (type == "tool-call" || type == "tool-result" ||
+                        (type == "reasoning" && event.getString("data").isNotBlank()))) {
+                    processStartedAtMs = SystemClock.elapsedRealtime()
+                    update.put("processStartedAtMs", processStartedAtMs)
+                }
+                if (type != "tool-turn") chatNotice = null
+                when (type) {
                     "reasoning" -> {
                         progress = "正在思考"
                         thinking.append(event.getString("data"))
                     }
                     "token" -> {
                         progress = "正在生成内容"
-                        text.append(event.getString("data"))
+                        val data = event.getString("data")
+                        val start = processStartedAtMs
+                        if (start != null && processElapsedMs == null && data.isNotBlank()) {
+                            processElapsedMs = SystemClock.elapsedRealtime() - start
+                            update.put("processElapsedMs", processElapsedMs)
+                        }
+                        text.append(data)
                     }
                     "tool-call" -> {
                         val toolName = event.optString("name", "web_search")
@@ -109,11 +137,7 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
                         val status = event.optString("status", "done")
                         val sources = event.optJSONArray("sources")
                         val count = sources?.length() ?: event.optInt("resultCount", 0)
-                        progress = when {
-                            status == "done" && count > 0 -> "已检索 $count 条资料"
-                            status == "failed" -> "资料检索失败"
-                            else -> "正在整理资料"
-                        }
+                        progress = chatToolResultProgress(status, count)
                         upsertToolStep(
                             id = event.optString("id").takeIf { it.isNotBlank() },
                             name = toolName,
@@ -132,9 +156,14 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
                     }
                     "notice" -> {
                         val msg = event.optString("data").trim()
-                        if (msg.isNotEmpty()) progress = msg
+                        if (msg.isNotEmpty()) {
+                            chatNotice = msg
+                            progress = msg
+                        }
                     }
                     "stream-reset" -> {
+                        if (toolSteps.isEmpty()) processStartedAtMs = null
+                        processElapsedMs = null
                         thinking.clear()
                         text.clear()
                     }
@@ -152,11 +181,20 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
         terminal.getString("type") == "failed" -> null
         kind == "overview" -> terminal.optJSONObject("analysis")
         else -> {
-            val assistant = JSONObject().put("role", "assistant").put("content", text.toString())
+            val cancelled = terminal.getString("type") == "cancelled"
+            val assistant = JSONObject().put("id", assistantMessageId(id))
+                .put("role", "assistant").put("content", text.toString())
                 .put("thinking", thinking.toString().ifEmpty { null })
-                .put("stopped", true.takeIf { terminal.getString("type") == "cancelled" })
+                .put("processElapsedMs", processElapsedMs ?: processStartedAtMs?.let { SystemClock.elapsedRealtime() - it })
+                .put("stopped", true.takeIf { cancelled })
             if (toolSteps.isNotEmpty()) {
-                assistant.put("toolSteps", JSONArray().apply { toolSteps.forEach { put(JSONObject(it.toString())) } })
+                assistant.put("toolSteps", JSONArray().apply {
+                    for (step in toolSteps) {
+                        val saved = JSONObject(step.toString())
+                        if (cancelled && saved.optString("status") == "searching") saved.put("status", "cancelled")
+                        put(saved)
+                    }
+                })
             }
             if (toolTurnMessages.isNotEmpty()) {
                 JSONArray().apply {

@@ -129,6 +129,7 @@ describe("Ticket 04: 原地无缝“继续生成”流式编排", () => {
     expect(chatSessionState.chatHistory[1]).toEqual({
       role: "assistant",
       content: "",
+      processElapsedMs: expect.any(Number),
       thinking: "正在思考一个关于程序员的笑话...",
       stopped: true
     });
@@ -160,6 +161,7 @@ describe("Ticket 04: 原地无缝“继续生成”流式编排", () => {
     expect(chatSessionState.chatHistory[1]).toEqual({
       role: "assistant",
       content: "为什么程序员总分不清万圣节和圣诞节？因为 Oct 31 == Dec 25。",
+      processElapsedMs: expect.any(Number),
       thinking: "正在思考一个关于程序员的笑话..."
     });
     expect(deps.store.persistCurrent).toHaveBeenCalled();
@@ -425,7 +427,7 @@ describe("Ticket 04: 原地无缝“继续生成”流式编排", () => {
 
     expect(chatSessionState.chatHistory).toEqual([
       { role: "user", content: "第一问" },
-      { role: "assistant", content: "第一答正文", thinking: "先想一下" }
+      { role: "assistant", content: "第一答正文", thinking: "先想一下", processElapsedMs: expect.any(Number) }
     ]);
     expect(deps.messages.querySelectorAll(".chat-msg-user")).toHaveLength(1);
     expect(deps.messages.querySelectorAll(".chat-msg-assistant")).toHaveLength(1);

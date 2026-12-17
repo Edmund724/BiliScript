@@ -2,7 +2,6 @@ package com.biliscript.android.ui.chat
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +35,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -49,13 +45,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.SlashSkillItem
-import com.biliscript.android.ui.markdown.MarkdownView
 import com.biliscript.android.ui.markdown.isSafeMarkdownUrl
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliConfirmDialog
@@ -63,14 +59,10 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 
 @Immutable
 internal data class ChatPanelInput(
@@ -116,20 +108,13 @@ internal fun ChatPanel(
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
     val busy = input.activeChatTask != null
     val stream = input.chatStream?.collectAsState()
-    val hasPreview by remember(stream) {
-        derivedStateOf {
-            val preview = stream?.value
-            preview != null && (preview.partialText.isNotBlank() ||
-                preview.partialThinking.isNotBlank() || preview.partialToolSteps.isNotEmpty())
-        }
+    val previewId by remember(stream, input.activeChatTask) {
+        derivedStateOf { (stream?.value ?: input.activeChatTask)?.requestId }
     }
-    val hasStreamingItem = busy || hasPreview
-
     val displayMessages = remember(input.messages) {
         ChatMessageRecord.buildDisplayMessages(input.messages)
     }
@@ -138,7 +123,9 @@ internal fun ChatPanel(
     var previewImage by remember { mutableStateOf<ChatImageAttachment?>(null) }
     var previewTextAttachment by remember { mutableStateOf<ChatTextAttachment?>(null) }
     var attachmentWarning by remember { mutableStateOf<String?>(null) }
-    var autoFollow by remember { mutableStateOf(true) }
+    val pendingId = previewId?.let(::assistantMessageId)?.takeUnless { it == displayMessages.lastOrNull()?.id }
+    val hasStreamingItem = pendingId != null
+    val follow = rememberChatFollow(listState, displayMessages.firstOrNull()?.id, input.chatStream, input.activeChatTask)
 
     val openUrlHandler: (String) -> Unit = remember(input.onOpenUrl, context) {
         input.onOpenUrl ?: { url ->
@@ -148,42 +135,6 @@ internal fun ChatPanel(
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
-        }
-    }
-
-    val isNearBottom by remember {
-        derivedStateOf {
-            if (!listState.canScrollForward) return@derivedStateOf true
-            val layout = listState.layoutInfo
-            val total = layout.totalItemsCount
-            if (total == 0) return@derivedStateOf true
-            val lastVisible = layout.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf true
-            lastVisible.index >= total - 1 &&
-                lastVisible.offset + lastVisible.size <= layout.viewportEndOffset + 120
-        }
-    }
-
-    LaunchedEffect(listState.isScrollInProgress, isNearBottom) {
-        if (listState.isScrollInProgress && !isNearBottom) {
-            autoFollow = false
-        } else if (isNearBottom) {
-            autoFollow = true
-        }
-    }
-
-    val expectedItemCount = if (displayMessages.isEmpty() && !hasStreamingItem) {
-        1
-    } else {
-        displayMessages.size + if (hasStreamingItem) 1 else 0
-    }
-
-    LaunchedEffect(expectedItemCount, hasStreamingItem, stream, displayMessages.isEmpty()) {
-        if (displayMessages.isEmpty() && !hasStreamingItem) return@LaunchedEffect
-        snapshotFlow {
-            val preview = stream?.value
-            Triple(preview?.partialText?.length, preview?.partialThinking?.length, preview?.partialToolSteps)
-        }.collectLatest {
-            if (autoFollow) listState.scrollToItem(expectedItemCount - 1, 10_000)
         }
     }
 
@@ -257,7 +208,7 @@ internal fun ChatPanel(
                 BiliTouchIconButton(
                     onClick = {
                         attachmentWarning = null
-                        autoFollow = true
+                        follow.resume()
                         input.onNewConversation()
                     },
                     contentDescription = "新建对话",
@@ -323,15 +274,27 @@ internal fun ChatPanel(
                     }
                 } else {
                     items(
-                        items = displayMessages,
-                        key = { msg -> "chat_${msg.id}" }
-                    ) { message ->
+                        count = displayMessages.size + if (hasStreamingItem) 1 else 0,
+                        key = { index -> "chat_${displayMessages.getOrNull(index)?.id ?: pendingId}" }
+                    ) { index ->
+                        val saved = displayMessages.getOrNull(index)
+                        val preview = if (saved == null) stream?.value ?: input.activeChatTask else null
+                        val message = saved ?: preview?.let {
+                            ChatMessageRecord(
+                                id = checkNotNull(pendingId),
+                                role = "assistant",
+                                content = it.partialText,
+                                thinking = it.partialThinking,
+                                processElapsedMs = it.processElapsedMs,
+                                toolSteps = it.partialToolSteps
+                            )
+                        } ?: return@items
                         if (message.role == "user") {
                             ChatUserMessageView(
                                 message = message,
                                 busy = busy,
                                 onEditAndResend = { target, newText ->
-                                    autoFollow = true
+                                    follow.resume()
                                     input.onEditAndResend(target, newText)
                                 },
                                 onPreviewImage = { previewImage = it },
@@ -341,14 +304,16 @@ internal fun ChatPanel(
                         } else {
                             ChatAssistantMessageView(
                                 message = message,
-                                isStreaming = false,
+                                isStreaming = preview != null,
+                                notice = preview?.chatNotice,
+                                processStartedAtMs = preview?.processStartedAtMs,
                                 busy = busy,
                                 videoTitle = input.videoTitle,
                                 onJumpToTime = input.onJumpToTime,
                                 onOpenUrl = openUrlHandler,
-                                onShowSources = { selectedSources = ChatSourcesSelection(it) },
+                                onShowSources = { selectedSources = ChatSourcesSelection(it, preview?.requestId) },
                                 onRegenerate = { target ->
-                                    autoFollow = true
+                                    follow.resume()
                                     input.onRegenerate(target)
                                 },
                                 onQuoteSelection = { quote ->
@@ -356,76 +321,15 @@ internal fun ChatPanel(
                                     input.onRequestFullSheet()
                                 },
                                 onSaveToNotes = input.onSaveToNotes,
-                                showSaveToNotes = input.isVideoContext
+                                isVideoContext = input.isVideoContext
                             )
-                        }
-                    }
-                }
-
-                if (hasStreamingItem) {
-                    item(key = "chat_streaming") {
-                        val preview = stream?.value ?: input.activeChatTask ?: return@item
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("reader_chat_streaming"),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                BiliStatusDot(
-                                    label = preview.progress.ifBlank { "正在生成回答..." },
-                                    tone = BiliStatusTone.ACCENT,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (input.activeChatTask != null) {
-                                    BiliTouchIconButton(
-                                        onClick = { input.onCancelTask(input.activeChatTask.requestId) },
-                                        contentDescription = "停止生成",
-                                        tint = colors.danger,
-                                        modifier = Modifier.testTag("reader_chat_cancel")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Stop,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (preview.partialThinking.isNotBlank() || preview.partialToolSteps.isNotEmpty()) {
-                                ChatThoughtChain(
-                                    thinking = preview.partialThinking,
-                                    toolSteps = preview.partialToolSteps,
-                                    isStreaming = true
-                                )
-                            }
-
-                            if (preview.partialText.isNotBlank()) {
-                                MarkdownView(
-                                    markdown = preview.partialText,
-                                    isStreaming = true,
-                                    videoTitle = input.videoTitle,
-                                    onJumpToTime = input.onJumpToTime,
-                                    onOpenUrl = openUrlHandler,
-                                    selectable = false
-                                )
-                            }
-                            ChatSourcesButton(preview.partialToolSteps) {
-                                selectedSources = ChatSourcesSelection(it, preview.requestId)
-                            }
                         }
                     }
                 }
             }
 
-            // Floating circular jump-to-bottom button matching web .chat-scroll-bottom
             androidx.compose.animation.AnimatedVisibility(
-                visible = !isNearBottom && (displayMessages.isNotEmpty() || hasStreamingItem),
+                visible = follow.showJump && (displayMessages.isNotEmpty() || hasStreamingItem),
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
@@ -433,18 +337,7 @@ internal fun ChatPanel(
                     .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
             ) {
                 Surface(
-                    onClick = {
-                        autoFollow = true
-                        scope.launch {
-                            val total = listState.layoutInfo.totalItemsCount
-                            if (total > 0) {
-                                listState.animateScrollToItem(total - 1)
-                                if (listState.canScrollForward) {
-                                    listState.scrollToItem(total - 1, 10_000)
-                                }
-                            }
-                        }
-                    },
+                    onClick = { follow.jumpToBottom() },
                     shape = CircleShape,
                     color = colors.card,
                     border = biliSurfaceBorder(colors = colors),
@@ -458,10 +351,13 @@ internal fun ChatPanel(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Outlined.KeyboardArrowDown,
-                            contentDescription = "回到底部",
-                            tint = colors.textSecondary,
+                            contentDescription = if (follow.hasNewContent) "有新内容，回到底部" else "回到底部",
+                            tint = if (follow.hasNewContent) colors.accent else colors.textSecondary,
                             modifier = Modifier.size(22.dp)
                         )
+                        if (follow.hasNewContent) {
+                            Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(7.dp).background(colors.accent, CircleShape))
+                        }
                     }
                 }
             }
@@ -504,12 +400,12 @@ internal fun ChatPanel(
             onThinkingLevelChange = input.onThinkingLevelChange,
             onSend = {
                 attachmentWarning = null
-                autoFollow = true
+                follow.resume()
                 input.onSendMessage()
             },
             onSendQuickPrompt = { prompt ->
                 attachmentWarning = null
-                autoFollow = true
+                follow.resume()
                 input.onSendQuickPrompt(prompt)
             },
             onCancelTask = input.onCancelTask,

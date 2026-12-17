@@ -10,6 +10,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
@@ -86,7 +87,10 @@ internal data class MarkdownInlineStyle(
     val timeAccentColor: Color,
     val codeTextColor: Color,
     val codeBackground: Color,
-    val codeFontSize: TextUnit = TextUnit.Unspecified
+    val codeFontSize: TextUnit = TextUnit.Unspecified,
+    val timestampsEnabled: Boolean = true,
+    val citationUrls: List<String> = emptyList(),
+    val streamingTail: Boolean = false
 )
 
 private val FENCE_OPEN_REGEX = Regex("^ {0,3}(`{3,}|~{3,})([^\\n]*)$")
@@ -99,7 +103,9 @@ private val BULLET_LIST_REGEX = Regex("^ {0,3}[-*+][ \\t]+(.*)$")
 private val ORDERED_LIST_REGEX = Regex("^ {0,3}(\\d{1,9})[.)][ \\t]+(.*)$")
 private val TABLE_DELIMITER_CELL_REGEX = Regex("^:?-{1,}:?$")
 private val CURRENCY_OR_NUMBER_REGEX = Regex("^[\\d,.]+(?:\\s*[a-zA-Z]+)?$")
-private val CLOCK_EXACT_REGEX = Regex("^\\d{1,2}:\\d{2}(?::\\d{2})?$")
+private val CLOCK_EXACT_REGEX = Regex("\\d{1,3}:\\d{2}(?::\\d{2})?")
+private val INLINE_CLOCK = Regex("""(?<![a-zA-Z0-9_:])\d{1,3}:\d{2}(?::\d{2})?(?![a-zA-Z0-9_:])""")
+private val CITATION_NUMBER = Regex("[1-9][0-9]?")
 private val MATH_FENCE_LANGS = setOf("math", "latex", "katex")
 private const val MAX_BLOCKQUOTE_DEPTH = 8
 
@@ -701,11 +707,33 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
 
     var i = start
     var plainStart = start
+    val openTail = style.streamingTail && end == text.length
+
+    fun appendTimestamp(label: String, seconds: Double) {
+        withLink(
+            LinkAnnotation.Clickable(
+                tag = "$MARKDOWN_TIMESTAMP_TAG_PREFIX$seconds",
+                styles = TextLinkStyles(style = timestampSpanStyle),
+                linkInteractionListener = { onJumpToTime(seconds) }
+            )
+        ) { append(label) }
+    }
 
     fun flushPlain(until: Int) {
-        if (until > plainStart) {
-            append(text.substring(plainStart, until))
+        if (until <= plainStart) return
+        val plain = text.substring(plainStart, until)
+        if (!style.timestampsEnabled || ':' !in plain) {
+            append(plain)
+            return
         }
+        var cursor = 0
+        for (clock in INLINE_CLOCK.findAll(plain)) {
+            val seconds = parseClockSeconds(clock.value) ?: continue
+            append(plain.substring(cursor, clock.range.first))
+            appendTimestamp(clock.value, seconds)
+            cursor = clock.range.last + 1
+        }
+        append(plain.substring(cursor))
     }
 
     while (i < end) {
@@ -739,21 +767,13 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
                     rawInner
                 }
                 val trimmedBody = codeBody.trim()
-                val timestampSec = if (tickCount == 1 && CLOCK_EXACT_REGEX.matches(trimmedBody)) {
+                val timestampSec = if (style.timestampsEnabled && tickCount == 1 && CLOCK_EXACT_REGEX.matches(trimmedBody)) {
                     parseClockSeconds(trimmedBody)
                 } else {
                     null
                 }
                 if (timestampSec != null) {
-                    withLink(
-                        LinkAnnotation.Clickable(
-                            tag = "$MARKDOWN_TIMESTAMP_TAG_PREFIX$timestampSec",
-                            styles = TextLinkStyles(style = timestampSpanStyle),
-                            linkInteractionListener = { onJumpToTime(timestampSec) }
-                        )
-                    ) {
-                        append(trimmedBody)
-                    }
+                    appendTimestamp(trimmedBody, timestampSec)
                 } else {
                     withStyle(inlineCodeSpanStyle) {
                         append(codeBody)
@@ -762,6 +782,11 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
                 i = closeIdx + tickCount
                 plainStart = i
                 continue
+            }
+            if (openTail && tickCount == 1) {
+                flushPlain(i)
+                withStyle(inlineCodeSpanStyle) { append(text.substring(i + 1, end)) }
+                return
             }
         }
 
@@ -809,7 +834,7 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
                                 text = text,
                                 start = labelStart,
                                 end = labelEnd,
-                                style = style.copy(textColor = style.accentColor),
+                                style = style.copy(textColor = style.accentColor, timestampsEnabled = false, citationUrls = emptyList()),
                                 onJumpToTime = onJumpToTime,
                                 onOpenUrl = onOpenUrl,
                                 depth = depth + 1
@@ -825,21 +850,42 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
             }
 
             val closeBracket = text.indexOf(']', i + 1)
+            if (openTail && linkParsed == null && closeBracket > i + 1 && text.getOrNull(closeBracket + 1) == '(' &&
+                text.indexOf(')', closeBracket + 2) < 0 && text.indexOf('\n', closeBracket) < 0
+            ) {
+                flushPlain(i)
+                append(text.substring(i + 1, closeBracket))
+                return
+            }
             if (closeBracket > i + 1 && closeBracket < end && closeBracket - i <= 10) {
                 val inner = text.substring(i + 1, closeBracket)
-                if (CLOCK_EXACT_REGEX.matches(inner)) {
+                if (style.timestampsEnabled && CLOCK_EXACT_REGEX.matches(inner)) {
                     val sec = parseClockSeconds(inner)
                     if (sec != null) {
                         flushPlain(i)
+                        appendTimestamp("[$inner]", sec)
+                        i = closeBracket + 1
+                        plainStart = i
+                        continue
+                    }
+                }
+                if (text.getOrNull(closeBracket + 1) != '(' && CITATION_NUMBER.matches(inner)) {
+                    val url = style.citationUrls.getOrNull(inner.toInt() - 1)
+                    if (url != null && (url.startsWith("https://", true) || url.startsWith("http://", true))) {
+                        flushPlain(i)
+                        val citation = SpanStyle(
+                            color = style.accentColor,
+                            fontSize = style.codeFontSize,
+                            fontWeight = FontWeight.Medium,
+                            baselineShift = BaselineShift(0.24f)
+                        )
                         withLink(
-                            LinkAnnotation.Clickable(
-                                tag = "$MARKDOWN_TIMESTAMP_TAG_PREFIX$sec",
-                                styles = TextLinkStyles(style = timestampSpanStyle),
-                                linkInteractionListener = { onJumpToTime(sec) }
+                            LinkAnnotation.Url(
+                                url = url,
+                                styles = TextLinkStyles(style = citation),
+                                linkInteractionListener = { onOpenUrl(url) }
                             )
-                        ) {
-                            append("[$inner]")
-                        }
+                        ) { append("[$inner]") }
                         i = closeBracket + 1
                         plainStart = i
                         continue
@@ -868,12 +914,18 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
                 if (wordBoundaryOk) {
                     val delim = "$ch$ch"
                     val closeIdx = findClosingDelimiter(text, i + 2, end, delim, requireWordBoundary = ch == '_')
-                    if (closeIdx > i + 2) {
+                    val partial = openTail && closeIdx < 0 && (i + 2 == end || !text[i + 2].isWhitespace())
+                    if (closeIdx > i + 2 || partial) {
                         flushPlain(i)
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
-                            appendMarkdownInlineRange(text, i + 2, closeIdx, style, onJumpToTime, onOpenUrl, depth + 1)
+                        val contentEnd = when {
+                            !partial -> closeIdx
+                            i + 2 < end && text.last() == ch -> end - 1
+                            else -> end
                         }
-                        i = closeIdx + 2
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                            appendMarkdownInlineRange(text, i + 2, contentEnd, style, onJumpToTime, onOpenUrl, depth + 1)
+                        }
+                        i = if (partial) end else closeIdx + 2
                         plainStart = i
                         continue
                     }

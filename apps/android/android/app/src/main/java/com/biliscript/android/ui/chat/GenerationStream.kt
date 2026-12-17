@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.chat
 
+import com.biliscript.android.chatToolResultProgress
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatToolStep
 import com.biliscript.android.model.ReaderUiEvent
@@ -39,6 +40,7 @@ internal class GenerationStream(private val scope: CoroutineScope) {
         preview.value = task.copy(
             partialText = if (text.isEmpty()) task.partialText else task.partialText + text,
             partialThinking = if (thinking.isEmpty()) task.partialThinking else task.partialThinking + thinking,
+            chatNotice = null,
             progress = pendingProgress ?: task.progress
         )
         text.clear()
@@ -78,6 +80,12 @@ internal class GenerationStream(private val scope: CoroutineScope) {
         }
         val task = preview.value ?: return
         if (task.requestId != event.requestId) return
+        if (event.processStartedAtMs != null || event.processElapsedMs != null) {
+            preview.value = task.copy(
+                processStartedAtMs = event.processStartedAtMs ?: task.processStartedAtMs,
+                processElapsedMs = event.processElapsedMs
+            )
+        }
         when (event.eventType) {
             "reasoning" -> {
                 pendingProgress = "正在思考"
@@ -90,9 +98,16 @@ internal class GenerationStream(private val scope: CoroutineScope) {
                 scheduleFrame()
             }
             "tool-call", "tool-result" -> updateTool(event, toolLabel)
-            "notice" -> if (event.data.isNotBlank()) progress(event.data)
+            "notice" -> if (event.data.isNotBlank()) {
+                flush()
+                preview.value = preview.value?.copy(chatNotice = event.data, progress = event.data)
+            }
             "stream-reset" -> replace(
-                task.copy(partialText = "", partialThinking = "", progress = pendingProgress ?: task.progress)
+                task.copy(
+                    partialText = "", partialThinking = "", chatNotice = null,
+                    processStartedAtMs = task.processStartedAtMs.takeIf { task.partialToolSteps.isNotEmpty() },
+                    processElapsedMs = null, progress = pendingProgress ?: task.progress
+                )
             )
         }
     }
@@ -105,16 +120,11 @@ internal class GenerationStream(private val scope: CoroutineScope) {
         val starting = event.eventType == "tool-call"
         val status = event.toolStatus ?: if (starting) "searching" else "done"
         val sources = if (starting) emptyList() else event.toolSources
-        val label = when {
-            starting -> toolLabel(name, query)
-            status == "done" && sources.isNotEmpty() -> "已检索 ${sources.size} 条资料"
-            status == "failed" -> "资料检索失败"
-            else -> "正在整理资料"
-        }
+        val label = if (starting) toolLabel(name, query) else chatToolResultProgress(status, sources.size)
         val steps = task.partialToolSteps.toMutableList()
         val index = steps.indexOfFirst {
-            (!event.toolId.isNullOrBlank() && it.id == event.toolId) ||
-                (it.name == name && it.query == query && it.status == "searching")
+            if (!event.toolId.isNullOrBlank()) it.id == event.toolId
+            else it.name == name && it.query == query && it.status == "searching"
         }
         if (index >= 0) {
             val current = steps[index]
@@ -132,6 +142,6 @@ internal class GenerationStream(private val scope: CoroutineScope) {
                 sources = sources
             ))
         }
-        preview.value = task.copy(progress = label, partialToolSteps = steps)
+        preview.value = task.copy(progress = label, chatNotice = null, partialToolSteps = steps)
     }
 }

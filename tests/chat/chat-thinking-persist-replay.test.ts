@@ -94,6 +94,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
               role: "assistant",
               content: "回答内容",
               thinking: "这是深度思考步骤：1. 分析 2. 推导",
+              processElapsedMs: 3200,
               stopped: false
             },
             {
@@ -106,6 +107,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
               role: "assistant",
               content: "另一条回答",
               thinking: "   ",
+              processElapsedMs: -1,
               stopped: "invalid"
             }
           ]
@@ -120,7 +122,8 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       expect(msgs[1]).toEqual({
         role: "assistant",
         content: "回答内容",
-        thinking: "这是深度思考步骤：1. 分析 2. 推导"
+        thinking: "这是深度思考步骤：1. 分析 2. 推导",
+        processElapsedMs: 3200
       });
 
       expect(msgs[2]).toEqual({
@@ -160,7 +163,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       applyContextToMain({ title: "测试视频", url: "https://www.bilibili.com/video/BV1test", isVideoContext: true });
       appendChatHistory(
         { role: "user", content: "问" },
-        { role: "assistant", content: "", thinking: "深度思考", stopped: true }
+        { role: "assistant", content: "", thinking: "深度思考", processElapsedMs: 8400, stopped: true }
       );
       const convId = mustConversationId("conv-test");
       applyConversationIdentity({ id: convId, meta: { id: convId, title: "测试" } });
@@ -174,6 +177,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
         role: "assistant",
         content: "",
         thinking: "深度思考",
+        processElapsedMs: 8400,
         stopped: true
       });
 
@@ -187,6 +191,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
         role: "assistant",
         content: "",
         thinking: "深度思考",
+        processElapsedMs: 8400,
         stopped: true
       });
     });
@@ -216,7 +221,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       return { messages, replay, onContinue, onRegenerate };
     }
 
-    it("正常完成且带 thinking 的消息：回放呈现折叠态思考框（文案“思考过程”）、markdown 正文、4 个标准操作按钮", async () => {
+    it("正常完成且带 thinking 的消息：回放呈现不带假计时的折叠入口、markdown 正文、4 个标准操作按钮", async () => {
       const { messages, replay } = setupReplayHarness();
       appendChatHistory(
         { role: "user", content: "请问抗日战争爆发于哪一年？" },
@@ -237,7 +242,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       expect(thinkingEl).toBeTruthy();
       expect(thinkingEl.classList.contains("chat-thinking-collapsible")).toBe(true);
       expect(thinkingEl.classList.contains("chat-thinking-collapsed")).toBe(true);
-      expect(thinkingEl.querySelector(".chat-thinking-label-text")?.textContent).toBe("思考过程");
+      expect(thinkingEl.querySelector(".chat-thinking-label-text")?.textContent).toBe("");
       expect(thinkingEl.querySelector(".chat-thinking-text")?.textContent).toContain("1. 识别问题关键词");
 
       const thinkingBtn = thinkingEl.querySelector<HTMLButtonElement>(".chat-thinking-label")!;
@@ -262,7 +267,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       expect(assistantEl.querySelector(".chat-msg-continue-btn")).toBeNull();
     });
 
-    it("中断且无正文（stopped=true, content=''）的消息：回放呈现展开态思考框（文案“已停止”）、停止徽标、仅有重试与继续按钮", async () => {
+    it("中断且无正文（stopped=true, content=''）的消息：回放呈现折叠入口、停止徽标、仅有重试与继续按钮", async () => {
       const { messages, replay, onContinue, onRegenerate } = setupReplayHarness();
       appendChatHistory(
         { role: "user", content: "请写一篇长文" },
@@ -270,6 +275,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
           role: "assistant",
           content: "",
           thinking: "正在构思大纲：第一部分、第二部分...",
+          processElapsedMs: 8400,
           stopped: true
         }
       );
@@ -283,15 +289,15 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       const thinkingEl = assistantEl.querySelector(".chat-thinking") as HTMLDivElement;
       expect(thinkingEl).toBeTruthy();
       expect(thinkingEl.classList.contains("chat-thinking-collapsible")).toBe(true);
-      expect(thinkingEl.classList.contains("chat-thinking-collapsed")).toBe(false);
-      expect(thinkingEl.querySelector(".chat-thinking-label-text")?.textContent).toBe("已停止");
+      expect(thinkingEl.classList.contains("chat-thinking-collapsed")).toBe(true);
+      expect(thinkingEl.querySelector(".chat-thinking-label-text")?.textContent).toBe("用时 8.4 秒");
       expect(thinkingEl.querySelector(".chat-thinking-text")?.textContent).toBe("正在构思大纲：第一部分、第二部分...");
 
       const thinkingBtn = thinkingEl.querySelector<HTMLButtonElement>(".chat-thinking-label")!;
-      expect(thinkingBtn.getAttribute("aria-expanded")).toBe("true");
-      thinkingBtn.click();
-      expect(thinkingEl.classList.contains("chat-thinking-collapsed")).toBe(true);
       expect(thinkingBtn.getAttribute("aria-expanded")).toBe("false");
+      thinkingBtn.click();
+      expect(thinkingEl.classList.contains("chat-thinking-collapsed")).toBe(false);
+      expect(thinkingBtn.getAttribute("aria-expanded")).toBe("true");
 
       expect(assistantEl.querySelector(".chat-msg-assistant-body")).toBeNull();
 
@@ -362,6 +368,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       });
       expect(chatSessionState.chatHistory[1]).toEqual({
         role: "assistant",
+        processElapsedMs: expect.any(Number),
         content: "",
         thinking: "首先求导数步骤...",
         stopped: true
@@ -381,6 +388,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       expect(chatSessionState.chatHistory).toHaveLength(2);
       expect(chatSessionState.chatHistory[1]).toEqual({
         role: "assistant",
+        processElapsedMs: expect.any(Number),
         content: "等于2。",
         thinking: "思考皮亚诺公理..."
       });
@@ -426,6 +434,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       });
       expect(chatSessionState.chatHistory[4]).toEqual({
         role: "assistant",
+        processElapsedMs: expect.any(Number),
         content: "SAP 拟裁员 1 万人 [1]，但 Q3 营收增长 [2]。",
         thinking: "数据已交叉核对，开始写结论。"
       });
@@ -449,6 +458,9 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
 
       const chain = replayMessages.querySelector<HTMLElement>(".chat-thought-chain")!;
       expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
+      expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe(
+        deps.messages.querySelector(".chat-thought-chain-summary")?.textContent
+      );
       const steps = [...chain.querySelectorAll<HTMLElement>(".chat-thought-step")];
       expect(steps.map((s) => s.dataset.stepKind)).toEqual(["thinking", "web_search", "thinking"]);
       expect(steps.every((s) => s.classList.contains("is-step-collapsed"))).toBe(true);

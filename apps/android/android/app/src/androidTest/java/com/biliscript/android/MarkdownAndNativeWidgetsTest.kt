@@ -122,6 +122,25 @@ class MarkdownAndNativeWidgetsTest {
     }
 
     @Test
+    fun incompleteInlineMarkupKeepsReadableTextUntilTheLinkIsReady() {
+        val source = mutableStateOf("查看 **字幕*")
+        val opened = mutableListOf<String>()
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                MarkdownView(source.value, isStreaming = true, onOpenUrl = { opened.add(it) })
+            }
+        }
+        composeRule.onNodeWithText("查看 字幕").assertIsDisplayed()
+        composeRule.runOnIdle { source.value += "* 和 `示例" }
+        composeRule.onNodeWithText("查看 字幕 和 示例").assertIsDisplayed()
+        composeRule.runOnIdle { source.value += "` [原文](https://example" }
+        composeRule.onNodeWithText("查看 字幕 和 示例 原文").assertIsDisplayed()
+        composeRule.runOnIdle { source.value += ".com/doc)" }
+        composeRule.onNodeWithText("查看 字幕 和 示例 原文").performFirstLinkClick()
+        assertEquals(listOf("https://example.com/doc"), opened)
+    }
+
+    @Test
     fun retainedMarkdownLinksUseTheCurrentVideo() {
         val video = mutableStateOf("A")
         val jumps = mutableListOf<Pair<String, Double>>()
@@ -615,6 +634,27 @@ class MarkdownAndNativeWidgetsTest {
         assertEquals("fun greet(name: String) = \"hello \$name\"", copiedText)
 
         composeRule.onNodeWithTag(TAG_WIDGET_STREAMING_SKELETON).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun foldingLongCodeKeepsTheFullClipboardAndSurvivesCompletion() {
+        val code = "val sample = 1\n".repeat(24) + "println(sample)"
+        val live = mutableStateOf(true)
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.DARK, palette = ReaderPalette.EDITORIAL) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    MarkdownView("```kotlin\n$code\n```", isStreaming = live.value, selectable = true)
+                }
+            }
+        }
+        composeRule.onNodeWithText("展开全部代码").assertIsDisplayed()
+        composeRule.onNodeWithTag(TAG_MARKDOWN_CODE_COPY).performClick()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        assertEquals(code, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        composeRule.onNodeWithText("展开全部代码").performClick()
+        composeRule.runOnIdle { live.value = false }
+        composeRule.onNodeWithText("收起代码").performScrollTo().performClick()
+        composeRule.onNodeWithText("展开全部代码").performScrollTo().assertIsDisplayed()
     }
 
     @Test

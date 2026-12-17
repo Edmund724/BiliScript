@@ -430,7 +430,8 @@ internal data class ChatMessageRecord(
     val slashSkill: ChatSlashSkillMeta? = null,
     val quote: ChatQuoteAttachment? = null,
     val stopped: Boolean = false,
-    val rawExtraJson: JSONObject? = null
+    val rawExtraJson: JSONObject? = null,
+    val processElapsedMs: Long? = null
 ) {
     fun displayUserText(): String {
         if (!userInput.isNullOrBlank()) return userInput
@@ -473,6 +474,7 @@ internal data class ChatMessageRecord(
         }
         if (slashSkill != null) obj.put("slashSkill", slashSkill.toJson()) else obj.remove("slashSkill")
         if (quote != null) obj.put("quote", quote.toJson()) else obj.remove("quote")
+        obj.put("processElapsedMs", processElapsedMs)
         if (stopped) obj.put("stopped", true) else obj.remove("stopped")
         return obj
     }
@@ -480,7 +482,7 @@ internal data class ChatMessageRecord(
     companion object {
         private val KNOWN_KEYS = setOf(
             "id", "role", "content", "userInput", "thinking",
-            "toolSteps", "images", "attachments", "slashSkill", "quote", "stopped"
+            "toolSteps", "images", "attachments", "slashSkill", "quote", "stopped", "processElapsedMs"
         )
 
         fun newId(prefix: String = "msg"): String = "${prefix}-${UUID.randomUUID()}"
@@ -500,6 +502,7 @@ internal data class ChatMessageRecord(
                 attachments = ChatTextAttachment.listFromJsonArray(json.optJSONArray("attachments")),
                 slashSkill = ChatSlashSkillMeta.fromJson(json.optJSONObject("slashSkill")),
                 quote = ChatQuoteAttachment.fromJson(json.optJSONObject("quote")),
+                processElapsedMs = json.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
                 stopped = json.optBooleanOrDefault("stopped", false),
                 rawExtraJson = json.extraFields(KNOWN_KEYS)
             )

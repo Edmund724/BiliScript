@@ -114,7 +114,7 @@ afterEach(() => {
 });
 
 describe("统一思维链状态条（联网检索与步骤时间线）", () => {
-  it("tool-status searching：挂载在 assistant 节点顶部，流式默认展开，头部动态状态 + 步骤行「搜索中…」", async () => {
+  it("tool-status searching：挂载在 assistant 节点顶部，流式默认收起，展开后查看搜索步骤「搜索中…」", async () => {
     const { deps, runtime } = await makeRuntime();
     feed(runtime, { type: "tool-status", status: "searching", query: "MoE 新进展" });
 
@@ -122,9 +122,10 @@ describe("统一思维链状态条（联网检索与步骤时间线）", () => {
     const chain = assistant.querySelector<HTMLElement>(".chat-thought-chain")!;
     expect(chain).toBeTruthy();
     expect(assistant.firstElementChild).toBe(chain);
-    expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(false);
-    expect(chain.querySelector(".chat-thought-chain-head")!.getAttribute("aria-expanded")).toBe("true");
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("联网检索 · MoE 新进展…");
+    expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
+    expect(chain.querySelector(".chat-thought-chain-head")!.getAttribute("aria-expanded")).toBe("false");
+    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toMatch(/^已用 \d+ 秒$/);
+    chain.querySelector<HTMLButtonElement>(".chat-thought-chain-head")!.click();
     const step = chain.querySelector(".chat-thought-step")!;
     expect(step.classList.contains("is-running")).toBe(true);
     expect(step.querySelector(".chat-thought-step-detail")!.textContent).toBe("MoE 新进展");
@@ -148,7 +149,6 @@ describe("统一思维链状态条（联网检索与步骤时间线）", () => {
     expect(step.classList.contains("is-running")).toBe(false);
     expect(step.querySelector(".chat-thought-step-title")!.textContent).toBe("搜索 2 个网页");
     expect(step.querySelector(".chat-thought-step-meta")!.textContent).toBe("Tavily");
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("联网检索 2 条");
     expect(chain.querySelector(".chat-sources-button")).toBeNull();
     const rows = openSources(deps.messages);
     expect(rows).toHaveLength(2);
@@ -177,7 +177,6 @@ describe("统一思维链状态条（联网检索与步骤时间线）", () => {
     expect(rows).toHaveLength(3);
     expect(rows[2].querySelector(".chat-search-source-title")!.textContent).toBe("第三条");
     expect(rows[2].querySelector(".chat-search-source-host")!.textContent).toBe("c.example.com");
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("联网检索 3 条");
     deps.messages.querySelector<HTMLElement>(".chat-sources-mask")!.click();
   });
 
@@ -191,7 +190,7 @@ describe("统一思维链状态条（联网检索与步骤时间线）", () => {
     expect(step.classList.contains("is-failed")).toBe(true);
     expect(step.querySelector(".chat-thought-step-meta")!.textContent).toBe("搜索失败");
     expect(deps.messages.querySelector(".chat-sources-button")).toBeNull();
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("搜索失败");
+    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toMatch(/^已用 \d+ 秒$/);
   });
 
   it("来源行点击：新标签打开来源 URL", async () => {
@@ -222,7 +221,7 @@ describe("统一思维链状态条（联网检索与步骤时间线）", () => {
     deps.messages.querySelector<HTMLElement>(".chat-sources-mask")!.click();
   });
 
-  it("流式期默认展开可随时点击收起，完成后自动折叠为单行摘要", async () => {
+  it("流式期默认折叠，用户手动展开后后续工具和回答不会强制收起", async () => {
     const { deps, runtime } = await makeRuntime();
     feed(runtime, { type: "tool-status", status: "searching", query: "q1" });
     feed(runtime, { type: "tool-status", status: "done", query: "q1", resultCount: 2, platform: "Tavily", sources: SOURCES });
@@ -231,25 +230,23 @@ describe("统一思维链状态条（联网检索与步骤时间线）", () => {
     const head = chain.querySelector<HTMLElement>(".chat-thought-chain-head")!;
     expect(head.tagName).toBe("BUTTON");
     expect(head.getAttribute("type")).toBe("button");
-    expect(head.getAttribute("aria-expanded")).toBe("true");
-    expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(false);
-
-    head.click();
-    expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
     expect(head.getAttribute("aria-expanded")).toBe("false");
-    feed(runtime, { type: "tool-status", status: "searching", query: "q2" });
     expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
 
     head.click();
     expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(false);
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    feed(runtime, { type: "tool-status", status: "searching", query: "q2" });
+    expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(false);
+
     feed(runtime, { type: "tool-status", status: "done", query: "q2", resultCount: 1, sources: [SOURCES[0]] });
     feed(runtime, { type: "token", data: "总结回答" });
     feed(runtime, { type: "done" });
-    expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
-    expect(head.getAttribute("aria-expanded")).toBe("false");
+    expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(false);
+    expect(head.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("新回合不继承上一回合的手动折叠态：默认回到流式展开态", async () => {
+  it("新回合默认折叠，不继承上一回合的手动展开态", async () => {
     const { deps, runtime } = await makeRuntime();
     feed(runtime, { type: "tool-status", status: "searching", query: "q1" });
     deps.messages.querySelector<HTMLElement>(".chat-thought-chain-head")!.click();
@@ -258,8 +255,8 @@ describe("统一思维链状态条（联网检索与步骤时间线）", () => {
 
     const chains = deps.messages.querySelectorAll<HTMLElement>(".chat-thought-chain");
     expect(chains).toHaveLength(2);
-    expect(chains[0].classList.contains("chat-thought-chain-collapsed")).toBe(true);
-    expect(chains[1].classList.contains("chat-thought-chain-collapsed")).toBe(false);
+    expect(chains[0].classList.contains("chat-thought-chain-collapsed")).toBe(false);
+    expect(chains[1].classList.contains("chat-thought-chain-collapsed")).toBe(true);
   });
 
   it("stream-reset：清空本回合思维链状态条（整体重放含重新搜索）", async () => {
@@ -284,7 +281,7 @@ describe("统一思维链状态条（联网检索与步骤时间线）", () => {
 });
 
 describe("完整思维链全流程（读取字幕 → 采样关键帧 → 联网检索 → 深度思考 → 单行摘要）", () => {
-  it("按时间线顺序收口四个阶段，完成后自动折叠为包含耗时与参考字幕数的单行摘要", async () => {
+  it("按时间线顺序收口四个阶段，完成后自动折叠为仅含耗时的单行摘要", async () => {
     const nowSpy = vi.spyOn(Date, "now");
     try {
       nowSpy.mockReturnValue(2_000_000);
@@ -292,7 +289,7 @@ describe("完整思维链全流程（读取字幕 → 采样关键帧 → 联网
 
       feed(runtime, { type: "tool-status", status: "searching", tool: "read_subtitles", query: "检索相关字幕", callId: "sub-1" });
       const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
-      expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("读取字幕 · 检索相关字幕…");
+      expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("已用 0 秒");
 
       feed(runtime, { type: "tool-status", status: "done", tool: "read_subtitles", query: "检索相关字幕", callId: "sub-1", resultCount: 4 });
       feed(runtime, { type: "tool-status", status: "searching", tool: "capture_video_frame_at_time", query: "04:12", callId: "frame-1", targetTime: 252 });
@@ -323,9 +320,7 @@ describe("完整思维链全流程（读取字幕 → 采样关键帧 → 联网
         "thinking"
       ]);
       expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
-      expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe(
-        "已思考 4.2s · 采样 1 张画面 · 已联网检索 · 参考 3 处字幕"
-      );
+      expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("用时 4.2 秒");
       expect(deps.messages.querySelectorAll(".chat-msg-actions .chat-source-badge")).toHaveLength(2);
       expect(deps.messages.querySelectorAll(".chat-timestamp-link")).toHaveLength(3);
     } finally {
@@ -425,7 +420,7 @@ describe("统一思维链内工具与思考共存", () => {
     expect(chains[0].querySelector(".chat-thought-step[data-step-kind='thinking']")).toBeTruthy();
   });
 
-  it("思考 → 搜索 → 继续思考：触发搜索即结算并自动收起上一段思考，搜后思考在搜索下方新开一段且仅计入思考耗时", async () => {
+  it("思考 → 搜索 → 继续思考：触发搜索即结算并自动收起上一段思考，总耗时包含搜索且各段思考单独计时", async () => {
     const nowSpy = vi.spyOn(Date, "now");
     try {
       nowSpy.mockReturnValue(1_000_000);
@@ -464,14 +459,14 @@ describe("统一思维链内工具与思考共存", () => {
       feed(runtime, { type: "done" });
 
       expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
-      expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("已思考 6.0s · 已联网检索");
+      expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("用时 16 秒");
       expect(steps[0].querySelector(".chat-thinking-text")!.textContent).toBe("第一段思考：先搜财报");
       expect(steps[2].querySelector(".chat-thinking-text")!.textContent).toBe("第二段思考：整合结果");
       expect(steps[2].querySelector(".chat-thought-step-meta")!.textContent).toBe("3.5s");
 
       chain.querySelector<HTMLButtonElement>(".chat-thought-chain-head")!.click();
       expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(false);
-      expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("已思考 6.0s · 联网检索 2 条");
+      expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("用时 16 秒");
       expect(deps.messages.querySelector(".chat-msg-actions .chat-sources-button")).toBeTruthy();
       expect(steps[0].classList.contains("is-step-collapsed")).toBe(true);
       expect(steps[1].querySelector(".chat-search-source-row")).toBeNull();
@@ -539,7 +534,7 @@ describe("统一思维链内工具与思考共存", () => {
 });
 
 describe("搜索终态、播报与键盘可用性", () => {
-  it("done：头部累计数与步骤本次数各自计量，独立状态区只播报一次，重复事件不重复累计", async () => {
+  it("done：步骤显示来源数，独立状态区只播报一次，重复事件不重复累计", async () => {
     const { deps, runtime } = await makeRuntime();
     feed(runtime, { type: "tool-status", status: "searching", query: "q1", callId: "call-1" });
     feed(runtime, { type: "tool-status", status: "done", query: "q1", callId: "call-1", resultCount: 2, sources: SOURCES });
@@ -547,7 +542,6 @@ describe("搜索终态、播报与键盘可用性", () => {
     const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
     const announcer = chain.querySelector<HTMLElement>(".chat-search-announcer")!;
     expect(chain.dataset.status).toBe("done");
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("联网检索 2 条");
     expect(chain.querySelector(".chat-thought-step-title")!.textContent).toBe("搜索 2 个网页");
     expect(chain.querySelector(".chat-thought-step-meta")!.textContent).toBe("");
     expect(announcer.getAttribute("role")).toBe("status");
@@ -572,7 +566,7 @@ describe("搜索终态、播报与键盘可用性", () => {
 
     const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
     expect(chain.dataset.status).toBe("cancelled");
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("已取消");
+    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toMatch(/^已用 \d+ 秒$/);
     expect(chain.querySelector(".chat-thought-step")!.classList.contains("is-cancelled")).toBe(true);
     expect(chain.querySelector(".is-running")).toBeNull();
     expect(chain.textContent).not.toContain("搜索中…");
@@ -622,11 +616,11 @@ describe("搜索终态、播报与键盘可用性", () => {
   });
 
   it.each([
-    ["finish", "cancelled", "已取消"],
-    ["stop", "cancelled", "已停止"],
-    ["fail", "failed", "搜索失败"],
-    ["discard", "cancelled", "已取消"]
-  ] as const)("%s 统一收口在途搜索，终态后迟到事件不重开", async (terminal, status, summaryText) => {
+    ["finish", "cancelled"],
+    ["stop", "cancelled"],
+    ["fail", "failed"],
+    ["discard", "cancelled"]
+  ] as const)("%s 统一收口在途搜索，终态后迟到事件不重开", async (terminal, status) => {
     const deps = makeDeps();
     const runtime = createChatRuntime(deps);
     const turn = runtime.messageArea.appendAssistantMessage({ source: "live" });
@@ -639,7 +633,7 @@ describe("搜索终态、播报与键盘可用性", () => {
 
     const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
     expect(chain.dataset.status).toBe(status);
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe(summaryText);
+    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toMatch(/^用时 \d+(?:\.\d)? 秒$/);
     expect(chain.querySelector(".is-running")).toBeNull();
     expect(chain.textContent).not.toContain("搜索中…");
     expect(chain.querySelector(".chat-search-announcer")!.textContent).toBe(status === "failed" ? "搜索失败" : "搜索已取消");
@@ -735,7 +729,7 @@ describe("历史视频帧工具可见闭环", () => {
     const { deps, runtime } = await makeRuntime("看看 12 秒附近");
     feed(runtime, searching());
     const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("采样关键帧 · 00:12 附近…");
+    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toMatch(/^已用 \d+ 秒$/);
     expect(chain.querySelector(".chat-thought-step-detail")!.textContent).toBe("00:12 附近");
     expect(chain.querySelector(".is-running")).not.toBeNull();
 
@@ -751,11 +745,11 @@ describe("历史视频帧工具可见闭环", () => {
       frames: FRAMES
     });
     expect(chain.dataset.status).toBe("done");
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("采样 3 张画面");
     expect(chain.querySelector(".chat-thought-step-meta")!.textContent).toBe("3 张");
     expect([...chain.querySelectorAll(".chat-video-frame-time")].map((el) => el.textContent)).toEqual(["00:10", "00:12", "00:14"]);
     expect(chain.querySelector(".chat-search-announcer")!.textContent).toBe("已获取 3 张画面");
 
+    chain.querySelector<HTMLButtonElement>(".chat-thought-chain-head")!.click();
     const firstFrame = chain.querySelector<HTMLButtonElement>(".chat-video-frame-item .chat-image-open")!;
     expect(firstFrame.getAttribute("aria-label")).toBe("查看 00:10 的实际画面");
     firstFrame.click();
@@ -810,9 +804,9 @@ describe("历史视频帧工具可见闭环", () => {
     else turn.discard();
     const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
     const expectedStatus = terminal === "fail" ? "failed" : "cancelled";
-    const expectedSummary = terminal === "fail" ? "未取到画面" : terminal === "stop" ? "已停止" : "已取消";
+    const expectedSummary = chain.querySelector(".chat-thought-chain-summary")!.textContent;
     expect(chain.dataset.status).toBe(expectedStatus);
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe(expectedSummary);
+    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toMatch(/^用时 \d+(?:\.\d)? 秒$/);
     expect(chain.querySelector(".is-running")).toBeNull();
 
     turn.applySearchStatus({
@@ -838,7 +832,7 @@ describe("历史视频帧工具可见闭环", () => {
 
     const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
     expect(chain.dataset.status).toBe("cancelled");
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("已取消");
+    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toMatch(/^用时 \d+(?:\.\d)? 秒$/);
     feed(runtime, { type: "tool-status", status: "done", tool: TOOL, query: "0:12", callId: "frame-1", targetTime: 12, frames: FRAMES });
     expect(chain.querySelectorAll(".chat-video-frame-item")).toHaveLength(0);
     expect(chain.dataset.status).toBe("cancelled");
@@ -863,7 +857,6 @@ describe("历史视频帧工具可见闭环", () => {
     expect([...steps[1].querySelectorAll(".chat-video-frame-time")].map((el) => el.textContent)).toEqual(["00:10"]);
     expect(steps[2].querySelector(".chat-thought-step-meta")!.textContent).toBe("2 张，缺失 1 张");
     expect([...steps[2].querySelectorAll(".chat-video-frame-time")].map((el) => el.textContent)).toEqual(["00:12", "00:14"]);
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("采样 3 张画面 · 联网检索 1 条");
     expect(chain.querySelector(".chat-search-announcer")!.textContent).toBe("已获取 2 张画面，缺失 1 张");
   });
 
@@ -880,7 +873,6 @@ describe("历史视频帧工具可见闭环", () => {
     });
     const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
     expect(chain.querySelector(".chat-thought-step-detail")!.textContent).toBe("02:10、08:45、15:40");
-    expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("采样关键帧 · 02:10、08:45、15:40…");
     feed(runtime, {
       type: "tool-status",
       status: "done",

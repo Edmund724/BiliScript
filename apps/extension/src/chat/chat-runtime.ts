@@ -2052,6 +2052,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (thinkingText !== undefined) {
       assistantMsg.thinking = thinkingText;
     }
+    const processElapsedMs = current.assistant.getElapsedMs?.();
+    if (processElapsedMs !== undefined) {
+      assistantMsg.processElapsedMs = processElapsedMs;
+    }
     if (isStopped) {
       assistantMsg.stopped = true;
     }

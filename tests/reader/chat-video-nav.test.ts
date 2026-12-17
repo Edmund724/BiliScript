@@ -54,9 +54,9 @@ describe("Agentic video navigation progress card UI", () => {
 
     const chain = messages.querySelector<HTMLElement>(".chat-thought-chain")!;
     expect(chain).not.toBeNull();
-    expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(false);
+    expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
     expect(chain.dataset.status).toBe("searching");
-    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe("正在检视字幕 · 核心架构…");
+    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toMatch(/^已用 \d+ 秒$/);
 
     const navStep1 = chain.querySelector<HTMLElement>('.chat-thought-step[data-step-kind="video_navigation"]')!;
     expect(navStep1.dataset.navPhase).toBe("transcript");
@@ -90,7 +90,6 @@ describe("Agentic video navigation progress card UI", () => {
       query: "05:10–05:45",
       detail: "05:10–05:45"
     });
-    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe("正在加载画面片段 · 05:10–05:45…");
 
     turn.appendToken("## 架构结论\n\n在 05:10–05:45 展示了**分层架构**。");
     rafQueue.splice(0).forEach((cb) => cb(16));
@@ -108,7 +107,7 @@ describe("Agentic video navigation progress card UI", () => {
 
     expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
     expect(chain.dataset.status).toBe("done");
-    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toContain("已浏览视频 2 步");
+    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toMatch(/^用时 \d+(?:\.\d)? 秒$/);
     expect(turn.node?.querySelector(".chat-msg-assistant-body strong")?.textContent).toBe("分层架构");
     expect(turn.node?.querySelector(".chat-msg-assistant-body")?.textContent).toContain("架构结论");
     expect(turn.node?.querySelector(".chat-msg-assistant-body")?.textContent).not.toContain("正在加载画面片段");
@@ -136,7 +135,7 @@ describe("Agentic video navigation progress card UI", () => {
     expect(navStep.querySelector(".chat-thought-step-title")?.textContent).toBe("已浏览视频内容");
     expect(navStep.querySelector(".chat-thought-step-meta")?.textContent).toBe("已完成");
     expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
-    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toBe("已浏览视频内容");
+    expect(chain.querySelector(".chat-thought-chain-summary")?.textContent).toMatch(/^用时 \d+(?:\.\d)? 秒$/);
     expect(turn.node?.querySelector(".chat-msg-assistant-body")?.textContent).toContain("直接给出最终答案。");
   });
 
@@ -242,7 +241,7 @@ describe("Agentic video navigation progress card UI", () => {
       detail: "05:00–05:30",
       generation: 0
     });
-    expect(messagesEl.querySelector(".chat-thought-chain-summary")?.textContent).toBe("正在加载画面片段 · 05:00–05:30…");
+    expect(messagesEl.querySelector(".chat-thought-chain-summary")?.textContent).toMatch(/^已用 \d+ 秒$/);
 
     emitPortMessage({ type: "reasoning", data: "结合画面确认内容" });
     emitPortMessage({ type: "token", data: "第 5 分钟展示了核心演示。" });

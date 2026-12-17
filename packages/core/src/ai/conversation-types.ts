@@ -50,7 +50,10 @@ export type ChatSessionUserMessage = Omit<UserChatMessage, "parts"> &
     userInput?: string;
     quote?: ChatMessageQuote;
   };
-export type ChatSessionAssistantMessage = Omit<AssistantChatMessage, "parts"> & ChatSessionMessageMeta;
+export type ChatSessionAssistantMessage = Omit<AssistantChatMessage, "parts"> &
+  ChatSessionMessageMeta & {
+    processElapsedMs?: number;
+  };
 export type ChatSessionToolMessage = ToolChatMessage & ChatSessionMessageMeta;
 
 export type ChatSessionMessage =

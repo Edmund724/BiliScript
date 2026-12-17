@@ -190,7 +190,10 @@ internal data class ActiveTaskItem(
     val partialText: String = "",
     val partialThinking: String = "",
     val conversationId: String? = null,
-    val partialToolSteps: List<ChatToolStep> = emptyList()
+    val partialToolSteps: List<ChatToolStep> = emptyList(),
+    val chatNotice: String? = null,
+    val processStartedAtMs: Long? = null,
+    val processElapsedMs: Long? = null
 ) {
     companion object {
         fun fromJson(json: JSONObject): ActiveTaskItem = ActiveTaskItem(
@@ -200,6 +203,9 @@ internal data class ActiveTaskItem(
             partialText = json.optStringOrDefault("partialText", ""),
             partialThinking = json.optStringOrDefault("partialThinking", ""),
             conversationId = json.optNullableString("conversationId"),
+            chatNotice = json.optNullableString("chatNotice"),
+            processStartedAtMs = json.optLong("processStartedAtMs", -1L).takeIf { it >= 0 },
+            processElapsedMs = json.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
             partialToolSteps = ChatToolStep.listFromJsonArray(json.optJSONArray("partialToolSteps"))
         )
 
@@ -641,6 +647,8 @@ internal sealed interface ReaderUiEvent {
         val code: String? = null,
         val toolId: String? = null,
         val toolStatus: String? = null,
+        val processStartedAtMs: Long? = null,
+        val processElapsedMs: Long? = null,
         val toolSources: List<ChatSearchSourceItem> = emptyList()
     ) : ReaderUiEvent
 
@@ -722,6 +730,8 @@ internal sealed interface ReaderUiEvent {
                         clipKey = clipKey,
                         requestId = requestId,
                         conversationId = payload.optStringOrDefault("conversationId", ""),
+                        processStartedAtMs = payload.optLong("processStartedAtMs", -1L).takeIf { it >= 0 },
+                        processElapsedMs = payload.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
                         eventType = stream.optStringOrDefault("type", ""),
                         data = stream.optStringOrDefault("data", ""),
                         toolName = stream.optNullableString("name"),

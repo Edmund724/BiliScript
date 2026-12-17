@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatRuntimePort, ChatPortMessage } from "../../apps/extension/src/chat/chat-runtime.js";
 import { isChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
+import { chatMarkup } from "./chat-markup.js";
 
 vi.mock("../../packages/reader/src/ui/lazy-mermaid.js", () => ({
   hydrateMermaid: vi.fn()
@@ -380,8 +381,8 @@ describe("07 票 token 合帧对拍：token-batch 分批喂入 ≡ 逐 token 喂
     feed(base.runtime, { type: "done" });
     feed(batched.runtime, { type: "done" });
     expect(batchedRun.node.textContent).toBe(baseRun.node.textContent);
-    expect(batchedRun.node.querySelector(".chat-msg-assistant-body")!.innerHTML).toBe(
-      baseRun.node.querySelector(".chat-msg-assistant-body")!.innerHTML
+    expect(chatMarkup(batchedRun.node.querySelector(".chat-msg-assistant-body")!)).toBe(
+      chatMarkup(baseRun.node.querySelector(".chat-msg-assistant-body")!)
     );
   });
 

@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -25,16 +26,20 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
@@ -469,12 +474,14 @@ class MultimodalChatWorkspaceTest {
         assertTrue(copiedText.contains("核心总结"))
         assertFalse(copiedText.contains("## "))
 
-        composeRule.onNodeWithTag("chat_msg_save_note_a-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("chat_msg_more_a-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("chat_msg_save_note_a-1").performClick()
         composeRule.waitForIdle()
         assertTrue(noteDraft.contains("核心总结"))
 
         // Partial text selection dialog -> select exact partial substring -> quote to composer
-        composeRule.onNodeWithTag("chat_msg_partial_select_a-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("chat_msg_more_a-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("chat_msg_partial_select_a-1").performClick()
         composeRule.onNodeWithTag("chat_partial_selection_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_partial_selection_field").performTextInputSelection(TextRange(3, 15))
         composeRule.waitForIdle()
@@ -483,6 +490,46 @@ class MultimodalChatWorkspaceTest {
         assertNotNull(draftState.quote)
         assertEquals(assistantMd.substring(3, 15).trim(), draftState.quote!!.text)
         composeRule.onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
+    }
+
+    @Test
+    fun liveReplyKeepsManualExpansionAndCitationNumbersThroughCompletion() {
+        val first = ChatSearchSourceItem("第一篇", "https://example.com/one")
+        val second = ChatSearchSourceItem("第二篇", "https://example.com/two")
+        val steps = listOf(
+            ChatToolStep("one", "web_search", sources = listOf(first)),
+            ChatToolStep("two", "web_search", sources = listOf(first, second))
+        )
+        val answer = "回看 01:15 的演示。\n\n对照资料 [3] 和 [9]。"
+        val task = ActiveTaskItem(
+            "turn", "chat", partialText = answer, partialThinking = "核对时间",
+            partialToolSteps = steps, progress = "正在生成内容"
+        )
+        val message = ChatMessageRecord(
+            id = assistantMessageId(task.requestId), role = "assistant", content = answer,
+            thinking = task.partialThinking, toolSteps = steps
+        )
+        val jumps = mutableListOf<Double>()
+        val opened = mutableListOf<String>()
+        var input by mutableStateOf(
+            ChatPanelInput(
+                messages = emptyList(), activeConversationTitle = "复习", activeChatTask = task,
+                onJumpToTime = { jumps.add(it) }, onOpenUrl = { opened.add(it) }
+            )
+        )
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                ChatPanel(input)
+            }
+        }
+        composeRule.onAllNodesWithContentDescription("停止生成").assertCountEquals(1)
+        composeRule.onNodeWithText("回看 01:15 的演示。").performFirstLinkClick()
+        assertEquals(listOf(75.0), jumps)
+        composeRule.onNodeWithTag("chat_thought_chain_toggle").performClick()
+        composeRule.runOnIdle { input = input.copy(messages = listOf(message), activeChatTask = null) }
+        composeRule.onNodeWithText("核对时间").assertIsDisplayed()
+        composeRule.onNodeWithText("对照资料 [3] 和 [9]。").performFirstLinkClick()
+        assertEquals(listOf(second.url), opened)
     }
 
     @Test
@@ -558,6 +605,7 @@ class MultimodalChatWorkspaceTest {
         assertEquals(1, costConfirmedCount)
 
         // Edit user message in-place & save and resend
+        composeRule.onNodeWithTag("chat_msg_user_menu_u-edit").performTouchInput { longClick() }
         composeRule.onNodeWithTag("chat_msg_edit_u-edit").performClick()
         composeRule.onNodeWithTag("chat_msg_edit_input_u-edit").performTextClearance()
         composeRule.onNodeWithTag("chat_msg_edit_input_u-edit").performTextInput("修改后的提问")

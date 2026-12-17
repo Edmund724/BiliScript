@@ -147,7 +147,7 @@ describe("回答下方的联网来源", () => {
 
       expect(chain?.classList.contains("chat-thought-chain-collapsed")).toBe(true);
       expect(messages.querySelector(".chat-msg-actions .chat-sources-button")).toBe(button);
-      expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe("已思考 2.0s · 已联网检索 · 已读外链");
+      expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe("用时 2 秒");
 
       const badges = [...(button?.querySelectorAll<HTMLElement>(".chat-source-badge") ?? [])];
       expect(badges).toHaveLength(3);
@@ -164,9 +164,7 @@ describe("回答下方的联网来源", () => {
       messages.querySelector<HTMLElement>(".chat-sources-mask")?.click();
       headBtn?.click();
       expect(chain?.classList.contains("chat-thought-chain-collapsed")).toBe(false);
-      expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe(
-        "已思考 2.0s · 联网检索 4 条 · 已读外链 · Wikipedia Test"
-      );
+      expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe("用时 2 秒");
 
       const steps = [...(chain?.querySelectorAll<HTMLElement>(".chat-thought-step") ?? [])];
       expect(steps.map((s) => s.dataset.stepKind)).toEqual(["thinking", "web_search", "read_external_url"]);
@@ -291,7 +289,7 @@ describe("回答下方的联网来源", () => {
     const chain = messages.querySelector<HTMLElement>(".chat-thought-chain");
     const button = messages.querySelector<HTMLElement>(".chat-msg-actions .chat-sources-button");
     expect(chain?.classList.contains("chat-thought-chain-collapsed")).toBe(true);
-    expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe("思考过程 · 已联网检索 · 已读外链");
+    expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe("");
 
     const badges = [...(button?.querySelectorAll<HTMLElement>(".chat-source-badge") ?? [])];
     expect(badges).toHaveLength(3);
@@ -302,9 +300,7 @@ describe("回答下方的联网来源", () => {
     chain?.querySelector<HTMLButtonElement>(".chat-thought-chain-head")?.click();
     expect(chain?.classList.contains("chat-thought-chain-collapsed")).toBe(false);
     expect(messages.querySelector(".chat-msg-actions .chat-sources-button")).toBe(button);
-    expect(chain?.querySelector(".chat-thought-chain-summary")?.textContent).toBe(
-      "思考过程 · 联网检索 2 条 · 已读外链 · Scaling Laws"
-    );
+    expect(chain?.querySelector('[data-step-kind="read_external_url"] .chat-thought-step-detail')?.textContent).toBe("Scaling Laws");
 
     const steps = [...(chain?.querySelectorAll<HTMLElement>(".chat-thought-step") ?? [])];
     expect(steps.map((s) => s.dataset.stepKind)).toEqual(["thinking", "web_search", "read_external_url", "thinking"]);

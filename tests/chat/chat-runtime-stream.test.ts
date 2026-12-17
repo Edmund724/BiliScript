@@ -501,7 +501,7 @@ describe("token 流式渲染（协议驱动）", () => {
 });
 
 describe("reasoning / thinking 展示", () => {
-  it("reasoning 创建思维链思考步骤（深度思考中…）并流式累加；首个 token 渲染时折叠为单行摘要", async () => {
+  it("reasoning 创建思考步骤并流式累加，首个 token 渲染时定格用时", async () => {
     const { deps, runtime } = await makeRuntime();
     const node = assistantNode(deps);
     const raf = holdRaf();
@@ -509,7 +509,7 @@ describe("reasoning / thinking 展示", () => {
     feed(runtime, { type: "reasoning", data: "先想" });
     const thinking = node.querySelector<HTMLElement>(".chat-thinking")!;
     expect(thinking).toBeTruthy();
-    expect(thinking.querySelector(".chat-thinking-label")?.textContent).toBe("深度思考中…");
+    expect(thinking.querySelector(".chat-thinking-label")?.textContent).toMatch(/^已用 \d+ 秒$/);
     runRafFrames(raf);
     expect(thinking.querySelector(".chat-thinking-text")?.textContent).toBe("先想");
 
@@ -523,13 +523,13 @@ describe("reasoning / thinking 展示", () => {
     expect(folded).toBeTruthy();
     expect(folded.classList.contains("chat-thinking-collapsible")).toBe(true);
     expect(folded.classList.contains("chat-thinking-collapsed")).toBe(true);
-    expect(folded.querySelector(".chat-thinking-label")?.textContent).toMatch(/^已思考 \d+\.\ds$/);
-    expect(folded.querySelector(".chat-thinking-duration-num")?.textContent).toMatch(/^\d+\.\d$/);
+    expect(folded.querySelector(".chat-thinking-label")?.textContent).toMatch(/^用时 \d+(?:\.\d)? 秒$/);
+    expect(folded.querySelector(".chat-thinking-duration-num")?.textContent).toMatch(/^\d+(?:\.\d)?$/);
     expect(folded.querySelector(".chat-thinking-text")?.textContent).toBe("先想再想");
     expect(node.textContent).toContain("正文");
   });
 
-  it("流式期间默认展开且随时可手动折叠；正文首帧后自动折叠为单行摘要并支持展开回看", async () => {
+  it("流式期间默认折叠，展开状态跨正文首帧保持，可手动收起", async () => {
     const { deps, runtime } = await makeRuntime();
     const node = assistantNode(deps);
     const raf = holdRaf();
@@ -538,22 +538,17 @@ describe("reasoning / thinking 展示", () => {
     const thinking = node.querySelector<HTMLElement>(".chat-thinking")!;
     const thinkingBtn = thinking.querySelector<HTMLButtonElement>(".chat-thinking-label")!;
     expect(thinkingBtn.disabled).toBe(false);
-    expect(thinkingBtn.getAttribute("aria-expanded")).toBe("true");
-    expect(thinking.classList.contains("chat-thinking-collapsed")).toBe(false);
-    thinkingBtn.click();
-    expect(thinking.classList.contains("chat-thinking-collapsed")).toBe(true);
     expect(thinkingBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(thinking.classList.contains("chat-thinking-collapsed")).toBe(true);
     thinkingBtn.click();
     expect(thinking.classList.contains("chat-thinking-collapsed")).toBe(false);
-    expect(thinkingBtn.textContent).toBe("深度思考中…");
+    expect(thinkingBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(thinkingBtn.textContent).toMatch(/^已用 \d+ 秒$/);
 
     feed(runtime, { type: "token", data: "正文" });
     runRafFrames(raf);
-    expect(thinking.classList.contains("chat-thinking-collapsed")).toBe(true);
-    expect(thinkingBtn.disabled).toBe(false);
-    expect(thinkingBtn.getAttribute("aria-expanded")).toBe("false");
-    thinkingBtn.click();
     expect(thinking.classList.contains("chat-thinking-collapsed")).toBe(false);
+    expect(thinkingBtn.disabled).toBe(false);
     expect(thinkingBtn.getAttribute("aria-expanded")).toBe("true");
     expect(thinking.querySelector(".chat-thinking-text")?.textContent).toBe("想了很多");
     thinking.querySelector<HTMLElement>(".chat-thinking-text")!.click();
@@ -583,10 +578,13 @@ describe("reasoning / thinking 展示", () => {
       runRafFrames(raf);
 
       const folded = node.querySelector<HTMLElement>(".chat-thinking")!;
-      expect(folded.querySelector(".chat-thinking-label")?.textContent).toBe("已思考 3.2s");
+      expect(folded.querySelector(".chat-thinking-label")?.textContent).toBe("用时 3.2 秒");
       const numEl = folded.querySelector<HTMLElement>(".chat-thinking-duration-num")!;
       expect(numEl).toBeTruthy();
       expect(numEl.textContent).toBe("3.2");
+      nowSpy.mockReturnValue(1_006_000);
+      feed(runtime, { type: "done" });
+      expect(chatSessionState.chatHistory[1]).toMatchObject({ processElapsedMs: 3200 });
     } finally {
       nowSpy.mockRestore();
     }
@@ -639,8 +637,8 @@ describe("reasoning / thinking 展示", () => {
     expect(node1Chain).toBeTruthy();
     expect(node1Chain.classList.contains("chat-thinking-collapsed")).toBe(true);
     expect(node1Chain.querySelectorAll(".chat-thought-step[data-step-kind='thinking']")).toHaveLength(2);
-    expect(node1Chain.querySelector(".chat-thinking-label")?.textContent).toMatch(/^已思考 \d+\.\ds$/);
-    expect(node1Chain.querySelector(".chat-thinking-duration-num")?.textContent).toMatch(/^\d+\.\d$/);
+    expect(node1Chain.querySelector(".chat-thinking-label")?.textContent).toMatch(/^用时 \d+(?:\.\d)? 秒$/);
+    expect(node1Chain.querySelector(".chat-thinking-duration-num")?.textContent).toMatch(/^\d+(?:\.\d)?$/);
 
     deps.input.value = "问题二";
     await runtime.sendTurn(deps.input.value);
@@ -1918,7 +1916,7 @@ describe("历史截帧的回合生命周期与慢响应守卫", () => {
     expect(lateSession.port.postMessage).not.toHaveBeenCalled();
   });
 
-  it("思考过程中断 stop() 清理开始时间并启用按钮 aria-expanded=true；跨视频 pinned 会话关闭截帧工具", async () => {
+  it("思考过程中断 stop() 清理开始时间并启用按钮 aria-expanded=false；跨视频 pinned 会话关闭截帧工具", async () => {
     chatSessionStateForTests.currentContextKey = "video:BV1pinned|1";
     chatSessionStateForTests.liveContextKey = "video:BV1other|1";
     const deps = makeDeps();
@@ -1932,7 +1930,7 @@ describe("历史截帧的回合生命周期与慢响应守卫", () => {
 
     const labelBtn = deps.messages.querySelector<HTMLButtonElement>(".chat-thinking-label")!;
     expect(labelBtn.disabled).toBe(false);
-    expect(labelBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(labelBtn.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("sendTurn({ preserveInputDraft: true })：不读取也不清空输入框草稿与图片，错误时也不回填进空输入框", async () => {

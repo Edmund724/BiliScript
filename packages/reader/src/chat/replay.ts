@@ -106,6 +106,9 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
         if (searchTurn) {
           streamTurn.attachSearchTimelineCard(searchTurn);
         }
+        if (message.processElapsedMs !== undefined) {
+          streamTurn.restoreElapsedMs?.(message.processElapsedMs);
+        }
       }
       if (performance.now() >= deadline) {
         await yieldToActiveMainThread();

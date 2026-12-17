@@ -694,7 +694,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     const content = resolveNodeDocument(node).createElement("div");
     content.className = "chat-msg-assistant-body markdown-body";
     content.innerHTML = renderMarkdownStripped(cleanedRaw, CHAT_MARKDOWN_OPTIONS);
-    const citedSubtitleCount = linkifyAssistantTimestamps(content, deps.getTimestampNavDeps());
+    linkifyAssistantTimestamps(content, deps.getTimestampNavDeps());
     const hasSpeakableContent = Boolean(content.textContent?.trim() || content.querySelector("pre, img[alt]"));
     hydrateMarkdownContent(content);
     if (sources.length) {
@@ -703,7 +703,6 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
 
     const chainRoot = deps.thoughtChain.applyTerminalThinkingFallback(node, {
       mode: "message",
-      citedSubtitleCount,
       ...(thinking !== undefined ? { thinking } : {})
     });
 
