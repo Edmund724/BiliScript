@@ -1,0 +1,163 @@
+import { receiverFingerprint } from "../credential-transfer/protocol.js";
+import { encryptSelected, listTransferRows, type TransferRow } from "../credential-transfer/providers.js";
+import { drawTransferQr } from "../credential-transfer/qr.js";
+import { CREDENTIAL_TRANSFER_PATH } from "../shared/messaging-protocol.js";
+import { syncPermissionGrantAppearance } from "./permission-grant.js";
+
+const groups = {
+  ai: "AI 模型",
+  asr: "语音转写",
+  search: "联网搜索",
+  translation: "字幕翻译",
+  live: "实时伴看"
+} satisfies Record<TransferRow["kind"], string>;
+
+function element<T extends HTMLElement>(selector: string): T {
+  const node = document.querySelector<T>(selector);
+  if (!node) throw new Error("凭据迁移页加载不完整，请重新打开页面。");
+  return node;
+}
+
+function renderRows(rows: TransferRow[]) {
+  const choices = new Map<HTMLInputElement, TransferRow>();
+  const container = element("#groups");
+  for (const [kind, title] of Object.entries(groups)) {
+    const items = rows.filter(row => row.kind === kind);
+    if (!items.length) continue;
+    const group = document.createElement("section");
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+    group.append(heading);
+    for (const row of items) {
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.autocomplete = "off";
+      box.disabled = !!row.reason;
+      const text = document.createElement("span");
+      text.textContent = row.name;
+      const detail = document.createElement("small");
+      detail.textContent = row.reason || row.baseUrl;
+      text.append(detail);
+      label.append(box, text);
+      group.append(label);
+      if (!box.disabled) choices.set(box, row);
+    }
+    container.append(group);
+  }
+  return choices;
+}
+
+async function mount() {
+  syncPermissionGrantAppearance();
+  const status = element("#status");
+  const count = element("#count");
+  const all = element<HTMLButtonElement>("#all");
+  const code = element<HTMLTextAreaElement>("#code");
+  const fingerprint = element<HTMLOutputElement>("#fingerprint");
+  const confirmed = element<HTMLInputElement>("#confirmed");
+  const generate = element<HTMLButtonElement>("#generate");
+  const result = element("#result");
+  const canvas = element<HTMLCanvasElement>("canvas");
+
+  const rows = await listTransferRows().catch(() => null);
+  if (!rows) {
+    status.textContent = "读取平台失败，请刷新页面后重试。";
+    return;
+  }
+  const choices = renderRows(rows);
+  if (!choices.size) {
+    status.textContent = "没有可迁移的凭据，请先在扩展设置中保存 API Key。";
+    return;
+  }
+  let revision = 0;
+  let digest = "";
+  let pending = false;
+
+  function selected() {
+    return Array.from(choices).filter(([box]) => box.checked).map(([, row]) => row);
+  }
+
+  function update() {
+    const size = selected().length;
+    count.textContent = "已选 " + size + " 项";
+    all.textContent = size === choices.size ? "取消全选" : "全选";
+    all.disabled = false;
+    confirmed.disabled = !digest;
+    generate.disabled = pending || !size || !digest || !confirmed.checked;
+    generate.setAttribute("aria-busy", String(pending));
+  }
+
+  function invalidate() {
+    revision++;
+    result.hidden = true;
+    canvas.width = 0;
+    status.textContent = "";
+    update();
+  }
+
+  async function verify() {
+    digest = "";
+    confirmed.checked = false;
+    fingerprint.value = "";
+    invalidate();
+    const input = code.value;
+    if (!input.trim()) return;
+    try {
+      const value = await receiverFingerprint(input);
+      if (input !== code.value) return;
+      digest = value;
+      fingerprint.value = "接收码指纹 " + value;
+      update();
+    } catch (error) {
+      if (input === code.value) {
+        status.textContent = error instanceof Error ? error.message : "请重新输入完整接收码。";
+      }
+    }
+  }
+
+  function clear() {
+    code.value = "";
+    void verify();
+  }
+
+  element("#groups").addEventListener("change", invalidate);
+  all.addEventListener("click", event => {
+    if (!event.isTrusted) return;
+    const check = selected().length !== choices.size;
+    for (const box of choices.keys()) box.checked = check;
+    invalidate();
+  });
+  code.addEventListener("input", () => void verify());
+  confirmed.addEventListener("change", invalidate);
+  generate.addEventListener("click", async event => {
+    if (!event.isTrusted || generate.disabled) return;
+    pending = true;
+    invalidate();
+    const request = revision;
+    try {
+      const text = await encryptSelected(selected(), code.value, digest);
+      if (revision !== request) return;
+      drawTransferQr(canvas, text);
+      result.hidden = false;
+      result.scrollIntoView({ block: "nearest" });
+    } catch (error) {
+      if (revision === request) {
+        status.textContent = error instanceof Error ? error.message : "无法生成二维码，请重试。";
+      }
+    } finally {
+      pending = false;
+      update();
+    }
+  });
+  element("#clear").addEventListener("click", () => {
+    clear();
+    code.focus();
+  });
+  window.addEventListener("pagehide", clear);
+  clear();
+}
+
+if (window.top === window && !window.opener && location.href === chrome.runtime.getURL(CREDENTIAL_TRANSFER_PATH)) {
+  void mount();
+}

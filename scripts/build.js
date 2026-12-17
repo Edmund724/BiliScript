@@ -40,6 +40,7 @@ const distDir = path.join(root, distDirName);
 const jsEntries = [
   "entry/background.ts",
   "entry/permission-grant.ts",
+  "entry/credential-transfer.ts",
 ];
 
 const cssEntries = [path.join(extensionRoot, "entry/styles"), path.join(root, "packages/reader/src/styles")]
@@ -54,6 +55,7 @@ const copyFiles = [
   "onboarding.html",
   "entry/offscreen.html",
   "entry/permission-grant.html",
+  "entry/credential-transfer.html",
   ...(targetPlatform === "chromium" ? ["side-panel.html", "entry/widget-sandbox.html"] : []),
   "entry/theme-init.js",
 ];

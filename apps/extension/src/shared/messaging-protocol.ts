@@ -1068,8 +1068,10 @@ export type GetDebugLogGateResponse =
   | { ok: true; enabled: boolean }
   | { ok: false; error?: string };
 
+export const CREDENTIAL_TRANSFER_PATH = "entry/credential-transfer.html";
+export type OpenCredentialTransferMessage = { type: "open-credential-transfer" };
 export type OpenOnboardingMessage = { type: "open-onboarding" };
-export type OpenOnboardingResponse = { ok: true } | { ok: false; error?: string };
+export type OpenSettingsPageResponse = { ok: true } | { ok: false; error?: string };
 
 export type CheckUpdateMessage = { type: "check-update" };
 export type CheckUpdateResponse =
@@ -1316,6 +1318,7 @@ export type BackgroundMessage =
   | OffscreenRequestCloseMessage
   | GetDebugLogGateMessage
   | OpenOnboardingMessage
+  | OpenCredentialTransferMessage
   | CheckUpdateMessage
   | PermissionGrantResultMessage
   | YoutubePageSnapshotMessage
@@ -1949,9 +1952,12 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   >({
     reply: "async"
   }),
+  "open-credential-transfer": registerBackgroundMessage<OpenCredentialTransferMessage, OpenSettingsPageResponse>({
+    reply: "async"
+  }),
   "open-onboarding": registerBackgroundMessage<
     OpenOnboardingMessage,
-    OpenOnboardingResponse
+    OpenSettingsPageResponse
   >({
     reply: "async"
   }),
