@@ -1,6 +1,7 @@
 import { INDEX_TRANSLATE_PROVIDER_ID, SILICONFLOW_TRANSLATE_PROVIDER_ID } from "@biliscript/core/ai/subtitle-translate-config";
 import { isBuiltinOfflineAsrProvider, isDeepSeekAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
-import { decodeTencentCredentials, hasValidTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
+import { hasValidTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
+import { isSafeTransferMetadata, isTransferText, transferSecrets } from "@biliscript/core/settings/credential-transfer";
 import { isAiProtocol } from "@biliscript/core/settings/ai-protocol";
 import { isRecord } from "@biliscript/core/shared/record";
 import type { AndroidSettingsCommands, TransferEntry } from "../settings-contract";
@@ -19,36 +20,31 @@ function invalid(): never {
   throw new Error("凭据包无效，请在电脑上重新选择平台并生成二维码。");
 }
 
-function cleanText(value: unknown): value is string {
-  return typeof value === "string" && value !== "" && value.trim() === value &&
-    !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(value);
-}
-
 function parseEntry(raw: unknown): { kind: TransferEntry["kind"]; row: Provider } {
   if (!isRecord(raw)) return invalid();
   const { kind, id, presetId, name, baseUrl, enabled, apiKey } = raw;
   if (kind !== "translation" && kind !== "ai" && kind !== "asr" && kind !== "search") return invalid();
-  if (!cleanText(apiKey) || Object.keys(raw).some(key => !fields[kind].includes(key))) return invalid();
+  if (!isTransferText(apiKey) || Object.keys(raw).some(key => !fields[kind].includes(key))) return invalid();
   if (kind === "translation") {
     const preset = listPresets("ai").find(item => item.id === SILICONFLOW_TRANSLATE_PROVIDER_ID);
     if (!preset) return invalid();
     return { kind, row: normalize("ai", { ...preset, apiKey }, []) };
   }
-  if (!cleanText(id) || reserved.has(id) || !cleanText(presetId) || reserved.has(presetId) ||
-      !cleanText(name) || typeof enabled !== "boolean" || !cleanText(baseUrl) ||
+  if (!isTransferText(id) || reserved.has(id) || !isTransferText(presetId) || reserved.has(presetId) ||
+      !isTransferText(name) || typeof enabled !== "boolean" || !isTransferText(baseUrl) ||
       !/^https:\/\/[^/@]+(?:\/|$)/.test(baseUrl) || /[\\?#\s]/.test(baseUrl)) return invalid();
   const input = { id, presetId, name, baseUrl, enabled, apiKey };
   if (kind === "ai") {
     const { protocol, models, requiresKey } = raw;
-    if (!isAiProtocol(protocol) || !Array.isArray(models) || !models.every(cleanText) ||
+    if (!isAiProtocol(protocol) || !Array.isArray(models) || !models.every(isTransferText) ||
         typeof requiresKey !== "boolean") return invalid();
     return { kind, row: normalize(kind, { ...input, protocol, models, requiresKey }, []) };
   }
   const { type, model, supportsTimestamps } = raw;
-  if (!cleanText(type)) return invalid();
+  if (!isTransferText(type)) return invalid();
   if (kind === "search") return { kind, row: normalize(kind, { ...input, type }, []) };
   if (isBuiltinOfflineAsrProvider(raw) || isDeepSeekAsrProvider(raw) ||
-      (model !== "" && !cleanText(model)) || typeof supportsTimestamps !== "boolean" ||
+      (model !== "" && !isTransferText(model)) || typeof supportsTimestamps !== "boolean" ||
       (type === "tencent-asr" && !hasValidTencentCredentials(apiKey))) return invalid();
   const row = normalize(kind, { ...input, type, model, supportsTimestamps }, []);
   if (row.type !== type || row.apiKey !== apiKey) return invalid();
@@ -69,16 +65,11 @@ function candidates(text: string, config: Providers): Candidate[] {
         !data.entries.length) return invalid();
     const seen = new Set<string>();
     const entries = data.entries.map(parseEntry);
-    const secrets = entries.flatMap(({ row }) => {
-      if (row.type !== "tencent-asr") return [row.apiKey];
-      const { secretId, secretKey } = decodeTencentCredentials(row.apiKey);
-      return [secretId, secretKey];
-    });
+    const secrets = entries.flatMap(({ row }) => transferSecrets(row.apiKey));
     return entries.map(({ kind, row }, index): Candidate => {
       const family = kind === "translation" ? "ai" : kind;
       const { id, name, baseUrl } = row;
-      const metadata = [id, name, baseUrl, row.presetId, row.model ?? "", ...row.models ?? []];
-      if (metadata.some(field => secrets.some(secret => field.includes(secret)))) return invalid();
+      if (!isSafeTransferMetadata(row, secrets)) return invalid();
       const identity = family + ":" + id;
       if (seen.has(identity)) return invalid();
       seen.add(identity);
