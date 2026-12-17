@@ -331,7 +331,7 @@ describe("AI 对话工作区视觉层级、分层禁用、同心圆角与排版�
       /\.chat-video-frame-time\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/s
     );
     expect(css).toMatch(
-      /\.chat-thought-source-badge\s*\{[^}]*letter-spacing:\s*0\.04em;[^}]*text-transform:\s*uppercase;/s
+      /\.chat-source-badge\s*\{[^}]*letter-spacing:\s*0\.04em;[^}]*text-transform:\s*uppercase;/s
     );
     expect(css).toMatch(
       /\.chat-hero-title\s*\{[^}]*letter-spacing:\s*-0\.015em;[^}]*text-wrap:\s*balance;/s
