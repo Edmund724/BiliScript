@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.me.WatchHistoryScreen
+import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSecondaryButton
@@ -57,7 +57,7 @@ internal fun QuickCompanionContent(
     }
 
     val colors = BiliScriptTheme.colors
-    LazyColumn(
+    BiliLazyColumn(
         modifier = Modifier.fillMaxWidth().testTag("quick_companion_choices"),
         contentPadding = PaddingValues(BiliScriptTheme.pageGutter),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)

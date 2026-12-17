@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -34,6 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.SlashSkillItem
+import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -258,7 +257,7 @@ private fun SlashSkillEditorDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .biliVerticalScroll(),
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
             ) {
                 SettingsTextField(

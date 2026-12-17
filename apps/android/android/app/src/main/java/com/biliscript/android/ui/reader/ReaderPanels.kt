@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -22,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.VideoPageItem
+import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -77,7 +77,8 @@ internal fun MultiPagePickerDialog(
             }
         },
         text = {
-            LazyColumn(
+            BiliLazyColumn(
+                compact = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 320.dp),

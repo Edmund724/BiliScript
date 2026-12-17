@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Description
@@ -77,6 +76,7 @@ import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.SettingsRoute
+import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -346,7 +346,7 @@ internal fun SettingsScreen(
         Column(
             modifier = paneModifier
                 .fillMaxHeight()
-                .verticalScroll(scrollState)
+                .biliVerticalScroll(scrollState)
                 .navigationBarsPadding()
                 .padding(
                     start = BiliScriptTheme.pageGutter,
@@ -624,7 +624,7 @@ private fun SettingsRootView(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
+            .biliVerticalScroll(scrollState)
             .navigationBarsPadding()
             .padding(
                 start = BiliScriptTheme.pageGutter,
@@ -669,7 +669,7 @@ private fun SettingsMasterRail(
     Column(
         modifier = modifier
             .background(colors.card)
-            .verticalScroll(rememberScrollState())
+            .biliVerticalScroll()
             .navigationBarsPadding()
             .padding(BiliScriptSpacing.item),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)

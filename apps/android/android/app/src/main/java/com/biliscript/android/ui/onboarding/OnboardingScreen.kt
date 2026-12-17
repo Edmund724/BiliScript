@@ -24,9 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -58,6 +56,7 @@ import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.AccountStatusCard
 import com.biliscript.android.ui.settings.SettingsSection
+import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -191,7 +190,7 @@ internal fun OnboardingScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .biliVerticalScroll()
                         .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.item),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
                 ) {

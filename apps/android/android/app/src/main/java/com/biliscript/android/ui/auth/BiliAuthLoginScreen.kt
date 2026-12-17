@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -80,6 +79,7 @@ import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.findActivity
+import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -423,7 +423,7 @@ internal fun BiliAuthLoginContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(scrollState)
+                .biliVerticalScroll(scrollState)
                 .navigationBarsPadding()
                 .padding(
                     start = BiliScriptTheme.pageGutter,

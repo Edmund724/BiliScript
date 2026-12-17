@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -111,6 +108,7 @@ import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.settings.SEGMENTATION_STRATEGY_OPTIONS
 import com.biliscript.android.ui.settings.SettingsOption
 import com.biliscript.android.ui.settings.TARGET_LANG_OPTIONS
+import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -931,7 +929,7 @@ internal fun SubtitlePanel(
             val hasSelection = !isStreamingPreview && selectedIndices.isNotEmpty()
             val listBottomPadding = if (hasSelection) 132.dp else BiliScriptSpacing.group
 
-            LazyColumn(
+            BiliLazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
@@ -1489,7 +1487,8 @@ private fun SingleChoicePickerDialog(
             )
         },
         text = {
-            LazyColumn(
+            BiliLazyColumn(
+                compact = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 320.dp),

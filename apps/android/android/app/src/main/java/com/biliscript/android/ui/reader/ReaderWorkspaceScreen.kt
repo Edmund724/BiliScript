@@ -5,9 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -92,6 +90,7 @@ import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.findActivity
 import com.biliscript.android.ui.richmedia.RichMediaSandboxEngine
 import com.biliscript.android.ui.share.CompanionInlineHandleWidth
+import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -1266,7 +1265,7 @@ private fun UltraShortMergedHeaderBar(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
+                    .biliHorizontalScroll(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {

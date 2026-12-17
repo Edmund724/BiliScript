@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
@@ -59,6 +58,7 @@ import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ProviderTestResult
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.ProviderEditorRoute
+import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -547,7 +547,7 @@ internal fun ProviderEditorScreenContent(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(scrollState)
+                        .biliVerticalScroll(scrollState)
                         .padding(
                             start = BiliScriptTheme.pageGutter,
                             end = BiliScriptTheme.pageGutter,
@@ -1000,7 +1000,7 @@ internal fun ProviderEditorScreenContent(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(max = 260.dp)
-                                            .verticalScroll(rememberScrollState()),
+                                            .biliVerticalScroll(compact = true),
                                         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                                     ) {
                                         filteredRemote.forEach { modelId ->

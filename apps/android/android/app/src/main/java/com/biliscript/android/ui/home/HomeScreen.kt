@@ -31,15 +31,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
@@ -93,6 +90,8 @@ import androidx.compose.ui.unit.sp
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
+import com.biliscript.android.ui.theme.BiliLazyColumn
+import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -298,7 +297,7 @@ internal fun CompanionTabContent(
                             modifier = Modifier
                                 .width(leftPaneWidth)
                                 .fillMaxHeight()
-                                .verticalScroll(rememberScrollState())
+                                .biliVerticalScroll()
                                 .padding(
                                     top = BiliScriptSpacing.related,
                                     bottom = bottomOverlayPadding + BiliScriptSpacing.section
@@ -315,7 +314,7 @@ internal fun CompanionTabContent(
                             )
                         }
 
-                        LazyColumn(
+                        BiliLazyColumn(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -379,7 +378,7 @@ internal fun CompanionTabContent(
                         .fillMaxSize()
                         .testTag("home_compact_layout")
                 ) {
-                    LazyColumn(
+                    BiliLazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("home_history_list"),

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +63,7 @@ import com.biliscript.android.ui.richmedia.RichMediaBlockCard
 import com.biliscript.android.ui.richmedia.RichMediaSegment
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.richmedia.splitRichMediaSegments
+import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -213,7 +213,7 @@ internal fun OverviewPanel(
     val hasVideoSections = hasIntro || visibleQuotes.isNotEmpty()
     val hasVisibleOverviewContent = hasVideoSections || visibleCommunity.isNotEmpty()
     val sectionHeader = Modifier.padding(top = BiliScriptSpacing.section - BiliScriptSpacing.item)
-    LazyColumn(
+    BiliLazyColumn(
         modifier = modifier
             .fillMaxSize()
             .testTag("reader_overview_panel"),

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -28,6 +27,7 @@ import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.WatchHistoryCursor
 import com.biliscript.android.model.WatchHistoryItem
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.launch
@@ -280,7 +280,7 @@ internal fun WatchHistoryContent(
                     topOverlayPadding = topOverlayPadding,
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    LazyColumn(
+                    BiliLazyColumn(
                         state = listState,
                         modifier = Modifier
                             .fillMaxSize()

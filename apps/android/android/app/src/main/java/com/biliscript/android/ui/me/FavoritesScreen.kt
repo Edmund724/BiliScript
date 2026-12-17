@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +48,7 @@ import com.biliscript.android.model.PersonalLibraryItem
 import com.biliscript.android.model.PersonalLibraryPage
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.home.VideoCoverThumbnail
+import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -271,7 +271,7 @@ internal fun FavoritesContent(
                     topOverlayPadding = topOverlayPadding,
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    LazyColumn(
+                    BiliLazyColumn(
                         state = listState,
                         modifier = Modifier
                             .fillMaxSize()

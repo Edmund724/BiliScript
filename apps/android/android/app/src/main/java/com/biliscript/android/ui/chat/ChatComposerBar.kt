@@ -17,7 +17,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,13 +31,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -107,6 +104,8 @@ import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.ui.displayModelName
+import com.biliscript.android.ui.theme.biliHorizontalScroll
+import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -444,7 +443,7 @@ internal fun ChatComposerBar(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
+                            .biliHorizontalScroll()
                             .padding(horizontal = BiliScriptSpacing.detail)
                             .testTag("chat_composer_images"),
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
@@ -485,7 +484,7 @@ internal fun ChatComposerBar(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
+                            .biliHorizontalScroll()
                             .padding(horizontal = BiliScriptSpacing.detail)
                             .testTag("chat_composer_files"),
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
@@ -1217,7 +1216,7 @@ internal fun ChatFloatingMenu(
                     Column(
                         modifier = modifier
                             .width(IntrinsicSize.Max)
-                            .verticalScroll(rememberScrollState())
+                            .biliVerticalScroll(compact = true)
                             .padding(vertical = BiliScriptSpacing.related),
                         content = content
                     )

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -91,6 +90,7 @@ import com.biliscript.android.ui.share.InSheetQuickSettingsContent
 import com.biliscript.android.ui.share.InSheetRoute
 import com.biliscript.android.ui.share.InSheetSubpageScaffold
 import com.biliscript.android.ui.share.rememberInSheetNavigator
+import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -473,7 +473,7 @@ class ReaderShellAndShareTest {
                         onDismiss = { dismissed = true }
                     ) { _, _ ->
                         val listState = rememberLazyListState()
-                        LazyColumn(
+                        BiliLazyColumn(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()

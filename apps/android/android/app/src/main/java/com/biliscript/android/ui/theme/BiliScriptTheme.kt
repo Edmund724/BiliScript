@@ -275,6 +275,7 @@ internal fun BiliScriptTheme(
     val colorScheme = buildMaterialColorScheme(colors)
 
     CompositionLocalProvider(
+        LocalMouseConnected provides rememberMouseConnected(),
         LocalPageGutter provides BiliScriptSpacing.gutterFor(LocalConfiguration.current.screenWidthDp.dp),
         LocalBiliScriptColors provides colors,
         LocalBiliScriptPalette provides palette,

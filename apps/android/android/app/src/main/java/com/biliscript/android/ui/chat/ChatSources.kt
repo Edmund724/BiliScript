@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ChatSearchSourceItem
 import com.biliscript.android.model.ChatToolStep
+import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -149,7 +149,7 @@ internal fun ChatSourcesSheet(
                 style = MaterialTheme.typography.labelLarge
             )
             HorizontalDivider(color = colors.divider)
-            LazyColumn(Modifier.testTag("chat_search_sources_list")) {
+            BiliLazyColumn(Modifier.testTag("chat_search_sources_list"), compact = true) {
                 itemsIndexed(sources) { index, source ->
                     if (index > 0) HorizontalDivider(Modifier.padding(horizontal = BiliScriptSpacing.gutter), color = colors.divider)
                     Column(

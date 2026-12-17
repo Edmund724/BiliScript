@@ -1,0 +1,97 @@
+package com.biliscript.android
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.biliscript.android.model.ReaderPalette
+import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.model.VideoPageItem
+import com.biliscript.android.ui.markdown.CodeBlockView
+import com.biliscript.android.ui.reader.MultiPagePickerDialog
+import com.biliscript.android.ui.theme.BiliPrimaryButton
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ScrollbarTest {
+    @get:Rule val composeRule = createComposeRule()
+
+    private val pages = List(100) { VideoPageItem("第 ${it + 1} 集", "", it + 1) }
+
+    private fun showPicker(onSelect: (VideoPageItem) -> Unit) {
+        val open = mutableStateOf(false)
+        composeRule.setContent {
+            BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                Box(Modifier.fillMaxSize()) {
+                    BiliPrimaryButton("选集", onClick = { open.value = true })
+                    if (open.value) MultiPagePickerDialog(pages, 1, 0, onSelect, { open.value = false })
+                }
+            }
+        }
+        composeRule.onNodeWithText("选集").performClick()
+    }
+
+    @Test
+    fun mouseDragsPickerToLastPageWithoutSelectingAnItem() {
+        var selected: VideoPageItem? = null
+        showPicker { selected = it }
+        val list = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        list.performMouseInput {
+            moveTo(Offset(right - 2.dp.toPx(), 10.dp.toPx()))
+            press()
+            moveTo(Offset(right - 2.dp.toPx(), bottom - 4.dp.toPx()))
+            release()
+        }
+        composeRule.onNodeWithTag("reader_multip_item_100").assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(null, selected) }
+    }
+
+    @Test
+    fun touchAtPickerEdgeStillSelectsTheFirstPage() {
+        var selected: VideoPageItem? = null
+        showPicker { selected = it }
+        composeRule.onNodeWithTag("reader_multip_item_1").performTouchInput {
+            click(Offset(right - 2.dp.toPx(), centerY))
+        }
+        composeRule.runOnIdle { assertEquals(pages.first(), selected) }
+    }
+
+    @Test
+    fun horizontalMouseDragReachesEndOfLongCode() {
+        composeRule.setContent {
+            BiliScriptTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL) {
+                CodeBlockView("text", "long code ".repeat(80), modifier = Modifier.width(220.dp))
+            }
+        }
+        val axis = SemanticsProperties.HorizontalScrollAxisRange
+        val code = composeRule.onNode(SemanticsMatcher.keyIsDefined(axis))
+        code.performMouseInput {
+            moveTo(Offset(8.dp.toPx(), bottom - 2.dp.toPx()))
+            press()
+            moveTo(Offset(right - 4.dp.toPx(), bottom - 2.dp.toPx()))
+            release()
+        }
+        val range = code.fetchSemanticsNode().config[axis]
+        assertTrue(range.maxValue() > 0f)
+        assertEquals(range.maxValue(), range.value(), 1f)
+    }
+}

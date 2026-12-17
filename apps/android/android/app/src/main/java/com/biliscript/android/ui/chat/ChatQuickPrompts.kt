@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -41,6 +40,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -112,7 +112,7 @@ internal fun ChatQuickPromptsBar(
                     if (right > 0f) inset(size.width - right, 0f, 0f, 0f) { drawRect(rightFade) }
                 }
             }
-            .horizontalScroll(scroll)
+            .biliHorizontalScroll(scroll)
             .padding(horizontal = BiliScriptSpacing.item)
             .testTag(if (imeVisible) "chat_quick_prompts_row" else "chat_quick_prompts_column"),
         content = {

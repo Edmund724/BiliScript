@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
@@ -40,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
+import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliMenuIconSize
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -329,7 +328,7 @@ private fun PresetPickerDialog(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .heightIn(max = 480.dp)
-                        .verticalScroll(rememberScrollState())
+                        .biliVerticalScroll(compact = true)
                 ) {
                     presets.forEach { preset ->
                         if (preset.id != "custom") {
