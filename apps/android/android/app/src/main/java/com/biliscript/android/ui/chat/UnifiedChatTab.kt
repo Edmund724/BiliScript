@@ -3,6 +3,7 @@ package com.biliscript.android.ui.chat
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -48,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,11 +59,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -88,6 +94,9 @@ import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
 import com.biliscript.android.ui.theme.cardRadius
+import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
+import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
+import com.biliscript.android.ui.theme.rememberBiliReducedTransparencyEnabled
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -109,6 +118,12 @@ internal fun UnifiedChatTab(
     val uiState by controller.state.collectAsState()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val blurBackground = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        !colors.isEditorial &&
+        !rememberBiliHighContrastEnabled() &&
+        !rememberBiliReducedTransparencyEnabled() &&
+        !rememberBiliReducedMotionEnabled()
+    var drawerWidthPx by remember { mutableIntStateOf(0) }
     var wasDrawerOpen by remember { mutableStateOf(false) }
     val latestSearchQuery by rememberUpdatedState(uiState.conversationSearchQuery)
 
@@ -150,11 +165,11 @@ internal fun UnifiedChatTab(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        scrimColor = colors.scrim,
+        scrimColor = if (blurBackground) colors.scrim.copy(alpha = colors.scrim.alpha * 0.45f) else colors.scrim,
         modifier = modifier,
         drawerContent = {
             ModalDrawerSheet(
-                drawerContainerColor = colors.canvas,
+                drawerContainerColor = if (blurBackground) colors.canvas.copy(alpha = 0.76f) else colors.canvas,
                 drawerContentColor = colors.textPrimary,
                 drawerTonalElevation = 0.dp,
                 drawerShape = RoundedCornerShape(
@@ -166,6 +181,7 @@ internal fun UnifiedChatTab(
                     .fillMaxHeight()
                     .fillMaxWidth(0.84f)
                     .widthIn(max = 360.dp)
+                    .onSizeChanged { drawerWidthPx = it.width }
                     .testTag("unified_chat_history_drawer")
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -312,8 +328,18 @@ internal fun UnifiedChatTab(
             }
         }
     ) {
+        val backdrop = if (blurBackground) {
+            Modifier.graphicsLayer {
+                val offset = drawerState.currentOffset
+                val progress = if (drawerWidthPx > 0 && offset.isFinite()) {
+                    (1f + offset / drawerWidthPx).coerceIn(0f, 1f)
+                } else 0f
+                val radius = 14.dp.toPx() * progress
+                renderEffect = if (radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
+            }
+        } else Modifier
         Surface(
-            modifier = Modifier
+            modifier = backdrop
                 .fillMaxSize()
                 .testTag("unified_chat_screen"),
             color = colors.canvas
