@@ -111,9 +111,9 @@ private class TransferReceiver(private val store: ReaderStore) {
                 val replacements = result.entries.filter { it.status == "conflict" && it.index in selected }
                     .map { it.index }.toSet()
                 step = TransferStep.Busy("正在保存凭据")
-                store.confirmTransfer(result, selected, replacements).getOrThrow()
-                step = TransferStep.Idle("已保存 ${selected.size} 项凭据。")
-                onImported()
+                val settingsRefreshed = store.confirmTransfer(result, selected, replacements).getOrThrow()
+                val saved = "已保存 ${selected.size} 项凭据。"
+                step = TransferStep.Idle(if (settingsRefreshed) saved else "${saved}设置刷新失败，请重新打开设置。")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -125,12 +125,14 @@ private class TransferReceiver(private val store: ReaderStore) {
                         else -> "无法保存凭据，请检查本机平台配置后重新接收。"
                     }
                 )
+                return@launch
             } finally {
                 expiry?.cancel()
                 preview?.let(store::cancelTransfer)
                 allocated?.close()
                 if (session === allocated) session = null
             }
+            onImported()
         }
     }
 }

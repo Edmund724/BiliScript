@@ -271,13 +271,12 @@ internal class ReaderStore(
         preview: TransferPreview,
         selected: Set<Int>,
         replacements: Set<Int>
-    ): Result<Unit> = safeCall {
+    ): Result<Boolean> = safeCall {
         settingsMutex.withLock {
             check(transfer.compareAndSet(preview, null)) { "接收会话已结束，请重新接收凭据。" }
             val args = JSONArray().put(preview.token).put(JSONArray(selected)).put(JSONArray(replacements))
             host.dispatch("confirmTransfer", args)
-            fetchSettingsLocked()
-            Unit
+            safeCall { fetchSettingsLocked() }.isSuccess
         }
     }
 
