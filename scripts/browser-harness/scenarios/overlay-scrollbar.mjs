@@ -169,6 +169,11 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await run(`
       const nav = root.querySelector(".chat-turns");
       const activeTurn = () => nav.querySelector("[aria-current]")?.textContent;
+      const marksOnly = () => nav.offsetWidth === 32 && getComputedStyle(nav).opacity === "1" &&
+        nav.querySelectorAll("button").length === 3 &&
+        getComputedStyle(nav.querySelector("button[aria-current]"), "::after").height === "3px" &&
+        getComputedStyle(nav.querySelector("button:not([aria-current])"), "::after").height === "2px" &&
+        getComputedStyle(nav.querySelector("button span")).display === "none";
       const center = (el) => {
         const r = el.getBoundingClientRect();
         return { x: r.right - 16, y: r.y + r.height/2 };
@@ -176,33 +181,32 @@ await withBrowser({ loadExtension: false }, async ctx => {
       const firstQuestion = chat.querySelector(".chat-msg-user");
       const idleTop = chat.scrollTop;
     `);
-    check("常态隐藏导航且保留滚动条", await run("getComputedStyle(nav).opacity === '0' && !!bar(chat)"));
+    check("常态显示刻度，隐藏摘要且保留滚动条", await run("marksOnly() && !!bar(chat)"));
+    await screenshot(cdp, path.join(out, "turns.png"));
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
     const touch = {x:chatBar.x - 20, y:chatBar.y + 75};
     await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[touch]});
     await cdp.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[{...touch, y:touch.y+4}]});
     await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    check("触屏操作不打开轮次", await run("!nav.hasAttribute('data-near') && !nav.hasAttribute('data-open')"));
+    check("触屏操作不展开摘要", await run("marksOnly() && chat.scrollTop === idleTop"));
     await pointer("mouseMoved", chatBar.x - 40, chatBar.y + 45);
-    await until("靠边显示刻度", "nav.hasAttribute('data-near')");
-    check("轮次仅显示三条刻度，当前为第二轮", await run("nav.querySelectorAll('button').length === 3 && activeTurn() === '前十' && !nav.hasAttribute('data-open')"));
-    await screenshot(cdp, path.join(out, "turns.png"));
+    check("轮次仅显示三条刻度，当前为第二轮", await run("marksOnly() && activeTurn() === '前十'"));
     const dot = await run("center(nav.querySelector('button'))");
     await pointer("mouseMoved", dot.x, dot.y);
     await until("展开预览", "nav.hasAttribute('data-open')");
     check("鼠标预览保留阅读位置", await run("chat.scrollTop === idleTop && nav.offsetWidth > 160 && nav.textContent.includes('上海大学')"));
     await screenshot(cdp, path.join(out, "preview.png"));
     await pointer("mouseMoved", 30, dot.y);
-    check("移出预览后收起且不改变阅读位置", await run("!nav.hasAttribute('data-near') && chat.scrollTop === idleTop"));
-    await pointer("mouseMoved", chatBar.x - 40, chatBar.y + 45);
+    check("移出预览后保留刻度且不改变阅读位置", await run("marksOnly() && chat.scrollTop === idleTop"));
     await pointer("mouseMoved", dot.x, dot.y);
     await until("再次预览", "nav.hasAttribute('data-open')");
     await run("auto = true");
     await pointer("mousePressed", dot.x, dot.y, 1);
     await pointer("mouseReleased", dot.x, dot.y);
     await until("点击跳转", "Math.abs(chat.scrollTop - Math.max(0, firstQuestion.offsetTop - 12)) < 2");
-    check("跳转暂停跟随且收起预览", await run("!auto && !nav.hasAttribute('data-open')"));
+    await until("跳转后更新当前刻度", "activeTurn() === firstQuestion.textContent");
+    check("跳转暂停跟随且保留刻度", await run("!auto && marksOnly()"), await run("({ auto, active:activeTurn(), width:nav.offsetWidth })"));
     await pointer("mouseMoved", 2, 2);
     await run("nav.focus()");
     await key("End", 35);
@@ -212,7 +216,7 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await until("按回车定位第二轮", "Math.abs(chat.scrollTop - chat.querySelectorAll('.chat-msg-user')[1].offsetTop + 12) < 2");
     await run("nav.focus()");
     await key("Escape", 27);
-    check("键盘退出后恢复对话焦点", await run("!nav.hasAttribute('data-open') && document.activeElement === chat"));
+    check("键盘退出后保留第二轮高亮并恢复对话焦点", await run("marksOnly() && activeTurn() === '前十' && document.activeElement === chat"), await run("({focus:document.activeElement.className, active:activeTurn(), width:nav.offsetWidth})"));
     await run(`
       chat.innerHTML = Array.from({length:42}, (_, i) => user("提问" + (i+1)) + reply("<p>回答</p>")).join("");
       chat.scrollTo({ top:chat.scrollHeight, behavior:"instant" });

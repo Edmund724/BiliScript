@@ -48,18 +48,16 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   }
 
   function close(): void {
-    if (!turns.length) return;
     nav.removeAttribute("data-open");
-    nav.removeAttribute("data-near");
     nav.tabIndex = 0;
-    turns = [];
-    current = -1;
-    list.replaceChildren();
   }
 
-  function show(): void {
-    if (turns.length || nav.hidden) return;
-    turns = Array.from(messages.querySelectorAll<HTMLElement>(":scope > .chat-msg-user"));
+  function syncTurns(): void {
+    const next = Array.from(messages.querySelectorAll<HTMLElement>(":scope > .chat-msg-user"));
+    if (next.length === turns.length && next.every((turn, i) => turn === turns[i])) return;
+    close();
+    turns = next;
+    current = -1;
     const items = turns.map((turn, index) => {
       const button = doc.createElement("button");
       button.type = "button";
@@ -74,14 +72,13 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
         const keyboard = button.matches(":focus-visible");
         dispatchCrossDocEvent(messages, SCROLLBAR_START);
         messages.scrollTo({ top: turn.offsetTop - 12, behavior: "instant" });
+        markCurrent();
         if (keyboard) focusTarget(turn);
-        close();
+        else button.blur();
       });
       return button;
     });
     list.replaceChildren(...items);
-    nav.setAttribute("data-near", "");
-    markCurrent();
   }
 
   function focusTarget(target: HTMLElement): void {
@@ -103,46 +100,39 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   }
 
   function layout(): void {
-    nav.hidden = !messages.querySelector(":scope > .chat-msg-user") || !messages.clientHeight;
+    nav.hidden = !turns.length || !messages.clientHeight;
     nav.style.left = `${messages.offsetLeft + messages.clientWidth - 12}px`;
     nav.style.top = `${messages.offsetTop + messages.clientHeight / 2}px`;
     nav.style.maxWidth = `${Math.max(0, messages.clientWidth - 20)}px`;
     list.style.maxHeight = `${Math.max(0, messages.clientHeight - 36)}px`;
     if (nav.hidden) close();
+    else markCurrent();
   }
 
-  nav.tabIndex = 0;
+  function refresh(): void {
+    syncTurns();
+    layout();
+  }
+
   const resize = new win.ResizeObserver(layout);
   resize.observe(messages);
-  const mutations = new win.MutationObserver(() => {
-    close();
-    layout();
-  });
+  const mutations = new win.MutationObserver(refresh);
   mutations.observe(messages, { childList: true });
-  layout();
+  refresh();
 
   messages.addEventListener("pointermove", (event) => {
-    if (event.pointerType !== "mouse" || event.buttons || nav.contains(doc.activeElement)) return;
-    if (messages.getBoundingClientRect().right - event.clientX <= 52) show();
-    else close();
+    if (event.pointerType !== "mouse" || event.buttons || nav.hidden || nav.hasAttribute("data-open")) return;
+    const { left, right, top, bottom } = list.getBoundingClientRect();
+    if (event.clientX >= left && event.clientX < right && event.clientY >= top && event.clientY < bottom) {
+      reveal(current, false);
+    }
   }, { signal });
   messages.addEventListener("scroll", markCurrent, { passive: true, signal });
   messages.addEventListener(SCROLLBAR_START, close, { signal });
-  nav.addEventListener("pointerenter", (event) => {
-    if (event.pointerType === "mouse") reveal(current, false);
+  nav.addEventListener("pointerleave", () => {
+    if (!nav.contains(doc.activeElement)) close();
   }, { signal });
-  function leave(event: PointerEvent): void {
-    if (nav.contains(doc.activeElement)) return;
-    const to = event.relatedTarget;
-    if (isNode(to) && nav.contains(to)) return;
-    close();
-  }
-  messages.addEventListener("pointerleave", leave, { signal });
-  nav.addEventListener("pointerleave", leave, { signal });
-  nav.addEventListener("focus", () => {
-    show();
-    reveal(current, true);
-  }, { signal });
+  nav.addEventListener("focus", () => reveal(current, true), { signal });
   nav.addEventListener("focusout", (event) => {
     if (!isNode(event.relatedTarget) || !nav.contains(event.relatedTarget)) close();
   }, { signal });

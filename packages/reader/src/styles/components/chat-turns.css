@@ -6,16 +6,11 @@
     width: 32px;
     translate: -100% -50%;
     padding: var(--biliscript-space-sm) 0;
-    opacity: 0;
     pointer-events: none;
   }
 
-  .chat-turns[data-near] {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
   .chat-turns[data-open] {
+    pointer-events: auto;
     width: 240px;
     background: var(--biliscript-reader-card);
     border: 1px solid var(--biliscript-reader-border);
