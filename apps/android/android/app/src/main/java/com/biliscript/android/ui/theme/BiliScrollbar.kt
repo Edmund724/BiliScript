@@ -22,6 +22,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +38,9 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -155,12 +159,13 @@ private class ScrollbarPointer(
         private set
     var dragging by mutableStateOf(false)
         private set
+    var visibleBottom by mutableFloatStateOf(Float.POSITIVE_INFINITY)
 
     suspend fun AwaitPointerEventScope.listen(scope: CoroutineScope) {
         val hit = HoverDistance.toPx()
         val minimum = ThumbMinLength.toPx()
         fun nearEdge(p: Offset): Boolean = when {
-            horizontal -> size.height - p.y
+            horizontal -> minOf(size.height.toFloat(), visibleBottom) - p.y
             rtl -> p.x
             else -> size.width - p.x
         } in 0f..hit
@@ -231,7 +236,11 @@ private fun Modifier.biliScrollbar(
         }
     }
 
-    return pointerInput(pointer, mouse) {
+    val viewport = if (horizontal) onGloballyPositioned { coordinates ->
+        pointer.visibleBottom = coordinates.boundsInRoot().bottom - coordinates.positionInRoot().y
+    } else this
+
+    return viewport.pointerInput(pointer, mouse) {
         coroutineScope {
             awaitPointerEventScope { with(pointer) { listen(this@coroutineScope) } }
         }
@@ -244,7 +253,7 @@ private fun Modifier.biliScrollbar(
         val thumb = state.thumb(track, ThumbMinLength.toPx(), compact) ?: return@drawWithContent
         val width = (if (expanded) ExpandedThumbWidth else ThumbWidth).toPx()
         val edge = when {
-            horizontal -> size.height - width
+            horizontal -> minOf(size.height, pointer.visibleBottom) - width
             rtl -> 0f
             else -> size.width - width
         }

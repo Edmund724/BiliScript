@@ -1,3 +1,5 @@
+@import "./components/chat-turns.css";
+
 @scope (#biliscript-reading-view) {
   .biliscript-reading-tab-body:has(> .biliscript-reading-chat) {
     padding-top: var(--biliscript-space-md);

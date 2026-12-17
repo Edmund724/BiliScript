@@ -32,6 +32,19 @@ function moveThumb(rail: Rail): void {
   rail.element.style.setProperty("--bs-scroll-offset", `${(rail.rtl ? 1 - progress : progress) * rail.travel}px`);
 }
 
+function pinHorizontal({ owner, element }: Rail): void {
+  const rect = owner.getBoundingClientRect();
+  const top = rect.top + owner.clientTop;
+  const bottom = top + owner.clientHeight;
+  let edge = Math.min(bottom, owner.ownerDocument.documentElement.clientHeight);
+  for (let parent = owner.parentElement; parent; parent = parent.parentElement) {
+    if (!parent.hasAttribute("data-biliscript-scrollarea")) continue;
+    edge = Math.min(edge, parent.getBoundingClientRect().top + parent.clientTop + parent.clientHeight);
+    if (parent.hasAttribute("popover")) break;
+  }
+  element.style.translate = `0 ${Math.min(0, Math.max(top + EDGE, edge) - bottom)}px`;
+}
+
 function bindPointer(root: HTMLElement, areas: Map<HTMLElement, Area>, signal: AbortSignal): () => void {
   let hot: Rail | null = null;
   let drag: { rail: Rail; id: number; grab: number } | null = null;
@@ -188,6 +201,7 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
   if (!win?.ResizeObserver || !win.MutationObserver || !win.IntersectionObserver) return () => {};
   const requestFrame = win.requestAnimationFrame.bind(win);
   const areas = new Map<HTMLElement, Area>();
+  const horizontal = new Set<Rail>();
   const controller = new win.AbortController();
   const { signal } = controller;
   let frame = 0;
@@ -212,6 +226,7 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
   }
 
   function clearRails(area: Area): void {
+    if (area.x) horizontal.delete(area.x);
     area.x?.element.remove();
     area.y?.element.remove();
     delete area.x;
@@ -228,10 +243,15 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
 
   function sync(): void {
     frame = 0;
+    horizontal.clear();
     for (const [node, area] of areas) {
       if (!root.contains(node)) remove(node, area);
-      else if (area.visible) syncArea(node, area);
+      else if (area.visible) {
+        syncArea(node, area);
+        if (area.x && node.matches("pre,table,.biliscript-md-table-scroll")) horizontal.add(area.x);
+      }
     }
+    horizontal.forEach(pinHorizontal);
     releaseDetached();
   }
 
@@ -266,6 +286,9 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
     const area = areas.get(event.target);
     if (area?.x) moveThumb(area.x);
     if (area?.y) moveThumb(area.y);
+    for (const rail of horizontal) {
+      if (event.target !== rail.owner && event.target.contains(rail.owner)) pinHorizontal(rail);
+    }
   }, options);
   for (const type of ["input", "toggle", "load", "transitionend", "animationend"]) {
     root.addEventListener(type, schedule, options);

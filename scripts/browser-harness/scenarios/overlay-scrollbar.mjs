@@ -39,6 +39,10 @@ await withBrowser({ loadExtension: false }, async ctx => {
     type, x, y, buttons, button: buttons || type === "mouseReleased" ? "left" : "none",
     clickCount: type === "mouseMoved" ? 0 : 1
   });
+  const key = async (key, windowsVirtualKeyCode) => {
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, windowsVirtualKeyCode, text: key === "Enter" ? "\r" : undefined });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, windowsVirtualKeyCode });
+  };
 
   try {
     await cdp.send("Page.setDocumentContent", {
@@ -136,8 +140,99 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await run("menu.hidePopover(); chat.replaceChildren(); settings.remove();");
     await until("隐藏或移除时清理", "root.querySelectorAll('[data-biliscript-rail]').length === 1");
     check("内容缩短后释放轨道", await run("!bar(chat) && !!bar(code)"));
+    await run(`
+      const user = text => '<div class="chat-msg chat-msg-user"><div class="chat-msg-user-body">'+text+'</div></div>';
+      const reply = body => '<div class="chat-msg chat-msg-assistant" style="flex:none"><div class="markdown-body">'+body+'</div></div>';
+      chat.innerHTML = user("中国大学的 QS 排名前三") +
+        reply('<div class="biliscript-md-code"><pre><code>'+('abcdefgh '.repeat(18)+'\\n').repeat(50)+'</code></pre></div>') +
+        user("前十") + reply('<div class="biliscript-md-table-scroll"><table style="width:1200px;height:900px"><tbody><tr><td>大学排名</td></tr></tbody></table></div>') +
+        user("上海大学在中国大学里排名第几？") + reply('<p style="height:500px">最后一轮</p>');
+      const block = chat.querySelector("pre"), table = chat.querySelector(".biliscript-md-table-scroll");
+      const gap = el => Math.round(chat.getBoundingClientRect().bottom - el.nextElementSibling.getBoundingClientRect().bottom);
+      const jump = (el, offset) => chat.scrollBy({top:el.getBoundingClientRect().top-chat.getBoundingClientRect().top+offset,behavior:"instant"});
+    `);
+    await until("长代码出现横条", "bar(block)?.axis === 'x'");
+    check("代码横条贴合可见底边", await run("Math.abs(gap(block)) < 2 && bar(block).hit"), await run("gap(block)"));
+    await run("jump(block,230)");
+    await until("纵向滚动后保持吸底", "Math.abs(gap(block)) < 2");
+    const clipped = await run("bar(block)");
+    await pointer("mousePressed", clipped.x, clipped.y, 1);
+    await pointer("mouseMoved", clipped.x + clipped.track, clipped.y, 1);
+    await pointer("mouseReleased", clipped.x + clipped.track, clipped.y);
+    check("长代码在可视底边拖到末端", await run("block.scrollWidth-block.scrollLeft-block.clientWidth <= 1"));
+    await run("jump(block,block.offsetHeight-120)");
+    await until("代码末端进入视口后横条归位", "bar(block) && Math.abs(bar(block).gap) < 2 && gap(block)>100");
+    await run("jump(table,170)");
+    await until("宽表格横条吸底", "bar(table)?.axis==='x' && Math.abs(gap(table)) < 2");
+    check("宽表格横条贴合可见底边", await run("bar(table).hit"));
+    await screenshot(cdp, path.join(out, "table.png"));
+    await run(`
+      const nav = root.querySelector(".chat-turns");
+      const activeTurn = () => nav.querySelector("[aria-current]")?.textContent;
+      const center = (el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.right - 16, y: r.y + r.height/2 };
+      };
+      const firstQuestion = chat.querySelector(".chat-msg-user");
+      const idleTop = chat.scrollTop;
+    `);
+    check("常态隐藏导航且保留滚动条", await run("getComputedStyle(nav).opacity === '0' && !!bar(chat)"));
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    const touch = {x:chatBar.x - 20, y:chatBar.y + 75};
+    await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[touch]});
+    await cdp.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[{...touch, y:touch.y+4}]});
+    await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    check("触屏操作不打开轮次", await run("!nav.hasAttribute('data-near') && !nav.hasAttribute('data-open')"));
+    await pointer("mouseMoved", chatBar.x - 40, chatBar.y + 45);
+    await until("靠边显示刻度", "nav.hasAttribute('data-near')");
+    check("轮次仅显示三条刻度，当前为第二轮", await run("nav.querySelectorAll('button').length === 3 && activeTurn() === '前十' && !nav.hasAttribute('data-open')"));
+    await screenshot(cdp, path.join(out, "turns.png"));
+    const dot = await run("center(nav.querySelector('button'))");
+    await pointer("mouseMoved", dot.x, dot.y);
+    await until("展开预览", "nav.hasAttribute('data-open')");
+    check("鼠标预览保留阅读位置", await run("chat.scrollTop === idleTop && nav.offsetWidth > 160 && nav.textContent.includes('上海大学')"));
+    await screenshot(cdp, path.join(out, "preview.png"));
+    await pointer("mouseMoved", 30, dot.y);
+    check("移出预览后收起且不改变阅读位置", await run("!nav.hasAttribute('data-near') && chat.scrollTop === idleTop"));
+    await pointer("mouseMoved", chatBar.x - 40, chatBar.y + 45);
+    await pointer("mouseMoved", dot.x, dot.y);
+    await until("再次预览", "nav.hasAttribute('data-open')");
+    await run("auto = true");
+    await pointer("mousePressed", dot.x, dot.y, 1);
+    await pointer("mouseReleased", dot.x, dot.y);
+    await until("点击跳转", "Math.abs(chat.scrollTop - Math.max(0, firstQuestion.offsetTop - 12)) < 2");
+    check("跳转暂停跟随且收起预览", await run("!auto && !nav.hasAttribute('data-open')"));
+    await pointer("mouseMoved", 2, 2);
+    await run("nav.focus()");
+    await key("End", 35);
+    check("键盘选择末轮", await run("document.activeElement.textContent.includes('上海大学') && nav.contains(document.activeElement)"));
+    await key("ArrowUp", 38);
+    await key("Enter", 13);
+    await until("按回车定位第二轮", "Math.abs(chat.scrollTop - chat.querySelectorAll('.chat-msg-user')[1].offsetTop + 12) < 2");
+    await run("nav.focus()");
+    await key("Escape", 27);
+    check("键盘退出后恢复对话焦点", await run("!nav.hasAttribute('data-open') && document.activeElement === chat"));
+    await run(`
+      chat.innerHTML = Array.from({length:42}, (_, i) => user("提问" + (i+1)) + reply("<p>回答</p>")).join("");
+      chat.scrollTo({ top:chat.scrollHeight, behavior:"instant" });
+    `);
+    await until("长会话加载", "chat.scrollTop > 0 && !nav.hidden");
+    await run("nav.focus()");
+    const longChat = await run(`({
+      current: activeTurn(), scroll: nav.querySelector('div').scrollTop,
+      bottom: nav.getBoundingClientRect().bottom, viewport: chat.getBoundingClientRect().bottom,
+      currentBottom: nav.querySelector('[aria-current]')?.getBoundingClientRect().bottom,
+      last: chat.scrollHeight - chat.clientHeight - chat.scrollTop
+    })`);
+    check("当前轮次在长会话预览中可见", longChat.current === "提问42" && longChat.scroll > 0 &&
+      longChat.bottom <= longChat.viewport && longChat.currentBottom <= longChat.bottom, longChat);
+    await screenshot(cdp, path.join(out, "long.png"));
+    await run("chat.replaceChildren()");
+    await until("清空轮次", "nav.hidden");
+    check("切换会话清除历史预览", await run("!nav.textContent"));
     await run("dispose(); follow.destroy()");
-    check("卸载恢复原生滚动", await run("!root.querySelector('[data-biliscript-scrollarea], [data-biliscript-rail]')"));
+    check("卸载恢复原生滚动", await run("!root.querySelector('.chat-turns, [data-biliscript-scrollarea], [data-biliscript-rail]')"));
   } finally {
     await screenshot(cdp, path.join(out, "end.png"));
     await writeEvidence(out, {checks});

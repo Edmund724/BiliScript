@@ -3,7 +3,7 @@ import { bindOverlayScrollbars } from "../ui/overlay-scrollbar.js";
 const COMPACT =
   ".biliscript-bilingual-col,.custom-select-dropdown,.ai-provider-model-dropdown,.provider-editor-fetch-list," +
   ".chat-model-panel,.chat-model-list,.chat-slash-menu,.chat-mcp-server-list,.biliscript-cmd-list," +
-  ".chat-search-sources,.chat-batch-summary-list,.biliscript-reading-chat-batch-popover";
+  ".chat-search-sources,.chat-turn-list,.chat-batch-summary-list,.biliscript-reading-chat-batch-popover";
 
 export const SCROLL_AREAS = COMPACT +
   ",.biliscript-reading-subtitle,.biliscript-reading-overview,.biliscript-reading-settings-panel,.chat-messages," +

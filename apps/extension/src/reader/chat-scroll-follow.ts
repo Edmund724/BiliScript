@@ -10,6 +10,7 @@ import {
   cancelTriggerExit
 } from "@biliscript/reader/ui/trigger-motion";
 import { syncReaderUndoCapsuleLayout } from "./undo-controller.js";
+import { bindTurnNavigation } from "./chat-turn-navigation.js";
 
 export const DEFAULT_FOLLOW_THRESHOLD_PX = 40;
 export const DEFAULT_BUTTON_THRESHOLD_PX = 120;
@@ -66,6 +67,7 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
 
   let cancelScheduledFrame: (() => void) | null = null;
   let stopHostWatch: (() => void) | null = null;
+  let disposeNavigation: (() => void) | undefined;
   let scrollBottomHold = false;
   let userInterrupted = false;
   let lastObservedScrollTop = deps.messages.scrollTop;
@@ -290,6 +292,11 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
     setScrollBottomVisible(false, true);
   }
 
+  function bindNavigation(): void {
+    disposeNavigation?.();
+    if (isHtmlElement(deps.messages)) disposeNavigation = bindTurnNavigation(deps.messages, followThreshold);
+  }
+
   function bind(): void {
     syncScrollTopRecedeState(deps.messages);
     deps.messages.addEventListener("scroll", notifyScrolled);
@@ -302,12 +309,16 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
       deps.scrollBottomBtn.addEventListener("click", scrollBottomClicked);
     }
     stopHostWatch?.();
+    bindNavigation();
     stopHostWatch = onActiveHostChange(() => {
+      bindNavigation();
       cancelScrollBottomMotion();
     });
   }
 
   function destroy(): void {
+    disposeNavigation?.();
+    disposeNavigation = undefined;
     stopHostWatch?.();
     stopHostWatch = null;
     reset();
