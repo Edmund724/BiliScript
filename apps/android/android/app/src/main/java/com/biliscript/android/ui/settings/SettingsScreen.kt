@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.Icon
@@ -443,6 +444,9 @@ internal fun SettingsScreen(
                     },
                     onOpenAuthLogin = onOpenAuthLogin
                 )
+                SettingsSection.TRANSFER -> if (activeSection == section) {
+                    TransferSettingsPanel(store, onImported = { scope.launch { refreshAllState() } })
+                }
                 SettingsSection.ABOUT -> AboutSettingsPanel(
                     store = store,
                     versionName = versionName,
@@ -610,6 +614,7 @@ private fun settingsSectionIcon(section: SettingsSection): ImageVector = when (s
     SettingsSection.SUBTITLE -> Icons.Outlined.Subtitles
     SettingsSection.NOTES -> Icons.Outlined.Description
     SettingsSection.STORAGE -> Icons.Outlined.Storage
+    SettingsSection.TRANSFER -> Icons.Outlined.QrCodeScanner
     SettingsSection.ABOUT -> Icons.Outlined.Info
 }
 
