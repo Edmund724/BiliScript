@@ -1487,6 +1487,13 @@ function bindScalarSectionActions(
     deps.syncSummary("noteExportTemplate");
     void saveSettingField(elements, { noteExportTemplate: DEFAULT_NOTE_TEMPLATE });
   });
+  elements.openCredentialTransferBtn.addEventListener("click", async (event) => {
+    if (!event.isTrusted) return;
+    const response = await sendRuntimeMessage({ type: "open-credential-transfer" }).catch(() => null);
+    if (!response?.ok) {
+      setStatus(elements, response?.error || "无法打开凭据迁移页，请刷新后重试。", true);
+    }
+  });
   elements.openOnboardingBtn.addEventListener("click", () => {
     void sendRuntimeMessage({ type: "open-onboarding" }).then((resp) => {
       if (resp && !resp.ok) {
