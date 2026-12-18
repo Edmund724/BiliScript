@@ -2,10 +2,7 @@ import { state } from "@biliscript/reader/state/page-state";
 import { toPermissionMatchPattern } from "../../core/host-permissions.js";
 import { normalizeSettingField } from "../../core/settings-store.js";
 import { AI_PROVIDER_MODELS_LOCAL_KEY } from "@biliscript/core/settings/defaults";
-import {
-  normalizeBatchSummaryAdvanceMode,
-  normalizeNoteExportTarget
-} from "@biliscript/core/settings/validators";
+import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
 import {
@@ -59,10 +56,7 @@ import { isReaderTranscribing } from "../subtitle/transcribe-banner.js";
 import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { ensureOnDemandAsrSubtitle, requestReaderManualAsr } from "../../asr/asr-trigger.js";
 import { createChatBatchUi } from "@biliscript/reader/views/chat-batch-ui";
-import type {
-  BatchSummaryAdvanceMode,
-  BatchSummarySnapshot
-} from "@biliscript/core/ai/batch-summary";
+import type { BatchSummarySnapshot } from "@biliscript/core/ai/batch-summary";
 import { createBatchSummaryController } from "./batch-summary-controller.js";
 import { desktopPlayer } from "../sync.js";
 import { doesConversationMatchCurrentContext } from "@biliscript/core/ai/conversation";
@@ -970,6 +964,41 @@ async function openBatchSummaryConversation(
   return opened;
 }
 
+function pausePlaybackDuringBatch(): () => void {
+  const bridge = getSidePanelBridgeRuntime();
+  if (bridge) {
+    const pause = () => {
+      if (!bridge.getPlaybackState().paused) {
+        void bridge.sendPlayerCommand({ command: "pause" }).catch(() => {});
+      }
+    };
+    const unsubscribe = bridge.subscribePlayback(pause);
+    const unsubscribeSwitch = contentEventBus.on("clip:switch-settled", pause);
+    pause();
+    return () => {
+      unsubscribe();
+      unsubscribeSwitch();
+    };
+  }
+
+  const doc = getOpenerDocument();
+  const pause = (event?: Event) => {
+    const video = getSiteRuntimeVideoElement(doc);
+    if (video && (!event || event.target === video) && !video.paused) {
+      video.pause();
+    }
+  };
+  doc.addEventListener("play", pause, true);
+  doc.addEventListener("playing", pause, true);
+  pause();
+  return () => {
+    doc.removeEventListener("play", pause, true);
+    doc.removeEventListener("playing", pause, true);
+  };
+}
+
+let releaseBatchPlayback: (() => void) | null = null;
+
 const batchController = createBatchSummaryController({
   player: desktopPlayer,
   readHostClip: () => {
@@ -994,7 +1023,7 @@ const batchController = createBatchSummaryController({
     };
   },
   readSettings: () => getSettings().catch(() => state.settings),
-  startSubtitleFetch: () => startSubtitleFetch(),
+  startSubtitleFetch: () => startSubtitleFetch({ awaitRefresh: true }),
   syncContext: ({ forceRefresh }) =>
     chatDomain.loadContextState({ forceRefresh, silent: true, preserveInput: true }),
   findExistingSummary: async () => {
@@ -1070,24 +1099,17 @@ const batchController = createBatchSummaryController({
   },
   isAutoAsrSuppressed: isAutoAsrOnOpenSuppressed,
   onSnapshot: (next) => {
+    if (next?.status === "running" || next?.status === "paused") {
+      releaseBatchPlayback ??= pausePlaybackDuringBatch();
+    } else {
+      releaseBatchPlayback?.();
+      releaseBatchPlayback = null;
+    }
     latestBatchSnapshot = next;
     batchUi.render(next);
     chatDomain.refreshAsrNotice();
   }
 });
-
-function getBatchAdvanceMode(): BatchSummaryAdvanceMode {
-  return normalizeBatchSummaryAdvanceMode(state.settings?.batchSummaryAdvanceMode);
-}
-
-function persistBatchAdvanceMode(mode: BatchSummaryAdvanceMode): void {
-  const normalized = normalizeBatchSummaryAdvanceMode(mode);
-  state.patchSettings({ batchSummaryAdvanceMode: normalized });
-  void sendRuntimeMessage({
-    type: "save-settings",
-    settings: { batchSummaryAdvanceMode: normalized }
-  }).catch(() => null);
-}
 
 const batchUi = createChatBatchUi({
   triggerBtn: els.batchBtn,
@@ -1097,8 +1119,6 @@ const batchUi = createChatBatchUi({
   surfaceStack,
   getDefaultPrompt: () =>
     String(state.settings?.playerAiQuickPrompt || "").trim() || DEFAULT_PLAYER_AI_QUICK_PROMPT,
-  getAdvanceMode: getBatchAdvanceMode,
-  onAdvanceModeChange: persistBatchAdvanceMode,
   isBusy: () => chatDomain.isTurnActive(),
   onStart: (config) => {
     batchController.start(config);
@@ -1436,8 +1456,7 @@ function activateSessionTriggers(): void {
       "noteDownloadSubdir",
       "noteIncludeKeyframes",
       "playerAiActionMode",
-      "playerAiAutoExportNote",
-      "batchSummaryAdvanceMode"
+      "playerAiAutoExportNote"
     ] as const;
     for (const key of keys) {
       if (key in changes) {
@@ -1457,9 +1476,6 @@ function activateSessionTriggers(): void {
       syncSaveNoteButtons(els.messages, patch.noteExportTarget);
       noteDraftDrawer.syncExportTarget(patch.noteExportTarget);
     }
-    if ("batchSummaryAdvanceMode" in patch) {
-      batchUi.syncAdvanceMode();
-    }
   }, {
     sync: [
       "asrAutoFallback",
@@ -1469,8 +1485,7 @@ function activateSessionTriggers(): void {
       "noteDownloadSubdir",
       "noteIncludeKeyframes",
       "playerAiActionMode",
-      "playerAiAutoExportNote",
-      "batchSummaryAdvanceMode"
+      "playerAiAutoExportNote"
     ]
   });
   const unwatchCustomSlashSkills = watchStorageKeys((changes) => {

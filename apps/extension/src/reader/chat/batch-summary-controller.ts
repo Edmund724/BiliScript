@@ -27,8 +27,12 @@ import type { PlayerBridge } from "../../shared/player-bridge.js";
 import type { EnsureOnDemandAsrResult } from "../../asr/asr-trigger.js";
 
 const DEFAULT_ADVANCE_TIMEOUT_MS = 12_000;
-const DEFAULT_CONTEXT_READY_TIMEOUT_MS = 30_000;
+const DEFAULT_CONTEXT_READY_TIMEOUT_MS = 60_000;
 const DEFAULT_POLL_INTERVAL_MS = 200;
+const RETRY_DELAY_MS = 1_000;
+const SWITCH_FETCH_GRACE_MS = 5_000;
+
+type ContextResult = "ready" | "cancelled" | "subtitle-error" | "context-error" | "timeout";
 
 export interface BatchCurrentVideoState extends BatchVideoDescriptor {
   readonly signature: string;
@@ -164,12 +168,21 @@ function resolveHostClipSignature(host: BatchHostClipSnapshot): string {
   return computeCurrentClipSignature(host.url);
 }
 
+function resolveHostPageIndex(host: BatchHostClipSnapshot): number {
+  const params = URL.canParse(host.url) ? new URL(host.url).searchParams : null;
+  const oid = params?.get("oid");
+  if (oid && !params?.has("p") && (oid === host.cid || oid === host.aid)) {
+    return host.pageIndex;
+  }
+  return extractPageIndex(host.url);
+}
+
 function deriveCurrentVideoState(host: BatchHostClipSnapshot): BatchCurrentVideoState {
   const url = String(host.url || "");
   const site = detectSiteFromUrl(url);
   const signature = resolveHostClipSignature(host);
   const urlBvid = extractVideoId(url);
-  const urlPageIndex = site === "bilibili" ? extractPageIndex(url) : 1;
+  const urlPageIndex = site === "bilibili" ? resolveHostPageIndex(host) : 1;
   const clipBvid = String(host.bvid || "").trim();
   const clipSig = String(host.currentClipSignature || "");
   const clipMatchesUrl =
@@ -177,13 +190,12 @@ function deriveCurrentVideoState(host: BatchHostClipSnapshot): BatchCurrentVideo
     (!urlBvid || clipBvid === urlBvid) &&
     (site !== "bilibili" || host.pageIndex === urlPageIndex);
   const bvid = urlBvid || (clipMatchesUrl ? clipBvid : "");
-  const pageIndex = site === "bilibili" ? urlPageIndex : 1;
   return {
     site,
     bvid,
     aid: clipMatchesUrl ? String(host.aid || "") : "",
     cid: clipMatchesUrl ? String(host.cid || "") : "",
-    pageIndex,
+    pageIndex: urlPageIndex,
     title: clipMatchesUrl ? String(host.title || "").trim() : "",
     url,
     signature,
@@ -442,35 +454,35 @@ export function createBatchSummaryController(
     expectedRunId: number;
     signal?: AbortSignal;
     previousVideo?: PreviousVideoIdentity;
-  }): Promise<boolean> {
-    return new Promise<boolean>((resolve) => {
-      if (!isRunActive(opts.expectedRunId) || opts.signal?.aborted || deps.readHostClip().sessionClosed) {
-        resolve(false);
-        return;
-      }
+  }): Promise<ContextResult> {
+    return new Promise<ContextResult>((resolve) => {
       let finished = false;
       let loading = false;
       let kickedFetch = false;
+      let retriedFetch = false;
+      let retriedSync = false;
+      let retryTimer: ReturnType<typeof setTimeout> | null = null;
       let timer: ReturnType<typeof setTimeout> | null = null;
       let poll: ReturnType<typeof setInterval> | null = null;
-      const onAbort = () => finish(false);
+      const onAbort = () => finish("cancelled");
       const cleanup = () => {
         if (timer !== null) clearTimeout(timer);
+        if (retryTimer !== null) clearTimeout(retryTimer);
         if (poll !== null) clearInterval(poll);
         contextWaiters.delete(check);
         opts.signal?.removeEventListener("abort", onAbort);
       };
-      const finish = (ok: boolean) => {
+      const finish = (result: ContextResult) => {
         if (finished) return;
         finished = true;
         cleanup();
-        resolve(ok);
+        resolve(result);
       };
-      const check = () => {
+      const check = (allowFetch = false) => {
         if (finished || loading) return;
         const host = deps.readHostClip();
         if (!isRunActive(opts.expectedRunId) || opts.signal?.aborted || host.sessionClosed) {
-          finish(false);
+          finish("cancelled");
           return;
         }
         const site = detectSiteFromUrl(host.url);
@@ -483,14 +495,29 @@ export function createBatchSummaryController(
           return;
         }
         const fetchState = host.subtitleFetchState;
-        if (fetchState === "idle") {
-          if (!kickedFetch) {
-            kickedFetch = true;
-            void deps.startSubtitleFetch();
-          }
+        if (fetchState === "loading" || host.isTranscribing) {
           return;
         }
-        if (fetchState === "loading" || host.isTranscribing) {
+        if (fetchState === "idle" || fetchState === "error") {
+          if (retriedFetch) {
+            finish("subtitle-error");
+            return;
+          }
+          const retry = kickedFetch || fetchState === "error";
+          if (!allowFetch && (retry || opts.previousVideo)) {
+            retryTimer ??= setTimeout(() => {
+              retryTimer = null;
+              check(true);
+            }, retry ? RETRY_DELAY_MS : SWITCH_FETCH_GRACE_MS);
+            return;
+          }
+          kickedFetch = true;
+          retriedFetch = retry;
+          loading = true;
+          void Promise.resolve(deps.startSubtitleFetch()).catch(() => false).then(() => {
+            loading = false;
+            check();
+          });
           return;
         }
         const urlBvid = extractVideoId(host.url);
@@ -498,8 +525,7 @@ export function createBatchSummaryController(
         if (urlBvid && clipBvid !== urlBvid) {
           return;
         }
-        const urlPageIndex = site === "bilibili" ? extractPageIndex(host.url) : 1;
-        if (site === "bilibili" && host.pageIndex !== urlPageIndex) {
+        if (site === "bilibili" && host.pageIndex !== resolveHostPageIndex(host)) {
           return;
         }
         if (
@@ -524,23 +550,39 @@ export function createBatchSummaryController(
         }
         loading = true;
         void deps
-          .syncContext({ forceRefresh: false })
-          .then((ok) =>
-            finish(
-              ok &&
-                isRunActive(opts.expectedRunId) &&
-                !opts.signal?.aborted &&
-                !deps.readHostClip().sessionClosed
-            )
-          )
-          .catch(() => finish(false));
+          .syncContext({ forceRefresh: retriedSync })
+          .catch(() => false)
+          .then((ok) => {
+            if (finished) return;
+            const latest = deps.readHostClip();
+            if (latest.sessionClosed) {
+              finish("cancelled");
+              return;
+            }
+            if (resolveHostClipSignature(latest) !== expectedSig || latest.cid !== host.cid) {
+              loading = false;
+              check();
+              return;
+            }
+            if (ok || retriedSync) {
+              finish(ok ? "ready" : "context-error");
+              return;
+            }
+            retriedSync = true;
+            if (retryTimer !== null) clearTimeout(retryTimer);
+            retryTimer = setTimeout(() => {
+              retryTimer = null;
+              loading = false;
+              check();
+            }, RETRY_DELAY_MS);
+          });
       };
       opts.signal?.addEventListener("abort", onAbort, { once: true });
       contextWaiters.add(check);
       if (pollIntervalMs > 0) {
         poll = setInterval(check, pollIntervalMs);
       }
-      timer = setTimeout(() => finish(false), contextReadyTimeoutMs);
+      timer = setTimeout(() => finish("timeout"), contextReadyTimeoutMs);
       check();
     });
   }
@@ -549,7 +591,6 @@ export function createBatchSummaryController(
     expectedRunId: number;
     previousSignature: string;
     signal?: AbortSignal;
-    timeoutMs?: number | null;
   }): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
       if (!isRunActive(opts.expectedRunId) || opts.signal?.aborted || deps.readHostClip().sessionClosed) {
@@ -589,10 +630,7 @@ export function createBatchSummaryController(
       if (pollIntervalMs > 0) {
         poll = setInterval(check, pollIntervalMs);
       }
-      const timeoutMs = opts.timeoutMs === undefined ? advanceTimeoutMs : opts.timeoutMs;
-      if (timeoutMs !== null && timeoutMs > 0) {
-        timer = setTimeout(() => finish(false), timeoutMs);
-      }
+      timer = setTimeout(() => finish(false), advanceTimeoutMs);
       check();
     });
   }
@@ -639,8 +677,7 @@ export function createBatchSummaryController(
       emit(machine.getSnapshot());
 
       const existingId = recorded.outcome === "skipped" ? recorded.conversationId : undefined;
-      const openNow =
-        existingId && (config.advanceMode === "manual" || machine.shouldStopAfterLastItem() !== null);
+      const openNow = existingId && machine.shouldStopAfterLastItem() !== null;
       if (openNow) {
         await deps
           .openConversation(
@@ -657,7 +694,6 @@ export function createBatchSummaryController(
       return maybeAdvanceToNext(
         expectedRunId,
         video.signature,
-        config.advanceMode,
         existingId && !openNow ? recorded : undefined
       );
     }
@@ -669,62 +705,34 @@ export function createBatchSummaryController(
       machine.previewLoadingVideo(initialVideo);
       emit(machine.getSnapshot());
 
-      const contextReady = await waitForContextReady({
+      const context = await waitForContextReady({
         expectedRunId,
         ...(runAbortController ? { signal: runAbortController.signal } : {}),
         ...(previousProcessedVideo ? { previousVideo: previousProcessedVideo } : {})
       });
-      if (!isRunActive(expectedRunId) || !machine) return;
+      if (!isRunActive(expectedRunId) || !machine || context === "cancelled") return;
 
       const current = getCurrentVideo();
       const resolvedKey = buildBatchVideoKey(current);
       if (machine.hasVisited(resolvedKey)) {
-        if (config.advanceMode === "manual") {
-          machine.previewLoadingVideo(current, "waiting-next");
-          emit(machine.getSnapshot());
-          const visitedItem = [...machine.getSnapshot().items]
-            .reverse()
-            .find((item) => item.videoKey === resolvedKey && Boolean(item.conversationId));
-          if (visitedItem?.conversationId) {
-            await deps
-              .openConversation(
-                visitedItem.conversationId,
-                () =>
-                  !deps.readHostClip().sessionClosed &&
-                  isRunActive(expectedRunId) &&
-                  doesBatchItemMatchVideo(visitedItem, getCurrentVideo())
-              )
-              .catch(() => false);
-            if (!isRunActive(expectedRunId) || !machine) return;
-          }
-          previousProcessedVideo = toPreviousIdentity(current);
-          const switched = await waitForVideoSwitch({
-            expectedRunId,
-            previousSignature: current.signature,
-            timeoutMs: null,
-            ...(runAbortController ? { signal: runAbortController.signal } : {})
-          });
-          if (!switched || !isRunActive(expectedRunId) || !machine) return;
-          continue;
-        }
         emit(machine.finish("loop-detected"));
         return;
       }
 
-      if (!(await processVideo(current, contextReady))) return;
+      if (context !== "ready") {
+        const reasons = {
+          "subtitle-error": "重试后仍无法抓取字幕，请打开视频重试",
+          "context-error": "重试后仍无法读取对话上下文，请打开视频重试",
+          timeout: "等待视频字幕与上下文超时，请打开视频重试"
+        };
+        if (!(await recordAndAdvance(current, { outcome: "failed", reason: reasons[context] }))) return;
+        continue;
+      }
+      if (!(await processVideo(current))) return;
     }
 
-    async function processVideo(
-      current: BatchCurrentVideoState,
-      contextReady: boolean
-    ): Promise<boolean> {
+    async function processVideo(current: BatchCurrentVideoState): Promise<boolean> {
       if (!machine) return false;
-      if (!contextReady) {
-        return recordAndAdvance(current, {
-          outcome: "failed",
-          reason: "等待视频字幕与上下文超时"
-        });
-      }
 
       machine.beginVideo(current, "loading-context");
       emit(machine.getSnapshot());
@@ -829,7 +837,6 @@ export function createBatchSummaryController(
   async function maybeAdvanceToNext(
     expectedRunId: number,
     previousSignature: string,
-    advanceMode: BatchSummaryConfig["advanceMode"],
     skippedItemToOpenOnStay?: BatchSummaryItem
   ): Promise<boolean> {
     if (!machine || !isRunActive(expectedRunId)) {
@@ -848,18 +855,6 @@ export function createBatchSummaryController(
     const liveVideo = getCurrentVideo();
     if (previousSignature && liveVideo.signature && liveVideo.signature !== previousSignature) {
       return true;
-    }
-
-    if (advanceMode === "manual") {
-      machine.setStage("waiting-next");
-      emit(machine.getSnapshot());
-      const switched = await waitForVideoSwitch({
-        expectedRunId,
-        previousSignature,
-        timeoutMs: null,
-        ...(runAbortController ? { signal: runAbortController.signal } : {})
-      });
-      return switched && isRunActive(expectedRunId) && Boolean(machine);
     }
 
     const openSkippedIfStaying = async (): Promise<void> => {

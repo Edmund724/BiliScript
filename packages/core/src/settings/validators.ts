@@ -8,7 +8,6 @@ import {
   ASR_AUTO_FALLBACK_MODES,
   DEFAULT_SETTINGS,
   type AsrAutoFallbackMode,
-  type BatchSummaryAdvanceMode,
   type ChatHistoryMaxCount,
   type DetachedWindowMode,
   type DownloadFormat,
@@ -412,10 +411,6 @@ export const normalizeReaderSplitLayout = BOOL_FALSE;
 
 export function normalizeDetachedWindowMode(value: unknown): DetachedWindowMode {
   return value === "popup" ? "popup" : "pip";
-}
-
-export function normalizeBatchSummaryAdvanceMode(value: unknown): BatchSummaryAdvanceMode {
-  return value === "auto" ? "auto" : "manual";
 }
 
 export const normalizeAutoOpenReader = BOOL_FALSE;

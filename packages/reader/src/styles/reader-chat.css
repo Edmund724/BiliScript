@@ -521,51 +521,6 @@
     gap: var(--bs-gap-related) var(--bs-gap-item);
   }
 
-  .chat-batch-segmented {
-    --batch-segment-padding: var(--biliscript-space-xs);
-    --batch-segment-border: 1px;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--bs-gap-detail);
-    padding: var(--batch-segment-padding);
-    border: var(--batch-segment-border) solid var(--biliscript-reader-border);
-    border-radius: var(--biliscript-radius-batch-field);
-    corner-shape: var(--biliscript-corner-shape);
-    background: var(--biliscript-reader-surface);
-  }
-
-  .chat-batch-segment {
-    min-height: 28px;
-    padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
-    border: 0;
-    border-radius: max(0px, calc(var(--biliscript-radius-batch-field) - var(--batch-segment-padding) - var(--batch-segment-border)));
-    corner-shape: var(--biliscript-corner-shape);
-    background: transparent;
-    color: var(--biliscript-reader-muted);
-    font-family: var(--biliscript-reader-font-sans);
-    font-size: var(--biliscript-font-size-sm);
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background 0.15s ease-out, color 0.15s ease-out;
-  }
-
-  .chat-batch-segment:hover:not(.is-active) {
-    background: var(--biliscript-reader-fill-hover);
-    color: var(--biliscript-reader-text);
-  }
-
-  .chat-batch-segment.is-active {
-    background: var(--chip-active-bg, var(--biliscript-reader-accent-soft));
-    color: var(--biliscript-reader-accent);
-    font-weight: 600;
-  }
-
-  .chat-batch-segment:focus-visible {
-    outline: 2px solid var(--biliscript-reader-accent);
-    outline-offset: 1px;
-  }
-
   .chat-batch-options {
     display: flex;
     flex-direction: column;
@@ -6585,7 +6540,6 @@
 
   & :is(
     .biliscript-reading-chat-batch-popover,
-    .biliscript-reading-chat-batch-popover .chat-batch-segment,
     .biliscript-reading-chat-batch-popover .chat-batch-btn-secondary,
     .biliscript-reading-chat-batch-popover .chat-batch-btn-primary
   ) {

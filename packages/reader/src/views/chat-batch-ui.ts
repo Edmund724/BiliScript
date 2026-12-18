@@ -3,12 +3,10 @@ import {
   BATCH_STOP_REASON_LABELS,
   getBatchConsumedCount,
   validateBatchSummaryConfig,
-  type BatchSummaryAdvanceMode,
   type BatchSummaryConfig,
   type BatchSummaryItem,
   type BatchSummarySnapshot
 } from "@biliscript/core/ai/batch-summary";
-import { normalizeBatchSummaryAdvanceMode } from "@biliscript/core/settings/validators";
 import { ids } from "../shared/dom-ids.js";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { isElementNode } from "../shared/cross-doc.js";
@@ -48,13 +46,6 @@ export function buildChatBatchPopoverHtml(): string {
             <input class="chat-batch-input chat-batch-input-mono" data-batch-field="stopBvid" type="text" autocomplete="off" spellcheck="false" placeholder="留空跑完列表" />
           </label>
         </div>
-        <div class="chat-batch-field">
-          <span class="chat-batch-label" id="${ids.readingChatBatchPopover}-advance-label">切换方式</span>
-          <div class="chat-batch-segmented" role="radiogroup" aria-labelledby="${ids.readingChatBatchPopover}-advance-label">
-            <button type="button" class="chat-batch-segment is-active" role="radio" aria-checked="true" tabindex="0" data-batch-advance-mode="manual">手动切换</button>
-            <button type="button" class="chat-batch-segment" role="radio" aria-checked="false" tabindex="-1" data-batch-advance-mode="auto">自动切换</button>
-          </div>
-        </div>
         <div class="chat-batch-options">
           <label class="chat-batch-check">
             <input type="checkbox" data-batch-field="overwriteExisting" />
@@ -86,8 +77,6 @@ export interface CreateChatBatchUiDeps {
   barEl: HTMLElement | null;
   surfaceStack?: ChatSurfaceStack;
   getDefaultPrompt: () => string;
-  getAdvanceMode?: () => BatchSummaryAdvanceMode;
-  onAdvanceModeChange?: (mode: BatchSummaryAdvanceMode) => void;
   isBusy?: () => boolean;
   onStart: (config: BatchSummaryConfig) => void;
   onPause: () => void;
@@ -101,7 +90,6 @@ export interface ChatBatchUiHandle {
   bind(): void;
   dispose(): void;
   render(snapshot: BatchSummarySnapshot | null): void;
-  syncAdvanceMode(): void;
   togglePopover(event?: Event): void;
   closePopover(opts?: { restoreFocus?: boolean }): void;
 }
@@ -207,42 +195,11 @@ function buildSummaryBarHtml(snapshot: BatchSummarySnapshot): string {
 export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandle {
   let bound = false;
   let promptDirty = false;
-  let selectedAdvanceMode: BatchSummaryAdvanceMode = normalizeBatchSummaryAdvanceMode(
-    deps.getAdvanceMode?.()
-  );
   let currentSnapshot: BatchSummarySnapshot | null = null;
   const abortController = new AbortController();
 
   function getField<T extends HTMLInputElement | HTMLTextAreaElement>(name: string): T | null {
     return deps.popoverEl?.querySelector<T>(`[data-batch-field="${name}"]`) ?? null;
-  }
-
-  function renderAdvanceMode(mode: BatchSummaryAdvanceMode): void {
-    const buttons = deps.popoverEl?.querySelectorAll<HTMLButtonElement>("[data-batch-advance-mode]");
-    if (!buttons) return;
-    for (const btn of buttons) {
-      const isSelected = btn.dataset.batchAdvanceMode === mode;
-      btn.classList.toggle("is-active", isSelected);
-      btn.setAttribute("aria-checked", isSelected ? "true" : "false");
-      btn.tabIndex = isSelected ? 0 : -1;
-    }
-  }
-
-  function setAdvanceMode(
-    rawMode: unknown,
-    opts: { persist: boolean }
-  ): BatchSummaryAdvanceMode {
-    const mode = normalizeBatchSummaryAdvanceMode(rawMode);
-    selectedAdvanceMode = mode;
-    renderAdvanceMode(mode);
-    if (opts.persist) {
-      deps.onAdvanceModeChange?.(mode);
-    }
-    return mode;
-  }
-
-  function syncAdvanceMode(): void {
-    setAdvanceMode(deps.getAdvanceMode?.(), { persist: false });
   }
 
   function getErrorEl(): HTMLElement | null {
@@ -267,7 +224,6 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
       promptEl.value = deps.getDefaultPrompt();
       promptDirty = false;
     }
-    syncAdvanceMode();
     setError(null);
     const startBtn = deps.popoverEl?.querySelector<HTMLButtonElement>('[data-batch-form-action="start"]');
     if (startBtn) {
@@ -295,7 +251,6 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     if (stopBvidEl) stopBvidEl.value = "";
     if (overwriteEl) overwriteEl.checked = false;
     if (skipNoSubtitleEl) skipNoSubtitleEl.checked = false;
-    setAdvanceMode("manual", { persist: true });
     setError(null);
   }
 
@@ -354,8 +309,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
         maxCount: getField<HTMLInputElement>("maxCount")?.value ?? "",
         stopBvid: getField<HTMLInputElement>("stopBvid")?.value ?? "",
         overwriteExisting: getField<HTMLInputElement>("overwriteExisting")?.checked ?? false,
-        skipNoSubtitle: getField<HTMLInputElement>("skipNoSubtitle")?.checked ?? false,
-        advanceMode: selectedAdvanceMode
+        skipNoSubtitle: getField<HTMLInputElement>("skipNoSubtitle")?.checked ?? false
       },
       deps.getDefaultPrompt()
     );
@@ -426,12 +380,6 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
       "click",
       (event) => {
         if (!isElementNode(event.target)) return;
-        const modeEl = event.target.closest<HTMLButtonElement>("[data-batch-advance-mode]");
-        if (modeEl) {
-          setAdvanceMode(modeEl.dataset.batchAdvanceMode, { persist: true });
-          setError(null);
-          return;
-        }
         const actionEl = event.target.closest<HTMLElement>("[data-batch-form-action]");
         const action = actionEl?.dataset.batchFormAction;
         if (action === "close") {
@@ -442,34 +390,6 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
       },
       { signal }
     );
-
-    deps.popoverEl?.addEventListener(
-      "keydown",
-      (event) => {
-        if (
-          event.key !== "ArrowLeft" &&
-          event.key !== "ArrowRight" &&
-          event.key !== "ArrowUp" &&
-          event.key !== "ArrowDown"
-        ) {
-          return;
-        }
-        if (!isElementNode(event.target)) return;
-        const currentBtn = event.target.closest<HTMLButtonElement>("[data-batch-advance-mode]");
-        if (!currentBtn) return;
-        event.preventDefault();
-        const nextMode: BatchSummaryAdvanceMode =
-          selectedAdvanceMode === "manual" ? "auto" : "manual";
-        setAdvanceMode(nextMode, { persist: true });
-        setError(null);
-        deps.popoverEl
-          ?.querySelector<HTMLButtonElement>(`[data-batch-advance-mode="${nextMode}"]`)
-          ?.focus({ preventScroll: true });
-      },
-      { signal }
-    );
-
-    syncAdvanceMode();
 
     deps.barEl?.addEventListener(
       "click",
@@ -544,7 +464,6 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     bind,
     dispose,
     render,
-    syncAdvanceMode,
     togglePopover,
     closePopover
   };

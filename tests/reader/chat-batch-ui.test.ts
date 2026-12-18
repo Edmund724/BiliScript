@@ -32,22 +32,15 @@ function mountBatchUi(overrides: Partial<Parameters<typeof createChatBatchUi>[0]
     onResume: vi.fn(),
     onStop: vi.fn(),
     onDismissSummary: vi.fn(),
-    onSelectItem: vi.fn(),
-    onAdvanceModeChange: vi.fn()
+    onSelectItem: vi.fn()
   };
-  let storedAdvanceMode: "manual" | "auto" = "manual";
   const ui = createChatBatchUi({
     triggerBtn,
     popoverEl,
     barEl,
     surfaceStack,
     getDefaultPrompt: () => "默认一键总结提示词",
-    getAdvanceMode: () => storedAdvanceMode,
     ...callbacks,
-    onAdvanceModeChange: (mode) => {
-      storedAdvanceMode = mode;
-      callbacks.onAdvanceModeChange(mode);
-    },
     ...overrides
   });
   ui.bind();
@@ -68,26 +61,18 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     const stopBvidEl = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="stopBvid"]')!;
     const overwriteEl = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="overwriteExisting"]')!;
     const skipNoSubEl = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="skipNoSubtitle"]')!;
-    const manualModeBtn = popoverEl.querySelector<HTMLButtonElement>('[data-batch-advance-mode="manual"]')!;
-    const autoModeBtn = popoverEl.querySelector<HTMLButtonElement>('[data-batch-advance-mode="auto"]')!;
     const form = popoverEl.querySelector<HTMLFormElement>(".chat-batch-form")!;
     const errorEl = popoverEl.querySelector<HTMLElement>(".chat-batch-error")!;
 
     expect(promptEl.value).toBe(defaultPrompt);
     expect(overwriteEl.checked).toBe(false);
     expect(skipNoSubEl.checked).toBe(false);
-    expect(manualModeBtn.getAttribute("aria-checked")).toBe("true");
-    expect(autoModeBtn.getAttribute("aria-checked")).toBe("false");
 
     stopBvidEl.value = "invalid-bv";
     form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
     expect(callbacks.onStart).not.toHaveBeenCalled();
     expect(errorEl.hidden).toBe(false);
     expect(errorEl.textContent).toContain("BV");
-
-    autoModeBtn.click();
-    expect(callbacks.onAdvanceModeChange).toHaveBeenCalledWith("auto");
-    expect(autoModeBtn.getAttribute("aria-checked")).toBe("true");
 
     promptEl.value = "当次临时改写提示词";
     promptEl.dispatchEvent(new Event("input", { bubbles: true }));
@@ -103,15 +88,16 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
       maxCount: 5,
       stopBvid: "BV1Target0001",
       overwriteExisting: true,
-      skipNoSubtitle: true,
-      advanceMode: "auto"
+      skipNoSubtitle: true
     });
 
     triggerBtn.click();
-    expect(autoModeBtn.getAttribute("aria-checked")).toBe("true");
     popoverEl.querySelector<HTMLButtonElement>('[data-batch-form-action="reset"]')!.click();
-    expect(manualModeBtn.getAttribute("aria-checked")).toBe("true");
-    expect(callbacks.onAdvanceModeChange).toHaveBeenLastCalledWith("manual");
+    expect(promptEl.value).toBe(defaultPrompt);
+    expect(maxCountEl.value).toBe("");
+    expect(stopBvidEl.value).toBe("");
+    expect(overwriteEl.checked).toBe(false);
+    expect(skipNoSubEl.checked).toBe(false);
     ui.dispose();
   });
 
@@ -123,8 +109,7 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
       maxCount: 3,
       stopBvid: null,
       overwriteExisting: false,
-      skipNoSubtitle: false,
-      advanceMode: "manual"
+      skipNoSubtitle: false
     });
 
     machine.beginVideo(
@@ -178,9 +163,9 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     expect(status().title).toBe("已完成 1/3 · 成功 0 · 跳过 1 · 失败 1");
 
     machine.recordOutcome({ outcome: "success", conversationId: "conv-3" });
-    machine.setStage("waiting-next");
+    machine.setStage("advancing");
     ui.render(machine.getSnapshot());
-    expect(status().textContent.trim()).toBe("已完成 2/3 · 等待切换");
+    expect(status().textContent.trim()).toBe("已完成 2/3 · 切换下一集");
     expect(barEl.querySelector('[title*="第三期视频"]')).toBeNull();
     expect(barEl.querySelector('[data-batch-bar-action="pause"]')).not.toBeNull();
     expect(barEl.querySelector('[data-batch-bar-action="stop"]')).not.toBeNull();

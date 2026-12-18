@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   doesBatchItemMatchVideo,
   hasIdentifiableBatchVideo,
   type BatchSummaryConfig,
   type BatchSummarySnapshot
 } from "@biliscript/core/ai/batch-summary";
-import { resolveSafeVideoNavigationUrl } from "@biliscript/core/bilibili/video-id-shared";
+import { computeCurrentClipSignature, resolveSafeVideoNavigationUrl } from "@biliscript/core/bilibili/video-id-shared";
+import { resolvePageContext } from "../../apps/extension/src/reader/page-context.js";
 import type { AsrAutoFallbackMode } from "@biliscript/core/settings/defaults";
 import {
   createBatchSummaryController,
@@ -70,6 +71,7 @@ interface HostHarnessOptions {
   autoAdvanceAfterTurnIndex?: number;
   advanceTimeoutMs?: number;
   contextReadyTimeoutMs?: number;
+  syncContext?: (attempt: number) => Promise<boolean>;
 }
 
 function makeHostHarness(playlist: BatchHostClipSnapshot[], options: HostHarnessOptions = {}) {
@@ -140,10 +142,11 @@ function makeHostHarness(playlist: BatchHostClipSnapshot[], options: HostHarness
     readSettings: async () => ({ asrAutoFallback: options.asrAutoFallback ?? "on-demand" }),
     startSubtitleFetch: () => {
       subtitleFetchStarts += 1;
+      currentClip = { ...currentClip, subtitleFetchState: "loading" };
     },
     syncContext: async () => {
       contextSyncCalls += 1;
-      return true;
+      return options.syncContext?.(contextSyncCalls) ?? true;
     },
     findExistingSummary: async (video) => options.existingByBvid?.[video.bvid ?? ""] ?? null,
     ensureOnDemandAsr: async (opts) => {
@@ -254,9 +257,115 @@ const BASE_CONFIG: BatchSummaryConfig = {
   maxCount: null,
   stopBvid: null,
   overwriteExisting: false,
-  skipNoSubtitle: false,
-  advanceMode: "auto"
+  skipNoSubtitle: false
 };
+
+describe("批量总结的字幕与上下文准备", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("稍后再看没有 p 参数时按 oid 解析出的分 P 总结，保留清单页码", async () => {
+    const bvid = "BV1xx411c7mD";
+    const url = `https://www.bilibili.com/list/watchlater?bvid=${bvid}&oid=102`;
+    const { pageIndex, cid } = resolvePageContext(url, {
+      pages: [
+        { cid: "101", page: 1, part: "第一集", duration: 300 },
+        { cid: "102", page: 2, part: "第二集", duration: 400 }
+      ]
+    });
+    const clip = makeClip(1, {
+      bvid, url, pageIndex, cid, currentClipSignature: computeCurrentClipSignature(url)
+    });
+    const h = makeHostHarness([clip]);
+    h.controller.start(BASE_CONFIG);
+    await vi.runAllTimersAsync();
+    expect(h.controller.getSnapshot()?.items).toMatchObject([{ outcome: "success", pageIndex: 2 }]);
+    expect(h.turnCalls).toMatchObject([{ bvid, cid: "102" }]);
+  });
+
+  it("抓取失败清空 BV 和 CID 后重试原生字幕，恢复后只发一次总结", async () => {
+    const clip = makeClip(1);
+    const h = makeHostHarness([clip]);
+    h.setClip({ bvid: "", cid: "", subtitleFetchState: "error", hasSubtitles: false });
+    h.controller.start(BASE_CONFIG);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(h.getSubtitleFetchStarts()).toBe(1);
+    h.setClip(clip);
+    h.emitSubtitleStateChange();
+    await vi.runAllTimersAsync();
+    expect(h.controller.getSnapshot()?.items).toMatchObject([{ outcome: "success" }]);
+    expect(h.turnCalls).toHaveLength(1);
+    expect(h.asrCalls).toEqual([]);
+  });
+
+  it("已有字幕但首次同步上下文失败时只重试同步，仍只发送一次", async () => {
+    const h = makeHostHarness([makeClip(1)], { syncContext: async (attempt) => attempt === 2 });
+    h.controller.start(BASE_CONFIG);
+    await vi.runAllTimersAsync();
+    expect(h.controller.getSnapshot()?.items).toMatchObject([{ outcome: "success" }]);
+    expect(h.turnCalls).toHaveLength(1);
+    expect(h.getSubtitleFetchStarts()).toBe(0);
+    expect(h.asrCalls).toEqual([]);
+  });
+
+  it("原生字幕超过 30 秒才就绪时仍总结一次，不触发转写", async () => {
+    const h = makeHostHarness([makeClip(1, { subtitleFetchState: "loading", hasSubtitles: false })]);
+    h.controller.start(BASE_CONFIG);
+    await vi.advanceTimersByTimeAsync(31_000);
+    h.setClip({ subtitleFetchState: "ready", hasSubtitles: true });
+    h.emitSubtitleStateChange();
+    await vi.runAllTimersAsync();
+    expect(h.controller.getSnapshot()?.items).toMatchObject([{ outcome: "success" }]);
+    expect(h.turnCalls).toHaveLength(1);
+    expect(h.getSubtitleFetchStarts()).toBe(0);
+    expect(h.asrCalls).toEqual([]);
+  });
+
+  it("抓取重试仍失败时记一次失败并继续下一集，不把异常当无字幕转写", async () => {
+    const failed = makeClip(1, { subtitleFetchState: "error", hasSubtitles: false });
+    const h = makeHostHarness([failed, makeClip(2)]);
+    h.controller.start(BASE_CONFIG);
+    await vi.advanceTimersByTimeAsync(2_000);
+    h.setClip(failed);
+    h.emitSubtitleStateChange();
+    await vi.runAllTimersAsync();
+    expect(h.controller.getSnapshot()?.items).toMatchObject([
+      { outcome: "failed", reason: expect.stringContaining("抓取字幕") },
+      { outcome: "success", bvid: "BV1batch00002" }
+    ]);
+    expect(h.getSubtitleFetchStarts()).toBe(1);
+    expect(h.asrCalls).toEqual([]);
+    expect(h.turnCalls).toMatchObject([{ bvid: "BV1batch00002" }]);
+  });
+
+  it("切集后宿主一直空闲时补抓字幕，停止批次取消待执行的重试", async () => {
+    const h = makeHostHarness([makeClip(1), makeClip(2, { subtitleFetchState: "idle", hasSubtitles: false })]);
+    h.controller.start(BASE_CONFIG);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(h.getSubtitleFetchStarts()).toBe(1);
+    h.setClip({ subtitleFetchState: "error" });
+    h.emitSubtitleStateChange();
+    await h.controller.stop();
+    await vi.runAllTimersAsync();
+    expect(h.getSubtitleFetchStarts()).toBe(1);
+    expect(h.controller.getSnapshot()).toMatchObject({ status: "stopped", failedCount: 0 });
+  });
+
+  it("在途字幕超过一分钟后只记一次超时，不并发抓取", async () => {
+    const h = makeHostHarness([makeClip(1, { subtitleFetchState: "loading", hasSubtitles: false })]);
+    h.controller.start(BASE_CONFIG);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.controller.getSnapshot()?.items).toMatchObject([
+      { outcome: "failed", reason: expect.stringContaining("超时") }
+    ]);
+    expect(h.getSubtitleFetchStarts()).toBe(0);
+    expect(h.asrCalls).toEqual([]);
+  });
+});
 
 describe("batch-summary-controller 核心编排、异步竞态与跨视频定位", () => {
   it("无上限连播片单：依次为各视频新建会话总结并切集，末尾无下一集正常结束", async () => {
@@ -543,7 +652,7 @@ describe("batch-summary-controller 核心编排、异步竞态与跨视频定位
 
     h.setClip({ bvid: "", cid: "", pageIndex: 1, subtitleFetchState: "idle", hasSubtitles: false });
     h.emitClipSwitchSettled(p2.currentClipSignature);
-    await vi.waitFor(() => expect(h.getSubtitleFetchStarts()).toBe(1));
+    expect(h.getSubtitleFetchStarts()).toBe(0);
     expect(h.turnCalls).toHaveLength(1);
 
     h.setClip({ bvid: p2.bvid, cid: p1.cid, pageIndex: 2, subtitleFetchState: "ready", hasSubtitles: true });
@@ -559,6 +668,7 @@ describe("batch-summary-controller 核心编排、异步竞态与跨视频定位
       ["BV1multiP0001", "201"],
       ["BV1multiP0001", "202"]
     ]);
+    expect(h.getSubtitleFetchStarts()).toBe(0);
   });
 
   it("裸播单页占位态不污染 visitedKeys，等真实 BV 与字幕就绪后依次完成总结", async () => {
@@ -825,85 +935,13 @@ describe("batch-summary-controller 核心编排、异步竞态与跨视频定位
     expect(hasIdentifiableBatchVideo({ site: "bilibili", bvid: "BV1batch00001" })).toBe(true);
   });
 
-  it("手动切换模式：成功/已有历史总结/无字幕跳过均停留在当前视频等待切换，已有总结自动打开会话，切回已处理视频不终止批次", async () => {
-    const v1 = makeClip(1);
-    const v2 = makeClip(2);
-    const v3 = makeClip(3, {
-      hasSubtitles: false,
-      subtitleFetchState: "empty",
-      noSubtitleReason: "asr-disabled"
-    });
-    const v4 = makeClip(4);
-    const h = makeHostHarness([v1, v2, v3, v4], {
-      existingByBvid: { [v2.bvid]: "conv-existing-v2" },
-      advanceTimeoutMs: 20
-    });
-
-    expect(
-      h.controller.start({
-        ...BASE_CONFIG,
-        advanceMode: "manual",
-        skipNoSubtitle: true,
-        stopBvid: v4.bvid
-      })
-    ).toBe(true);
-
-    await vi.waitFor(() => {
-      expect(h.controller.getSnapshot()?.currentItem?.stage).toBe("waiting-next");
-      expect(h.controller.getSnapshot()?.successCount).toBe(1);
-    });
-    expect(h.getAdvanceClicks()).toBe(0);
-    expect(h.turnCalls.map((c) => c.bvid)).toEqual([v1.bvid]);
-
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(h.controller.getSnapshot()?.status).toBe("running");
-    expect(h.controller.getSnapshot()?.currentItem?.stage).toBe("waiting-next");
-
-    h.applyClip(v2, true);
-    await vi.waitFor(() => {
-      expect(h.controller.getSnapshot()?.skippedCount).toBe(1);
-      expect(h.controller.getSnapshot()?.currentItem?.bvid).toBe(v2.bvid);
-      expect(h.controller.getSnapshot()?.currentItem?.stage).toBe("waiting-next");
-    });
-    expect(h.openedConversations).toEqual(["conv-existing-v2"]);
-    expect(h.getAdvanceClicks()).toBe(0);
-
-    h.applyClip(v3, true);
-    await vi.waitFor(() => {
-      expect(h.controller.getSnapshot()?.skippedCount).toBe(2);
-      expect(h.controller.getSnapshot()?.currentItem?.bvid).toBe(v3.bvid);
-      expect(h.controller.getSnapshot()?.currentItem?.stage).toBe("waiting-next");
-    });
-    expect(h.getAdvanceClicks()).toBe(0);
-
-    h.applyClip(v1, true);
-    await vi.waitFor(() => {
-      expect(h.controller.getSnapshot()?.currentItem?.bvid).toBe(v1.bvid);
-      expect(h.controller.getSnapshot()?.currentItem?.stage).toBe("waiting-next");
-    });
-    expect(h.controller.getSnapshot()?.status).toBe("running");
-    expect(h.openedConversations).toEqual(["conv-existing-v2", "conv-BV1batch00001-p1"]);
-    expect(h.turnCalls.map((c) => c.bvid)).toEqual([v1.bvid]);
-
-    h.applyClip(v4, true);
-    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
-    expect(h.controller.getSnapshot()).toMatchObject({
-      stopReason: "stop-bvid",
-      successCount: 2,
-      skippedCount: 2,
-      failedCount: 0
-    });
-    expect(h.turnCalls.map((c) => c.bvid)).toEqual([v1.bvid, v4.bvid]);
-    expect(h.getAdvanceClicks()).toBe(0);
-  });
-
-  it("自动切换模式在末尾命中已有历史总结停步时也会自动打开历史会话", async () => {
+  it("列表末尾命中已有总结时自动打开历史会话", async () => {
     const v1 = makeClip(1);
     const h = makeHostHarness([v1], {
       existingByBvid: { [v1.bvid]: "conv-existing-v1" }
     });
 
-    h.controller.start({ ...BASE_CONFIG, advanceMode: "auto" });
+    h.controller.start(BASE_CONFIG);
     await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
     expect(h.controller.getSnapshot()?.stopReason).toBe("no-next-video");
     expect(h.openedConversations).toEqual(["conv-existing-v1"]);

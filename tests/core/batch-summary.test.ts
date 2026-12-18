@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  BATCH_STAGE_LABELS,
   buildBatchVideoKey,
   createBatchSummaryStateMachine,
   doesVideoMatchStopBvid,
@@ -38,7 +37,7 @@ describe("batch-summary 配置校验与归一化", () => {
     expect(parseBatchMaxCount("abc")).toMatchObject({ ok: false });
   });
 
-  it("validateBatchSummaryConfig 空提示词回退传入默认提示词，默认手动切换且关闭覆盖与跳过无字幕", () => {
+  it("validateBatchSummaryConfig 空提示词回退传入默认提示词，默认不覆盖已有总结且不跳过无字幕视频", () => {
     const result = validateBatchSummaryConfig({ prompt: "   " }, "全局默认总结词");
     expect(result).toEqual({
       ok: true,
@@ -47,24 +46,7 @@ describe("batch-summary 配置校验与归一化", () => {
         maxCount: null,
         stopBvid: null,
         overwriteExisting: false,
-        skipNoSubtitle: false,
-        advanceMode: "manual"
-      }
-    });
-
-    const invalidMode = validateBatchSummaryConfig(
-      { prompt: "总结", advanceMode: "invalid" },
-      "全局默认总结词"
-    );
-    expect(invalidMode).toEqual({
-      ok: true,
-      config: {
-        prompt: "总结",
-        maxCount: null,
-        stopBvid: null,
-        overwriteExisting: false,
-        skipNoSubtitle: false,
-        advanceMode: "manual"
+        skipNoSubtitle: false
       }
     });
 
@@ -74,8 +56,7 @@ describe("batch-summary 配置校验与归一化", () => {
         maxCount: "3",
         stopBvid: "BV1Stop00001",
         overwriteExisting: true,
-        skipNoSubtitle: true,
-        advanceMode: "auto"
+        skipNoSubtitle: true
       },
       "全局默认总结词"
     );
@@ -86,8 +67,7 @@ describe("batch-summary 配置校验与归一化", () => {
         maxCount: 3,
         stopBvid: "BV1Stop00001",
         overwriteExisting: true,
-        skipNoSubtitle: true,
-        advanceMode: "auto"
+        skipNoSubtitle: true
       }
     });
   });
@@ -138,8 +118,7 @@ describe("batch-summary 状态机：上限、截止 BV、循环检测与暂停�
       maxCount: 2,
       stopBvid: null,
       overwriteExisting: false,
-      skipNoSubtitle: false,
-      advanceMode: "auto"
+      skipNoSubtitle: false
     });
 
     machine.beginVideo({ bvid: "BV1v00000001", pageIndex: 1, title: "视频1", url: "https://www.bilibili.com/video/BV1v00000001/" });
@@ -170,8 +149,7 @@ describe("batch-summary 状态机：上限、截止 BV、循环检测与暂停�
       maxCount: 2,
       stopBvid: null,
       overwriteExisting: false,
-      skipNoSubtitle: false,
-      advanceMode: "auto"
+      skipNoSubtitle: false
     });
     allFailedMachine.beginVideo({ bvid: "BV1f00000001", pageIndex: 1, title: "失败1", url: "https://www.bilibili.com/video/BV1f00000001/" });
     allFailedMachine.recordOutcome({ outcome: "failed", reason: "ASR 失败" });
@@ -188,8 +166,7 @@ describe("batch-summary 状态机：上限、截止 BV、循环检测与暂停�
       maxCount: 10,
       stopBvid: "BV1target002",
       overwriteExisting: false,
-      skipNoSubtitle: false,
-      advanceMode: "manual"
+      skipNoSubtitle: false
     });
 
     const preview = machine.previewLoadingVideo({
@@ -197,13 +174,6 @@ describe("batch-summary 状态机：上限、截止 BV、循环检测与暂停�
       title: "稍后再看"
     });
     expect(machine.hasVisited(preview.videoKey)).toBe(false);
-    expect(BATCH_STAGE_LABELS["waiting-next"]).toBe("等待切换");
-    const waitingPreview = machine.previewLoadingVideo(
-      { bvid: "BV1first0001", pageIndex: 1, title: "第一集", url: "" },
-      "waiting-next"
-    );
-    expect(waitingPreview.stage).toBe("waiting-next");
-    expect(machine.hasVisited(waitingPreview.videoKey)).toBe(false);
 
     const first = machine.beginVideo({ bvid: "BV1first0001", pageIndex: 1, title: "第一集", url: "" });
     expect(machine.hasVisited(first.videoKey)).toBe(true);
