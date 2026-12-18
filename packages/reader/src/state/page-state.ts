@@ -326,6 +326,7 @@ type ClipStateWritable = ClipBusinessState & ClipSetters;
 const DEFAULT_CONTENT_KIND: BiliContentKind = "ugc";
 const DEFAULT_YOUTUBE_BROADCAST_PHASE: YoutubeBroadcastPhase = "vod";
 const INITIAL_ASR_PREVIEW_SESSION: ReaderAsrPreviewSession | null = null;
+const INITIAL_ASR_PARTIAL: AsrPartialResult | null = null;
 const INITIAL_DANMAKU_DIGEST: DanmakuDigest | null = null;
 const DEFAULT_DANMAKU_STATUS: DanmakuStatus = "empty";
 const emptySubtitleBody = (): SubtitleBodyItem[] => [];
@@ -370,7 +371,7 @@ const localClipTarget = {
   subtitleBody: [] as SubtitleBodyItem[],
   aiSubtitleBody: emptySubtitleBody(),
   asrPreviewSession: INITIAL_ASR_PREVIEW_SESSION,
-  asrPartial: null as AsrPartialResult | null,
+  asrPartial: INITIAL_ASR_PARTIAL,
   subtitleFetchState: "idle" as SubtitleFetchState,
   noSubtitleReason: null as NoSubtitleReason,
   noSubtitleDetail: "",
