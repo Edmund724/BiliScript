@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -83,7 +82,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -105,7 +103,6 @@ import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
-import com.biliscript.android.ui.settings.SEGMENTATION_STRATEGY_OPTIONS
 import com.biliscript.android.ui.settings.SettingsOption
 import com.biliscript.android.ui.settings.TARGET_LANG_OPTIONS
 import com.biliscript.android.ui.theme.BiliLazyColumn
@@ -157,13 +154,6 @@ internal fun targetLanguageLabel(code: String): String {
     return TARGET_LANG_OPTIONS.firstOrNull { it.value == normalized }?.label
         ?: TARGET_LANG_OPTIONS.firstOrNull { it.value == subtitleLangFamily(normalized) }?.label
         ?: code.ifBlank { "中文" }
-}
-
-internal fun segmentationStrategyShortLabel(strategy: String): String = when (strategy) {
-    "rule" -> "规则断句"
-    "stats" -> "统计断句"
-    "off" -> "原始分段"
-    else -> "自动断句"
 }
 
 private const val HIGHLIGHT_WINDOW_SECONDS = 1.5
@@ -287,12 +277,10 @@ internal fun SubtitlePanel(
     bilingualEnabled: Boolean = false,
     bilingualDisplayOrder: String = "original-first",
     targetLanguage: String = "zh",
-    segmentationStrategy: String = "auto",
     fontSizeScale: Int = 100,
     defaultExportFormat: String = "srt",
     includeDateInFilename: Boolean = true,
     asrEligible: Boolean = false,
-    asrAutoFallback: String = "on-demand",
     asrFraction: Double? = null,
     asrPreview: AsrPreviewSnapshot? = null,
     asrError: String? = null,
@@ -301,7 +289,6 @@ internal fun SubtitlePanel(
     highlights: List<HighlightItem> = emptyList(),
     onToggleBilingual: () -> Unit = {},
     onSelectTargetLanguage: (String) -> Unit = {},
-    onSelectSegmentationStrategy: (String) -> Unit = {},
     onStartAsr: () -> Unit = {},
     onRetryAsr: () -> Unit = onStartAsr,
     onSaveHighlights: (List<HighlightItem>) -> Unit = {},
@@ -355,7 +342,6 @@ internal fun SubtitlePanel(
 
     var showTrackPicker by remember { mutableStateOf(false) }
     var showTargetLangPicker by remember { mutableStateOf(false) }
-    var showSegmentationPicker by remember { mutableStateOf(false) }
     var showOptionsMenu by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var quoteCardSpec by remember { mutableStateOf<QuoteCardSpec?>(null) }
@@ -452,20 +438,6 @@ internal fun SubtitlePanel(
             },
             onDismiss = { showTargetLangPicker = false },
             dialogTestTag = "subtitle_target_lang_dialog"
-        )
-    }
-
-    if (showSegmentationPicker) {
-        SingleChoicePickerDialog(
-            title = "字幕断句策略",
-            options = SEGMENTATION_STRATEGY_OPTIONS,
-            selected = segmentationStrategy,
-            onSelect = { strategy ->
-                showSegmentationPicker = false
-                onSelectSegmentationStrategy(strategy)
-            },
-            onDismiss = { showSegmentationPicker = false },
-            dialogTestTag = "subtitle_segmentation_dialog"
         )
     }
 
@@ -858,21 +830,7 @@ internal fun SubtitlePanel(
                                 },
                                 modifier = Modifier.testTag("subtitle_target_lang_picker")
                             )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "断句 · ${segmentationStrategyShortLabel(segmentationStrategy)}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textPrimary
-                                    )
-                                },
-                                enabled = cues.isNotEmpty() && !busyTranslating,
-                                onClick = {
-                                    showOptionsMenu = false
-                                    showSegmentationPicker = true
-                                },
-                                modifier = Modifier.testTag("subtitle_segmentation_picker")
-                            )
+
                         }
                     }
                 }
@@ -955,10 +913,6 @@ internal fun SubtitlePanel(
                                     "字幕请求失败，请检查网络连接后重试。"
                                 activeAsrTask != null ->
                                     "正在解析音频并等待首个转写片段..."
-                                asrEligible && asrAutoFallback == "manual" ->
-                                    "当前视频无公开字幕，已设为手动转写模式，可点击下方按钮启动语音转写。"
-                                asrEligible && asrAutoFallback == "always" ->
-                                    "当前视频无公开字幕，支持云端语音转写生成字幕。"
                                 asrEligible ->
                                     "当前视频无公开字幕，可按需启动云端语音转写。"
                                 else -> "该视频暂未提供字幕内容。"

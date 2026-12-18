@@ -5,13 +5,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,7 +17,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -33,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.NorthEast
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
@@ -68,8 +64,6 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -87,19 +81,16 @@ import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.biliSurfaceBorder
-import com.biliscript.android.ui.theme.biliSurfaceShadow
-import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedTransparencyEnabled
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
-import org.json.JSONObject
+import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -107,8 +98,9 @@ import java.util.Locale
 @Composable
 internal fun UnifiedChatTab(
     controller: UnifiedChatController,
-    onOpenVideoDetails: (input: String, clipKey: String, initialTab: String) -> Unit,
-    onJumpToBilibili: (clipRawJson: JSONObject, seconds: Double?) -> Unit,
+    store: ReaderStore,
+    onOpenSettings: (String) -> Unit,
+    onOpenAuthLogin: () -> Unit,
     modifier: Modifier = Modifier,
     imeVisibleOverride: Boolean? = null
 ) {
@@ -116,6 +108,8 @@ internal fun UnifiedChatTab(
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val uiState by controller.state.collectAsState()
+    val workspace by controller.videoWorkspace.collectAsState()
+    val session = workspace?.state?.collectAsState()?.value?.session
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val blurBackground = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -309,8 +303,8 @@ internal fun UnifiedChatTab(
                                 key = { item -> "${item.contextKey.ifBlank { GENERAL_CHAT_CONTEXT_KEY }}:${item.id}" }
                             ) { item ->
                                 val itemContextKey = item.contextKey.ifBlank { GENERAL_CHAT_CONTEXT_KEY }
-                                val isSelected = item.id == uiState.activeConversationId &&
-                                    itemContextKey == uiState.contextKey
+                                val isSelected = item.id == (session?.conversationId ?: uiState.activeConversationId) &&
+                                    itemContextKey == (session?.clipKey ?: GENERAL_CHAT_CONTEXT_KEY)
                                 UnifiedConversationDrawerRow(
                                     item = item,
                                     selected = isSelected,
@@ -344,153 +338,118 @@ internal fun UnifiedChatTab(
                 .testTag("unified_chat_screen"),
             color = colors.canvas
         ) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val context = LocalContext.current
-                val configuration = LocalConfiguration.current
-                val isHalfScreen = remember(context, configuration, maxHeight) {
-                    context.findActivity()?.isInMultiWindowMode == true || maxHeight < 560.dp
-                }
+            val density = LocalDensity.current
+            val effectiveImeVisible = imeVisibleOverride ?: (WindowInsets.ime.getBottom(density) > 0)
+            val bottomOverlayPadding = if (effectiveImeVisible) 0.dp else LocalBottomOverlayPadding.current
+            if (session != null) {
+                ReaderWorkspaceScreen(
+                    route = session.toRoute(),
+                    store = store,
+                    controller = workspace,
+                    onBack = controller::startNewGeneralConversation,
+                    onOpenSettings = onOpenSettings,
+                    onOpenAuthLogin = onOpenAuthLogin,
+                    onOpenConversationHistoryExternal = {
+                        keyboard?.hide()
+                        scope.launch { drawerState.open() }
+                    },
+                    imeVisibleOverride = imeVisibleOverride,
+                    modifier = Modifier.padding(bottom = bottomOverlayPadding)
+                )
+            } else {
                 Column(modifier = Modifier.fillMaxSize()) {
-                // Seamless canvas top bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(
-                            horizontal = BiliScriptSpacing.related,
-                            vertical = BiliScriptSpacing.detail
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                ) {
-                    BiliTouchIconButton(
-                        onClick = {
-                            keyboard?.hide()
-                            scope.launch { drawerState.open() }
-                        },
-                        contentDescription = "全部对话",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.testTag("unified_chat_drawer_button")
+                    // Seamless canvas top bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(
+                                horizontal = BiliScriptSpacing.related,
+                                vertical = BiliScriptSpacing.detail
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
-                        AsymmetricDrawerIcon(
-                            color = colors.textPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                        BiliTouchIconButton(
+                            onClick = {
+                                keyboard?.hide()
+                                scope.launch { drawerState.open() }
+                            },
+                            contentDescription = "全部对话",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.testTag("unified_chat_drawer_button")
+                        ) {
+                            AsymmetricDrawerIcon(
+                                color = colors.textPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
 
-                    val topBarTitle = remember(
-                        uiState.isVideoContext,
-                        uiState.activeConversationTitle,
-                        uiState.videoSnapshot?.clip?.title
-                    ) {
-                        when {
-                            !uiState.isVideoContext -> uiState.activeConversationTitle.ifBlank { "对话" }
-                            uiState.activeConversationTitle.isNotBlank() -> uiState.activeConversationTitle
-                            else -> uiState.videoSnapshot?.clip?.title?.ifBlank { "视频对话" } ?: "视频对话"
+                        val topBarTitle = uiState.activeConversationTitle.ifBlank { "对话" }
+                        Text(
+                            text = topBarTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.textPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("unified_chat_top_title")
+                        )
+
+                        BiliTouchIconButton(
+                            onClick = { controller.startNewGeneralConversation() },
+                            contentDescription = "新建对话",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.testTag("unified_chat_new_button")
+                        ) {
+                            NewChatComposeIcon(
+                                color = colors.textPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
-                    Text(
-                        text = topBarTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.textPrimary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+
+                    ChatPanel(
+                        input = ChatPanelInput(
+                            messages = uiState.messages,
+                            conversationReady = uiState.conversationReady,
+                            activeConversationTitle = uiState.activeConversationTitle,
+                            activeChatTask = uiState.activeChatTask,
+                            chatStream = controller.chatStream,
+                            draft = uiState.currentDraft,
+                            onDraftChange = controller::updateDraft,
+                            modelChoices = uiState.aiModelChoices,
+                            defaultProviderId = uiState.settings.defaultModel,
+                            defaultModel = uiState.settings.defaultAiModel,
+                            defaultThinkingLevel = uiState.settings.aiThinkingLevel,
+                            chatThinkingLevel = uiState.settings.chatThinkingLevel,
+                            onThinkingLevelChange = controller::selectThinkingLevel,
+                            errorMessage = uiState.errorMessage,
+                            costGuardMessage = uiState.costGuardMessage,
+                            onSendMessage = { controller.sendMessage() },
+                            onEditAndResend = controller::editAndResendMessage,
+                            onRegenerate = controller::regenerateMessage,
+                            onConfirmCostGuard = controller::confirmCostGuard,
+                            onDismissCostGuard = controller::dismissCostGuard,
+                            onCancelTask = controller::cancelTask,
+                            onOpenConversationHistory = {
+                                keyboard?.hide()
+                                scope.launch { drawerState.open() }
+                            },
+                            onNewConversation = controller::startNewGeneralConversation,
+                            isVideoContext = false,
+                            showHeader = false,
+                            autoFocusInput = false,
+                            imeVisibleOverride = imeVisibleOverride
+                        ),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("unified_chat_top_title")
+                            .fillMaxWidth()
+                            .padding(bottom = bottomOverlayPadding)
+                            .imePadding()
                     )
-
-                    BiliTouchIconButton(
-                        onClick = { controller.startNewConversationInCurrentContext() },
-                        contentDescription = "新建对话",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.testTag("unified_chat_new_button")
-                    ) {
-                        NewChatComposeIcon(
-                            color = colors.textPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                // Associated video context bar (fullscreen only; hidden in half-screen/multi-window)
-                if (uiState.isVideoContext && !isHalfScreen) {
-                    UnifiedVideoContextBar(
-                        videoTitle = uiState.videoSnapshot?.clip?.title?.ifBlank { uiState.videoInput }.orEmpty(),
-                        loading = uiState.loadingVideo,
-                        loadError = uiState.videoLoadError,
-                        canOpenDetails = !uiState.loadingVideo &&
-                            uiState.videoLoadError.isNullOrBlank() &&
-                            (uiState.videoSnapshot != null || uiState.videoInput.isNotBlank()),
-                        onOpenDetails = {
-                            val resolvedInput = uiState.videoSnapshot?.clip?.url
-                                ?.takeIf { it.isNotBlank() }
-                                ?: uiState.videoInput.ifBlank { uiState.videoSnapshot?.clip?.bvid.orEmpty() }
-                            val resolvedClipKey = uiState.videoSnapshot?.clipKey
-                                ?.takeIf { it.isNotBlank() }
-                                ?: uiState.contextKey.takeIf { it != GENERAL_CHAT_CONTEXT_KEY }.orEmpty()
-                            if (resolvedInput.isNotBlank() || resolvedClipKey.isNotBlank()) {
-                                onOpenVideoDetails(resolvedInput, resolvedClipKey, "subtitles")
-                            }
-                        },
-                        onRetry = controller::retryLoadVideo,
-                        onExitVideoContext = controller::startNewGeneralConversation
-                    )
-                }
-
-                val snapshot = uiState.videoSnapshot
-                val density = LocalDensity.current
-                val effectiveImeVisible = imeVisibleOverride ?: (WindowInsets.ime.getBottom(density) > 0)
-                val bottomOverlayPadding = if (effectiveImeVisible) 0.dp else LocalBottomOverlayPadding.current
-                ChatPanel(
-                    input = ChatPanelInput(
-                        messages = uiState.messages,
-                        activeConversationTitle = uiState.activeConversationTitle,
-                        videoTitle = snapshot?.clip?.title.orEmpty(),
-                        activeChatTask = uiState.activeChatTask,
-                        chatStream = controller.chatStream,
-                        draft = uiState.currentDraft,
-                        onDraftChange = controller::updateDraft,
-                        slashSkills = uiState.settings.slashSkills,
-                        modelChoices = uiState.aiModelChoices,
-                        defaultProviderId = uiState.settings.defaultModel,
-                        defaultModel = uiState.settings.defaultAiModel,
-                        defaultThinkingLevel = uiState.settings.aiThinkingLevel,
-                        chatThinkingLevel = uiState.settings.chatThinkingLevel,
-                        onThinkingLevelChange = controller::selectThinkingLevel,
-                        errorMessage = uiState.errorMessage,
-                        costGuardMessage = uiState.costGuardMessage,
-                        onSendMessage = { controller.sendMessage() },
-                        onSendQuickPrompt = { prompt -> controller.sendMessage(quickPromptOverride = prompt) },
-                        onEditAndResend = controller::editAndResendMessage,
-                        onRegenerate = controller::regenerateMessage,
-                        onSaveToNotes = controller::saveMessageToNotes,
-                        onConfirmCostGuard = controller::confirmCostGuard,
-                        onDismissCostGuard = controller::dismissCostGuard,
-                        onCancelTask = controller::cancelTask,
-                        onOpenConversationHistory = {
-                            keyboard?.hide()
-                            scope.launch { drawerState.open() }
-                        },
-                        onNewConversation = controller::startNewConversationInCurrentContext,
-                        onJumpToTime = { seconds ->
-                            val rawClip = snapshot?.clip?.rawClipJson
-                            if (rawClip != null) {
-                                onJumpToBilibili(rawClip, seconds)
-                            }
-                        },
-                        isVideoContext = uiState.isVideoContext,
-                        showHeader = false,
-                        autoFocusInput = false,
-                        imeVisibleOverride = imeVisibleOverride
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(bottom = bottomOverlayPadding)
-                        .imePadding()
-                )
                 }
             }
         }
@@ -566,124 +525,6 @@ private fun NewChatComposeIcon(
             strokeWidth = strokeWidth,
             cap = StrokeCap.Round
         )
-    }
-}
-
-@Composable
-private fun UnifiedVideoContextBar(
-    videoTitle: String,
-    loading: Boolean,
-    loadError: String?,
-    canOpenDetails: Boolean,
-    onOpenDetails: () -> Unit,
-    onRetry: () -> Unit,
-    onExitVideoContext: () -> Unit
-) {
-    val colors = BiliScriptTheme.colors
-    val radius = 16.dp
-    val surfaceColor = if (colors.isEditorial) {
-        colors.card
-    } else {
-        colors.card.copy(alpha = if (colors.isDark) 0.88f else 0.92f)
-    }
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
-        shape = RoundedCornerShape(radius),
-        color = surfaceColor,
-        border = biliSurfaceBorder(colors = colors),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 40.dp)
-                .clickable(enabled = canOpenDetails, role = Role.Button, onClick = onOpenDetails)
-                .padding(start = BiliScriptSpacing.item, end = BiliScriptSpacing.detail)
-                .testTag("unified_chat_video_bar"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-        ) {
-            when {
-                loading -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.accent
-                    )
-                    Text(
-                        text = "正在加载视频...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                !loadError.isNullOrBlank() -> {
-                    Text(
-                        text = loadError,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.danger,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .heightIn(min = 40.dp)
-                            .clip(RoundedCornerShape(BiliScriptRadius.sm))
-                            .clickable(role = Role.Button, onClick = onRetry)
-                            .padding(horizontal = BiliScriptSpacing.related)
-                            .testTag("unified_chat_video_retry_button")
-                    ) {
-                        Text(
-                            text = "重试",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.tintedAccentText
-                        )
-                    }
-                }
-                else -> {
-                    Text(
-                        text = videoTitle.ifBlank { "当前视频" },
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .testTag("unified_chat_video_details_entry")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.NorthEast,
-                            contentDescription = "打开视频详情",
-                            tint = colors.tintedAccentText,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-            BiliTouchIconButton(
-                onClick = onExitVideoContext,
-                contentDescription = "返回通用对话",
-                tint = colors.textFaint,
-                modifier = Modifier.testTag("unified_chat_video_close_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
     }
 }
 

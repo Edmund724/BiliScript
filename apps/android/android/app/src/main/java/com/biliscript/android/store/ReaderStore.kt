@@ -70,6 +70,8 @@ internal class ReaderStore(
     private val backgroundEdits = Mutex()
 
     private val _settings: MutableStateFlow<MobileSettings>
+    private val _aiProviders = MutableStateFlow<List<ProviderItem>>(emptyList())
+    val aiProviders = _aiProviders.asStateFlow()
     private val _settingsLoaded = MutableStateFlow(false)
     private val _snapshot: MutableStateFlow<ReaderSnapshotModel?>
     private val _history = MutableStateFlow<List<HistoryItem>>(emptyList())
@@ -118,7 +120,6 @@ internal class ReaderStore(
         }
     }
 
-    suspend fun committedSettings(): MobileSettings = settingsMutex.withLock { _settings.value }
 
     suspend fun updateSettings(patch: JSONObject): Result<MobileSettings> = safeCall {
         settingsMutex.withLock {
@@ -198,6 +199,7 @@ internal class ReaderStore(
         val raw = host.dispatch("saveProviders", JSONArray().put(family.wireValue).put(payload))
         val saved = ProviderItem.listFromJsonArray(JSONArray(raw))
         refreshSettings()
+        if (family == ProviderFamily.AI) _aiProviders.value = saved
         saved
     }
 
@@ -205,6 +207,7 @@ internal class ReaderStore(
         val raw = host.dispatch("deleteProvider", JSONArray().put(family.wireValue).put(id))
         val remaining = ProviderItem.listFromJsonArray(JSONArray(raw))
         refreshSettings()
+        if (family == ProviderFamily.AI) _aiProviders.value = remaining
         remaining
     }
 
@@ -237,7 +240,7 @@ internal class ReaderStore(
 
     suspend fun importSettingsJson(text: String): Result<MobileSettings> = safeCall {
         host.dispatch("importSettings", JSONArray().put(text))
-        val refreshed = settingsMutex.withLock { fetchSettingsLocked() }
+        val refreshed = settingsMutex.withLock { fetchSettingsLocked(refreshProviders = true) }
         refreshCacheBytes()
         refreshed
     }
@@ -276,7 +279,7 @@ internal class ReaderStore(
             check(transfer.compareAndSet(preview, null)) { "接收会话已结束，请重新接收凭据。" }
             val args = JSONArray().put(preview.token).put(JSONArray(selected)).put(JSONArray(replacements))
             host.dispatch("confirmTransfer", args)
-            safeCall { fetchSettingsLocked() }.isSuccess
+            safeCall { fetchSettingsLocked(refreshProviders = true) }.isSuccess
         }
     }
 
@@ -493,9 +496,12 @@ internal class ReaderStore(
         scope.cancel()
     }
 
-    private suspend fun fetchSettingsLocked(): MobileSettings {
+    private suspend fun fetchSettingsLocked(refreshProviders: Boolean = !_settingsLoaded.value): MobileSettings {
         val raw = host.dispatch("getSettings", JSONArray())
         val parsed = MobileSettings.fromJson(JSONObject(raw))
+        if (refreshProviders) {
+            listProviders(ProviderFamily.AI).onSuccess { _aiProviders.value = it }
+        }
         _settings.value = parsed
         _settingsLoaded.value = true
         syncBootstrapFromSettings(parsed)

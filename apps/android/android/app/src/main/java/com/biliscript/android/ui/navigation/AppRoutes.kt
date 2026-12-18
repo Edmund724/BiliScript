@@ -35,7 +35,7 @@ internal data object WatchLaterRoute
 internal data class ReaderRoute(
     val input: String = "",
     val clipKey: String = "",
-    val initialTab: String = "subtitles",
+    val initialTab: String = "chat",
     val conversationId: String = "",
     val isNewConversation: Boolean = false
 )
@@ -74,7 +74,7 @@ internal data class MainLaunchRequest(
     val target: MainLaunchTarget = MainLaunchTarget.READER,
     val input: String = "",
     val clipKey: String = "",
-    val initialTab: String = "subtitles",
+    val initialTab: String = "chat",
     val conversationId: String = "",
     val isNewConversation: Boolean = false,
     val settingsGroup: String = ""

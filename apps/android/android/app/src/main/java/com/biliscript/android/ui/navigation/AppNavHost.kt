@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -25,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -36,10 +34,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.biliscript.android.AndroidKeepAlive
-import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
-import com.biliscript.android.openPlayer
-import com.biliscript.android.playbackUri
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.BiliAuthLoginScreen
 import com.biliscript.android.ui.chat.UnifiedChatController
@@ -47,15 +42,11 @@ import com.biliscript.android.ui.me.FavoritesScreen
 import com.biliscript.android.ui.me.WatchHistoryScreen
 import com.biliscript.android.ui.me.WatchLaterScreen
 import com.biliscript.android.ui.onboarding.OnboardingScreen
-import com.biliscript.android.ui.reader.LocalReaderConversationTextObserver
-import com.biliscript.android.ui.reader.LocalReaderNavigationMutex
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
-import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
-import com.biliscript.android.ui.reader.snapshotMatchesTarget
+import com.biliscript.android.ui.settings.PRESET_ROUTE_PREFIX
 import com.biliscript.android.ui.settings.ProviderEditorScreen
 import com.biliscript.android.ui.settings.SettingsScreen
 import kotlinx.coroutines.sync.Mutex
-import org.json.JSONObject
 
 internal val LocalRequestNotificationPermission = staticCompositionLocalOf<() -> Unit> { {} }
 
@@ -97,7 +88,6 @@ internal fun AppNavHost(
     onActiveReaderChange: (ActiveReaderObserverState) -> Unit = {},
     imeVisibleOverride: Boolean? = null
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val requestNotificationPermission by rememberUpdatedState(LocalRequestNotificationPermission.current)
     val settings by store.settings.collectAsState()
@@ -119,44 +109,24 @@ internal fun AppNavHost(
         onDispose { unifiedChatController.close() }
     }
 
-    val chatUiState by unifiedChatController.state.collectAsState()
+    val workspace by unifiedChatController.videoWorkspace.collectAsState()
+    val video = workspace?.state?.collectAsState()?.value
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
-    val onHomeDestination = currentBackStackEntry?.destination?.hasRoute<HomeRoute>() == true
+    val chatVisible = currentBackStackEntry?.destination?.hasRoute<HomeRoute>() == true && selectedTab == MainTab.CHAT
     val chatWatchOwner = remember { Any() }
-
-    LaunchedEffect(
-        onHomeDestination,
-        selectedTab,
-        chatUiState.contextKey,
-        chatUiState.isVideoContext,
-        chatUiState.videoSnapshot?.clipKey,
-        chatUiState.videoSnapshot?.clip?.title,
-        chatUiState.activeConversationId,
-        chatUiState.messages
-    ) {
-        if (onHomeDestination && selectedTab == MainTab.CHAT) {
-            keepAlive?.watch(chatWatchOwner, chatUiState.contextKey)
-            val snap = chatUiState.videoSnapshot
-            if (chatUiState.isVideoContext && snap != null) {
-                onActiveReaderChange(
-                    ActiveReaderObserverState(
-                        route = ReaderRoute(
-                            input = snap.clip.url.ifBlank { chatUiState.videoInput },
-                            clipKey = snap.clipKey,
-                            initialTab = READER_TAB_CHAT,
-                            conversationId = chatUiState.activeConversationId,
-                            isNewConversation = chatUiState.isNewConversation
-                        ),
-                        title = snap.clip.title,
-                        conversationText = chatUiState.messages.joinToString("\n") { it.content }
-                    )
+    val snapshot = video?.matchedSnapshot
+    LaunchedEffect(chatVisible, video?.session, snapshot?.clipKey, snapshot?.clip?.title, video?.activeConversationJson) {
+        val key = if (workspace == null) GENERAL_CHAT_CONTEXT_KEY else snapshot?.clipKey
+        keepAlive?.watch(chatWatchOwner, key.takeIf { chatVisible })
+        onActiveReaderChange(
+            if (chatVisible && video != null && snapshot != null) {
+                ActiveReaderObserverState(
+                    route = video.session.toRoute(),
+                    title = snapshot.clip.title,
+                    conversationText = video.activeConversationJson
                 )
-            } else {
-                onActiveReaderChange(ActiveReaderObserverState())
-            }
-        } else {
-            keepAlive?.watch(chatWatchOwner, null)
-        }
+            } else ActiveReaderObserverState()
+        )
     }
 
     DisposableEffect(chatWatchOwner) {
@@ -167,13 +137,11 @@ internal fun AppNavHost(
         input: String,
         clipKey: String = "",
         conversationId: String = "",
-        isNewConversation: Boolean = false
+        isNewConversation: Boolean = false,
+        initialTab: String = READER_TAB_CHAT
     ) {
         unifiedChatController.openVideoForChat(
-            input = input,
-            clipKey = clipKey,
-            preferredConversationId = conversationId,
-            isNewConversation = isNewConversation
+            ReaderRoute(input, clipKey, initialTab, conversationId, isNewConversation)
         )
         selectedTab = MainTab.CHAT
         if (navController.currentBackStackEntry?.destination?.hasRoute<HomeRoute>() != true) {
@@ -184,11 +152,6 @@ internal fun AppNavHost(
                 }
             }
         }
-    }
-
-    fun jumpToBilibili(clipRawJson: JSONObject, seconds: Double?) {
-        val uri = playbackUri(clipRawJson, seconds) ?: return
-        context.findActivity()?.openPlayer(uri)
     }
 
     // Upgrade path: if persisted settings indicate onboarding was already completed before UiBootstrapPrefs existed.
@@ -207,31 +170,13 @@ internal fun AppNavHost(
     LaunchedEffect(launchRequest) {
         val request = launchRequest ?: return@LaunchedEffect
         when (request.target) {
-            MainLaunchTarget.READER -> {
-                if (request.initialTab == READER_TAB_CHAT) {
-                    navigateBackToHomeAndChat(
-                        input = request.input,
-                        clipKey = request.clipKey,
-                        conversationId = if (request.isNewConversation) "" else request.conversationId,
-                        isNewConversation = request.isNewConversation
-                    )
-                } else {
-                    val target = ReaderRoute(
-                        input = request.input,
-                        clipKey = request.clipKey,
-                        initialTab = request.initialTab,
-                        conversationId = if (request.isNewConversation) "" else request.conversationId,
-                        isNewConversation = request.isNewConversation
-                    )
-                    val currentIsReader = navController.currentBackStackEntry?.destination?.hasRoute<ReaderRoute>() == true
-                    navController.navigate(target) {
-                        if (currentIsReader) {
-                            popUpTo<ReaderRoute> { inclusive = true }
-                        }
-                        launchSingleTop = true
-                    }
-                }
-            }
+            MainLaunchTarget.READER -> navigateBackToHomeAndChat(
+                input = request.input,
+                clipKey = request.clipKey,
+                conversationId = if (request.isNewConversation) "" else request.conversationId,
+                isNewConversation = request.isNewConversation,
+                initialTab = request.initialTab
+            )
             MainLaunchTarget.SETTINGS -> {
                 navController.navigate(SettingsRoute(initialGroup = request.settingsGroup)) {
                     launchSingleTop = true
@@ -275,13 +220,12 @@ internal fun AppNavHost(
                     }
                 },
                 onOpenSettings = { group ->
-                    navController.navigate(SettingsRoute(initialGroup = group, fromOnboarding = true)) {
-                        launchSingleTop = true
-                    }
-                },
-                onOpenAuthLogin = {
-                    navController.navigate(BiliAuthLoginRoute) {
-                        launchSingleTop = true
+                    if (group.startsWith(PRESET_ROUTE_PREFIX)) {
+                        navController.navigate(ProviderEditorRoute(family = "ai", providerId = group))
+                    } else {
+                        navController.navigate(SettingsRoute(initialGroup = group, fromOnboarding = true)) {
+                            launchSingleTop = true
+                        }
                     }
                 }
             )
@@ -296,18 +240,6 @@ internal fun AppNavHost(
                 onOpenVideoInChat = { input, clipKey ->
                     navigateBackToHomeAndChat(input = input, clipKey = clipKey)
                 },
-                onOpenVideoDetails = { input, clipKey, initialTab ->
-                    navController.navigate(
-                        ReaderRoute(
-                            input = input,
-                            clipKey = clipKey,
-                            initialTab = initialTab
-                        )
-                    ) {
-                        launchSingleTop = true
-                    }
-                },
-                onJumpToBilibili = ::jumpToBilibili,
                 onOpenAuthLogin = {
                     navController.navigate(BiliAuthLoginRoute) {
                         launchSingleTop = true
@@ -329,8 +261,8 @@ internal fun AppNavHost(
                         launchSingleTop = true
                     }
                 },
-                onOpenSettings = {
-                    navController.navigate(SettingsRoute(initialGroup = "")) {
+                onOpenSettings = { group ->
+                    navController.navigate(SettingsRoute(initialGroup = group)) {
                         launchSingleTop = true
                     }
                 },
@@ -382,88 +314,6 @@ internal fun AppNavHost(
                     }
                 }
             )
-        }
-
-        composable<ReaderRoute> { backStackEntry ->
-            val route = backStackEntry.toRoute<ReaderRoute>()
-            val snapshot by store.snapshot.collectAsState()
-            val watchOwner = remember { Any() }
-            var observedConversationText by remember(route.input, route.clipKey, route.conversationId) {
-                mutableStateOf("")
-            }
-            var hasMatchedRouteTarget by remember(route.input, route.clipKey) {
-                mutableStateOf(false)
-            }
-
-            // ReaderWorkspaceScreen owns openVideo & loadConversation; AppNavHost observes live snapshot
-            // once the route target matches, and keeps tracking across in-place multi-P clip switches.
-            LaunchedEffect(snapshot?.clipKey, snapshot?.clip?.title, observedConversationText) {
-                val current = snapshot ?: return@LaunchedEffect
-                if (!hasMatchedRouteTarget) {
-                    if (!snapshotMatchesTarget(current, route.input, route.clipKey)) return@LaunchedEffect
-                    hasMatchedRouteTarget = true
-                }
-                keepAlive?.watch(watchOwner, current.clipKey)
-                onActiveReaderChange(
-                    ActiveReaderObserverState(
-                        route = route.copy(
-                            input = current.clip.url.ifBlank { route.input },
-                            clipKey = current.clipKey
-                        ),
-                        title = current.clip.title,
-                        conversationText = observedConversationText
-                    )
-                )
-            }
-
-            DisposableEffect(watchOwner) {
-                onDispose {
-                    keepAlive?.watch(watchOwner, null)
-                    onActiveReaderChange(ActiveReaderObserverState())
-                }
-            }
-
-            CompositionLocalProvider(
-                LocalReaderNavigationMutex provides navigationMutex,
-                LocalReaderConversationTextObserver provides { text -> observedConversationText = text }
-            ) {
-                ReaderWorkspaceScreen(
-                    route = route,
-                    store = store,
-                    onBack = {
-                        if (!navController.popBackStack()) {
-                            navController.navigate(HomeRoute) {
-                                popUpTo(navController.graph.id) { inclusive = true }
-                                launchSingleTop = true
-                            }
-                        }
-                    },
-                    onOpenSettings = { group ->
-                        navController.navigate(SettingsRoute(initialGroup = group)) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onOpenAuthLogin = {
-                        navController.navigate(BiliAuthLoginRoute) {
-                            launchSingleTop = true
-                        }
-                    },
-                    includeChatTab = false,
-                    onQuoteToExternalChat = { clipKey, quoteDraft ->
-                        val resolvedInput = snapshot?.takeIf { it.clipKey == clipKey }?.clip?.url
-                            ?.takeIf { it.isNotBlank() }
-                            ?: route.input
-                        unifiedChatController.applyExternalQuote(
-                            clipKey = clipKey,
-                            quote = ChatQuoteAttachment.fromSubtitleQuote(quoteDraft)
-                        )
-                        navigateBackToHomeAndChat(
-                            input = resolvedInput,
-                            clipKey = clipKey
-                        )
-                    }
-                )
-            }
         }
 
         composable<SettingsRoute> { backStackEntry ->

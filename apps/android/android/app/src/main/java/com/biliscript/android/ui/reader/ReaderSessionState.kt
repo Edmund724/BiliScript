@@ -15,7 +15,7 @@ internal const val READER_TAB_CHAT = "chat"
 internal const val READER_TAB_NOTES = "notes"
 
 internal fun normalizeReaderTab(tab: String?): String = when (tab) {
-    READER_TAB_OVERVIEW -> READER_TAB_OVERVIEW
+    READER_TAB_OVERVIEW -> READER_TAB_CHAT
     READER_TAB_CHAT -> READER_TAB_CHAT
     READER_TAB_NOTES -> READER_TAB_NOTES
     else -> READER_TAB_SUBTITLES
@@ -25,7 +25,7 @@ internal fun normalizeReaderTab(tab: String?): String = when (tab) {
 internal data class ReaderSessionState(
     val input: String = "",
     val clipKey: String = "",
-    val activeTab: String = READER_TAB_SUBTITLES,
+    val activeTab: String = READER_TAB_CHAT,
     val conversationId: String = "",
     val isNewConversation: Boolean = false
 ) {

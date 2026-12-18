@@ -41,7 +41,7 @@ import {
 } from "@biliscript/core/subtitle/source-key";
 import type { ReaderLoadedSubtitles, ReaderSubtitles } from "./host-contracts";
 import type { AndroidHttpPort } from "./http";
-import { readSegmentationStrategy } from "./settings";
+import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 
 interface ActiveClip {
   clipKey: string;
@@ -118,18 +118,17 @@ function asrFields(body: SubtitleBodyItem[], language: string) {
   } satisfies AiContext;
 }
 
-async function segmentForReading(
-  storage: StoragePort,
+function segmentForReading(
   rawBody: SubtitleBodyItem[],
   meta:
     | { kind: "asr"; language: string; trackLan?: string }
     | { kind: "native"; track: SubtitleTrack }
-): Promise<SubtitleBodyItem[]> {
+): SubtitleBodyItem[] {
   const sortedInput = sortSubtitleBodyByFrom(rawBody) ?? [];
   if (sortedInput.length === 0) {
     return [];
   }
-  const strategy = await readSegmentationStrategy(storage);
+  const strategy = DEFAULT_SETTINGS.subtitleSegmentationStrategy;
   const segmented =
     meta.kind === "asr"
       ? segmentSubtitles(sortedInput, {
@@ -160,7 +159,7 @@ export async function saveAsr(
   const key = `${SUBTITLE_CACHE_KEY_PREFIX}${clip.bvid}_${clip.cid}_${result.sourceKey}`;
   await subtitleCache(storage, clipKey).save(key, body);
   const resolved = resolveAsrMetadata(result.language, body);
-  const readingBody = await segmentForReading(storage, body, {
+  const readingBody = segmentForReading(body, {
     kind: "asr",
     language: resolved.language,
     trackLan: resolved.trackLan
@@ -324,14 +323,14 @@ export function createPublicReader(
       const loaded = await readTrack(active).catch(() => null);
       clip.subtitleFetchState = loaded ? "ready" : "error";
       if (loaded) {
-        clip.subtitleBody = await segmentForReading(storage, loaded.body, { kind: "native", track: loaded.track });
+        clip.subtitleBody = segmentForReading(loaded.body, { kind: "native", track: loaded.track });
         clip.selectedSubtitleId = loaded.track.id;
         clip.selectedSubtitleLang = loaded.track.lan;
       }
     } else {
       const cached = await readAsr(storage, active);
       if (cached) {
-        const readingBody = await segmentForReading(storage, cached.body, {
+        const readingBody = segmentForReading(cached.body, {
           kind: "asr",
           language: cached.language,
           trackLan: cached.trackLan
@@ -362,7 +361,7 @@ export function createPublicReader(
     if (trackId === ASR_SUBTITLE_TRACK_ID || (trackId === undefined && !active.tracks?.length)) {
       const cached = await readAsr(storage, active);
       if (cached) {
-        const body = await segmentForReading(storage, cached.body, {
+        const body = segmentForReading(cached.body, {
           kind: "asr",
           language: cached.language,
           trackLan: cached.trackLan
@@ -374,7 +373,7 @@ export function createPublicReader(
     if (!loaded) {
       return { body: [] };
     }
-    const body = await segmentForReading(storage, loaded.body, { kind: "native", track: loaded.track });
+    const body = segmentForReading(loaded.body, { kind: "native", track: loaded.track });
     return { body, trackId: loaded.track.id, language: loaded.track.lan };
   }
 

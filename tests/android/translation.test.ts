@@ -72,7 +72,7 @@ it("重新打开视频按已保存的翻译目标和平台恢复同一轨道的�
   await expect(alternate.prepareTranslation(clipKey, "11", "invalid")).rejects.toThrow("目标语言");
 });
 
-it("切换断句策略会隔离安卓译文缓存并透传至翻译任务；Index-Translate 超长合组在流式与成稿均被拆分", async () => {
+it("安卓固定自动断句并复用译文缓存；Index-Translate 超长合组在流式与成稿均被拆分", async () => {
   const { settings, reader } = nativeBindings();
   await settings.saveSettings({ readerBilingualTargetLang: "ja", subtitleSegmentationStrategy: "auto" });
   const first = reader();
@@ -84,9 +84,9 @@ it("切换断句策略会隔离安卓译文缓存并透传至翻译任务；Inde
 
   await settings.saveSettings({ subtitleSegmentationStrategy: "off" });
   const offReader = reader();
-  expect((await offReader.open(video)).secondary).toBeUndefined();
+  expect((await offReader.open(video)).secondary).toEqual(japanese);
   const offTask = await offReader.prepareTranslation(clipKey, "11", "ja");
-  expect(offTask.segmentationStrategy).toBe("off");
+  expect(offTask.segmentationStrategy).toBe("auto");
 
   const streamedCues: Array<{ from: number; to: number; content: string }> = [];
   vi.stubGlobal("__translationCue", (raw: string) => {

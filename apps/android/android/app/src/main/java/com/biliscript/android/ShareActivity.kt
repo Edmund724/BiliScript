@@ -124,7 +124,6 @@ class ShareActivity : ComponentActivity() {
             val session by activeSession.collectAsState()
             val incomingLaunch by launchTarget.collectAsState()
             var sheetDetent by rememberSaveable { mutableStateOf(CompanionSheetDetent.Half) }
-            var shareDetailsOpen by rememberSaveable { mutableStateOf(false) }
             val navigator = rememberInSheetNavigator()
             val watchOwner = remember { Any() }
 
@@ -153,7 +152,6 @@ class ShareActivity : ComponentActivity() {
                 if (incomingLaunch.first > 0L) {
                     navigator.resetToRoot()
                     sheetDetent = CompanionSheetDetent.Half
-                    shareDetailsOpen = false
                 }
             }
 
@@ -178,7 +176,7 @@ class ShareActivity : ComponentActivity() {
                         onDismiss = ::dismissOverlay,
                         modifier = Modifier.testTag("share_reader_host"),
                         inlineHandle = session?.hasTarget() == true &&
-                            navigator.current == InSheetRoute.ReaderRoot && !shareDetailsOpen
+                            navigator.current == InSheetRoute.ReaderRoot
                     ) { requestFullSheet, requestDismiss ->
                         val currentSession = session
                         if (currentSession == null || !currentSession.hasTarget()) {
@@ -263,8 +261,6 @@ class ShareActivity : ComponentActivity() {
                                                     CompanionSheetDetent.Full
                                                 }
                                             },
-                                            shareDetailsOpen = shareDetailsOpen,
-                                            onShareDetailsOpenChange = { shareDetailsOpen = it }
                                         )
                                     }
                                     InSheetRoute.Notes -> {
@@ -294,8 +290,6 @@ class ShareActivity : ComponentActivity() {
                                                 clip = workspaceState.matchedSnapshot?.clip,
                                                 overview = workspaceState.effectiveOverview,
                                                 cues = workspaceState.effectiveSubtitles,
-                                                secondaryCues = workspaceState.effectiveSecondary,
-                                                settings = workspaceState.settings,
                                                 onFlushDraft = workspaceController::flushNoteDraft,
                                                 topOverlayPadding = topOverlayPadding,
                                                 listState = notesListState
@@ -322,12 +316,10 @@ class ShareActivity : ComponentActivity() {
                                                 loading = workspaceState.conversationsLoading,
                                                 onSelectConversation = { item ->
                                                     workspaceController.selectConversation(item.id)
-                                                    shareDetailsOpen = false
                                                     navigator.pop()
                                                 },
                                                 onNewConversation = {
                                                     workspaceController.startNewConversation(switchToChatTab = true)
-                                                    shareDetailsOpen = false
                                                     navigator.pop()
                                                 },
                                                 onDeleteConversation = workspaceController::deleteConversation,

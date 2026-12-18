@@ -135,30 +135,16 @@ const fields = {
   aiThinkingLevel: validators.normalizeAiThinkingLevel,
   chatThinkingLevel: validators.normalizeAiThinkingLevel,
   autoGenerateOverview: validators.booleanField(true),
-  overviewAiSummary: validators.booleanField(true),
-  overviewAiChapters: validators.booleanField(true),
-  overviewAiQuotes: validators.booleanField(true),
   summaryIncludeComments: validators.booleanField(),
   summaryIncludeDanmaku: validators.booleanField(),
-  aiSystemPrompt: validators.normalizeAiSystemPrompt,
   enableCostGuard: validators.booleanField(),
   subtitleTranslateProviderId: validators.normalizeSubtitleTranslateProviderId,
   subtitleTranslateModel: validators.normalizeSubtitleTranslateModel,
-  subtitleTranslateGlossary: validators.normalizeSubtitleTranslateGlossary,
   readerBilingualTargetLang: validators.normalizeReaderBilingualTargetLang,
-  subtitleSegmentationStrategy: validators.normalizeSubtitleSegmentationStrategy,
   activeAsrProviderId: validators.normalizeDefaultModel,
   asrLanguage: normalizeAsrLanguage,
-  asrAutoFallback: validators.normalizeAsrAutoFallback,
   defaultSubtitleExportFormat: normalizeSubtitleExportFormat,
-  notePromptPreset: validators.normalizeNotePromptPreset,
-  noteCustomPrompt: validators.normalizeNoteCustomPrompt,
-  noteExportTemplate: validators.normalizeNoteExportTemplate,
-  noteIncludeDateInFilename: validators.normalizeNoteIncludeDateInFilename,
-  obsidianVaultName: validators.normalizeObsidianVaultName,
-  obsidianFolder: validators.normalizeObsidianFolder,
   webSearchEnabled: validators.normalizeWebSearchEnabled,
-  webSearchMaxToolCalls: validators.normalizeWebSearchMaxToolCalls,
   allowPaidSearchProviders: validators.normalizeAllowPaidSearchProviders,
   activeSearchProviderId: validators.normalizeDefaultModel,
   videoCacheMaxMb: validators.normalizeVideoCacheMaxMb,
@@ -181,20 +167,14 @@ function resolveSettings(config: Config): AndroidSettings {
   const stored = config.settings;
   return {
     ...DEFAULT_SETTINGS,
-    ...stored,
+    ...settingsPatch(stored),
     onboarded: stored.onboarded === true,
     readerTheme: normalizeAndroidTheme(stored.readerTheme),
     readerPalette: normalizeAndroidPalette(stored.readerPalette),
-    readerFontSizeScale: validators.normalizeReaderFontSizeScale(stored.readerFontSizeScale),
-    bilingualDisplayOrder: validators.normalizeBilingualDisplayOrder(stored.bilingualDisplayOrder),
-    bilingualSubtitles: validators.normalizeBilingualSubtitles(stored.bilingualSubtitles),
-    asrAutoFallback: validators.normalizeAsrAutoFallback(stored.asrAutoFallback),
     defaultSubtitleExportFormat: normalizeSubtitleExportFormat(stored.defaultSubtitleExportFormat),
-    notePromptPreset: validators.normalizeNotePromptPreset(stored.notePromptPreset),
-    noteIncludeDateInFilename: validators.normalizeNoteIncludeDateInFilename(stored.noteIncludeDateInFilename),
-    videoCacheMaxMb: validators.normalizeVideoCacheMaxMb(stored.videoCacheMaxMb),
-    chatHistoryMaxCount: validators.normalizeChatHistoryMaxCount(stored.chatHistoryMaxCount),
-    slashSkills: normalizeSlashSkills(config.slashSkills)
+    asrSiliconFlowPaidConfirmed: stored.asrSiliconFlowPaidConfirmed === true,
+    asrAutoFallback: "manual",
+    overviewAiQuotes: false
   };
 }
 
@@ -292,9 +272,6 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       if (typeof changes.asrSiliconFlowPaidConfirmed === "boolean") {
         config.settings.asrSiliconFlowPaidConfirmed = changes.asrSiliconFlowPaidConfirmed;
       }
-      if (Object.hasOwn(raw, "slashSkills")) {
-        config.slashSkills = normalizeSlashSkills(raw.slashSkills);
-      }
       Object.assign(config.settings, patch);
       await save(config);
       if (patch.videoCacheMaxMb !== undefined) {
@@ -353,29 +330,15 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
         defaultAiModel: current.defaultAiModel,
         aiThinkingLevel: current.aiThinkingLevel,
         autoGenerateOverview: current.autoGenerateOverview,
-        overviewAiSummary: current.overviewAiSummary,
-        overviewAiChapters: current.overviewAiChapters,
-        overviewAiQuotes: current.overviewAiQuotes,
         summaryIncludeComments: current.summaryIncludeComments,
         summaryIncludeDanmaku: current.summaryIncludeDanmaku,
-        aiSystemPrompt: current.aiSystemPrompt,
         enableCostGuard: current.enableCostGuard,
         subtitleTranslateProviderId: current.subtitleTranslateProviderId,
         subtitleTranslateModel: current.subtitleTranslateModel,
-        subtitleTranslateGlossary: current.subtitleTranslateGlossary,
         readerBilingualTargetLang: current.readerBilingualTargetLang,
-        subtitleSegmentationStrategy: current.subtitleSegmentationStrategy,
         activeAsrProviderId: current.activeAsrProviderId,
         asrLanguage: current.asrLanguage,
-        asrAutoFallback: current.asrAutoFallback,
-        notePromptPreset: current.notePromptPreset,
-        noteCustomPrompt: current.noteCustomPrompt,
-        noteExportTemplate: current.noteExportTemplate,
-        noteIncludeDateInFilename: current.noteIncludeDateInFilename,
-        obsidianVaultName: current.obsidianVaultName,
-        obsidianFolder: current.obsidianFolder,
         webSearchEnabled: current.webSearchEnabled,
-        webSearchMaxToolCalls: current.webSearchMaxToolCalls,
         allowPaidSearchProviders: current.allowPaidSearchProviders,
         activeSearchProviderId: current.activeSearchProviderId,
         videoCacheMaxMb: current.videoCacheMaxMb,
@@ -404,7 +367,9 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
 export async function generationConfig(
   this: { storage: StoragePort }, task: Extract<ReaderTask, { kind: "chat" | "overview" }>
 ): Promise<GenerationConfig> {
-  const { settings, ai, search } = await read(this.storage);
+  const config = await read(this.storage);
+  const { ai, search } = config;
+  const settings = resolveSettings(config);
   const selected = task.kind === "chat" ? task.providerId : "";
   const id = selected || settings.defaultModel;
   const provider = ai.find(item => item.enabled && item.id === id && item.id !== SILICONFLOW_TRANSLATE_PROVIDER_ID);
@@ -422,20 +387,17 @@ export async function generationConfig(
 
 export async function asrConfig(storage: StoragePort, providerId?: string) {
   const config = await read(storage);
-  const { settings, asr } = config;
+  const { asr } = config;
+  const settings = resolveSettings(config);
   const id = providerId?.trim() || settings.activeAsrProviderId;
   const row = asr.find(item => item.id === id && item.enabled);
   return { provider: normalizeAsrProvider(row), apiKey: row ? keyFor(row, config) : "", settings };
 }
 
-export async function readSegmentationStrategy(storage: StoragePort) {
-  const { settings } = await read(storage);
-  return validators.normalizeSubtitleSegmentationStrategy(settings.subtitleSegmentationStrategy);
-}
-
 export async function translationConfig(storage: StoragePort) {
   const config = await read(storage);
-  const { settings, ai, asr } = config;
+  const { ai, asr } = config;
+  const settings = resolveSettings(config);
   const provider = resolveSubtitleTranslateProviderConfig({
     providers: publicRows("ai", config),
     keys: keys(ai), settings, asrProviders: asr, asrKeys: keys(asr),
@@ -444,7 +406,7 @@ export async function translationConfig(storage: StoragePort) {
   });
   return {
     provider,
-    glossary: settings.subtitleTranslateGlossary ?? "",
-    segmentationStrategy: validators.normalizeSubtitleSegmentationStrategy(settings.subtitleSegmentationStrategy)
+    glossary: settings.subtitleTranslateGlossary,
+    segmentationStrategy: settings.subtitleSegmentationStrategy
   };
 }

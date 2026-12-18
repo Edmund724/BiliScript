@@ -3,6 +3,8 @@ package com.biliscript.android
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.model.HighlightItem
+import com.biliscript.android.model.ProviderFamily
+import com.biliscript.android.model.ProviderInput
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.navigation.ReaderRoute
@@ -143,7 +145,7 @@ class ReaderWorkspaceControllerTest {
     }
 
     @Test
-    fun targetLangSwitchDoesNotTranslateWhenBilingualOffAndSegmentationRetranslatesWhenOn(): Unit = runBlocking {
+    fun targetLanguageTranslatesOnlyAfterEnablingBilingual(): Unit = runBlocking {
         val server = PublicVideoServer()
         val database = "workspace-ctrl-bilingual-${UUID.randomUUID()}.db"
         val storage = NativeStorage(context, database)
@@ -186,34 +188,11 @@ class ReaderWorkspaceControllerTest {
             assertEquals("公開字幕", translated.effectiveSecondary.first().content)
             assertEquals(1, server.translationReads.get())
 
-            // Changing segmentation strategy while bilingual is ON reloads subtitles and retranslates
-            controller.selectSegmentationStrategy("off")
-            val retranslated = withTimeout(15_000L) {
-                controller.state.first {
-                    it.settings.subtitleSegmentationStrategy == "off" &&
-                        it.activeTranslationTask == null &&
-                        it.effectiveSecondary.isNotEmpty() &&
-                        server.translationReads.get() >= 2
-                }
-            }
-            assertEquals("公開字幕", retranslated.effectiveSecondary.first().content)
-            val translationCountBeforeToggleOff = server.translationReads.get()
-            assertTrue(translationCountBeforeToggleOff >= 2)
-
-            // Explicitly toggling bilingual OFF suppresses retranslation on external segmentation changes
             controller.toggleBilingual()
             withTimeout(10_000L) {
                 controller.state.first { !it.effectiveBilingualEnabled && !it.settings.bilingualSubtitles }
             }
-            store.updateSettings(JSONObject().put("subtitleSegmentationStrategy", "auto")).getOrThrow()
-            withTimeout(10_000L) {
-                controller.state.first {
-                    it.settings.subtitleSegmentationStrategy == "auto" &&
-                        !it.subtitleLoading &&
-                        it.activeTranslationTask == null
-                }
-            }
-            assertEquals(translationCountBeforeToggleOff, server.translationReads.get())
+            assertEquals(1, server.translationReads.get())
         } finally {
             controller.close()
             parentScope.cancel()
@@ -269,7 +248,6 @@ class ReaderWorkspaceControllerTest {
                 "saveSettings",
                 JSONArray().put(
                     JSONObject()
-                        .put("asrAutoFallback", "manual")
                         .put("autoGenerateOverview", false)
                 )
             )
@@ -363,6 +341,62 @@ class ReaderWorkspaceControllerTest {
     }
 
     @Test
+    fun addingMissingKeyGeneratesOverviewAndFollowUpKeepsVisibleChaptersAfterCacheClear(): Unit = runBlocking {
+        val responses = ArrayDeque(
+            listOf(
+                """{"summary":"本期讨论电池。","chapters":[{"timestampSeconds":0,"title":"续航","summary":"续航十小时"}],"questions":["如何测试？","耗电多少？","充电多快？"]}""",
+                """续航十小时。<bs-questions>["如何省电？","用的什么电池？","使用环境如何？"]"""
+            )
+        )
+        val requests = mutableListOf<String>()
+        val client = PublicVideoServer().client.newBuilder().apply {
+            interceptors().add(0) { chain ->
+                val request = chain.request()
+                if (request.url.host != "service.test") return@add chain.proceed(request)
+                val buffer = okio.Buffer()
+                request.body!!.writeTo(buffer)
+                requests.add(buffer.readUtf8())
+                request.reply(200, (sse(responses.removeFirst()) + CHAT_DONE).toByteArray(), "Content-Type", "text/event-stream")
+            }
+        }.build()
+        val database = "workspace-summary-" + UUID.randomUUID() + ".db"
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        try {
+            val provider = ProviderInput(
+                id = "mock", name = "Mock", baseUrl = "https://service.test/v1",
+                protocol = "openai", models = listOf("mock-model")
+            )
+            store.saveProviders(ProviderFamily.AI, listOf(provider)).getOrThrow()
+            val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
+            withTimeout(15_000L) {
+                reader.state.first { !it.aiProviderConfigured && it.effectiveSubtitles.isNotEmpty() }
+            }
+            store.saveProviders(ProviderFamily.AI, listOf(provider.copy(apiKey = "fixture"))).getOrThrow()
+            val initial = withTimeout(15_000L) { reader.state.first { it.effectiveOverview != null } }
+            assertEquals(READER_TAB_CHAT, initial.session.activeTab)
+            assertEquals(listOf("如何测试？", "耗电多少？", "充电多快？"), initial.effectiveOverview!!.questions)
+            store.clearDerivedCache().getOrThrow()
+            reader.sendChatMessage(quickPromptOverride = "展开第一段")
+            val answered = withTimeout(15_000L) {
+                reader.state.first { it.chatMessages.lastOrNull()?.role == "assistant" }
+            }
+            assertEquals(2, requests.size)
+            assertTrue(requests.last().contains("第1段 0:00 续航 续航十小时"))
+            val answer = answered.chatMessages.last()
+            assertEquals("续航十小时。", answer.content)
+            assertEquals(listOf("如何省电？", "用的什么电池？", "使用环境如何？"), answer.questions)
+            reader.close()
+        } finally {
+            scope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
     fun chatEditRegenerateTruncationAndCostGuardRetry(): Unit = runBlocking {
         val aiCalls = AtomicInteger(0)
         val server = PublicVideoServer()
@@ -423,9 +457,12 @@ class ReaderWorkspaceControllerTest {
                 )
             ).also { controller = it }
 
+            activeController.sendChatMessage(quickPromptOverride = "历史尚未载入")
             val loaded = withTimeout(10_000L) {
                 activeController.state.first { it.chatMessages.size == 4 }
             }
+            assertEquals(0, aiCalls.get())
+            assertTrue(loaded.conversationReady)
             val secondUser = loaded.chatMessages[2]
             activeController.editAndResendChatMessage(secondUser, "修改后的第二问")
 
@@ -534,7 +571,14 @@ class ReaderWorkspaceControllerTest {
             val page1 = loadedP1.matchedSnapshot!!.pages[0]
             val page2 = loadedP1.matchedSnapshot.pages[1]
 
-            // Edit P1 note draft without waiting for 700ms debounce, then switch immediately to P2
+            activeController.updateChatDraft(ChatComposerDraft(text = "保留第一集的问题"))
+            store.openVideo(page2.input).getOrThrow()
+            assertEquals(clipKeyP2, store.snapshot.value?.clipKey)
+            activeController.resumeVideo()
+            withTimeout(15_000L) { store.snapshot.first { it?.clipKey == clipKeyP1 } }
+            assertEquals(clipKeyP1, activeController.state.value.matchedSnapshot?.clipKey)
+            assertEquals("保留第一集的问题", activeController.state.value.currentChatDraft.text)
+
             activeController.updateNoteDraft("P1 切集前未保存草稿")
             activeController.selectVideoPage(page2)
 

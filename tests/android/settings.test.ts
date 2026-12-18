@@ -330,28 +330,19 @@ it("AI 测试通过协议适配器发送净化后的密钥，拒绝改址复用�
   expect(requests).toHaveLength(2);
 });
 
-it("Android 默认 asrAutoFallback 为 on-demand，保存与 .json 导入按 true→always、false→on-demand 迁移", async () => {
+it("Android 导入旧设置仍需手动转写，固定生成梗概与章节且不套用旧提示词", async () => {
   const { settings } = worker();
-  expect((await settings.getSettings()).asrAutoFallback).toBe("on-demand");
-
   await settings.importSettings(JSON.stringify({
-    app: "biliscript",
-    schemaVersion: 1,
-    includesSecrets: false,
-    settings: { asrAutoFallback: true }
+    app: "biliscript", schemaVersion: 1, includesSecrets: false,
+    settings: {
+      asrAutoFallback: true, overviewAiSummary: false, overviewAiChapters: false, overviewAiQuotes: true,
+      aiSystemPrompt: "旧指令", subtitleTranslateGlossary: "旧术语", subtitleSegmentationStrategy: "off"
+    }
   }));
-  expect((await settings.getSettings()).asrAutoFallback).toBe("always");
-
-  await settings.importSettings(JSON.stringify({
-    app: "biliscript",
-    schemaVersion: 1,
-    includesSecrets: false,
-    settings: { asrAutoFallback: false }
-  }));
-  expect((await settings.getSettings()).asrAutoFallback).toBe("on-demand");
-
-  await settings.saveSettings({ asrAutoFallback: "manual" });
-  expect((await settings.getSettings()).asrAutoFallback).toBe("manual");
+  expect(await settings.getSettings()).toMatchObject({
+    asrAutoFallback: "manual", overviewAiSummary: true, overviewAiChapters: true, overviewAiQuotes: false,
+    aiSystemPrompt: "", subtitleTranslateGlossary: "", subtitleSegmentationStrategy: "auto"
+  });
 });
 
 it("Android 默认关闭桌面稍后再看移除按钮，导入含该字段的桌面 .json 备份正常兼容", async () => {
@@ -373,7 +364,7 @@ it("Android 默认关闭桌面稍后再看移除按钮，导入含该字段的�
   expect(current.enableWatchLaterRemoveButton).toBe(false);
 });
 
-it("统一配置保存在 local:androidConfig，校验外观、字体缩放、导出与笔记全量移动字段", async () => {
+it("统一配置保存在 local:androidConfig，校验外观、字体缩放、导出与缓存设置", async () => {
   const { settings, scopes } = worker();
   const initial = await settings.getSettings();
   expect(initial).toMatchObject({
@@ -382,11 +373,8 @@ it("统一配置保存在 local:androidConfig，校验外观、字体缩放、�
     readerPalette: "flyme",
     readerFontSizeScale: 100,
     defaultSubtitleExportFormat: "srt",
-    notePromptPreset: "general",
-    noteIncludeDateInFilename: true,
     videoCacheMaxMb: 150,
-    chatHistoryMaxCount: 0,
-    slashSkills: []
+    chatHistoryMaxCount: 0
   });
 
   await settings.saveSettings({
@@ -395,12 +383,6 @@ it("统一配置保存在 local:androidConfig，校验外观、字体缩放、�
     readerPalette: "editorial",
     readerFontSizeScale: 160,
     defaultSubtitleExportFormat: "vtt",
-    notePromptPreset: "course",
-    noteCustomPrompt: "提炼核心公式",
-    noteExportTemplate: "# {{title}}\n{{summary}}",
-    noteIncludeDateInFilename: false,
-    obsidianVaultName: "StudyVault",
-    obsidianFolder: "/Bili/Notes/",
     videoCacheMaxMb: 300,
     chatHistoryMaxCount: 50
   });
@@ -415,12 +397,6 @@ it("统一配置保存在 local:androidConfig，校验外观、字体缩放、�
     readerPalette: "editorial",
     readerFontSizeScale: 130,
     defaultSubtitleExportFormat: "vtt",
-    notePromptPreset: "course",
-    noteCustomPrompt: "提炼核心公式",
-    noteExportTemplate: "# {{title}}\n{{summary}}",
-    noteIncludeDateInFilename: false,
-    obsidianVaultName: "StudyVault",
-    obsidianFolder: "Bili/Notes",
     videoCacheMaxMb: 300,
     chatHistoryMaxCount: 50
   });
@@ -444,17 +420,19 @@ it("统一配置保存在 local:androidConfig，校验外观、字体缩放、�
   expect(normalized.defaultSubtitleExportFormat).toBe("txt");
 });
 
-it("slashSkills 支持校验、去重、过滤内置指令，并在导出和导入中按命令合并往返", async () => {
+it("旧技能仅随备份合并和导出，不进入手机设置", async () => {
   const { settings } = worker();
-  await settings.saveSettings({
+  await settings.importSettings(JSON.stringify({
+    app: "biliscript", schemaVersion: 1, includesSecrets: false,
     slashSkills: [
       { id: "s1", command: "/Recap", name: "复盘", description: "总结要点", template: "列出三个核心要点", enabled: true },
       { id: "s2", command: "note", name: "覆盖内置", description: "", template: "应被过滤", enabled: true },
       { id: "s3", command: "recap", name: "重复指令", description: "", template: "应被去重", enabled: true }
     ]
-  });
-
-  expect((await settings.getSettings()).slashSkills).toEqual([
+  }));
+  await settings.saveSettings({ readerTheme: "dark" });
+  expect(await settings.getSettings()).not.toHaveProperty("slashSkills");
+  expect(JSON.parse(await settings.exportSettings()).slashSkills).toEqual([
     { id: "s1", command: "recap", name: "复盘", description: "总结要点", template: "列出三个核心要点", enabled: true }
   ]);
 
@@ -468,7 +446,7 @@ it("slashSkills 支持校验、去重、过滤内置指令，并在导出和导�
     ]
   }));
 
-  expect((await settings.getSettings()).slashSkills).toEqual([
+  expect(JSON.parse(await settings.exportSettings()).slashSkills).toEqual([
     { id: "s1", command: "recap", name: "桌面复盘", description: "更新描述", template: "桌面模板", enabled: true },
     { id: "desktop-2", command: "glossary", name: "术语表", description: "", template: "提取视频术语", enabled: false }
   ]);
@@ -490,10 +468,8 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
     readerPalette: "editorial",
     readerFontSizeScale: 115,
     defaultSubtitleExportFormat: "vtt",
-    obsidianVaultName: "Notes",
     videoCacheMaxMb: 500,
-    chatHistoryMaxCount: 100,
-    slashSkills: [{ id: "k1", command: "outline", name: "提纲", description: "生成提纲", template: "输出三级提纲", enabled: true }]
+    chatHistoryMaxCount: 100
   });
 
   const exported = await source.settings.exportSettings();
@@ -525,10 +501,8 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
     readerPalette: "editorial",
     readerFontSizeScale: 115,
     defaultSubtitleExportFormat: "vtt",
-    obsidianVaultName: "Notes",
     videoCacheMaxMb: 500,
-    chatHistoryMaxCount: 100,
-    slashSkills: [{ id: "k1", command: "outline", name: "提纲", description: "生成提纲", template: "输出三级提纲", enabled: true }]
+    chatHistoryMaxCount: 100
   });
   expect((await target.settings.listProviders("search")).map(item => item.id)).toEqual(["web-b", "web-a"]);
   expect((await target.settings.listProviders("ai"))[0]).toMatchObject({ id: "one", hasSavedKey: false });

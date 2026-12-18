@@ -86,8 +86,8 @@ function createAndroidEnv(nativeTracks: unknown[], nativeBody: unknown[] = []) {
   return { http, storage, settings, reader: () => createPublicReader(http, storage), values };
 }
 
-describe("Android 阅读器与桌面共享规则断句及在线策略切换", () => {
-  it("无字幕 ASR 落盘保留原始词级条目，返回与桌面一致的规则断句阅读轨，切换 off/auto 即时重算", async () => {
+describe("Android 阅读器与桌面共享规则断句", () => {
+  it("无字幕 ASR 落盘保留原始词级条目，返回与桌面一致的规则断句阅读轨", async () => {
     const env = createAndroidEnv([]);
     const reader = env.reader();
     const opened = await reader.open(VIDEO);
@@ -134,22 +134,17 @@ describe("Android 阅读器与桌面共享规则断句及在线策略切换", ()
     const reopened = await env.reader().open(VIDEO);
     expect(reopened.clip.subtitleBody).toEqual(expectedDesktopSegmented);
 
-    await env.settings.saveSettings({ subtitleSegmentationStrategy: "off" });
-    const offLoaded = await reader.loadSubtitles(opened.clipKey, "asr");
-    expect(offLoaded.body).toHaveLength(1);
-    expect(offLoaded.body[0]?.content).toBe(rawAsr[0]?.content);
     const cachedRaw = await env.storage.get(
       "cache",
       `${SUBTITLE_CACHE_KEY_PREFIX}${opened.clip.bvid}_${opened.clip.cid}_${sourceKey}`
     );
     expect(cachedRaw).toMatchObject([{ content: rawAsr[0]?.content, words: expect.any(Array) }]);
 
-    await env.settings.saveSettings({ subtitleSegmentationStrategy: "auto" });
     const autoLoaded = await reader.loadSubtitles(opened.clipKey, "asr");
     expect(autoLoaded.body).toEqual(expectedDesktopSegmented);
   });
 
-  it("B 站平台自动字幕（ai-en）在 auto 下自动应用规则断句，切换 off 返回原始碎句", async () => {
+  it("B 站平台自动字幕（ai-en）在 auto 下自动应用规则断句", async () => {
     const rawAi = [
       { from: 0.2, to: 0.8, content: "Hello everyone" },
       { from: 0.9, to: 1.5, content: "welcome back." },
@@ -168,10 +163,10 @@ describe("Android 阅读器与桌面共享规则断句及在线策略切换", ()
 
     await env.settings.saveSettings({ subtitleSegmentationStrategy: "off" });
     const offTrack = await reader.loadSubtitles(opened.clipKey, "ai-1");
-    expect(offTrack.body).toEqual(rawAi);
+    expect(offTrack.body).toEqual(opened.clip.subtitleBody);
   });
 
-  it("切换断句策略后 loadSubtitles 不返回旧策略译文，切回已缓存策略时自动恢复对应副轨", async () => {
+  it("旧端断句设置不会改变自动断句或使译文缓存失效", async () => {
     const rawAi = [
       { from: 0.2, to: 0.8, content: "Hello everyone" },
       { from: 0.9, to: 1.5, content: "welcome back." },
@@ -197,11 +192,6 @@ describe("Android 阅读器与桌面共享规则断句及在线策略切换", ()
     await reader.finishTranslation(opened.clipKey, autoSecondary);
 
     await env.settings.saveSettings({ subtitleSegmentationStrategy: "off" });
-    const offLoaded = await reader.loadSubtitles(opened.clipKey, "ai-1");
-    expect(offLoaded.body).toEqual(rawAi);
-    expect(offLoaded.secondary).toBeUndefined();
-
-    await env.settings.saveSettings({ subtitleSegmentationStrategy: "auto" });
     const autoLoaded = await reader.loadSubtitles(opened.clipKey, "ai-1");
     expect(autoLoaded.secondary).toEqual(autoSecondary);
   });

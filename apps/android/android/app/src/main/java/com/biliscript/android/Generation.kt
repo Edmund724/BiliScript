@@ -187,6 +187,9 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
                 .put("thinking", thinking.toString().ifEmpty { null })
                 .put("processElapsedMs", processElapsedMs ?: processStartedAtMs?.let { SystemClock.elapsedRealtime() - it })
                 .put("stopped", true.takeIf { cancelled })
+            if (!cancelled) {
+                terminal.optJSONObject("event")?.optJSONArray("questions")?.let { assistant.put("questions", it) }
+            }
             if (toolSteps.isNotEmpty()) {
                 assistant.put("toolSteps", JSONArray().apply {
                     for (step in toolSteps) {

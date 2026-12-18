@@ -13,7 +13,12 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class ChatTarget(val key: String, val conversationId: String, val clip: VideoClip?)
+internal data class ChatTarget(
+    val key: String,
+    val conversationId: String,
+    val clip: VideoClip?,
+    val displayedOverview: JSONObject? = null
+)
 
 internal class ChatSessionEngine(
     private val store: ReaderStore,
@@ -28,13 +33,15 @@ internal class ChatSessionEngine(
         val record: ChatConversationRecord,
         val providerId: String?,
         val model: String?,
-        val thinkingLevel: String?
+        val thinkingLevel: String?,
+        val displayedOverview: JSONObject?
     ) {
         fun payload(requestId: String, confirmed: Boolean) = JSONObject().apply {
             put("clipKey", record.contextKey)
             put("kind", "chat")
             put("requestId", requestId)
             put("conversationId", record.id)
+            put("displayedOverview", displayedOverview)
             put("messages", JSONArray().apply { record.messages.forEach { put(it.toJson()) } })
             if (!providerId.isNullOrBlank()) put("providerId", providerId)
             if (!model.isNullOrBlank()) put("model", model)
@@ -51,6 +58,8 @@ internal class ChatSessionEngine(
         private set
     private var pending: Request? = null
     val requestId get() = preview.state.value?.requestId
+
+    fun isLoaded(id: String) = id.isBlank() || conversation?.id == id
 
     fun matchesTerminal(id: String): Boolean = requestId?.let { it == id }
         ?: (pending != null && id.startsWith("chat-"))
@@ -171,7 +180,9 @@ internal class ChatSessionEngine(
             rawExtraJson = existing?.rawExtraJson
         )
         conversation = record
-        val request = Request(record, draft.overrideProviderId, draft.overrideModel, store.settings.value.chatThinkingLevel)
+        val request = Request(
+            record, draft.overrideProviderId, draft.overrideModel, store.settings.value.chatThinkingLevel, target.displayedOverview
+        )
         if (!truncate) return dispatch(request, confirmed = false)
         publish()
         scope.launch {

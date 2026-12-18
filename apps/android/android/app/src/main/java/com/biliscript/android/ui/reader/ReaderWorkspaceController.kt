@@ -11,8 +11,6 @@ import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
-import com.biliscript.android.model.OverviewQuote
-import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.SubtitleCue
@@ -42,6 +40,9 @@ import org.json.JSONObject
 import java.util.UUID
 
 private const val NOTE_AUTO_SAVE_DEBOUNCE_MS = 700L
+
+private fun ReaderSessionState.matchesChat(task: ActiveTaskItem): Boolean =
+    task.kind == "chat" && !isNewConversation && (task.conversationId.isNullOrBlank() || task.conversationId == conversationId)
 
 private data class PendingOverviewRequest(
     val clipKey: String,
@@ -75,12 +76,13 @@ internal data class ReaderWorkspaceUiState(
     val chainingAsrForOverview: Boolean = false,
     val aiProviderConfigured: Boolean = true,
     val aiModelChoices: List<ChatModelChoice> = emptyList(),
+    val openAtOverview: Boolean = false,
+    val conversationReady: Boolean = true,
     val chatMessages: List<ChatMessageRecord> = emptyList(),
     val conversations: List<ConversationSummaryModel> = emptyList(),
     val conversationsLoading: Boolean = false,
     val activeConversationTitle: String = "",
     val currentChatDraft: ChatComposerDraft = ChatComposerDraft(),
-    val chatFocusNonce: Int = 0,
     val chatError: String? = null,
     val chatCostGuardMessage: String? = null,
     val noteDraft: String = "",
@@ -100,12 +102,12 @@ internal data class ReaderWorkspaceUiState(
         get() = activeTasks.firstOrNull { it.kind == "overview" }
 
     val activeChatTask: ActiveTaskItem?
-        get() = activeTasks.firstOrNull { it.kind == "chat" }
+        get() = activeTasks.firstOrNull { session.matchesChat(it) }
 }
 
 /**
  * Headless state machine owning reader workspace orchestration across MainActivity and ShareActivity.
- * Keeps clip subscription, stale requestId filtering, bilingual/segmentation sync, ASR->Overview
+ * Keeps clip subscription, stale requestId filtering, bilingual display, ASR->Overview
  * chaining, chat drafts/streaming, and debounced note persistence out of Compose lifecycles.
  */
 internal class ReaderWorkspaceController(
@@ -123,8 +125,8 @@ internal class ReaderWorkspaceController(
         parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job])
     )
 
-    private var lastBoundRoute: ReaderRoute? = initialRoute
     private var session: ReaderSessionState = initialSession
+    private var openAtOverview = initialRoute?.initialTab == READER_TAB_OVERVIEW
     private var latestSnapshot: ReaderSnapshotModel? = store.snapshot.value
     private var lastSyncedSnapshot: ReaderSnapshotModel? = null
     private var settings: MobileSettings = store.settings.value
@@ -134,7 +136,6 @@ internal class ReaderWorkspaceController(
     private var loadError: String? = null
     private var playerError: String? = null
     private var subtitleLoading: Boolean = false
-    private var subtitlesSettledClipKey: String? = null
     private var subtitleSearchQuery: String = initialSubtitleSearchQuery
 
     private var loadedSubtitles: List<SubtitleCue> = emptyList()
@@ -142,7 +143,6 @@ internal class ReaderWorkspaceController(
     private var secondaryLang: String? = null
     private var bilingualVisibleOverride: Boolean? = null
     private var lastSyncedBilingualSetting: Boolean? = null
-    private var appliedSegmentationStrategy: String? = null
 
     private var liveOverview: OverviewAnalysisModel? = null
     private var activeTasks: List<ActiveTaskItem> = emptyList()
@@ -151,7 +151,6 @@ internal class ReaderWorkspaceController(
     private var asrPreview: AsrPreviewSnapshot? = null
     private var asrError: String? = null
     private var latestAsrRequestId: String? = null
-    private var autoAsrAttemptedClipKey: String? = null
 
     private var translationError: String? = null
     private var latestTranslationRequestId: String? = null
@@ -172,7 +171,6 @@ internal class ReaderWorkspaceController(
     private var conversationsLoading: Boolean = false
     private val chatDraftsByClip = mutableMapOf<String, ChatComposerDraft>()
     private var savedChatDraftText: String = initialSavedChatDraftText
-    private var chatFocusNonce: Int = 0
     private val chat = ChatSessionEngine(
         store, scope,
         isCurrent = { key, id ->
@@ -186,7 +184,15 @@ internal class ReaderWorkspaceController(
             activeTasks = activeTasks.filterNot { it.kind == "chat" } + task
         },
         onStartFailed = { id -> activeTasks = activeTasks.filterNot { it.requestId == id } },
-        publish = ::publishState
+        publish = ::publishState,
+        prepareContext = { key ->
+            if (store.snapshot.value?.clipKey != key) {
+                val input = session.input
+                check(session.clipKey == key && input.isNotBlank()) { "视频已切换，请重新打开后再提问。" }
+                if (navigationMutex != null) navigationMutex.withLock { store.openVideo(input).getOrThrow() }
+                else store.openVideo(input).getOrThrow()
+            }
+        }
     )
     val chatStream = chat.preview.state
     private var activeConversationJson: String = ""
@@ -203,13 +209,11 @@ internal class ReaderWorkspaceController(
     private var subtitleLoadJob: Job? = null
     private var conversationLoadJob: Job? = null
     private var noteSaveDebounceJob: Job? = null
-    private var aiProviderLoadJob: Job? = null
 
     private var subscribedClipKey: String? = null
     private var lastOpenTargetKey: Pair<String, String>? = null
     private var lastSubtitleLoadKey: Pair<String, String?>? = null
     private var lastConversationLoadKey: Triple<String, String, Boolean>? = null
-    private var lastAiProviderQueryKey: Pair<String, String>? = null
 
     private val _state = MutableStateFlow(buildUiState())
     val state: StateFlow<ReaderWorkspaceUiState> = _state.asStateFlow()
@@ -221,11 +225,11 @@ internal class ReaderWorkspaceController(
             }
         }
         scope.launch {
-            combine(store.snapshot, store.settingsLoaded, store.settings) { snap, loaded, currentSettings ->
+            combine(store.snapshot, store.settingsLoaded, store.settings, store.aiProviders) { snap, loaded, currentSettings, _ ->
                 Triple(snap, loaded, currentSettings)
             }.collect { (snap, loaded, currentSettings) ->
                 val prevSnap = latestSnapshot
-                latestSnapshot = snap
+                if (snapshotMatchesTarget(snap, session.input, session.clipKey)) latestSnapshot = snap
                 settingsLoaded = loaded
                 settings = currentSettings
 
@@ -241,7 +245,6 @@ internal class ReaderWorkspaceController(
             syncFromMatchedSnapshot(initialMatched, switchedClip = false)
             if (settingsLoaded) {
                 lastSyncedBilingualSetting = settings.bilingualSubtitles
-                appliedSegmentationStrategy = settings.subtitleSegmentationStrategy
             }
         }
         onSessionTargetUpdated(forceOpenCheck = true)
@@ -253,9 +256,15 @@ internal class ReaderWorkspaceController(
         scope.cancel()
     }
 
+    fun resumeVideo() {
+        if (!session.hasTarget() || openVideoJob?.isActive == true) return
+        if (!snapshotMatchesTarget(store.snapshot.value, session.input, session.clipKey)) {
+            onSessionTargetUpdated(forceOpenCheck = true)
+        }
+    }
+
     fun bindRoute(route: ReaderRoute) {
-        if (lastBoundRoute == route) return
-        lastBoundRoute = route
+        openAtOverview = route.initialTab == READER_TAB_OVERVIEW
         val incoming = ReaderSessionState.fromRoute(route)
         val sameVideo = (incoming.clipKey.isNotBlank() && incoming.clipKey == session.clipKey) ||
             (incoming.clipKey.isBlank() && incoming.input.isNotBlank() && incoming.input == session.input)
@@ -278,7 +287,10 @@ internal class ReaderWorkspaceController(
                 isNewConversation = nextIsNew
             )
         }
-        if (nextSession == session) return
+        if (nextSession == session) {
+            resumeVideo()
+            return publishState()
+        }
         val previousSession = session
         val switchingClip = !sameVideo && incoming.hasTarget()
         if (switchingClip) {
@@ -439,13 +451,6 @@ internal class ReaderWorkspaceController(
         }
     }
 
-    fun selectSegmentationStrategy(strategy: String) {
-        if (currentMatchedSnapshot() == null || strategy == settings.subtitleSegmentationStrategy) return
-        scope.launch {
-            store.updateSettings(JSONObject().put("subtitleSegmentationStrategy", strategy))
-        }
-    }
-
     fun startAsr() {
         val current = currentMatchedSnapshot() ?: return
         if (!current.asrEligible) return
@@ -476,6 +481,10 @@ internal class ReaderWorkspaceController(
                     asrPreview = null
                     asrError = error.message?.takeIf { it.isNotBlank() }
                         ?: "无法启动语音转写，请在设置中检查语音识别平台配置。"
+                    if (pendingOverviewAfterAsr?.clipKey == current.clipKey) {
+                        pendingOverviewAfterAsr = null
+                        overviewError = asrError
+                    }
                     publishState()
                 }
             }
@@ -493,7 +502,6 @@ internal class ReaderWorkspaceController(
         updateChatDraft(
             currentChatDraft().copy(quote = ChatQuoteAttachment.fromSubtitleQuote(draft))
         )
-        chatFocusNonce += 1
         session = session.copy(activeTab = READER_TAB_CHAT)
         publishState()
     }
@@ -540,14 +548,6 @@ internal class ReaderWorkspaceController(
         activeTasks.firstOrNull { it.kind == "asr" }?.let { cancelTask(it.requestId) }
     }
 
-    fun saveOverviewQuoteToNotes(quote: OverviewQuote): Boolean {
-        val (updated, added) = NoteTemplateRenderer.appendOverviewQuoteToHighlights(highlights, quote)
-        if (added) {
-            saveHighlights(updated)
-        }
-        return added
-    }
-
     fun selectThinkingLevel(level: String) = chat.selectThinkingLevel(level)
 
     fun updateChatDraft(next: ChatComposerDraft) {
@@ -558,7 +558,8 @@ internal class ReaderWorkspaceController(
 
     private fun chatTarget(): ChatTarget? {
         val snapshot = currentMatchedSnapshot() ?: return null
-        return ChatTarget(snapshot.clipKey, session.conversationId, snapshot.clip)
+        if (!chat.isLoaded(session.conversationId) || chat.requestId != null) return null
+        return ChatTarget(snapshot.clipKey, session.conversationId, snapshot.clip, effectiveOverview(snapshot)?.rawJson)
     }
 
     fun sendChatMessage(quickPromptOverride: String? = null) {
@@ -569,7 +570,7 @@ internal class ReaderWorkspaceController(
     }
 
     fun editAndResendChatMessage(target: ChatMessageRecord, newUserText: String) {
-        chat.edit(chatTarget() ?: return, currentChatDraft(), target, newUserText, settings.slashSkills)
+        chat.edit(chatTarget() ?: return, currentChatDraft(), target, newUserText)
     }
 
     fun regenerateAssistantMessage(target: ChatMessageRecord) {
@@ -601,6 +602,7 @@ internal class ReaderWorkspaceController(
     }
 
     fun selectConversation(conversationId: String) {
+        openAtOverview = false
         if (conversationId != session.conversationId) resetConversation()
         session = session.copy(
             activeTab = READER_TAB_CHAT,
@@ -755,13 +757,6 @@ internal class ReaderWorkspaceController(
     }
 
     private fun onSessionTargetUpdated(forceOpenCheck: Boolean) {
-        val key = session.clipKey
-        if (key.isNotBlank()) {
-            val activeTask = store.host.activeTask(key)
-            if (activeTask != null) {
-                session = session.resolveWithActiveTask(activeTask)
-            }
-        }
         val targetKey = session.input to session.clipKey
         if (!forceOpenCheck && lastOpenTargetKey == targetKey) return
         lastOpenTargetKey = targetKey
@@ -814,7 +809,7 @@ internal class ReaderWorkspaceController(
             clipKey = opened.clipKey,
             conversationId = if (keepNew) "" else session.conversationId.ifBlank { opened.conversationId.orEmpty() },
             isNewConversation = keepNew
-        ).resolveWithActiveTask(store.host.activeTask(opened.clipKey))
+        )
         session = resolved
         lastOpenTargetKey = session.input to session.clipKey
         syncFromMatchedSnapshot(opened, switchedClip = switchedClip)
@@ -864,7 +859,7 @@ internal class ReaderWorkspaceController(
         }
         activeTasks = current.activeTasks + preservedNonAsrTasks
         if (chatStream.value == null) {
-            current.activeTasks.firstOrNull { it.kind == "chat" }?.let(chat.preview::replace)
+            current.activeTasks.firstOrNull(session::matchesChat)?.let(chat.preview::replace)
         }
         if (overviewStream.value == null) {
             current.activeTasks.firstOrNull { it.kind == "overview" }?.let(overviewPreview::replace)
@@ -899,44 +894,9 @@ internal class ReaderWorkspaceController(
             bilingualVisibleOverride = currentSettings.bilingualSubtitles
         }
 
-        val providerQueryKey = currentSettings.defaultModel to currentSettings.defaultAiModel
-        if (lastAiProviderQueryKey != providerQueryKey) {
-            lastAiProviderQueryKey = providerQueryKey
-            aiProviderLoadJob?.cancel()
-            aiProviderLoadJob = scope.launch {
-                store.listProviders(ProviderFamily.AI)
-                    .onSuccess { providers ->
-                        aiProviderConfigured = isAiProviderConfigured(providers, settings)
-                        aiModelChoices = resolveModelChoices(providers)
-                    }
-                    .onFailure { error ->
-                        if (error is CancellationException) throw error
-                        aiProviderConfigured = false
-                        aiModelChoices = emptyList()
-                    }
-                evaluateAutoPolicies()
-                publishState()
-            }
-        }
-
-        val clipKey = currentMatchedSnapshot()?.clipKey ?: return
-        val strategy = currentSettings.subtitleSegmentationStrategy
-        if (appliedSegmentationStrategy == null) appliedSegmentationStrategy = strategy
-        if (appliedSegmentationStrategy == strategy) return
-
-        // 设置会先乐观显示。等宿主保存并使旧译文失效，避免快照和设置分别触发重载。
-        scope.launch {
-            val saved = store.committedSettings()
-            val current = currentMatchedSnapshot()?.takeIf { it.clipKey == clipKey } ?: return@launch
-            if (saved.subtitleSegmentationStrategy != strategy || appliedSegmentationStrategy == strategy) return@launch
-            appliedSegmentationStrategy = strategy
-            if (activeTasks.any { it.kind == "asr" || it.kind == "translation" }) return@launch
-            if (effectiveSubtitles(current).isEmpty() && current.clip.selectedSubtitleId == null) return@launch
-            val target = if (bilingualVisibleOverride ?: saved.bilingualSubtitles) {
-                resolveEffectiveTargetLanguage(current.clip.selectedSubtitleLang, saved.readerBilingualTargetLang)
-            } else null
-            reloadSubtitlesTrack(clipKey, current.clip.selectedSubtitleId, target)
-        }
+        val providers = store.aiProviders.value
+        aiProviderConfigured = isAiProviderConfigured(providers, currentSettings)
+        aiModelChoices = resolveModelChoices(providers)
     }
 
     private fun ensureSubtitlesLoaded(current: ReaderSnapshotModel) {
@@ -945,11 +905,9 @@ internal class ReaderWorkspaceController(
         lastSubtitleLoadKey = key
         if (current.clip.subtitleBody.isNotEmpty()) {
             loadedSubtitles = current.clip.subtitleBody
-            subtitlesSettledClipKey = current.clipKey
             return
         }
         if (current.clip.subtitleTracks.isEmpty()) {
-            subtitlesSettledClipKey = current.clipKey
             return
         }
         subtitleLoadJob?.cancel()
@@ -965,11 +923,17 @@ internal class ReaderWorkspaceController(
                 secondarySubtitles = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body"))
                 secondaryLang = secondary?.optString("language")?.takeIf { it.isNotBlank() }
             }
-            subtitlesSettledClipKey = current.clipKey
             subtitleLoading = false
             evaluateAutoPolicies()
             publishState()
         }
+    }
+
+    private fun restoreActiveChat(clipKey: String) {
+        val preview = store.activeChatPreview(clipKey)?.takeIf(session::matchesChat) ?: return
+        if (chat.requestId == preview.requestId) return
+        chat.preview.replace(preview)
+        activeTasks = activeTasks.filterNot { it.kind == "chat" } + preview
     }
 
     private fun ensureConversationLoaded() {
@@ -982,6 +946,7 @@ internal class ReaderWorkspaceController(
         if (!session.isNewConversation && targetConvId.isNotBlank() && session.conversationId != targetConvId) {
             session = session.copy(conversationId = targetConvId)
         }
+        restoreActiveChat(current.clipKey)
         val key = Triple(current.clipKey, session.conversationId, session.isNewConversation)
         if (lastConversationLoadKey == key) return
         lastConversationLoadKey = key
@@ -1041,7 +1006,7 @@ internal class ReaderWorkspaceController(
                 if (event.snapshot.secondaryLang != null || event.snapshot.secondaryBody.isEmpty()) {
                     secondaryLang = event.snapshot.secondaryLang
                 }
-                val chatTask = event.snapshot.activeTasks.firstOrNull { it.kind == "chat" }
+                val chatTask = event.snapshot.activeTasks.firstOrNull(session::matchesChat)
                 if (chatTask != null) {
                     chat.preview.replace(chatTask)
                 }
@@ -1236,7 +1201,7 @@ internal class ReaderWorkspaceController(
                             asrError = event.error
                             if (pendingOverviewAfterAsr?.clipKey == clipKey) {
                                 pendingOverviewAfterAsr = null
-                                overviewError = "语音转写失败，无法生成章节概览：${event.error}"
+                                overviewError = "语音转写失败，无法生成视频总结：${event.error}"
                             }
                         }
                     }
@@ -1269,11 +1234,10 @@ internal class ReaderWorkspaceController(
         latestOverviewForceRefresh = forceRefresh
         val requestId = "overview-${UUID.randomUUID()}"
         latestOverviewRequestId = requestId
-        val task = ActiveTaskItem(requestId = requestId, kind = "overview", progress = "正在启动概览生成...")
+        val task = ActiveTaskItem(requestId = requestId, kind = "overview", progress = "正在生成视频总结…")
         overviewPreview.replace(task)
         activeTasks = activeTasks.filterNot { it.kind == "overview" } + task
         publishState()
-        val currentSettings = settings
         scope.launch {
             store.startTask(
                 JSONObject()
@@ -1282,20 +1246,13 @@ internal class ReaderWorkspaceController(
                     .put("requestId", requestId)
                     .put("forceRefresh", forceRefresh)
                     .put("costConfirmed", costConfirmed)
-                    .put(
-                        "sections",
-                        JSONObject()
-                            .put("summary", currentSettings.overviewAiSummary)
-                            .put("chapters", currentSettings.overviewAiChapters)
-                            .put("quotes", currentSettings.overviewAiQuotes)
-                    )
             ).onFailure { error ->
                 if (error is CancellationException) throw error
                 if (currentMatchedSnapshot()?.clipKey == clipKey && latestOverviewRequestId == requestId) {
                     activeTasks = activeTasks.filterNot { it.requestId == requestId }
                     overviewPreview.replace(null)
                     val msg = error.message?.takeIf { it.isNotBlank() }
-                        ?: "无法启动章节概览生成，请在设置中检查 AI 平台配置。"
+                        ?: "无法生成视频总结，请在设置中检查 AI 平台配置。"
                     if (msg.startsWith("费用确认：")) {
                         overviewCostGuardMessage = msg
                     } else {
@@ -1340,8 +1297,7 @@ internal class ReaderWorkspaceController(
 
     private fun reloadSubtitlesTrack(
         clipKey: String,
-        trackId: String?,
-        retranslateTargetLang: String? = null
+        trackId: String?
     ) {
         subtitleLoadJob?.cancel()
         subtitleLoadJob = scope.launch {
@@ -1358,20 +1314,14 @@ internal class ReaderWorkspaceController(
                 secondaryLang = secondary?.optString("language")?.takeIf { it.isNotBlank() }
             }
             subtitleLoading = false
-            subtitlesSettledClipKey = clipKey
+            evaluateAutoPolicies()
             publishState()
-            if (result.isSuccess && !retranslateTargetLang.isNullOrBlank() && loadedSubtitles.isNotEmpty()) {
-                startTranslation(retranslateTargetLang)
-            } else {
-                evaluateAutoPolicies()
-                publishState()
-            }
         }
     }
 
     private fun evaluateAutoPolicies() {
         val current = currentMatchedSnapshot() ?: return
-        if (!settingsLoaded) return
+        if (!settingsLoaded || store.snapshot.value?.clipKey != current.clipKey) return
 
         val subtitles = effectiveSubtitles(current)
         val overview = effectiveOverview(current)
@@ -1384,30 +1334,11 @@ internal class ReaderWorkspaceController(
             pendingOverviewAfterAsr == null &&
             overviewError.isNullOrBlank() &&
             overviewCostGuardMessage.isNullOrBlank() &&
-            (settings.overviewAiSummary || settings.overviewAiChapters || settings.overviewAiQuotes) &&
+            subtitles.isNotEmpty() &&
             current.clipKey !in autoOverviewAttemptedKeys
         ) {
-            val awaitingInitialSubtitles = subtitleLoading ||
-                (current.clip.subtitleTracks.isNotEmpty() && subtitles.isEmpty() && subtitlesSettledClipKey != current.clipKey)
-            if (!awaitingInitialSubtitles) {
-                val canRunDirectly = subtitles.isNotEmpty()
-                val canChainAsr = subtitles.isEmpty() && current.asrEligible && settings.asrAutoFallback != "manual"
-                if (canRunDirectly || canChainAsr) {
-                    autoOverviewAttemptedKeys.add(current.clipKey)
-                    requestOverviewGeneration(forceRefresh = false, costConfirmed = false)
-                }
-            }
-        }
-
-        // 3-tier ASR auto-fallback policy: only auto-starts on video open when set to "always".
-        if (current.asrEligible &&
-            subtitles.isEmpty() &&
-            settings.asrAutoFallback == "always" &&
-            activeTasks.none { it.kind == "asr" } &&
-            autoAsrAttemptedClipKey != current.clipKey
-        ) {
-            autoAsrAttemptedClipKey = current.clipKey
-            startAsr()
+            autoOverviewAttemptedKeys.add(current.clipKey)
+            requestOverviewGeneration(forceRefresh = false, costConfirmed = false)
         }
     }
 
@@ -1421,13 +1352,11 @@ internal class ReaderWorkspaceController(
         lastSubtitleLoadKey = null
         lastConversationLoadKey = null
 
-        subtitlesSettledClipKey = null
         loadedSubtitles = emptyList()
         secondarySubtitles = emptyList()
         secondaryLang = null
         bilingualVisibleOverride = null
         lastSyncedBilingualSetting = if (settingsLoaded) settings.bilingualSubtitles else null
-        appliedSegmentationStrategy = null
 
         liveOverview = null
         activeTasks = emptyList()
@@ -1436,7 +1365,6 @@ internal class ReaderWorkspaceController(
         asrPreview = null
         asrError = null
         latestAsrRequestId = null
-        autoAsrAttemptedClipKey = null
 
         translationError = null
         latestTranslationRequestId = null
@@ -1527,12 +1455,13 @@ internal class ReaderWorkspaceController(
             chainingAsrForOverview = pendingOverviewAfterAsr?.clipKey == matched?.clipKey && matched != null,
             aiProviderConfigured = aiProviderConfigured ?: true,
             aiModelChoices = aiModelChoices,
+            openAtOverview = openAtOverview,
+            conversationReady = chat.isLoaded(session.conversationId),
             chatMessages = chat.messages,
             conversations = conversations,
             conversationsLoading = conversationsLoading,
             activeConversationTitle = conversations.firstOrNull { it.id == session.conversationId }?.title.orEmpty(),
             currentChatDraft = currentChatDraft(),
-            chatFocusNonce = chatFocusNonce,
             chatError = chat.error,
             chatCostGuardMessage = chat.costGuard,
             noteDraft = noteDraft,

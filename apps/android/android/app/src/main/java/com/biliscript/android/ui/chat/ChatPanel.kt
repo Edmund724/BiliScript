@@ -71,6 +71,7 @@ internal data class ChatPanelInput(
     val draft: ChatComposerDraft = ChatComposerDraft(),
     val onDraftChange: (ChatComposerDraft) -> Unit = {},
     val overview: (@Composable () -> Unit)? = null,
+    val conversationReady: Boolean = true,
     val overviewQuestions: List<String> = emptyList(),
     val openAtOverview: Boolean = false,
     val modelChoices: List<ChatModelChoice> = emptyList(),
@@ -125,7 +126,7 @@ internal fun ChatPanel(
     val pendingId = previewId?.let(::assistantMessageId)?.takeUnless { it == displayMessages.lastOrNull()?.id }
     val hasStreamingItem = pendingId != null
     val questions = when {
-        busy || hasStreamingItem || input.draft.hasPayload -> emptyList()
+        !input.conversationReady || busy || hasStreamingItem || input.draft.hasPayload -> emptyList()
         displayMessages.isEmpty() -> input.overviewQuestions
         else -> displayMessages.last().takeIf { it.role == "assistant" && !it.stopped }?.questions.orEmpty()
     }
@@ -403,7 +404,7 @@ internal fun ChatPanel(
                 attachmentWarning = null
                 input.onDraftChange(next)
             },
-            busy = busy,
+            busy = busy || !input.conversationReady,
             activeTaskRequestId = input.activeChatTask?.requestId,
             questions = questions,
             modelChoices = input.modelChoices,

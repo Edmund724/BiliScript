@@ -20,14 +20,13 @@ private fun invalidateSecondaryOnSettingsChange(
     }
     if (method != "saveSettings") return
     val changes = args.optJSONObject(0) ?: return
-    val segmentationChanged = changes.has("subtitleSegmentationStrategy")
     val providerChanged =
         changes.has("subtitleTranslateProviderId") || changes.has("subtitleTranslateModel")
     val targetChanged = changes.has("readerBilingualTargetLang")
-    if (!segmentationChanged && !providerChanged && !targetChanged) return
+    if (!providerChanged && !targetChanged) return
     current.updateSnapshot(key) { snapshot ->
         val existing = snapshot.optJSONObject("secondary") ?: return@updateSnapshot
-        if (segmentationChanged || providerChanged) {
+        if (providerChanged) {
             snapshot.remove("secondary")
             return@updateSnapshot
         }

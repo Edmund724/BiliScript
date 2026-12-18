@@ -78,7 +78,6 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.LiquidGlassTrackVariant
 import kotlin.math.abs
-import org.json.JSONObject
 
 private val WIDE_NAVIGATION_BREAKPOINT = 600.dp
 
@@ -91,13 +90,11 @@ internal fun MainTabShell(
     store: ReaderStore,
     chatController: UnifiedChatController,
     onOpenVideoInChat: (input: String, clipKey: String) -> Unit,
-    onOpenVideoDetails: (input: String, clipKey: String, initialTab: String) -> Unit,
-    onJumpToBilibili: (clipRawJson: JSONObject, seconds: Double?) -> Unit,
     onOpenAuthLogin: () -> Unit,
     onOpenWatchHistory: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenWatchLater: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: (String) -> Unit,
     modifier: Modifier = Modifier,
     imeVisibleOverride: Boolean? = null
 ) {
@@ -130,8 +127,9 @@ internal fun MainTabShell(
                         )
                         MainTab.CHAT -> UnifiedChatTab(
                             controller = chatController,
-                            onOpenVideoDetails = onOpenVideoDetails,
-                            onJumpToBilibili = onJumpToBilibili,
+                            store = store,
+                            onOpenSettings = onOpenSettings,
+                            onOpenAuthLogin = onOpenAuthLogin,
                             modifier = Modifier.fillMaxSize(),
                             imeVisibleOverride = imeVisibleOverride
                         )
@@ -141,7 +139,7 @@ internal fun MainTabShell(
                             onOpenWatchHistory = onOpenWatchHistory,
                             onOpenFavorites = onOpenFavorites,
                             onOpenWatchLater = onOpenWatchLater,
-                            onOpenSettings = onOpenSettings,
+                            onOpenSettings = { onOpenSettings("") },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
