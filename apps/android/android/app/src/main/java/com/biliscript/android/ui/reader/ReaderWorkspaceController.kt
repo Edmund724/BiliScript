@@ -274,11 +274,11 @@ internal class ReaderWorkspaceController(
             val nextConvId = when {
                 route.isNewConversation -> ""
                 route.conversationId.isNotBlank() -> route.conversationId
-                else -> session.conversationId
+                else -> runningConversationId(session.clipKey) ?: session.conversationId
             }
             val nextIsNew = when {
                 route.isNewConversation -> true
-                route.conversationId.isNotBlank() -> false
+                nextConvId.isNotBlank() -> false
                 else -> session.isNewConversation
             }
             session.copy(
@@ -289,6 +289,7 @@ internal class ReaderWorkspaceController(
         }
         if (nextSession == session) {
             resumeVideo()
+            ensureConversationLoaded()
             return publishState()
         }
         val previousSession = session
@@ -371,7 +372,7 @@ internal class ReaderWorkspaceController(
                     session = session.copy(
                         input = page.input,
                         clipKey = opened.clipKey,
-                        conversationId = opened.conversationId.orEmpty(),
+                        conversationId = "",
                         isNewConversation = false
                     ).resolveWithActiveTask(store.host.activeTask(opened.clipKey))
                     lastOpenTargetKey = session.input to session.clipKey
@@ -585,11 +586,11 @@ internal class ReaderWorkspaceController(
     }
 
     fun refreshConversations() {
-        val clipKey = currentMatchedSnapshot()?.clipKey
+        val clipKey = currentMatchedSnapshot()?.clipKey ?: return
         scope.launch {
             conversationsLoading = true
             publishState()
-            store.listConversations().onSuccess { list ->
+            store.listConversations(clipKey).onSuccess { list ->
                 if (currentMatchedSnapshot()?.clipKey == clipKey) {
                     conversations = list
                 }
@@ -634,9 +635,15 @@ internal class ReaderWorkspaceController(
     }
 
     fun deleteConversation(conversationId: String) {
-        val clipKey = currentMatchedSnapshot()?.clipKey
+        val clipKey = currentMatchedSnapshot()?.clipKey ?: return
         scope.launch {
-            store.deleteConversation(conversationId)
+            store.deleteConversation(conversationId, clipKey).getOrElse {
+                if (it is CancellationException) throw it
+                if (currentMatchedSnapshot()?.clipKey != clipKey) return@launch
+                chat.error = "删除对话失败，请重新打开对话历史后重试。"
+                publishState()
+                return@launch
+            }
             if (currentMatchedSnapshot()?.clipKey != clipKey) return@launch
             conversations = conversations.filterNot { it.id == conversationId }
             if (session.conversationId == conversationId) {
@@ -807,7 +814,7 @@ internal class ReaderWorkspaceController(
         val resolved = session.copy(
             input = opened.clip.url.ifBlank { session.input.ifBlank { fallbackInput.ifBlank { opened.clip.bvid } } },
             clipKey = opened.clipKey,
-            conversationId = if (keepNew) "" else session.conversationId.ifBlank { opened.conversationId.orEmpty() },
+            conversationId = if (keepNew) "" else session.conversationId,
             isNewConversation = keepNew
         )
         session = resolved
@@ -842,7 +849,7 @@ internal class ReaderWorkspaceController(
             session = session.copy(
                 input = current.clip.url.ifBlank { session.input.ifBlank { current.clip.bvid } },
                 clipKey = current.clipKey,
-                conversationId = if (keepNew) "" else session.conversationId.ifBlank { current.conversationId.orEmpty() },
+                conversationId = if (keepNew) "" else session.conversationId,
                 isNewConversation = keepNew
             )
             lastOpenTargetKey = session.input to session.clipKey
@@ -929,6 +936,9 @@ internal class ReaderWorkspaceController(
         }
     }
 
+    private fun runningConversationId(clipKey: String): String? =
+        store.host.activeTask(clipKey)?.takeIf { it.first == "chat" }?.second?.takeIf { it.isNotBlank() }
+
     private fun restoreActiveChat(clipKey: String) {
         val preview = store.activeChatPreview(clipKey)?.takeIf(session::matchesChat) ?: return
         if (chat.requestId == preview.requestId) return
@@ -941,7 +951,7 @@ internal class ReaderWorkspaceController(
         val targetConvId = if (session.isNewConversation) {
             ""
         } else {
-            session.conversationId.ifBlank { current.conversationId.orEmpty() }
+            session.conversationId.ifBlank { runningConversationId(current.clipKey) ?: current.conversationId.orEmpty() }
         }
         if (!session.isNewConversation && targetConvId.isNotBlank() && session.conversationId != targetConvId) {
             session = session.copy(conversationId = targetConvId)
@@ -960,7 +970,7 @@ internal class ReaderWorkspaceController(
                 reloadConversation(current.clipKey, targetConvId)
                 publishState()
             }
-            val listResult = store.listConversations()
+            val listResult = store.listConversations(current.clipKey)
             if (currentMatchedSnapshot()?.clipKey != current.clipKey) return@launch
             listResult.onSuccess { list ->
                 conversations = list
@@ -970,11 +980,21 @@ internal class ReaderWorkspaceController(
     }
 
     private suspend fun reloadConversation(clipKey: String, id: String) {
-        store.loadConversation(id, clipKey).onSuccess { json ->
-            if (session.conversationId != id || currentMatchedSnapshot()?.clipKey != clipKey) return@onSuccess
-            chat.conversation = json?.let(ChatConversationRecord::fromJson)
-            activeConversationJson = json?.toString().orEmpty()
+        val result = store.loadConversation(id, clipKey)
+        if (session.conversationId != id || currentMatchedSnapshot()?.clipKey != clipKey) return
+        val json = result.getOrElse {
+            if (it is CancellationException) throw it
+            lastConversationLoadKey = null
+            chat.error = "对话加载失败，请从历史记录重新打开。"
+            return
         }
+        if (json == null) {
+            if (store.activeChatPreview(clipKey)?.conversationId != id) startNewConversation()
+            return
+        }
+        chat.error = null
+        chat.conversation = ChatConversationRecord.fromJson(json)
+        activeConversationJson = json.toString()
     }
 
     private fun ensureClipEventSubscription(clipKey: String) {
@@ -1124,8 +1144,8 @@ internal class ReaderWorkspaceController(
                     lastConversationLoadKey = Triple(clipKey, convId, false)
                     publishState()
                     reloadConversation(clipKey, convId)
-                    store.listConversations().onSuccess { list ->
-                        conversations = list
+                    store.listConversations(clipKey).onSuccess { list ->
+                        if (currentMatchedSnapshot()?.clipKey == clipKey) conversations = list
                     }
                 }
                 if (chat.requestId == event.requestId) chat.preview.replace(null)
@@ -1190,7 +1210,10 @@ internal class ReaderWorkspaceController(
                         }
                     }
                     failedTask?.kind == "chat" || event.requestId == chat.requestId || event.requestId.startsWith("chat-") -> {
-                        if (chat.matchesTerminal(event.requestId)) chat.fail(event.error, event.isCostGuardError)
+                        if (chat.matchesTerminal(event.requestId)) {
+                            if (!chat.isLoaded(session.conversationId)) startNewConversation()
+                            chat.fail(event.error, event.isCostGuardError)
+                        }
                     }
                     isAsrFailure -> {
                         // Ignore stale ASR failures whose requestId does not match the latest ASR run.

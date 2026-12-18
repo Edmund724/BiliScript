@@ -42,6 +42,9 @@ internal data class ReaderSessionState(
     fun resolveWithActiveTask(activeTask: Pair<String, String?>?): ReaderSessionState {
         if (activeTask == null) return this
         val (kind, taskConversationId) = activeTask
+        if (kind == "chat" && (isNewConversation || (conversationId.isNotBlank() && conversationId != taskConversationId))) {
+            return this
+        }
         val hasTaskConv = !taskConversationId.isNullOrBlank()
         return copy(
             activeTab = normalizeReaderTab(taskKindToInitialTab(kind)),

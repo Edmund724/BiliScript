@@ -251,9 +251,16 @@ internal class UnifiedChatController(
             val result = store.loadConversation(conversationId, targetContextKey)
             if (contextKey != targetContextKey || activeConversationId != conversationId) return@launch
             result.onSuccess { json ->
+                if (json == null && chat.requestId == null) {
+                    activeConversationId = ""
+                    isNewConversation = true
+                }
                 chat.conversation = json?.let(ChatConversationRecord::fromJson)
-                publishState()
+            }.onFailure {
+                if (it is CancellationException) throw it
+                chat.error = "对话加载失败，请从历史记录重新打开。"
             }
+            publishState()
         }
     }
 

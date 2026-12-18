@@ -383,12 +383,71 @@ class ReaderWorkspaceControllerTest {
                 reader.state.first { it.chatMessages.lastOrNull()?.role == "assistant" }
             }
             assertEquals(2, requests.size)
-            assertTrue(requests.last().contains("第1段 0:00 续航 续航十小时"))
+            val first = initial.effectiveOverview.chapters.first()
+            assertEquals("开场", first.title)
+            assertEquals("续航十小时", first.summary)
+            assertTrue(requests.last().contains("第1段 0:00 开场 续航十小时"))
             val answer = answered.chatMessages.last()
             assertEquals("续航十小时。", answer.content)
             assertEquals(listOf("如何省电？", "用的什么电池？", "使用环境如何？"), answer.questions)
             reader.close()
         } finally {
+            scope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
+    fun reopeningFollowsLiveTurnUnlessHistoryWasExplicitlySelected(): Unit = runBlocking {
+        val pipe = okio.Pipe(4096)
+        val client = PublicVideoServer().client.newBuilder().apply {
+            interceptors().add(0) { chain ->
+                val request = chain.request()
+                if (request.url.host == "service.test") pipe.chatStream(request) else chain.proceed(request)
+            }
+        }.build()
+        val database = "workspace-reopen-" + UUID.randomUUID() + ".db"
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        try {
+            host.configureAi()
+            store.updateSettings(JSONObject().put("autoGenerateOverview", false)).getOrThrow()
+            val video = store.openVideo("BV1mAam6tEL8").getOrThrow()
+            store.saveConversation(
+                JSONObject()
+                    .put("id", "conv-previous")
+                    .put("kind", "chat")
+                    .put("contextKey", video.clipKey)
+                    .put("isVideoContext", true)
+                    .put("title", "上一次对话")
+                    .put("createdAt", 1700000000000L)
+                    .put("updatedAt", 1700000000000L)
+                    .put("messages", JSONArray("""[{"role":"user","content":"上次的问题"}]"""))
+            ).getOrThrow()
+            store.startTask(chat(video.clipKey)).getOrThrow()
+            val route = ReaderRoute(input = video.clip.url, clipKey = video.clipKey)
+            val reader = ReaderWorkspaceController(store, scope, route)
+            withTimeout(15_000L) { reader.chatStream.first { it?.partialText == "部分回答" } }
+            assertEquals("conv-1", reader.state.value.session.conversationId)
+            reader.bindRoute(route.copy(conversationId = "conv-previous"))
+            val previous = withTimeout(10_000L) {
+                reader.state.first { it.conversationReady && it.session.conversationId == "conv-previous" }
+            }
+            assertEquals("上次的问题", previous.chatMessages.single().content)
+            assertNull(previous.activeChatTask)
+            assertNull(reader.chatStream.value)
+            reader.bindRoute(route)
+            assertEquals("部分回答", reader.chatStream.value?.partialText)
+            reader.bindRoute(route.copy(conversationId = "conv-missing"))
+            val missing = withTimeout(10_000L) { reader.state.first { it.session.isNewConversation } }
+            assertTrue(missing.conversationReady)
+            assertEquals("", missing.session.conversationId)
+            reader.close()
+        } finally {
+            pipe.cancel()
             scope.cancel()
             store.close()
             host.close()

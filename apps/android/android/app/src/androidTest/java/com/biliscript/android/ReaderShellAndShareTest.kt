@@ -696,8 +696,11 @@ class ReaderShellAndShareTest {
         assertEquals(original, restored)
         assertNull(ReaderSessionState.fromBundle(Bundle()))
 
-        // Active chat task switches restored tab to chat and restores task's conversationId
-        val withChatTask = restored!!.resolveWithActiveTask("chat" to "conv-active")
+        val otherTask = "chat" to "conv-active"
+        assertEquals(original, restored!!.resolveWithActiveTask(otherTask))
+        val newChat = restored.copy(conversationId = "", isNewConversation = true)
+        assertEquals(newChat, newChat.resolveWithActiveTask(otherTask))
+        val withChatTask = restored.copy(conversationId = "").resolveWithActiveTask(otherTask)
         assertEquals(READER_TAB_CHAT, withChatTask.activeTab)
         assertEquals("conv-active", withChatTask.conversationId)
 

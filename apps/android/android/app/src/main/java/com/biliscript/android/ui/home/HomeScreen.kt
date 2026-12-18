@@ -1188,7 +1188,7 @@ private fun HistoryAssetStatusRow(item: HistoryItem) {
             BiliStatusDot(label = "笔记", tone = BiliStatusTone.ACCENT)
         }
         if (item.hasOverview) {
-            BiliStatusDot(label = "概览", tone = BiliStatusTone.SUCCESS)
+            BiliStatusDot(label = "总结", tone = BiliStatusTone.SUCCESS)
         }
         if (item.hasChat) {
             BiliStatusDot(label = "对话", tone = BiliStatusTone.NEUTRAL)
