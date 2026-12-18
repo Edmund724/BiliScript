@@ -71,6 +71,7 @@ import {
   mergeRelayOutcomes,
   parseRelayFinalSummary,
   parseStateRelayOutput,
+  type MergedRelayResult,
   type RawRelayStepData
 } from "./state-relay.js";
 import type { L0SubtitleLine, L1ChapterNode, L1QuoteRef, StateRelayCard } from "./long-video-hybrid-types.js";
@@ -743,8 +744,7 @@ export function runOverviewAnalysis(
   const { ctx, site } = normalizeOverviewContext(context);
   const sections = normalizeOverviewAiSections(rawSections);
   const identity = buildClipOverviewIdentity(ctx, sections);
-  const sectionSuffix = identity.sectionSuffix;
-  const effectiveFinalKey = identity.effectiveFinalKey;
+  const { effectiveFinalKey } = identity;
   const cache = deps.cache ?? NOOP_OVERVIEW_ARTIFACT_CACHE;
 
   const inflight = forceRefresh ? undefined : inflightOverviews.get(effectiveFinalKey);
@@ -758,8 +758,6 @@ export function runOverviewAnalysis(
     site,
     identity,
     sections,
-    sectionSuffix,
-    effectiveFinalKey,
     ...(signal !== undefined ? { signal } : {}),
     ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
     forceRefresh,
@@ -788,8 +786,6 @@ interface ExecuteOverviewRunArgs {
   site: SiteId;
   identity: ClipOverviewIdentity;
   sections: OverviewAiSections;
-  sectionSuffix: string;
-  effectiveFinalKey: string;
   signal?: AbortSignal | null;
   thinkingLevel?: ThinkingLevelInput;
   forceRefresh: boolean;
@@ -819,8 +815,6 @@ async function executeOverviewRun({
   site,
   identity,
   sections,
-  sectionSuffix,
-  effectiveFinalKey,
   signal,
   thinkingLevel,
   forceRefresh,
@@ -831,7 +825,7 @@ async function executeOverviewRun({
   onProgress,
   onSummaryDelta
 }: ExecuteOverviewRunArgs): Promise<OverviewAnalysis> {
-  const { body, signature } = identity;
+  const { body, signature, sectionSuffix, effectiveFinalKey } = identity;
   const suggestQuestions = ctx.suggestQuestions === true;
   const questionInstruction = suggestQuestions ? OVERVIEW_QUESTIONS : "";
   const guardOverviewCost = async (estimatedCalls: number, estimatedTokens: number): Promise<void> => {
@@ -895,6 +889,74 @@ async function executeOverviewRun({
   const hasDanmakuContext = Boolean(danmakuContext);
   const hasCommunityContext = hasCommentsContext || hasDanmakuContext;
 
+  async function saveOverview(analysis: OverviewAnalysis, merged?: MergedRelayResult): Promise<OverviewAnalysis> {
+    if (!hasRequestedOverviewContent(analysis, sections)) {
+      throw makeEmptyAnalysisError();
+    }
+    await cache.saveFinal(effectiveFinalKey, analysis, {
+      bvid: identity.bvid,
+      cid: identity.cid,
+      site: identity.site
+    });
+    if (native && !l0Lines.length) return analysis;
+    await persistL1IndexForOverview({
+      identity,
+      videoDuration: native && effectiveDuration ? effectiveDuration : ctx.videoDuration,
+      l0Lines,
+      analysis,
+      sections,
+      cache,
+      ...(merged ? { l1Chapters: merged.l1Chapters, l1Quotes: merged.l1Quotes } : {}),
+      fallbackGlobalSummary: String(merged?.finalStateCard?.rollingSummary || "").trim() || String(ctx.title || "").trim()
+    });
+    return analysis;
+  }
+
+  async function runSingleOverview(
+    built: BuiltAnalysisPrompt,
+    baseSystemPrompt: string,
+    startSeconds: number
+  ): Promise<OverviewAnalysis> {
+    const systemPrompt = baseSystemPrompt + questionInstruction;
+    const mediaResolution = native ? nativeVideoRun.plan.mediaResolution : undefined;
+    const mediaTokens = native ? estimateNativeVideoInputTokens(nativeVideoRun.plan, resolvedDuration) : 0;
+    await guardOverviewCost(
+      1,
+      mediaTokens + estimateTokensFromChars(provider, built.prompt.length + systemPrompt.length)
+    );
+    const userParts = native
+      ? [buildYoutubeNativeVideoPart(nativeVideoRun.payload.videoUrl, nativeVideoRun.plan.mode), { text: built.prompt }]
+      : undefined;
+    const tokenProgress = buildTokenProgressReporter(onProgress);
+    const text = await requestStreamedAnalysisText({
+      provider,
+      systemPrompt,
+      built,
+      ...(userParts ? { userParts } : {}),
+      ...(mediaResolution !== undefined ? { mediaResolution } : {}),
+      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+      ...(signal !== undefined ? { signal } : {}),
+      retries: native ? 0 : 2,
+      chatCompletionImpl,
+      ...(http !== undefined ? { http } : {}),
+      ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {}),
+      ...(onSummaryDelta ? { onSummaryDelta } : {}),
+      ...(onProgress !== undefined ? { onNotice: onProgress } : {})
+    });
+    const response = readOverviewResponse(text, suggestQuestions);
+    const part = validateAnalysis(
+      response.parsed ?? parseLooseJson(response.text),
+      built.timing.maxTimestampSeconds,
+      chapterPlan.hasGivenChapters ? 0 : startSeconds
+    );
+    if (response.questions.length) part.questions = response.questions;
+    if (sections.chapters) part.chapters = chapterPlan.graft(part.chapters);
+    if (native) part.source = "native-media";
+    const analysis = applyOverviewSections({ analysis: part, sections, localChapters });
+    analysis.summaryFailed = sections.summary ? !analysis.summary : false;
+    return saveOverview(analysis);
+  }
+
   if (native) {
     const built = buildNativeVideoAnalysisPrompt({
       ...chapterPlan.promptVars,
@@ -908,68 +970,8 @@ async function executeOverviewRun({
         includeComments: hasCommunityContext
       }),
       sections
-    ) + questionInstruction;
-    const { mode: nativeMode, mediaResolution } = nativeVideoRun.plan;
-    await guardOverviewCost(
-      1,
-      estimateNativeVideoInputTokens(nativeVideoRun.plan, resolvedDuration) +
-        estimateTokensFromChars(provider, built.prompt.length + systemPrompt.length)
     );
-    const userParts: ChatMessagePart[] = [
-      buildYoutubeNativeVideoPart(nativeVideoRun.payload.videoUrl, nativeMode),
-      { text: built.prompt }
-    ];
-    const tokenProgress = buildTokenProgressReporter(onProgress);
-    const text = await requestStreamedAnalysisText({
-      provider,
-      systemPrompt,
-      built,
-      userParts,
-      ...(mediaResolution !== undefined ? { mediaResolution } : {}),
-      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
-      ...(signal !== undefined ? { signal } : {}),
-      retries: 0,
-      chatCompletionImpl,
-      ...(http !== undefined ? { http } : {}),
-      ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {}),
-      ...(onSummaryDelta ? { onSummaryDelta } : {}),
-      ...(onProgress !== undefined ? { onNotice: onProgress } : {})
-    });
-    const maxSeconds =
-      built.timing.maxTimestampSeconds > 0
-        ? built.timing.maxTimestampSeconds
-        : Number.MAX_SAFE_INTEGER;
-    const response = readOverviewResponse(text, suggestQuestions);
-    const part = validateAnalysis(response.parsed ?? parseLooseJson(response.text), maxSeconds, 0);
-    if (response.questions.length) part.questions = response.questions;
-    const rawAnalysis: OverviewAnalysis = {
-      ...part,
-      chapters: sections.chapters ? chapterPlan.graft(part.chapters) : localChapters,
-      source: "native-media"
-    };
-    const analysis = applyOverviewSections({ analysis: rawAnalysis, sections, localChapters });
-    analysis.source = "native-media";
-    analysis.summaryFailed = sections.summary ? !analysis.summary : false;
-    if (!hasRequestedOverviewContent(analysis, sections)) {
-      throw makeEmptyAnalysisError();
-    }
-    await cache.saveFinal(effectiveFinalKey, analysis, {
-      bvid: identity.bvid,
-      cid: identity.cid,
-      site: identity.site
-    });
-    if (canPersistL1IndexForOverview(sections, analysis.chapters) && l0Lines.length > 0) {
-      await persistL1IndexForOverview({
-        identity,
-        videoDuration: effectiveDuration || ctx.videoDuration,
-        l0Lines,
-        analysis,
-        sections,
-        cache,
-        fallbackGlobalSummary: String(ctx.title || "").trim()
-      });
-    }
-    return analysis;
+    return runSingleOverview(built, systemPrompt, 0);
   }
 
   const relayDecision = decideOverviewRelaySplit(l0Lines, {
@@ -996,58 +998,8 @@ async function executeOverviewRun({
       sections,
       includeComments: hasCommentsContext,
       includeDanmaku: hasDanmakuContext
-    }) + questionInstruction;
-    await guardOverviewCost(
-      1,
-      estimateTokensFromChars(provider, built.prompt.length + systemPrompt.length)
-    );
-    const tokenProgress = buildTokenProgressReporter(onProgress);
-    const text = await requestStreamedAnalysisText({
-      provider,
-      systemPrompt,
-      built,
-      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
-      ...(signal !== undefined ? { signal } : {}),
-      retries: 2,
-      chatCompletionImpl,
-      ...(http !== undefined ? { http } : {}),
-      ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {}),
-      ...(onSummaryDelta ? { onSummaryDelta } : {}),
-      ...(onProgress !== undefined ? { onNotice: onProgress } : {})
     });
-    const response = readOverviewResponse(text, suggestQuestions);
-    const part = validateAnalysis(
-      response.parsed ?? parseLooseJson(response.text),
-      built.timing.maxTimestampSeconds,
-      chapterPlan.hasGivenChapters ? 0 : startSeconds
-    );
-    if (response.questions.length) part.questions = response.questions;
-    const rawAnalysis: OverviewAnalysis = {
-      ...part,
-      chapters: sections.chapters ? chapterPlan.graft(part.chapters) : localChapters
-    };
-    const analysis = applyOverviewSections({ analysis: rawAnalysis, sections, localChapters });
-    analysis.summaryFailed = sections.summary ? !analysis.summary : false;
-    if (!hasRequestedOverviewContent(analysis, sections)) {
-      throw makeEmptyAnalysisError();
-    }
-    await cache.saveFinal(effectiveFinalKey, analysis, {
-      bvid: identity.bvid,
-      cid: identity.cid,
-      site: identity.site
-    });
-    if (canPersistL1IndexForOverview(sections, analysis.chapters)) {
-      await persistL1IndexForOverview({
-        identity,
-        videoDuration: ctx.videoDuration,
-        l0Lines,
-        analysis,
-        sections,
-        cache,
-        fallbackGlobalSummary: String(ctx.title || "").trim()
-      });
-    }
-    return analysis;
+    return runSingleOverview(built, systemPrompt, startSeconds);
   }
 
   const windows = relayDecision.windows;
@@ -1229,31 +1181,5 @@ async function executeOverviewRun({
     analysis.summaryFailed = false;
   }
 
-  if (!hasRequestedOverviewContent(analysis, sections)) {
-    throw makeEmptyAnalysisError();
-  }
-
-  await cache.saveFinal(effectiveFinalKey, analysis, {
-    bvid: identity.bvid,
-    cid: identity.cid,
-    site: identity.site
-  });
-  const chaptersForL1 = merged.l1Chapters.length > 0 ? merged.l1Chapters : analysis.chapters;
-  if (canPersistL1IndexForOverview(sections, chaptersForL1)) {
-    const fallbackGlobalSummary =
-      String(merged.finalStateCard?.rollingSummary || "").trim() ||
-      String(ctx.title || "").trim();
-    await persistL1IndexForOverview({
-      identity,
-      videoDuration: ctx.videoDuration,
-      l0Lines,
-      analysis,
-      sections,
-      cache,
-      l1Chapters: merged.l1Chapters,
-      l1Quotes: sections.quotes ? merged.l1Quotes : [],
-      ...(fallbackGlobalSummary ? { fallbackGlobalSummary } : {})
-    });
-  }
-  return analysis;
+  return saveOverview(analysis, merged);
 }
