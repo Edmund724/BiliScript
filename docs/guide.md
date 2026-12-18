@@ -21,7 +21,7 @@
 - **思考强度调节**：点击对话发送框底部的模型胶囊，可通过滑轨切换思考档位（`Default` / `Off` / `Minimal` 至 `Max`），扩展会自动转换为目标平台对应的请求参数。
 - **免费方案（预设列表已置顶）**：
   - **ModelScope（魔搭）**：前往 [ModelScope 官网](https://modelscope.cn/) 注册登录，在用户页或 API 管理页创建 `ms-` 开头的 SDK Token（详见 [ModelScope API 文档](https://modelscope.cn/docs/intro/model-service)），每日签到赠送的免费积分即可满足日常总结与对话。
-  - **SenseNova 商汤（免费）** / **AMD Radeon Cloud（免费）** / **Intern 书生·端砚（免费）**：均提供免费 API 额度，其中书生·端砚可在 [TokenPlan 控制台](https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=0) 创建 API Key 并调用 `Sage-A1.5`、`Sage-S2.1-Flash`、`intern-s2` 等模型。
+  - **SenseNova 商汤（免费）** / **AMD Radeon Cloud（免费）**：均提供免费 API 额度。
 
 ### 兼容性状态词表
 
@@ -41,7 +41,6 @@
 | **ModelScope（免费）** | `limited` | **OpenAI** / Anthropic | 每日签到免费积分；内置目录模型以纯文本为主（不支持视觉），无原生联网且受每日积分上限约束 |
 | **SenseNova 商汤（免费）** | `limited` | **OpenAI** / Anthropic | 免费通道；无原生联网，模型范围与限流受平台策略约束 |
 | **AMD Radeon Cloud（免费）** | `limited` | **OpenAI** / Anthropic | 免费算力通道；Anthropic 通道支持思考强度参数，无原生联网且可用模型与限流随平台波动 |
-| **Intern 书生·端砚（免费）** | `limited` | **OpenAI** / Anthropic | 上海人工智能实验室 [TokenPlan](https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=0) 免费科研模型通道（支持 `Sage-A1.5`、`Sage-S2.1-Flash`、`intern-s2` 等）；无原生联网，可用模型与限流受平台策略约束 |
 | **DeepSeek** | `verified` | **Anthropic** / OpenAI | 支持思考强度调节与官方端点原生联网搜索；纯文本模型不支持图片输入（以目录「图片」徽标为准） |
 | **Google Gemini** | `verified` | **Gemini 原生** / OpenAI | 支持思考档位、视觉输入、原生 Google 搜索、YouTube 公开视频原生看视频（仅官方端点，不支持 Vertex AI）与 Gemini Live 凭据复用 |
 | **阿里通义千问（Qwen）** | `compatible` | **OpenAI** / Anthropic | 已适配内置目录与思考开关；视觉与上下文能力随所选具体模型而异 |

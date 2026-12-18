@@ -274,18 +274,19 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     }
   });
 
-  it("默认双卡均为免费平台且免费平台置顶，覆盖 YouTube 文案与全部 14 家获取链接", async () => {
+  it("默认双卡均为免费平台且免费平台置顶，覆盖 YouTube 文案与各平台获取链接", async () => {
     installOnboardingRuntimeMock();
     const ctrl = await mountOnboardingPage(document);
 
     const aiPreset = document.getElementById("aiPresetSelect") as HTMLSelectElement;
     const asrPreset = document.getElementById("asrPresetSelect") as HTMLSelectElement;
-    expect(Array.from(aiPreset.options).slice(0, 4).map((o) => o.value)).toEqual([
+    const aiPresetIds = Array.from(aiPreset.options).map((option) => option.value);
+    expect(aiPresetIds.slice(0, 3)).toEqual([
       "modelscope",
       "sensenova",
-      "amd",
-      "intern"
+      "amd"
     ]);
+    expect(aiPresetIds).not.toContain("intern");
     expect(aiPreset.value).toBe("modelscope");
     expect((document.getElementById("aiProtocolSelect") as HTMLSelectElement).value).toBe("openai");
     expect((document.getElementById("aiBaseUrlInput") as HTMLInputElement).value).toBe(

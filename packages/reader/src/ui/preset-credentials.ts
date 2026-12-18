@@ -75,11 +75,6 @@ export const AI_PRESET_CREDENTIAL_META: Readonly<Record<string, PresetCredential
     label: "获取 SenseNova Key ↗",
     placeholder: "填写 SenseNova API Key"
   },
-  intern: {
-    href: AI_PRESET_API_KEY_URLS.intern,
-    label: "获取书生·端砚 Key ↗",
-    placeholder: "填写书生·端砚 API Key"
-  },
   gemini: {
     href: AI_PRESET_API_KEY_URLS.gemini,
     label: "获取 Gemini Key ↗",

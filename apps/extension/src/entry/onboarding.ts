@@ -115,7 +115,6 @@ const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
   stepfun: ["step-2-mini"],
   amd: ["DeepSeek-V4.1-Flash", "Qwen3.8-Flash-Next"],
   sensenova: ["deepseek-v4.1-flash"],
-  intern: ["Sage-A1.5", "Sage-S2.1-Flash", "intern-s2"],
   ollama: ["qwen3:8b"],
   gemini: ["gemini-2.5-flash", "gemini-2.5-pro"]
 };

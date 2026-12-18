@@ -6,7 +6,6 @@ const ANTHROPIC_PRESET_IDS = [
   "modelscope",
   "sensenova",
   "amd",
-  "intern",
   "deepseek",
   "opencodego",
   "moonshot",
@@ -25,12 +24,12 @@ const anthropicEndpointOf = (presetId: string): string => {
 };
 
 describe("PRESETS 的 Anthropic 端点组装", () => {
-  it("登记 protocolBaseUrls.anthropic 的预设 = 审计表的 14 家（不重不漏）", () => {
+  it("登记 protocolBaseUrls.anthropic 的预设与审计表一致", () => {
     const registered = PRESETS.filter((p) => p.protocolBaseUrls?.anthropic).map((p) => p.id);
     expect(registered).toEqual(ANTHROPIC_PRESET_IDS);
   });
 
-  it("14 家组装结果都只有一个 /v1/（无 /v1/v1 重复）", () => {
+  it("各预设组装结果都只有一个 /v1/", () => {
     for (const id of ANTHROPIC_PRESET_IDS) {
       expect(anthropicEndpointOf(id).match(/\/v1\//g) ?? [], id).toHaveLength(1);
     }
@@ -44,7 +43,6 @@ describe("PRESETS 的 Anthropic 端点组装", () => {
     expect(anthropicEndpointOf("modelscope")).toBe("https://api-inference.modelscope.cn/v1/messages");
     expect(anthropicEndpointOf("amd")).toBe("https://developer.amd.com.cn/radeon/api/v1/messages");
     expect(anthropicEndpointOf("sensenova")).toBe("https://token.sensenova.cn/v1/messages");
-    expect(anthropicEndpointOf("intern")).toBe("https://discovery-api.intern-ai.org.cn/v1/messages");
     expect(anthropicEndpointOf("ollama")).toBe("http://localhost:8080/v1/messages");
   });
 });
