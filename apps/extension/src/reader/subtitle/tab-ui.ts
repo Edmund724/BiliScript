@@ -85,7 +85,7 @@ import {
 } from "./secondary-track.js";
 import { beginReaderAsrSetupFlow } from "../setup-resume.js";
 import { requestReaderManualAsr } from "../../asr/asr-trigger.js";
-import { renderOcrControls, renderOcrTask } from "../../ocr/controls.js";
+import { renderOcrControls, renderOcrTask, reviewOcrLine } from "../../ocr/controls.js";
 import { loadOcrTrack, rememberSelectedTrack } from "../../ocr/tracks.js";
 import { playTrackSwitchAnimation } from "./track-switch-animation.js";
 import {
@@ -1353,7 +1353,11 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
 
   let retryFetchInFlight = false;
   subtitleList.addEventListener("click", (event) => {
-    if (isElementNode(event.target) && event.target.closest(".biliscript-ocr-uncertain, .biliscript-ocr-controls")) return;
+    if (isElementNode(event.target)) {
+      const marker = event.target.closest(".biliscript-ocr-uncertain");
+      if (marker) return reviewOcrLine(marker);
+      if (event.target.closest(".biliscript-ocr-controls")) return;
+    }
     const actionNode = isElementNode(event.target) ? event.target.closest("[data-subtitle-action]") : null;
     if (isHtmlElement(actionNode)) {
       const action = actionNode.dataset.subtitleAction;

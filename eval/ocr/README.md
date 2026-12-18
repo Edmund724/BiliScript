@@ -1,6 +1,31 @@
 # 画面字幕离线评测
 
-这里的脚本独立于扩展。评测输入、浏览器采集脚本快照和报告保存在 Git 忽略的 `eval/out/ocr/`，仅克隆仓库不包含这些文件。
+评测输入、浏览器采集脚本快照和报告保存在 Git 忽略的 `eval/out/ocr/`，仅克隆仓库不包含这些文件。离线回放使用留存记录，扩展场景运行实际构建产物。
+
+## 浏览器取帧和扩展验收
+
+在仓库根目录安装依赖并构建 Chromium 扩展。取帧对照需要 `validation/R.mp4`、`T.mp4` 和 `boundaries.json`。这两条 720p 样片是同一段课堂视频的人工位移变体。每段取 240 个目标时刻，每 125 毫秒一次。Edge 交替运行隐藏播放器逐点跳转和 Mediabunny + WebCodecs，均读取缩小画面的像素，记录视频帧时间戳、图像摘要及浏览器收到的响应正文大小。时间偏差超过 34 毫秒计漏采，按标注精度保留四位小数后判断短句覆盖。取帧耗时不含 OCR。
+
+```powershell
+pnpm build
+node eval/ocr/frames.mjs
+pnpm harness:scenario ocr-subtitles
+pnpm harness:scenario ocr-subtitles -- --review
+pnpm harness:scenario ocr-subtitles -- --empty
+pnpm harness:scenario ocr-subtitles -- --empty --missing
+```
+
+扩展场景在独立的无头 Edge 中使用公开投稿 `BV1mAam6tEL8`。默认从字幕菜单手动识别。`--empty` 仅替换站点字幕列表响应，验证关闭自动语音转写后仍可按需识别。两者使用 `input/det.onnx`、`tiny.onnx`、`tiny.yml` 预置本机模型，校验、读流、解码、推理、取消、重试和缓存由扩展执行。遇到位置存疑时，脚本根据该视频的对白位置换帧框选。计时和视频字节数从重试开始，包含演示框选，不含首次取消前的开销。`--missing` 不预置模型，检查缺模型提示和本机存储，不点击授权或下载。
+
+`--review` 使用课堂视频第 278.31 秒处的存疑句。重载后重新框选该处没有对白的画面，检查空选区允许重选、确认无对白后仅移除这一句。视频版本或返回清晰度改变可能导致此处的识别结果不同。
+
+取帧和扩展结果分别写入 `frames/<运行时间>/report.json` 和 `extension/<运行时间>/evidence.json`。以下命令回算最近一次完整对照和整片识别。扩展评测使用 B、E、G、P、U 的人工标注，覆盖第 0–30 秒和 32–152 秒。规范化文字一致、起点偏差不超过 250 毫秒才配对，每行只用一次。该指标仅评估已标注部分，不等同于离线回放的时间交并比。
+
+```powershell
+$frames = Get-ChildItem eval/out/ocr/frames/*/report.json | Sort-Object FullName -Descending | Select-Object -First 1
+$scan = Get-ChildItem eval/out/ocr/extension/*/evidence.json | Sort-Object FullName -Descending | Where-Object { (Get-Content -Raw -LiteralPath $_.FullName | ConvertFrom-Json).lines } | Select-Object -First 1
+python -B -X utf8 eval/ocr/score_extension.py $frames.FullName $scan.FullName
+```
 
 ## 回放
 

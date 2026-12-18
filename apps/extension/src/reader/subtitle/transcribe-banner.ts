@@ -1091,7 +1091,8 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
       const controls = subtitleList.ownerDocument.createElement("div");
       controls.id = "biliscript-reading-ocr-empty";
       controls.className = "biliscript-ocr-controls";
-      subtitleList.firstElementChild?.append(controls);
+      const actions = subtitleList.querySelector(".biliscript-reading-empty-actions") ?? subtitleList.firstElementChild;
+      actions?.append(controls);
       renderOcrControls(controls);
     }
     subtitleList.scrollTop = 0;

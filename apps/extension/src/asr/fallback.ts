@@ -5,6 +5,7 @@ import type { AsrRetryData, NoSubtitleReason, SubtitleBodyItem } from "@biliscri
 import { buildAsrPreviewClipKey } from "@biliscript/reader/state/transcribing";
 import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "@biliscript/core/settings/asr-failure-notice";
 import { isPlayurlRestrictedError } from "./audio-source.js";
+import { beforeSpeech } from "../ocr/task.js";
 import { notifyReaderPresenter } from "../reader/event-bus.js";
 import { buildChunkPlan } from "@biliscript/core/asr/chunker";
 import {
@@ -917,6 +918,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       const effectiveTrigger: AsrTriggerMode = trigger ?? (manual ? "manual" : "auto");
       const settings = state.settings || (await getSettings());
       ensureStillActive();
+      if (effectiveTrigger === "auto" || effectiveTrigger === "on-demand") {
+        const ocr = await beforeSpeech(effectiveTrigger);
+        ensureStillActive();
+        if (ocr !== "pass") return ocr;
+      }
       const enabled =
         effectiveTrigger === "manual"
           ? true

@@ -34,6 +34,14 @@ BiliScript 是一个自带 API Key（bring-your-own-key）的浏览器扩展。�
 
 无字幕视频默认使用「按需自动」。打开视频时不会仅因缺少字幕而启动转写。发起总结、对话、概览或使用 AI 字幕时，如果需要字幕，扩展会尝试获取音轨并转写。选择「全部自动」后，打开无字幕视频即可触发转写。选择「从不自动」后，仍可手动发起。升级时，原先关闭自动转写的设置迁移为「按需自动」，原先开启的设置迁移为「全部自动」。使用付费服务可能产生费用。防盗链所需的 Referer / Origin 请求头由 `declarativeNetRequest` 会话规则在转写任务期间临时注入（域名精确匹配、规则仅存内存），任务结束即清除，规则状态不落盘。
 
+### 画面字幕识别（Chrome / Edge）
+
+画面识别默认关闭。开关随浏览器设置同步，每台设备需单独确认从 Hugging Face 的 PaddlePaddle 仓库下载约 6.3 MB 的 PP-OCRv6 tiny 权重和字典。下载时申请 `huggingface.co` 及其分发域名的可选权限。文件在本机校验后存入扩展专用文件系统，可从设置中删除。
+
+启用后，打开字幕页或使用需要字幕的功能时，若 B 站普通投稿没有站点字幕或可用缓存，扩展可自动检测画面字幕。「全部自动」允许在打开视频时检测。你也可在字幕轨菜单主动识别。检测和扫描会额外请求 B 站视频流，最高 720p，可能读取当前整个分 P。扩展在本机解码、识别和展示框选预览，画面不作为 OCR 请求上传，不将视频帧写入字幕缓存。
+
+完整的识别文字、时间轴、存疑标记和手动选轨偏好保存在本机字幕缓存。自动概览、翻译、对话等功能按现有设置使用识别文字，可能将文字发送给对应服务。只有明确未检测到画面字幕时才恢复原有语音转写策略。缺少模型、定位存疑、失败或取消时不会因识别失败而自动上传音频。
+
 ### 你配置的 AI 平台
 
 使用 AI 总结、讲解、翻译或对话时，扩展直接向你在设置中配置的 OpenAI 兼容平台（如 ModelScope、DeepSeek、OpenRouter 等）发送请求，并附带你自己的 API Key：
@@ -102,15 +110,15 @@ BiliScript 使用浏览器扩展存储，不使用任何云端服务：
 - `unlimitedStorage`：声明本地 IndexedDB 字幕仓库（单仓库双阈值：最多 100 个分 P / 150 MB）及 `chrome.storage.local` 摘要 / 概览缓存不受浏览器常规配额驱逐影响，避免长课程字幕与总结产物被系统清理；
 - `tabs`：安装或更新时检查已打开标签页的网址，在支持的视频页加载扩展。打开侧边栏或使用本地 Agent 桥接时，定位对应的视频标签页以同步阅读内容、打开视频或跳转播放。首次安装或主动打开新手引导时显示扩展引导页；
 - `scripting`：在 B 站视频页注入并协调页面内 Digest 面板、联动播放器跳转、识别当前视频标签页；
-- `offscreen`（仅 Chromium）：音频解码与 AI / ASR 流式请求的后台文档（Firefox 版本在后台 Event Page 中以隐藏 `iframe` 承载，不声明该权限）；
+- `offscreen`（仅 Chromium）用于音视频解码、本机画面字幕识别与 AI / ASR 流式请求。Firefox 版本在后台 Event Page 中以隐藏 `iframe` 承载已有任务，不提供画面字幕识别。
 - `tts`（仅 Chromium）：仅在用户点击朗读按钮后朗读 AI 回答，优先使用自然语音与在线语音，不可用或失败时回退到浏览器提供的本地语音（桌面端 Firefox 通过浏览器内置 Web Speech API 实现语音朗读，不声明该权限）；
-- `declarativeNetRequest`：在语音识别转写任务期间为 B 站音频 CDN（`*.bilivideo.com`）请求注入 Referer/Origin 会话规则以通过防盗链（任务结束即清除），并为内置免 Key 字幕翻译请求（`index-translate.bilibili.com`）设置合规的 `User-Agent` / `Origin` 会话请求头；
+- `declarativeNetRequest` 在语音转写和画面字幕识别期间为 B 站媒体分发请求设置临时 Referer / Origin，任务结束时清除。内置免 Key 字幕翻译使用此权限为 `index-translate.bilibili.com` 请求设置 `User-Agent` / `Origin`。
 - `sidePanel`（仅 Chromium）：用于提供 Chrome / Edge 浏览器原生侧边栏文摘模式，仅在受支持的 B 站与 YouTube 视频页启用并响应用户点击或快捷键打开（桌面端 Firefox 不声明该权限）；
 - `https://www.bilibili.com/*`、`https://www.youtube.com/*`：在受支持的 B 站与 YouTube 视频页（含 B 站稍后再看、播单与活动页，及 YouTube Shorts 与直播回放页）注入文摘入口、播放器增强按钮与阅读面板；
 - `https://api.bilibili.com/*`：抓取视频元数据、字幕轨列表与字幕正文、热门评论，在你主动请求时按需只读查询个人稍后再看与收藏夹/订阅合集元数据，以及在你主动点击「移出稍后再看」按钮时移除当前视频；
 - `https://index-translate.bilibili.com/*`：仅在启用内置免 Key 字幕翻译（`Index-Translate`）时发送待译字幕文本与目标语言指令，无账号凭据或用户 API Key 上传；
 - `https://*.hdslb.com/*`：获取托管在 B 站 CDN 上的字幕文件（字幕正文的 JSON 数据）；
-- `*.bilivideo.com`、`*.bilivideo.cn`、`*.akamaized.net`：转写时从 B 站使用的音频分发节点获取音轨；
+- `*.bilivideo.com`、`*.bilivideo.cn`、`*.akamaized.net` 用于从 B 站分发节点获取语音转写的音轨和画面字幕识别的视频流。
 - `https://api.tavily.com/*`、`https://api.firecrawl.dev/*`：内置免 Key 搜索服务域名，由扩展随包声明，仅在联网搜索开启且需要视频外检索时发送模型生成的查询词并取回结果；关闭联网搜索开关后不再发往该域；
 - `https://api.deepseek.com/*`：官方 DeepSeek 接口域名，由扩展随包声明，仅在你配置了官方 DeepSeek Key 并触发总结、对话、拉取模型、原生联网或 DeepSeek 语音转写时实际通信；
 - `https://api-inference.modelscope.cn/*`、`https://api.siliconflow.cn/*`：使用魔搭或硅基流动时请求模型或调用所选服务；

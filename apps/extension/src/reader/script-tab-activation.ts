@@ -6,6 +6,7 @@ import { getReaderActiveScriptTab, setReaderActiveScriptTab, type ReaderScriptTa
 import { closeReaderSettingsMode } from "./settings-mode.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./chat/lazy-tab.js";
 import { ensureReaderDomain } from "./lazy-reader.js";
+import { onSubtitlePanelOpen } from "../ocr/task.js";
 
 export interface ActivateScriptTabOptions {
   consumeIntent?: boolean;
@@ -63,6 +64,7 @@ async function runActivation(
     saveReaderScriptTab(tab);
   }
   requestUiCommand("project-tab", { tab });
+  if (tab === "subtitle") onSubtitlePanelOpen();
   if (tab === "chat") {
     try {
       const chat = await ensureReaderChatTab();

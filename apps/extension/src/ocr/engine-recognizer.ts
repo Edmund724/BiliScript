@@ -1,4 +1,5 @@
 import type { OnnxRuntimeManager } from "../asr/onnx-runtime-manager.js";
+import { OCR_DETECTOR_ID, OCR_RECOGNIZER_ID } from "../asr/offline-model-registry.js";
 
 export const IMAGE_WIDTH = 640;
 export const IMAGE_HEIGHT = 352;
@@ -138,7 +139,7 @@ export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, s
     signal.throwIfAborted();
     const detecting = kind === "detector";
     const session = await runtime.acquireSession({
-      modelId: detecting ? "pp-ocrv6-tiny-det" : "pp-ocrv6-tiny-rec",
+      modelId: detecting ? OCR_DETECTOR_ID : OCR_RECOGNIZER_ID,
       modelSource: model[kind]
     });
     signal.throwIfAborted();

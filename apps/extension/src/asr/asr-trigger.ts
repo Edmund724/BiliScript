@@ -35,6 +35,7 @@ import { getSettings } from "../core/runtime.js";
 import { setStatus } from "../core/ui-status.js";
 import { beginReaderAsrSetupFlow } from "../reader/setup-resume.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
+import { beforeSpeech, cancelOcr } from "../ocr/task.js";
 import {
   getSidePanelBridgeRuntime,
   type SidePanelBridgeRuntime
@@ -315,6 +316,7 @@ function createYoutubeSidePanelAsrAdapter(
 
 const localAsrExecutionAdapter: AsrExecutionAdapter = {
   async loadManualTrack({ runId, retryId, sourceLabel, allowTranscribe, force, signal }) {
+    cancelOcr();
     if (signal?.aborted) {
       throw makeStaleRunError();
     }
@@ -610,6 +612,10 @@ export async function ensureOnDemandAsrSubtitle(
       state.patchSettings({ asrAutoFallback: mode });
     }
     if (!shouldAutoTranscribeOnDemand(mode)) {
+      const ocr = await beforeSpeech("on-demand");
+      if (ocr === "done" && hasReadySubtitles() && !isInactive() && expectedRunId === state.clip.fetchRunId) {
+        return { ok: true, status: "transcribed" };
+      }
       return {
         ok: false,
         status: "manual-only",

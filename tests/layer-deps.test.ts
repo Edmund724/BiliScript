@@ -27,6 +27,7 @@ const LAYERS = [
   "credential-transfer",
   "live",
   "notes",
+  "ocr",
   "reader",
   "screenshot",
   "search",

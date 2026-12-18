@@ -310,6 +310,7 @@ import {
 } from "./sync.js";
 
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
+import { onSubtitlePanelOpen } from "../ocr/task.js";
 
 let subtitleReadyNotificationSeq = 0;
 
@@ -618,6 +619,7 @@ export async function enterReaderMode(mode: "open" | "restore" = "open") {
   await waitForScriptAnchor();
   openScriptHost();
   openReaderViewShell(readingView, mode);
+  onSubtitlePanelOpen();
   ensureReaderPlayerSession();
   onReaderSubtitleReady({
     syncPlayback: true,

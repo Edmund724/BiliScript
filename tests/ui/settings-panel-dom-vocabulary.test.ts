@@ -73,6 +73,7 @@ describe("设置抽屉 DOM 词汇表：声明表 ↔ 模板", () => {
 
     expect(new Set(settings)).toEqual(new Set([...declared, hint]));
     expect(host.querySelector("#summaryIncludeDanmaku")?.getAttribute("aria-describedby")).toBe(hint);
+    expect(host.querySelector("#ocrEnabled")?.getAttribute("aria-describedby")).toBe(SETTINGS_PANEL_DOM_IDS.ocrHint);
     expect(host.querySelector("#configBackupIncludeSecrets")?.getAttribute("aria-describedby"))
       .toBe(SETTINGS_PANEL_DOM_IDS.configBackupSecretsWarning);
     expect(rendered).toHaveLength(new Set(rendered).size);
@@ -103,11 +104,11 @@ describe("设置抽屉 DOM 词汇表：声明表 ↔ 模板", () => {
 });
 
 describe("设置抽屉 DOM 词汇表：收集器读取的 id", () => {
-  it("收集器读取除常显备份提示外的声明项，模板包含全部声明项", async () => {
+  it("收集器读取除静态提示外的声明项，模板包含全部声明项", async () => {
     const { host, readIds } = await mountAndRecordCollectorReads();
     const declared = declaredIds();
 
-    const collected = declared.filter(id => id !== SETTINGS_PANEL_DOM_IDS.configBackupSecretsWarning);
+    const collected = declared.filter(id => id !== SETTINGS_PANEL_DOM_IDS.configBackupSecretsWarning && id !== SETTINGS_PANEL_DOM_IDS.ocrHint);
     expect([...readIds].sort()).toEqual(collected.sort());
     expect(hostIds(host)).toEqual(declared);
     expect([...readIds].filter((id) => id.includes("."))).toEqual([]);

@@ -951,6 +951,98 @@
     color: var(--biliscript-reader-text);
   }
 
+  #biliscript-reading-ocr-task:not([hidden]) {
+    flex: 0 1 auto;
+    max-height: 58%;
+    overflow-y: auto;
+    padding: var(--biliscript-space-md);
+    color: var(--biliscript-reader-text);
+    background: var(--biliscript-reader-card);
+    border-bottom: 1px solid var(--biliscript-reader-border);
+    font-size: var(--btn-font-size);
+  }
+
+  #biliscript-reading-ocr-task:not(:has(.offline-ocr-model[data-phase="ready"])) .biliscript-ocr-start {
+    display: none;
+  }
+
+  #biliscript-reading-ocr-task progress {
+    width: 100%;
+    height: 6px;
+    accent-color: var(--biliscript-reader-accent);
+  }
+
+  #biliscript-reading-ocr-task.biliscript-ocr-pending:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    max-height: none;
+    min-height: 0;
+    gap: var(--biliscript-space-sm);
+    background: transparent;
+    border: 0;
+  }
+
+  .biliscript-ocr-pending + .biliscript-reading-main {
+    display: none;
+  }
+
+  .biliscript-ocr-pending .biliscript-ocr-preview {
+    max-height: none;
+  }
+
+  .biliscript-ocr-row {
+    display: flex;
+    align-items: center;
+    gap: var(--biliscript-space-sm);
+    flex-wrap: wrap;
+  }
+
+  .biliscript-ocr-row > span {
+    flex: 1;
+  }
+
+  .biliscript-ocr-frame {
+    position: relative;
+    overflow: hidden;
+    cursor: crosshair;
+    margin-block: var(--biliscript-space-sm);
+    user-select: none;
+    touch-action: none;
+  }
+
+  .biliscript-ocr-frame img {
+    width: 100%;
+    display: block;
+    pointer-events: none;
+  }
+
+  .biliscript-ocr-frame span {
+    position: absolute;
+    outline: 2px solid var(--biliscript-reader-accent);
+    box-shadow: 0 0 0 100vmax rgba(var(--biliscript-primitive-color-black-rgb), 0.46);
+  }
+
+  .biliscript-ocr-preview {
+    max-height: 9em;
+    overflow-y: auto;
+  }
+
+  .biliscript-ocr-preview .biliscript-reading-mini-btn {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: none;
+    white-space: normal;
+  }
+
+  .biliscript-ocr-uncertain {
+    display: block;
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-accent);
+    text-decoration: underline dotted;
+    cursor: pointer;
+  }
+
   .biliscript-reading-mini-btn {
     flex: 0 0 auto;
     border: 1px solid var(--biliscript-reader-border);

@@ -101,7 +101,7 @@ export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHour
   const subtextHtml = buildReadingSubtextHtml(item);
   const mainHtml = escapeHtml(item.content);
   const uncertainty = item.ocrUncertain
-    ? `<span class="biliscript-ocr-uncertain" data-ocr-at="${item.from}" title="这句画面字幕可能有误，点击核对原画面">存疑</span>`
+    ? `<span class="biliscript-ocr-uncertain" data-ocr-at="${item.from}" data-ocr-end="${item.to}" title="这句画面字幕可能有误，点击核对原画面">存疑</span>`
     : "";
   const textBodyHtml =
     subtextHtml && state.settings.bilingualDisplayOrder === "translation-first"

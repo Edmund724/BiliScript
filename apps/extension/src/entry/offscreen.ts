@@ -11,6 +11,7 @@ import { MOSS_LIVE_PORT_NAME } from "../live/moss-live-protocol.js";
 import { attachMossLivePort } from "../live/offscreen-moss-port.js";
 import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME, attachProviderHttpPort } from "../core/provider-http-offscreen.js";
 import { isPlayurlRestrictedError } from "../asr/audio-source.js";
+import { OCR_PORT } from "../ocr/protocol.js";
 import {
   OFFLINE_ASR_MODEL_PORT_NAME,
   isOffscreenOfflineAsrModelMessage
@@ -401,6 +402,25 @@ const mcpGatewayLoader = createLazyLoader(async () => {
 });
 
 chrome.runtime.onConnect.addListener((port) => {
+  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
+    port.name === OCR_PORT && onnxRuntimeManagerLoader) {
+    lifetime.trackPort(port);
+    const task = new AbortController();
+    port.onDisconnect.addListener(() => {
+      consumeRuntimeLastError();
+      task.abort();
+    });
+    const manager = onnxRuntimeManagerLoader;
+    void (async () => {
+      try {
+        const [ocr, runtime] = await Promise.all([import("../ocr/offscreen.js"), manager.load()]);
+        if (!task.signal.aborted) ocr.attachOcr(port, runtime, task.signal);
+      } catch {
+        safePostMessage(port, { kind: "failed" });
+      }
+    })();
+    return;
+  }
   if (port.name === ASR_DECODE_PORT_NAME) {
     lifetime.trackAsrPort(port);
     port.onMessage.addListener((rawMsg) => {
