@@ -1,5 +1,3 @@
-"""Replay sampled video OCR records. No network, inference or external packages."""
-
 import json
 import re
 import sys
@@ -102,7 +100,6 @@ def assemble(times, observations, height, center, step, duration, *, review=Fals
     groups = []
     ends = []
     for i, lines in observations:
-        # A skipped frame extends the visible interval without adding an OCR vote.
         if lines is None:
             if ends and ends[-1] == i - step:
                 ends[-1] = i
@@ -148,7 +145,6 @@ def assemble(times, observations, height, center, step, duration, *, review=Fals
         support = Counter(g[1] for g in group)
         pick = max(choices, key=lambda g: (votes[norm(g[2])], support[g[1]], g[3]))
         if review:
-            # Repeated overlap with a background label can dominate the raw vote.
             same_han = [g for g in choices if g[1] == pick[1]]
             best = max(same_han, key=lambda g: g[3])
             if best[3] > pick[3] + 0.03 and norm(pick[2]).startswith(norm(best[2])):

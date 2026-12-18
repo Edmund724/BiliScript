@@ -1,5 +1,3 @@
-"""Score browser observations against annotated text and estimated video timestamps."""
-
 import json
 import sys
 from pathlib import Path

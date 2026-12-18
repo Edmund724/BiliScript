@@ -1,5 +1,3 @@
-"""Store PP-OCRv6 weights as int8 and expand them to float32 in the ONNX graph."""
-
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +10,6 @@ INPUT = Path(__file__).resolve().parents[1] / "out" / "ocr" / "input"
 def pack(source: Path, target: Path) -> None:
     model = onnx.load(source)
     graph = model.graph
-    # Conv uses OIHW, MatMul uses IO. The two exports have different opsets.
     channels = {
         node.input[1]: 0 if node.op_type == "Conv" else 1
         for node in graph.node

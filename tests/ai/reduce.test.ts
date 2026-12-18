@@ -205,22 +205,23 @@ describe("reduceSummaries 归并层并发（06 票）", () => {
 
   it("进度回吐按完成序（不按提交序），merged 仍按原始组序", async () => {
     const summaries = makeSummaries(30, 10000);
-    const delays = [30, 1, 10];
-    const runPrompts = vi.fn(async ({ prompt }) => {
-      const m = String(prompt || "").match(/第 (\d+)\/3 批/);
-      const idx = m ? Number(m[1]) - 1 : 0;
-      await new Promise((resolve) => setTimeout(resolve, delays[idx]));
-      return `结果${idx + 1}`;
-    });
-    const notices: string[] = [];
+    let finishFirst!: (text: string) => void;
+    const first = new Promise<string>(resolve => { finishFirst = resolve; });
+    const runPrompts = vi.fn<() => Promise<string>>()
+      .mockReturnValueOnce(first)
+      .mockResolvedValueOnce("结果2")
+      .mockResolvedValueOnce("结果3");
+    const onProgress = vi.fn<(notice: string) => void>()
+      .mockImplementationOnce(() => {})
+      .mockImplementationOnce(() => finishFirst("结果1"));
     const result = await reduceSummaries({
       summaries,
       title: "测试视频",
       runPrompts,
-      onProgress: (notice) => notices.push(notice)
+      onProgress
     });
 
-    expect(notices).toEqual([
+    expect(onProgress.mock.calls.flat()).toEqual([
       "正在归并第 1 层 2/3 组",
       "正在归并第 1 层 3/3 组",
       "正在归并第 1 层 1/3 组"

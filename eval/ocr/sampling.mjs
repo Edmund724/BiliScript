@@ -13,7 +13,6 @@ function locate(samples, checked) {
   const seen = samples.flatMap(({lines}, i) => lines.map(({box, text}) => ({
     i, text:han(text), x:box.x+box.w/2, y:box.cy, h:box.h, w:box.w
   }))).filter(a => a.text.length >= 3);
-  // A persistent label can otherwise outvote intermittent dialogue.
   const votes = seen.filter(a => seen.filter(b =>
     a.text === b.text && Math.abs(a.x-b.x) < a.h && Math.abs(a.y-b.y) < a.h/2
   ).length < samples.length/2);
@@ -46,7 +45,6 @@ function locate(samples, checked) {
     return c.score >= score*.85 || (checked && disjoint);
   });
   if (rival) return {status:"uncertain", ...evidence};
-  // Keep convolution stride aligned to the original image, with context on both sides.
   const top = Math.max(0, Math.floor((y-2.5*h)/32)*32);
   const end = Math.min(352, Math.ceil((y+2.5*h)/32)*32);
   const left = Math.max(0, Math.round(x-median(near.map(a => a.w))*.65));
@@ -58,7 +56,6 @@ function locate(samples, checked) {
 
 async function edges(frame, {left,right,start,stop}) {
   if (!["I420","NV12"].includes(frame.format)) throw new Error("不支持的亮度平面 " + frame.format);
-  // 4:2:0 requires an even crop origin. Only the first plane contributes to the mask.
   const {width,height,x,y} = frame.visibleRect;
   const rect = {x:(x+left*width/640)&~1, y:(y+start*height/352)&~1,
     width:Math.floor((right-left)*width/640)&~1, height:Math.floor((stop-start)*height/352)&~1};
@@ -104,7 +101,6 @@ export async function run({key, mode}) {
           Math.abs(box.x+box.w/2-area.x) > 3.5*area.h)) continue;
       const result = await recognize(canvas,box);
       stats.recognitions++;
-      // Check a narrower, centered crop only when a side label may have joined the line.
       if (area !== full && Math.abs(box.x+box.w/2-area.x) > area.h &&
           han(result.text).length >= 3 && /[a-z]{3}/i.test(result.text)) {
         const radius = Math.min(area.x-box.x, box.x+box.w-area.x) + .2*area.h;

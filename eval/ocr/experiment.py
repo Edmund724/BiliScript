@@ -1,5 +1,3 @@
-"""Run isolated Edge trials with the retained OCR laboratory's loopback server."""
-
 import argparse
 import json
 import sys

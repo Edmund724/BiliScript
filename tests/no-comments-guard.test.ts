@@ -295,10 +295,15 @@ describe("no-comments guard", () => {
       fs.writeFileSync(path.resolve(tmpDir, "extension", "entry", "content-resident.iife.js"), "// scanned\n");
       fs.mkdirSync(path.resolve(tmpDir, "eval"), { recursive: true });
       fs.writeFileSync(path.resolve(tmpDir, "eval", "run.mjs"), "// ignored\n");
+      fs.mkdirSync(path.resolve(tmpDir, "eval/ocr"));
+      fs.writeFileSync(path.resolve(tmpDir, "eval/ocr/source.py"), "# scanned\n");
+      fs.mkdirSync(path.resolve(tmpDir, "eval/out/ocr"), { recursive: true });
+      fs.writeFileSync(path.resolve(tmpDir, "eval/out/ocr/snapshot.py"), "# ignored\n");
 
       const result = checkNoComments(tmpDir);
-      expect(result.filesChecked).toBe(7);
+      expect(result.filesChecked).toBe(8);
       expect(result.violations.map((v) => `${v.file}:${v.line}`).sort()).toEqual([
+        "eval/ocr/source.py:1",
         "extension/entry/chunks/c.js:1",
         "extension/entry/content-resident.iife.js:1",
         "icon.svg:1",

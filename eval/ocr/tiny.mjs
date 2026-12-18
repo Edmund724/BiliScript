@@ -45,7 +45,6 @@ export async function video(key) {
   return { info, stream };
 }
 
-// Decode in presentation order and limit live frame references even when OCR is slow.
 export async function decode({ info, stream }, targets, visit) {
   const queue = [];
   let index = 0;
