@@ -3,7 +3,6 @@ package com.biliscript.android
 import android.app.Activity
 import android.app.KeyguardManager
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.StatusBarManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -19,6 +18,8 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.core.service.quicksettings.PendingIntentActivityWrapper
+import androidx.core.service.quicksettings.TileServiceCompat
 import com.biliscript.android.ui.reader.ReaderSessionState
 
 internal enum class BallMode { OFF, SHARE, AUTO }
@@ -202,13 +203,11 @@ class CompanionTileService : TileService() {
         if (isLocked) unlockAndRun { openCompanion() } else openCompanion()
     }
 
-    @Suppress("DEPRECATION")
     private fun openCompanion() {
         val intent = QuickCompanion.intent(this)
-        if (Build.VERSION.SDK_INT >= 34) {
-            startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
-        } else {
-            startActivityAndCollapse(intent)
-        }
+        TileServiceCompat.startActivityAndCollapse(
+            this,
+            PendingIntentActivityWrapper(this, 0, intent, 0, false)
+        )
     }
 }
