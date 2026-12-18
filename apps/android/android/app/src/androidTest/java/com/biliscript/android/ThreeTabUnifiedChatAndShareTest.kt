@@ -3,7 +3,6 @@ package com.biliscript.android
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PatternMatcher
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -17,11 +16,16 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -45,14 +49,12 @@ import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
 import com.biliscript.android.ui.chat.ChatQuickPromptsBar
 import com.biliscript.android.ui.me.MeTabContent
 import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
-import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.share.CompanionSheetDetent
 import com.biliscript.android.ui.share.DraggableCompanionSheet
@@ -263,7 +265,7 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithTag("main_tab_chat").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
-            composeRule.onNodeWithTag("unified_chat_video_bar").assertDoesNotExist()
+            composeRule.onNodeWithText("输入问题").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_quick_prompts_column").assertDoesNotExist()
             composeRule.onNodeWithTag("chat_quick_prompts_row").assertDoesNotExist()
 
@@ -343,6 +345,7 @@ class ThreeTabUnifiedChatAndShareTest {
         composeRule.setContent {
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
                 ChatQuickPromptsBar(
+                    prompts = listOf("为什么？", "有何例外？", "如何应用？"),
                     busy = false,
                     onSendQuickPrompt = { sentPrompt = it },
                     imeVisibleOverride = imeVisible
@@ -350,7 +353,6 @@ class ThreeTabUnifiedChatAndShareTest {
             }
         }
 
-        // Keyboard open -> single horizontal row with 3 featured prompts
         composeRule.onNodeWithTag("chat_quick_prompts_row").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_quick_prompts_column").assertDoesNotExist()
         composeRule.onNodeWithTag("chat_quick_prompt_0").assertIsDisplayed()
@@ -373,7 +375,7 @@ class ThreeTabUnifiedChatAndShareTest {
         composeRule.onNodeWithTag("chat_quick_prompts_row").assertDoesNotExist()
 
         composeRule.onNodeWithTag("chat_quick_prompt_0").performClick()
-        assertTrue(sentPrompt?.contains("总结") == true)
+        assertEquals("为什么？", sentPrompt)
     }
 
     @Test
@@ -403,7 +405,7 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     @Test
-    fun shareFocusChatModeShowsFullscreenToggleAndThreePaneDetails() {
+    fun shareSheetSwitchesBetweenChatAndSubtitlesWithoutForcingFullscreen() {
         val rawClip = JSONObject()
             .put("aid", 123L)
             .put("bvid", "BV1share00001")
@@ -434,7 +436,8 @@ class ThreeTabUnifiedChatAndShareTest {
             )
         )
         var fullscreen by mutableStateOf(false)
-        var detailsOpen by mutableStateOf(false)
+        var activeTab by mutableStateOf(READER_TAB_CHAT)
+        var openedNotes = false
         var dismissed = 0
         composeRule.mainClock.autoAdvance = false
 
@@ -444,7 +447,7 @@ class ThreeTabUnifiedChatAndShareTest {
                     detent = if (fullscreen) CompanionSheetDetent.Full else CompanionSheetDetent.Half,
                     onDetentChange = { fullscreen = it == CompanionSheetDetent.Full },
                     onDismiss = { dismissed++ },
-                    inlineHandle = !detailsOpen,
+                    inlineHandle = true,
                     modifier = Modifier.size(width = 400.dp, height = 720.dp)
                 ) { _, close ->
                     ReaderWorkspaceContent(
@@ -452,26 +455,21 @@ class ThreeTabUnifiedChatAndShareTest {
                         loadingVideo = false,
                         loadError = null,
                         playerError = null,
-                        activeTab = READER_TAB_CHAT,
-                        onSelectTab = {},
+                        activeTab = activeTab,
+                        onSelectTab = { activeTab = it },
                         onRetryLoad = {},
                         onBack = close,
                         onOpenMultiPagePicker = {},
                         onJumpToBilibili = {},
-                        onOpenNotes = {},
+                        onOpenNotes = { openedNotes = true },
                         onOpenSettings = {},
                         applySystemInsets = false,
                         subtitlesContent = { androidx.compose.material3.Text("字幕区内容") },
-                        overviewContent = { androidx.compose.material3.Text("概览区内容") },
                         chatContent = { androidx.compose.material3.Text("浮层对话主体") },
-                        notesContent = { androidx.compose.material3.Text("笔记区内容") },
-                        includeChatTab = false,
                         shareFocusChatMode = true,
                         onOpenConversationHistory = {},
                         sheetIsFullscreen = fullscreen,
-                        onToggleSheetFullscreen = { fullscreen = !fullscreen },
-                        shareDetailsOpen = detailsOpen,
-                        onShareDetailsOpenChange = { detailsOpen = it }
+                        onToggleSheetFullscreen = { fullscreen = !fullscreen }
                     )
                 }
             }
@@ -491,6 +489,11 @@ class ThreeTabUnifiedChatAndShareTest {
         val handle = composeRule.onNodeWithTag("companion_sheet_handle").getUnclippedBoundsInRoot()
         val closeBounds = close.getUnclippedBoundsInRoot()
         assertTrue(closeBounds.right < handle.left && closeBounds.top == handle.top)
+        composeRule.onNodeWithText("字幕").performClick()
+        composeRule.onNodeWithText("字幕区内容").assertIsDisplayed()
+        assertEquals(settled.top, sheet.getUnclippedBoundsInRoot().top)
+        composeRule.onNodeWithTag("reader_notes_button").performClick()
+        composeRule.runOnIdle { assertTrue(openedNotes) }
         composeRule.onNodeWithTag("reader_toggle_fullscreen_button")
             .assertIsDisplayed()
             .performClick()
@@ -499,13 +502,9 @@ class ThreeTabUnifiedChatAndShareTest {
         composeRule.onNodeWithTag("reader_chat_history_button").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_multip_button").assertIsDisplayed()
 
-        // Tap details icon -> shows Subtitle / Overview / Notes without duplicate Chat tab
-        composeRule.onNodeWithTag("share_open_details_button").performClick()
-        composeRule.waitForIdle()
-        assertTrue(detailsOpen)
         composeRule.onNodeWithText("字幕区内容").assertIsDisplayed()
-        composeRule.onNodeWithText("对话").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("返回对话").performClick()
+        composeRule.onNodeWithText("对话").performClick()
+        composeRule.onNodeWithText("浮层对话主体").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("恢复半屏").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("reader_multip_button").assertDoesNotExist()
@@ -521,7 +520,7 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     @Test
-    fun companionOpeningVideoRoutesToUnifiedChatAndDetailsHasNoChatTab() {
+    fun companionOpensVideoChatWithSubtitlesAndSharedHistoryDrawer() {
         val video = "BV1mAam6tEL8"
         val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor { chain ->
             val request = chain.request()
@@ -535,7 +534,7 @@ class ThreeTabUnifiedChatAndShareTest {
             request.reply(200, """{"code":0,"data":$data}""".toByteArray())
         }.build()
 
-        withIsolatedStore(httpClient = client) { store, host ->
+        withIsolatedStore(httpClient = client) { store, _ ->
             // Seed a general conversation in storage so global drawer lists mixed history
             runBlocking {
                 val generalConv = JSONObject()
@@ -576,55 +575,42 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithTag("home_open_button").performClick()
 
             composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithTag("unified_chat_video_bar").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithTag("reader_chat_input").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
-            composeRule.onNodeWithTag("unified_chat_video_bar").assertIsDisplayed()
-            composeRule.onNodeWithText("围绕视频内容提问").assertDoesNotExist()
-            composeRule.onNodeWithTag("chat_quick_prompts_column").assertIsDisplayed()
-
-            // Half-screen hides the top video jump bar; fullscreen restores it
-            forcedHeight = 450.dp
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("unified_chat_video_bar").assertDoesNotExist()
+            composeRule.onNodeWithText("问问这个视频").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_chat_input").assertIsNotFocused()
+            composeRule.onNodeWithTag("reader_overview_panel").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_quick_prompt_0").assertDoesNotExist()
+            composeRule.onNodeWithText("字幕").performClick()
+            composeRule.onNodeWithTag("reader_subtitles_panel").assertIsDisplayed()
+            composeRule.onNodeWithTag("main_bottom_nav").assertIsDisplayed()
+            composeRule.onNodeWithText("概览").assertDoesNotExist()
+            forcedHeight = 390.dp
+            composeRule.onNodeWithTag("reader_compact_merged_bar").assertIsDisplayed()
             forcedHeight = 915.dp
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("unified_chat_video_bar").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_subtitles_panel").assertIsDisplayed()
+            composeRule.onNode(hasText("对话") and hasAnyAncestor(hasTestTag("reader_stacked_tab_bar"))).performClick()
 
-            // Open left history drawer -> shows seeded general conversation
-            composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+            composeRule.onNodeWithTag("reader_chat_history_button").performClick()
             composeRule.waitUntil(5_000) {
-                composeRule.onAllNodesWithTag("unified_chat_history_drawer").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithTag("unified_chat_item_conv_general_1").fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithText("通用问题记录").assertIsDisplayed()
-
-            // Switch to general conversation -> video bar disappears
-            composeRule.onNodeWithText("通用问题记录").performClick()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("unified_chat_video_bar").assertDoesNotExist()
+            composeRule.onNodeWithText("通用问题记录").assertIsDisplayed().performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("你好").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("reader_screen").assertDoesNotExist()
             composeRule.onNodeWithText("你好").assertIsDisplayed()
 
-            // Re-open video from Companion tab -> enter video details -> verify no duplicate Chat tab
             composeRule.onNodeWithTag("main_tab_companion").performClick()
-            composeRule.waitForIdle()
             composeRule.onNodeWithTag("home_open_button").performClick()
             composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithTag("unified_chat_video_bar").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithTag("reader_chat_input").fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithTag("unified_chat_video_bar").performClick()
-            composeRule.waitUntil(5_000) {
-                composeRule.onAllNodesWithTag("reader_screen").fetchSemanticsNodes().isNotEmpty()
-            }
-            composeRule.onNodeWithTag("main_bottom_nav").assertDoesNotExist()
-            composeRule.onNodeWithText("字幕").assertIsDisplayed()
-            composeRule.onNodeWithText("概览").assertIsDisplayed()
-            composeRule.onNodeWithText("对话").assertDoesNotExist()
-
-            // Return from video details -> restores Unified Chat tab and bottom navigation bar
             composeRule.onNodeWithTag("reader_back_button").performClick()
-            composeRule.waitUntil(5_000) {
-                composeRule.onAllNodesWithTag("unified_chat_screen").fetchSemanticsNodes().isNotEmpty()
-            }
+            composeRule.onNodeWithTag("chat_empty_general").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_screen").assertDoesNotExist()
             composeRule.onNodeWithTag("main_bottom_nav").assertIsDisplayed()
         }
     }

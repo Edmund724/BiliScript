@@ -26,6 +26,7 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -68,11 +69,8 @@ import com.biliscript.android.ui.navigation.mainSettingsIntent
 import com.biliscript.android.ui.navigation.parseMainLaunchIntent
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
 import com.biliscript.android.ui.reader.MultiPagePickerDialog
-import com.biliscript.android.ui.reader.NotesPanel
 import com.biliscript.android.ui.reader.OverviewPanel
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
-import com.biliscript.android.ui.reader.READER_TAB_NOTES
-import com.biliscript.android.ui.reader.READER_TAB_OVERVIEW
 import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderSessionState
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
@@ -199,9 +197,7 @@ class ReaderShellAndShareTest {
                         onOpenSettings = {},
                         applySystemInsets = false,
                         subtitlesContent = { Text("subtitles") },
-                        overviewContent = { Text("overview") },
                         chatContent = { Text("chat") },
-                        notesContent = { Text("notes") }
                     )
                     if (showPicker) {
                         MultiPagePickerDialog(
@@ -265,9 +261,7 @@ class ReaderShellAndShareTest {
                         onOpenSettings = {},
                         applySystemInsets = false,
                         subtitlesContent = { Text("subtitles") },
-                        overviewContent = { Text("overview") },
                         chatContent = { Text("chat") },
-                        notesContent = { Text("notes") }
                     )
                 }
             }
@@ -299,9 +293,7 @@ class ReaderShellAndShareTest {
                         onOpenSettings = {},
                         applySystemInsets = false,
                         subtitlesContent = { Text("字幕正文", modifier = Modifier.testTag("slot_subtitles")) },
-                        overviewContent = { Text("概览正文", modifier = Modifier.testTag("slot_overview")) },
                         chatContent = { Text("对话正文", modifier = Modifier.testTag("slot_chat")) },
-                        notesContent = { Text("笔记正文", modifier = Modifier.testTag("slot_notes")) }
                     )
                 }
             }
@@ -316,8 +308,7 @@ class ReaderShellAndShareTest {
         assertTrue("Expected compact merged bar height >= 44dp, got ${barBounds.height}", barBounds.height >= 44.dp)
 
         composeRule.onNodeWithTag("slot_subtitles").assertIsDisplayed()
-        composeRule.onNodeWithText("概览").performClick()
-        composeRule.onNodeWithTag("slot_overview").assertIsDisplayed()
+        composeRule.onNodeWithText("概览").assertDoesNotExist()
         composeRule.onNodeWithText("对话").performClick()
         composeRule.onNodeWithTag("slot_chat").assertIsDisplayed()
     }
@@ -331,6 +322,7 @@ class ReaderShellAndShareTest {
 
         val snapshot = sampleSnapshot(multiPage = true)
         var latestFraction = 0.5f
+        var notesOpened = false
 
         composeRule.setContent {
             var activeTab by remember { mutableStateOf(READER_TAB_SUBTITLES) }
@@ -351,7 +343,7 @@ class ReaderShellAndShareTest {
                         onBack = {},
                         onOpenMultiPagePicker = {},
                         onJumpToBilibili = {},
-                        onOpenNotes = {},
+                        onOpenNotes = { notesOpened = true },
                         onOpenSettings = {},
                         applySystemInsets = false,
                         initialSplitFraction = fraction,
@@ -376,19 +368,19 @@ class ReaderShellAndShareTest {
                                 onRequestFullSheet = {}
                             )
                         },
-                        overviewContent = {
-                            OverviewPanel(
-                                overview = snapshot.overview,
-                                activeOverviewTask = null,
-                                errorMessage = null,
-                                onGenerateOverview = {},
-                                onCancelTask = {},
-                                onJumpToBilibili = {}
-                            )
-                        },
                         chatContent = {
                             ChatPanel(
                                 input = ChatPanelInput(
+                                    overview = {
+                                        OverviewPanel(
+                                            overview = snapshot.overview,
+                                            activeOverviewTask = null,
+                                            errorMessage = null,
+                                            onGenerateOverview = {},
+                                            onCancelTask = {},
+                                            onJumpToBilibili = {}
+                                        )
+                                    },
                                     messages = listOf(
                                         ChatMessageRecord(
                                             id = "assistant-dual-pane",
@@ -398,19 +390,6 @@ class ReaderShellAndShareTest {
                                     ),
                                     activeConversationTitle = "对话 1"
                                 )
-                            )
-                        },
-                        notesContent = {
-                            NotesPanel(
-                                noteDraft = snapshot.noteDraft,
-                                onNoteDraftChange = {},
-                                saving = false,
-                                savedNotice = null,
-                                highlights = emptyList(),
-                                onSaveNow = {},
-                                onDeleteHighlight = {},
-                                onJumpToBilibili = {},
-                                onRequestFullSheet = {}
                             )
                         }
                     )
@@ -431,13 +410,13 @@ class ReaderShellAndShareTest {
         val ratioBefore = leftBefore.width.value / (leftBefore.width.value + rightBefore.width.value)
         assertEquals(0.5f, ratioBefore, 0.04f)
 
-        // Independent left (Subtitles/Overview) & right (Chat/Notes) switching
         composeRule.onNodeWithTag("reader_subtitles_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_chat_messages").assertIsDisplayed()
-        composeRule.onNodeWithText("概览").performClick()
-        composeRule.onNodeWithTag("reader_overview_panel").assertIsDisplayed()
-        composeRule.onNodeWithText("笔记").performClick()
-        composeRule.onNodeWithTag("reader_notes_panel").assertIsDisplayed()
+        composeRule.onNodeWithText("系统拆解分层架构与自动化测试。").assertIsDisplayed()
+        composeRule.onNodeWithText("双栏对话内容").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_more_button").performClick()
+        composeRule.onNodeWithTag("reader_notes_button").performClick()
+        composeRule.runOnIdle { assertTrue(notesOpened) }
 
         // Drag divider to the right to widen left pane, respecting 0.30..0.70 clamp
         composeRule.onNodeWithTag("reader_pane_divider").performTouchInput {
@@ -559,6 +538,7 @@ class ReaderShellAndShareTest {
                             onOpenNotes = {},
                             onOpenSettings = {},
                             applySystemInsets = false,
+                            shareFocusChatMode = true,
                             subtitlesContent = {
                                 SubtitlePanel(
                                     clip = snapshot.clip,
@@ -576,7 +556,6 @@ class ReaderShellAndShareTest {
                                     onRequestFullSheet = requestFullSheet
                                 )
                             },
-                            overviewContent = { Text("overview") },
                             chatContent = {
                                 ChatPanel(
                                     input = ChatPanelInput(
@@ -587,8 +566,7 @@ class ReaderShellAndShareTest {
                                         onRequestFullSheet = requestFullSheet
                                     )
                                 )
-                            },
-                            notesContent = { Text("notes") }
+                            }
                         )
                     }
                 }
@@ -604,6 +582,8 @@ class ReaderShellAndShareTest {
         composeRule.runOnUiThread { detent = CompanionSheetDetent.Half }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("对话").performClick()
+        composeRule.onNodeWithTag("reader_chat_input").assertIsNotFocused()
+        assertEquals(CompanionSheetDetent.Half, detent)
         composeRule.onNodeWithTag("reader_chat_input").performClick()
         composeRule.waitUntil(3_000) { detent == CompanionSheetDetent.Full }
         assertEquals(CompanionSheetDetent.Full, detent)
@@ -721,9 +701,8 @@ class ReaderShellAndShareTest {
         assertEquals(READER_TAB_CHAT, withChatTask.activeTab)
         assertEquals("conv-active", withChatTask.conversationId)
 
-        // Active overview task switches tab to overview while preserving conversationId
         val withOverviewTask = restored.resolveWithActiveTask("overview" to null)
-        assertEquals(READER_TAB_OVERVIEW, withOverviewTask.activeTab)
+        assertEquals(READER_TAB_CHAT, withOverviewTask.activeTab)
         assertEquals("conv-old", withOverviewTask.conversationId)
 
         val database = "reader-reg-${UUID.randomUUID()}.db"
@@ -882,7 +861,7 @@ class ReaderShellAndShareTest {
                 latestSession?.conversationId == "" && latestSession?.isNewConversation == true
             }
             composeRule.onNodeWithText("旧对话内容").assertDoesNotExist()
-            composeRule.onNodeWithText("围绕视频内容提问").assertDoesNotExist()
+            composeRule.onNodeWithText("问问这个视频").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_chat_messages").assertIsDisplayed()
 
             // Even after a subsequent snapshot update on the same clip, old conversation must NOT be refilled
@@ -1020,9 +999,8 @@ class ReaderShellAndShareTest {
             composeRule.onNodeWithText("公开字幕").assertIsDisplayed()
             composeRule.onNodeWithText("公開字幕").assertIsDisplayed()
 
-            // Changing segmentation strategy invalidates snapshot.secondary in MobileReaderCommands -> UI immediately drops stale cue
             runBlocking {
-                store.updateSettings(JSONObject().put("subtitleSegmentationStrategy", "off")).getOrThrow()
+                store.updateSettings(JSONObject().put("readerBilingualTargetLang", "en")).getOrThrow()
             }
             composeRule.waitUntil(5_000) { store.snapshot.value?.secondaryBody?.isEmpty() == true }
             composeRule.waitForIdle()
