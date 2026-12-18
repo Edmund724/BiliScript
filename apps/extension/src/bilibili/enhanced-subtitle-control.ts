@@ -5,7 +5,6 @@ import {
 } from "./player-control-mount.js";
 import { BILI_HOST_SELECTORS } from "./host-adapter.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { ASR_SUBTITLE_TRACK_ID } from "@biliscript/core/subtitle/selection";
 import { state } from "@biliscript/reader/state/page-state";
 import { subscribeReaderPresenter } from "../reader/event-bus.js";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
@@ -137,7 +136,8 @@ function bindAsrShortcutControls(host: HTMLElement, scope: DisposableContext): v
   box.append(close, language);
   const sync = () => {
     const clip = state.clip;
-    if (clip.subtitleFetchState !== "ready" || clip.selectedSubtitleId !== ASR_SUBTITLE_TRACK_ID || !clip.subtitleBody.length) {
+    const track = clip.subtitles.find(item => item.id === clip.selectedSubtitleId);
+    if (clip.subtitleFetchState !== "ready" || track?.origin !== "asr" || !clip.subtitleBody.length) {
       box.remove();
       return;
     }

@@ -27,6 +27,7 @@ await withBrowser({}, async (ctx) => {
   ctx.cdps.push(worker.handle.cdp);
   const prefs = (settings) => worker.evaluate(`chrome.storage.sync.set(${JSON.stringify(settings)})`);
   const capture = async (name, matches) => {
+    let lastGeometry;
     const geometry = await waitFor(name, async () => {
       const value = await cdp.evaluate(`(() => {
         const rect = s => document.querySelector(s)?.getBoundingClientRect();
@@ -40,10 +41,19 @@ await withBrowser({}, async (ctx) => {
           playerX: player.x, playerY: player.y, playerWidth: player.width, playerHeight: player.height,
           placeholder: rect("#playerWrap")?.height,
           docked: document.documentElement.dataset.biliscriptBiliWideDock === "1",
-          panel: !!document.querySelector("#biliscript-reading-view.open")
+          panel: !!document.querySelector("#biliscript-reading-view.open"),
+          page: document.documentElement.dataset.biliscriptReaderMode,
+          shell: document.querySelector("#biliscript-reading-view")?.className,
+          button: document.querySelector("#biliscript-script-button")?.title
         };
       })()`);
+      lastGeometry = value;
       return value && matches(value) && value;
+    }).catch(async (error) => {
+      checks.push({ name, failed: true, geometry: lastGeometry });
+      log(`FAIL ${name} ${JSON.stringify(lastGeometry)}`);
+      await screenshot(cdp, path.join(out, name + "-failed.png"));
+      throw error;
     });
     checks.push({ name, geometry });
     log(`PASS ${name} ${JSON.stringify(geometry)}`);
