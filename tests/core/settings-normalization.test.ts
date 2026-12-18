@@ -456,7 +456,7 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
     expect(persisted.defaultAiModel).toBe("deepseek-chat");
   });
 
-  it("Firefox 运行时 initializeSettingsStorage 不写入或覆写云同步 readerSplitLayout 原值", async () => {
+  it("Firefox 初始化时保留云同步的侧栏与画面字幕偏好", async () => {
     vi.stubGlobal("chrome", {
       ...globalThis.chrome,
       runtime: {
@@ -469,6 +469,7 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
       .calls[0][0] as unknown as () => unknown;
     syncGetMock.mockImplementation(async (defaults) => ({
       ...defaults,
+      ocrEnabled: true,
       readerSplitLayout: true
     }));
 
@@ -476,6 +477,7 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
     await onInstalledListener();
     const persisted = syncSetMock.mock.calls[0][0];
     expect(Object.prototype.hasOwnProperty.call(persisted, "readerSplitLayout")).toBe(false);
+    expect(persisted).not.toHaveProperty("ocrEnabled");
   });
 });
 
@@ -1052,7 +1054,7 @@ describe("showVideoPageReaderButton 归一化与 Firefox readerSplitLayout 云�
     expect(buildDefaultPreferencePatch().showVideoPageReaderButton).toBe(true);
   });
 
-  it("Firefox 运行时 saveSettings 不写入或覆写云同步 readerSplitLayout 原值", async () => {
+  it("Firefox 保存设置时保留云同步的侧栏与画面字幕偏好", async () => {
     vi.stubGlobal("chrome", {
       ...globalThis.chrome,
       runtime: {
@@ -1063,12 +1065,12 @@ describe("showVideoPageReaderButton 归一化与 Firefox readerSplitLayout 云�
     const { saveSettings } = await loadStoreModule();
 
     syncSetMock.mockClear();
-    await saveSettings({ readerTheme: "dark", readerSplitLayout: false });
+    await saveSettings({ readerTheme: "dark", readerSplitLayout: false, ocrEnabled: false });
     expect(syncSetMock).toHaveBeenCalledTimes(1);
     expect(syncSetMock.mock.calls[0][0]).toEqual({ readerTheme: "dark" });
 
     syncSetMock.mockClear();
-    await saveSettings({ readerSplitLayout: false });
+    await saveSettings({ readerSplitLayout: false, ocrEnabled: false });
     expect(syncSetMock).not.toHaveBeenCalled();
   });
 });

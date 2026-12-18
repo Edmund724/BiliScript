@@ -14,6 +14,7 @@ import {
 } from "../ai/subtitle-translate-config.js";
 import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import { supportsBrowserSidePanel } from "../shared/runtime-capabilities.js";
+import { supportsOcr } from "../ocr/protocol.js";
 import {
   booleanField,
   normalizeDownloadFormat,
@@ -164,6 +165,7 @@ const SETTINGS_SCHEMA_SPECS = {
   liveInterpretProportionalScale: [normalizeLiveInterpretProportionalScale, true],
   liveInterpretFadeTransition: [normalizeLiveInterpretFadeTransition, true],
   asrAutoFallback: [normalizeAsrAutoFallback],
+  ocrEnabled: [boolFalse],
   asrLanguage: [normalizeAsrLanguage],
   asrSiliconFlowPreBillingDismissed: [boolFalse],
   asrSiliconFlowPaidConfirmed: [boolFalse],
@@ -423,12 +425,11 @@ export async function readMergedSettings(timeoutMs: number): Promise<Settings> {
 
 export function stripUnsupportedRuntimeSettingsPatch<T extends Partial<KnownSettings>>(
   patch: T
-): Omit<T, "readerSplitLayout"> | T {
-  if (supportsBrowserSidePanel() || !Object.prototype.hasOwnProperty.call(patch, "readerSplitLayout")) {
-    return patch;
-  }
-  const { readerSplitLayout: _preserved, ...rest } = patch;
-  return rest;
+): Omit<T, "readerSplitLayout" | "ocrEnabled"> | T {
+  const supported = { ...patch };
+  if (!supportsBrowserSidePanel()) delete supported.readerSplitLayout;
+  if (!supportsOcr("bilibili")) delete supported.ocrEnabled;
+  return supported;
 }
 
 export async function saveSettings(settings: unknown): Promise<void> {

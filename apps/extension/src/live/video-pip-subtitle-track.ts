@@ -861,7 +861,7 @@ export function createVideoPipSubtitleCoordinator(
         : settings?.liveInterpretTargetLang
     );
     const resolvedDisplayMode = normalizeInterpretDisplayMode(
-      controllerActive
+      controllerActive || snapshot?.ocrTrackId
         ? (snapshot?.displayMode ?? settings?.liveInterpretDisplayMode)
         : settings?.liveInterpretDisplayMode
     );
@@ -962,7 +962,13 @@ export function createVideoPipSubtitleCoordinator(
       if (disposed || resumeEpoch !== commandEpoch || !userOverlayEnabled) {
         return;
       }
-      if (choice.kind === "asr-single") {
+      if (snapshot?.ocrTrackId) {
+        if (choice.kind === "asr-single" || choice.kind === "native-single") return;
+        await ports.applyResumeChoice({
+          kind: snapshot.displayMode === "bilingual" ? "bilingual" : "translation",
+          targetLang: snapshot.targetLang
+        });
+      } else if (choice.kind === "asr-single") {
         if (selectedPrimaryId === "asr") await ports.applyResumeChoice(choice);
       } else if (choice.kind === "native-single") {
         const nextTrack =

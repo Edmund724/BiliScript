@@ -95,6 +95,7 @@ export interface KnownSettings {
   liveInterpretProportionalScale: boolean;
   liveInterpretFadeTransition: boolean;
   asrAutoFallback: AsrAutoFallbackMode;
+  ocrEnabled: boolean;
   asrLanguage: string;
   asrSiliconFlowPreBillingDismissed: boolean;
   asrSiliconFlowPaidConfirmed: boolean;
@@ -196,6 +197,7 @@ export const DEFAULT_SETTINGS: Settings = {
   liveInterpretProportionalScale: true,
   liveInterpretFadeTransition: false,
   asrAutoFallback: "on-demand",
+  ocrEnabled: false,
   asrLanguage: "auto",
   asrSiliconFlowPreBillingDismissed: false,
   asrSiliconFlowPaidConfirmed: false,

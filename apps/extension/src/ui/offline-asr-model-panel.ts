@@ -9,8 +9,9 @@ import {
   type OfflineModelStatusSnapshot
 } from "../asr/offline-model-protocol.js";
 import {
-  SENSEVOICE_SMALL_INT8_MODEL_ID,
+  OCR_MODEL_ID,
   getAlternateOfflineModelSource,
+  getOfflineModelSource,
   getOfflineModelSourcePermissionOrigins,
   getOfflineModelSpec,
   isOfflineModelSourceId,
@@ -89,13 +90,14 @@ function defaultSnapshot(spec: OfflineModelSpec): OfflineModelStatusSnapshot {
 export function mountOfflineAsrModelPanel(
   options: OfflineAsrModelPanelOptions
 ): OfflineAsrModelPanelController {
-  const maybeSpec =
-    getOfflineModelSpec(options.modelId ?? SENSEVOICE_SMALL_INT8_MODEL_ID) ??
-    getOfflineModelSpec(SENSEVOICE_SMALL_INT8_MODEL_ID);
+  const maybeSpec = getOfflineModelSpec(options.modelId);
   if (!maybeSpec) {
-    throw new Error("未找到内置离线语音模型配置");
+    throw new Error("未找到离线模型配置");
   }
   const spec: OfflineModelSpec = maybeSpec;
+  const isOcr = spec.id === OCR_MODEL_ID;
+  const readyMessage = isOcr ? "画面字幕模型已就绪" : "离线语音模型已下载就绪";
+  const formatSize = isOcr ? (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB` : formatMb;
   const requestOrigins = options.requestOrigins ?? requestProviderOriginsViaBackground;
   const sendModelOp =
     options.sendModelOp ?? ((message: OfflineAsrModelMessage) => sendRuntimeMessage(message));
@@ -120,12 +122,11 @@ export function mountOfflineAsrModelPanel(
 
   ensureOfflineAsrStyles();
 
-  const section = mk("section", "biliscript-set-group");
-  section.dataset.settingsSection = "offline-asr-model";
-  const card = mk("div", "biliscript-set-card");
-  section.append(mk("div", "biliscript-set-h", "离线语音模型"), card);
+  const section = mk("section", isOcr ? "offline-ocr-model" : "biliscript-set-group");
+  section.dataset.settingsSection = isOcr ? "offline-ocr-model" : "offline-asr-model";
 
   const statusBadge = mk("span", "biliscript-entry-summary-text offline-asr-status");
+  statusBadge.setAttribute("role", "status");
   const statusRow = mk("div", "biliscript-set-row");
   statusRow.append(mk("span", "biliscript-set-label", spec.name), statusBadge);
 
@@ -136,7 +137,7 @@ export function mountOfflineAsrModelPanel(
   const sourceSelect = mk("select", "biliscript-set-select");
   sourceSelect.setAttribute("aria-label", "离线模型下载源");
   for (const sourceId of spec.fallbackOrder) {
-    const opt = mk("option", "", spec.sources[sourceId].label);
+    const opt = mk("option", "", getOfflineModelSource(spec, sourceId).label);
     opt.value = sourceId;
     sourceSelect.appendChild(opt);
   }
@@ -151,6 +152,7 @@ export function mountOfflineAsrModelPanel(
   const progressFill = mk("div", "offline-asr-fill");
   const progressTrack = mk("div", "offline-asr-bar");
   progressTrack.setAttribute("role", "progressbar");
+  progressTrack.setAttribute("aria-label", `${spec.name} 下载进度`);
   progressTrack.setAttribute("aria-valuemin", "0");
   progressTrack.setAttribute("aria-valuemax", "100");
   progressTrack.setAttribute("aria-valuenow", "0");
@@ -177,7 +179,14 @@ export function mountOfflineAsrModelPanel(
   const actionRow = mk("div", "biliscript-set-row offline-asr-act");
   actionRow.append(noticeText, primaryBtn, secondaryBtn);
 
-  card.append(statusRow, backendRow, sourceRow, progressRow, errorRow, actionRow);
+  if (isOcr) {
+    actionRow.replaceChildren(statusRow, primaryBtn);
+    section.append(actionRow, progressRow, errorRow);
+  } else {
+    const card = mk("div", "biliscript-set-card");
+    card.append(statusRow, backendRow, sourceRow, progressRow, errorRow, actionRow);
+    section.append(mk("div", "biliscript-set-h", "离线语音模型"), card);
+  }
 
   if (options.insertBefore && options.insertBefore.parentNode === options.container) {
     options.container.insertBefore(section, options.insertBefore);
@@ -228,7 +237,7 @@ export function mountOfflineAsrModelPanel(
         }
         if (snapshot.phase === "ready") {
           localError = "";
-          options.onStatus?.("离线语音模型已下载就绪");
+          options.onStatus?.(readyMessage);
           emitStatusChanged();
         } else {
           localError =
@@ -268,7 +277,7 @@ export function mountOfflineAsrModelPanel(
       selectedSource = snapshot.sourceId;
       render();
       if (snapshot.phase === "ready") {
-        options.onStatus?.("离线语音模型已下载就绪");
+        options.onStatus?.(readyMessage);
         disconnectPort();
         emitStatusChanged();
       } else if (snapshot.phase === "error") {
@@ -293,6 +302,7 @@ export function mountOfflineAsrModelPanel(
     const busy = busyOp !== null;
     const phase = snapshot.phase;
     const effectiveError = localError || (phase === "error" ? snapshot.error ?? "下载失败" : "");
+    section.dataset.phase = phase;
     statusBadge.dataset.phase = phase;
     backendValue.textContent = formatBackend(snapshot);
     backendValue.dataset.backend =
@@ -328,11 +338,13 @@ export function mountOfflineAsrModelPanel(
 
     switch (phase) {
       case "not-installed":
-        statusBadge.textContent = `未下载（约 ${Math.round(spec.totalBytes / (1024 * 1024))} MB）`;
+        statusBadge.textContent = isOcr
+          ? `未下载 · ${formatSize(spec.totalBytes)}`
+          : `未下载（约 ${Math.round(spec.totalBytes / (1024 * 1024))} MB）`;
         sourceRow.hidden = false;
         sourceSelect.disabled = busy;
         progressRow.hidden = true;
-        primaryBtn.textContent = busy ? "请求权限…" : "下载模型";
+        primaryBtn.textContent = busy ? "请求权限…" : isOcr ? "从 Hugging Face 下载" : "下载模型";
         break;
       case "downloading": {
         statusBadge.textContent = "下载中";
@@ -340,7 +352,7 @@ export function mountOfflineAsrModelPanel(
         sourceSelect.disabled = true;
         progressRow.hidden = false;
         const speedText = formatSpeed(snapshot.speedBytesPerSec);
-        const bytesText = `${formatMb(snapshot.downloadedBytes)} / ${formatMb(snapshot.totalBytes)}`;
+        const bytesText = `${formatSize(snapshot.downloadedBytes)} / ${formatSize(snapshot.totalBytes)}`;
         progressLabel.textContent = speedText ? `${bytesText} · ${speedText}` : bytesText;
         primaryBtn.textContent = busy ? "取消中…" : "取消下载";
         break;
@@ -355,7 +367,7 @@ export function mountOfflineAsrModelPanel(
         primaryBtn.disabled = true;
         break;
       case "ready":
-        statusBadge.textContent = `已就绪 · ${formatMb(snapshot.installedBytes || spec.totalBytes)}`;
+        statusBadge.textContent = `已就绪 · ${formatSize(snapshot.installedBytes || spec.totalBytes)}`;
         sourceRow.hidden = true;
         sourceSelect.disabled = false;
         progressRow.hidden = true;
@@ -373,7 +385,7 @@ export function mountOfflineAsrModelPanel(
         const alt = getAlternateOfflineModelSource(spec, selectedSource);
         if (alt) {
           secondaryBtn.hidden = false;
-          secondaryBtn.textContent = `切换至 ${spec.sources[alt].label}`;
+          secondaryBtn.textContent = `切换至 ${getOfflineModelSource(spec, alt).label}`;
         }
         break;
       }
@@ -527,7 +539,7 @@ export function mountOfflineAsrModelPanel(
     if (snapshot.phase === "downloading") {
       void sendSimpleOp("cancel", "已取消离线模型下载", "取消下载失败");
     } else if (snapshot.phase === "ready") {
-      void sendSimpleOp("delete", "已删除本地离线语音模型", "删除本地模型失败");
+      void sendSimpleOp("delete", isOcr ? "已删除画面字幕模型" : "已删除本地离线语音模型", "删除本地模型失败");
     } else if (snapshot.phase === "not-installed" || snapshot.phase === "error") {
       void startDownloadFromSource(selectedSource);
     }
@@ -544,7 +556,7 @@ export function mountOfflineAsrModelPanel(
 
   const unsubStatusChanged = contentEventBus.on("offline-asr:status-changed", (event) => {
     if (disposed) return;
-    if (event?.source === "panel") return;
+    if (!isOcr && event?.source === "panel") return;
     if (event?.modelId && event.modelId !== spec.id) return;
     void refresh();
   });

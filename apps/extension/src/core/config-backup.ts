@@ -57,7 +57,7 @@ import {
   SEARCH_PROVIDER_ORDER_STORAGE,
   SEARCH_PROVIDERS_STORAGE
 } from "../search/search-provider-store.js";
-import { supportsBrowserSidePanel, supportsLiveCompanion } from "../shared/runtime-capabilities.js";
+import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import {
   AI_PROVIDER_KEYS_STORAGE,
   AI_PROVIDER_MODELS_LOCAL_KEY,
@@ -375,31 +375,11 @@ export async function importConfigBackup(
   const localWrite: Record<string, unknown> = {};
   const localRemove: string[] = [];
 
-  let finalSettings: Settings;
-  const preserveSidePanelPref = !supportsBrowserSidePanel();
-  if (mode === "overwrite") {
-    finalSettings = mergeSettingsWithDefaults(backup.settings);
-    for (const key of KNOWN_SETTING_KEYS) {
-      if (preserveSidePanelPref && key === "readerSplitLayout") {
-        continue;
-      }
-      syncWrite[key] = finalSettings[key];
-    }
-    if (preserveSidePanelPref) {
-      finalSettings = mergeSettingsWithDefaults({
-        ...finalSettings,
-        readerSplitLayout: currentSync?.readerSplitLayout
-      });
-    }
-  } else {
-    const patch = stripUnsupportedRuntimeSettingsPatch(normalizeSettingsPatch(backup.settings));
-    for (const [key, value] of Object.entries(patch)) {
-      if (value !== undefined) {
-        syncWrite[key] = value;
-      }
-    }
-    finalSettings = mergeSettingsWithDefaults({ ...(currentSync || {}), ...syncWrite });
-  }
+  const patch = stripUnsupportedRuntimeSettingsPatch(
+    mode === "overwrite" ? pickKnownSettings(backup.settings) : normalizeSettingsPatch(backup.settings)
+  );
+  Object.assign(syncWrite, patch);
+  const finalSettings = mergeSettingsWithDefaults({ ...currentSync, ...patch });
 
   const existingLocalAiModels = normalizeLocalModelsMap(currentLocal?.[AI_PROVIDER_MODELS_LOCAL_KEY]);
   const existingAiList = (

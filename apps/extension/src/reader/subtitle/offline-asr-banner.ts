@@ -17,6 +17,7 @@ import {
   SENSEVOICE_SMALL_INT8_MODEL_ID,
   SENSEVOICE_SMALL_INT8_SPEC,
   getAlternateOfflineModelSource,
+  getOfflineModelSource,
   getOfflineModelSourcePermissionOrigins,
   getOfflineModelSpec,
   type OfflineModelSourceId,
@@ -239,7 +240,7 @@ export function bindOfflineAsrBannerBus(): void {
     return;
   }
   unsubscribeStatusChanged = contentEventBus.on("offline-asr:status-changed", (event) => {
-    if (event?.source === "banner") {
+    if (event?.source === "banner" || (event?.modelId && event.modelId !== SENSEVOICE_SMALL_INT8_MODEL_ID)) {
       return;
     }
     const deps = bannerState?.deps;
@@ -468,7 +469,7 @@ function renderBanner(banner: HTMLElement | null): void {
   } else if (phase === "error") {
     const alt = getAlternateOfflineModelSource(spec, selectedSource);
     const altBtn = alt
-      ? `<button type="button" class="biliscript-reading-mini-btn" data-offline-asr-action="switch-source"${busy ? ' disabled aria-busy="true"' : ""}>切换 ${escapeHtml(spec.sources[alt].label)} 重试</button>`
+      ? `<button type="button" class="biliscript-reading-mini-btn" data-offline-asr-action="switch-source"${busy ? ' disabled aria-busy="true"' : ""}>切换 ${escapeHtml(getOfflineModelSource(spec, alt).label)} 重试</button>`
       : "";
     banner.innerHTML = `<div class="biliscript-reading-asr-banner-inner biliscript-reading-offline-asr-inner">
       <div class="biliscript-reading-asr-title">离线语音模型下载失败</div>

@@ -14,6 +14,7 @@ import {
 } from "./offline-model-protocol.js";
 import {
   getOfflineModelSourcePermissionOrigins,
+  listOfflineModelSpecs,
   type OfflineModelSourceId,
   type OfflineModelSpec
 } from "./offline-model-registry.js";
@@ -132,14 +133,13 @@ export function createOffscreenOfflineModelRuntime(
         consumeRuntimeLastError();
         progressPorts.delete(port);
       });
-      void downloader
-        .getStatus()
-        .then((status) => {
+      for (const { id } of listOfflineModelSpecs()) {
+        void downloader.getStatus(id).then((status) => {
           if (progressPorts.has(port)) {
             safePostMessage(port, { type: "status", status: decorateSnapshot(status) });
           }
-        })
-        .catch(() => {});
+        }).catch(() => {});
+      }
     },
 
     async notifyStatusUpdated(modelId?: string): Promise<void> {
