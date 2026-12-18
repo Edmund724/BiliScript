@@ -211,7 +211,7 @@ describe("通用对话与视频对话系统提示构建", () => {
 });
 
 describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
-  it("history.begin/finish 正确保存通用对话并支持 listAllConversations 聚合与关键词筛选", async () => {
+  it("通用对话与视频对话按上下文分别列出，全局历史可按会话标题和视频标题检索", async () => {
     const { storage } = setupWorkerMocks(() => ({ status: 404, body: "{}" }));
     const history = createHistory(storage);
 
@@ -232,11 +232,12 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
     });
 
     const videoId = generateConversationId();
+    const videoKey = "bilibili:BV17x411w7KC:101";
     await history.begin(
       {
         kind: "chat",
         requestId: "r-vid",
-        clipKey: "bilibili:BV17x411w7KC:101",
+        clipKey: videoKey,
         conversationId: videoId,
         messages: [{ role: "user", content: "总结这期视频" }]
       },
@@ -248,7 +249,7 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
         url: "https://www.bilibili.com/video/BV17x411w7KC"
       }
     );
-    await history.finish("bilibili:BV17x411w7KC:101", "chat", {
+    await history.finish(videoKey, "chat", {
       role: "assistant",
       content: "核心要点如下。"
     });
@@ -266,9 +267,11 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
 
     const byTitle = await history.listAllConversations("rust");
     expect(byTitle.map((item) => item.id)).toEqual([generalId]);
+    expect(await history.listConversations(GENERAL_CHAT_CONTEXT_KEY)).toEqual(byTitle);
 
     const byVideoTitle = await history.listAllConversations("typescript");
     expect(byVideoTitle.map((item) => item.id)).toEqual([videoId]);
+    expect(await history.listConversations(videoKey)).toEqual(byVideoTitle);
   });
 
   it("auth.queryWatchHistory 将 -101 转为 Android 未登录错误，且 5 项 B 站只读工具正常执行", async () => {

@@ -109,34 +109,26 @@ export function createHistory(storage: StoragePort) {
     return (value as OrdinaryConversation | undefined) ?? null;
   }
 
-  async function listConversations(clipKey: string) {
-    const keys = await storage.listKeys("user-asset", conversationPrefix(clipKey));
+  async function conversationSummaries(prefix: string, keyword: string) {
+    const keys = await storage.listKeys("user-asset", prefix);
+    const query = keyword.trim().toLowerCase();
     const summaries: ChatConversationSummaryItem[] = [];
     for (const key of keys) {
       const summary = toConversationSummaryItem(await storage.get("user-asset", key));
-      if (summary?.kind === "chat") summaries.push(summary);
+      if (summary?.kind !== "chat") continue;
+      if (query && ![summary.title, summary.contextTitle, summary.contextUrl]
+        .some(text => text.toLowerCase().includes(query))) continue;
+      summaries.push(summary);
     }
     return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  async function listAllConversations(keyword = "") {
-    const keys = await storage.listKeys("user-asset", conversationFamily);
-    if (!keys.length) return [];
-    const rows = await storage.getMany("user-asset", keys);
-    const query = keyword.trim().toLowerCase();
-    const summaries: ChatConversationSummaryItem[] = [];
-    for (const key of keys) {
-      const summary = toConversationSummaryItem(rows[key]);
-      if (summary?.kind !== "chat") continue;
-      if (query) {
-        const matched = [summary.title, summary.contextTitle, summary.contextUrl].some(text =>
-          text.toLowerCase().includes(query)
-        );
-        if (!matched) continue;
-      }
-      summaries.push(summary);
-    }
-    return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
+  function listConversations(clipKey: string) {
+    return conversationSummaries(conversationPrefix(clipKey), "");
+  }
+
+  function listAllConversations(keyword = "") {
+    return conversationSummaries(conversationFamily, keyword);
   }
 
   async function saveConversation(clipKey: string, value: OrdinaryConversation) {
@@ -177,42 +169,37 @@ export function createHistory(storage: StoragePort) {
       const previous = await loadConversation(effectiveClipKey, id);
       const now = Date.now();
       const previousDanmaku = isGeneral ? null : compactDanmakuDigest(previous?.danmakuDigest);
-      const previousTranscriptMode = previous?.transcriptMode;
-      const previousSummaryAnchor = previous?.summaryAnchor;
       const firstUser = messages.find(item => item.role === "user");
       const rawTitle = (firstUser && "userInput" in firstUser && typeof firstUser.userInput === "string" && firstUser.userInput.trim())
         || firstUser?.content?.trim()
         || messages[0]?.content?.trim()
         || "新对话";
+      const shared = {
+        kind: task.kind,
+        id,
+        contextKey: effectiveClipKey,
+        messages,
+        title: previous?.title || rawTitle.slice(0, 48),
+        createdAt: previous?.createdAt ?? now,
+        updatedAt: now
+      };
       conversation = isGeneral
         ? {
-            kind: "chat",
-            id,
-            contextKey: GENERAL_CHAT_CONTEXT_KEY,
+            ...shared,
             isVideoContext: false,
-            messages,
             contextRef: null,
             contextTitle: "",
             contextUrl: "",
-            title: previous?.title || rawTitle.slice(0, 48) || "新对话",
-            createdAt: previous?.createdAt ?? now,
-            updatedAt: now,
-            ...(previousTranscriptMode ? { transcriptMode: previousTranscriptMode } : {}),
-            ...(previousSummaryAnchor ? { summaryAnchor: previousSummaryAnchor } : {})
+            ...(previous?.transcriptMode ? { transcriptMode: previous.transcriptMode } : {}),
+            ...(previous?.summaryAnchor ? { summaryAnchor: previous.summaryAnchor } : {})
           }
         : {
             ...previous,
-            kind: "chat",
-            id,
-            contextKey: clipKey,
+            ...shared,
             isVideoContext: true,
-            messages,
             contextRef: buildAiContextRef(clip),
             contextTitle: clip.title ?? "",
             contextUrl: clip.url ?? "",
-            title: previous?.title || rawTitle.slice(0, 48) || "新对话",
-            createdAt: previous?.createdAt ?? now,
-            updatedAt: now,
             ...(previousDanmaku ? { danmakuDigest: previousDanmaku } : {})
           };
     }
