@@ -6,16 +6,22 @@
 
 - **`apps/extension`（`@biliscript/extension`）**：桌面浏览器扩展宿主（Chromium / Firefox）。内部按职责拆分 `public/`（清单、HTML 壳页、图标、本地化消息、引导图与主题防闪烁脚本）、`src/`（TS 与 CSS 源码）及 `chrome-types.d.ts`（扩展全局类型声明）。构建产物仍统一输出至根 `dist/` 与 `dist-firefox/`，运行时相对路径保持不变。
 - **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、设置合并、LRU 缓存算法与显式宿主端口契约。
-- **`packages/reader`（`@biliscript/reader`）**：跨端阅读器视图组件、Markdown 与富媒体渲染器（KaTeX MathML、Mermaid、SVG 清洗、原生微件解析与渲染）、交互原语及桌面扩展共享样式。仅通过细粒度子路径（`./ui/*`、`./reader/*`、`./chat/*`、`./notes/*`、`./subtitle/*`、`./core/*`、`./shared/*`、`./styles/*`）暴露模块，不设顶层 `"."` 入口，不承载独立整页 DOM 挂载层或宿主壳契约。
-- **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动；无头业务入口位于 `src/core-worker/`（输出 QuickJS 核心包 `assets/biliscript-core.js`），块级局部富媒体渲染沙箱位于 `src/rich-media/`（输出 `assets/rich-media/`），Gradle 工程与 Kotlin 源码均在 `android/`。
+- **`packages/reader`（`@biliscript/reader`）**：跨端阅读器视图组件、Markdown 与富媒体渲染器（KaTeX MathML、Mermaid、SVG 清洗、原生微件解析与渲染）、交互原语及桌面扩展共享样式。仅通过细粒度子路径（`./ui/*`、`./views/*`、`./chat/*`、`./notes/*`、`./subtitle/*`、`./state/*`、`./shared/*`、`./styles/*`）暴露模块，不设顶层 `"."` 入口，不承载独立整页 DOM 挂载层或宿主壳契约。
+- **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动；无头业务入口位于 `src/core-worker/`（输出 QuickJS 核心包 `assets/biliscript-core.js`），块级局部富媒体渲染沙箱位于 `src/rich-media/`（输出 `assets/rich-media/`），Gradle 工程与 Kotlin 源码均在 `native/`。
 - **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区仅依赖 `@biliscript/core` 与 `@biliscript/reader`，原生依赖统一由 Gradle 管理。
+
+## 阅读器源码分工
+
+- `apps/extension/src/reader/` 负责扩展宿主的挂载、生命周期与播放器联动。对话、字幕、概览和窗口逻辑分别放在 `chat/`、`subtitle/`、`overview/` 和 `window/`。
+- `packages/reader/src/views/` 负责阅读器视图。页面状态、标签页状态和转写状态分别从 `@biliscript/reader/state/page-state`、`@biliscript/reader/state/tab-state` 和 `@biliscript/reader/state/transcribing` 读取。DOM 标识由 `@biliscript/reader/shared/dom-ids` 提供。
+- 测试通过包名子路径导入共享模块。读取源码或构建产物时使用文件路径。ASR 音频样本和服务商响应放在 `tests/fixtures/asr/`。
 
 ## Android 运行时边界
 
 - **原生 UI 与状态协调**：Kotlin + Jetpack Compose 直接消费 `ReaderStore` 与 `ReaderHost` 状态流。`ReaderHost` 独立于 Activity 生命周期，按 [Android 核心契约](../../apps/android/src/core-worker/host-contracts.ts) 交换可序列化的命令参数、结果和事件；`MainActivity` 与 `ShareActivity` 共享同一宿主门面，切换视频或重建界面时重新订阅 `clipKey`。
 - **QuickJS 核心线程**：Kotlin 在专用线程上串行访问 QuickJS，上下文内运行 `@biliscript/core`。宿主提供 `wintercg-minimal` 原语，以 Keystore 和 SQLite 实现 `StoragePort`，以 OkHttp 实现 `HttpStreamPort`。UI 层不持有 JS 上下文或原生资源句柄。
 - **块级局部富媒体 WebView 沙箱**：仅数学公式（KaTeX MathML）、Mermaid 图表与清洗后的 SVG 块经 `RichMediaSandboxEngine` 与 `WebViewAssetLoader` 在离线本地源（`https://appassets.androidplatform.net/assets/rich-media/`）离屏渲染并回传位图。沙箱页面启用严格 CSP（`default-src 'none'; connect-src 'none'`），不接入任何业务网络、存储、服务商或扩展宿主能力。
-- **资产构建与版本派生**：在仓库根运行 `pnpm --dir apps/android build` 可独立执行类型检查、打包 QuickJS worker 与富媒体沙箱并触发依赖守卫。Gradle 的 `preBuild` 通过 `bundleAndroidAssets` 同步生成 `app/src/main/assets/biliscript-core.js` 与 `app/src/main/assets/rich-media/`。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
+- **资产构建与版本派生**：在仓库根运行 `pnpm --dir apps/android build` 可独立执行类型检查、打包 QuickJS worker 与富媒体沙箱并触发依赖守卫。Gradle 的 `preBuild` 通过 `bundleAndroidAssets` 同步生成 `apps/android/native/app/src/main/assets/biliscript-core.js` 与 `apps/android/native/app/src/main/assets/rich-media/`。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
 
 ## TypeScript 编译隔离边界
 
@@ -24,7 +30,7 @@
 - **内环 `@biliscript/core`**：`packages/core/tsconfig.json` 仅启用 `"lib": ["ES2022"]`、`"types": []` 并引入最小非 DOM 运行时声明 `packages/core/env/wintercg-minimal.d.ts`（仅含 `URL`、`URLSearchParams`、`TextEncoder`/`TextDecoder`、`AbortSignal`/`AbortController`、`crypto.subtle`、`atob`/`btoa`、`structuredClone`、`setTimeout`/`clearTimeout`、`queueMicrotask`、`performance.now` 与最小 `Console`）。编译期严格禁止出现 `window`、`document`、`chrome`、`fetch`、`Request`、`Response`、`WebSocket`、`XMLHttpRequest`、`navigator`、`location`、`localStorage`、`indexedDB`、`HTMLElement`、`DOMParser` 等宿主全局符号。
 - **中环 `@biliscript/reader`**：`"lib": ["ES2022", "DOM", "DOM.Iterable"]`，允许消费标准 DOM/CSSOM API 与 `@biliscript/core` 子路径，严禁引入 `chrome.*` 扩展 API 与宿主页面脚本抓取逻辑。
 - **外环 `apps/extension`**：`apps/extension/tsconfig.json` 继承根编译选项并显式引入 `apps/extension/chrome-types.d.ts`，消费 `@biliscript/core` 与 `@biliscript/reader` 子路径，负责扩展清单、Service Worker、离屏文档、经典内容脚本注入、权限网关以及桌面端 `PlayerBridge` / `RuntimeCapabilities` 契约。
-- **Android worker**：`apps/android/tsconfig.json` 继承 `packages/core/tsconfig.json` 与最小运行时声明，禁用 DOM、扩展及 Node.js 全局类型。打包工具运行在构建机，独立于 worker 编译范围。
+- **Android worker**：`apps/android/tsconfig.json` 继承 `packages/core/tsconfig.json` 与最小运行时声明，禁用 DOM、扩展及 Node.js 全局类型，不依赖 `@biliscript/reader`。打包工具运行在构建机，独立于 worker 编译范围。
 - **Android 富媒体沙箱**：`apps/android/tsconfig.rich-media.json` 继承 `packages/reader/tsconfig.json`。`apps/android/scripts/check-rich-media.mjs` 按 esbuild 完整依赖图校验进入沙箱的最小模块白名单（仅限 KaTeX、Mermaid、SVG 清洗所需模块与 slim vendor 桩），强制校验严格 CSP 与零外部 URL，并禁止产物出现 `chrome`、业务核心运行时或动态求值符号。
 
 ## 子路径导出与打包体积保护

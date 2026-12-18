@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installSettingsPanelBus, type BusMessage, type BusResponder } from "../helpers/settings-panel-bus.js";
-import * as customSelectMod from "../../packages/reader/src/ui/custom-select.js";
+import * as customSelectMod from "@biliscript/reader/ui/custom-select";
 import {
   initCustomSelect,
   rebuildCustomSelectOptions,
   setCustomSelectSlots,
   setCustomSelectState,
   setCustomSelectValue
-} from "../../packages/reader/src/ui/custom-select.js";
+} from "@biliscript/reader/ui/custom-select";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 

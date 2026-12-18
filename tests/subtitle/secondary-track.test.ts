@@ -5,7 +5,7 @@ import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 import { getSubtitleCacheKey } from "../../apps/extension/src/subtitle/cache.js";
 import { trackIdentity } from "@biliscript/core/subtitle/source-key";
 
-vi.mock("../../apps/extension/src/reader/reader-bus.js", () => ({
+vi.mock("../../apps/extension/src/reader/event-bus.js", () => ({
   subscribeSubtitleRefresh: vi.fn(),
   notifyReaderPresenter: vi.fn()
 }));
@@ -57,11 +57,11 @@ function createPending<T = void>() {
 let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
 let commit: typeof import("../../apps/extension/src/subtitle/commit.js");
 let storageHost: ChromeHost;
-let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
-let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
+let state: (typeof import("@biliscript/reader/state/page-state"))["state"];
+let clipState: (typeof import("@biliscript/reader/state/page-state"))["clipState"];
 let gateway: MockedObject<typeof import("../../apps/extension/src/bilibili/gateway.js")>;
 let core: MockedObject<typeof import("../../apps/extension/src/subtitle/core.js")>;
-let readerBus: MockedObject<typeof import("../../apps/extension/src/reader/reader-bus.js")>;
+let readerBus: MockedObject<typeof import("../../apps/extension/src/reader/event-bus.js")>;
 let uiStatus: MockedObject<typeof import("../../apps/extension/src/core/ui-status.js")>;
 
 function secondaryCacheKey() {
@@ -75,12 +75,12 @@ function secondaryCacheKey() {
 async function importEpoch() {
   fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
   commit = await import("../../apps/extension/src/subtitle/commit.js");
-  const stateModule = await import("../../packages/reader/src/core/state.js");
+  const stateModule = await import("@biliscript/reader/state/page-state");
   state = stateModule.state;
   clipState = stateModule.clipState;
   gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
   core = vi.mocked(await import("../../apps/extension/src/subtitle/core.js"));
-  readerBus = vi.mocked(await import("../../apps/extension/src/reader/reader-bus.js"));
+  readerBus = vi.mocked(await import("../../apps/extension/src/reader/event-bus.js"));
   uiStatus = vi.mocked(await import("../../apps/extension/src/core/ui-status.js"));
 
   storageHost = installChromeHost();

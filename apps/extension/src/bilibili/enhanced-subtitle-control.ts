@@ -5,7 +5,7 @@ import {
 } from "./player-control-mount.js";
 import { BILI_HOST_SELECTORS } from "./host-adapter.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";

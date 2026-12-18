@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, setLocationUrl } from "../setup.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
-import { setActiveReaderHost, resetActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
-import { runHorizontalLayerTransition } from "../../packages/reader/src/ui/nav-motion.js";
+import { setActiveReaderHost, resetActiveReaderHost } from "@biliscript/reader/shared/active-host";
+import { runHorizontalLayerTransition } from "@biliscript/reader/ui/nav-motion";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 import {
   closeReaderSettingsMode,
@@ -11,7 +11,7 @@ import {
   projectReaderSettingsMode,
   registerReaderSettingsCloseListener
 } from "../../apps/extension/src/reader/settings-mode.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import * as settingsPanel from "../../apps/extension/src/ui/settings-panel.js";
 import * as uiRenderer from "../../apps/extension/src/ui/ui-renderer.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";

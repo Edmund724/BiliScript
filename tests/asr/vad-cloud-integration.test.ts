@@ -441,7 +441,7 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
   });
 
   it("offscreen-asr 端到端：硅基流动 SenseVoiceSmall 前置直走 VAD，纯文本响应映射 [start, end] 伪轨并轻提示 VAD 辅助时间戳", async () => {
-    const fmp4Sample = new Uint8Array(readFileSync(resolve(ROOT, "tests/asr/fixtures/fmp4-audio-sample.bin")));
+    const fmp4Sample = new Uint8Array(readFileSync(resolve(ROOT, "tests/fixtures/asr/fmp4-audio-sample.bin")));
     const speechPcm = makeSpeechPcm(10);
 
     class FakeAudioContext {
@@ -592,7 +592,7 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
   });
 
   it("offscreen-asr 端到端：自定义纯文本云端端点首片探测无时间戳后，第 2 片起自动切入 VAD 切片", async () => {
-    const fmp4Sample = new Uint8Array(readFileSync(resolve(ROOT, "tests/asr/fixtures/fmp4-audio-sample.bin")));
+    const fmp4Sample = new Uint8Array(readFileSync(resolve(ROOT, "tests/fixtures/asr/fmp4-audio-sample.bin")));
     const speechPcm = makeSpeechPcm(45);
 
     class FakeAudioContext {
@@ -799,7 +799,7 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
   });
 
   it("offscreen-asr 纯静音 VAD 完结返回 asr-empty 且 Silero 初始化失败自动降级能量阈值 VAD", async () => {
-    const fmp4Sample = new Uint8Array(readFileSync(resolve(ROOT, "tests/asr/fixtures/fmp4-audio-sample.bin")));
+    const fmp4Sample = new Uint8Array(readFileSync(resolve(ROOT, "tests/fixtures/asr/fmp4-audio-sample.bin")));
     const silentPcm = new Float32Array(VAD_SAMPLE_RATE * 6);
 
     class FakeAudioContext {

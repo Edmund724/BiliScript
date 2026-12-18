@@ -1,4 +1,4 @@
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { parseBvid, parseYoutubeVideoId } from "@biliscript/core/shared/brand";
 import { decodeBiliEpisodeStorageKey, detectSiteFromUrl } from "@biliscript/reader/shared/site";
 import { extractPageIndex, extractVideoId, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";

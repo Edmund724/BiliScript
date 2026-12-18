@@ -1,6 +1,6 @@
 import { installDesktopReaderWidgets } from "../ui/desktop-widgets.js";
 import type { KnownSettings, Settings } from "@biliscript/core/settings/defaults";
-import { getReaderShellState, state, transitionReaderShell } from "@biliscript/reader/core/state";
+import { getReaderShellState, state, transitionReaderShell } from "@biliscript/reader/state/page-state";
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
@@ -14,16 +14,16 @@ import {
   formatDetachedWindowTitle,
   syncDetachedWindowHostTitle,
   teardownDetachedViewHost
-} from "./detached-window.js";
+} from "./window/detached.js";
 import { normalizeReaderTheme } from "@biliscript/core/settings/validators";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
-import { requestSubtitleRefresh, persistReaderSettingsThroughSeam, subscribeReaderPresenter, notifyReaderPresenter, registerReaderPorts, readerPorts } from "./reader-bus.js";
-import type { ReaderPresenterEvent } from "./reader-bus.js";
+import { requestSubtitleRefresh, persistReaderSettingsThroughSeam, subscribeReaderPresenter, notifyReaderPresenter, registerReaderPorts, readerPorts } from "./event-bus.js";
+import type { ReaderPresenterEvent } from "./event-bus.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import {
   ensureSecondarySubtitleForCurrentClip,
   refreshSecondaryForSegmentationChange
-} from "./secondary-subtitle.js";
+} from "./subtitle/secondary-track.js";
 
 import {
   hydrateReaderStateFromSettings,
@@ -36,11 +36,12 @@ import {
   writeThemeSnapshot
 } from "../shared/host-theme.js";
 import { READER_CLOSE_ATTRS, READER_READY_ATTR } from "./presentation-fields.js";
-import { clearSubtitleNotice, showSubtitleNotice } from "./subtitle-notice.js";
+import { clearSubtitleNotice, showSubtitleNotice } from "./subtitle/notice.js";
 import { cancelAllPanelOverlapTransitions } from "@biliscript/reader/ui/panel-switch-motion";
 
-import { getReaderActiveScriptTab, ids } from "@biliscript/reader/reader/state";
-import { persistReaderReloadRestoreState } from "./page-state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { getReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
+import { persistReaderReloadRestoreState } from "./page-guard.js";
 import {
   beginClosingScriptHost,
   closeScriptHost,
@@ -60,28 +61,28 @@ import {
 import { renderUnsupportedPageToast } from "../shared/page-toast.js";
 import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
 import { SETTINGS_PANEL_DOM_IDS } from "@biliscript/reader/ui/settings/dom-ids";
-import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";
+import { ensureReaderChatTab, isReaderChatTabLoaded } from "./chat/lazy-tab.js";
 import { countVideoNoteDraftChars, loadVideoNoteDraft } from "../notes/note-draft-store.js";
-import { syncNoteDraftHeaderUi } from "./note-draft-header-ui.js";
+import { syncNoteDraftHeaderUi } from "./chat/note-draft-header-ui.js";
 import {
   cancelReadingSubtitleAppend,
   ensureReadingSubtitleRenderedUpTo,
   setReadingSubtitleBatchHook
-} from "@biliscript/reader/reader/batched-render";
-import { createSubtitleSearch } from "./subtitle-search.js";
+} from "@biliscript/reader/views/batched-render";
+import { createSubtitleSearch } from "./subtitle/search.js";
 import {
   bindTranscribeStatusBus,
   clearSubtitleListSurface,
   handleAsrPreviewUpdated,
   projectSubtitleList,
   syncTranscribeStatus
-} from "./transcribe-banner.js";
+} from "./subtitle/transcribe-banner.js";
 import {
   createSubtitleToolbar,
   type SubtitleToolbar
-} from "./subtitle-tab-ui.js";
+} from "./subtitle/tab-ui.js";
 import { clearPendingExplainIntent } from "./explain-intent.js";
-import { applySubtitleHighlightsToRange } from "./subtitle-highlights-ui.js";
+import { applySubtitleHighlightsToRange } from "./subtitle/highlights-ui.js";
 import {
   beginReaderAiSetupFlow,
   beginReaderAsrSetupFlow,
@@ -89,7 +90,7 @@ import {
 } from "./setup-resume.js";
 import { closeReaderExplainCard } from "./explain-card.js";
 import { unbindReadingExplainEvents } from "./explain-pop-ui.js";
-import { closeQuoteShareModal } from "@biliscript/reader/reader/quote-share-modal";
+import { closeQuoteShareModal } from "@biliscript/reader/views/quote-share-modal";
 import { closeCommandPalette } from "./command-palette.js";
 import {
   disposeReaderPlayerSession,
@@ -100,14 +101,14 @@ import {
   type ReaderOverviewCoordinator,
   type ReaderOverviewPhase,
   type ReaderOverviewSnapshot
-} from "./overview-coordinator.js";
+} from "./overview/coordinator.js";
 import {
   registerOverviewUiActions,
   renderReadingOverview as renderReadingOverviewUi
-} from "./overview-ui.js";
+} from "./overview/ui.js";
 import { ensureOnDemandAsrSubtitle } from "../asr/asr-trigger.js";
 import { nativeVideoState } from "./native-video-state.js";
-import { registerReaderOverviewSource } from "./live-overview-source.js";
+import { registerReaderOverviewSource } from "./overview/live-source.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { confirmDialog, dismissConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import {
@@ -116,7 +117,7 @@ import {
   renderReaderPanels
 } from "./view-render.js";
 import { clearTurnCapturedFrameCache } from "@biliscript/reader/notes/turn-frame-cache";
-import { cancelQuickPromptsWarmUp, warmUpInitialQuickPrompts } from "./quick-prompts.js";
+import { cancelQuickPromptsWarmUp, warmUpInitialQuickPrompts } from "./chat/quick-prompts.js";
 import { extractYoutubeVideoId } from "@biliscript/reader/shared/site";
 import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";

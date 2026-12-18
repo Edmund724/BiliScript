@@ -7,17 +7,17 @@ import {
   closeQuoteShareModal,
   isQuoteShareModalOpen,
   supportsCssCornerShape
-} from "../../packages/reader/src/reader/quote-share-modal.js";
+} from "@biliscript/reader/views/quote-share-modal";
 import {
   buildContinuousCornerSvgPath,
   layoutQuoteCardText
-} from "../../packages/reader/src/reader/quote-share-export.js";
-import { renderReadingOverview, onReadingOverviewClick } from "../../apps/extension/src/reader/overview-ui.js";
+} from "@biliscript/reader/views/quote-share-export";
+import { renderReadingOverview, onReadingOverviewClick } from "../../apps/extension/src/reader/overview/ui.js";
 import { closeReadingView, handleReaderPresenterNotification } from "../../apps/extension/src/reader/lifecycle.js";
 import { openReaderSettingsMode, closeReaderSettingsMode } from "../../apps/extension/src/reader/settings-mode.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
-import type { ReaderOverviewSnapshot } from "../../apps/extension/src/reader/overview-coordinator.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import type { ReaderOverviewSnapshot } from "../../apps/extension/src/reader/overview/coordinator.js";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
 
 function makeSnapshot(analysis: OverviewAnalysis): ReaderOverviewSnapshot {

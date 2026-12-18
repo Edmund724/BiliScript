@@ -1,7 +1,7 @@
 import type { ImagePart } from "@biliscript/core/ai/types";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
-import { state } from "../../core/state.js";
+import { state } from "../../state/page-state.js";
 import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import { getActiveReaderDocument, onActiveHostChange } from "../../shared/active-host.js";
 import {

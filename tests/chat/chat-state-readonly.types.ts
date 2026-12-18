@@ -1,4 +1,4 @@
-import { chatSessionState, chatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
+import { chatSessionState, chatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
 
 export function assertChatSessionReadonlySurface(): void {
   // @ts-expect-error B 档对外只读：contextData 直写必须编译失败

@@ -9,10 +9,10 @@ import {
   flashCopyFailure,
   flashCopySuccess,
   flashCopySweep
-} from "../../packages/reader/src/ui/copy-feedback.js";
-import { enhanceMarkdownCodeBlocks } from "../../packages/reader/src/ui/markdown.js";
-import { READING_CHECK_ICON } from "../../packages/reader/src/ui/reading-icons.js";
-import { renderUiIcon } from "../../packages/reader/src/ui/icon-registry.js";
+} from "@biliscript/reader/ui/copy-feedback";
+import { enhanceMarkdownCodeBlocks } from "@biliscript/reader/ui/markdown";
+import { READING_CHECK_ICON } from "@biliscript/reader/ui/reading-icons";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 
 const READING_COPY_ICON = renderUiIcon("copy");
 

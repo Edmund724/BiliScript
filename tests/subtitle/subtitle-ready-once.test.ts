@@ -31,8 +31,8 @@ vi.mock("../../apps/extension/src/core/runtime.js", () => ({
 vi.mock("../../apps/extension/src/shared/messaging.js", () => ({
   sendRuntimeMessage: vi.fn(async () => null)
 }));
-vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/reader-bus.js")>();
+vi.mock("../../apps/extension/src/reader/event-bus.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/event-bus.js")>();
   return {
     ...actual,
     notifyReaderPresenter: vi.fn(actual.notifyReaderPresenter)
@@ -41,9 +41,9 @@ vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) 
 
 describe("字幕就绪通知全程恰一次（链级防回焊锁）", () => {
   let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
-  let state: typeof import("../../packages/reader/src/core/state.js").state;
+  let state: typeof import("@biliscript/reader/state/page-state").state;
   let notifyReaderPresenter: MockedFunction<
-    typeof import("../../apps/extension/src/reader/reader-bus.js").notifyReaderPresenter
+    typeof import("../../apps/extension/src/reader/event-bus.js").notifyReaderPresenter
   >;
 
   beforeEach(async () => {
@@ -80,10 +80,10 @@ describe("字幕就绪通知全程恰一次（链级防回焊锁）", () => {
         { from: 140, to: 280, content: "开始今天的话题" }
       ]
     });
-    const bus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const bus = await import("../../apps/extension/src/reader/event-bus.js");
     notifyReaderPresenter = vi.mocked(bus.notifyReaderPresenter);
     notifyReaderPresenter.mockClear();
-    const stateMod = await import("../../packages/reader/src/core/state.js");
+    const stateMod = await import("@biliscript/reader/state/page-state");
     state = stateMod.state;
     stateMod.transitionReaderShell("open");
     fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");

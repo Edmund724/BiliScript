@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { expandSlashSkillTurn } from "../../apps/extension/src/chat/slash-skills.js";
-import { createChatSlashSkillsUi } from "../../apps/extension/src/reader/chat-slash-skills-ui.js";
-import { createReaderChatComposer } from "../../packages/reader/src/reader/chat-tab-composer.js";
+import { createChatSlashSkillsUi } from "../../apps/extension/src/reader/chat/slash-skills-ui.js";
+import { createReaderChatComposer } from "@biliscript/reader/views/chat-tab-composer";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 
 function setupComposerDom(targetDoc: Document = document) {

@@ -18,8 +18,8 @@ vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
 }));
 
 let lifecycle: typeof import("../../apps/extension/src/reader/lifecycle.js");
-let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
-let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
+let state: (typeof import("@biliscript/reader/state/page-state"))["state"];
+let clipState: (typeof import("@biliscript/reader/state/page-state"))["clipState"];
 
 const EN_TRACK = {
   id: "2121827445538866944",
@@ -38,7 +38,7 @@ const ZH_TRACK = {
 
 async function bootstrap() {
   lifecycle = await import("../../apps/extension/src/reader/lifecycle.js");
-  const stateModule = await import("../../packages/reader/src/core/state.js");
+  const stateModule = await import("@biliscript/reader/state/page-state");
   state = stateModule.state;
   clipState = stateModule.clipState;
   lazy.loadSecondarySubtitle.mockReset().mockResolvedValue(undefined);

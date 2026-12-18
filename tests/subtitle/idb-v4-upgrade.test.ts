@@ -58,7 +58,7 @@ import {
   loadVideoHighlights,
   resetHighlightMemoryStoreForTests
 } from "../../apps/extension/src/notes/highlights-store.js";
-import { encodeVideoStorageBvid } from "../../packages/reader/src/shared/site.js";
+import { encodeVideoStorageBvid } from "@biliscript/reader/shared/site";
 import type {
   SegmentCacheMessage,
   SegmentCacheResponse,

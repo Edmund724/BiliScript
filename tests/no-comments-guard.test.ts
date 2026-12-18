@@ -288,8 +288,8 @@ describe("no-comments guard", () => {
       fs.writeFileSync(path.resolve(tmpDir, "dist", "ignored.html"), "<!-- ignored -->\n");
       fs.mkdirSync(path.resolve(tmpDir, "tests/build"), { recursive: true });
       fs.writeFileSync(path.resolve(tmpDir, "tests/build/version.test.ts"), "// scanned\n");
-      fs.mkdirSync(path.resolve(tmpDir, "apps/android/android/app/build"), { recursive: true });
-      fs.writeFileSync(path.resolve(tmpDir, "apps/android/android/app/build/output.js"), "// ignored\n");
+      fs.mkdirSync(path.resolve(tmpDir, "apps/android/native/app/build"), { recursive: true });
+      fs.writeFileSync(path.resolve(tmpDir, "apps/android/native/app/build/output.js"), "// ignored\n");
       fs.mkdirSync(path.resolve(tmpDir, "extension", "entry", "chunks"), { recursive: true });
       fs.writeFileSync(path.resolve(tmpDir, "extension", "entry", "chunks", "c.js"), "// scanned\n");
       fs.writeFileSync(path.resolve(tmpDir, "extension", "entry", "content-resident.iife.js"), "// scanned\n");

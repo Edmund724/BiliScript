@@ -19,14 +19,14 @@ import {
 } from "@biliscript/core/settings/presets";
 import { getSettings } from "../core/runtime.js";
 import { isSmartSearchActive } from "@biliscript/core/settings/search-mode";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { isBuiltinOfflineAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import {
   SILICONFLOW_PRE_BILLING_NOTICE_TEXT,
   shouldShowSiliconFlowPreBillingNotice
 } from "@biliscript/core/asr/siliconflow-billing-guard";
-import { persistSiliconFlowPreBillingDismissed } from "../reader/siliconflow-billing-ui.js";
+import { persistSiliconFlowPreBillingDismissed } from "../reader/subtitle/siliconflow-billing-ui.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import { LIVE_PROVIDER_PRESETS, resolveActiveLiveProviderId } from "../live/live-provider-store.js";
 import { normalizeSearchProviderOrder, providerOrderRank } from "@biliscript/core/search/search-order";

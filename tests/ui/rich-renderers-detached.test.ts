@@ -19,8 +19,8 @@ afterEach(() => {
 describe("ui 富文本渲染器（Markdown / Table / Mermaid / Math）的跨 Realm 与独立宿主行为", () => {
   it("markdown 代码块增强使用宿主文档创建元素并调用活跃窗口剪贴板", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const markdown = await import("../../packages/reader/src/ui/markdown.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const markdown = await import("@biliscript/reader/ui/markdown");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
     const root = realm.doc.createElement("div");
@@ -39,8 +39,8 @@ describe("ui 富文本渲染器（Markdown / Table / Mermaid / Math）的跨 Rea
 
   it("markdownTable 在跨 Realm 节点下剔除 cell-label 计算卡片宽度，并在宿主切换时关闭 dialog", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const mdTable = await import("../../packages/reader/src/ui/markdown-table.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const mdTable = await import("@biliscript/reader/ui/markdown-table");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
     const root = realm.doc.createElement("div");
@@ -74,7 +74,7 @@ describe("ui 富文本渲染器（Markdown / Table / Mermaid / Math）的跨 Rea
 
   it("mermaid-render 与 lazy-mermaid 支持单个跨 Realm Mermaid 块并在宿主切换时重置观察器", async () => {
     realm = createDetachedRealm({ innerHeight: 500 });
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
 
     vi.doMock("mermaid", () => ({
       default: {
@@ -84,8 +84,8 @@ describe("ui 富文本渲染器（Markdown / Table / Mermaid / Math）的跨 Rea
       },
     }));
 
-    const mermaidRender = await import("../../packages/reader/src/ui/mermaid-render.js");
-    const lazyMermaid = await import("../../packages/reader/src/ui/lazy-mermaid.js");
+    const mermaidRender = await import("@biliscript/reader/ui/mermaid-render");
+    const lazyMermaid = await import("@biliscript/reader/ui/lazy-mermaid");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
     const block = realm.doc.createElement("div");
@@ -126,8 +126,8 @@ describe("ui 富文本渲染器（Markdown / Table / Mermaid / Math）的跨 Rea
 
   it("math-render 在跨 Realm 容器中使用容器 ownerDocument 创建对齐公式节点", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const mathRender = await import("../../packages/reader/src/ui/math-render.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const mathRender = await import("@biliscript/reader/ui/math-render");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
     const container = realm.doc.createElement("div");

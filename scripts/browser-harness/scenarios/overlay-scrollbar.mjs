@@ -14,8 +14,8 @@ const { outputFiles } = await build({
   stdin: {
     resolveDir: REPO_ROOT,
     contents: `
-      export { bindReaderScrollbars } from "./packages/reader/src/reader/scroll-areas.ts";
-      export { createScrollFollowController } from "./apps/extension/src/reader/chat-scroll-follow.ts";
+      export { bindReaderScrollbars } from "@biliscript/reader/views/scroll-areas";
+      export { createScrollFollowController } from "./apps/extension/src/reader/chat/scroll-follow.ts";
     `
   },
   bundle: true, write: false, globalName: "ScrollUI", platform: "browser"

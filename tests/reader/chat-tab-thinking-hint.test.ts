@@ -79,24 +79,24 @@ function stubChromeByType(): void {
 }
 
 let state: TestState;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
-let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
+let lazyChat: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
 let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
-let modelOptionValue: typeof import("../../apps/extension/src/reader/chat-model-panel.js").buildModelOptionValue;
-let THINKING_LEVEL_KEY: typeof import("../../apps/extension/src/reader/chat-model-panel.js").THINKING_LEVEL_KEY;
-let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
+let modelOptionValue: typeof import("../../apps/extension/src/reader/chat/model-panel.js").buildModelOptionValue;
+let THINKING_LEVEL_KEY: typeof import("../../apps/extension/src/reader/chat/model-panel.js").THINKING_LEVEL_KEY;
+let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
 
 async function loadShell() {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
-  const modelPanelMod = await import("../../apps/extension/src/reader/chat-model-panel.js");
+  const modelPanelMod = await import("../../apps/extension/src/reader/chat/model-panel.js");
   modelOptionValue = modelPanelMod.buildModelOptionValue;
   THINKING_LEVEL_KEY = modelPanelMod.THINKING_LEVEL_KEY;
-  chatSessionState = (await import("../../packages/reader/src/chat/chat-state.js")).chatSessionState;
+  chatSessionState = (await import("@biliscript/reader/chat/chat-state")).chatSessionState;
   const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
-  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
 }

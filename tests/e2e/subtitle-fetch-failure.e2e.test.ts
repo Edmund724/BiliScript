@@ -29,7 +29,7 @@ const CID = "42428139464";
 
 let gateway: typeof import("../../apps/extension/src/bilibili/gateway.js");
 let subtitleCore: typeof import("../../apps/extension/src/subtitle/core.js");
-let core: typeof import("../../packages/reader/src/core/state.js");
+let core: typeof import("@biliscript/reader/state/page-state");
 
 function fixtureTransport(routes: Array<[url: string, payload: unknown]>) {
   const calls: string[] = [];
@@ -64,7 +64,7 @@ beforeEach(async () => {
   resetModuleState();
   gateway = await import("../../apps/extension/src/bilibili/gateway.js");
   subtitleCore = await import("../../apps/extension/src/subtitle/core.js");
-  core = await import("../../packages/reader/src/core/state.js");
+  core = await import("@biliscript/reader/state/page-state");
 });
 
 afterEach(() => {

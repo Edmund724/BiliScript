@@ -5,7 +5,7 @@ import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
 let shell: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 
 function metaNode(): HTMLElement {
   return document.getElementById(ids.readingMeta) as HTMLElement;
@@ -22,9 +22,9 @@ beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
   shell = await import("../../apps/extension/src/reader/index.js");
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   mountReaderSkeleton(ids);
   mountPlayerChain();
 });

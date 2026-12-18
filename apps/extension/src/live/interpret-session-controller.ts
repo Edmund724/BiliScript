@@ -11,8 +11,8 @@ import { getYoutubeTranslationLanguages } from "@biliscript/core/subtitle/youtub
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
 import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
 import { getSettings } from "../core/runtime.js";
-import { state, clipState, registerSubtitleSessionBoundaryHooks } from "@biliscript/reader/core/state";
-import type { SubtitleBodyItem } from "@biliscript/reader/core/state";
+import { state, clipState, registerSubtitleSessionBoundaryHooks } from "@biliscript/reader/state/page-state";
+import type { SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import { findActiveSubtitleIndexInItems } from "../subtitle/core.js";
 import { acceptSubtitle } from "../subtitle/commit.js";
 import {

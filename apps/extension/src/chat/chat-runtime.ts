@@ -72,7 +72,7 @@ import type {
   VideoPlayerControlResult
 } from "@biliscript/core/shared/video-player-control";
 import type { GateOutcome } from "./send-gate.js";
-import type { ChatNoticeSlot } from "@biliscript/reader/reader/chat-notices";
+import type { ChatNoticeSlot } from "@biliscript/reader/views/chat-notices";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { createChatStreamRenderer, type ChatAssistantTurn, type ChatInPlaceSession } from "@biliscript/reader/chat/chat-stream-render";
 import type { SaveNoteActionResult } from "@biliscript/reader/chat/render/message-actions";

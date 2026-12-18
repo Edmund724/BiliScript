@@ -11,13 +11,13 @@ const SLOT_KEY_PATTERN = /\b[A-Z_]*SLOT_KEY\s*=\s*"__BILISCRIPT_[A-Z_]+__"/;
 const SLOT_MODULES = [
   "apps/extension/src/shared/messaging.ts",
   "packages/core/src/shared/logging.ts",
-  "apps/extension/src/reader/reader-bus.ts",
-  "packages/reader/src/core/state.ts",
+  "apps/extension/src/reader/event-bus.ts",
+  "packages/reader/src/state/page-state.ts",
   "apps/extension/src/shared/style-injector.ts",
   "apps/extension/src/shared/content-event-bus.ts",
   "packages/reader/src/shared/active-host.ts",
   "apps/extension/src/shared/watch-storage-keys.ts",
-  "apps/extension/src/reader/live-overview-source.ts"
+  "apps/extension/src/reader/overview/live-source.ts"
 ];
 
 describe("跨实例共享槽守卫（构建期接线）", () => {

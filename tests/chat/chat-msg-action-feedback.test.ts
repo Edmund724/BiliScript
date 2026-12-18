@@ -6,13 +6,13 @@ import type { ChatRuntimePort } from "../../apps/extension/src/chat/chat-runtime
 import {
   READING_NOTE_DOWNLOAD_ICON,
   READING_NOTE_OBSIDIAN_ICON
-} from "../../packages/reader/src/ui/reading-icons.js";
+} from "@biliscript/reader/ui/reading-icons";
 
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
-let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
-let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
-let state: typeof import("../../packages/reader/src/core/state.js").state;
-let syncSaveNoteButtons: typeof import("../../packages/reader/src/chat/render/message-actions.js").syncSaveNoteButtons;
+let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
+let resetChatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").resetChatSessionStateForTests;
+let state: typeof import("@biliscript/reader/state/page-state").state;
+let syncSaveNoteButtons: typeof import("@biliscript/reader/chat/render/message-actions").syncSaveNoteButtons;
 
 interface FakePort {
   name: string;
@@ -85,9 +85,9 @@ beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
   ({ createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js"));
-  ({ chatSessionState, resetChatSessionStateForTests } = await import("../../packages/reader/src/chat/chat-state.js"));
-  ({ state } = await import("../../packages/reader/src/core/state.js"));
-  ({ syncSaveNoteButtons } = await import("../../packages/reader/src/chat/render/message-actions.js"));
+  ({ chatSessionState, resetChatSessionStateForTests } = await import("@biliscript/reader/chat/chat-state"));
+  ({ state } = await import("@biliscript/reader/state/page-state"));
+  ({ syncSaveNoteButtons } = await import("@biliscript/reader/chat/render/message-actions"));
   resetChatSessionStateForTests();
 });
 

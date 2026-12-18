@@ -3,7 +3,7 @@ import {
   pruneConversationHistoryToLimit
 } from "../../chat/conversation-storage.js";
 import type { ChatHistoryMaxCount, VideoCacheMaxMb } from "@biliscript/core/settings/defaults";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import {
   normalizeChatHistoryMaxCount,
   normalizeVideoCacheMaxMb,

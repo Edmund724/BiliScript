@@ -1,6 +1,6 @@
 import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildContentPagesHtml } from "../../packages/reader/src/ui/settings/templates/content-pages.js";
+import { buildContentPagesHtml } from "@biliscript/reader/ui/settings/templates/content-pages";
 import {
   computeContextStateSignature,
   createReaderContextPayload

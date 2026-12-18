@@ -17,7 +17,7 @@ import {
   hasHostPermissionViaBackground,
   requestProviderOriginsViaBackground
 } from "../../core/host-permissions.js";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import {
   buildModelOptionValue,

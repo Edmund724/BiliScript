@@ -1,4 +1,4 @@
-import { state } from "../core/state.js";
+import { state } from "../state/page-state.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
 import { logWarnAlways } from "@biliscript/core/shared/logging";
 import { MERMAID_BLOCK_ATTR } from "./markdown-block-constants.js";

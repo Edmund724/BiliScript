@@ -9,7 +9,7 @@ const settingsPanelMocks = vi.hoisted(() => ({
 
 vi.mock("../../apps/extension/src/ui/settings-panel.js", () => settingsPanelMocks);
 
-vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/chat/lazy-tab.js", () => ({
   ensureReaderChatTab: vi.fn(),
   isReaderChatTabLoaded: vi.fn(() => false)
 }));
@@ -22,14 +22,14 @@ vi.mock("../../apps/extension/src/bilibili/reader-url.js", async (importOriginal
 });
 
 type Modules = {
-  requestUiCommand: typeof import("../../apps/extension/src/reader/reader-bus.js").requestUiCommand;
+  requestUiCommand: typeof import("../../apps/extension/src/reader/event-bus.js").requestUiCommand;
   activateScriptTab: typeof import("../../apps/extension/src/reader/script-tab-activation.js").activateScriptTab;
-  ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
+  ensureReaderChatTab: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js").ensureReaderChatTab;
   ensureReaderDomain: typeof import("../../apps/extension/src/reader/lazy-reader.js").ensureReaderDomain;
-  isReadingSubtitleBodyVisible: typeof import("../../packages/reader/src/reader/state.js").isReadingSubtitleBodyVisible;
-  state: typeof import("../../packages/reader/src/core/state.js").state;
-  transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
-  ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+  isReadingSubtitleBodyVisible: typeof import("@biliscript/reader/state/tab-state").isReadingSubtitleBodyVisible;
+  state: typeof import("@biliscript/reader/state/page-state").state;
+  transitionReaderShell: typeof import("@biliscript/reader/state/page-state").transitionReaderShell;
+  ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
   uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 };
 
@@ -57,12 +57,13 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   vi.mocked(chrome.storage.local.set).mockReset().mockResolvedValue(undefined);
 
-  const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+  const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
   const activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
-  const lazyChatTab = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  const lazyChatTab = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
   const lazyReader = await import("../../apps/extension/src/reader/lazy-reader.js");
-  const readerState = await import("../../packages/reader/src/reader/state.js");
-  const coreState = await import("../../packages/reader/src/core/state.js");
+  const { ids } = await import("@biliscript/reader/shared/dom-ids");
+  const readerState = await import("@biliscript/reader/state/tab-state");
+  const coreState = await import("@biliscript/reader/state/page-state");
   const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 
   m = {
@@ -73,7 +74,7 @@ beforeEach(async () => {
     isReadingSubtitleBodyVisible: readerState.isReadingSubtitleBodyVisible,
     state: coreState.state,
     transitionReaderShell: coreState.transitionReaderShell,
-    ids: readerState.ids,
+    ids,
     uiRenderer
   };
 

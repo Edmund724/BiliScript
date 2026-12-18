@@ -4,7 +4,7 @@ import { buildShortcutsSubpageHtml } from "./settings/shortcuts-settings.js";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,
   type ChatDisplaySettingKey
-} from "../reader/chat-display-settings.js";
+} from "../reader/chat/display-settings.js";
 
 export { SETTINGS_PANEL_DOM_IDS, type SettingsPanelDomId } from "@biliscript/reader/ui/settings-panel-html";
 

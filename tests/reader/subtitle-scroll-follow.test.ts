@@ -3,7 +3,7 @@ import {
   createSubtitleScrollFollowMachine,
   formatFollowButtonClock,
   isElementScrollable
-} from "../../apps/extension/src/reader/subtitle-scroll-follow.js";
+} from "../../apps/extension/src/reader/subtitle/scroll-follow.js";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mockPlayerRects, mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";
@@ -273,24 +273,24 @@ describe("字幕跟随状态机（纯状态机单测）", () => {
 
 describe("字幕精读列表跟随滚动集成（DOM + sync + subtitle-tab-ui + lifecycle）", () => {
   let state: TestState;
-let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
+let transitionReaderShell: typeof import("@biliscript/reader/state/page-state").transitionReaderShell;
   let shell: typeof import("../../apps/extension/src/reader/index.js");
-  let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
-  let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
-  let tabUi: typeof import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+  let readerBus: typeof import("../../apps/extension/src/reader/event-bus.js");
+  let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
+  let tabUi: typeof import("../../apps/extension/src/reader/subtitle/tab-ui.js");
   let video: HTMLVideoElement;
 
   async function setupEnvironment() {
     resetModuleState();
     document.body.innerHTML = "";
     setLocationUrl(READER_MODE_URL);
-    const stateMod = await import("../../packages/reader/src/core/state.js");
+    const stateMod = await import("@biliscript/reader/state/page-state");
     state = stateMod.state as TestState;
     transitionReaderShell = stateMod.transitionReaderShell;
     shell = await import("../../apps/extension/src/reader/index.js");
-    readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
-    ids = (await import("../../packages/reader/src/reader/state.js")).ids;
-    tabUi = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+    readerBus = await import("../../apps/extension/src/reader/event-bus.js");
+    ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
+    tabUi = await import("../../apps/extension/src/reader/subtitle/tab-ui.js");
 
     mountReaderSkeleton(ids);
     video = mountPlayerChain();
@@ -667,8 +667,8 @@ let transitionReaderShell: typeof import("../../packages/reader/src/core/state.j
   });
 
   it("估算行高校准改变高度时：同步补偿 scrollTop 防漂移，且不误锁为 manual", async () => {
-    const { calibrateReadingSubtitleItemEstimate } = await import("../../packages/reader/src/reader/batched-render.js");
-    const { subtitleScrollFollow } = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
+    const { calibrateReadingSubtitleItemEstimate } = await import("@biliscript/reader/views/batched-render");
+    const { subtitleScrollFollow } = await import("../../apps/extension/src/reader/subtitle/scroll-follow.js");
     const subtitleList = document.getElementById(ids.readingSubtitleList) as HTMLElement;
     const readingView = document.getElementById(ids.readingView) as HTMLElement;
     shell.syncReadingViewPlayback(true);

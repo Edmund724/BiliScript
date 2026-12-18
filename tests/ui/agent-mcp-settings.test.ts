@@ -7,7 +7,7 @@ import {
   type McpServerToggleResult
 } from "../../apps/extension/src/agent-bridge/host-protocol.js";
 import { CHAT_MCP_PREFS_STORAGE_KEY } from "../../apps/extension/src/chat/mcp-prefs.js";
-import { createChatMcpMenu, ENABLE_AGENT_BRIDGE_STORAGE_KEY } from "../../apps/extension/src/reader/chat-mcp-menu.js";
+import { createChatMcpMenu, ENABLE_AGENT_BRIDGE_STORAGE_KEY } from "../../apps/extension/src/reader/chat/mcp-menu.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { bindAgentMcpSettings, type AgentMcpSettingsElements } from "../../apps/extension/src/ui/agent-mcp-settings.js";
 

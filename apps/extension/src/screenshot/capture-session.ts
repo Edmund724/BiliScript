@@ -3,7 +3,7 @@ import { base64ToBytes, bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { IMAGE_STREAMING_REJECT_MESSAGE } from "@biliscript/reader/chat/chat-input-images";
 import { IMAGE_MAX_COUNT } from "@biliscript/reader/chat/image-compress";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
-import { focusDetachedWindowHost } from "../reader/detached-window.js";
+import { focusDetachedWindowHost } from "../reader/window/detached.js";
 import { getOpenerDocument, getOpenerWindow, isReaderDetached } from "@biliscript/reader/shared/active-host";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { sendRuntimeMessage } from "../shared/messaging.js";

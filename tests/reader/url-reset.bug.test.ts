@@ -21,24 +21,24 @@ const OTHER_VIDEO_URL = "https://www.bilibili.com/video/BV1test999999/";
 const OTHER_VIDEO_READER_URL = "https://www.bilibili.com/video/BV1test999999/?biliscript_reader=1";
 
 let state: TestState;
-let clipState: typeof import("../../packages/reader/src/core/state.js").clipState;
-let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
+let clipState: typeof import("@biliscript/reader/state/page-state").clipState;
+let transitionReaderShell: typeof import("@biliscript/reader/state/page-state").transitionReaderShell;
 let readerUrl: typeof import("../../apps/extension/src/bilibili/reader-url.js");
 let messageHandler: typeof import("../../apps/extension/src/entry/message-handler.js");
 let videoIdShared: typeof import("../../apps/extension/src/bilibili/video-id-shared.js");
-let readerState: typeof import("../../apps/extension/src/reader/page-state.js");
+let readerState: typeof import("../../apps/extension/src/reader/page-guard.js");
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 
 async function loadModules() {
   setLocationUrl(NORMAL_PAGE_URL);
-  const stateModule = await import("../../packages/reader/src/core/state.js") as typeof import("../../packages/reader/src/core/state.js");
+  const stateModule = await import("@biliscript/reader/state/page-state") as typeof import("@biliscript/reader/state/page-state");
   state = stateModule.state as TestState;
   clipState = stateModule.clipState;
   transitionReaderShell = stateModule.transitionReaderShell;
   readerUrl = await import("../../apps/extension/src/bilibili/reader-url.js");
   messageHandler = await import("../../apps/extension/src/entry/message-handler.js");
   videoIdShared = await import("../../apps/extension/src/bilibili/video-id-shared.js");
-  readerState = await import("../../apps/extension/src/reader/page-state.js");
+  readerState = await import("../../apps/extension/src/reader/page-guard.js");
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }
 

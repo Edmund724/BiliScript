@@ -64,7 +64,7 @@ const legacyFiles = [
 
 const RESIDENT_RT_EXPORTS = [
   {
-    id: "@biliscript/reader/core/state.ts",
+    id: "@biliscript/reader/state/page-state.ts",
     names: [
       "state",
       "clipState",
@@ -193,10 +193,10 @@ const ALL_GROUPS = {
     entries: [
       "ui/ui-renderer.ts",
       "reader/shell.ts",
-      ...(targetPlatform !== "firefox" ? ["reader/side-panel-tab-bridge.ts"] : []),
+      ...(targetPlatform !== "firefox" ? ["reader/window/side-panel-tab-bridge.ts"] : []),
       "reader/presentation.ts",
       "reader/index.ts",
-      "reader/overview-coordinator.ts",
+      "reader/overview/coordinator.ts",
       "@biliscript/reader/ui/confirm-dialog.ts",
       "bilibili/gateway.ts",
       "asr/active-fallback.ts",
@@ -204,7 +204,7 @@ const ALL_GROUPS = {
       "asr/pipeline.ts",
       "asr/fallback.ts",
       "ai/subtitle-translate.ts",
-      "reader/chat-tab.ts",
+      "reader/chat/tab.ts",
       "ai/analysis.ts",
       "ai/explain.ts",
       "ai/completion.ts",
@@ -301,7 +301,7 @@ const videoPipSubtitleTrackFirefoxStubSource = path.join(
   "video-pip-subtitle-track-firefox-stub.ts"
 );
 const firefoxOfflineAsrStubSources = new Set([
-  path.join(extensionRoot, "reader", "offline-asr-banner.ts"),
+  path.join(extensionRoot, "reader", "subtitle", "offline-asr-banner.ts"),
   path.join(extensionRoot, "ui", "offline-asr-model-panel.ts"),
   path.join(extensionRoot, "asr", "offline-model-registry.ts"),
   path.join(extensionRoot, "asr", "offline-model-protocol.ts"),
@@ -667,10 +667,10 @@ function collectDualInstanceSources() {
 const DUAL_INSTANCE_STATEFUL_MARKER = "BILISCRIPT_DUAL_INSTANCE_STATEFUL";
 
 const DUAL_INSTANCE_ALLOWLIST = [
-  { source: "@biliscript/reader/core/state.ts", mutable: true },
+  { source: "@biliscript/reader/state/page-state.ts", mutable: true },
   { source: "reader/lazy-reader.ts", mutable: true },
-  { source: "reader/reader-bus.ts", mutable: true },
-  { source: "reader/page-state.ts", mutable: false },
+  { source: "reader/event-bus.ts", mutable: true },
+  { source: "reader/page-guard.ts", mutable: false },
   { source: "@biliscript/reader/shared/active-host.ts", mutable: true },
   { source: "shared/content-event-bus.ts", mutable: true, chromiumOnly: true },
   { source: "@biliscript/reader/shared/lazy-import.ts", mutable: true },
@@ -888,9 +888,9 @@ function assertFirefoxLivePruned() {
 
 const SCRIPT_BUTTON_FORBIDDEN_INPUTS = [
   "reader/shell.ts",
-  "reader/quote-share-export.ts",
-  "reader/quote-share-modal.ts",
-].flatMap((id) => [id, READER_PACKAGE_PREFIX + id]);
+  READER_PACKAGE_PREFIX + "views/quote-share-export.ts",
+  READER_PACKAGE_PREFIX + "views/quote-share-modal.ts",
+];
 
 const PLAYER_AI_FORBIDDEN_INPUTS = [
   "live/player-interpret.ts",

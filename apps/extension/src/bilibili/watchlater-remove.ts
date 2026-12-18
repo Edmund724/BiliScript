@@ -5,7 +5,7 @@ import {
 } from "@biliscript/core/bilibili/watchlater-api";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { renderPlayerIcon } from "@biliscript/reader/ui/icon-svg";
 import { findNextVideoButton } from "../reader/player-next-video.js";
 import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";

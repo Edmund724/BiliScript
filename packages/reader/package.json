@@ -8,11 +8,11 @@
   ],
   "exports": {
     "./ui/*": "./src/ui/*.ts",
-    "./reader/*": "./src/reader/*.ts",
+    "./views/*": "./src/views/*.ts",
     "./chat/*": "./src/chat/*.ts",
     "./notes/*": "./src/notes/*.ts",
     "./subtitle/*": "./src/subtitle/*.ts",
-    "./core/*": "./src/core/*.ts",
+    "./state/*": "./src/state/*.ts",
     "./shared/*": "./src/shared/*.ts",
     "./styles/*": "./src/styles/*"
   },

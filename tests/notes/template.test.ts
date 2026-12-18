@@ -10,7 +10,7 @@ import {
 } from "@biliscript/core/notes/template";
 import { NOTE_TEMPLATE_VARIABLES_HELP } from "@biliscript/core/notes/template-defaults";
 import { normalizeNoteExportTemplate } from "@biliscript/core/settings/validators";
-import { encodeVideoStorageBvid } from "../../packages/reader/src/shared/site.js";
+import { encodeVideoStorageBvid } from "@biliscript/reader/shared/site";
 import {
   addVideoHighlight,
   loadVideoHighlights,

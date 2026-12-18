@@ -1,4 +1,4 @@
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 import { cleanVideoUrl } from "../bilibili/video-id-shared.js";
 import { findReaderPlayerHost, getRuntimeVideoElement } from "../bilibili/video-probe.js";
@@ -10,7 +10,7 @@ import {
   isReaderDetached,
 } from "@biliscript/reader/shared/active-host";
 import { resolveNodeWindow } from "@biliscript/reader/shared/cross-doc";
-import { ids } from "@biliscript/reader/reader/state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 
 export function createReaderDebugSnapshot(label = "manual") {
   const openerDoc = getOpenerDocument();

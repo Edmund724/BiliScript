@@ -1,4 +1,4 @@
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { resolveNodeDocument, resolveNodeWindow } from "@biliscript/reader/shared/cross-doc";
 import { BILISCRIPT_FONT_MONO, BILISCRIPT_FONT_SANS } from "@biliscript/core/shared/font-tokens";
 

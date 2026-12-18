@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMessages, STATIC_SVG_GUIDANCE_PROMPT } from "@biliscript/core/ai/context";
 import { speechTextFromElement } from "../../apps/extension/src/chat/chat-speech.js";
-import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
-import { appendChatHistory, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
-import { createConversationReplay } from "../../packages/reader/src/chat/replay.js";
+import { createChatStreamRenderer } from "@biliscript/reader/chat/chat-stream-render";
+import { appendChatHistory, resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
+import { createConversationReplay } from "@biliscript/reader/chat/replay";
 import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
 import {
   createMarkdownStreamSession,
@@ -11,7 +11,7 @@ import {
   renderMarkdown,
   SVG_BLOCK_ATTR,
   SVG_SOURCE_SELECTOR
-} from "../../packages/reader/src/ui/markdown.js";
+} from "@biliscript/reader/ui/markdown";
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm, type DetachedRealm } from "../helpers/detached-realm.js";
 
@@ -453,8 +453,8 @@ describe("一键复制、朗读过滤与独立窗口跨文档行为", () => {
 
   it("独立窗口跨 Realm 下使用目标文档创建 SVG 与工具栏，宿主归位时断开观察器防泄漏", async () => {
     realm = createDetachedRealm({ innerHeight: 500 });
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const lazySvg = await import("../../packages/reader/src/ui/lazy-svg.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const lazySvg = await import("@biliscript/reader/ui/lazy-svg");
 
     const disconnectSpy = vi.fn();
     const observeSpy = vi.fn();

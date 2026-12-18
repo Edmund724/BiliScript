@@ -1,6 +1,6 @@
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import { findPlayerHostFromVideo, findPlayerHostWithVideoArea } from "../bilibili/host-adapter.js";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { isVisibleReaderControl } from "@biliscript/reader/shared/dom-utils";
 import { detectActiveSite, getSiteCapabilities, type SiteCapabilities } from "@biliscript/reader/shared/site";
 import { ensurePlayerAiStyles, removePlayerAiStyles } from "../shared/style-injector.js";

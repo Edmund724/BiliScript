@@ -1,5 +1,5 @@
-import { state } from "../core/state.js";
-import { ids } from "../reader/state.js";
+import { state } from "../state/page-state.js";
+import { ids } from "../shared/dom-ids.js";
 import { activeById, isReaderDetached } from "../shared/active-host.js";
 import { READING_HEADER_ICONS } from "./reading-header-icons.js";
 

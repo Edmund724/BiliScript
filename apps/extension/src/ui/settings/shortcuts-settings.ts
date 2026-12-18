@@ -1,5 +1,5 @@
 import type { Settings } from "@biliscript/core/settings/defaults";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import {
   DEFAULT_SHORTCUTS,
   SHORTCUT_ACTION_IDS,

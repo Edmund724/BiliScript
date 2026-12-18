@@ -3,7 +3,7 @@ import { fnv1a32 } from "@biliscript/core/shared/text-primitives";
 import {
   registerSubtitleSessionBoundaryHooks,
   type SubtitleSessionBoundaryHook
-} from "@biliscript/reader/core/state";
+} from "@biliscript/reader/state/page-state";
 import {
   CACHE_FAMILIES,
   CacheWriteError,

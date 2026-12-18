@@ -6,7 +6,7 @@ import { createLiveChatController, type LiveChatControllerDeps } from "../../app
 import { resetActiveLiveSessionForTests } from "../../apps/extension/src/live/offscreen-moss-port.js";
 import type { MossLiveVideoContext } from "../../apps/extension/src/live/moss-live-protocol.js";
 import { createContextLoad } from "../../apps/extension/src/chat/context-load.js";
-import { chatSessionState, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
+import { chatSessionState, resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
 import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
 import type { AiContext } from "@biliscript/core/ai/types";
 import type { ContextFetchOutcome } from "../../apps/extension/src/core/context-assembly.js";

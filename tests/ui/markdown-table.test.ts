@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createMarkdownCommitCursor, renderMarkdown } from "../../packages/reader/src/ui/markdown.js";
-import { enhanceMarkdownTables } from "../../packages/reader/src/ui/markdown-table.js";
+import { createMarkdownCommitCursor, renderMarkdown } from "@biliscript/reader/ui/markdown";
+import { enhanceMarkdownTables } from "@biliscript/reader/ui/markdown-table";
 
 function tableMarkdown(rows: string[]): string {
   return ["| 名称 | 说明 |", "| --- | --- |", ...rows].join("\n");

@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
 import { ASR_PROVIDER_PRESETS, PRESETS } from "@biliscript/core/settings/presets";
+import { moduleIdToAbsPath } from "../../scripts/b2-shared-closure.js";
+import { ALL_GROUPS } from "../../scripts/build-content.js";
 import { shouldEnforceSizeBudget } from "../../scripts/build-guards.js";
 import { deriveFirefoxManifest } from "../../scripts/firefox-manifest.js";
 
@@ -11,21 +13,11 @@ const ROOT = process.cwd();
 const readJson = <T>(rel: string): T => JSON.parse(readFileSync(resolve(ROOT, rel), "utf8")) as T;
 const readText = (rel: string): string => readFileSync(resolve(ROOT, rel), "utf8");
 
-function collectGroupTargetSources(extensionRoot: string, buildContentText: string): Set<string> {
-  const targets = new Set<string>();
-  const start = buildContentText.indexOf("const ALL_GROUPS =");
-  const end = buildContentText.indexOf("const ACTIVE_GROUPS =");
-  const block = buildContentText.slice(start, end);
-  for (const match of block.matchAll(/"([a-z0-9-]+\/[a-z0-9-]+\.ts)"/g)) {
-    targets.add(resolve(extensionRoot, match[1]));
-  }
-  return targets;
-}
-
 async function buildResidentBundleForBudgetTest() {
   const extensionRoot = resolve(ROOT, "apps", "extension", "src");
-  const buildContentText = readText("scripts/build-content.js");
-  const targetSources = collectGroupTargetSources(extensionRoot, buildContentText);
+  const targetSources = new Set(Object.values(ALL_GROUPS).flatMap(group =>
+    group.entries.map(entry => moduleIdToAbsPath(entry, extensionRoot))
+  ));
   const bridgePlugin = {
     name: "test-b2-dynamic-bridge",
     setup(buildApi: {
@@ -40,12 +32,12 @@ async function buildResidentBundleForBudgetTest() {
         cb: (args: { path: string }) => { contents: string; loader: "js" }
       ) => void;
     }) {
-      buildApi.onResolve({ filter: /^\.\.?\// }, (args) => {
+      buildApi.onResolve({ filter: /^(?:\.\.?\/|@biliscript\/)/ }, (args) => {
         if (args.kind !== "dynamic-import") return undefined;
-        const resolved = resolve(args.resolveDir, args.path);
+        const resolved = moduleIdToAbsPath(args.path, args.resolveDir);
         const candidates = resolved.endsWith(".js")
           ? [resolved, `${resolved.slice(0, -3)}.ts`]
-          : [resolved];
+          : [resolved, `${resolved}.ts`];
         const hit = candidates.find((c) => targetSources.has(c));
         return hit ? { path: hit, namespace: "test-b2-remote" } : undefined;
       });
@@ -232,9 +224,8 @@ describe("多站点 Manifest 与多语言文案", () => {
 
 describe("常驻内容包与后台静态隔离守卫及发版预算接线", () => {
   it("message-handler 懒加载 agent-bridge/content，kick-subtitle-fetch 不导入 video-probe / host-selectors", () => {
-    const buildContentText = readText("scripts/build-content.js");
-    expect(buildContentText).toContain('"g-subtitle"');
-    expect(buildContentText).toContain('"agent-bridge/content.ts"');
+    expect(ALL_GROUPS["g-subtitle"]?.entries).toContain("subtitle/fetcher.ts");
+    expect(ALL_GROUPS["g-app"]?.entries).toContain("agent-bridge/content.ts");
 
     const messageHandlerText = readText("apps/extension/src/entry/message-handler.ts");
     expect(messageHandlerText).toContain('import("../agent-bridge/content.js")');

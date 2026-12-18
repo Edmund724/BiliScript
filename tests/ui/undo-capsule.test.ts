@@ -8,7 +8,7 @@ import {
   getPanelUndoController,
   invalidatePanelUndoAction,
   pushPanelUndoAction
-} from "../../packages/reader/src/ui/undo-capsule.js";
+} from "@biliscript/reader/ui/undo-capsule";
 import {
   clearReaderUndoCapsule,
   computeReaderUndoBottomOffsetPx,
@@ -19,12 +19,12 @@ import {
   syncReaderUndoCapsuleHost,
   syncReaderUndoCapsuleLayout
 } from "../../apps/extension/src/reader/undo-controller.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
-import { transitionReaderShell } from "../../packages/reader/src/core/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { transitionReaderShell } from "@biliscript/reader/state/page-state";
 import {
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../../packages/reader/src/shared/active-host.js";
+} from "@biliscript/reader/shared/active-host";
 
 function mockRect(
   el: HTMLElement,

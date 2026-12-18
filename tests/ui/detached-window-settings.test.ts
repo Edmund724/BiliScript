@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 import { DETACHED_WINDOW_BOUNDS_KEY } from "../../apps/extension/src/core/detached-bounds-store.js";
-import * as activeHost from "../../packages/reader/src/shared/active-host.js";
+import * as activeHost from "@biliscript/reader/shared/active-host";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 

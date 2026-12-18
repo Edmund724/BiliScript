@@ -37,8 +37,8 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
 }));
 
 let state: TestState;
-let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
-let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
+let lazyChat: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
+let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
 
 type Sendstub = ReturnType<typeof vi.fn>;
 function stubChromeByType(): void {
@@ -100,9 +100,9 @@ beforeEach(async () => {
   document.documentElement.removeAttribute("data-biliscript-reader-mode");
   document.body.removeAttribute("data-biliscript-reader-mode");
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
-  chatSessionState = (await import("../../packages/reader/src/chat/chat-state.js")).chatSessionState;
-  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
+  chatSessionState = (await import("@biliscript/reader/chat/chat-state")).chatSessionState;
+  lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
   (await import("../../apps/extension/src/ui/ui-renderer.js")).ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
   stubChromeByType();
@@ -197,7 +197,7 @@ describe("URL 变化强刷调度（并回组合根后的 120ms 防抖）", () =>
     state.clip.subtitleBody = [];
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
-    const { ids } = await import("../../packages/reader/src/reader/state.js");
+    const { ids } = await import("@biliscript/reader/shared/dom-ids");
     const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
     const chromeStub = window.chrome as unknown as { runtime: { connect: Sendstub } };

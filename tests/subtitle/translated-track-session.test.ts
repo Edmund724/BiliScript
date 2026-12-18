@@ -19,8 +19,8 @@ function asTrackResult(
 }
 
 let idbStore: SubtitleIdbStore;
-let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
-let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
+let state: (typeof import("@biliscript/reader/state/page-state"))["state"];
+let clipState: (typeof import("@biliscript/reader/state/page-state"))["clipState"];
 let buildTranslationSignature: (typeof import("../../apps/extension/src/subtitle/cache.js"))["buildTranslationSignature"];
 let configureSubtitleCacheStoreForTests: (typeof import("../../apps/extension/src/subtitle/cache.js"))["configureSubtitleCacheStoreForTests"];
 let loadTranslatedSubtitleTrack: (typeof import("../../apps/extension/src/subtitle/cache.js"))["loadTranslatedSubtitleTrack"];
@@ -31,7 +31,7 @@ let resolveTranslatedTrackSource: (typeof import("../../apps/extension/src/subti
 beforeEach(async () => {
   resetModuleState();
   vi.useFakeTimers();
-  const stateMod = await import("../../packages/reader/src/core/state.js");
+  const stateMod = await import("@biliscript/reader/state/page-state");
   const cacheMod = await import("../../apps/extension/src/subtitle/cache.js");
   const idbStoreMod = await import("../../apps/extension/src/subtitle/idb-store.js");
   const sessionMod = await import("../../apps/extension/src/subtitle/translated-track-session.js");
@@ -691,7 +691,7 @@ describe("TranslatedTrackSession deepened interface", () => {
             .mockRejectedValueOnce(new Error("rollback slot write failed"))
         };
       });
-      const freshStateMod = await import("../../packages/reader/src/core/state.js");
+      const freshStateMod = await import("@biliscript/reader/state/page-state");
       const freshCacheMod = await import("../../apps/extension/src/subtitle/cache.js");
       const freshSessionMod = await import("../../apps/extension/src/subtitle/translated-track-session.js");
       const freshLogging = await import("@biliscript/core/shared/logging");

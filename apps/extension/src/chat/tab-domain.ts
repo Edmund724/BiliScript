@@ -28,7 +28,7 @@ import type { ChatNoteToolRequestEvent } from "./protocol.js";
 import { createVideoNotesToolExecutor } from "../notes/video-notes-tool-executor.js";
 import { resolveEffectiveNoteDownloadSubdir } from "../notes/export-actions.js";
 import type { HostPermissionResult, ProviderOriginsProxyResult } from "../core/host-permissions.js";
-import type { ClipState } from "@biliscript/reader/core/state";
+import type { ClipState } from "@biliscript/reader/state/page-state";
 import type { NoteExportTarget, Settings } from "@biliscript/core/settings/defaults";
 import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import {

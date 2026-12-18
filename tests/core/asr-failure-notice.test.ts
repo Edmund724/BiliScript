@@ -14,7 +14,7 @@ import {
   getAsrFailureNotice,
   reasonFromFailureKind
 } from "@biliscript/core/settings/asr-failure-notice";
-import type { NoSubtitleReason } from "../../packages/reader/src/core/state.js";
+import type { NoSubtitleReason } from "@biliscript/reader/state/page-state";
 import type { diffDualInstanceAllowlist } from "../../scripts/build-guards.js";
 
 const COPY_TABLE: Record<string, { cause: string; remedyText: string; remedy: string }> = {
@@ -381,7 +381,7 @@ describe("叶子纪律（结构用例）", () => {
   });
 
   it("未被静态拖进常驻图：新双实例模块必须先入 build-content 白名单", () => {
-    const roots = ["apps/extension/src/entry/content.ts", "packages/reader/src/core/state.ts", "apps/extension/src/subtitle/commit.ts"];
+    const roots = ["apps/extension/src/entry/content.ts", "packages/reader/src/state/page-state.ts", "apps/extension/src/subtitle/commit.ts"];
     for (const root of roots) {
       const source = readModuleSource(`../../${root}`).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
       const importClauses = [...source.matchAll(/(?:^|\n)[ \t]*(?:import|export)\s+([^;]*?)\s*from\s*["'][^"']+["']/g)];

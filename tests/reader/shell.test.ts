@@ -25,12 +25,12 @@ vi.mock("../../apps/extension/src/ai/lazy-player-ai.js", () => ({
 vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: mocks.ensureReaderDomain
 }));
-vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/chat/lazy-tab.js", () => ({
   ensureReaderChatTab: mocks.ensureReaderChatTab,
   isReaderChatTabLoaded: vi.fn(() => false)
 }));
-vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../apps/extension/src/reader/reader-bus.js")>(),
+vi.mock("../../apps/extension/src/reader/event-bus.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../apps/extension/src/reader/event-bus.js")>(),
   requestUiCommand: mocks.requestUiCommand
 }));
 vi.mock("../../apps/extension/src/bilibili/reader-url.js", async (importOriginal) => {
@@ -49,7 +49,7 @@ import {
 } from "../../apps/extension/src/reader/shell.js";
 import { READER_READY_ATTR } from "../../apps/extension/src/reader/presentation-fields.js";
 import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
-import { state, transitionReaderShell } from "../../packages/reader/src/core/state.js";
+import { state, transitionReaderShell } from "@biliscript/reader/state/page-state";
 import { playerAiState } from "../../apps/extension/src/ai/player-ai-state.js";
 import { ensureReaderStyles, removeReaderStyles } from "../../apps/extension/src/shared/style-injector.js";
 

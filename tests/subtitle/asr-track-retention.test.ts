@@ -73,7 +73,7 @@ function toRawTrack(track: { id: string; lan: string; lanDoc: string; subtitleUr
   };
 }
 
-let coreState: typeof import("../../packages/reader/src/core/state.js");
+let coreState: typeof import("@biliscript/reader/state/page-state");
 let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
 let asrTrigger: typeof import("../../apps/extension/src/asr/asr-trigger.js");
 let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
@@ -227,7 +227,7 @@ beforeEach(async () => {
     });
   });
 
-  coreState = await import("../../packages/reader/src/core/state.js");
+  coreState = await import("@biliscript/reader/state/page-state");
   fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
   asrTrigger = await import("../../apps/extension/src/asr/asr-trigger.js");
   cache = await import("../../apps/extension/src/subtitle/cache.js");

@@ -55,7 +55,7 @@ vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
       forceRefresh?: boolean;
     }) => {
       lazy.secondaryCalls.push([url, lang, runId, subtitleId, forceRefresh]);
-      const { clipState } = await import("../../packages/reader/src/core/state.js");
+      const { clipState } = await import("@biliscript/reader/state/page-state");
       clipState.markSecondarySubtitleLoading({ id: subtitleId, url });
       if (lazy.secondaryMode === "pend") {
         return new Promise<void>(() => {});
@@ -75,10 +75,10 @@ vi.mock("../../apps/extension/src/ui/reader-gate.js", () => ({
 }));
 
 let state: TestState;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let shell: typeof import("../../apps/extension/src/reader/index.js");
-let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let readerBus: typeof import("../../apps/extension/src/reader/event-bus.js");
 
 const ASR_TRACK: SubtitleTrack = {
   id: "asr",
@@ -244,12 +244,12 @@ beforeEach(async () => {
   lazy.secondaryBody = EN_BODY;
   storageListenerBase = storageListenerCount();
 
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   shell = await import("../../apps/extension/src/reader/index.js");
   await import("../../apps/extension/src/reader/lifecycle.js");
-  readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+  readerBus = await import("../../apps/extension/src/reader/event-bus.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
 });

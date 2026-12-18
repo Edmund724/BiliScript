@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setLocationUrl, NORMAL_PAGE_URL } from "../setup.js";
 import { mockPlayerRects, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import type { TestState } from "./reader-test-env.js";
 
 type ScriptHost = typeof import("../../apps/extension/src/reader/script-host.js");
@@ -51,7 +51,7 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   window.innerWidth = 1920;
 
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
   mountReaderSkeleton(ids);
 
   scriptHost = await import("../../apps/extension/src/reader/script-host.js");

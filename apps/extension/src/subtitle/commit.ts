@@ -1,5 +1,5 @@
-import { state, clipState } from "@biliscript/reader/core/state";
-import type { NoSubtitleReason, SubtitleBodyItem } from "@biliscript/reader/core/state";
+import { state, clipState } from "@biliscript/reader/state/page-state";
+import type { NoSubtitleReason, SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import { STATUS_LINE_BASE, getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
 import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
 import {
@@ -18,7 +18,7 @@ import { buildSegmentationSignature, saveSegmentedSubtitleTrack } from "./cache.
 import { subtitleSourceKey, trackIdentity } from "@biliscript/core/subtitle/source-key";
 import { refreshHotComments, invalidateDerived } from "./core.js";
 import { slot } from "./slot.js";
-import { notifyReaderPresenter } from "../reader/reader-bus.js";
+import { notifyReaderPresenter } from "../reader/event-bus.js";
 import { publishSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { ensureRunActive } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";

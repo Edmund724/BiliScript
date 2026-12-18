@@ -7,17 +7,17 @@ import {
   toConversationSummaryItem,
   type ChatConversationSummaryItem,
   type OrdinaryConversation
-} from "../../packages/reader/src/chat/conversation-types.js";
+} from "@biliscript/reader/chat/conversation-types";
 
 let createConversationStore: typeof import("../../apps/extension/src/chat/conversation-store.js").createConversationStore;
 let CONVERSATIONS_STORAGE_KEY: typeof import("../../apps/extension/src/chat/conversation-store.js").CONVERSATIONS_STORAGE_KEY;
 let syncSavedConversationsFromStorage: typeof import("../../apps/extension/src/chat/conversation-store.js").syncSavedConversationsFromStorage;
 let saveConversationEntry: typeof import("../../apps/extension/src/chat/conversation-storage.js").saveConversationEntry;
-let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
-let chatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../packages/reader/src/chat/chat-state.js").applyConversationIdentity;
-let applyContextToMain: typeof import("../../packages/reader/src/chat/chat-state.js").applyContextToMain;
-let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
+let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
+let chatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("@biliscript/reader/chat/chat-state").applyConversationIdentity;
+let applyContextToMain: typeof import("@biliscript/reader/chat/chat-state").applyContextToMain;
+let resetChatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").resetChatSessionStateForTests;
 
 function makeSharedStorage() {
   const data = new Map<string, unknown>();
@@ -93,7 +93,7 @@ beforeEach(async () => {
     applyConversationIdentity,
     applyContextToMain,
     resetChatSessionStateForTests
-  } = await import("../../packages/reader/src/chat/chat-state.js"));
+  } = await import("@biliscript/reader/chat/chat-state"));
   resetChatSessionStateForTests();
 });
 

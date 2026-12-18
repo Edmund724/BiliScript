@@ -4,7 +4,7 @@ import { build } from "esbuild";
 await build({
   absWorkingDir: resolve(import.meta.dirname, ".."),
   entryPoints: ["src/core-worker/index.ts"],
-  outfile: "android/app/src/main/assets/biliscript-core.js",
+  outfile: "native/app/src/main/assets/biliscript-core.js",
   bundle: true,
   platform: "neutral",
   format: "iife",

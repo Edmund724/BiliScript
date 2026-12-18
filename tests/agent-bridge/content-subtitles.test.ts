@@ -17,7 +17,7 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
   });
 
   it("subtitleFetchState=loading 持续卡住时在有界超时后退出，不无限轮询", async () => {
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     const { getAgentBridgeSubtitles, WAIT_FOR_SUBTITLES_TIMEOUT_MS } = await import(
       "../../apps/extension/src/agent-bridge/content-subtitles.js"
     );
@@ -36,7 +36,7 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
   });
 
   it("loading 在超时前就绪时立即返回字幕结果", async () => {
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     const { getAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
 
     clipState.setBvid("BV1test000000");
@@ -70,7 +70,7 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
     (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({
       url: `https://www.youtube.com/watch?v=${ytId}`
     });
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     const { getAgentBridgeSubtitles, getAgentBridgeComments } = await import(
       "../../apps/extension/src/agent-bridge/content-subtitles.js"
     );
@@ -114,7 +114,7 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
   });
 
   it("B 站页内按当前轨道区分 native_cc / ai_subtitle / offscreen_asr", async () => {
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     const { getAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
 
     clipState.setSite("bilibili");
@@ -149,7 +149,7 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
     (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({
       url: "https://www.bilibili.com/bangumi/play/ep5001"
     });
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     const { getAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
 
     clipState.setSite("bilibili");

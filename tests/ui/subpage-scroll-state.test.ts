@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { notifyDetachedDocumentCleanup } from "../../packages/reader/src/shared/active-host.js";
-import { bindSubpageScrollState } from "../../packages/reader/src/ui/subpage-scroll-state.js";
+import { notifyDetachedDocumentCleanup } from "@biliscript/reader/shared/active-host";
+import { bindSubpageScrollState } from "@biliscript/reader/ui/subpage-scroll-state";
 
 describe("共享子页滚动状态辅助器（subpage-scroll-state）", () => {
   beforeEach(() => {

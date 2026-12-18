@@ -1,4 +1,4 @@
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { getSettings } from "../core/runtime.js";
 import { ensurePlayerAiStyles } from "../shared/style-injector.js";

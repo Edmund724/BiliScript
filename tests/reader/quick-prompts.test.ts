@@ -17,13 +17,13 @@ vi.mock("../../apps/extension/src/core/provider-http-offscreen.js", () => ({
   offscreenProviderHttp: mocks.offscreenProviderHttp
 }));
 
-let warmUpInitialQuickPrompts: typeof import("../../apps/extension/src/reader/quick-prompts.js").warmUpInitialQuickPrompts;
-let cancelQuickPromptsWarmUp: typeof import("../../apps/extension/src/reader/quick-prompts.js").cancelQuickPromptsWarmUp;
+let warmUpInitialQuickPrompts: typeof import("../../apps/extension/src/reader/chat/quick-prompts.js").warmUpInitialQuickPrompts;
+let cancelQuickPromptsWarmUp: typeof import("../../apps/extension/src/reader/chat/quick-prompts.js").cancelQuickPromptsWarmUp;
 let registerDebugGate: typeof import("@biliscript/core/shared/logging").registerDebugGate;
-let readCachedQuickPrompts: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").readCachedQuickPrompts;
-let writeCachedQuickPrompts: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").writeCachedQuickPrompts;
-let subscribeQuickPromptsChange: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").subscribeQuickPromptsChange;
-let resetQuickPromptCacheForTests: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").resetQuickPromptCacheForTests;
+let readCachedQuickPrompts: typeof import("@biliscript/reader/chat/quick-prompt-cache").readCachedQuickPrompts;
+let writeCachedQuickPrompts: typeof import("@biliscript/reader/chat/quick-prompt-cache").writeCachedQuickPrompts;
+let subscribeQuickPromptsChange: typeof import("@biliscript/reader/chat/quick-prompt-cache").subscribeQuickPromptsChange;
+let resetQuickPromptCacheForTests: typeof import("@biliscript/reader/chat/quick-prompt-cache").resetQuickPromptCacheForTests;
 
 const CONTEXT_KEY = "video:BV1quick00000|1000";
 
@@ -53,8 +53,8 @@ function streamAnswer(text: string, opts: { reasoning?: string } = {}) {
 }
 
 async function importModules() {
-  const warmup = await import("../../apps/extension/src/reader/quick-prompts.js");
-  const cache = await import("../../packages/reader/src/chat/quick-prompt-cache.js");
+  const warmup = await import("../../apps/extension/src/reader/chat/quick-prompts.js");
+  const cache = await import("@biliscript/reader/chat/quick-prompt-cache");
   const logging = await import("@biliscript/core/shared/logging");
   warmUpInitialQuickPrompts = warmup.warmUpInitialQuickPrompts;
   cancelQuickPromptsWarmUp = warmup.cancelQuickPromptsWarmUp;

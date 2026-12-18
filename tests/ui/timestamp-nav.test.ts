@@ -3,7 +3,7 @@ import {
   findDanmakuPreviewAtTime,
   findSubtitlePreviewAtTime,
   linkifyAssistantTimestamps
-} from "../../packages/reader/src/ui/timestamp-nav.js";
+} from "@biliscript/reader/ui/timestamp-nav";
 import type { DanmakuDigest } from "@biliscript/core/shared/video-dto";
 
 function makeDeps() {

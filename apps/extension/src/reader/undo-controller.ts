@@ -17,8 +17,9 @@ import {
   type UndoCapsuleController,
   type UndoInvalidateMatcher
 } from "@biliscript/reader/ui/undo-capsule";
-import { registerDetachedDocumentCleanup } from "./detached-window.js";
-import { ids, isReaderViewOpen } from "@biliscript/reader/reader/state";
+import { registerDetachedDocumentCleanup } from "./window/detached.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { isReaderViewOpen } from "@biliscript/reader/state/page-state";
 
 const MODAL_SEL = '[data-panel-modal-host="1"]:not([data-biliscript-closing="1"]),.confirm-dialog-host,dialog[open]';
 const LAYOUT_ATTRS = ["hidden", "class", "data-biliscript-reader-follow", "data-biliscript-reader-ready", "data-biliscript-closing"];

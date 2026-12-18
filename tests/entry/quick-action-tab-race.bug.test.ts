@@ -12,7 +12,7 @@ vi.mock("../../apps/extension/src/shared/tab-utils.js", () => ({
 vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: vi.fn()
 }));
-vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/chat/lazy-tab.js", () => ({
   ensureReaderChatTab: vi.fn(),
   isReaderChatTabLoaded: vi.fn(() => false)
 }));
@@ -99,13 +99,13 @@ describe("background 半边：player-ai-quick-action 接线冒烟", () => {
 type Modules = {
   dispatch: typeof import("../../apps/extension/src/entry/message-handler.js").dispatchContentScriptMessage;
   ensureReaderDomain: typeof import("../../apps/extension/src/reader/lazy-reader.js").ensureReaderDomain;
-  ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
+  ensureReaderChatTab: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js").ensureReaderChatTab;
   ensureUiReady: typeof import("../../apps/extension/src/ui/lazy-ui.js").ensureUiReady;
   activateScriptTab: typeof import("../../apps/extension/src/reader/script-tab-activation.js").activateScriptTab;
-  isReadingSubtitleBodyVisible: typeof import("../../packages/reader/src/reader/state.js").isReadingSubtitleBodyVisible;
-  state: typeof import("../../packages/reader/src/core/state.js").state;
-  transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
-  ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+  isReadingSubtitleBodyVisible: typeof import("@biliscript/reader/state/tab-state").isReadingSubtitleBodyVisible;
+  state: typeof import("@biliscript/reader/state/page-state").state;
+  transitionReaderShell: typeof import("@biliscript/reader/state/page-state").transitionReaderShell;
+  ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
   uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 };
 
@@ -137,11 +137,12 @@ describe("单命令 reader-enter（带 chat 负载）的进入事务序", () => 
 
     const messageHandler = await import("../../apps/extension/src/entry/message-handler.js");
     const lazyReader = await import("../../apps/extension/src/reader/lazy-reader.js");
-    const lazyChatTab = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+    const lazyChatTab = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
     const lazyUi = await import("../../apps/extension/src/ui/lazy-ui.js");
     const activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
-    const coreState = await import("../../packages/reader/src/core/state.js");
-    const readerState = await import("../../packages/reader/src/reader/state.js");
+    const coreState = await import("@biliscript/reader/state/page-state");
+    const { ids } = await import("@biliscript/reader/shared/dom-ids");
+    const readerState = await import("@biliscript/reader/state/tab-state");
     const uiRenderer = (await import("../../apps/extension/src/ui/ui-renderer.js")) as Modules["uiRenderer"];
 
     m = {
@@ -152,7 +153,7 @@ describe("单命令 reader-enter（带 chat 负载）的进入事务序", () => 
       activateScriptTab: activation.activateScriptTab,
       state: coreState.state,
       transitionReaderShell: coreState.transitionReaderShell,
-      ids: readerState.ids,
+      ids,
       isReadingSubtitleBodyVisible: readerState.isReadingSubtitleBodyVisible,
       uiRenderer
     };

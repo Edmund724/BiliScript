@@ -31,11 +31,11 @@ function readChatPortPayload(value: unknown): ChatPortPayload {
 }
 
 let messageHandler: typeof import("../../apps/extension/src/entry/message-handler.js");
-let coreState: typeof import("../../packages/reader/src/core/state.js");
-let readerState: typeof import("../../packages/reader/src/reader/state.js");
-let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let coreState: typeof import("@biliscript/reader/state/page-state");
+let readerState: typeof import("@biliscript/reader/state/tab-state");
+let readerBus: typeof import("../../apps/extension/src/reader/event-bus.js");
 let readerShell: typeof import("../../apps/extension/src/reader/shell.js");
-let lazyChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let lazyChatTab: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
 let explainIntent: typeof import("../../apps/extension/src/reader/explain-intent.js");
 
 let messageListener: OnMessageListener;
@@ -81,7 +81,7 @@ beforeAll(async () => {
     import("../../apps/extension/src/entry/message-handler.js"),
     import("../../apps/extension/src/reader/shell.js"),
     import("../../apps/extension/src/reader/index.js"),
-    import("../../apps/extension/src/reader/chat-tab.js")
+    import("../../apps/extension/src/reader/chat/tab.js")
   ]);
   document.head.innerHTML = "";
   document.body.innerHTML = "";
@@ -203,11 +203,11 @@ beforeEach(async () => {
     explainIntent,
     messageHandler
   ] = await Promise.all([
-    import("../../packages/reader/src/core/state.js"),
-    import("../../packages/reader/src/reader/state.js"),
-    import("../../apps/extension/src/reader/reader-bus.js"),
+    import("@biliscript/reader/state/page-state"),
+    import("@biliscript/reader/state/tab-state"),
+    import("../../apps/extension/src/reader/event-bus.js"),
     import("../../apps/extension/src/reader/shell.js"),
-    import("../../apps/extension/src/reader/lazy-chat-tab.js"),
+    import("../../apps/extension/src/reader/chat/lazy-tab.js"),
     import("../../apps/extension/src/reader/explain-intent.js"),
     import("../../apps/extension/src/entry/message-handler.js")
   ]);
@@ -258,7 +258,7 @@ describe("reader-enter + chat 负载：打开阅读模式并激活对话 tab（�
     expect(keepOpen).toBe(true);
     expect(await replied).toEqual({ ok: true });
     expect(sendResponse).toHaveBeenCalledWith({ ok: true });
-    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(coreState.isReaderViewOpen()).toBe(true);
     expect(readerState.getReaderActiveScriptTab()).toBe("chat");
     expect(lazyChatTab.isReaderChatTabLoaded()).toBe(true);
     expect(chatPromptsSent).toEqual(["总结"]);
@@ -266,7 +266,7 @@ describe("reader-enter + chat 负载：打开阅读模式并激活对话 tab（�
 
   it("reader 已开：不重复 enterReaderMode，无 prompt 只激活对话 tab（consumeIntent:false）", async () => {
     await readerShell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
-    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(coreState.isReaderViewOpen()).toBe(true);
     expect(readerState.getReaderActiveScriptTab()).toBe("subtitle");
 
     explainIntent.setPendingExplainIntent({
@@ -309,7 +309,7 @@ describe("reader-enter + chat 负载：打开阅读模式并激活对话 tab（�
     holdStyleRead = false;
     pendingStyleCallback?.();
     expect(await replied).toEqual({ ok: true });
-    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(coreState.isReaderViewOpen()).toBe(true);
     expect(chatPromptsSent).toEqual(["总结"]);
   });
 });
@@ -319,7 +319,7 @@ describe("空 readerUrl 兜底：视图未开时用当前地址构造阅读 URL"
     const { replied } = sendMessageAndAwaitReply({ type: "reader-enter", readerUrl: "" });
 
     expect(await replied).toEqual({ ok: true });
-    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(coreState.isReaderViewOpen()).toBe(true);
     expect(location.href).toBe(READER_MODE_URL);
     expect(document.documentElement.getAttribute("data-biliscript-reader-mode")).toBe("1");
     expect(document.body.getAttribute("data-biliscript-reader-mode")).toBe("1");
@@ -335,7 +335,7 @@ describe("空 readerUrl 兜底：视图未开时用当前地址构造阅读 URL"
 
     expect(replaceStateSpy).not.toHaveBeenCalled();
     expect(location.href).toBe(NORMAL_PAGE_URL);
-    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(coreState.isReaderViewOpen()).toBe(true);
   });
 });
 

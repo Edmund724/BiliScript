@@ -5,10 +5,10 @@ import {
   resetSettingsPanelState
 } from "../helpers/reset-settings-panel-state.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "@biliscript/reader/shared/active-host";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { DOWNLOADS_PERMISSION_DENIED_STATUS } from "../../apps/extension/src/ui/settings/setup-flows.js";
-import { state } from "../../packages/reader/src/core/state.js";
+import { state } from "@biliscript/reader/state/page-state";
 
 async function mountPanel(
   overrides: Record<string, (message: Record<string, unknown>) => unknown> = {},

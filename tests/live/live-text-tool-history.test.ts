@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeConversations } from "@biliscript/core/ai/conversation";
-import { resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
+import { resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   LIVE_TEXT_TOOL_TEXT_LIMITS,

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { IMAGE_STREAMING_REJECT_MESSAGE } from "../../packages/reader/src/chat/chat-input-images.js";
+import { IMAGE_STREAMING_REJECT_MESSAGE } from "@biliscript/reader/chat/chat-input-images";
 import { isReaderShellIntact } from "../../apps/extension/src/reader/shell-intact.js";
-import { ids } from "../../packages/reader/src/shared/dom-ids.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import {
   SCREENSHOT_HIDDEN_ATTR,
   SCREENSHOT_MAX_IMAGES_REJECT_MESSAGE,

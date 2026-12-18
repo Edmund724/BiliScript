@@ -7,7 +7,7 @@ import {
   HOST_IPC_ERROR_HINT,
   HOST_PERMISSION_HINT
 } from "../../apps/extension/src/core/host-permissions.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { resetProviderEditorState } from "../helpers/reset-provider-editor-state.js";
 

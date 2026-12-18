@@ -1,4 +1,4 @@
-import { state, type ClipState } from "@biliscript/reader/core/state";
+import { state, type ClipState } from "@biliscript/reader/state/page-state";
 import { extractBvid, extractPageIndex, isPlaylistPage, parseLiveRoomId } from "../bilibili/video-id-shared.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import { formatClock } from "@biliscript/core/shared/clock-text";
@@ -16,7 +16,7 @@ import { projectLiveOverview, type LiveOverviewSource } from "./live-overview-co
 import {
   ensureReaderOverviewSource,
   getReaderOverviewSource
-} from "../reader/live-overview-source.js";
+} from "../reader/overview/live-source.js";
 
 export type LivePlayerCommand = "seek" | "seekBy" | "pause" | "play" | "rate" | "volume";
 

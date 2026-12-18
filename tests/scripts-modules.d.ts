@@ -636,6 +636,10 @@ declare module "*/scripts/check-ts-best-practices.mjs" {
   };
 }
 
+declare module "*/scripts/build-content.js" {
+  export const ALL_GROUPS: Readonly<Record<string, { readonly entries: readonly string[] }>>;
+}
+
 declare module "*/scripts/b2-shared-closure.js" {
   export interface GroupMetafileLike {
     inputs?: Record<

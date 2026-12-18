@@ -1,7 +1,7 @@
 import { installDesktopReaderControls } from "./desktop-controls.js";
-import { bindReaderScrollbars } from "@biliscript/reader/reader/scroll-areas";
+import { bindReaderScrollbars } from "@biliscript/reader/views/scroll-areas";
 import type { DetachedWindowMode } from "@biliscript/core/settings/defaults";
-import { state, uiState } from "@biliscript/reader/core/state";
+import { isReaderViewOpen, state, uiState } from "@biliscript/reader/state/page-state";
 import {
   activeById,
   getActiveReaderDocument,
@@ -32,30 +32,31 @@ import {
   CHAT_DISPLAY_SLIDER_SPECS,
   isChatDisplaySliderAvailable,
   type ChatDisplaySettingKey
-} from "../reader/chat-display-settings.js";
-import { dispatchChatTabOutsideClick } from "../reader/reader-bus.js";
-import { getReaderActiveScriptTab, ids, isReaderViewOpen } from "@biliscript/reader/reader/state";
-import type { ReaderScriptTab } from "@biliscript/reader/reader/state";
+} from "../reader/chat/display-settings.js";
+import { dispatchChatTabOutsideClick } from "../reader/event-bus.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { getReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
+import type { ReaderScriptTab } from "@biliscript/reader/state/tab-state";
 import { openNoteDraftOverlay } from "../reader/script-tab-activation.js";
-import { CHAT_MORE_LABEL_EMPTY_DRAFT } from "../reader/note-draft-header-ui.js";
+import { CHAT_MORE_LABEL_EMPTY_DRAFT } from "../reader/chat/note-draft-header-ui.js";
 import { closeReaderSettingsMode, hasReaderSettingsOverlayOpen, openReaderSettingsMode, stepBackReaderSettings } from "../reader/settings-mode.js";
 import { beginReaderAsrSetupFlow } from "../reader/setup-resume.js";
 import { isReaderScriptTab } from "../reader/script-tab-persistence.js";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { hasDetachedHostState, teardownDetachedViewHost } from "../reader/detached-window.js";
+import { hasDetachedHostState, teardownDetachedViewHost } from "../reader/window/detached.js";
 import { detachReaderShell, exitReaderShell, redockReaderShell } from "../reader/shell.js";
 import { ensureReaderChatStyles, ensureReaderSettingsStyles } from "../shared/style-injector.js";
 import { withReader } from "./reader-gate.js";
-import { reportTabIntent, subscribeUiCommand, type UiSettingsTarget } from "../reader/reader-bus.js";
-import { buildChatTabBodyHtml } from "../reader/chat-template.js";
+import { reportTabIntent, subscribeUiCommand, type UiSettingsTarget } from "../reader/event-bus.js";
+import { buildChatTabBodyHtml } from "../reader/chat/template.js";
 import {
   buildChatBatchMenuItemHtml,
   buildChatBatchPopoverHtml
-} from "@biliscript/reader/reader/chat-batch-ui";
-import { buildReaderTabsHtml } from "@biliscript/reader/reader/tabs";
-import { buildSubtitleTabBodyHtml, bindSubtitleTabEvents } from "../reader/subtitle-tab-ui.js";
+} from "@biliscript/reader/views/chat-batch-ui";
+import { buildReaderTabsHtml } from "@biliscript/reader/views/tabs";
+import { buildSubtitleTabBodyHtml, bindSubtitleTabEvents } from "../reader/subtitle/tab-ui.js";
 import { buildExplainPopHtml, buildExplainCardHostHtml, bindReadingExplainEvents } from "../reader/explain-pop-ui.js";
-import { buildOverviewExportButtonHtml, buildOverviewTabBodyHtml, bindReadingOverviewEvents } from "../reader/overview-ui.js";
+import { buildOverviewExportButtonHtml, buildOverviewTabBodyHtml, bindReadingOverviewEvents } from "../reader/overview/ui.js";
 import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript/reader/ui/segmented-control";
 import {
   cancelAllPanelOverlapTransitions,
@@ -208,7 +209,7 @@ export function buildUiHtml(): string {
   `;
 }
 
-export type { ReaderScriptTab } from "@biliscript/reader/reader/state";
+export type { ReaderScriptTab } from "@biliscript/reader/state/tab-state";
 
 const SCRIPT_TAB_DEFS: Array<{
   name: ReaderScriptTab;
@@ -602,7 +603,7 @@ async function runGenerateVideoNoteShortcut(): Promise<void> {
     }
     const [{ activateScriptTab }, { ensureReaderChatTab }] = await Promise.all([
       import("../reader/script-tab-activation.js"),
-      import("../reader/lazy-chat-tab.js")
+      import("../reader/chat/lazy-tab.js")
     ]);
     await activateScriptTab("chat", { consumeIntent: false });
     const chat = await ensureReaderChatTab();

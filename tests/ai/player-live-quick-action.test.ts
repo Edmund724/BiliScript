@@ -106,7 +106,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
       })
     }));
 
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     state.patchSettings({
       enablePlayerAiQuickAction: true,
       enablePlayerLiveQuickAction: true,
@@ -231,7 +231,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     stopPlayerAiQuickAction();
 
     reconfigureJsdomUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     clipState.setSite("youtube");
     document.body.innerHTML = "";
     const ytHost = document.createElement("div");
@@ -274,7 +274,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     controlWrap.appendChild(controlBottomRight);
     playerContainer.appendChild(controlWrap);
 
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
     const { schedulePlayerControlBarSync, stopPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
 
@@ -308,7 +308,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
 
   it("B 站关闭 enablePlayerAiQuickAction 时不加载悬浮 AI 按钮，控制栏伴看按钮独立挂载可点击且中途切换互不干扰", async () => {
     attachBiliControlBar(playerContainer);
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     const { initPlayerControlBar, disposePlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
 
     state.patchSettings({
@@ -348,7 +348,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
 
   it("YouTube 关闭 AI 按钮或进入阅读壳短暂抑制时，底部实时字幕翻译按钮保留不闪烁；关闭增强字幕开关即刻卸载并停止叠层而不影响侧边栏双语状态", async () => {
     reconfigureJsdomUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     state.clip.setSite("youtube");
     state.patchSettings({
       enablePlayerAiQuickAction: false,
@@ -473,7 +473,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
 
   it("YouTube 侧点击独立字幕按钮打开仿原生菜单，不启动伴看或创建伴看浮窗", async () => {
     reconfigureJsdomUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     state.clip.setSite("youtube");
     const moviePlayer = document.createElement("div");
     moviePlayer.id = "movie_player";
@@ -765,7 +765,7 @@ describe("live/live-companion-session: 独立伴看会话所有权、对话按�
 
     const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     uiRenderer.ensureUiReady({ forceRecreate: true });
-    const chat = await import("../../apps/extension/src/reader/chat-tab.js");
+    const chat = await import("../../apps/extension/src/reader/chat/tab.js");
     await chat.ensureChatTabActivated();
 
     expect(chat.getLiveController()).toBe(controller);
@@ -778,7 +778,7 @@ describe("live/live-companion-session: 独立伴看会话所有权、对话按�
     stopSpy.mockImplementation(async () => {
       capturedControllerDeps?.onStateChange?.("idle");
     });
-    const { requestLiveCompanionStop } = await import("../../apps/extension/src/reader/reader-bus.js");
+    const { requestLiveCompanionStop } = await import("../../apps/extension/src/reader/event-bus.js");
     requestLiveCompanionStop("takeover");
     expect(stopSpy).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => {
@@ -803,8 +803,8 @@ describe("live/live-companion-session: 独立伴看会话所有权、对话按�
   it("控制栏同传按钮跟随真实 CC 字幕状态，且不创建伴看浮窗", async () => {
     const session = await import("../../apps/extension/src/live/live-companion-session.js");
     const interpret = await import("../../apps/extension/src/live/player-interpret.js");
-    const { state } = await import("../../packages/reader/src/core/state.js");
-    const { notifyReaderPresenter } = await import("../../apps/extension/src/reader/reader-bus.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
+    const { notifyReaderPresenter } = await import("../../apps/extension/src/reader/event-bus.js");
     const wrap = document.createElement("div");
     wrap.id = "biliscript-player-interpret-quick-action-wrap";
     const button = document.createElement("button");

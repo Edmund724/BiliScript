@@ -6,8 +6,8 @@ import type { LiveTextToolHistoryEntry } from "@biliscript/core/settings/live-te
 import { parseConversationId } from "@biliscript/core/shared/brand";
 import { createChatInputImages } from "@biliscript/reader/chat/chat-input-images";
 import { chatSessionStateForTests, resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
-import { state, transitionReaderShell } from "@biliscript/reader/core/state";
-import { ids } from "@biliscript/reader/reader/state";
+import { state, transitionReaderShell } from "@biliscript/reader/state/page-state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl, setupEnvironment } from "../setup.js";
 import type {
   SidePanelBridgeContentMessage,
@@ -27,19 +27,19 @@ import {
   handleSidePanelBridgeCaptureScreenshot,
   handleSidePanelBridgeCaptureVideoFrames,
   syncSidePanelTabBridgeOpenState
-} from "../../apps/extension/src/reader/side-panel-tab-bridge.js";
+} from "../../apps/extension/src/reader/window/side-panel-tab-bridge.js";
 import {
   createScreenshotCaptureSession,
   screenshotPayloadToImagePart
 } from "../../apps/extension/src/screenshot/capture-session.js";
-import { createChatLiveBridge } from "../../apps/extension/src/reader/chat-live-bridge.js";
-import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
+import { createChatLiveBridge } from "../../apps/extension/src/reader/chat/live-bridge.js";
+import { createReaderChatLists } from "../../apps/extension/src/reader/chat/lists.js";
 import {
   closeCommandPalette,
   resolveCommandPaletteItems
 } from "../../apps/extension/src/reader/command-palette.js";
 import { createHostPermissionRecovery } from "../../apps/extension/src/reader/host-permission-recovery.js";
-import { createChatMcpMenu, ENABLE_AGENT_BRIDGE_STORAGE_KEY } from "../../apps/extension/src/reader/chat-mcp-menu.js";
+import { createChatMcpMenu, ENABLE_AGENT_BRIDGE_STORAGE_KEY } from "../../apps/extension/src/reader/chat/mcp-menu.js";
 import {
   bindReadingExplainEvents,
   buildExplainPopHtml,
@@ -59,7 +59,7 @@ import {
   setSidePanelOpenForTab,
   syncSidePanelModePreference
 } from "../../apps/extension/src/shared/side-panel-page-state.js";
-import { subscribeUiCommand } from "../../apps/extension/src/reader/reader-bus.js";
+import { subscribeUiCommand } from "../../apps/extension/src/reader/event-bus.js";
 import { resolveNoteKeyframes } from "../../apps/extension/src/notes/keyframes.js";
 import { openLiveCompanionSettings } from "../../apps/extension/src/live/live-companion-session.js";
 
@@ -1013,7 +1013,7 @@ describe("Task 221-B 桌面原生侧边栏高阶跨上下文能力", () => {
       document.body.appendChild(sideRoot);
 
       const { ensureUiReady } = await import("../../apps/extension/src/ui/ui-renderer.js");
-      const freshStateMod = await import("@biliscript/reader/core/state");
+      const freshStateMod = await import("@biliscript/reader/state/page-state");
       const freshShortcutsMod = await import("../../apps/extension/src/shared/shortcuts.js");
       ensureUiReady({ forceRecreate: true });
       freshStateMod.transitionReaderShell("entering");

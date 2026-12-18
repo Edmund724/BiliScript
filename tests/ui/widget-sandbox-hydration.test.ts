@@ -4,22 +4,22 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMessages, INTERACTIVE_WIDGET_GUIDANCE_PROMPT } from "@biliscript/core/ai/context";
 import { speechTextFromElement } from "../../apps/extension/src/chat/chat-speech.js";
-import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
-import { appendChatHistory, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
-import { createConversationReplay } from "../../packages/reader/src/chat/replay.js";
+import { createChatStreamRenderer } from "@biliscript/reader/chat/chat-stream-render";
+import { appendChatHistory, resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
+import { createConversationReplay } from "@biliscript/reader/chat/replay";
 import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
-import { state } from "../../packages/reader/src/core/state.js";
+import { state } from "@biliscript/reader/state/page-state";
 import {
   mountViewInDetachedHost,
   teardownDetachedViewHost
-} from "../../apps/extension/src/reader/detached-window.js";
+} from "../../apps/extension/src/reader/window/detached.js";
 import {
   closeReadingView,
   handleReaderPresenterNotification
 } from "../../apps/extension/src/reader/lifecycle.js";
 import { applyReadingViewPresentation } from "../../apps/extension/src/reader/presentation.js";
 import { jumpReadingTarget } from "../../apps/extension/src/reader/sync.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "@biliscript/reader/shared/active-host";
 import {
   createMarkdownStreamSession,
   hydrateMarkdownContent,
@@ -27,7 +27,7 @@ import {
   SVG_BLOCK_ATTR,
   WIDGET_BLOCK_ATTR,
   WIDGET_SOURCE_SELECTOR
-} from "../../packages/reader/src/ui/markdown.js";
+} from "@biliscript/reader/ui/markdown";
 import {
   parseWidgetSeekSeconds,
   WIDGET_HANDSHAKE_TIMEOUT_MS,

@@ -71,10 +71,10 @@ interface FakePort {
 }
 
 let state: TestState;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
-let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
-let chatState: typeof import("../../packages/reader/src/chat/chat-state.js");
+let lazyChat: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
+let chatState: typeof import("@biliscript/reader/chat/chat-state");
 let settingsMode: typeof import("../../apps/extension/src/reader/settings-mode.js");
 
 const ports: FakePort[] = [];
@@ -214,11 +214,11 @@ function seedReadyContext(overrides?: { bvid?: string; cid?: string }): void {
 
 async function loadAndActivateChat(): Promise<void> {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
-  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
-  chatState = await import("../../packages/reader/src/chat/chat-state.js");
+  lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
+  chatState = await import("@biliscript/reader/chat/chat-state");
   settingsMode = await import("../../apps/extension/src/reader/settings-mode.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
@@ -645,7 +645,7 @@ describe("AI 对话尾轮未授权就地授权与重试闭环 (#92)", () => {
 describe("独立窗口监听迁移、按需卸载、跳过并发与边界分支", () => {
   async function createRuntimeHarness() {
     const [chatStateMod, chatRuntimeMod] = await Promise.all([
-      import("../../packages/reader/src/chat/chat-state.js"),
+      import("@biliscript/reader/chat/chat-state"),
       import("../../apps/extension/src/chat/chat-runtime.js")
     ]);
     const openerDoc = document;

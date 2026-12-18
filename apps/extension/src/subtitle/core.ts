@@ -5,8 +5,8 @@ import {
   type SecondarySubtitleState,
   type State,
   type SubtitleBodyItem
-} from "@biliscript/reader/core/state";
-import { getActiveAsrPreviewSession, getRenderableSubtitleItems } from "@biliscript/reader/core/reader-transcribing";
+} from "@biliscript/reader/state/page-state";
+import { getActiveAsrPreviewSession, getRenderableSubtitleItems } from "@biliscript/reader/state/transcribing";
 import type { Settings } from "@biliscript/core/settings/defaults";
 import { getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
 import { detectActiveSite, getSiteCapabilities, type SiteId } from "@biliscript/reader/shared/site";

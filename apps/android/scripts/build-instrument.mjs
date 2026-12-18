@@ -7,6 +7,6 @@ const result = spawnSync(windows ? "cmd.exe" : "./gradlew", [
   "-Pkotlin.compiler.execution.strategy=in-process",
   ":app:assembleDebug",
   ":app:assembleDebugAndroidTest"
-], { cwd: new URL("../android/", import.meta.url), stdio: "inherit" });
+], { cwd: new URL("../native/", import.meta.url), stdio: "inherit" });
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;

@@ -34,7 +34,7 @@ import {
 } from "../ai/subtitle-context.js";
 import type { TranslateSubtitleTrackResult } from "../ai/subtitle-translate.js";
 import type { SubtitleTranslateProviderResolution } from "../ai/subtitle-translate-config.js";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import {
   buildTranslationSignature,
   flushSubtitleCache,

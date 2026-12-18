@@ -18,7 +18,7 @@ vi.mock("../../apps/extension/src/ui/lazy-ui.js", () => ({
 vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: domainMocks.ensureReaderDomain
 }));
-vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/chat/lazy-tab.js", () => ({
   ensureReaderChatTab: domainMocks.ensureReaderChatTab,
   isReaderChatTabLoaded: domainMocks.isReaderChatTabLoaded
 }));
@@ -28,21 +28,18 @@ import {
   isReaderViewOpen,
   state,
   transitionReaderShell
-} from "../../packages/reader/src/core/state.js";
-import {
-  getReaderActiveScriptTab,
-  ids,
-  setReaderActiveScriptTab
-} from "../../packages/reader/src/reader/state.js";
+} from "@biliscript/reader/state/page-state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { getReaderActiveScriptTab, setReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
 import {
   isReaderDetached,
   resetActiveReaderHost
-} from "../../packages/reader/src/shared/active-host.js";
+} from "@biliscript/reader/shared/active-host";
 import { isAutoOpenSuppressedForUrl } from "../../apps/extension/src/reader/auto-open-suppression.js";
 import {
   mountViewInDetachedHost,
   openDetachedWindowHost
-} from "../../apps/extension/src/reader/detached-window.js";
+} from "../../apps/extension/src/reader/window/detached.js";
 import {
   applyReaderMigrationSnapshot,
   captureReaderMigrationSnapshot,
@@ -50,7 +47,7 @@ import {
   migrationDraftImageToImagePart,
   registerChatMigrationHooks,
   registerSettingsMigrationHooks
-} from "../../apps/extension/src/reader/side-panel-migration.js";
+} from "../../apps/extension/src/reader/window/side-panel-migration.js";
 import {
   closeReaderSettingsMode,
   openReaderSettingsMode
@@ -748,8 +745,8 @@ describe("反向即时迁移：浏览器原生侧边栏 -> 页内覆盖面板", 
     await saveConversationEntry(convTarget, { maxCount: 0 });
 
     const realChatTab = await vi.importActual<
-      typeof import("../../apps/extension/src/reader/chat-tab.js")
-    >("../../apps/extension/src/reader/chat-tab.js");
+      typeof import("../../apps/extension/src/reader/chat/tab.js")
+    >("../../apps/extension/src/reader/chat/tab.js");
     domainMocks.ensureReaderChatTab.mockResolvedValue(realChatTab);
 
     const snapshot: SidePanelMigrationSnapshot = {

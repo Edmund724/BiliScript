@@ -1,4 +1,4 @@
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { avToBvid, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 import { detectSiteFromUrl } from "@biliscript/reader/shared/site";
 

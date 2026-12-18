@@ -8,7 +8,7 @@ import {
   thinkingViewOf,
   type ThinkingPickerEntry,
   type ThinkingPickerInput
-} from "../../packages/reader/src/chat/thinking-picker.js";
+} from "@biliscript/reader/chat/thinking-picker";
 import {
   AI_THINKING_LEVELS,
   resolveThinkingAdjustment,

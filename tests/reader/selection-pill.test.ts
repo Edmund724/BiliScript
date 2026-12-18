@@ -8,8 +8,8 @@ import {
   formatSelectionTimestampCopy,
   unbindReadingExplainEvents
 } from "../../apps/extension/src/reader/explain-pop-ui.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
-import { clipState } from "../../packages/reader/src/core/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { clipState } from "@biliscript/reader/state/page-state";
 import {
   addVideoHighlight,
   loadVideoHighlights,
@@ -20,7 +20,7 @@ import {
   refreshSubtitleHighlightsFromStore,
   removeSubtitleItemHighlight,
   resetSubtitleHighlightsUiForTests
-} from "../../apps/extension/src/reader/subtitle-highlights-ui.js";
+} from "../../apps/extension/src/reader/subtitle/highlights-ui.js";
 import { resolveActiveSubtitleStore } from "../../apps/extension/src/subtitle/store-client.js";
 
 const readerMocks = vi.hoisted(() => ({

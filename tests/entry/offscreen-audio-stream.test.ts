@@ -8,7 +8,7 @@ import { ASR_DOWNLOAD_LIMIT_MESSAGE, MAX_AUDIO_BYTES } from "../../apps/extensio
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixture = new Uint8Array(
-  readFileSync(join(__dirname, "../asr/fixtures", "fmp4-audio-sample.bin"))
+  readFileSync(join(__dirname, "../fixtures/asr", "fmp4-audio-sample.bin"))
 );
 const asc = parseAudioSpecificConfig(fixture) || {};
 

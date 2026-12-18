@@ -687,7 +687,7 @@ async function runTests(adb, transport, options, signal) {
   }
 
   const scriptDir = dirname(fileURLToPath(import.meta.url));
-  const apkRoot = resolve(scriptDir, "..", "android", "app", "build", "outputs", "apk");
+  const apkRoot = resolve(scriptDir, "..", "native", "app", "build", "outputs", "apk");
   if (options.install) {
     const apks = [
       join(apkRoot, "debug", "app-debug.apk"),

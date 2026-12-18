@@ -59,11 +59,11 @@ vi.mock("../../apps/extension/src/subtitle/fetcher.js", () => ({
 }));
 
 let state: TestState;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
-let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let lazyChat: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
 let contentEventBus: typeof import("../../apps/extension/src/shared/content-event-bus.js").contentEventBus;
-let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let readerBus: typeof import("../../apps/extension/src/reader/event-bus.js");
 let conversationStorage: typeof import("../../apps/extension/src/chat/conversation-storage.js");
 let storeClient: typeof import("../../apps/extension/src/subtitle/store-client.js");
 let idbStore: SubtitleIdbStore;
@@ -234,12 +234,12 @@ beforeEach(async () => {
   storeClient = await import("../../apps/extension/src/subtitle/store-client.js");
   storeClient.configureSubtitleCacheStoreForTests(idbStore);
   conversationStorage = await import("../../apps/extension/src/chat/conversation-storage.js");
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
-  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
   contentEventBus = (await import("../../apps/extension/src/shared/content-event-bus.js")).contentEventBus;
-  readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+  readerBus = await import("../../apps/extension/src/reader/event-bus.js");
 
   state.settings.playerAiQuickPrompt = "全局默认一键总结词";
   state.settings.summaryIncludeDanmaku = true;
@@ -348,7 +348,7 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
       "../../apps/extension/src/shared/side-panel-runtime-hooks.js"
     );
     const { captureReaderMigrationSnapshot } = await import(
-      "../../apps/extension/src/reader/side-panel-migration.js"
+      "../../apps/extension/src/reader/window/side-panel-migration.js"
     );
     document.documentElement.dataset.biliscriptSidePanel = "1";
     const originalHiddenDesc = Object.getOwnPropertyDescriptor(document, "hidden");

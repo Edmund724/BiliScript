@@ -88,7 +88,7 @@ describe("player-ai 快路径与惰性装载解耦", () => {
     const { loadPlayerAi } = await import("../../apps/extension/src/ai/lazy-player-ai.js");
     await loadPlayerAi();
     await flushMicrotasks();
-    const state = (await import("../../packages/reader/src/core/state.js")).state;
+    const state = (await import("@biliscript/reader/state/page-state")).state;
     await getPlayerAiState();
 
     expect(state.settings.enablePlayerAiQuickAction).toBe(true);
@@ -114,7 +114,7 @@ describe("player-ai 快路径与惰性装载解耦", () => {
 
     await loadPlayerAi();
     await flushMicrotasks(40);
-    const state = (await import("../../packages/reader/src/core/state.js")).state;
+    const state = (await import("@biliscript/reader/state/page-state")).state;
     await getPlayerAiState();
 
     expect(state.settings.enablePlayerAiQuickAction).toBe(true);

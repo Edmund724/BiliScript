@@ -117,7 +117,7 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
     const { injectScriptButton } = await import("../../apps/extension/src/ui/script-button.js");
     const { startPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
     const { startPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
 
     state.clip.setSite("youtube");
     state.settings.enablePlayerAiQuickAction = true;
@@ -163,7 +163,7 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
     storageSetSpy.mockClear();
     storageLocalSetSpy.mockClear();
 
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     const {
       createInterpretSubtitleOverlay,
       getShortsOverlaySessionEnabled,
@@ -214,7 +214,7 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
 
   it("Shorts 字幕会话切换目标语言/显示模式仅在会话内生效，不改写 state.settings 与 chrome.storage", async () => {
     mountMultiReelShortsDom();
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     const { createInterpretSessionController } = await import(
       "../../apps/extension/src/live/interpret-session-controller.js"
     );
@@ -247,8 +247,8 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
 
   it("Shorts 单曲循环从片尾回跳至 0s 时平滑回滚字幕高亮至首条且不重置片段状态", async () => {
     const { activeVideo } = mountMultiReelShortsDom();
-    const { state, transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
-    const { ids } = await import("../../packages/reader/src/reader/state.js");
+    const { state, transitionReaderShell } = await import("@biliscript/reader/state/page-state");
+    const { ids } = await import("@biliscript/reader/shared/dom-ids");
     const { bindReadingViewVideo } = await import("../../apps/extension/src/reader/video-bind.js");
     const { syncReadingViewPlayback } = await import("../../apps/extension/src/reader/sync.js");
 
@@ -291,7 +291,7 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
 
   it("Shorts 笔记导出页头保留 /shorts/<id> 原始链接，正文时间戳深链规范化为 /watch?v=<id>&t=<sec>s", async () => {
     setTestUrl(SHORTS_SHARED_URL);
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const { renderCurrentVideoNote } = await import("../../apps/extension/src/notes/export-actions.js");
 

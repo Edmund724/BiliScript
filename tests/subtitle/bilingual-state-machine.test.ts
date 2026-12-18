@@ -177,8 +177,8 @@ describe("1. 语种族归一化、轨道分类器与目标语言防自翻", () =
 
 describe("2. 矩阵场景 1：仅有单条 en-US CC", () => {
   it("双语开关可用，默认目标语言 zh-CN，走 CC 流式翻译且缓存键独立、不篡改 CC 主轨身份", async () => {
-    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
-    const tabUi = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+    const { state, clipState } = await import("@biliscript/reader/state/page-state");
+    const tabUi = await import("../../apps/extension/src/reader/subtitle/tab-ui.js");
     const subtitleAsr = await import("../../apps/extension/src/subtitle/asr-translation.js");
     const cache = await import("../../apps/extension/src/subtitle/cache.js");
 
@@ -223,8 +223,8 @@ describe("2. 矩阵场景 1：仅有单条 en-US CC", () => {
 
 describe("3. 矩阵场景 2：仅有单条 zh-CN CC 或 zh-Hans + zh-Hant 繁简双轨", () => {
   it("默认零 LLM 请求且不接管原生播放器字幕；繁简双轨严禁假双语配对，手动开双语候选不含中文且默认切为 en-US", async () => {
-    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
-    const secondary = await import("../../apps/extension/src/reader/secondary-subtitle.js");
+    const { state, clipState } = await import("@biliscript/reader/state/page-state");
+    const secondary = await import("../../apps/extension/src/reader/subtitle/secondary-track.js");
     const interpret = await import("../../apps/extension/src/live/player-interpret.js");
     const { isMonolingualNativeTracks, resolveTargetLangBcp47 } = await import("@biliscript/core/subtitle/selection");
 
@@ -261,9 +261,9 @@ describe("3. 矩阵场景 2：仅有单条 zh-CN CC 或 zh-Hans + zh-Hant 繁简
 
 describe("4. 矩阵场景 3（场景 A）：同时有人工 en-US + 人工 zh-CN", () => {
   it("开启双语默认零 LLM 请求直接配对原生双轨，面板与播放器统一通过时间交集对齐错位句", async () => {
-    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
+    const { state, clipState } = await import("@biliscript/reader/state/page-state");
     const { acceptSubtitle, acceptSecondarySubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
-    const { secondaryContentFor } = await import("../../packages/reader/src/subtitle/alignment.js");
+    const { secondaryContentFor } = await import("@biliscript/reader/subtitle/alignment");
     const { createInterpretSessionController } = await import(
       "../../apps/extension/src/live/interpret-session-controller.js"
     );
@@ -324,7 +324,7 @@ describe("4. 矩阵场景 3（场景 A）：同时有人工 en-US + 人工 zh-CN
 
 describe("5. 矩阵场景 4（场景 C）：同时有人工 en-US + 机器 ai-zh", () => {
   it("混源标注（B 站 AI），一键切至基于 en-US 源轨的 AI 精翻并切换主轨、生成独立缓存键", async () => {
-    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
+    const { state, clipState } = await import("@biliscript/reader/state/page-state");
     const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
     const { formatSubtitleTrackOptionLabel, shouldMarkAiSubtitleTracks } = await import(
       "@biliscript/core/subtitle/labels"
@@ -418,11 +418,11 @@ describe("5. 矩阵场景 4（场景 C）：同时有人工 en-US + 机器 ai-zh
 
 describe("6. 双层互斥接管与 bilingualDisplayOrder 三端语序统一", () => {
   it("开启叠层挂接管属性、关闭立即恢复；original-first 与 translation-first 同步控制浮层、面板与导出", async () => {
-    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
+    const { state, clipState } = await import("@biliscript/reader/state/page-state");
     const core = await import("../../apps/extension/src/subtitle/core.js");
-    const { buildReadingSubtitleItemHtml } = await import("../../packages/reader/src/reader/batched-render.js");
+    const { buildReadingSubtitleItemHtml } = await import("@biliscript/reader/views/batched-render");
     const { getMainLineText, replaceMainLineContent } = await import(
-      "../../packages/reader/src/reader/subtitle-item-dom.js"
+      "@biliscript/reader/views/subtitle-item-dom"
     );
     const {
       createInterpretSubtitleOverlay,

@@ -6,7 +6,7 @@ const WATCHLATER_V1_URL = "https://www.bilibili.com/list/watchlater?bvid=BV17x41
 const WATCHLATER_V2_URL = "https://www.bilibili.com/list/watchlater?bvid=BV1oi4y1x7j3&oid=540580868";
 const MEDIALIST_WATCHLATER_URL = "https://www.bilibili.com/medialist/play/watchlater?oid=170001";
 
-type StateModule = typeof import("@biliscript/reader/core/state");
+type StateModule = typeof import("@biliscript/reader/state/page-state");
 type WatchLaterRemoveModule = typeof import("../../apps/extension/src/bilibili/watchlater-remove.js");
 type WatchLaterRouteSyncModule = typeof import("../../apps/extension/src/entry/watchlater-route-sync.js");
 
@@ -119,7 +119,7 @@ describe("B 站稍后再看播放器右侧移除当前视频快捷按钮", () =>
     vi.useFakeTimers();
     setFullscreenElement(null);
     document.cookie = "bili_jct=test_csrf_token; path=/";
-    stateMod = await import("@biliscript/reader/core/state");
+    stateMod = await import("@biliscript/reader/state/page-state");
     removeMod = await import("../../apps/extension/src/bilibili/watchlater-remove.js");
     routeSyncMod = await import("../../apps/extension/src/entry/watchlater-route-sync.js");
   });

@@ -1,15 +1,15 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
-import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
+import type { SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import type { AiProvider, ChapterItem } from "@biliscript/core/ai/types";
-import { ids } from "../../packages/reader/src/reader/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import {
   createOverviewCoordinator,
   type CreateOverviewCoordinatorDeps,
   type ReaderOverviewCoordinator,
   type ReaderOverviewPhase,
   type ReaderOverviewSnapshot
-} from "../../apps/extension/src/reader/overview-coordinator.js";
+} from "../../apps/extension/src/reader/overview/coordinator.js";
 
 function expectSnapshotPhase<P extends ReaderOverviewPhase>(
   snapshot: ReaderOverviewSnapshot,

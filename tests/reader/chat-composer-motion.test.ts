@@ -1,22 +1,22 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChatInputTextAttachments } from "../../packages/reader/src/chat/chat-input-attachments.js";
-import { createChatInputImages } from "../../packages/reader/src/chat/chat-input-images.js";
-import type { CompressedImage } from "../../packages/reader/src/chat/image-compress.js";
+import { createChatInputTextAttachments } from "@biliscript/reader/chat/chat-input-attachments";
+import { createChatInputImages } from "@biliscript/reader/chat/chat-input-images";
+import type { CompressedImage } from "@biliscript/reader/chat/image-compress";
 import type { AtMentionItem } from "../../apps/extension/src/chat/at-mentions.js";
-import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat-at-mentions-ui.js";
+import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat/at-mentions-ui.js";
 import {
   EDITOR_SHRINK_DURATION_MS,
   createReaderChatComposer
-} from "../../packages/reader/src/reader/chat-tab-composer.js";
-import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+} from "@biliscript/reader/views/chat-tab-composer";
+import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat/template.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import {
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../../packages/reader/src/shared/active-host.js";
-import { cancelComposerStripMotion } from "../../packages/reader/src/ui/composer-strip-motion.js";
+} from "@biliscript/reader/shared/active-host";
+import { cancelComposerStripMotion } from "@biliscript/reader/ui/composer-strip-motion";
 
 interface FakeAnimationCall {
   el: Element;

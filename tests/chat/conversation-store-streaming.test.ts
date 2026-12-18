@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import type { ChatSessionState } from "../../packages/reader/src/chat/chat-state.js";
-import type { OrdinaryConversation } from "../../packages/reader/src/chat/conversation-types.js";
+import type { ChatSessionState } from "@biliscript/reader/chat/chat-state";
+import type { OrdinaryConversation } from "@biliscript/reader/chat/conversation-types";
 import type { CreateConversationStoreDeps } from "../../apps/extension/src/chat/conversation-store.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
@@ -12,10 +12,10 @@ import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol
 let createConversationStore: typeof import("../../apps/extension/src/chat/conversation-store.js").createConversationStore;
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
 let chatSessionState: ChatSessionState;
-let chatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../packages/reader/src/chat/chat-state.js").applyConversationIdentity;
-let setSavedConversations: typeof import("../../packages/reader/src/chat/chat-state.js").setSavedConversations;
-let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
+let chatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("@biliscript/reader/chat/chat-state").applyConversationIdentity;
+let setSavedConversations: typeof import("@biliscript/reader/chat/chat-state").setSavedConversations;
+let resetChatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").resetChatSessionStateForTests;
 
 const URL_A = "https://www.bilibili.com/video/BV1abc";
 
@@ -121,7 +121,7 @@ beforeEach(async () => {
     applyConversationIdentity,
     setSavedConversations,
     resetChatSessionStateForTests
-  } = await import("../../packages/reader/src/chat/chat-state.js"));
+  } = await import("@biliscript/reader/chat/chat-state"));
   resetChatSessionStateForTests();
 });
 

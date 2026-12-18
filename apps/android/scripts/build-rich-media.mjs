@@ -7,7 +7,7 @@ import { build } from "esbuild";
 
 const androidRoot = resolve(import.meta.dirname, "..");
 const repoRoot = resolve(androidRoot, "..", "..");
-const outdir = resolve(androidRoot, "android", "app", "src", "main", "assets", "rich-media");
+const outdir = resolve(androidRoot, "native", "app", "src", "main", "assets", "rich-media");
 const slimMermaidEntry = resolve(repoRoot, "node_modules", "mermaid", "dist", "mermaid.biliscript.mjs");
 const vendorMermaidSlimScript = resolve(repoRoot, "scripts", "vendor-mermaid-slim.mjs");
 const mermaidRenderSource = resolve(repoRoot, "packages", "reader", "src", "ui", "mermaid-render.ts");

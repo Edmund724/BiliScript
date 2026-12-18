@@ -24,7 +24,7 @@ import {
   isYoutubeWatchPage,
   normalizeSiteId,
   resolveVideoStorageKey
-} from "../../packages/reader/src/shared/site.js";
+} from "@biliscript/reader/shared/site";
 import {
   buildCanonicalVideoUrl,
   buildReaderModeUrl,
@@ -267,9 +267,9 @@ describe("不含 _ 与 : 的双射存储键编码", () => {
 describe("core/state 原位 site 字段与双实例共享", () => {
   it("state.clip.site 默认由 detectActiveSite() 初始化并跨实例同步", async () => {
     setCrossOriginLocation(YT_WATCH_URL);
-    const resident = await import("../../packages/reader/src/core/state.js");
+    const resident = await import("@biliscript/reader/state/page-state");
     vi.resetModules();
-    const lazy = await import("../../packages/reader/src/core/state.js");
+    const lazy = await import("@biliscript/reader/state/page-state");
 
     expect(resident.state.clip.site).toBe("youtube");
     expect(lazy.state.clip.site).toBe("youtube");

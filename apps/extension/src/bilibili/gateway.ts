@@ -1,5 +1,5 @@
 import { decodeBiliEpisodeStorageKey } from "@biliscript/reader/shared/site";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { getRuntimeVideoElement } from "./video-probe.js";
 import { contentFetchJson } from "./content-transport.js";
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";

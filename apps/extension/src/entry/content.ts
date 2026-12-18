@@ -1,4 +1,4 @@
-import { state, clipState, getReaderShellState, transitionReaderShell } from "@biliscript/reader/core/state";
+import { state, clipState, getReaderShellState, transitionReaderShell } from "@biliscript/reader/state/page-state";
 import { BILISCRIPT_VERSION, DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import {
   detectActiveSite,
@@ -33,7 +33,7 @@ import {
   clearReaderModePageState,
   bindNormalPageStateGuard,
   consumeReaderReloadRestoreState
-} from "../reader/page-state.js";
+} from "../reader/page-guard.js";
 import { isAutoOpenSuppressedForUrl } from "../reader/auto-open-suppression.js";
 import {
   hydrateReaderStateFromSettings,
@@ -42,7 +42,7 @@ import {
 } from "../reader/lazy-reader-presentation.js";
 import { ensureReaderDomain } from "../reader/lazy-reader.js";
 
-import { registerContentCapabilities } from "../reader/reader-bus.js";
+import { registerContentCapabilities } from "../reader/event-bus.js";
 
 import { bindRuntimeEvents, bindUrlChangeHandler, startSubtitlePrefetch } from "./message-handler.js";
 import {

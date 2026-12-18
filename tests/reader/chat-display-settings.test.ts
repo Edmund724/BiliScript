@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { state } from "../../packages/reader/src/core/state.js";
+import { state } from "@biliscript/reader/state/page-state";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,
   applyChatDisplaySettings,
@@ -13,7 +13,7 @@ import {
   watchChatDisplaySettings,
   type ChatDisplaySettingKey,
   type ChatDisplaySliderSlots
-} from "../../apps/extension/src/reader/chat-display-settings.js";
+} from "../../apps/extension/src/reader/chat/display-settings.js";
 
 function mountSliderSurface(): { root: HTMLElement; slots: ChatDisplaySliderSlots } {
   const root = document.createElement("div");
@@ -41,7 +41,7 @@ function mountSliderSurface(): { root: HTMLElement; slots: ChatDisplaySliderSlot
   return { root, slots };
 }
 
-describe("reader/chat-display-settings 接口行为", () => {
+describe("reader/chat/display-settings 接口行为", () => {
   beforeEach(() => {
     resetModuleState();
     document.body.innerHTML = '<div id="biliscript-reading-view"></div>';

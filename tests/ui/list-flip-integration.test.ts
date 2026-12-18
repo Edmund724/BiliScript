@@ -9,32 +9,32 @@ import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
 } from "../../apps/extension/src/subtitle/store-client.js";
-import { clipState } from "../../packages/reader/src/core/state.js";
-import { getSpringLinearPreset } from "../../packages/reader/src/ui/spring-motion.js";
+import { clipState } from "@biliscript/reader/state/page-state";
+import { getSpringLinearPreset } from "@biliscript/reader/ui/spring-motion";
 import {
   animateFlipExit,
   cancelFlipExitGhosts,
   captureKeyedFlipSnapshot,
   hasActiveFlipAnimation
-} from "../../packages/reader/src/ui/flip-motion.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
-import { wireProviderRowDrag } from "../../packages/reader/src/ui/provider-row-drag.js";
-import { createProviderRow } from "../../packages/reader/src/ui/provider-row.js";
-import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
+} from "@biliscript/reader/ui/flip-motion";
+import { resetActiveReaderHost, setActiveReaderHost } from "@biliscript/reader/shared/active-host";
+import { wireProviderRowDrag } from "@biliscript/reader/ui/provider-row-drag";
+import { createProviderRow } from "@biliscript/reader/ui/provider-row";
+import { createReaderChatLists } from "../../apps/extension/src/reader/chat/lists.js";
 import {
   chatSessionState,
   resetChatSessionStateForTests,
   setSavedConversations
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import {
   addSubtitleItemHighlight,
   refreshSubtitleHighlightsFromStore,
   removeSubtitleItemHighlight,
   resetSubtitleHighlightsUiForTests
-} from "../../apps/extension/src/reader/subtitle-highlights-ui.js";
+} from "../../apps/extension/src/reader/subtitle/highlights-ui.js";
 import { resetHighlightMemoryStoreForTests } from "../../apps/extension/src/notes/highlights-store.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
-import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat/note-draft-drawer.js";
 import { saveVideoNoteDraft, type VideoNoteDraftTarget } from "../../apps/extension/src/notes/note-draft-store.js";
 
 interface FakeAnimation {

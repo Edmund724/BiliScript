@@ -41,8 +41,8 @@ import {
 } from "@biliscript/core/ai/subtitle-context";
 import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import { isSameVideoRef, parseVideoRef } from "@biliscript/core/shared/video-ref";
-import { state } from "@biliscript/reader/core/state";
-import { getReaderOverviewSource } from "../reader/live-overview-source.js";
+import { state } from "@biliscript/reader/state/page-state";
+import { getReaderOverviewSource } from "../reader/overview/live-source.js";
 import {
   readCachedClipL1Index,
   readCachedClipOverviewArtifacts

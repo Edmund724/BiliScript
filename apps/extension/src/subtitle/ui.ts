@@ -4,9 +4,9 @@ import { writeActiveClipboardText } from "@biliscript/reader/shared/cross-doc";
 import { buildSubtitleDownload } from "@biliscript/reader/subtitle/download";
 import { getSettings } from "../core/runtime.js";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { normalizeDownloadFormat } from "@biliscript/core/settings/validators";
-import { notifyReaderPresenter } from "../reader/reader-bus.js";
+import { notifyReaderPresenter } from "../reader/event-bus.js";
 import { resolveTimelineExportSubtitleBody } from "./core.js";
 import { resegmentCurrentSubtitles } from "./commit.js";
 import {

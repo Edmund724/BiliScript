@@ -110,7 +110,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   const { syncSidePanelTabBridgeOpenState } = await import(
-    "../../apps/extension/src/reader/side-panel-tab-bridge.js"
+    "../../apps/extension/src/reader/window/side-panel-tab-bridge.js"
   );
   syncSidePanelTabBridgeOpenState(false);
   document.body.innerHTML = "";
@@ -124,7 +124,7 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
     video.currentTime = 42.5;
     video.playbackRate = 1.25;
 
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     clipState.setSite("bilibili");
     clipState.setBvid("BV1test000000");
     clipState.setAid("123456");
@@ -144,7 +144,7 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
     };
 
     const { collectSidePanelTabContext } = await import(
-      "../../apps/extension/src/reader/side-panel-tab-bridge.js"
+      "../../apps/extension/src/reader/window/side-panel-tab-bridge.js"
     );
     const context = collectSidePanelTabContext();
 
@@ -170,7 +170,7 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
   it("播放器控制支持 seek、setPlaybackRate、togglePlay 与单句循环低延迟回跳", async () => {
     const video = createFakeVideo(120);
     const { handleSidePanelBridgePlayerCommand } = await import(
-      "../../apps/extension/src/reader/side-panel-tab-bridge.js"
+      "../../apps/extension/src/reader/window/side-panel-tab-bridge.js"
     );
 
     const seekResp = await handleSidePanelBridgePlayerCommand({
@@ -213,12 +213,12 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
   });
 
   it("同步播放器字幕轨会更新 clipState 并通知播放器增强字幕监听方", async () => {
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     const { subscribeReaderPresenter } = await import(
-      "../../apps/extension/src/reader/reader-bus.js"
+      "../../apps/extension/src/reader/event-bus.js"
     );
     const { handleSidePanelBridgeSyncPlayerSubtitles } = await import(
-      "../../apps/extension/src/reader/side-panel-tab-bridge.js"
+      "../../apps/extension/src/reader/window/side-panel-tab-bridge.js"
     );
 
     const events: string[] = [];
@@ -257,7 +257,7 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
     const {
       syncSidePanelTabBridgeOpenState,
       handleSidePanelBridgePlayerCommand
-    } = await import("../../apps/extension/src/reader/side-panel-tab-bridge.js");
+    } = await import("../../apps/extension/src/reader/window/side-panel-tab-bridge.js");
 
     syncSidePanelModePreference(true);
     setSidePanelOpenForTab(true);
@@ -404,9 +404,9 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
   });
 
   it("播放器命令桥接支持 B 站与 YouTube 切集探测与触发（不依赖 video 元素），无下一集按钮返回结构化原因", async () => {
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     const { handleSidePanelBridgePlayerCommand } = await import(
-      "../../apps/extension/src/reader/side-panel-tab-bridge.js"
+      "../../apps/extension/src/reader/window/side-panel-tab-bridge.js"
     );
 
     clipState.setSite("bilibili");
@@ -468,12 +468,12 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
 
   it("自动 ASR 抑制状态同步支持开启与关闭，侧栏关闭状态变更自动兜底复位防止锁死页面自动转写", async () => {
     const { isAutoAsrOnOpenSuppressed } = await import(
-      "../../apps/extension/src/reader/reader-bus.js"
+      "../../apps/extension/src/reader/event-bus.js"
     );
     const {
       handleSidePanelBridgeSetAutoAsrSuppressed,
       syncSidePanelTabBridgeOpenState
-    } = await import("../../apps/extension/src/reader/side-panel-tab-bridge.js");
+    } = await import("../../apps/extension/src/reader/window/side-panel-tab-bridge.js");
     const { dispatchContentScriptMessage } = await import(
       "../../apps/extension/src/entry/message-handler.js"
     );
@@ -504,11 +504,11 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
 
   it("handleSidePanelBridgeFetchSubtitles 收到 onDemandAsr 时调用 runOnDemandAsr 且不强制 manualAsr 重跑 refreshClip", async () => {
     createFakeVideo(120);
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     const fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
     const asrTrigger = await import("../../apps/extension/src/asr/asr-trigger.js");
     const { handleSidePanelBridgeFetchSubtitles } = await import(
-      "../../apps/extension/src/reader/side-panel-tab-bridge.js"
+      "../../apps/extension/src/reader/window/side-panel-tab-bridge.js"
     );
 
     clipState.setSite("youtube");
@@ -537,7 +537,7 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
   it("远端桥接收到按 requestId 的取消消息后立即中止在途 ASR 信号、拦截早到取消且不误杀后续新发起的转写", async () => {
     vi.useRealTimers();
     createFakeVideo(120);
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     const asrTrigger = await import("../../apps/extension/src/asr/asr-trigger.js");
     const { ensureSummarizeChain } = await import("../../apps/extension/src/subtitle/lazy.js");
     const { dispatchContentScriptMessage } = await import(
@@ -677,7 +677,7 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
   it("远端桥接取消经真实 createAsrFallback 中止 runAsrPipeline 且并发等待时仅最后一个取消才中止底层管线", async () => {
     vi.useRealTimers();
     createFakeVideo(120);
-    const { clipState, state } = await import("../../packages/reader/src/core/state.js");
+    const { clipState, state } = await import("@biliscript/reader/state/page-state");
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const { createAsrFallback } = await import("../../apps/extension/src/asr/fallback.js");
     const activeFallbackMod = await import("../../apps/extension/src/asr/active-fallback.js");
@@ -825,7 +825,7 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
     });
     try {
       createFakeVideo(120);
-      const { clipState, state } = await import("../../packages/reader/src/core/state.js");
+      const { clipState, state } = await import("@biliscript/reader/state/page-state");
       const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
       const { createAsrFallback } = await import("../../apps/extension/src/asr/fallback.js");
       const activeFallbackMod = await import("../../apps/extension/src/asr/active-fallback.js");
@@ -1014,7 +1014,7 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
         syncSidePanelModePreference
       } = await import("../../apps/extension/src/shared/side-panel-page-state.js");
       const { syncSidePanelTabBridgeOpenState } = await import(
-        "../../apps/extension/src/reader/side-panel-tab-bridge.js"
+        "../../apps/extension/src/reader/window/side-panel-tab-bridge.js"
       );
 
       const responses = new Map<string, Record<string, unknown>>([

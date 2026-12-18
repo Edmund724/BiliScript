@@ -13,8 +13,8 @@ import {
   type HotCommentsResult,
   type HotCommentsStatus
 } from "../bilibili/gateway.js";
-import { state, clipState } from "@biliscript/reader/core/state";
-import { notifyReaderPresenter } from "../reader/reader-bus.js";
+import { state, clipState } from "@biliscript/reader/state/page-state";
+import { notifyReaderPresenter } from "../reader/event-bus.js";
 import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 import {
   formatDanmakuIssueNotice,

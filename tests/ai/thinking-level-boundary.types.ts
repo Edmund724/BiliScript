@@ -1,7 +1,7 @@
 import type { ChatMsg, StreamChatArgs } from "../../apps/extension/src/ai/ladder.js";
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
 import type { ThinkingRequestFacts } from "@biliscript/core/ai/plan-thinking";
-import type { CreateReaderChatModelPanelDeps, ReaderChatModelPanel } from "../../apps/extension/src/reader/chat-model-panel.js";
+import type { CreateReaderChatModelPanelDeps, ReaderChatModelPanel } from "../../apps/extension/src/reader/chat/model-panel.js";
 import {
   THINKING_DEFAULT_LEVEL,
   normalizeThinkingLevel,

@@ -458,7 +458,7 @@ async function socketSummary(offscreen) {
 
 async function readClipIdentity(page) {
   return evaluateInContentScript(page, `(() => {
-    const stateObj = globalThis.__BILISCRIPT_STATE__?.state || globalThis.__BILISCRIPT_RT__?.["@biliscript/reader/core/state.ts"]?.state;
+    const stateObj = globalThis.__BILISCRIPT_STATE__?.state || globalThis.__BILISCRIPT_RT__?.["@biliscript/reader/state/page-state.ts"]?.state;
     if (!stateObj?.clip) return null;
     return {
       __biliscriptContentScriptLoaded: true,

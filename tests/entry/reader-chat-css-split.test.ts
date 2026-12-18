@@ -9,7 +9,7 @@ const READER_CSS = "packages/reader/src/styles/reader.css";
 const CHAT_CSS = "packages/reader/src/styles/reader-chat.css";
 const INJECTOR = "apps/extension/src/shared/style-injector.ts";
 const UI_RENDERER = "apps/extension/src/ui/ui-renderer.ts";
-const CHAT_TAB = "apps/extension/src/reader/chat-tab.ts";
+const CHAT_TAB = "apps/extension/src/reader/chat/tab.ts";
 
 const CHAT_MARKERS = [
   "chat-hero",

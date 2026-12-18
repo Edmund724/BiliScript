@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
-import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
+import type { SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import type { AiProvider, ChapterItem } from "@biliscript/core/ai/types";
-import type { OverviewUiActions } from "../../apps/extension/src/reader/overview-ui.js";
+import type { OverviewUiActions } from "../../apps/extension/src/reader/overview/ui.js";
 import type { AiSetupSession, AiSetupTarget } from "../../apps/extension/src/ui/settings-panel.js";
 import {
   MISSING_PROVIDER_KEY_MESSAGE,
@@ -51,17 +51,17 @@ interface RunArgs {
 }
 
 interface HarnessModules {
-  ids: typeof import("../../packages/reader/src/reader/state.js").ids;
-  overviewUi: typeof import("../../apps/extension/src/reader/overview-ui.js");
-  coordinatorMod: typeof import("../../apps/extension/src/reader/overview-coordinator.js");
+  ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
+  overviewUi: typeof import("../../apps/extension/src/reader/overview/ui.js");
+  coordinatorMod: typeof import("../../apps/extension/src/reader/overview/coordinator.js");
   setupResume: typeof import("../../apps/extension/src/reader/setup-resume.js");
-  state: typeof import("../../packages/reader/src/core/state.js");
+  state: typeof import("@biliscript/reader/state/page-state");
 }
 
 interface Harness {
   modules: HarnessModules;
   clip: ReturnType<typeof seedClip>;
-  coordinator: import("../../apps/extension/src/reader/overview-coordinator.js").ReaderOverviewCoordinator;
+  coordinator: import("../../apps/extension/src/reader/overview/coordinator.js").ReaderOverviewCoordinator;
   actions: OverviewUiActions;
   runOverviewAnalysis: Mock;
   resolveProvider: Mock;
@@ -89,14 +89,14 @@ function seedClip() {
 }
 
 async function loadModules(): Promise<HarnessModules> {
-  const [stateMod, readerState, overviewUi, coordinatorMod, setupResume] = await Promise.all([
-    import("../../packages/reader/src/core/state.js"),
-    import("../../packages/reader/src/reader/state.js"),
-    import("../../apps/extension/src/reader/overview-ui.js"),
-    import("../../apps/extension/src/reader/overview-coordinator.js"),
+  const [stateMod, { ids }, overviewUi, coordinatorMod, setupResume] = await Promise.all([
+    import("@biliscript/reader/state/page-state"),
+    import("@biliscript/reader/shared/dom-ids"),
+    import("../../apps/extension/src/reader/overview/ui.js"),
+    import("../../apps/extension/src/reader/overview/coordinator.js"),
     import("../../apps/extension/src/reader/setup-resume.js")
   ]);
-  return { ids: readerState.ids, overviewUi, coordinatorMod, setupResume, state: stateMod };
+  return { ids, overviewUi, coordinatorMod, setupResume, state: stateMod };
 }
 
 async function makeHarness(options: { withSetupResume?: boolean } = {}): Promise<Harness> {
@@ -105,7 +105,7 @@ async function makeHarness(options: { withSetupResume?: boolean } = {}): Promise
   const runOverviewAnalysis = vi.fn();
   const resolveProvider = vi.fn(async () => PROVIDER);
   const begin = vi.fn(
-    (request: import("../../apps/extension/src/reader/overview-coordinator.js").OverviewSetupRequest) => {
+    (request: import("../../apps/extension/src/reader/overview/coordinator.js").OverviewSetupRequest) => {
       void modules.setupResume.beginReaderAiSetupFlow({
         scope: "overview",
         errorClass: request.errorClass,

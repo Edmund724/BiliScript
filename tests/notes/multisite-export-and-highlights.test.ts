@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { clipState, state } from "../../packages/reader/src/core/state.js";
-import { YOUTUBE_UNIT_CID, encodeVideoStorageBvid } from "../../packages/reader/src/shared/site.js";
+import { clipState, state } from "@biliscript/reader/state/page-state";
+import { YOUTUBE_UNIT_CID, encodeVideoStorageBvid } from "@biliscript/reader/shared/site";
 import {
   NOTE_HIGHLIGHTS_STORAGE_KEY,
   addVideoHighlight,
@@ -20,7 +20,7 @@ import {
   getCachedHighlightVideoKey,
   refreshSubtitleHighlightsFromStore,
   removeSubtitleItemHighlight
-} from "../../apps/extension/src/reader/subtitle-highlights-ui.js";
+} from "../../apps/extension/src/reader/subtitle/highlights-ui.js";
 import {
   DEFAULT_NOTE_TEMPLATE,
   DEFAULT_YOUTUBE_NOTE_TEMPLATE,
@@ -31,8 +31,8 @@ import {
   renderNoteTemplate
 } from "@biliscript/core/notes/template";
 import { renderCurrentVideoNote } from "../../apps/extension/src/notes/export-actions.js";
-import { buildMarkdown, buildSrt, buildTxt } from "../../packages/reader/src/notes/render.js";
-import { createSecondaryLineResolver } from "../../packages/reader/src/subtitle/alignment.js";
+import { buildMarkdown, buildSrt, buildTxt } from "@biliscript/reader/notes/render";
+import { createSecondaryLineResolver } from "@biliscript/reader/subtitle/alignment";
 
 const YT_ID_A = "_a_b-C12_34";
 const YT_ID_B = "-_987654321";
@@ -111,7 +111,7 @@ describe("多站点高亮存储键隔离、UI 同步与无上限持久化", () =
     ).toBe("https://www.bilibili.com/festival/spring2026");
   });
 
-  it("reader/subtitle-highlights-ui 按 site 解析 YouTube 高亮键并在多视频混合场景下零串扰", async () => {
+  it("reader/subtitle/highlights-ui 按 site 解析 YouTube 高亮键并在多视频混合场景下零串扰", async () => {
     clipState.setSite("youtube");
     clipState.setBvid(YT_ID_A);
     clipState.setCid(YOUTUBE_UNIT_CID);

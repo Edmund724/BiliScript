@@ -10,11 +10,11 @@ import {
   ASR_TRANSCRIBING_NOTICE,
   ASR_WAITING_NOTICE
 } from "../../apps/extension/src/chat/send-gate.js";
-import { chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
-import type { ChatSessionContextSnapshot } from "../../packages/reader/src/chat/chat-state.js";
+import { chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
+import type { ChatSessionContextSnapshot } from "@biliscript/reader/chat/chat-state";
 import { createReaderContextPayload } from "@biliscript/core/settings/context-payload";
 import { buildAsrNoSubtitleMessage } from "@biliscript/core/settings/asr-failure-notice";
-import type { ClipState } from "../../packages/reader/src/core/state.js";
+import type { ClipState } from "@biliscript/reader/state/page-state";
 
 function clip(overrides: Record<string, unknown> = {}): ClipState {
   return {

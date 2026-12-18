@@ -13,7 +13,7 @@ import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol
 import {
   MERMAID_BLOCK_ATTR,
   MERMAID_SOURCE_CLASS
-} from "../../packages/reader/src/ui/markdown-block-constants.js";
+} from "@biliscript/reader/ui/markdown-block-constants";
 
 const mermaidBoundary = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -117,17 +117,18 @@ function mountRightAnchor(): void {
   document.body.appendChild(anchor);
 }
 
-let state: typeof import("../../packages/reader/src/core/state.js").state;
-let clipState: typeof import("../../packages/reader/src/core/state.js").clipState;
-let getReaderShellState: typeof import("../../packages/reader/src/core/state.js").getReaderShellState;
+let state: typeof import("@biliscript/reader/state/page-state").state;
+let clipState: typeof import("@biliscript/reader/state/page-state").clipState;
+let getReaderShellState: typeof import("@biliscript/reader/state/page-state").getReaderShellState;
 let contentEventBus: typeof import("../../apps/extension/src/shared/content-event-bus.js").contentEventBus;
-let activeHost: typeof import("../../packages/reader/src/shared/active-host.js");
+let activeHost: typeof import("@biliscript/reader/shared/active-host");
 let styleInjector: typeof import("../../apps/extension/src/shared/style-injector.js");
-let detachedWindow: typeof import("../../apps/extension/src/reader/detached-window.js");
+let detachedWindow: typeof import("../../apps/extension/src/reader/window/detached.js");
 let shell: typeof import("../../apps/extension/src/reader/shell.js");
 let presentation: typeof import("../../apps/extension/src/reader/presentation.js");
-let readerState: typeof import("../../packages/reader/src/reader/state.js");
-let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
+let isReaderViewOpen: typeof import("@biliscript/reader/state/page-state").isReaderViewOpen;
+let readerBus: typeof import("../../apps/extension/src/reader/event-bus.js");
 let settingsMode: typeof import("../../apps/extension/src/reader/settings-mode.js");
 let commandPalette: typeof import("../../apps/extension/src/reader/command-palette.js");
 let scriptHost: typeof import("../../apps/extension/src/reader/script-host.js");
@@ -140,7 +141,7 @@ let chatPromptsSent: string[];
 let cleanupDisposers: Array<() => void>;
 
 function getReadingView(doc: Document = activeHost.getActiveReaderDocument()): HTMLElement | null {
-  return doc.getElementById(readerState.ids.readingView);
+  return doc.getElementById(ids.readingView);
 }
 
 function installDeferredLocalStorageGet(): {
@@ -174,9 +175,9 @@ beforeAll(async () => {
   await Promise.all([
     import("../../apps/extension/src/reader/shell.js"),
     import("../../apps/extension/src/reader/index.js"),
-    import("../../apps/extension/src/reader/chat-tab.js"),
+    import("../../apps/extension/src/reader/chat/tab.js"),
     import("../../apps/extension/src/reader/command-palette.js"),
-    import("../../packages/reader/src/ui/mermaid-render.js")
+    import("@biliscript/reader/ui/mermaid-render")
   ]);
   document.head.innerHTML = "";
   document.body.innerHTML = "";
@@ -277,7 +278,7 @@ beforeEach(async () => {
     detachedWindowModule,
     shellModule,
     presentationModule,
-    readerStateModule,
+    domIds,
     readerBusModule,
     settingsModeModule,
     commandPaletteModule,
@@ -287,15 +288,15 @@ beforeEach(async () => {
     clipTxModule,
     videoSharedModule
   ] = await Promise.all([
-    import("../../packages/reader/src/core/state.js"),
+    import("@biliscript/reader/state/page-state"),
     import("../../apps/extension/src/shared/content-event-bus.js"),
-    import("../../packages/reader/src/shared/active-host.js"),
+    import("@biliscript/reader/shared/active-host"),
     import("../../apps/extension/src/shared/style-injector.js"),
-    import("../../apps/extension/src/reader/detached-window.js"),
+    import("../../apps/extension/src/reader/window/detached.js"),
     import("../../apps/extension/src/reader/shell.js"),
     import("../../apps/extension/src/reader/presentation.js"),
-    import("../../packages/reader/src/reader/state.js"),
-    import("../../apps/extension/src/reader/reader-bus.js"),
+    import("@biliscript/reader/shared/dom-ids"),
+    import("../../apps/extension/src/reader/event-bus.js"),
     import("../../apps/extension/src/reader/settings-mode.js"),
     import("../../apps/extension/src/reader/command-palette.js"),
     import("../../apps/extension/src/reader/script-host.js"),
@@ -314,7 +315,8 @@ beforeEach(async () => {
   detachedWindow = detachedWindowModule;
   shell = shellModule;
   presentation = presentationModule;
-  readerState = readerStateModule;
+  ids = domIds.ids;
+  isReaderViewOpen = coreState.isReaderViewOpen;
   readerBus = readerBusModule;
   settingsMode = settingsModeModule;
   commandPalette = commandPaletteModule;
@@ -356,10 +358,10 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await styleInjector.ensureReaderStyles();
 
-    const openerRoot = document.getElementById(readerState.ids.root)!;
-    const openerView = document.getElementById(readerState.ids.readingView)!;
+    const openerRoot = document.getElementById(ids.root)!;
+    const openerView = document.getElementById(ids.readingView)!;
     expect(openerView.style.getPropertyValue("--biliscript-script-left")).not.toBe("");
-    const subtitleList = document.getElementById(readerState.ids.readingSubtitleList)!;
+    const subtitleList = document.getElementById(ids.readingSubtitleList)!;
     subtitleList.scrollTop = 184;
 
     const ok = await shell.detachReaderShell();
@@ -368,11 +370,11 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(activeHost.isReaderDetached()).toBe(true);
     expect(state.reader.readingDetached).toBe(true);
     expect(state.reader.readingDetachedMode).toBe("pip");
-    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(isReaderViewOpen()).toBe(true);
     expect(shell.isReaderShellIntact()).toBe(true);
 
-    expect(document.getElementById(readerState.ids.root)).toBe(openerRoot);
-    expect(openerRoot.contains(document.getElementById(readerState.ids.readingView))).toBe(false);
+    expect(document.getElementById(ids.root)).toBe(openerRoot);
+    expect(openerRoot.contains(document.getElementById(ids.readingView))).toBe(false);
 
     const movedView = getReadingView(pipWin.document)!;
     expect(movedView).not.toBeNull();
@@ -384,12 +386,12 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(pipWin.document.body.getAttribute("data-biliscript-reading-active")).toBe("1");
     expect(pipWin.document.head.querySelectorAll('link[data-biliscript-style="1"]').length).toBe(0);
     expect(pipWin.document.head.querySelectorAll('style[data-biliscript-style="1"]').length).toBeGreaterThan(0);
-    expect(pipWin.document.getElementById(readerState.ids.readingSubtitleList)!.scrollTop).toBe(184);
+    expect(pipWin.document.getElementById(ids.readingSubtitleList)!.scrollTop).toBe(184);
     expect(pipWin.focus).toHaveBeenCalled();
     expect(pipWin.document.getElementById(uiRenderer.DETACH_BTN_ID)!.getAttribute("aria-pressed")).toBe("true");
     expect(pipWin.document.getElementById(uiRenderer.DETACH_BTN_ID)!.title).toBe("归位回页面");
     expect((pipWin.document.getElementById(uiRenderer.DETACH_BTN_ID) as HTMLButtonElement).hidden).toBe(true);
-    expect((pipWin.document.getElementById(readerState.ids.readingCloseBtn) as HTMLButtonElement).hidden).toBe(true);
+    expect((pipWin.document.getElementById(ids.readingCloseBtn) as HTMLButtonElement).hidden).toBe(true);
   });
 
   it("弹窗被拦截时 detachReaderShell 保持面板留在页内并展示非阻塞提示", async () => {
@@ -403,7 +405,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(activeHost.isReaderDetached()).toBe(false);
     expect(state.reader.readingDetached).toBe(false);
     expect(
-      document.getElementById(readerState.ids.root)!.contains(document.getElementById(readerState.ids.readingView))
+      document.getElementById(ids.root)!.contains(document.getElementById(ids.readingView))
     ).toBe(true);
 
     const notice = document.getElementById(uiRenderer.DETACHED_NOTICE_ID)!;
@@ -419,7 +421,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await styleInjector.ensureReaderStyles();
     await shell.detachReaderShell();
 
-    const detachedSub = pipWin.document.getElementById(readerState.ids.readingSubtitleList)!;
+    const detachedSub = pipWin.document.getElementById(ids.readingSubtitleList)!;
     detachedSub.scrollTop = 312;
     const rafCallbacks: FrameRequestCallback[] = [];
     const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
@@ -433,23 +435,23 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(ok).toBe(true);
     expect(activeHost.isReaderDetached()).toBe(false);
     expect(state.reader.readingDetached).toBe(false);
-    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(isReaderViewOpen()).toBe(true);
     expect(shell.isReaderShellIntact()).toBe(true);
     expect(pipWin.closed).toBe(true);
     expect(pipWin.document.head.querySelectorAll('style[data-biliscript-style="1"]').length).toBe(0);
 
-    const openerView = document.getElementById(readerState.ids.readingView)!;
-    expect(document.getElementById(readerState.ids.root)!.contains(openerView)).toBe(true);
+    const openerView = document.getElementById(ids.readingView)!;
+    expect(document.getElementById(ids.root)!.contains(openerView)).toBe(true);
     expect(openerView.getAttribute("data-biliscript-detached")).toBeNull();
     expect(openerView.getAttribute("data-biliscript-reader-restore")).toBe("1");
     rafCallbacks.forEach((cb) => cb(0));
     expect(openerView.getAttribute("data-biliscript-reader-restore")).toBeNull();
     expect(openerView.style.getPropertyValue("--biliscript-script-left")).not.toBe("");
-    expect(document.getElementById(readerState.ids.readingSubtitleList)!.scrollTop).toBe(312);
+    expect(document.getElementById(ids.readingSubtitleList)!.scrollTop).toBe(312);
     expect(document.getElementById(uiRenderer.DETACH_BTN_ID)!.getAttribute("aria-pressed")).toBe("false");
     expect(document.getElementById(uiRenderer.DETACH_BTN_ID)!.title).toBe("弹出独立窗口");
     expect((document.getElementById(uiRenderer.DETACH_BTN_ID) as HTMLButtonElement).hidden).toBe(false);
-    expect((document.getElementById(readerState.ids.readingCloseBtn) as HTMLButtonElement).hidden).toBe(false);
+    expect((document.getElementById(ids.readingCloseBtn) as HTMLButtonElement).hidden).toBe(false);
   });
 
   it("子窗口外部 pagehide 关闭时同步抢救面板回 #biliscript-root 并完整归位回页内", async () => {
@@ -459,29 +461,29 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await styleInjector.ensureReaderStyles();
     await shell.detachReaderShell();
-    pipWin.document.getElementById(readerState.ids.readingSubtitleList)!.scrollTop = 275;
+    pipWin.document.getElementById(ids.readingSubtitleList)!.scrollTop = 275;
 
     pipWin.closed = true;
     pipWin.dispatchEvent(new Event("pagehide"));
 
-    const rescuedView = document.getElementById(readerState.ids.readingView)!;
-    expect(document.getElementById(readerState.ids.root)!.contains(rescuedView)).toBe(true);
+    const rescuedView = document.getElementById(ids.readingView)!;
+    expect(document.getElementById(ids.root)!.contains(rescuedView)).toBe(true);
     expect(activeHost.isReaderDetached()).toBe(false);
     expect(state.reader.readingDetached).toBe(false);
     expect(rescuedView.style.getPropertyValue("--biliscript-script-left")).not.toBe("");
 
     await vi.waitFor(() => {
       expect(getReaderShellState()).toBe("open");
-      expect(readerState.isReaderViewOpen()).toBe(true);
+      expect(isReaderViewOpen()).toBe(true);
       expect(shell.isReaderShellIntact()).toBe(true);
     });
-    const view = document.getElementById(readerState.ids.readingView)!;
+    const view = document.getElementById(ids.readingView)!;
     expect(view.hidden).toBe(false);
     expect(view.classList.contains("open")).toBe(true);
     expect(view.getAttribute("data-biliscript-detached")).toBeNull();
-    expect(document.getElementById(readerState.ids.readingSubtitleList)!.scrollTop).toBe(275);
+    expect(document.getElementById(ids.readingSubtitleList)!.scrollTop).toBe(275);
     expect((document.getElementById(uiRenderer.DETACH_BTN_ID) as HTMLButtonElement).hidden).toBe(false);
-    expect((document.getElementById(readerState.ids.readingCloseBtn) as HTMLButtonElement).hidden).toBe(false);
+    expect((document.getElementById(ids.readingCloseBtn) as HTMLButtonElement).hidden).toBe(false);
     expect(pipWin.document.head.querySelectorAll('style[data-biliscript-style="1"]').length).toBe(0);
   });
 
@@ -495,7 +497,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await styleInjector.ensureReaderStyles();
     await shell.detachReaderShell();
-    pipWin.document.getElementById(readerState.ids.readingSubtitleList)!.scrollTop = 220;
+    pipWin.document.getElementById(ids.readingSubtitleList)!.scrollTop = 220;
 
     const switchedToPopup = await activeHost.requestDetachedModeSwitch("popup");
     expect(switchedToPopup).toBe(true);
@@ -504,11 +506,11 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(state.reader.readingDetachedMode).toBe("popup");
     expect(activeHost.getActiveReaderDocument()).toBe(popupWin.document);
     expect(popupWin.document.title).toContain("文摘");
-    const popupView = popupWin.document.getElementById(readerState.ids.readingView)!;
+    const popupView = popupWin.document.getElementById(ids.readingView)!;
     expect(detachedWindow.isOpenerRealmWrapperPinnedForTests(popupView)).toBe(true);
     expect((popupWin.document.getElementById(uiRenderer.DETACH_BTN_ID) as HTMLButtonElement).hidden).toBe(false);
-    expect((popupWin.document.getElementById(readerState.ids.readingCloseBtn) as HTMLButtonElement).hidden).toBe(true);
-    expect(popupWin.document.getElementById(readerState.ids.readingSubtitleList)!.scrollTop).toBe(220);
+    expect((popupWin.document.getElementById(ids.readingCloseBtn) as HTMLButtonElement).hidden).toBe(true);
+    expect(popupWin.document.getElementById(ids.readingSubtitleList)!.scrollTop).toBe(220);
     expect(pipWin.document.head.querySelectorAll('style[data-biliscript-style="1"]').length).toBe(0);
     expect(popupWin.document.head.querySelectorAll('link[data-biliscript-style="1"]').length).toBe(0);
     expect(popupWin.document.head.querySelectorAll('style[data-biliscript-style="1"]').length).toBeGreaterThan(0);
@@ -543,9 +545,9 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(s).toBe(true);
     expect(r).toBe(true);
     expect(activeHost.isReaderDetached()).toBe(false);
-    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(isReaderViewOpen()).toBe(true);
     expect(
-      document.getElementById(readerState.ids.root)!.contains(document.getElementById(readerState.ids.readingView))
+      document.getElementById(ids.root)!.contains(document.getElementById(ids.readingView))
     ).toBe(true);
   });
 
@@ -561,9 +563,9 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
     expect(pipWin.closed).toBe(true);
     expect(activeHost.isReaderDetached()).toBe(false);
-    expect(readerState.isReaderViewOpen()).toBe(false);
-    const view = document.getElementById(readerState.ids.readingView)!;
-    expect(document.getElementById(readerState.ids.root)!.contains(view)).toBe(true);
+    expect(isReaderViewOpen()).toBe(false);
+    const view = document.getElementById(ids.readingView)!;
+    expect(document.getElementById(ids.root)!.contains(view)).toBe(true);
     expect(view.hidden).toBe(true);
     expect(view.getAttribute("data-biliscript-detached")).toBeNull();
   });
@@ -575,7 +577,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
 
-    const movedView = pipWin.document.getElementById(readerState.ids.readingView)!;
+    const movedView = pipWin.document.getElementById(ids.readingView)!;
     const mermaidBlock = pipWin.document.createElement("div");
     mermaidBlock.setAttribute(MERMAID_BLOCK_ATTR, "done");
     mermaidBlock.setAttribute("data-biliscript-mermaid-theme", "light");
@@ -610,7 +612,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(pipWin.document.documentElement.style.getPropertyValue("--biliscript-reader-font-scale")).toBe("1.2");
     expect(pipWin.document.documentElement.style.getPropertyValue("--biliscript-chat-line-height")).toBe("1.7");
     expect(pipWin.document.documentElement.style.getPropertyValue("--biliscript-chat-paragraph-spacing")).toBe("16px");
-    expect(pipWin.document.getElementById(readerState.ids.readingThemeSelect)!.title).toBe("主题：深色");
+    expect(pipWin.document.getElementById(ids.readingThemeSelect)!.title).toBe("主题：深色");
     await vi.waitFor(() => {
       expect(mermaidBlock.getAttribute("data-biliscript-mermaid-theme")).toBe("dark");
       expect(mermaidBlock.querySelector(".biliscript-md-mermaid-svg svg")).not.toBeNull();
@@ -669,7 +671,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
 
-    const movedView = pipWin.document.getElementById(readerState.ids.readingView)!;
+    const movedView = pipWin.document.getElementById(ids.readingView)!;
     scriptHost.openScriptHost();
     scriptHost.relayoutScriptHost();
 
@@ -703,7 +705,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
         runId = id;
       },
       enforceNormalPageStateIfNeeded: vi.fn(),
-      isReaderViewOpen: readerState.isReaderViewOpen,
+      isReaderViewOpen,
       isReaderMode: videoShared.isReaderMode,
       isSupportedVideoPage: videoShared.isSupportedVideoPage,
       shouldAutoOpen: () => true,
@@ -728,7 +730,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     });
     expect(enterReaderShellOnUrlNavigation).not.toHaveBeenCalled();
     expect(
-      document.getElementById(readerState.ids.root)!.querySelectorAll(`#${readerState.ids.readingView}`)
+      document.getElementById(ids.root)!.querySelectorAll(`#${ids.readingView}`)
     ).toHaveLength(0);
     expect(activeHost.isReaderDetached()).toBe(true);
     expect(pipWin.closed).toBe(false);
@@ -737,7 +739,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     tx.handleUrlChange();
 
     await vi.waitFor(() => {
-      expect(readerState.isReaderViewOpen()).toBe(false);
+      expect(isReaderViewOpen()).toBe(false);
     });
     expect(pipWin.closed).toBe(true);
   });
@@ -778,11 +780,11 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(pipRequest).not.toHaveBeenCalled();
     await vi.waitFor(() => {
       expect(getReaderShellState()).toBe("open");
-      expect(readerState.isReaderViewOpen()).toBe(true);
+      expect(isReaderViewOpen()).toBe(true);
       expect(activeHost.isReaderDetached()).toBe(false);
     });
-    const openerView = document.getElementById(readerState.ids.readingView)!;
-    expect(document.getElementById(readerState.ids.root)!.contains(openerView)).toBe(true);
+    const openerView = document.getElementById(ids.readingView)!;
+    expect(document.getElementById(ids.root)!.contains(openerView)).toBe(true);
     expect(openerView.hidden).toBe(false);
     expect(openerView.classList.contains("open")).toBe(true);
   });
@@ -794,7 +796,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
-    const originalView = popupWin.document.getElementById(readerState.ids.readingView)!;
+    const originalView = popupWin.document.getElementById(ids.readingView)!;
 
     stubPipWindow(
       vi.fn(async () => {
@@ -807,13 +809,13 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
     expect(switched).toBe(false);
     expect(originalView.ownerDocument).toBe(document);
-    expect(document.getElementById(readerState.ids.root)!.contains(originalView)).toBe(true);
+    expect(document.getElementById(ids.root)!.contains(originalView)).toBe(true);
     expect(state.reader.readingDetached).toBe(false);
     expect(activeHost.isReaderDetached()).toBe(false);
 
     await vi.waitFor(() => {
       expect(getReaderShellState()).toBe("open");
-      expect(readerState.isReaderViewOpen()).toBe(true);
+      expect(isReaderViewOpen()).toBe(true);
       expect(originalView.hidden).toBe(false);
     });
   });
@@ -827,13 +829,13 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
     const onClosed = vi.fn();
     const unsubscribe = contentEventBus.on("reader:closed", onClosed);
-    pipWin.document.getElementById(readerState.ids.readingView)!.remove();
+    pipWin.document.getElementById(ids.readingView)!.remove();
 
     await expect(shell.exitReaderShell()).resolves.toBeUndefined();
     unsubscribe();
 
     expect(getReaderShellState()).toBe("closed");
-    expect(readerState.isReaderViewOpen()).toBe(false);
+    expect(isReaderViewOpen()).toBe(false);
     expect(pipWin.closed).toBe(true);
     expect(activeHost.isReaderDetached()).toBe(false);
     expect(onClosed).toHaveBeenCalledTimes(1);
@@ -846,19 +848,19 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
 
-    const movedView = pipWin.document.getElementById(readerState.ids.readingView)!;
+    const movedView = pipWin.document.getElementById(ids.readingView)!;
     movedView.hidden = true;
     expect(shell.isReaderShellIntact()).toBe(false);
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "restore" });
 
     expect(getReaderShellState()).toBe("open");
-    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(isReaderViewOpen()).toBe(true);
     expect(activeHost.isReaderDetached()).toBe(false);
     expect(pipWin.closed).toBe(true);
     expect(shell.isReaderShellIntact()).toBe(true);
     expect(
-      document.getElementById(readerState.ids.root)!.contains(document.getElementById(readerState.ids.readingView))
+      document.getElementById(ids.root)!.contains(document.getElementById(ids.readingView))
     ).toBe(true);
   });
 
@@ -869,7 +871,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
 
-    pipWin.document.getElementById(readerState.ids.readingView)!.remove();
+    pipWin.document.getElementById(ids.readingView)!.remove();
     expect(shell.isReaderShellIntact()).toBe(false);
 
     await expect(
@@ -877,13 +879,13 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     ).resolves.toBeUndefined();
 
     expect(getReaderShellState()).toBe("open");
-    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(isReaderViewOpen()).toBe(true);
     expect(activeHost.isReaderDetached()).toBe(false);
     expect(pipWin.closed).toBe(true);
     expect(shell.isReaderShellIntact()).toBe(true);
-    const rebuiltView = document.getElementById(readerState.ids.readingView);
+    const rebuiltView = document.getElementById(ids.readingView);
     expect(rebuiltView).not.toBeNull();
-    expect(document.getElementById(readerState.ids.root)!.contains(rebuiltView)).toBe(true);
+    expect(document.getElementById(ids.root)!.contains(rebuiltView)).toBe(true);
   });
 
   it("独立窗口态阅读视图被移除并 exitReaderShell 后，再次 enterReaderShell open 能重建视图并打开", async () => {
@@ -893,7 +895,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
 
-    pipWin.document.getElementById(readerState.ids.readingView)!.remove();
+    pipWin.document.getElementById(ids.readingView)!.remove();
     await shell.exitReaderShell();
     expect(getReaderShellState()).toBe("closed");
 
@@ -902,12 +904,12 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     ).resolves.toBeUndefined();
 
     expect(getReaderShellState()).toBe("open");
-    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(isReaderViewOpen()).toBe(true);
     expect(activeHost.isReaderDetached()).toBe(false);
     expect(shell.isReaderShellIntact()).toBe(true);
-    const rebuiltView = document.getElementById(readerState.ids.readingView);
+    const rebuiltView = document.getElementById(ids.readingView);
     expect(rebuiltView).not.toBeNull();
-    expect(document.getElementById(readerState.ids.root)!.contains(rebuiltView)).toBe(true);
+    expect(document.getElementById(ids.root)!.contains(rebuiltView)).toBe(true);
   });
 
   it("跨 realm 独立窗口内元素聚焦时，exitReaderShell 先 blur 再归还节点并恢复宿主焦点", async () => {
@@ -922,7 +924,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
 
-    const movedView = childDoc.getElementById(readerState.ids.readingView)!;
+    const movedView = childDoc.getElementById(ids.readingView)!;
     const childInput = childDoc.createElement("input");
     movedView.appendChild(childInput);
     expect(childInput instanceof HTMLElement).toBe(false);
@@ -950,7 +952,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
 
-    const movedView = childDoc.getElementById(readerState.ids.readingView)!;
+    const movedView = childDoc.getElementById(ids.readingView)!;
     const childInput = childDoc.createElement("input");
     movedView.appendChild(childInput);
     childInput.focus();
@@ -962,7 +964,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(blurSpy).not.toHaveBeenCalled();
     await vi.waitFor(() => {
       expect(getReaderShellState()).toBe("open");
-      expect(readerState.isReaderViewOpen()).toBe(true);
+      expect(isReaderViewOpen()).toBe(true);
       expect(activeHost.isReaderDetached()).toBe(false);
     });
     expect(document.activeElement).not.toBe(returnBtn);
@@ -981,7 +983,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
 
-    const movedView = pipWin.document.getElementById(readerState.ids.readingView)!;
+    const movedView = pipWin.document.getElementById(ids.readingView)!;
     const childInput = pipWin.document.createElement("input");
     movedView.appendChild(childInput);
     childInput.focus();
@@ -991,7 +993,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
     expect(ok).toBe(true);
     expect(blurSpy).not.toHaveBeenCalled();
-    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(isReaderViewOpen()).toBe(true);
     expect(document.activeElement).not.toBe(returnBtn);
   });
 
@@ -1023,10 +1025,10 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(requestWindow).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => {
       expect(getReaderShellState()).toBe("open");
-      expect(readerState.isReaderViewOpen()).toBe(true);
+      expect(isReaderViewOpen()).toBe(true);
       expect(activeHost.isReaderDetached()).toBe(false);
     });
-    expect(document.getElementById(readerState.ids.readingView)!.hidden).toBe(false);
+    expect(document.getElementById(ids.readingView)!.hidden).toBe(false);
   });
 
   it("跨 realm iframe 独立窗口态 detachReaderShell 与完整态 ensureUiReady 正确切换按钮并单次响应子文档监听", async () => {
@@ -1044,7 +1046,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(await shell.detachReaderShell()).toBe(true);
 
     const detachBtn = childDoc.getElementById(uiRenderer.DETACH_BTN_ID) as HTMLButtonElement;
-    const closeBtn = childDoc.getElementById(readerState.ids.readingCloseBtn) as HTMLButtonElement;
+    const closeBtn = childDoc.getElementById(ids.readingCloseBtn) as HTMLButtonElement;
     expect(detachBtn.title).toBe("归位回页面");
     expect(detachBtn.getAttribute("aria-pressed")).toBe("true");
     expect(detachBtn.hidden).toBe(true);
@@ -1135,7 +1137,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     expect(await shell.detachReaderShell()).toBe(true);
 
-    pipWin0.document.getElementById(readerState.ids.readingView)!.remove();
+    pipWin0.document.getElementById(ids.readingView)!.remove();
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "restore" });
     expect(await shell.detachReaderShell()).toBe(true);
 
@@ -1167,7 +1169,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     });
     commandPalette.closeCommandPalette();
 
-    realm1.childDoc.getElementById(readerState.ids.readingView)!.remove();
+    realm1.childDoc.getElementById(ids.readingView)!.remove();
     await shell.exitReaderShell();
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     expect(await shell.detachReaderShell()).toBe(true);
@@ -1220,7 +1222,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     expect(await shell.detachReaderShell()).toBe(true);
 
-    childDoc.getElementById(readerState.ids.readingView)!.remove();
+    childDoc.getElementById(ids.readingView)!.remove();
     expect(activeHost.isReaderDetached()).toBe(true);
     expect(state.reader.readingDetached).toBe(true);
 
@@ -1240,8 +1242,8 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(state.reader.readingDetached).toBe(false);
     expect(state.reader.readingDetachedMode).toBeNull();
 
-    const rebuiltRoot = document.getElementById(readerState.ids.root)!;
-    const rebuiltView = document.getElementById(readerState.ids.readingView)!;
+    const rebuiltRoot = document.getElementById(ids.root)!;
+    const rebuiltView = document.getElementById(ids.readingView)!;
     expect(rebuiltRoot).not.toBeNull();
     expect(rebuiltView).not.toBeNull();
     expect(rebuiltRoot.contains(rebuiltView)).toBe(true);
@@ -1300,7 +1302,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     try {
       const switched = await shell.switchDetachedWindowMode("popup");
       expect(switched).toBe(false);
-      const restoredView = pipWin.document.getElementById(readerState.ids.readingView)!;
+      const restoredView = pipWin.document.getElementById(ids.readingView)!;
       expect(restoredView).not.toBeNull();
       expect(restoredView.ownerDocument).toBe(pipWin.document);
       expect(activeHost.getActiveReaderDocument()).toBe(pipWin.document);

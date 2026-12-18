@@ -1,4 +1,4 @@
-import { registerDetachedDocumentCleanup } from "../reader/detached-window.js";
+import { registerDetachedDocumentCleanup } from "../reader/window/detached.js";
 import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import {
   isElementNode,

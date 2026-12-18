@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
+import { createChatStreamRenderer } from "@biliscript/reader/chat/chat-stream-render";
 import { createChatRuntime, type ChatRuntimePort } from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   chatSessionState,
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 
 function createRendererFixture() {

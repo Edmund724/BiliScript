@@ -9,7 +9,7 @@ import {
   isReaderViewOpen,
   state,
   triggerSubtitleSessionBoundary
-} from "@biliscript/reader/core/state";
+} from "@biliscript/reader/state/page-state";
 import { resolveSettingsUiTarget } from "@biliscript/reader/ui/settings/sections";
 import { getSettings } from "../core/runtime.js";
 import { bindSettingsWatcher } from "../reader/init-essentials.js";
@@ -24,7 +24,7 @@ import {
   subscribeReaderPresenter,
   subscribeSubtitleRefresh,
   type UiSettingsTarget
-} from "../reader/reader-bus.js";
+} from "../reader/event-bus.js";
 import type { EnterReaderShellOptions } from "../reader/shell.js";
 import { contentEventBus, resetClipScope } from "../shared/content-event-bus.js";
 import { registerDebugLogGate } from "../shared/debug-log-gate.js";

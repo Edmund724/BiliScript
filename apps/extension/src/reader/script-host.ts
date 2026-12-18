@@ -2,7 +2,7 @@ import { getRuntimeCapabilities, isNativeSidePanelHost } from "../shared/runtime
 import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 import { isFestivalPage } from "../bilibili/video-id-shared.js";
 import { findReaderPlayerHost } from "../bilibili/video-probe.js";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import {
   CUSTOM_PANEL_WIDTH_MAX,
   CUSTOM_PANEL_WIDTH_MIN,
@@ -22,8 +22,8 @@ import { ensureReaderShell } from "./lazy-shell.js";
 import {
   bindPanelResizeHandle,
   clearPanelResizeVisualState
-} from "./panel-resize.js";
-import { ids } from "@biliscript/reader/reader/state";
+} from "./window/panel-resize.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 
 const ANCHOR_SELECTORS = BILI_HOST_SELECTORS.rightColumnAnchors;
 const TOP_HEADER_SELECTORS = BILI_HOST_SELECTORS.topHeaderBars;

@@ -37,18 +37,18 @@ vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   }))
 }));
 
-vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/reader-bus.js")>();
+vi.mock("../../apps/extension/src/reader/event-bus.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/event-bus.js")>();
   return {
     ...actual,
     dispatchChatTabOutsideClick: mocks.dispatchChatTabOutsideClick
   };
 });
 
-import { state, transitionReaderShell } from "../../packages/reader/src/core/state.js";
+import { state, transitionReaderShell } from "@biliscript/reader/state/page-state";
 import { applyReadingViewPresentation } from "../../apps/extension/src/reader/presentation.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
-import { isReaderDetached, resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { isReaderDetached, resetActiveReaderHost, setActiveReaderHost } from "@biliscript/reader/shared/active-host";
 import {
   DETACHED_NOTICE_ID,
   DETACH_BTN_ID,

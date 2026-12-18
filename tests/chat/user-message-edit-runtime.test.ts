@@ -7,8 +7,8 @@ import {
   chatSessionState,
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
-import { createConversationReplay } from "../../packages/reader/src/chat/replay.js";
+} from "@biliscript/reader/chat/chat-state";
+import { createConversationReplay } from "@biliscript/reader/chat/replay";
 import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../apps/extension/src/chat/slash-skills.js";
 import type { ConversationId } from "@biliscript/core/shared/brand";
 import { createDetachedRealm } from "../helpers/detached-realm.js";

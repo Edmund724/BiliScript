@@ -8,8 +8,8 @@ import {
   type SecondaryLineResolver,
   type SecondaryLineSource
 } from "@biliscript/core/subtitle/alignment";
-import { clipState, state } from "../core/state.js";
-import type { SubtitleBodyItem } from "../core/state.js";
+import { clipState, state } from "../state/page-state.js";
+import type { SubtitleBodyItem } from "../state/page-state.js";
 
 export {
   buildSecondaryAlignment,

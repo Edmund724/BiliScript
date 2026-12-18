@@ -12,7 +12,7 @@ vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
 }));
 
 type ScriptHost = typeof import("../../apps/extension/src/reader/script-host.js");
-type CoreState = typeof import("../../packages/reader/src/core/state.js");
+type CoreState = typeof import("@biliscript/reader/state/page-state");
 
 let scriptHost: ScriptHost;
 let coreState: CoreState;
@@ -86,7 +86,7 @@ function dockMode(el: HTMLElement): string | null {
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  coreState = await import("../../packages/reader/src/core/state.js");
+  coreState = await import("@biliscript/reader/state/page-state");
   scriptHost = await import("../../apps/extension/src/reader/script-host.js");
 }
 

@@ -9,7 +9,7 @@ import {
   applyContextSnapshot,
   pinCurrentContextKey,
   clearMainContext
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import type { AiContext } from "@biliscript/core/ai/types";
 
 function liveContext(overrides: Partial<AiContext> = {}): AiContext {

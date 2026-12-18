@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASR_PROVIDER_PRESETS, PRESETS, SEARCH_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
-import type { ProviderRowElement, ProviderRowItem } from "../../packages/reader/src/ui/provider-row.js";
+import type { ProviderRowElement, ProviderRowItem } from "@biliscript/reader/ui/provider-row";
 import type { ProviderEditorSave } from "../../apps/extension/src/ui/provider-editor.js";
 
 const mocks = vi.hoisted(() => ({
@@ -52,7 +52,7 @@ vi.mock("../../apps/extension/src/search/search-provider-store.js", () => ({
   }
 }));
 
-import { closeConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
+import { closeConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { closeProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { flushMicrotasks, resetProviderEditorState, waitForFast } from "../helpers/reset-provider-editor-state.js";
 

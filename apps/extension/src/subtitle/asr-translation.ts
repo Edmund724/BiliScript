@@ -1,4 +1,4 @@
-import { state, clipState } from "@biliscript/reader/core/state";
+import { state, clipState } from "@biliscript/reader/state/page-state";
 import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import type { ProbeChromeTranslatorAvailabilityFn } from "../ai/subtitle-translate-fallback.js";
 import type { SubtitleTranslateProviderResolution } from "../ai/subtitle-translate-config.js";

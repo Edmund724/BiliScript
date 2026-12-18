@@ -1,7 +1,7 @@
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import type { KnownSettings, NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { getSettings } from "../core/runtime.js";
-import { getReaderOverviewSource } from "../reader/live-overview-source.js";
+import { getReaderOverviewSource } from "../reader/overview/live-source.js";
 import { getActiveReaderDocument, getActiveReaderWindow } from "@biliscript/reader/shared/active-host";
 import { writeActiveClipboardText } from "@biliscript/reader/shared/cross-doc";
 import { sendRuntimeMessage } from "../shared/messaging.js";

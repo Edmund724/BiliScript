@@ -31,7 +31,7 @@ afterEach(() => {
 describe("Android 正式签名配置解析与 Release APK 守卫", () => {
   it("按 环境变量 > 项目 keystore.properties > 用户级 keystore.properties 顺序解析签名配置", () => {
     const dir = createTempDir();
-    const projectDir = path.resolve(dir, "android");
+    const projectDir = path.resolve(dir, "native");
     const userDir = path.resolve(dir, "user-keys");
     fs.mkdirSync(projectDir, { recursive: true });
     fs.mkdirSync(userDir, { recursive: true });

@@ -2,12 +2,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
-import type { ChatSessionState } from "../../packages/reader/src/chat/chat-state.js";
+import type { ChatSessionState } from "@biliscript/reader/chat/chat-state";
 
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
 let chatSessionState: ChatSessionState;
-let chatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionStateForTests;
-let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
+let chatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").chatSessionStateForTests;
+let resetChatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").resetChatSessionStateForTests;
 
 interface FakePort {
   name: string;
@@ -88,7 +88,7 @@ function firstPosted(ports: FakePort[]): Record<string, unknown> {
 beforeEach(async () => {
   resetModuleState();
   createChatRuntime = (await import("../../apps/extension/src/chat/chat-runtime.js")).createChatRuntime;
-  const stateModule = await import("../../packages/reader/src/chat/chat-state.js");
+  const stateModule = await import("@biliscript/reader/chat/chat-state");
   chatSessionState = stateModule.chatSessionState;
   chatSessionStateForTests = stateModule.chatSessionStateForTests;
   resetChatSessionStateForTests = stateModule.resetChatSessionStateForTests;

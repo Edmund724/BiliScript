@@ -792,7 +792,7 @@ const SIDE_PANEL_FORBIDDEN_HEAVY_SOURCES = [
   /(^|\/)reader\/shell\.ts$/,
   /(^|\/)ui\/ui-renderer\.ts$/,
   /(^|\/)ui\/settings-panel\.ts$/,
-  /(^|\/)reader\/chat-tab\.ts$/,
+  /(^|\/)reader\/chat\/tab\.ts$/,
   /(^|\/)subtitle\/fetcher\.ts$/,
   /(^|\/)ai\/model-catalog\.ts$/,
 ];

@@ -5,8 +5,8 @@ const IMAGE = { mime: "image/webp", data: "QUJD" };
 const DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1";
 
 let mod: typeof import("../../apps/extension/src/chat/image-support.js");
-let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
-let chatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionStateForTests;
+let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
+let chatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").chatSessionStateForTests;
 let buildModelOptionValue: typeof import("@biliscript/core/shared/selected-provider").buildModelOptionValue;
 
 function seedProvider(provider: { id: string; presetId?: string; baseUrl?: string }): void {
@@ -57,8 +57,8 @@ function makeRealGate(value: string): { gate: import("../../apps/extension/src/c
 beforeEach(async () => {
   resetModuleState();
   mod = await import("../../apps/extension/src/chat/image-support.js");
-  chatSessionState = (await import("../../packages/reader/src/chat/chat-state.js")).chatSessionState;
-  chatSessionStateForTests = (await import("../../packages/reader/src/chat/chat-state.js")).chatSessionStateForTests;
+  chatSessionState = (await import("@biliscript/reader/chat/chat-state")).chatSessionState;
+  chatSessionStateForTests = (await import("@biliscript/reader/chat/chat-state")).chatSessionStateForTests;
   buildModelOptionValue = (await import("@biliscript/core/shared/selected-provider")).buildModelOptionValue;
 });
 
@@ -189,7 +189,7 @@ describe("supportsImages：截帧工具能力查询", () => {
 
 describe("真实目录链路（默认懒加载接缝，不注入替身）", () => {
   it("deepseek-v4-pro（目录仅文本）→ 提示；gpt-4o（目录含图）→ 无提示；未知模型 → 无提示", async () => {
-    const lazy = await import("../../packages/reader/src/ui/lazy-model-catalog.js");
+    const lazy = await import("@biliscript/reader/ui/lazy-model-catalog");
     expect(lazy.loadedModelCatalog()).toBeNull();
 
     seedProvider({ id: "p1", presetId: "deepseek", baseUrl: DEEPSEEK_BASE_URL });

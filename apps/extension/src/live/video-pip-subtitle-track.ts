@@ -2,7 +2,7 @@ import {
   registerSubtitleSessionBoundaryHooks,
   type SubtitleBodyItem,
   type SubtitleSessionBoundarySnapshot
-} from "@biliscript/reader/core/state";
+} from "@biliscript/reader/state/page-state";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { buildSecondaryAlignment } from "@biliscript/reader/subtitle/alignment";
@@ -19,7 +19,7 @@ import type {
   InterpretSessionSnapshot
 } from "./interpret-session-controller.js";
 import type { InterpretSubtitleMenuChoice } from "./player-interpret.js";
-import type { ReaderPresenterEvent } from "../reader/reader-bus.js";
+import type { ReaderPresenterEvent } from "../reader/event-bus.js";
 
 const MANAGED_TRACK_LABEL = "BiliScript";
 

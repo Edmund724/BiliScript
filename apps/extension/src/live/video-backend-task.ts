@@ -5,7 +5,7 @@ import { buildSubtitlePrompt } from "@biliscript/core/ai/subtitle-prompt";
 import type { AiProvider, ChatMessage } from "@biliscript/core/ai/types";
 import type { OverviewAnalysis } from "../ai/analysis.js";
 import { estimateTokensFromChars } from "@biliscript/core/ai/usage-stats";
-import { state, type ClipState } from "@biliscript/reader/core/state";
+import { state, type ClipState } from "@biliscript/reader/state/page-state";
 import { offscreenProviderHttp } from "../core/provider-http-offscreen.js";
 import {
   getErrorMessage,

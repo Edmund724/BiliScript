@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { state, clipState, triggerSubtitleSessionBoundary } from "../../packages/reader/src/core/state.js";
+import { state, clipState, triggerSubtitleSessionBoundary } from "@biliscript/reader/state/page-state";
 import { acceptSecondarySubtitle, acceptSubtitle } from "../../apps/extension/src/subtitle/commit.js";
 import {
   buildTranslationSignature,
@@ -21,7 +21,7 @@ import {
   type InterpretOverlayPort,
   type InterpretStoragePort
 } from "../../apps/extension/src/live/interpret-session-controller.js";
-import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
+import type { SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import { runAsrPipeline, type RunAsrPipelineArgs } from "../../apps/extension/src/asr/pipeline.js";
 import {
   SILICONFLOW_BILLING_CUTOFF_MS,
@@ -35,7 +35,7 @@ import type {
 } from "../../apps/extension/src/ai/subtitle-translate.js";
 import type { LiveInterpretTargetLang } from "@biliscript/core/settings/interpret-subtitle-preferences";
 import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
-import { subscribeReaderPresenter } from "../../apps/extension/src/reader/reader-bus.js";
+import { subscribeReaderPresenter } from "../../apps/extension/src/reader/event-bus.js";
 
 type OnCueReady = NonNullable<Parameters<typeof translateSubtitleTrack>[0]["onCueReady"]>;
 
@@ -506,7 +506,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       try {
         vi.resetModules();
         const freshCache = await import("../../apps/extension/src/subtitle/cache.js");
-        const freshState = await import("../../packages/reader/src/core/state.js");
+        const freshState = await import("@biliscript/reader/state/page-state");
         const freshCtrl = await import("../../apps/extension/src/live/interpret-session-controller.js");
         freshCache.configureSubtitleCacheStoreForTests(idbStore);
         freshState.state.setSettings({ ...DEFAULT_SETTINGS });

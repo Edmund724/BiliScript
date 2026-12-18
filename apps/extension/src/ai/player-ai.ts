@@ -24,7 +24,7 @@ import { getSettings } from "../core/runtime.js";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { exitPlayerFullscreenIfNeeded } from "../bilibili/fullscreen.js";
 import { isReaderDetached } from "@biliscript/reader/shared/active-host";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { playerAiState } from "./player-ai-state.js";
 import { logInfoAlways } from "@biliscript/core/shared/logging";
 import { observePlayerControls } from "../bilibili/player-control-mount.js";

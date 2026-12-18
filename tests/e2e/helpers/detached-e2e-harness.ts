@@ -111,26 +111,26 @@ interface WatchStorageKeysSlotSnapshot {
 
 interface WarmedModules {
   defaults: typeof import("@biliscript/core/settings/defaults");
-  coreState: typeof import("../../../packages/reader/src/core/state.js");
+  coreState: typeof import("@biliscript/reader/state/page-state");
   settingsStore: typeof import("../../../apps/extension/src/core/settings-store.js");
   settingsSnapshot: typeof import("../../../apps/extension/src/core/settings-snapshot.js");
   aiProviderStore: typeof import("../../../apps/extension/src/core/ai-provider-store.js");
   providerHandlers: typeof import("../../../apps/extension/src/core/provider-handlers.js");
-  activeHost: typeof import("../../../packages/reader/src/shared/active-host.js");
+  activeHost: typeof import("@biliscript/reader/shared/active-host");
   messaging: typeof import("../../../apps/extension/src/shared/messaging.js");
   contentEventBus: typeof import("../../../apps/extension/src/shared/content-event-bus.js");
   watchStorageKeys: typeof import("../../../apps/extension/src/shared/watch-storage-keys.js");
   shell: typeof import("../../../apps/extension/src/reader/shell.js");
   lifecycle: typeof import("../../../apps/extension/src/reader/lifecycle.js");
-  readerState: typeof import("../../../packages/reader/src/reader/state.js");
-  readerBus: typeof import("../../../apps/extension/src/reader/reader-bus.js");
+  readerState: typeof import("@biliscript/reader/state/tab-state");
+  readerBus: typeof import("../../../apps/extension/src/reader/event-bus.js");
   initEssentials: typeof import("../../../apps/extension/src/reader/init-essentials.js");
   commandPalette: typeof import("../../../apps/extension/src/reader/command-palette.js");
-  subtitleTabUi: typeof import("../../../apps/extension/src/reader/subtitle-tab-ui.js");
-  subtitleHighlightsUi: typeof import("../../../apps/extension/src/reader/subtitle-highlights-ui.js");
+  subtitleTabUi: typeof import("../../../apps/extension/src/reader/subtitle/tab-ui.js");
+  subtitleHighlightsUi: typeof import("../../../apps/extension/src/reader/subtitle/highlights-ui.js");
   settingsMode: typeof import("../../../apps/extension/src/reader/settings-mode.js");
-  chatDisplaySettings: typeof import("../../../apps/extension/src/reader/chat-display-settings.js");
-  lazyChatTab: typeof import("../../../apps/extension/src/reader/lazy-chat-tab.js");
+  chatDisplaySettings: typeof import("../../../apps/extension/src/reader/chat/display-settings.js");
+  lazyChatTab: typeof import("../../../apps/extension/src/reader/chat/lazy-tab.js");
   lazyPlayerAi: typeof import("../../../apps/extension/src/ai/lazy-player-ai.js");
   playerAiState: typeof import("../../../apps/extension/src/ai/player-ai-state.js");
   subtitleCore: typeof import("../../../apps/extension/src/subtitle/core.js");
@@ -138,8 +138,8 @@ interface WarmedModules {
   uiRenderer: typeof import("../../../apps/extension/src/ui/ui-renderer.js");
   settingsPanel: typeof import("../../../apps/extension/src/ui/settings-panel.js");
   scalarEngine: typeof import("../../../apps/extension/src/ui/settings/scalar-engine.js");
-  customSelect: typeof import("../../../packages/reader/src/ui/custom-select.js");
-  themeButton: typeof import("../../../packages/reader/src/ui/theme-button.js");
+  customSelect: typeof import("@biliscript/reader/ui/custom-select");
+  themeButton: typeof import("@biliscript/reader/ui/theme-button");
   messageHandler: typeof import("../../../apps/extension/src/entry/message-handler.js");
 }
 
@@ -286,7 +286,7 @@ async function isWarmedModuleIdentityIntact(): Promise<boolean> {
   if (!warmedRuntime) {
     return false;
   }
-  const currentActiveHost = await import("../../../packages/reader/src/shared/active-host.js");
+  const currentActiveHost = await import("@biliscript/reader/shared/active-host");
   return currentActiveHost === warmedRuntime.modules.activeHost;
 }
 
@@ -380,27 +380,27 @@ export async function warmDetachedE2eRuntime(): Promise<WarmedRuntime> {
     messageHandler
   ] = await Promise.all([
     import("@biliscript/core/settings/defaults"),
-    import("../../../packages/reader/src/core/state.js"),
+    import("@biliscript/reader/state/page-state"),
     import("../../../apps/extension/src/core/settings-store.js"),
     import("../../../apps/extension/src/core/settings-snapshot.js"),
     import("../../../apps/extension/src/core/ai-provider-store.js"),
     import("../../../apps/extension/src/core/provider-handlers.js"),
-    import("../../../packages/reader/src/shared/active-host.js"),
+    import("@biliscript/reader/shared/active-host"),
     import("../../../apps/extension/src/shared/messaging.js"),
     import("../../../apps/extension/src/shared/content-event-bus.js"),
     import("../../../apps/extension/src/shared/watch-storage-keys.js"),
     import("@biliscript/core/shared/typed-event-bus"),
     import("../../../apps/extension/src/reader/shell.js"),
     import("../../../apps/extension/src/reader/lifecycle.js"),
-    import("../../../packages/reader/src/reader/state.js"),
-    import("../../../apps/extension/src/reader/reader-bus.js"),
+    import("@biliscript/reader/state/tab-state"),
+    import("../../../apps/extension/src/reader/event-bus.js"),
     import("../../../apps/extension/src/reader/init-essentials.js"),
     import("../../../apps/extension/src/reader/command-palette.js"),
-    import("../../../apps/extension/src/reader/subtitle-tab-ui.js"),
-    import("../../../apps/extension/src/reader/subtitle-highlights-ui.js"),
+    import("../../../apps/extension/src/reader/subtitle/tab-ui.js"),
+    import("../../../apps/extension/src/reader/subtitle/highlights-ui.js"),
     import("../../../apps/extension/src/reader/settings-mode.js"),
-    import("../../../apps/extension/src/reader/chat-display-settings.js"),
-    import("../../../apps/extension/src/reader/lazy-chat-tab.js"),
+    import("../../../apps/extension/src/reader/chat/display-settings.js"),
+    import("../../../apps/extension/src/reader/chat/lazy-tab.js"),
     import("../../../apps/extension/src/ai/lazy-player-ai.js"),
     import("../../../apps/extension/src/ai/player-ai-state.js"),
     import("../../../apps/extension/src/subtitle/core.js"),
@@ -408,8 +408,8 @@ export async function warmDetachedE2eRuntime(): Promise<WarmedRuntime> {
     import("../../../apps/extension/src/ui/ui-renderer.js"),
     import("../../../apps/extension/src/ui/settings-panel.js"),
     import("../../../apps/extension/src/ui/settings/scalar-engine.js"),
-    import("../../../packages/reader/src/ui/custom-select.js"),
-    import("../../../packages/reader/src/ui/theme-button.js"),
+    import("@biliscript/reader/ui/custom-select"),
+    import("@biliscript/reader/ui/theme-button"),
     import("../../../apps/extension/src/entry/message-handler.js")
   ]);
 
@@ -1237,7 +1237,7 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
   const seedClipData = async (clipOpts?: { bvid?: string; cid?: string; title?: string; subtitleText?: string }) => {
     const { clipState } = activeWarmed
       ? activeWarmed.modules.coreState
-      : await import("../../../packages/reader/src/core/state.js");
+      : await import("@biliscript/reader/state/page-state");
     const bvid = clipOpts?.bvid ?? "BV1test000000";
     const cid = clipOpts?.cid ?? "1001";
     const title = clipOpts?.title ?? "测试视频标题";
@@ -1279,7 +1279,7 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
         await settingsStore.saveSettings(patch);
       }
     });
-    (await import("../../../apps/extension/src/reader/page-state.js")).bindNormalPageStateGuard();
+    (await import("../../../apps/extension/src/reader/page-guard.js")).bindNormalPageStateGuard();
   }
 
   const dispatchMessage = async (message: Record<string, unknown>): Promise<Record<string, unknown>> => {
@@ -1446,13 +1446,13 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
     if (nextClip) {
       const { clipState } = activeWarmed
         ? activeWarmed.modules.coreState
-        : await import("../../../packages/reader/src/core/state.js");
+        : await import("@biliscript/reader/state/page-state");
       resetClipScope();
       clipState.setFetchRunId(clipState.fetchRunId + 1);
       await seedClipData(nextClip);
       const { notifyReaderPresenter } = activeWarmed
         ? activeWarmed.modules.readerBus
-        : await import("../../../apps/extension/src/reader/reader-bus.js");
+        : await import("../../../apps/extension/src/reader/event-bus.js");
       notifyReaderPresenter({ kind: "subtitle-ready" });
     }
     await flushStyles();

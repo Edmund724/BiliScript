@@ -1,26 +1,26 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createNumberFlow } from "../../packages/reader/src/ui/number-flow.js";
-import { getSpringLinearPreset } from "../../packages/reader/src/ui/spring-motion.js";
-import { state } from "../../packages/reader/src/core/state.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
-import { createSubtitleSearch } from "../../apps/extension/src/reader/subtitle-search.js";
+import { createNumberFlow } from "@biliscript/reader/ui/number-flow";
+import { getSpringLinearPreset } from "@biliscript/reader/ui/spring-motion";
+import { state } from "@biliscript/reader/state/page-state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { createSubtitleSearch } from "../../apps/extension/src/reader/subtitle/search.js";
 import {
   startPlaybackRateButtons,
   stopPlaybackRateButtons
 } from "../../apps/extension/src/bilibili/playback-rate.js";
-import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
-import { createChatImageViewer } from "../../packages/reader/src/chat/chat-image-viewer.js";
-import { createSourcePreviewController } from "../../packages/reader/src/chat/render/source-preview.js";
-import { createThinkingBufferController } from "../../packages/reader/src/chat/render/thinking-buffer.js";
-import { createThoughtChainController } from "../../packages/reader/src/chat/render/thought-chain.js";
+import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat/note-draft-drawer.js";
+import { createChatImageViewer } from "@biliscript/reader/chat/chat-image-viewer";
+import { createSourcePreviewController } from "@biliscript/reader/chat/render/source-preview";
+import { createThinkingBufferController } from "@biliscript/reader/chat/render/thinking-buffer";
+import { createThoughtChainController } from "@biliscript/reader/chat/render/thought-chain";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
   configureSubtitleCacheStoreForTests,
   resetSubtitleStoreClientForTests
 } from "../../apps/extension/src/subtitle/store-client.js";
-import { clearTurnCapturedFrameCache } from "../../packages/reader/src/notes/turn-frame-cache.js";
+import { clearTurnCapturedFrameCache } from "@biliscript/reader/notes/turn-frame-cache";
 import type { VideoNoteDraftTarget } from "../../apps/extension/src/notes/note-draft-store.js";
 
 interface RecordedAnimation {

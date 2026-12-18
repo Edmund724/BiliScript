@@ -21,7 +21,7 @@ import type {
   SidePanelPlaybackState,
   SidePanelPlayerCommand
 } from "../../apps/extension/src/shared/side-panel-protocol.js";
-import { clipState } from "../../packages/reader/src/core/state.js";
+import { clipState } from "@biliscript/reader/state/page-state";
 import { createPlayerLoopBar } from "../../apps/extension/src/reader/player-loop-bar.js";
 import {
   createChatRuntime,
@@ -32,13 +32,13 @@ import {
   applyContextToMain,
   applyLiveContextSnapshot,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import type { RunLadderChatArgs } from "../../apps/extension/src/ai/ladder.js";
 import { CONTROL_VIDEO_PLAYER_TOOL_NAME } from "@biliscript/core/shared/video-player-control";
-import type { SiteId } from "../../packages/reader/src/shared/site.js";
+import type { SiteId } from "@biliscript/reader/shared/site";
 
 function createControllableVideo(options: {
   duration?: number;

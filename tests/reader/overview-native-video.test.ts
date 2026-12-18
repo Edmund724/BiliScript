@@ -7,14 +7,14 @@ import {
   type NativeVideoClipLike,
   type NativeVideoProviderLike
 } from "../../apps/extension/src/reader/native-video-state.js";
-import { createOverviewCoordinator } from "../../apps/extension/src/reader/overview-coordinator.js";
+import { createOverviewCoordinator } from "../../apps/extension/src/reader/overview/coordinator.js";
 import {
   buildOverviewTabBodyHtml,
   registerOverviewUiActions,
   renderReadingOverview,
   type OverviewUiActions
-} from "../../apps/extension/src/reader/overview-ui.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+} from "../../apps/extension/src/reader/overview/ui.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 
 const OFFICIAL_GEMINI_PROVIDER = {
   protocol: "gemini" as const,

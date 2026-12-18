@@ -5,7 +5,7 @@ import { sanitizeFileName } from "@biliscript/core/shared/string-utils";
 import { formatLocalDate } from "@biliscript/core/shared/utils";
 import { findTrackByRef } from "@biliscript/core/subtitle/selection";
 import { extractYoutubeTlangFromUrl } from "@biliscript/core/subtitle/youtube-tlang";
-import type { ClipState, SubtitleBodyItem } from "../core/state.js";
+import type { ClipState, SubtitleBodyItem } from "../state/page-state.js";
 import { buildSrt, buildTxt, buildVtt } from "../notes/render.js";
 import { createReadySecondaryLineResolver, type ReadySecondarySubtitle } from "./alignment.js";
 

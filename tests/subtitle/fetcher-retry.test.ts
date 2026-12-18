@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi, type MockedObject } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ReaderPresenterEvent } from "../../apps/extension/src/reader/reader-bus.js";
+import type { ReaderPresenterEvent } from "../../apps/extension/src/reader/event-bus.js";
 
 vi.mock("../../apps/extension/src/bilibili/gateway.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway.js")>();
@@ -20,14 +20,14 @@ const freshTrack = { id: "sub-1", lan: "zh-CN", lanDoc: "中文", subtitleUrl: "
 const goodBody = [{ from: 0, to: 200, content: "hello" }];
 
 let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
-let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
+let state: (typeof import("@biliscript/reader/state/page-state"))["state"];
 let gateway: MockedObject<typeof import("../../apps/extension/src/bilibili/gateway.js")>;
 let presenterEvents: ReaderPresenterEvent[];
 
 async function importEpoch() {
   fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
-  state = (await import("../../packages/reader/src/core/state.js")).state;
-  const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+  state = (await import("@biliscript/reader/state/page-state")).state;
+  const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
   gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
 
   presenterEvents = [];

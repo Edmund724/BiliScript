@@ -66,7 +66,7 @@ afterEach(() => {
 describe("接管后隐藏 select 的回归守卫（两个宿主上下文）", () => {
   it("设置抽屉（custom-select → shell → rows → providers）：接管产物 computed display 恒为 none，宿主 select 外观规则盖不回来", async () => {
     mountStyles();
-    const { initCustomSelect } = await import("../../packages/reader/src/ui/custom-select.js");
+    const { initCustomSelect } = await import("@biliscript/reader/ui/custom-select");
     const select = mountDrawerSelect();
 
     initCustomSelect(select);
@@ -76,7 +76,7 @@ describe("接管后隐藏 select 的回归守卫（两个宿主上下文）", ()
 
   it("平台编辑 Modal（custom-select → shell → rows → providers）：接管产物 computed display 恒为 none，Modal 的 select 规则盖不回来", async () => {
     mountStyles();
-    const { initCustomSelect } = await import("../../packages/reader/src/ui/custom-select.js");
+    const { initCustomSelect } = await import("@biliscript/reader/ui/custom-select");
     const select = mountModalSelect();
 
     initCustomSelect(select);
@@ -166,7 +166,7 @@ describe("组件表（packages/reader/src/styles/custom-select.css，2026-10 从
 
   it("四条规则按真实级联顺序注入：展开态可见，收起态 computed display 为 none", async () => {
     mountStyles();
-    const { initCustomSelect } = await import("../../packages/reader/src/ui/custom-select.js");
+    const { initCustomSelect } = await import("@biliscript/reader/ui/custom-select");
     const select = mountDrawerSelect();
     initCustomSelect(select);
     const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;

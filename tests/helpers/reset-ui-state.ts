@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 import { NORMAL_PAGE_URL, clearSharedSlots, setupEnvironment } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { state } from "../../packages/reader/src/core/state.js";
+import { state } from "@biliscript/reader/state/page-state";
 import {
   closeReaderSettingsMode,
   registerReaderSettingsBackInterceptor,
@@ -9,8 +9,8 @@ import {
 } from "../../apps/extension/src/reader/settings-mode.js";
 import { invalidateReaderSetupFlows } from "../../apps/extension/src/reader/setup-resume.js";
 import { registerDebugGate } from "@biliscript/core/shared/logging";
-import { dismissConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
-import { closeAllCustomSelects } from "../../packages/reader/src/ui/custom-select.js";
+import { dismissConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
+import { closeAllCustomSelects } from "@biliscript/reader/ui/custom-select";
 import { closeAllModelDropdowns } from "../../apps/extension/src/ui/model-picker.js";
 
 function resetCoreState(): void {

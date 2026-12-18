@@ -8,7 +8,7 @@ import {
   normalizePromptList,
   parseQuickPrompts,
   resolveInitialQuickPrompts
-} from "../../packages/reader/src/chat/quick-prompts.js";
+} from "@biliscript/reader/chat/quick-prompts";
 
 function body(items: string[]) {
   return items.map((content, index) => ({ from: index * 5, to: index * 5 + 5, content }));

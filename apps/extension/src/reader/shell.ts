@@ -1,4 +1,4 @@
-import { SCROLL_AREAS } from "@biliscript/reader/reader/scroll-areas";
+import { SCROLL_AREAS } from "@biliscript/reader/views/scroll-areas";
 import { getRuntimeCapabilities, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import { suppressUntil } from "../ai/player-ai-state.js";
 import { buildReaderModeUrl, replaceReaderModeUrl } from "../bilibili/reader-url.js";
@@ -8,7 +8,7 @@ import {
   stripReaderModeUrl,
   supportsReaderModeUrlSync
 } from "../bilibili/video-id-shared.js";
-import { ensureReaderChatTab } from "./lazy-chat-tab.js";
+import { ensureReaderChatTab } from "./chat/lazy-tab.js";
 import { activateScriptTab } from "./script-tab-activation.js";
 import { createSerialQueue } from "../shared/serial-queue.js";
 import { ensureUiReady } from "../ui/lazy-ui.js";
@@ -40,14 +40,14 @@ import {
   type DetachedWindowBounds
 } from "../core/detached-bounds-store.js";
 import { normalizeDetachedWindowMode } from "@biliscript/core/settings/validators";
-import { state, getReaderShellState, transitionReaderShell } from "@biliscript/reader/core/state";
-import { ids, isReaderViewOpen } from "@biliscript/reader/reader/state";
+import { clipState, getReaderShellState, isReaderViewOpen, state, transitionReaderShell } from "@biliscript/reader/state/page-state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import {
   clearAutoOpenSuppression,
   rememberAutoOpenSuppression
 } from "./auto-open-suppression.js";
 import { isReaderShellIntact } from "./shell-intact.js";
-import { requestUiCommand } from "./reader-bus.js";
+import { requestUiCommand } from "./event-bus.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import {
   closeDetachedWindowHost,
@@ -62,7 +62,7 @@ import {
   switchDetachedWindowHostMode,
   teardownDetachedViewHost,
   type DetachedWindowMode
-} from "./detached-window.js";
+} from "./window/detached.js";
 import { closeScriptHost, openScriptHost } from "./script-host.js";
 import type { PlayerAiActionMode } from "@biliscript/core/settings/defaults";
 import { detectActiveSite, extractYoutubeVideoId } from "@biliscript/reader/shared/site";
@@ -72,7 +72,6 @@ import {
   resolveYoutubeBroadcastPhase
 } from "../youtube/broadcast-phase.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { clipState } from "@biliscript/reader/core/state";
 import {
   UNSUPPORTED_PAGE_TOAST_DURATION_MS,
   renderUnsupportedPageToast
@@ -88,7 +87,7 @@ export { isReaderShellIntact };
 export {
   applyReaderMigrationSnapshot,
   closeOverlayForSidePanelMigration
-} from "./side-panel-migration.js";
+} from "./window/side-panel-migration.js";
 
 export type ReaderShellIntent = "open" | "restore" | "chat" | "overview";
 

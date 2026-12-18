@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
-let presenter: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let presenter: typeof import("../../apps/extension/src/reader/event-bus.js");
 let received: unknown[];
 
 beforeEach(async () => {
   resetModuleState();
-  presenter = await import("../../apps/extension/src/reader/reader-bus.js");
+  presenter = await import("../../apps/extension/src/reader/event-bus.js");
   received = [];
   presenter.subscribeReaderPresenter((event) => {
     received.push(event);

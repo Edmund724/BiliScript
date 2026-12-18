@@ -35,7 +35,7 @@ vi.mock("../../apps/extension/src/core/runtime.js", async (importOriginal) => {
   };
 });
 
-import { resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "@biliscript/reader/shared/active-host";
 
 class StubDetachedWindow extends EventTarget {
   closed = false;

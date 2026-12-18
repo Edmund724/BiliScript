@@ -14,7 +14,7 @@ import {
   clipState,
   transitionReaderShell,
   triggerSubtitleSessionBoundary
-} from "../../packages/reader/src/core/state.js";
+} from "@biliscript/reader/state/page-state";
 import { PlayurlRestrictedError } from "../../apps/extension/src/asr/audio-source.js";
 import {
   getSubtitleCacheKey,
@@ -28,7 +28,7 @@ import {
   commitNoSubtitle as realCommitNoSubtitle,
   configureCommitUi
 } from "../../apps/extension/src/subtitle/commit.js";
-import { subscribeReaderPresenter } from "../../apps/extension/src/reader/reader-bus.js";
+import { subscribeReaderPresenter } from "../../apps/extension/src/reader/event-bus.js";
 import { BUILTIN_OFFLINE_ASR_MODEL_ID, BUILTIN_OFFLINE_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import { getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
 import { registerDebugGate } from "@biliscript/core/shared/logging";

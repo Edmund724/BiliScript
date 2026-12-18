@@ -111,7 +111,7 @@ function requireExport<T extends object>(mod: T, keys: Array<keyof T>, label: st
 }
 
 export async function loadActiveHostContract(): Promise<ActiveHostContract> {
-  const mod = await import("../../../packages/reader/src/shared/active-host.js");
+  const mod = await import("@biliscript/reader/shared/active-host");
   return requireExport(
     mod,
     [
@@ -130,7 +130,7 @@ export async function loadActiveHostContract(): Promise<ActiveHostContract> {
 }
 
 export async function loadDetachedWindowContract(): Promise<DetachedWindowContract> {
-  const mod = await loadExtensionModule<DetachedWindowContract>("reader/detached-window");
+  const mod = await loadExtensionModule<DetachedWindowContract>("reader/window/detached");
   return requireExport(
     mod,
     [
@@ -139,7 +139,7 @@ export async function loadDetachedWindowContract(): Promise<DetachedWindowContra
       "focusDetachedWindowHost",
       "switchDetachedWindowHostMode"
     ],
-    "apps/extension/src/reader/detached-window.ts"
+    "apps/extension/src/reader/window/detached.ts"
   );
 }
 

@@ -90,7 +90,7 @@ export function checkVersionSync({ rootDir = REPO_ROOT, allowMissingAndroid = fa
   const versionTsPath = path.join(rootDir, "packages", "core", "src", "settings", "version.ts");
   const androidDir = path.join(rootDir, "apps", "android");
   const androidPkgPath = path.join(androidDir, "package.json");
-  const androidGradlePath = path.join(androidDir, "android", "app", "build.gradle.kts");
+  const androidGradlePath = path.join(androidDir, "native", "app", "build.gradle.kts");
 
   const rootVersion = readJsonVersion(rootPkgPath, "root package.json", errors);
   const parsedRoot = rootVersion ? parseStrictSemver(rootVersion) : null;
