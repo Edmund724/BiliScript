@@ -34,7 +34,7 @@
     "icons:check": "node scripts/sync-ui-icons.mjs --check",
     "lint:comments": "node scripts/check-no-comments.mjs",
     "lint:ts": "node scripts/check-ts-best-practices.mjs",
-    "typecheck": "tsc -p packages/core/tsconfig.json --noEmit && tsc -p packages/reader/tsconfig.json --noEmit && tsc -p apps/extension/tsconfig.json --noEmit && tsc --noEmit && tsc -p tsconfig.extension.json --noEmit",
+    "typecheck": "tsc -p packages/core/tsconfig.json --noEmit && tsc -p packages/reader/tsconfig.json --noEmit && tsc -p apps/extension/tsconfig.json --noEmit && tsc --noEmit && tsc -p tsconfig.extension.json --noEmit && pnpm --dir apps/android typecheck",
     "typecheck:core": "tsc -p packages/core/tsconfig.json --noEmit",
     "typecheck:reader": "tsc -p packages/reader/tsconfig.json --noEmit",
     "typecheck:extension": "tsc -p apps/extension/tsconfig.json --noEmit && tsc -p tsconfig.extension.json --noEmit",

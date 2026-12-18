@@ -286,6 +286,10 @@ describe("no-comments guard", () => {
       fs.writeFileSync(path.resolve(tmpDir, "skip.generated.ts"), "// ignored generated\n");
       fs.mkdirSync(path.resolve(tmpDir, "dist"));
       fs.writeFileSync(path.resolve(tmpDir, "dist", "ignored.html"), "<!-- ignored -->\n");
+      fs.mkdirSync(path.resolve(tmpDir, "tests/build"), { recursive: true });
+      fs.writeFileSync(path.resolve(tmpDir, "tests/build/version.test.ts"), "// scanned\n");
+      fs.mkdirSync(path.resolve(tmpDir, "apps/android/android/app/build"), { recursive: true });
+      fs.writeFileSync(path.resolve(tmpDir, "apps/android/android/app/build/output.js"), "// ignored\n");
       fs.mkdirSync(path.resolve(tmpDir, "extension", "entry", "chunks"), { recursive: true });
       fs.writeFileSync(path.resolve(tmpDir, "extension", "entry", "chunks", "c.js"), "// scanned\n");
       fs.writeFileSync(path.resolve(tmpDir, "extension", "entry", "content-resident.iife.js"), "// scanned\n");
@@ -293,12 +297,13 @@ describe("no-comments guard", () => {
       fs.writeFileSync(path.resolve(tmpDir, "eval", "run.mjs"), "// ignored\n");
 
       const result = checkNoComments(tmpDir);
-      expect(result.filesChecked).toBe(6);
+      expect(result.filesChecked).toBe(7);
       expect(result.violations.map((v) => `${v.file}:${v.line}`).sort()).toEqual([
         "extension/entry/chunks/c.js:1",
         "extension/entry/content-resident.iife.js:1",
         "icon.svg:1",
         "page.html:1",
+        "tests/build/version.test.ts:1",
         "tool.py:2",
         "tpl.ts:1"
       ]);

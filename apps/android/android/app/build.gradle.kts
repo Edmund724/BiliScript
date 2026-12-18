@@ -153,7 +153,6 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
     inputs.files(fileTree(workspace.resolve("packages/reader")) {
         include(
             "src/ui/math-render.ts",
-            "src/ui/preset-credentials.ts",
             "src/ui/mermaid-render.ts",
             "src/ui/svg-render.ts",
             "src/ui/markdown-block-constants.ts",

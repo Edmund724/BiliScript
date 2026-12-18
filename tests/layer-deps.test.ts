@@ -332,6 +332,23 @@ describe("分层依赖守卫", () => {
     expect(violations).toEqual([]);
   });
 
+  it("Android QuickJS 业务入口及其依赖不得引入 reader 视图包", () => {
+    const android = join(process.cwd(), "apps", "android");
+    const config = join(android, "tsconfig.json");
+    const api = new API();
+    const snapshot = api.updateSnapshot({ openProject: config });
+    try {
+      const program = snapshot.getProject(config)?.program;
+      if (!program) throw new Error("无法加载 " + config);
+      const files = program.getSourceFileNames().map(file => resolve(file));
+      expect(files).toContain(join(android, "src", "core-worker", "index.ts"));
+      expect(files.filter(file => file.startsWith(READER_ROOT + sep))).toEqual([]);
+    } finally {
+      snapshot.dispose();
+      api.close();
+    }
+  });
+
   it.each([CORE_ROOT, READER_ROOT])("只允许扩展依赖 reader、reader 依赖 core，且不得访问受限宿主全局符号（%s）", (root) => {
     const sources = walk(root);
     expect(sources.length).toBeGreaterThan(root === CORE_ROOT ? 50 : 0);

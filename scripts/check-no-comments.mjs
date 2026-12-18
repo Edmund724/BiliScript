@@ -6,7 +6,6 @@ export const EXCLUDED_DIRS = new Set([
   "node_modules",
   "dist",
   "dist-firefox",
-  "build",
   "coverage",
   ".git",
   ".scratch",

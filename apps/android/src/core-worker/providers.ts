@@ -7,13 +7,13 @@ import { decodeTencentCredentials, encodeTencentCredentials } from "@biliscript/
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
 import { isAiProtocol, type AiProtocol } from "@biliscript/core/settings/ai-protocol";
+import { AI_PRESET_API_KEY_URLS, ASR_PRESET_API_KEY_URLS } from "@biliscript/core/settings/preset-key-urls";
 import {
   ASR_PROVIDER_PRESETS, DEEPSEEK_API_KEY_URL, DEEPSEEK_ASR_PRESET_ID, PRESETS, SEARCH_PROVIDER_PRESETS,
   SILICONFLOW_API_KEY_URL,
   effectivePresetBaseUrl, normalizeBaseUrl, type AiProviderPreset
 } from "@biliscript/core/settings/presets";
 import { normalizeProviderModels } from "@biliscript/core/shared/selected-provider";
-import { resolvePresetCredentialMeta } from "@biliscript/reader/ui/preset-credentials";
 import type { ReaderProvider, ReaderProviderInput, ReaderProviderKind } from "./host-contracts";
 
 export const families = ["ai", "asr", "search"] as const;
@@ -63,13 +63,14 @@ export function family(kind: ReaderProviderKind): Family {
   throw new Error("平台类型无效，请重新选择。");
 }
 
-const additionalKeyUrls: Record<Family, Record<string, string>> = {
+const presetKeyUrls: Record<Family, Record<string, string>> = {
   ai: {
+    ...AI_PRESET_API_KEY_URLS,
     openai: "https://platform.openai.com/api-keys",
     anthropic: "https://platform.claude.com/keys/api-keys",
     [SILICONFLOW_TRANSLATE_PROVIDER_ID]: SILICONFLOW_API_KEY_URL
   },
-  asr: { [DEEPSEEK_ASR_PRESET_ID]: DEEPSEEK_API_KEY_URL },
+  asr: { ...ASR_PRESET_API_KEY_URLS, [DEEPSEEK_ASR_PRESET_ID]: DEEPSEEK_API_KEY_URL },
   search: {
     tavily: "https://app.tavily.com/",
     exa: "https://dashboard.exa.ai/api-keys",
@@ -84,8 +85,7 @@ function defaultAiFirst(a: ReaderProvider, b: ReaderProvider) {
 export function listPresets(kind: ReaderProviderKind) {
   const group = family(kind);
   const rows = presets[group].map(item => {
-    const apiKeyUrl = additionalKeyUrls[group][item.id] ??
-      (group === "search" ? undefined : resolvePresetCredentialMeta(group, item.id)?.href);
+    const apiKeyUrl = presetKeyUrls[group][item.id];
     return { ...item, presetId: item.id, enabled: true, ...(apiKeyUrl ? { apiKeyUrl } : {}) };
   });
   return group === "ai" ? rows.sort(defaultAiFirst) : rows;
