@@ -206,6 +206,32 @@ describe("字幕列表分批渲染", () => {
     expect(windowScrollSpy).not.toHaveBeenCalled();
   });
 
+  it("字幕空档恢复跟随时，等邻近字幕分批渲染完成后只回位一次", () => {
+    state.clip.subtitleBody = makeBody(600);
+    transitionReaderShell("open");
+    shell.renderReadingView();
+    shell.bindReadingViewVideo(video);
+    shell.noteManualReaderInteraction();
+    video.currentTime = 999.95;
+    shell.syncReadingViewPlayback();
+
+    shell.resumeReaderFollowPlayback();
+    const list = subtitleList();
+    expect(list.querySelector('[data-index="500"]')).toBeNull();
+    flushAnimationFrames();
+    const target = list.querySelector<HTMLElement>('[data-index="500"]')!;
+    Object.defineProperty(list, "clientHeight", { value: 400 });
+    Object.defineProperty(list, "scrollHeight", { value: 24000 });
+    list.getBoundingClientRect = () => new DOMRect(0, 0, 360, 400);
+    target.getBoundingClientRect = () => new DOMRect(0, 20000, 360, 40);
+    list.scrollTo = vi.fn();
+    shell.syncReadingViewPlayback();
+    shell.syncReadingViewPlayback();
+
+    expect(list.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 19820, behavior: "smooth" });
+    expect(list.querySelector(".is-active")).toBeNull();
+  });
+
   it("手动暂停中的激活计算照旧：不补渲染/滚动，恢复后下一拍补高亮", () => {
     state.clip.subtitleBody = makeBody(800);
     transitionReaderShell("open");

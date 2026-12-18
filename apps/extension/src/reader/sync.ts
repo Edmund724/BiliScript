@@ -8,6 +8,7 @@ import {
   findActiveSubtitleIndexInItems,
   findActiveChapterIndex,
   getActiveAsrPreviewSession,
+  getRenderableReadingSubtitleItems,
   getRenderableSubtitleItems
 } from "../subtitle/core.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
@@ -20,7 +21,7 @@ import {
 import { bindReadingViewVideo, unbindReadingViewVideoSync } from "./video-bind.js";
 import { showSubtitleNotice } from "./subtitle/notice.js";
 import { readerPorts } from "./event-bus.js";
-import { syncTranscribeStatus } from "./subtitle/transcribe-banner.js";
+import { findNearestSubtitleItem, syncTranscribeStatus } from "./subtitle/transcribe-banner.js";
 import { isReaderExplainCardOpen } from "./explain-card.js";
 import { closestSubtitleItem, findSubtitleItem, SUBTITLE_ITEM_CLASS } from "@biliscript/reader/views/subtitle-item-dom";
 import { isSubtitleClickOutsideAbLoop } from "./subtitle/loop.js";
@@ -29,6 +30,7 @@ import { createDisposableContext, type DisposableContext } from "../shared/dispo
 import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 
 let syncScope: DisposableContext | null = null;
+let resumeScrollPending = false;
 let hadSelectionOnPointerDown = false;
 let lastObservedPlaybackClipSig = "";
 let lastObservedPlaybackTime = -1;
@@ -45,6 +47,7 @@ export function startReadingViewSync() {
 export function stopReadingViewSync() {
   syncScope?.dispose();
   syncScope = null;
+  resumeScrollPending = false;
   lastObservedPlaybackClipSig = "";
   lastObservedPlaybackTime = -1;
   unbindReadingViewVideoSync();
@@ -87,6 +90,7 @@ export function syncReadingViewPlayback(forceScroll = false, overrideTime?: numb
     const chapterIndex = findActiveChapterIndex(currentTime);
     const shouldScroll =
       forceScroll ||
+      resumeScrollPending ||
       isLoopReplayReset ||
       subtitleIndex !== state.reader.readingActiveSubtitleIndex ||
       chapterIndex !== state.reader.readingActiveChapterIndex;
@@ -188,8 +192,8 @@ function resolveActiveItem(cached: ActiveItemCache, index: number, list: HTMLEle
 function setActiveReadingItems(
   subtitleIndex: number,
   chapterIndex: number,
-  shouldScroll = false,
-  currentTime?: number
+  shouldScroll: boolean,
+  currentTime: number
 ) {
   const subtitleList = requireActiveById(ids.readingSubtitleList);
   const subtitleHit = resolveActiveItem(lastActiveItems.subtitle, subtitleIndex, subtitleList, SUBTITLE_ITEM_CLASS);
@@ -207,18 +211,15 @@ function setActiveReadingItems(
 
   let scrollDeferred = false;
 
-  if (shouldScroll) {
-    if (subtitleScrollFollow.isManualPaused()) {
-      updateReaderFollowState(currentTime);
-      state.reader.setActiveSubtitleIndex(subtitleIndex);
-      state.reader.setActiveChapterIndex(chapterIndex);
-      return;
-    }
+  if (shouldScroll && !subtitleScrollFollow.isManualPaused()) {
     let scrollSubtitleNode = subtitleHit.next;
-    if (!scrollSubtitleNode && subtitleIndex >= 0) {
-      scrollDeferred = readerPorts.flushReadingSubtitleToIndex(subtitleIndex) === false;
-      scrollSubtitleNode = findSubtitleItem(subtitleList, subtitleIndex);
-      if (scrollSubtitleNode) {
+    const scrollIndex = resumeScrollPending && subtitleIndex < 0
+      ? findNearestSubtitleItem(getRenderableReadingSubtitleItems(), currentTime)?.index ?? -1
+      : subtitleIndex;
+    if (!scrollSubtitleNode && scrollIndex >= 0) {
+      scrollDeferred = readerPorts.flushReadingSubtitleToIndex(scrollIndex) === false;
+      scrollSubtitleNode = findSubtitleItem(subtitleList, scrollIndex);
+      if (scrollSubtitleNode && scrollIndex === subtitleIndex) {
         if (subtitleHit.current && subtitleHit.current !== scrollSubtitleNode) {
           subtitleHit.current.classList.remove("is-active");
         }
@@ -228,14 +229,13 @@ function setActiveReadingItems(
         scrollDeferred = false;
       }
     }
-    if (scrollSubtitleNode) {
-      if (!isReaderExplainCardOpen()) {
-        scrollReadingSubtitleItemIntoView(scrollSubtitleNode);
-      }
+    if (scrollSubtitleNode && !isReaderExplainCardOpen()) {
+      scrollReadingSubtitleItemIntoView(scrollSubtitleNode);
     }
   }
 
   if (!scrollDeferred) {
+    resumeScrollPending = false;
     state.reader.setActiveSubtitleIndex(subtitleIndex);
   }
   state.reader.setActiveChapterIndex(chapterIndex);
@@ -447,12 +447,14 @@ export function noteManualReaderInteraction(durationMs?: number) {
 
 export function resumeReaderFollowPlayback() {
   subtitleScrollFollow.resumeAuto();
+  resumeScrollPending = true;
   state.reader.setNextScrollBehavior("smooth");
   updateReaderFollowState();
-  syncReadingViewPlayback(true);
+  syncReadingViewPlayback();
 }
 
 export function resetReaderScrollFollow() {
+  resumeScrollPending = false;
   subtitleScrollFollow.resetForVideoSwitch();
   const readingView = activeById(ids.readingView);
   if (

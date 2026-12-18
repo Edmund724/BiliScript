@@ -436,6 +436,35 @@ let transitionReaderShell: typeof import("@biliscript/reader/state/page-state").
     expect(video.currentTime).toBe(3605);
   });
 
+  it.each([
+    [0, 0],
+    [118, 440],
+    [121, 1040],
+    [135, 1040]
+  ])("字幕空档在 %i 秒点击回到当前播放，定位邻近字幕但不高亮", async (time, expectedTop) => {
+    state.clip.subtitleBody = [
+      { from: 2, to: 5, content: "开场" },
+      { from: 115, to: 117.9, content: "上一句" },
+      { from: 122, to: 125, content: "下一句" }
+    ];
+    shell.renderReadingView();
+    const { subtitleList } = setupScrollableListGeometry();
+    const readingView = document.getElementById(ids.readingView)!;
+    subtitleList.dispatchEvent(new WheelEvent("wheel", { deltaY: 800 }));
+    subtitleList.scrollTop = 800;
+    video.currentTime = time;
+    shell.syncReadingViewPlayback();
+    expect(readingView.dataset.biliscriptReaderFollow).toBe("manual");
+    expect(subtitleList.scrollTop).toBe(800);
+
+    document.getElementById(ids.readingFollowBtn)!.click();
+    await vi.waitFor(() => expect(readingView.dataset.biliscriptReaderFollow).toBe("auto"));
+    expect(subtitleList.scrollTop).toBe(expectedTop);
+    expect(subtitleList.querySelector(".is-active")).toBeNull();
+    expect(state.reader.readingActiveSubtitleIndex).toBe(-1);
+    expect(video.currentTime).toBe(time);
+  });
+
   it("点击某条字幕跳播：pointerdown 不闪弹胶囊，click 同步恢复自动跟随并隐藏回位胶囊", async () => {
     const { subtitleList, scrollToSpy } = setupScrollableListGeometry();
     const readingView = document.getElementById(ids.readingView) as HTMLElement;

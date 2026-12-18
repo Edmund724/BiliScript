@@ -601,7 +601,7 @@ function findClosestSubtitleArrayPos(items: ReadingSubtitleItem[], seconds: numb
   return best;
 }
 
-function findNearestSubtitleItem(
+export function findNearestSubtitleItem(
   items: ReadingSubtitleItem[],
   seconds: number,
   preferAtOrAfter = false
