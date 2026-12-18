@@ -56,9 +56,35 @@ internal sealed interface TransferStep {
     class Code(val text: String, val fingerprint: String, val scanned: CompletableDeferred<String>) : TransferStep {
         var scanning by mutableStateOf(false)
     }
-    class Review(val entries: List<TransferEntry>, val confirmed: CompletableDeferred<Set<Int>>) : TransferStep {
-        val selection = mutableStateOf(entries.filter { it.status == "add" }.map { it.index }.toSet())
-        val pendingReplacement = mutableStateOf<TransferEntry?>(null)
+    class Review(val entries: List<TransferEntry>) : TransferStep {
+        data class Confirmation(val selected: Set<Int>, val replacements: Set<Int>)
+
+        private val confirmation = CompletableDeferred<Confirmation>()
+        private val conflicts = entries.filter { it.status == "conflict" }.map { it.index }.toSet()
+        var selected by mutableStateOf(entries.filter { it.status == "add" }.map { it.index }.toSet())
+            private set
+        var pendingReplacement by mutableStateOf<TransferEntry?>(null)
+            private set
+
+        fun setSelected(entry: TransferEntry, checked: Boolean) {
+            when {
+                !checked -> selected -= entry.index
+                entry.index in conflicts -> pendingReplacement = entry
+                else -> selected += entry.index
+            }
+        }
+
+        fun resolveReplacement(allow: Boolean) {
+            val entry = pendingReplacement ?: return
+            if (allow) selected += entry.index
+            pendingReplacement = null
+        }
+
+        fun confirm() {
+            confirmation.complete(Confirmation(selected, conflicts intersect selected))
+        }
+
+        suspend fun awaitConfirmation() = confirmation.await()
     }
 }
 
@@ -110,16 +136,14 @@ internal class TransferReceiver(private val store: ReaderStore) : ViewModel() {
                     receiver.expiresAtMillis
                 ).getOrThrow()
                 preview = result
-                val confirmation = CompletableDeferred<Set<Int>>()
-                step = TransferStep.Review(result.entries, confirmation)
-                val selected = confirmation.await()
+                val review = TransferStep.Review(result.entries)
+                step = review
+                val (selected, replacements) = review.awaitConfirmation()
                 expiry.cancel()
                 if (!receiver.isActive()) {
                     step = TransferStep.Idle(EXPIRED)
                     return@launch
                 }
-                val replacements = result.entries.filter { it.status == "conflict" && it.index in selected }
-                    .map { it.index }.toSet()
                 step = TransferStep.Busy("正在保存凭据")
                 val settingsRefreshed = store.confirmTransfer(result, selected, replacements).getOrThrow()
                 val saved = "已保存 ${selected.size} 项凭据。"
@@ -224,8 +248,7 @@ private fun ReceiverCode(step: TransferStep.Code, onScan: () -> Unit) {
 
 @Composable
 private fun ReviewEntries(step: TransferStep.Review) {
-    var selected by step.selection
-    var pending by step.pendingReplacement
+    val selected = step.selected
     step.entries.groupBy { it.kind }.forEach { (kind, entries) ->
         val title = when (kind) {
             "ai" -> "AI 模型"
@@ -237,33 +260,24 @@ private fun ReviewEntries(step: TransferStep.Review) {
         SettingsGroupCard(title) {
             entries.forEachIndexed { index, entry ->
                 if (index > 0) SettingsDivider()
-                TransferEntryRow(entry, entry.index in selected) { checked ->
-                    when {
-                        !checked -> selected = selected - entry.index
-                        entry.status == "conflict" -> pending = entry
-                        else -> selected = selected + entry.index
-                    }
-                }
+                TransferEntryRow(entry, entry.index in selected) { checked -> step.setSelected(entry, checked) }
             }
         }
     }
     BiliPrimaryButton(
         "确认导入（${selected.size}）",
-        { step.confirmed.complete(selected) },
+        step::confirm,
         Modifier.fillMaxWidth(),
         enabled = selected.isNotEmpty()
     )
-    pending?.let { entry ->
+    step.pendingReplacement?.let { entry ->
         BiliConfirmDialog(
             title = "替换「${entry.name}」的凭据？",
             message = "确认导入后，本机平台配置和密钥将被替换。\n本机地址  ${entry.previousBaseUrl}\n导入地址  ${entry.baseUrl}",
             confirmLabel = "允许替换",
             destructive = true,
-            onConfirm = {
-                selected = selected + entry.index
-                pending = null
-            },
-            onDismiss = { pending = null }
+            onConfirm = { step.resolveReplacement(allow = true) },
+            onDismiss = { step.resolveReplacement(allow = false) }
         )
     }
 }
