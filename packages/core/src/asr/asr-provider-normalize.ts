@@ -1,6 +1,10 @@
 import {
   ASR_PRESET_CONCURRENCY,
   BAILIAN_ASR_PRESET_ID,
+  BCUT_ASR_BASE_URL,
+  BCUT_ASR_MODEL_ID,
+  BCUT_ASR_NAME,
+  BCUT_ASR_PRESET_ID,
   BUILTIN_OFFLINE_ASR_MODEL_ID,
   BUILTIN_OFFLINE_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
@@ -26,6 +30,7 @@ export const ASR_PROVIDERS_STORAGE = "asrProviders";
 export { BUILTIN_OFFLINE_ASR_PRESET_ID };
 
 export type AsrProviderType =
+  | "bcut-asr"
   | "openai-transcriptions"
   | "deepseek-asr"
   | "dashscope-paraformer"
@@ -35,6 +40,7 @@ export type AsrProviderType =
 export function isAsrProviderType(value: unknown): value is AsrProviderType {
   return (
     value === "openai-transcriptions" ||
+    value === BCUT_ASR_PRESET_ID ||
     value === "deepseek-asr" ||
     value === "dashscope-paraformer" ||
     value === "tencent-asr" ||
@@ -150,6 +156,7 @@ export function shouldProbeCloudTimestamps(
   if (!provider) return false;
   if (
     provider.type === "builtin-offline" ||
+    provider.type === BCUT_ASR_PRESET_ID ||
     provider.supportsTimestamps === false ||
     isKnownTimestamplessAsrModel(provider)
   ) {
@@ -197,6 +204,7 @@ function presetConcurrencyById(presetId: string): number | undefined {
 export function resolveAsrConcurrency(
   provider: Pick<AsrProvider, "type" | "presetId" | "baseUrl">
 ): number {
+  if (provider.type === BCUT_ASR_PRESET_ID) return 1;
   if (
     !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
     isBuiltinOfflineAsrProvider(provider)
@@ -216,16 +224,16 @@ export function resolveAsrConcurrency(
 
 export type NormalizedAsrProviderFields = Omit<AsrProvider, "id" | "apiKey" | "language">;
 
-type CloudAsrProviderType = Exclude<AsrProviderType, "builtin-offline">;
+type ConfigurableAsrProviderType = Exclude<AsrProviderType, "builtin-offline" | "bcut-asr">;
 
-const DEFAULT_ASR_PRESET_ID: Record<CloudAsrProviderType, string> = {
+const DEFAULT_ASR_PRESET_ID: Record<ConfigurableAsrProviderType, string> = {
   "deepseek-asr": DEEPSEEK_ASR_PRESET_ID,
   "dashscope-paraformer": BAILIAN_ASR_PRESET_ID,
   "tencent-asr": TENCENT_ASR_PRESET_ID,
   "openai-transcriptions": "custom"
 };
 
-const DEFAULT_ASR_NAME: Record<CloudAsrProviderType, string> = {
+const DEFAULT_ASR_NAME: Record<ConfigurableAsrProviderType, string> = {
   "deepseek-asr": "DeepSeek",
   "dashscope-paraformer": "阿里云百炼",
   "tencent-asr": "腾讯云 ASR",
@@ -242,6 +250,17 @@ export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProvider
   const rawModel = "model" in item ? item.model : undefined;
   const rawSupportsTimestamps = "supportsTimestamps" in item ? item.supportsTimestamps : undefined;
   const rawEnabled = "enabled" in item ? item.enabled : undefined;
+  if (type === BCUT_ASR_PRESET_ID) {
+    return {
+      presetId: BCUT_ASR_PRESET_ID,
+      name: String(rawName || "").trim() || BCUT_ASR_NAME,
+      type,
+      baseUrl: BCUT_ASR_BASE_URL,
+      model: BCUT_ASR_MODEL_ID,
+      supportsTimestamps: true,
+      enabled: rawEnabled !== false
+    };
+  }
   if (type === "builtin-offline") {
     if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
       return null;

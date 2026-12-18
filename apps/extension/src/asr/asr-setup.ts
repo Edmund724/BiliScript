@@ -45,6 +45,7 @@ function resolveAsrProviderState(input: AsrSetupInput): {
     .map((item) => ({
       id: String(item?.id || "").trim(),
       hasSavedKey:
+        item?.type === "bcut-asr" ||
         Boolean(item?.hasSavedKey) ||
         (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
           isBuiltinOfflineAsrProvider(item))

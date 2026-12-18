@@ -136,6 +136,7 @@ export function normalize(kind: Family, input: ReaderProviderInput, saved: Provi
       supportsTimestamps: input.supportsTimestamps
     });
     if (provider && provider.type !== "builtin-offline") {
+      if (provider.type === "bcut-asr") return { ...provider, requiresKey: false, apiKey: "" };
       return { ...provider, requiresKey, apiKey: provider.type === DEEPSEEK_ASR_PRESET_ID ? "" : apiKey };
     }
   }

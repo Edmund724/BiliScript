@@ -502,6 +502,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       };
 
       const baseConcurrency = resolveAsrConcurrency(provider);
+      const isBcut = provider.type === "bcut-asr";
       const senseVoice = isSiliconFlowSenseVoice(provider);
       const defaultVadScheduling = {
         concurrency: Math.min(baseConcurrency, VAD_CLOUD_CONCURRENCY),
@@ -558,16 +559,17 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
             if (chunk.index === 0 && (!isRetryableNetworkError(error) || aborted || abortState.fatal)) {
               chunk0Probe.settle(null);
             }
-            if (!aborted && !abortState.fatal && !isRetryableNetworkError(error)) {
+            if (!aborted && !abortState.fatal && (isBcut || !isRetryableNetworkError(error))) {
               abortState.fatal = true;
               abortState.failure = summarizeFailure(error, provider);
-              abortController.abort();
+              abortController.abort(isBcut ? error : undefined);
             }
             throw error;
           }
         },
         isAborted: () => aborted || abortState.fatal,
         ...(directVadMode ? vadScheduling : { concurrency: baseConcurrency }),
+        ...(isBcut ? { retries: 0, maxPendingChunks: 1 } : {}),
         ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
         offlineEngine
           ? { retries: 0 }
@@ -652,7 +654,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
           }
           return accepted;
         };
-        const enqueueVadChunk = async (chunk: WavChunk): Promise<boolean> => {
+        const enqueueWithBackpressure = async (chunk: WavChunk): Promise<boolean> => {
           stop();
           const hasSlot = await engine.waitForQueueSlot({
             maxQueued: VAD_MAX_QUEUED_CHUNKS,
@@ -702,7 +704,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
             ? { skipWavEncode: true }
             : {}),
           decodeSegment: decodeSeg,
-          onChunk: (chunk) => (vadModeActive ? enqueueVadChunk(chunk) : enqueueChunk(chunk)),
+          onChunk: (chunk) => (vadModeActive || isBcut ? enqueueWithBackpressure(chunk) : enqueueChunk(chunk)),
           decodeRetries: 1,
           skipFailedSegments: true,
           isAbortError: (error) => error === ASR_ABORT_SENTINEL
@@ -724,6 +726,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
 
       const summary = await engine.close();
       if (aborted) return;
+      if (isBcut) abortController.signal.throwIfAborted();
       if (!(summary.acceptedChunks > 0)) {
         if (vadModeActive && totalDecodedDurationSec > 0) {
           port.postMessage({
@@ -756,6 +759,15 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       onTaskTerminal(port);
     } catch (e) {
       if (aborted) {
+        return;
+      }
+      if (abortState.fatal && providerRef?.type === "bcut-asr") {
+        safePostMessage(port, {
+          type: ASR_MSG_ERROR,
+          error: getErrorMessage(abortController.signal.reason),
+          kind: abortState.failure?.kind ?? "asr-unknown"
+        });
+        onTaskTerminal(port);
         return;
       }
       if (abortState.fatal) {

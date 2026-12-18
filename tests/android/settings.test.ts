@@ -110,7 +110,9 @@ it("手机端优先使用 DeepSeek，保留用户选定的平台，内置预设�
   const [first, second] = presets;
   expect(first).toMatchObject({ id: "deepseek", apiKeyUrl: "https://platform.deepseek.com/api_keys" });
   const all = [...presets, ...await settings.listPresets("asr"), ...await settings.listPresets("search")];
-  expect(all.filter(item => item.id !== "custom" && !item.apiKeyUrl?.startsWith("https://"))).toEqual([]);
+  expect(all.filter(item => item.id !== "custom" && item.id !== "bcut-asr" && !item.apiKeyUrl?.startsWith("https://"))).toEqual([]);
+  expect(all.find(item => item.id === "bcut-asr")).toMatchObject({ requiresKey: false, type: "bcut-asr" });
+  expect(all.find(item => item.id === "bcut-asr")?.apiKeyUrl).toBeUndefined();
   expect(all.filter(item => item.id === "custom" && item.apiKeyUrl)).toEqual([]);
   await settings.saveProviders("ai", [{ ...second, models: ["other"] }, first]);
   expect((await settings.listProviders("ai")).map(row => row.id)).toEqual([first.id, second.id]);

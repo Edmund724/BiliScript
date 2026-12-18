@@ -66,7 +66,7 @@ function extractOfficialHttpsHostPermissions(presets, asrPresets) {
   }
 
   for (const preset of asrPresets ?? []) {
-    if (!preset || preset.id === "custom") continue;
+    if (!preset || preset.id === "custom" || preset.id === "bcut-asr") continue;
     const candidates = [
       preset.baseUrl,
       ...(Array.isArray(preset.extraPermissionOrigins) ? preset.extraPermissionOrigins : []),

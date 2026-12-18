@@ -64,6 +64,9 @@ export function decideChunks(totalDurationSec: number, plan: AudioChunkPlanInput
 }
 
 export function buildChunkPlan(providerType: string): AudioChunkPlan {
+  if (providerType === "bcut-asr") {
+    return { firstChunkSeconds: 300, chunkSeconds: 300 };
+  }
   if (providerType === "openai-transcriptions") {
     return { firstChunkSeconds: 15, chunkSeconds: 60 };
   }

@@ -8,6 +8,9 @@ import {
   usesAiCredentialReference
 } from "@biliscript/core/settings/ai-credential-reference";
 import {
+  BCUT_ASR_BASE_URL,
+  BCUT_ASR_MODEL_ID,
+  BCUT_ASR_PRESET_ID,
   BUILTIN_OFFLINE_ASR_MODEL_ID,
   DEEPSEEK_ASR_BASE_URL,
   TENCENT_ASR_AUTO_ENGINE,
@@ -100,10 +103,11 @@ export function resolveProviderPresetPolicy(
     kind === "asr" &&
     isBuiltinOfflineAsrProvider(preset);
   const isDeepSeekAsr = kind === "asr" && isDeepSeekAsrProvider(preset);
+  const isBcut = kind === "asr" && (preset?.type === BCUT_ASR_PRESET_ID || presetId === BCUT_ASR_PRESET_ID);
   const isTencentAsr = kind === "asr" && isTencentAsrDescriptor(preset);
   const isLinkedAiCredential = usesAiCredentialReference(kind, presetId) || isDeepSeekAsr;
 
-  const credentialMode: ProviderCredentialMode = isBuiltinOffline
+  const credentialMode: ProviderCredentialMode = isBuiltinOffline || isBcut
     ? "none"
     : isLinkedAiCredential
       ? "ai-reference"
@@ -115,11 +119,11 @@ export function resolveProviderPresetPolicy(
     ? ""
     : isDeepSeekAsr
       ? DEEPSEEK_ASR_BASE_URL
-      : null;
+      : isBcut ? BCUT_ASR_BASE_URL : null;
 
   const modelMode: ProviderModelMode = isBuiltinOffline
     ? "readonly-offline"
-    : isDeepSeekAsr
+    : isDeepSeekAsr || isBcut
       ? "hidden"
       : isTencentAsr
         ? "tencent-engine"
@@ -136,7 +140,7 @@ export function resolveProviderPresetPolicy(
 
   const defaultOfflineModel = preset?.model || BUILTIN_OFFLINE_ASR_MODEL_ID;
   const normalizeModel = (model: string | null | undefined, options?: { trim?: boolean }): string => {
-    if (modelMode === "hidden") return "";
+    if (modelMode === "hidden") return isBcut ? BCUT_ASR_MODEL_ID : "";
     if (modelMode === "tencent-engine") return normalizeTencentFreeEngine(model);
     if (modelMode === "readonly-offline") return String(model || "").trim() || defaultOfflineModel;
     const raw = String(model ?? "");
@@ -150,7 +154,7 @@ export function resolveProviderPresetPolicy(
     modelMode,
     liveFeatures,
     isBuiltinOffline,
-    showPresetNote: isDeepSeekAsr || isBuiltinOffline,
+    showPresetNote: isDeepSeekAsr || isBuiltinOffline || isBcut,
     normalizeModel
   };
 }

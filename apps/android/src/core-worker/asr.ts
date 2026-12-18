@@ -52,7 +52,7 @@ async function readConfig(storage: StoragePort, task: AsrTask) {
   })) {
     throw new AsrNotice(formatAsrFailureNoticeMessage("asr-siliconflow-paid-blocked"));
   }
-  if (!apiKey) throw new AsrNotice("语音识别平台缺少密钥，请检查平台设置后重试。");
+  if (!apiKey && selected.type !== "bcut-asr") throw new AsrNotice("语音识别平台缺少密钥，请检查平台设置后重试。");
   const language = normalizeAsrLanguage(task.language || settings.asrLanguage);
   return {
     provider: { ...selected, apiKey, language },
@@ -162,6 +162,7 @@ export async function runAndroidAsr(
       concurrency: scheduling.concurrency,
       engineOptions: {
         maxPendingChunks: 1,
+        ...(provider.type === "bcut-asr" ? { retries: 0 } : {}),
         adaptiveRateLimit: scheduling.adaptiveRateLimit,
         sleepFor: ms => sleepWithAbort(ms, signal).catch(error => {
           if (!signal.aborted) throw error;

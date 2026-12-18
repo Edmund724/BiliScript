@@ -347,7 +347,7 @@ describe("Wave 0 多平台共享契约（并发、权限域、腾讯云凭证、
 });
 
 describe("ASR_PROVIDER_PRESETS 排序、默认与文案契约", () => {
-  it("预设严格按百炼 -> 浏览器内置离线 -> Groq -> 腾讯云 -> OpenRouter -> 硅基流动 -> DeepSeek -> 本地 Whisper -> 自定义排序且默认百炼", () => {
+  it("预设按平台列表排序且默认百炼", () => {
     expect(ASR_PROVIDER_PRESETS.map((preset) => preset.id)).toEqual([
       BAILIAN_ASR_PRESET_ID,
       BUILTIN_OFFLINE_ASR_PRESET_ID,
@@ -356,6 +356,7 @@ describe("ASR_PROVIDER_PRESETS 排序、默认与文案契约", () => {
       OPENROUTER_ASR_PRESET_ID,
       SILICONFLOW_ASR_PRESET_ID,
       DEEPSEEK_ASR_PRESET_ID,
+      "bcut-asr",
       "local-whisper",
       "custom"
     ]);

@@ -1,6 +1,9 @@
 import {
   BAILIAN_ASR_PRESET_ID,
   BAILIAN_EXTRA_PERMISSION_ORIGINS,
+  BCUT_ASR_BASE_URL,
+  BCUT_ASR_PRESET_ID,
+  BCUT_EXTRA_PERMISSION_ORIGINS,
   TENCENT_ASR_DEFAULT_HOST,
   TENCENT_ASR_FLASH_HOST,
   TENCENT_ASR_PRESET_ID,
@@ -39,6 +42,9 @@ function isTencentAsrOriginInput(input: AsrPermissionOriginInput, baseUrl: strin
 }
 
 export function resolveAsrPermissionOrigins(input: AsrPermissionOriginInput): string[] {
+  if ((input.type || input.presetId) === BCUT_ASR_PRESET_ID) {
+    return [BCUT_ASR_BASE_URL, ...BCUT_EXTRA_PERMISSION_ORIGINS];
+  }
   const baseUrl = String(input.baseUrl || "").trim();
   const origins: string[] = [];
   if (baseUrl) {

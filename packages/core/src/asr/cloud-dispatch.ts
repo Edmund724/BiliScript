@@ -1,4 +1,5 @@
 import type { HttpStreamPort } from "../ports/http-stream.js";
+import { transcribeBcut } from "./adapters/bcut-asr.js";
 import { transcribe as transcribeOpenAi } from "./adapters/openai-transcriptions.js";
 import { transcribe as transcribeDeepSeek } from "./adapters/deepseek-asr.js";
 import {
@@ -22,6 +23,8 @@ export function createCloudAsrTranscriber(
 ): (args: AsrTranscribeArgs) => Promise<TranscriptionResult> {
   return async (args: AsrTranscribeArgs): Promise<TranscriptionResult> => {
     switch (args.provider.type) {
+      case "bcut-asr":
+        return transcribeBcut(args, options.http);
       case "openai-transcriptions":
         return transcribeOpenAi({ ...args, http: options.http });
       case "deepseek-asr":

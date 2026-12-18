@@ -10,6 +10,7 @@ export interface HttpStreamRequest {
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: HttpRequestBody;
   readonly credentials?: HttpCredentialsMode;
+  readonly redirect?: "error";
   readonly referrer?: string;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;

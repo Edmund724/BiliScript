@@ -70,6 +70,11 @@ private val strippedHeaders = setOf(
 )
 private val redirects = setOf(301, 302, 303, 307, 308)
 private val publicReads = setOf("GET", "HEAD")
+private val bcutWrites = setOf(
+    "/x/bcut/rubick-interface/resource/create",
+    "/x/bcut/rubick-interface/resource/create/complete",
+    "/x/bcut/rubick-interface/task"
+)
 private val shortLinks = setOf("b23.tv", "bili2233.cn")
 
 internal fun HttpUrl.belongsTo(domain: String) =
@@ -174,7 +179,9 @@ internal class HttpNetwork(
             if (audio) require(url.isMediaCdn())
             if (url.isBiliRoute()) {
                 requests.checkAllowed()
-                require(request.method in publicReads ||
+                val bcutUpload = hops == 0 && url.host == "member.bilibili.com" && url.encodedPath in bcutWrites &&
+                    request.method == "POST" && !include && request.header("Authorization") == null
+                require(request.method in publicReads || bcutUpload ||
                     (url.host == "index-translate.bilibili.com" && url.encodedPath == "/v1/chat/completions" &&
                         request.method == "POST" && !include))
             }
@@ -201,6 +208,7 @@ internal class HttpNetwork(
             if (include && !session && url.isBiliSite()) cookies.accept(url, response.headers)
             val location = response.header("Location")
             if (location == null || response.code !in redirects) return response
+            if (options.optString("redirect") == "error") return response
             if (shortLinksOnly && url.resolve(location)?.isShortLink() != true) return response
 
             response.close()

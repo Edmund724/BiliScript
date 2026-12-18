@@ -333,7 +333,8 @@ export function createProviderRow({
         : hasSavedKey
           ? "saved"
           : preset?.access === "keyless" ||
-              preset?.type === "builtin-offline" || item.type === "builtin-offline"
+              preset?.type === "builtin-offline" || item.type === "builtin-offline" ||
+              preset?.type === "bcut-asr" || item.type === "bcut-asr"
             ? "keyless"
             : "missing";
       const keyStateTitle = credentialStatus

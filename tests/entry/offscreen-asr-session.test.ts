@@ -21,6 +21,8 @@ import {
   type HostPermissionResult
 } from "../../apps/extension/src/core/host-permissions.js";
 import { formatAsrFailureDetail } from "@biliscript/core/settings/asr-failure-notice";
+import { createCloudAsrTranscriber } from "@biliscript/core/asr/cloud-dispatch";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import {
   SILICONFLOW_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_MODEL_ID,
@@ -255,6 +257,39 @@ describe("resolveAsrProvider 配置解析与结构化 skip 原因", () => {
 });
 
 describe("createAsrDecodeSession：致命中止、可重试失败、并发抢占与端口断开", () => {
+  it("必剪遇到 412 后不继续上传，不把已预览的片段作为完整字幕返回", async () => {
+    const result = JSON.stringify({ utterances: [{ start_time: 0, end_time: 1200, transcript: "开头" }] });
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ code: 0, data: {
+        resource_id: "clip", upload_id: "upload", in_boss_key: "audio", per_size: 10_000_000,
+        upload_urls: ["https://jssz-boss.biliapi.net/rubick/part"]
+      } }))
+      .mockResolvedValueOnce(new Response(null, { headers: { ETag: "part" } }))
+      .mockResolvedValueOnce(Response.json({ code: 0, data: { download_url: "https://jssz-boss.bilibili.co/rubick/audio" } }))
+      .mockResolvedValueOnce(Response.json({ code: 0, data: { task_id: "task" } }))
+      .mockResolvedValueOnce(Response.json({ code: 0, data: { state: 4, result } }))
+      .mockResolvedValue(new Response(null, { status: 412 }));
+    const http = createBrowserHttpStreamPort({ fetchImpl });
+    const { handler } = createDecodeFixture({
+      pcmSegments: [makeSpeechPcm(601)],
+      loadRuntimeConfig: async () => ({
+        ...RUNTIME_CONFIG_BASE, activeKey: "",
+        providers: [{
+          id: "p1", type: "bcut-asr", presetId: "bcut-asr", name: "必剪",
+          baseUrl: "https://member.bilibili.com/x/bcut/rubick-interface", model: "7",
+          supportsTimestamps: true, enabled: true
+        }]
+      }),
+      resolveAdapter: () => createCloudAsrTranscriber({ http })
+    });
+    const { port, posted } = createMemoryPort();
+    await handler({ audioUrl: "https://cdn.example/audio.m4s" }, port);
+    expect(posted.filter(message => message.type === "chunk-result")).toHaveLength(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(6);
+    expect(posted.at(-1)).toMatchObject({ type: "error", kind: "asr-ratelimit", error: expect.stringContaining("风控") });
+    expect(posted.some(message => message.type === "done")).toBe(false);
+  });
+
   it("首片确定性失败（含数字串 401）即中止后续切片与 signal，终态 DONE 带 asr-auth 且不被内存上限覆盖", async () => {
     for (const status of [401, "401"] as const) {
       const calls: number[] = [];

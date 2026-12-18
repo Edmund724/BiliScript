@@ -46,6 +46,9 @@ export async function testProvider(http: HttpStreamPort, kind: Family, input: Re
     }
     return { ok: true };
   } catch {
+    if (kind === "asr" && input.presetId === "bcut-asr") {
+      return { ok: false, error: "必剪连接测试失败，请检查网络，稍后重试或切换转写平台。" };
+    }
     return { ok: false, error: "连接测试失败，请检查 HTTPS 接口地址、密钥和平台额度。" };
   }
 }

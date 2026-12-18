@@ -318,6 +318,21 @@ try {
     onboardingChecks
   );
 
+  await clickCenter(onboardingCdp, "#asrPresetSelect + .custom-select-trigger");
+  await clickCenter(onboardingCdp, '.custom-select-option[data-value="bcut-asr"]');
+  const bcut = await onboardingCdp.evaluate(`(() => {
+    const visible = (id) => document.getElementById(id).getClientRects().length > 0;
+    return {
+      preset: document.getElementById("asrPresetSelect").value,
+      key: visible("asrApiKeyInput"),
+      advanced: visible("asrAdvancedDetails"),
+      hint: document.getElementById("asrLinkedHint").innerText,
+      uploadNotice: visible("asrLinkedHint")
+    };
+  })()`);
+  check("onboarding-bcut-keyless", bcut.preset === "bcut-asr" && !bcut.key && !bcut.advanced &&
+    bcut.uploadNotice && bcut.hint.includes("上传至必剪"), bcut);
+
   const consoleErrors = onboardingLogs.consoleLog.filter((e) => e.type === "error" || e.type === "exception");
   check("onboarding-zero-csp-console-errors", consoleErrors.length === 0 && cspViolations.length === 0, {
     consoleErrors,

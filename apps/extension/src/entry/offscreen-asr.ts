@@ -16,6 +16,7 @@ import { transcribe as transcribeOpenAi } from "@biliscript/core/asr/adapters/op
 import { transcribe as transcribeDeepSeek } from "@biliscript/core/asr/adapters/deepseek-asr";
 import { transcribeDashScopeParaformer } from "@biliscript/core/asr/adapters/dashscope-paraformer";
 import { transcribeTencentAsr } from "@biliscript/core/asr/adapters/tencent-asr";
+import { transcribeBcut } from "@biliscript/core/asr/adapters/bcut-asr";
 import {
   defaultTencentFlashQuotaStore,
   normalizeTencentFlashExhaustedMonth,
@@ -67,6 +68,7 @@ type CloudAsrProviderType = Exclude<AsrProviderType, "builtin-offline">;
 const offscreenAsrHttpPort = createBrowserHttpStreamPort();
 
 const ASR_ADAPTERS: Record<CloudAsrProviderType, AsrAdapterFn> = {
+  "bcut-asr": (args) => transcribeBcut(args, offscreenAsrHttpPort),
   "openai-transcriptions": (args) => transcribeOpenAi({ ...args, http: offscreenAsrHttpPort }),
   "deepseek-asr": (args) => transcribeDeepSeek({ ...args, http: offscreenAsrHttpPort }),
   "dashscope-paraformer": (args) =>

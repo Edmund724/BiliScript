@@ -21,11 +21,12 @@ export type AsrProviderRecord = AsrProvider & {
   tencentAppId?: string;
 };
 
-function attachTencentAppId(
+function projectAsrCredentials(
   providers: Array<AsrProvider & { hasSavedKey: boolean }>,
   keys: ProviderKeys
 ): AsrProviderRecord[] {
   return providers.map((provider) => {
+    if (provider.type === "bcut-asr") return { ...provider, hasSavedKey: false };
     if (provider.type !== "tencent-asr") {
       return provider;
     }
@@ -38,10 +39,12 @@ const baseAsrProviderStore = createProviderStore<AsrProvider>({
   listStorageKey: ASR_PROVIDERS_STORAGE,
   keysStorageKey: ASR_PROVIDER_KEYS_STORAGE,
   normalizeProvider: normalizeAsrProvider,
-  mergeKey: (incomingKey, existingKey, provider) =>
-    provider.type === "tencent-asr"
+  mergeKey: (incomingKey, existingKey, provider) => {
+    if (provider.type === "bcut-asr") return "";
+    return provider.type === "tencent-asr"
       ? mergeTencentCredentials(incomingKey, existingKey)
-      : incomingKey
+      : incomingKey;
+  }
 });
 
 function hasTencentCredentialsChanged(
@@ -84,7 +87,7 @@ export const asrProviderStore: Omit<
       baseAsrProviderStore.loadProviders(),
       baseAsrProviderStore.loadKeys()
     ]);
-    return attachTencentAppId(providers, keys);
+    return projectAsrCredentials(providers, keys);
   },
   async saveProviders(items) {
     const [prevProviders, prevKeysRaw] = await Promise.all([
@@ -97,7 +100,7 @@ export const asrProviderStore: Omit<
     if (hasTencentCredentialsChanged(prevProviders, prevKeys, providers, keys)) {
       await clearTencentFlashExhaustedMonth();
     }
-    return attachTencentAppId(providers, keys);
+    return projectAsrCredentials(providers, keys);
   },
   async deleteProvider(providerId) {
     const prevProviders = await baseAsrProviderStore.loadProviders();
@@ -109,6 +112,6 @@ export const asrProviderStore: Omit<
     if (deletedTencent) {
       await clearTencentFlashExhaustedMonth();
     }
-    return attachTencentAppId(providers, keys);
+    return projectAsrCredentials(providers, keys);
   }
 };

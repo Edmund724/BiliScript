@@ -109,6 +109,8 @@ internal data class ProviderEditorDraft(
     fun isDeepSeekAsr(family: ProviderFamily): Boolean =
         family == ProviderFamily.ASR && (type == "deepseek-asr" || presetId == "deepseek-asr" || id == "deepseek-asr")
 
+    fun isBcutAsr(family: ProviderFamily): Boolean = family == ProviderFamily.ASR && type == "bcut-asr"
+
     fun resolveCredentialError(family: ProviderFamily): String? {
         if (!isTencentAsr(family) || clearSavedKey) return null
         val hasId = tencentSecretId.trim().isNotEmpty()
@@ -121,7 +123,7 @@ internal data class ProviderEditorDraft(
     }
 
     fun buildApiKeyPayload(family: ProviderFamily): String? {
-        if (isDeepSeekAsr(family)) return ""
+        if (isDeepSeekAsr(family) || isBcutAsr(family)) return ""
         if (clearSavedKey) return ""
         if (isTencentAsr(family)) {
             val encoded = encodeTencentCredentialsJson(tencentSecretId, tencentSecretKey, tencentAppId)
@@ -437,6 +439,7 @@ internal fun ProviderEditorScreenContent(
     val credentialError = remember(draft, family) { draft.resolveCredentialError(family) }
     val isTencent = remember(draft, family) { draft.isTencentAsr(family) }
     val isDeepSeekAsr = remember(draft, family) { draft.isDeepSeekAsr(family) }
+    val isBcutAsr = draft.isBcutAsr(family)
     val baseUrlChangedWithSavedKey = isEditing &&
         hasSavedKey &&
         originalBaseUrl.isNotBlank() &&
@@ -615,7 +618,7 @@ internal fun ProviderEditorScreenContent(
                         }
 
                         SettingsGroupCard(
-                            title = "认证凭据",
+                            title = if (isBcutAsr) "云端识别" else "认证凭据",
                             trailing = {
                                 val preset = presets.firstOrNull { it.id == draft.presetId }
                                 preset?.apiKeyUrl?.let { url ->
@@ -632,7 +635,12 @@ internal fun ProviderEditorScreenContent(
                                 }
                             }
                         ) {
-                            if (isDeepSeekAsr) {
+                            if (isBcutAsr) {
+                                Text(
+                                    text = "音频将上传至必剪云端识别，无需登录。连续转写可能触发风控，请稍后重试或切换平台。",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            } else if (isDeepSeekAsr) {
                                 BiliStatusDot(
                                     label = if (hasSavedKey) "已自动复用官方 DeepSeek AI 密钥" else "请先在 AI 平台配置并启用官方 DeepSeek 密钥",
                                     tone = if (hasSavedKey) BiliStatusTone.SUCCESS else BiliStatusTone.WARN
@@ -754,21 +762,23 @@ internal fun ProviderEditorScreenContent(
                                 placeholder = "例如 DeepSeek / 自定义服务",
                                 fieldTestTag = "provider_field_name"
                             )
-                            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                            SettingsTextField(
-                                label = "HTTPS 接口地址",
-                                value = draft.baseUrl,
-                                onValueChange = { onDraftChange(draft.copy(baseUrl = it)) },
-                                placeholder = "https://api.example.com/v1",
-                                monospace = true,
-                                errorText = baseUrlError,
-                                supportingText = if (baseUrlChangedWithSavedKey) {
-                                    "修改接口地址后原密钥不会自动沿用，请重新填写密钥。"
-                                } else {
-                                    "仅支持 HTTPS 端点，不含查询参数或凭据。"
-                                },
-                                fieldTestTag = "provider_field_base_url"
-                            )
+                            if (!isBcutAsr) {
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+                                SettingsTextField(
+                                    label = "HTTPS 接口地址",
+                                    value = draft.baseUrl,
+                                    onValueChange = { onDraftChange(draft.copy(baseUrl = it)) },
+                                    placeholder = "https://api.example.com/v1",
+                                    monospace = true,
+                                    errorText = baseUrlError,
+                                    supportingText = if (baseUrlChangedWithSavedKey) {
+                                        "修改接口地址后原密钥不会自动沿用，请重新填写密钥。"
+                                    } else {
+                                        "仅支持 HTTPS 端点，不含查询参数或凭据。"
+                                    },
+                                    fieldTestTag = "provider_field_base_url"
+                                )
+                            }
 
                             val usePreset = draft.presetId != "custom"
                             val advancedVisible = !usePreset || showAdvanced || idError != null
@@ -813,7 +823,7 @@ internal fun ProviderEditorScreenContent(
                                         onSelect = { protocol -> onDraftChange(draft.copy(protocol = protocol)) }
                                     )
                                 }
-                                ProviderFamily.ASR -> {
+                                ProviderFamily.ASR -> if (!isBcutAsr) {
                                     Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     SettingsPickerRow(
                                         title = "语音转写接口类型",

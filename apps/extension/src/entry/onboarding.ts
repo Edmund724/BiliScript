@@ -1286,7 +1286,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (asrBaseUrlInput) asrBaseUrlInput.value = preset.baseUrl;
       if (asrModelInput) asrModelInput.value = preset.model;
     }
-    if (policy.isBuiltinOffline) {
+    if (policy.credentialMode === "none") {
       if (asrAdvancedDetails) asrAdvancedDetails.hidden = true;
       if (asrSecretIdGroup) asrSecretIdGroup.hidden = true;
       if (asrAppIdGroup) asrAppIdGroup.hidden = true;
@@ -1300,7 +1300,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (asrKeyGuideBtn) asrKeyGuideBtn.hidden = true;
       syncAsrKeyWarning();
       syncAsrBaseUrlHint();
-      syncPermissionHint("asr", "", preset);
+      syncPermissionHint("asr", preset.baseUrl, preset);
       return;
     }
     if (asrAdvancedDetails) {
@@ -2116,12 +2116,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   function validateAsrDraft(): AsrDraft {
     const preset = resolveAsrPreset(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID);
     const policy = resolveProviderPresetPolicy("asr", preset);
-    if (policy.isBuiltinOffline) {
+    if (policy.credentialMode === "none") {
       if (asrBaseUrlInput) setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
       if (asrModelInput) setFieldIssue(asrModelInput, asrModelError, null);
       if (asrSecretIdInput) setFieldIssue(asrSecretIdInput, asrSecretIdError, null);
       if (asrApiKeyInput) setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
-      return { ok: true, preset, baseUrl: "", model: policy.normalizeModel(preset.model, { trim: true }), apiKey: "" };
+      return { ok: true, preset, baseUrl: preset.baseUrl, model: policy.normalizeModel(preset.model, { trim: true }), apiKey: "" };
     }
     if (policy.credentialMode === "ai-reference") {
       if (asrBaseUrlInput) setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
@@ -2374,7 +2374,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         renderReadiness(currentSettings, aiProviders, asrProviders);
         syncAiDeepSeekAsrShortcut();
         syncPermissionHint("asr", draft.baseUrl, draft.preset);
-        const label = savedModel ? `${savedName}（${savedModel}）` : savedName;
+        const label = savedModel && draftPolicy.modelMode !== "hidden" ? `${savedName}（${savedModel}）` : savedName;
         setStatusLine(
           asrStatus,
           draftPolicy.isBuiltinOffline

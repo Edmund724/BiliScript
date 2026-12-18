@@ -234,7 +234,7 @@ private fun ProviderListRow(
                     } else {
                         "未添加模型"
                     }
-                    ProviderFamily.ASR -> item.model.orEmpty()
+                    ProviderFamily.ASR -> if (item.type == "bcut-asr") "" else item.model.orEmpty()
                     ProviderFamily.SEARCH -> ""
                 }
                 if (metaSummary.isNotBlank()) {

@@ -168,7 +168,7 @@ describe("无时间戳云端 ASR 预设标注与归一化（#141）", () => {
     expect(serialized.upsert.supportsTimestamps).toBe(false);
   });
 
-  it("维持 #129 主预设排序不变，硅基流动 SenseVoiceSmall 标注「免费 · VAD 辅助时间戳」且星辰仍为「按量计费」", () => {
+  it("主预设包含必剪，硅基流动 SenseVoiceSmall 标注「免费 · VAD 辅助时间戳」且星辰为「按量计费」", () => {
     expect(ASR_PROVIDER_PRESETS.map((p) => p.id)).toEqual([
       BAILIAN_ASR_PRESET_ID,
       BUILTIN_OFFLINE_ASR_PRESET_ID,
@@ -177,6 +177,7 @@ describe("无时间戳云端 ASR 预设标注与归一化（#141）", () => {
       OPENROUTER_ASR_PRESET_ID,
       SILICONFLOW_ASR_PRESET_ID,
       DEEPSEEK_ASR_PRESET_ID,
+      "bcut-asr",
       "local-whisper",
       "custom"
     ]);

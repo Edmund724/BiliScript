@@ -158,6 +158,7 @@ export function createBrowserHttpStreamPort(
       if (request.credentials !== undefined) {
         init.credentials = request.credentials;
       }
+      if (request.redirect) init.redirect = request.redirect;
       if (options.cache !== undefined) {
         init.cache = options.cache;
       }

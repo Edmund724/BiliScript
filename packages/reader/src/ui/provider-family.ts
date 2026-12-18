@@ -120,6 +120,7 @@ const ASR_FAMILY: FamilyRowDeclaration = {
   resolvePreset: (presets, presetId) => presets.find((p) => p.id === presetId) || null,
   displayName: (item, preset) => String(item.name || preset?.name || "自定义"),
   displayModel: (item, preset) => {
+    if (item.type === "bcut-asr" || preset?.type === "bcut-asr") return "";
     if (isDeepSeekAsrPreset(preset) || isDeepSeekAsrPreset(item)) {
       return String(item.statusNote || "");
     }
@@ -168,9 +169,9 @@ const ASR_FAMILY: FamilyRowDeclaration = {
           }
         };
       }
-      const isLinkedCredential = policy.credentialMode === "ai-reference";
+      const omitCredential = policy.credentialMode === "ai-reference" || policy.credentialMode === "none";
       const resolvedType = preset?.type || "openai-transcriptions";
-      const resolvedModel = policy.modelMode === "hidden" ? "" : model;
+      const resolvedModel = policy.normalizeModel(model);
       const knownTimestampless = isKnownTimestamplessAsrModel({
         type: resolvedType,
         presetId: preset?.id || "custom",
@@ -187,8 +188,8 @@ const ASR_FAMILY: FamilyRowDeclaration = {
           supportsTimestamps: knownTimestampless
             ? false
             : preset?.supportsTimestamps !== false,
-          apiKey: isLinkedCredential ? "" : apiKey,
-          hasSavedKey
+          apiKey: omitCredential ? "" : apiKey,
+          hasSavedKey: policy.credentialMode === "none" ? false : hasSavedKey
         }
       };
     }

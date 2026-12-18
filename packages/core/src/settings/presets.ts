@@ -37,6 +37,12 @@ export const INTERN_API_KEY_URL = "https://discovery.intern-ai.org.cn/token-plan
 export const DEEPSEEK_API_KEY_URL = "https://platform.deepseek.com/api_keys" as const;
 export const DEEPSEEK_ASR_PRESET_ID = "deepseek-asr" as const;
 export const DEEPSEEK_ASR_BASE_URL = "https://api.deepseek.com/v1" as const;
+export const BCUT_ASR_PRESET_ID = "bcut-asr";
+export const BCUT_ASR_NAME = "必剪（免 Key · 实验性）";
+export const BCUT_ASR_BASE_URL = "https://member.bilibili.com/x/bcut/rubick-interface";
+export const BCUT_ASR_UPLOAD_HOST = "jssz-boss.biliapi.net";
+export const BCUT_ASR_MODEL_ID = "7";
+export const BCUT_EXTRA_PERMISSION_ORIGINS = [`https://${BCUT_ASR_UPLOAD_HOST}/*`] as const;
 export const BAILIAN_ASR_PRESET_ID = "bailian-paraformer" as const;
 export const BUILTIN_OFFLINE_ASR_PRESET_ID = "builtin-offline-sensevoice" as const;
 export const BUILTIN_OFFLINE_ASR_MODEL_ID = "sensevoice-small-int8" as const;
@@ -215,6 +221,18 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     requiresKey: false,
     credentialMode: "ai-reference",
     note: "复用 AI 平台官方 DeepSeek Key，按秒计费（$0.116/小时），自动识别语言，时间轴按分段估算。"
+  },
+  {
+    id: BCUT_ASR_PRESET_ID,
+    name: BCUT_ASR_NAME,
+    type: BCUT_ASR_PRESET_ID,
+    baseUrl: BCUT_ASR_BASE_URL,
+    model: BCUT_ASR_MODEL_ID,
+    supportsTimestamps: true,
+    requiresKey: false,
+    concurrency: 1,
+    extraPermissionOrigins: BCUT_EXTRA_PERMISSION_ORIGINS,
+    note: "音频将上传至必剪云端识别，无需登录。连续转写可能触发风控，请稍后重试或切换平台。"
   },
   {
     id: "local-whisper",

@@ -103,6 +103,7 @@ async function candidates() {
     let reason = "";
     const preset = ASR_PROVIDER_PRESETS.find(item => item.id === asr.presetId);
     if (isBuiltinOfflineAsrProvider(asr)) reason = "Android 不支持浏览器离线模型";
+    else if (type === "bcut-asr") reason = "必剪无需密钥，可在 Android 直接添加";
     else if (isDeepSeekAsrProvider(asr)) reason = "复用 DeepSeek 凭据，请在 AI 分组勾选";
     else if (preset && preset.type !== type) reason = "转写协议与平台预设不匹配";
     else if (type === "tencent-asr") {

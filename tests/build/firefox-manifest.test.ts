@@ -34,7 +34,7 @@ function expectedOfficialHttpsOriginsFromPresets(): string[] {
     urls.push(preset.baseUrl, ...Object.values(preset.protocolBaseUrls ?? {}));
   }
   for (const preset of ASR_PROVIDER_PRESETS) {
-    if (preset.id === "custom") continue;
+    if (preset.id === "custom" || preset.id === "bcut-asr") continue;
     urls.push(preset.baseUrl, ...(preset.extraPermissionOrigins ?? []));
   }
   const patterns = new Set<string>();

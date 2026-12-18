@@ -63,6 +63,8 @@ BiliScript 是一个自带 API Key（bring-your-own-key）的浏览器扩展。�
 
 ### 你配置的语音识别（ASR）平台
 
+选择「必剪（免 Key · 实验性）」后，扩展通过 `member.bilibili.com` 申请上传并查询任务，将音频通过 HTTPS 上传至 `jssz-boss.biliapi.net`。这些请求不携带登录 Cookie 或 API Key。测试连接仅上传 1 秒静音。
+
 使用云端语音识别时，扩展会将音频分片发送给你选用的平台。Chrome / Edge 内置离线识别在浏览器本地运行。「本地 Whisper」预设连接你在本机部署的转写服务。若不希望自动发送音频，请在「转写策略」中选择「从不自动」。
 
 ### 语音朗读

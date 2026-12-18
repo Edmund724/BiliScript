@@ -98,6 +98,32 @@ internal class AsrServer : EventListener() {
             else -> reply(404)
         }
         "aisubtitle.hdslb.com" -> json("""{"body":[{"from":0,"to":3,"content":"原生字幕"}]}""")
+        "member.bilibili.com" -> {
+            check(header("Cookie") == null && header("Authorization") == null)
+            when (url.encodedPath) {
+                "/x/bcut/rubick-interface/resource/create" -> json("""
+                    {"code":0,"data":{"resource_id":"r","upload_id":"u","in_boss_key":"audio",
+                    "per_size":5242880,"upload_urls":["http://jssz-boss.biliapi.net/rubick/part"]}}
+                """)
+                "/x/bcut/rubick-interface/resource/create/complete" -> {
+                    val form = Buffer().also { checkNotNull(body).writeTo(it) }.readUtf8()
+                    check(form.contains("etags=uploaded"))
+                    json("""{"code":0,"data":{"download_url":"https://jssz-boss.bilibili.co/rubick/audio"}}""")
+                }
+                "/x/bcut/rubick-interface/task" -> json("""{"code":0,"data":{"task_id":"task"}}""")
+                "/x/bcut/rubick-interface/task/result" -> {
+                    check(url.queryParameter("task_id") == "task")
+                    val result = """{"utterances":[{"start_time":250,"end_time":2800,"transcript":"必剪字幕"}]}"""
+                    json("""{"code":0,"data":{"state":4,"result":${JSONObject.quote(result)}}}""")
+                }
+                else -> reply(404)
+            }
+        }
+        "jssz-boss.biliapi.net" -> {
+            check(url.isHttps && method == "PUT" && header("Cookie") == null && header("Authorization") == null)
+            check(Buffer().also { checkNotNull(body).writeTo(it) }.readUtf8(4) == "RIFF")
+            reply(200, headers = arrayOf("ETag", "uploaded"))
+        }
         "api.siliconflow.cn" -> {
             senseVoiceUploads.countDown()
             if (senseVoiceUploads.await(30, TimeUnit.SECONDS)) transcribe() else reply(400)
@@ -251,6 +277,18 @@ class AsrTaskTest {
         assertFalse(reopened.getBoolean("asrEligible"))
         assertEquals(items.toString(), reopened.getJSONObject("clip").getJSONArray("subtitleBody").toString())
         assertEquals(0, reopened.getJSONArray("activeTasks").length())
+    }
+
+    @Test
+    fun bcutTranscribesWithoutCredentialsAndKeepsServerTimestamps() = exercise {
+        val providers = JSONArray("""[{"id":"bcut","presetId":"bcut-asr"}]""")
+        dispatch("saveProviders", JSONArray().put("asr").put(providers))
+        val (event, _) = runTask("bcut")
+        assertEquals(event.json, "asr-ready", event.type)
+        val item = JSONObject(loadSubtitles(CLIP)).getJSONArray("body").getJSONObject(0)
+        assertEquals("必剪字幕", item.getString("content"))
+        assertEquals(0.25, item.getDouble("from"), 0.001)
+        assertEquals(2.8, item.getDouble("to"), 0.001)
     }
 
     @Test

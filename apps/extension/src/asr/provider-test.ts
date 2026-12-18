@@ -64,7 +64,7 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
       return { ok: false, error: getAiCredentialStatusText("deepseek-asr", credential.status) };
     }
     apiKey = credential.key;
-  } else {
+  } else if (normalized.type !== "bcut-asr") {
     const rawObj = typeof provider === "object" && provider !== null ? provider : null;
     const rawApiKey =
       rawObj && "apiKey" in rawObj && typeof rawObj.apiKey === "string" ? rawObj.apiKey : undefined;
