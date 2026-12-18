@@ -346,6 +346,25 @@ afterEach(() => {
 });
 
 describe("跨站会话身份、contextKey 与 URL 匹配", () => {
+  it("从收藏夹保存对话时，历史摘要和正文都只保留当前视频的分 P 直链", async () => {
+    const idb = createSubtitleIdbStore({ useSharedMemoryBacking: false });
+    configureSubtitleCacheStoreForTests(idb);
+    const conv = makeBilibiliConversation("fav");
+    const url = "https://www.bilibili.com/list/ml123?bvid=BV1xx411c7mD&oid=42";
+    const { summary } = await saveConversationEntry({
+      ...conv,
+      contextUrl: url,
+      contextRef: { ...conv.contextRef, url, pageIndex: 2 }
+    }, { storage: makeMemoryStorage() });
+
+    const direct = "https://www.bilibili.com/video/BV1xx411c7mD/?p=2";
+    expect(summary?.contextUrl).toBe(direct);
+    expect(await idb.getConversation(conv.id)).toMatchObject({
+      contextUrl: direct,
+      contextRef: { url: direct, bvid: "BV1xx411c7mD", cid: "101" }
+    });
+  });
+
   it("buildContextKey 对 YouTube 按 rawVideoId 生成唯一键，不折叠 /watch 且 B 站不变", () => {
     const ytKeyA = buildContextKey({
       site: "youtube",

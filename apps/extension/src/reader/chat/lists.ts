@@ -19,7 +19,7 @@ import { isPanelResizing } from "@biliscript/reader/ui/spring-motion";
 import { bindSubpageScrollState, type SubpageScrollStateController } from "@biliscript/reader/ui/subpage-scroll-state";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { chatSessionState } from "@biliscript/reader/chat/chat-state";
-import { readConversationById } from "../../chat/conversation-storage.js";
+import { readConversationById, resolveBiliHistoryUrl } from "../../chat/conversation-storage.js";
 import { isLiveTextToolSummary, type ConversationSummaryItem } from "@biliscript/reader/chat/conversation-types";
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import { isLiveTextToolHistoryEntry, type LiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";
@@ -101,14 +101,14 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     if (!conversation.isVideoContext) {
       return "";
     }
+    if (site === "bilibili") {
+      const directUrl = resolveBiliHistoryUrl(conversation);
+      if (directUrl) return directUrl;
+    }
     const candidates: string[] = [
       String(conversation.contextUrl || "").trim(),
       String(conversation.contextRef?.url || "").trim()
     ];
-    const bvid = String(conversation.bvid || "").trim();
-    if (site === "bilibili" && bvid) {
-      candidates.push(`https://www.bilibili.com/video/${encodeURIComponent(bvid)}`);
-    }
     const contextKey = String(conversation.contextKey || "").trim();
     if (contextKey.startsWith("video:youtube:")) {
       const videoId = contextKey.slice("video:youtube:".length).split("|")[0]?.trim() || "";

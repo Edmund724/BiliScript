@@ -664,7 +664,7 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
         title: "B站视频会话",
         contextKey: "video:BV1xx411c7mD|101",
         contextTitle: "B站视频会话",
-        contextUrl: "https://www.bilibili.com/video/BV1xx411c7mD",
+        contextUrl: "https://www.bilibili.com/list/watchlater?bvid=BV1xx411c7mD&p=3",
         isVideoContext: true,
         createdAt: 100,
         updatedAt: 200,
@@ -708,7 +708,7 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
 
     const biliLink = biliRow.querySelector<HTMLAnchorElement>(".chat-history-site-link")!;
     expect(biliLink.tagName).toBe("A");
-    expect(biliLink.href).toBe("https://www.bilibili.com/video/BV1xx411c7mD");
+    expect(biliLink.href).toBe("https://www.bilibili.com/video/BV1xx411c7mD/?p=3");
     expect(biliLink.target).toBe("_blank");
     expect(biliLink.rel).toBe("noopener noreferrer");
     expect(biliLink.textContent).toBe("B 站");

@@ -1,11 +1,17 @@
 import { normalizeConversations } from "@biliscript/core/ai/conversation";
+import {
+  buildCanonicalVideoUrl,
+  extractPageIndexFromUrl,
+  extractVideoId,
+  isPlaylistPage
+} from "@biliscript/core/bilibili/video-id-shared";
 import type { ImagePart } from "@biliscript/core/ai/types";
 import { normalizeChatHistoryMaxCount } from "@biliscript/core/settings/validators";
 import { isLiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";
 import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { parseConversationId, type ConversationId } from "@biliscript/core/shared/brand";
+import { parseBiliStorageId, parseConversationId, type ConversationId } from "@biliscript/core/shared/brand";
 import {
   extractYoutubeVideoId,
   normalizeSiteId,
@@ -440,21 +446,37 @@ type PersistedChatSessionMessage =
     })
   | Exclude<ChatSessionMessage, ChatSessionUserMessage>;
 
+export function resolveBiliHistoryUrl(conv: OrdinaryConversation | ConversationSummaryItem): string {
+  const ref = conv.contextRef;
+  const url = conv.contextUrl || ref?.url || "";
+  const id = parseBiliStorageId(ref?.bvid) ??
+    parseBiliStorageId("bvid" in conv ? conv.bvid : null) ??
+    parseBiliStorageId(conv.contextKey.match(/^video:([^|]+)\|/)?.[1]) ??
+    parseBiliStorageId(extractVideoId(url));
+  if (!id) return "";
+  const page = ref?.pageIndex && ref.pageIndex > 1 ? ref.pageIndex : extractPageIndexFromUrl(url);
+  return buildCanonicalVideoUrl(id, page, "bilibili");
+}
+
 function toPersistedOrdinaryConversation(
   conv: OrdinaryConversation,
   messages: readonly PersistedChatSessionMessage[]
 ): PersistedConversationRecord {
+  const directUrl = conv.isVideoContext && conv.contextRef?.site !== "youtube" &&
+    (isPlaylistPage(conv.contextUrl) || isPlaylistPage(conv.contextRef?.url || ""))
+    ? resolveBiliHistoryUrl(conv)
+    : "";
   return {
     id: conv.id,
     kind: conv.kind,
     title: conv.title,
     contextKey: conv.contextKey,
     contextTitle: conv.contextTitle,
-    contextUrl: conv.contextUrl,
+    contextUrl: directUrl || conv.contextUrl,
     isVideoContext: conv.isVideoContext,
     createdAt: conv.createdAt,
     updatedAt: conv.updatedAt,
-    contextRef: conv.contextRef,
+    contextRef: directUrl && conv.contextRef ? { ...conv.contextRef, url: directUrl } : conv.contextRef,
     messages: [...messages],
     ...(conv.transcriptMode ? { transcriptMode: conv.transcriptMode } : {}),
     ...(conv.summaryAnchor ? { summaryAnchor: conv.summaryAnchor } : {}),
