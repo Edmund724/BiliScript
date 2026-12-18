@@ -780,7 +780,8 @@ class ReaderShellAndShareTest {
             input = "https://www.bilibili.com/video/BV1test00001?p=2",
             clipKey = "bilibili|BV1test00001|102",
             activeTab = READER_TAB_SUBTITLES,
-            conversationId = "conv-old"
+            conversationId = "conv-old",
+            skipAutoOverview = true
         )
         val bundle = Bundle()
         original.writeToBundle(bundle)
@@ -795,6 +796,7 @@ class ReaderShellAndShareTest {
         assertEquals(newChat, newChat.resolveWithActiveTask(otherTask))
         val withChatTask = restored.copy(conversationId = "").resolveWithActiveTask(otherTask)
         assertEquals(READER_TAB_CHAT, withChatTask.activeTab)
+        assertTrue(withChatTask.toRoute().skipAutoOverview)
         assertEquals("conv-active", withChatTask.conversationId)
 
         val withOverviewTask = restored.resolveWithActiveTask("overview" to null)

@@ -7,6 +7,11 @@ import android.content.ContextWrapper
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -23,6 +28,8 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.AppNavHost
+import com.biliscript.android.ui.navigation.KeyboardShortcuts
+import com.biliscript.android.ui.navigation.LocalKeyboardShortcuts
 import com.biliscript.android.ui.navigation.MainLaunchRequest
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
@@ -74,7 +81,9 @@ class ChatRecreationTest {
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
-                    AppNavHost(store, initialOnboarded = true, launchRequest = request, onLaunchRequestConsumed = {})
+                    CompositionLocalProvider(LocalKeyboardShortcuts provides remember { KeyboardShortcuts() }) {
+                        AppNavHost(store, initialOnboarded = true, launchRequest = request, onLaunchRequestConsumed = {})
+                    }
                 }
             }
         }
@@ -102,6 +111,25 @@ class ChatRecreationTest {
             instrumentation.removeMonitor(picker)
             file.delete()
         }
+    }
+
+    @Test
+    fun ctrlTabShortcutsLeaveFocusedInputAndKeepTheDraft() {
+        display()
+        compose.onNodeWithTag("home_video_input").performClick().performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.Two)
+            keyUp(Key.CtrlLeft)
+        }
+        compose.onNodeWithTag("reader_chat_input").performTextInput("未发送")
+        compose.onNodeWithTag("reader_chat_input").performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.One)
+            keyUp(Key.CtrlLeft)
+        }
+        compose.onNodeWithTag("home_video_input").assertExists()
+        compose.onNodeWithTag("main_tab_chat").performClick()
+        compose.onNodeWithTag("reader_chat_input").assertTextContains("未发送")
     }
 
     @Test

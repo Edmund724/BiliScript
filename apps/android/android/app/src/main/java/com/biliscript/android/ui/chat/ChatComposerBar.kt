@@ -106,6 +106,7 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.android.ui.theme.IconControl
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import kotlinx.coroutines.launch
 
@@ -420,8 +421,9 @@ internal fun ChatComposerBar(
                     // Left circular '+' tools menu anchor
                     Box {
                         val hasActiveTools = draft.images.isNotEmpty() || draft.attachments.isNotEmpty()
-                        Box(
-                            contentAlignment = Alignment.Center,
+                        IconControl(
+                            label = "添加附件",
+                            interactive = !busy,
                             modifier = Modifier
                                 .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
                                 .clip(CircleShape)
@@ -730,8 +732,9 @@ internal fun ChatComposerBar(
 
                     // Right circular Send / Stop button matching web .chat-send-btn
                     if (busy && activeTaskRequestId != null) {
-                        Box(
-                            contentAlignment = Alignment.Center,
+                        IconControl(
+                            label = "停止生成",
+                            interactive = true,
                             modifier = Modifier
                                 .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
                                 .clip(CircleShape)
@@ -763,8 +766,9 @@ internal fun ChatComposerBar(
                         val trueDisabled = !draft.hasPayload && !busy
                         val circleBg = if (trueDisabled) colors.surface2 else colors.accent
                         val iconTint = if (trueDisabled) colors.textFaint else colors.onAccent
-                        Box(
-                            contentAlignment = Alignment.Center,
+                        IconControl(
+                            label = "发送提问",
+                            interactive = canSend,
                             modifier = Modifier
                                 .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
                                 .clip(CircleShape)

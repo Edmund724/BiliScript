@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,11 +35,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.biliscript.android.ui.theme.LocalWindowFold
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.PlanarYUVLuminanceSource
@@ -82,6 +92,32 @@ internal fun TransferScanner(onScan: (String) -> Unit, onCancel: () -> Unit) {
             return@LaunchedEffect
         }
         scan(result)
+    }
+    val fold = LocalWindowFold.current
+    if (fold != null && !fold.vertical) {
+        Dialog(
+            onDismissRequest = onCancel,
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            val density = LocalDensity.current
+            var previewHeight by remember(fold) { mutableStateOf(0.dp) }
+            Surface(Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(Modifier.fillMaxWidth().height(previewHeight).onGloballyPositioned { coordinates ->
+                        val top = coordinates.windowToLocal(Offset(0f, fold.bounds.top.toFloat())).y
+                        previewHeight = with(density) { top.coerceAtLeast(0f).toDp() }
+                    }) {
+                        surface?.let { CameraXViewfinder(surfaceRequest = it, modifier = Modifier.fillMaxSize()) }
+                    }
+                    Spacer(Modifier.height(with(density) { fold.bounds.height.toDp() }))
+                    TextButton(onClick = onCancel) { Text("取消扫码") }
+                }
+            }
+        }
+        return
     }
     BackHandler { cancel() }
     Column {
