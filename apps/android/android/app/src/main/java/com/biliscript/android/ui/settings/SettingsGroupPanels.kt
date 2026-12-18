@@ -55,7 +55,6 @@ import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
-import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.displayModelName
 import com.biliscript.android.ui.theme.BiliConfirmDialog
@@ -74,7 +73,6 @@ import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.codeTextStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
-import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -122,8 +120,6 @@ internal fun AiProvidersSettingsPanel(
         }
     }
 
-    var manualModelInput by remember { mutableStateOf("") }
-
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -139,7 +135,7 @@ internal fun AiProvidersSettingsPanel(
             onEditProvider = { id -> onEditProvider(ProviderFamily.AI, id) },
             onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.AI, presetId) },
             onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.AI, item) },
-            emptyHint = "尚未配置 AI 平台，添加后即可启用视频概览、对话与 AI 字幕翻译。"
+            emptyHint = "添加 AI 平台后即可生成视频总结和提问。"
         )
 
         SettingsGroupCard(title = "默认模型与用量") {
@@ -157,7 +153,7 @@ internal fun AiProvidersSettingsPanel(
             }
             SettingsPickerRow(
                 title = "默认对话模型",
-                subtitle = "用于视频概览、对话与笔记生成",
+                subtitle = "用于视频总结和对话",
                 options = modelOptions,
                 selected = selectedComposite,
                 valueBelowTitle = activeDisplay,
@@ -188,7 +184,7 @@ internal fun AiProvidersSettingsPanel(
             SettingsDivider()
 
             SettingsToggleRow(
-                title = "长视频高消耗确认护栏",
+                title = "长视频用量较高时提醒我",
                 subtitle = "超长字幕发送前提示确认，避免意外消耗额度",
                 checked = settings.enableCostGuard,
                 onCheckedChange = { checked ->
@@ -196,50 +192,6 @@ internal fun AiProvidersSettingsPanel(
                 },
                 testTag = "settings_cost_guard_toggle"
             )
-        }
-
-        if (enabledChatProviders.isNotEmpty()) {
-            SettingsCollapsibleCard(
-                title = "手动指定模型 ID",
-                statusText = "高级",
-                triggerTestTag = "settings_manual_default_model_collapsible"
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                ) {
-                    SettingsTextField(
-                        label = "模型 ID（model 或 providerId::model）",
-                        value = manualModelInput,
-                        onValueChange = { manualModelInput = it },
-                        placeholder = "例如 deepseek::deepseek-chat",
-                        monospace = true,
-                        modifier = Modifier.weight(1f),
-                        fieldTestTag = "settings_manual_default_model_input"
-                    )
-                    BiliSecondaryButton(
-                        text = "应用",
-                        enabled = manualModelInput.trim().isNotEmpty(),
-                        onClick = {
-                            val raw = manualModelInput.trim()
-                            val (targetProviderId, targetModelId) = if (raw.contains("::")) {
-                                raw.substringBefore("::").trim() to raw.substringAfter("::").trim()
-                            } else {
-                                val fallbackProvider = settings.defaultModel.ifBlank {
-                                    enabledChatProviders.firstOrNull()?.id.orEmpty()
-                                }
-                                fallbackProvider to raw
-                            }
-                            if (targetProviderId.isNotBlank() && targetModelId.isNotBlank()) {
-                                onSelectDefaultChatModel(targetProviderId, targetModelId)
-                                manualModelInput = ""
-                            }
-                        },
-                        modifier = Modifier.testTag("settings_manual_default_model_apply")
-                    )
-                }
-            }
         }
     }
 }
@@ -260,11 +212,6 @@ internal fun VoiceSearchSettingsPanel(
 ) {
     val colors = BiliScriptTheme.colors
     var activeSegment by rememberSaveable { mutableStateOf(VOICE_SEARCH_TAB_ASR) }
-    var localMaxToolCalls by remember { mutableIntStateOf(settings.webSearchMaxToolCalls) }
-    LaunchedEffect(settings.webSearchMaxToolCalls) {
-        localMaxToolCalls = settings.webSearchMaxToolCalls
-    }
-
     val enabledAsrProviders = remember(asrProviders) {
         asrProviders.filter { it.enabled }
     }
@@ -341,7 +288,7 @@ internal fun VoiceSearchSettingsPanel(
                         onEditProvider = { id -> onEditProvider(ProviderFamily.ASR, id) },
                         onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.ASR, presetId) },
                         onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.ASR, item) },
-                        emptyHint = "尚未配置语音识别平台，添加后可在视频无原生字幕时自动转写。"
+                        emptyHint = "添加语音识别平台后，可手动转写没有字幕的视频。"
                     )
 
                     SettingsGroupCard(title = "转写策略") {
@@ -369,21 +316,6 @@ internal fun VoiceSearchSettingsPanel(
                             },
                             modifier = Modifier.testTag("settings_asr_language_segment")
                         )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                        Text(
-                            text = "无字幕语音转写策略",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary
-                        )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-                        BiliSegmentedControl(
-                            options = ASR_FALLBACK_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
-                            selected = settings.asrAutoFallback,
-                            onSelect = { mode ->
-                                onUpdateSettings(JSONObject().put("asrAutoFallback", mode))
-                            },
-                            modifier = Modifier.testTag("settings_asr_fallback_segment")
-                        )
                     }
                 } else {
                     ProviderListSection(
@@ -403,7 +335,7 @@ internal fun VoiceSearchSettingsPanel(
                     SettingsGroupCard(title = "搜索策略") {
                         SettingsToggleRow(
                             title = "启用联网搜索",
-                            subtitle = "允许对话与概览按需检索实时资料",
+                            subtitle = "允许对话按需检索实时资料",
                             checked = settings.webSearchEnabled,
                             onCheckedChange = { checked ->
                                 onUpdateSettings(JSONObject().put("webSearchEnabled", checked))
@@ -436,41 +368,6 @@ internal fun VoiceSearchSettingsPanel(
                                         onUpdateSettings(JSONObject().put("allowPaidSearchProviders", checked))
                                     },
                                     testTag = "settings_allow_paid_search_toggle"
-                                )
-                                SettingsDivider()
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "单轮最大搜索调用次数",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = colors.textPrimary
-                                    )
-                                    Text(
-                                        text = "$localMaxToolCalls 次",
-                                        style = tabularNumberStyle(MaterialTheme.typography.titleMedium),
-                                        color = colors.tintedAccentText,
-                                        modifier = Modifier.testTag("settings_max_tool_calls_value")
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-                                BiliSlider(
-                                    value = localMaxToolCalls.toFloat(),
-                                    onValueChange = { value ->
-                                        localMaxToolCalls = value.roundToInt().coerceIn(1, 20)
-                                    },
-                                    onValueChangeFinished = {
-                                        if (localMaxToolCalls != settings.webSearchMaxToolCalls) {
-                                            onUpdateSettings(
-                                                JSONObject().put("webSearchMaxToolCalls", localMaxToolCalls)
-                                            )
-                                        }
-                                    },
-                                    valueRange = 1f..20f,
-                                    steps = 18,
-                                    modifier = Modifier.testTag("settings_max_tool_calls_slider")
                                 )
                             }
                         }
@@ -591,7 +488,7 @@ internal fun AppearanceSettingsPanel(
             }
             Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             Text(
-                text = "注意力机制把每个词映射为查询、键与值，通过缩放点积计算上下文权重，让长视频的核心推导更易浏览。",
+                text = "打开视频后，点按字幕旁的时间即可跳到对应片段。",
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontSize = (15f * scaleFactor).sp,
                     lineHeight = (23f * scaleFactor).sp
@@ -684,15 +581,6 @@ internal fun OverviewChatSettingsPanel(
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    var systemPromptDraft by remember { mutableStateOf(settings.aiSystemPrompt) }
-    var savingPrompt by remember { mutableStateOf(false) }
-
-    LaunchedEffect(settings.aiSystemPrompt) {
-        systemPromptDraft = settings.aiSystemPrompt
-        savingPrompt = false
-    }
-
-    val hasCustomSystemPrompt = settings.aiSystemPrompt.isNotBlank()
 
     Column(
         modifier = modifier
@@ -700,10 +588,10 @@ internal fun OverviewChatSettingsPanel(
             .testTag("settings_panel_overview_chat"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
-        SettingsGroupCard(title = "视频概览") {
+        SettingsGroupCard(title = "视频总结") {
             SettingsToggleRow(
-                title = "打开视频自动生成概览",
-                subtitle = "字幕就绪后自动触发视频概览",
+                title = "打开视频时自动总结",
+                subtitle = "字幕就绪后生成摘要和章节，会消耗所选平台的额度。",
                 checked = settings.autoGenerateOverview,
                 onCheckedChange = { checked ->
                     scope.launch { onUpdateSettings(JSONObject().put("autoGenerateOverview", checked)) }
@@ -712,32 +600,7 @@ internal fun OverviewChatSettingsPanel(
             )
             SettingsDivider()
             SettingsToggleRow(
-                title = "生成摘要",
-                checked = settings.overviewAiSummary,
-                onCheckedChange = { checked ->
-                    scope.launch { onUpdateSettings(JSONObject().put("overviewAiSummary", checked)) }
-                },
-                testTag = "settings_overview_summary_toggle"
-            )
-            SettingsToggleRow(
-                title = "生成章节",
-                checked = settings.overviewAiChapters,
-                onCheckedChange = { checked ->
-                    scope.launch { onUpdateSettings(JSONObject().put("overviewAiChapters", checked)) }
-                },
-                testTag = "settings_overview_chapters_toggle"
-            )
-            SettingsToggleRow(
-                title = "生成金句",
-                checked = settings.overviewAiQuotes,
-                onCheckedChange = { checked ->
-                    scope.launch { onUpdateSettings(JSONObject().put("overviewAiQuotes", checked)) }
-                },
-                testTag = "settings_overview_quotes_toggle"
-            )
-            SettingsDivider()
-            SettingsToggleRow(
-                title = "概览纳入热评",
+                title = "参考热门评论",
                 subtitle = "综合高赞评论补充纠错与争议观点",
                 checked = settings.summaryIncludeComments,
                 onCheckedChange = { checked ->
@@ -747,8 +610,8 @@ internal fun OverviewChatSettingsPanel(
             )
             Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             SettingsToggleRow(
-                title = "概览纳入弹幕",
-                subtitle = "参考高频弹幕捕捉高能与关键吐槽",
+                title = "参考弹幕",
+                subtitle = "补充观众对视频片段的反应",
                 checked = settings.summaryIncludeDanmaku,
                 onCheckedChange = { checked ->
                     scope.launch { onUpdateSettings(JSONObject().put("summaryIncludeDanmaku", checked)) }
@@ -756,51 +619,6 @@ internal fun OverviewChatSettingsPanel(
                 testTag = "settings_overview_danmaku_toggle"
             )
         }
-
-        SettingsCollapsibleCard(
-            title = "自定义系统提示词",
-            statusText = if (hasCustomSystemPrompt) "已自定义" else "默认",
-            modified = hasCustomSystemPrompt,
-            triggerTestTag = "settings_system_prompt_collapsible"
-        ) {
-            SettingsMultilineEditor(
-                label = "提示词内容",
-                value = systemPromptDraft,
-                onValueChange = { systemPromptDraft = it },
-                onSave = {
-                    scope.launch {
-                        savingPrompt = true
-                        onUpdateSettings(JSONObject().put("aiSystemPrompt", systemPromptDraft.trim()))
-                            .onSuccess { updated -> systemPromptDraft = updated.aiSystemPrompt }
-                        savingPrompt = false
-                    }
-                },
-                hasUnsavedChanges = systemPromptDraft.trim() != settings.aiSystemPrompt.trim(),
-                placeholder = "留空或恢复默认以使用内置视频分析系统提示词",
-                helperText = "UTF-8 编码上限 4096 字节。",
-                maxBytes = MAX_PROMPT_FIELD_BYTES,
-                saving = savingPrompt,
-                secondaryActionLabel = "恢复默认",
-                onSecondaryAction = {
-                    scope.launch {
-                        savingPrompt = true
-                        onUpdateSettings(JSONObject().put("aiSystemPrompt", ""))
-                            .onSuccess { updated -> systemPromptDraft = updated.aiSystemPrompt }
-                        savingPrompt = false
-                    }
-                },
-                fieldTestTag = "settings_ai_system_prompt_input",
-                saveButtonTestTag = "settings_ai_system_prompt_save"
-            )
-        }
-
-        SlashSkillsSection(
-            skills = settings.slashSkills,
-            onUpdateSkills = { nextSkills: List<SlashSkillItem> ->
-                val array = JSONArray().apply { nextSkills.forEach { put(it.toJson()) } }
-                scope.launch { onUpdateSettings(JSONObject().put("slashSkills", array)) }
-            }
-        )
     }
 }
 
@@ -809,7 +627,6 @@ internal fun SubtitleSettingsPanel(
     settings: MobileSettings,
     aiProviders: List<ProviderItem>,
     onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
-    onSelectTranslateModel: (providerId: String, modelId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
@@ -843,41 +660,12 @@ internal fun SubtitleSettingsPanel(
     val isBuiltinTranslate = settings.subtitleTranslateProviderId.isBlank() ||
         settings.subtitleTranslateProviderId == INDEX_TRANSLATE_PROVIDER_ID
 
-    var customTranslateModelInput by remember { mutableStateOf("") }
-    var glossaryDraft by remember { mutableStateOf(settings.subtitleTranslateGlossary) }
-    var savingGlossary by remember { mutableStateOf(false) }
-
-    LaunchedEffect(settings.subtitleTranslateGlossary) {
-        glossaryDraft = settings.subtitleTranslateGlossary
-        savingGlossary = false
-    }
-
-    val hasGlossary = settings.subtitleTranslateGlossary.isNotBlank()
-
     Column(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_panel_subtitle"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
-        SettingsGroupCard(
-            title = "字幕断句",
-            contentPadding = PaddingValues(
-                horizontal = BiliScriptSpacing.group,
-                vertical = BiliScriptSpacing.detail
-            )
-        ) {
-            SettingsPickerRow(
-                title = "字幕断句策略",
-                options = SEGMENTATION_STRATEGY_OPTIONS,
-                selected = settings.subtitleSegmentationStrategy,
-                onSelect = { strategy ->
-                    scope.launch { onUpdateSettings(JSONObject().put("subtitleSegmentationStrategy", strategy)) }
-                },
-                testTag = "settings_segmentation_picker"
-            )
-        }
-
         SettingsGroupCard(
             title = "字幕翻译",
             contentPadding = PaddingValues(
@@ -976,70 +764,6 @@ internal fun SubtitleSettingsPanel(
             )
         }
 
-        if (!isBuiltinTranslate) {
-            SettingsCollapsibleCard(
-                title = "手动指定翻译模型",
-                statusText = "高级",
-                triggerTestTag = "settings_manual_translate_model_collapsible"
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                ) {
-                    SettingsTextField(
-                        label = "翻译模型 ID",
-                        value = customTranslateModelInput,
-                        onValueChange = { customTranslateModelInput = it },
-                        placeholder = "输入模型 ID",
-                        monospace = true,
-                        modifier = Modifier.weight(1f),
-                        fieldTestTag = "settings_manual_translate_model_input"
-                    )
-                    BiliSecondaryButton(
-                        text = "应用",
-                        enabled = customTranslateModelInput.trim().isNotEmpty(),
-                        onClick = {
-                            val modelId = customTranslateModelInput.trim()
-                            if (modelId.isNotEmpty()) {
-                                onSelectTranslateModel(settings.subtitleTranslateProviderId, modelId)
-                                customTranslateModelInput = ""
-                            }
-                        },
-                        modifier = Modifier.testTag("settings_manual_translate_model_apply")
-                    )
-                }
-            }
-        }
-
-        SettingsCollapsibleCard(
-            title = "翻译术语表",
-            statusText = if (hasGlossary) "已设置" else "未设置",
-            modified = hasGlossary,
-            triggerTestTag = "settings_glossary_collapsible"
-        ) {
-            SettingsMultilineEditor(
-                label = "术语表内容",
-                value = glossaryDraft,
-                onValueChange = { glossaryDraft = it },
-                onSave = {
-                    scope.launch {
-                        savingGlossary = true
-                        onUpdateSettings(JSONObject().put("subtitleTranslateGlossary", glossaryDraft))
-                            .onSuccess { updated -> glossaryDraft = updated.subtitleTranslateGlossary }
-                        savingGlossary = false
-                    }
-                },
-                hasUnsavedChanges = glossaryDraft != settings.subtitleTranslateGlossary,
-                placeholder = "每行一条，例如：\nAgent = 智能体\nLLM = 大语言模型",
-                helperText = "按「原文 = 译文」格式每行填写一条，上限 4096 字节。",
-                maxBytes = MAX_PROMPT_FIELD_BYTES,
-                saving = savingGlossary,
-                fieldTestTag = "settings_glossary_input",
-                saveButtonTestTag = "settings_glossary_save"
-            )
-        }
-
         SettingsGroupCard(title = "字幕导出") {
             Text(
                 text = "默认字幕导出格式",
@@ -1054,185 +778,6 @@ internal fun SubtitleSettingsPanel(
                     scope.launch { onUpdateSettings(JSONObject().put("defaultSubtitleExportFormat", format)) }
                 },
                 modifier = Modifier.testTag("settings_subtitle_export_format_segment")
-            )
-        }
-    }
-}
-
-@Composable
-internal fun NotesSettingsPanel(
-    settings: MobileSettings,
-    onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
-    modifier: Modifier = Modifier
-) {
-    val scope = rememberCoroutineScope()
-    var notePromptDraft by remember { mutableStateOf(settings.noteCustomPrompt) }
-    var savingNotePrompt by remember { mutableStateOf(false) }
-    var templateDraft by remember {
-        mutableStateOf(settings.noteExportTemplate.ifBlank { DEFAULT_NOTE_EXPORT_TEMPLATE })
-    }
-    var savingTemplate by remember { mutableStateOf(false) }
-    var obsidianVaultDraft by remember { mutableStateOf(settings.obsidianVaultName) }
-    var obsidianFolderDraft by remember { mutableStateOf(settings.obsidianFolder) }
-    var savingObsidian by remember { mutableStateOf(false) }
-
-    LaunchedEffect(settings.noteCustomPrompt) {
-        notePromptDraft = settings.noteCustomPrompt
-        savingNotePrompt = false
-    }
-    LaunchedEffect(settings.noteExportTemplate) {
-        templateDraft = settings.noteExportTemplate.ifBlank { DEFAULT_NOTE_EXPORT_TEMPLATE }
-        savingTemplate = false
-    }
-    LaunchedEffect(settings.obsidianVaultName, settings.obsidianFolder) {
-        obsidianVaultDraft = settings.obsidianVaultName
-        obsidianFolderDraft = settings.obsidianFolder
-        savingObsidian = false
-    }
-
-    val effectiveSavedTemplate = settings.noteExportTemplate.ifBlank { DEFAULT_NOTE_EXPORT_TEMPLATE }
-    val templateCustomized = settings.noteExportTemplate.isNotBlank() &&
-        settings.noteExportTemplate.trim() != DEFAULT_NOTE_EXPORT_TEMPLATE.trim()
-    val obsidianDirty = obsidianVaultDraft.trim() != settings.obsidianVaultName.trim() ||
-        obsidianFolderDraft.trim() != settings.obsidianFolder.trim()
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("settings_panel_notes"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
-    ) {
-        SettingsGroupCard(title = "笔记生成") {
-            SettingsPickerRow(
-                title = "笔记提示词预设",
-                options = NOTE_PROMPT_PRESET_OPTIONS,
-                selected = settings.notePromptPreset,
-                onSelect = { preset ->
-                    scope.launch { onUpdateSettings(JSONObject().put("notePromptPreset", preset)) }
-                },
-                testTag = "settings_note_preset_picker"
-            )
-            AnimatedVisibility(
-                visible = settings.notePromptPreset == "custom",
-                enter = expandVertically(animationSpec = tween(200)) + fadeIn(animationSpec = tween(180)),
-                exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsDivider()
-                    SettingsMultilineEditor(
-                        label = "自定义笔记提示词",
-                        value = notePromptDraft,
-                        onValueChange = { notePromptDraft = it },
-                        onSave = {
-                            scope.launch {
-                                savingNotePrompt = true
-                                onUpdateSettings(JSONObject().put("noteCustomPrompt", notePromptDraft.trim()))
-                                    .onSuccess { updated -> notePromptDraft = updated.noteCustomPrompt }
-                                savingNotePrompt = false
-                            }
-                        },
-                        hasUnsavedChanges = notePromptDraft.trim() != settings.noteCustomPrompt.trim(),
-                        placeholder = "输入自定义视频笔记生成要求",
-                        helperText = "UTF-8 编码上限 4096 字节。",
-                        maxBytes = MAX_PROMPT_FIELD_BYTES,
-                        saving = savingNotePrompt,
-                        fieldTestTag = "settings_note_custom_prompt_input",
-                        saveButtonTestTag = "settings_note_custom_prompt_save"
-                    )
-                }
-            }
-        }
-
-        SettingsGroupCard(title = "Markdown 导出") {
-            SettingsToggleRow(
-                title = "导出文件名附加日期",
-                subtitle = "导出时自动在文件名前添加 YYYY-MM-DD 日期前缀",
-                checked = settings.noteIncludeDateInFilename,
-                onCheckedChange = { checked ->
-                    scope.launch { onUpdateSettings(JSONObject().put("noteIncludeDateInFilename", checked)) }
-                },
-                testTag = "settings_note_date_filename_toggle"
-            )
-        }
-
-        SettingsCollapsibleCard(
-            title = "自定义导出模板",
-            statusText = if (templateCustomized) "已自定义" else "默认",
-            modified = templateCustomized,
-            triggerTestTag = "settings_note_template_collapsible"
-        ) {
-            SettingsMultilineEditor(
-                label = "Markdown 模板",
-                value = templateDraft,
-                onValueChange = { templateDraft = it },
-                onSave = {
-                    scope.launch {
-                        savingTemplate = true
-                        onUpdateSettings(JSONObject().put("noteExportTemplate", templateDraft))
-                            .onSuccess { updated ->
-                                templateDraft = updated.noteExportTemplate.ifBlank { DEFAULT_NOTE_EXPORT_TEMPLATE }
-                            }
-                        savingTemplate = false
-                    }
-                },
-                hasUnsavedChanges = templateDraft.trim() != effectiveSavedTemplate.trim(),
-                helperText = NOTE_TEMPLATE_VARIABLES_HELP,
-                maxBytes = MAX_PROMPT_FIELD_BYTES,
-                saving = savingTemplate,
-                monospace = true,
-                secondaryActionLabel = "恢复默认模板",
-                onSecondaryAction = {
-                    scope.launch {
-                        savingTemplate = true
-                        onUpdateSettings(JSONObject().put("noteExportTemplate", DEFAULT_NOTE_EXPORT_TEMPLATE))
-                            .onSuccess { updated ->
-                                templateDraft = updated.noteExportTemplate.ifBlank { DEFAULT_NOTE_EXPORT_TEMPLATE }
-                            }
-                        savingTemplate = false
-                    }
-                },
-                fieldTestTag = "settings_note_template_input",
-                saveButtonTestTag = "settings_note_template_save"
-            )
-        }
-
-        SettingsGroupCard(title = "Obsidian 集成") {
-            SettingsTextField(
-                label = "本机 Obsidian 库名",
-                value = obsidianVaultDraft,
-                onValueChange = { if (it.length <= MAX_OBSIDIAN_FIELD_CHARS) obsidianVaultDraft = it },
-                placeholder = "例如 MyVault（留空则使用默认库）",
-                fieldTestTag = "settings_obsidian_vault_input"
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-            SettingsTextField(
-                label = "目标目录",
-                value = obsidianFolderDraft,
-                onValueChange = { if (it.length <= MAX_OBSIDIAN_FIELD_CHARS) obsidianFolderDraft = it },
-                placeholder = "例如 BiliScript/Notes",
-                supportingText = "相对库根目录的路径，无需首尾斜杠。",
-                fieldTestTag = "settings_obsidian_folder_input"
-            )
-            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-            BiliSecondaryButton(
-                text = if (obsidianDirty) "保存 Obsidian 配置" else "已保存",
-                enabled = obsidianDirty,
-                busy = savingObsidian,
-                onClick = {
-                    scope.launch {
-                        savingObsidian = true
-                        onUpdateSettings(
-                            JSONObject()
-                                .put("obsidianVaultName", obsidianVaultDraft.trim())
-                                .put("obsidianFolder", obsidianFolderDraft.trim())
-                        ).onSuccess { updated ->
-                            obsidianVaultDraft = updated.obsidianVaultName
-                            obsidianFolderDraft = updated.obsidianFolder
-                        }
-                        savingObsidian = false
-                    }
-                },
-                modifier = Modifier.testTag("settings_obsidian_save")
             )
         }
     }
@@ -1437,7 +982,7 @@ internal fun StorageAccountSettingsPanel(
     if (showClearCacheDialog) {
         BiliConfirmDialog(
             title = "清空派生缓存？",
-            message = "将清理视频历史缓存、字幕、译文与概览等可淘汰缓存；本地笔记与历史对话不受影响。",
+            message = "将清理视频历史记录、字幕、译文与视频总结；本地笔记与历史对话不受影响。",
             confirmLabel = "确认清空",
             destructive = true,
             busy = clearingCache,

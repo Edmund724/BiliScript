@@ -43,20 +43,14 @@ internal enum class SettingsSection(
     ),
     OVERVIEW_CHAT(
         wireKey = "overview_chat",
-        title = "概览、对话与快捷指令",
-        subtitle = "视频概览 · 系统提示词 · 斜杠技能",
+        title = "视频总结",
+        subtitle = "自动总结 · 热评 · 弹幕",
         category = SettingsCategory.CONTENT
     ),
     SUBTITLE(
         wireKey = "subtitle",
         title = "字幕翻译与导出",
-        subtitle = "断句策略 · 翻译模型 · 术语表 · 导出",
-        category = SettingsCategory.CONTENT
-    ),
-    NOTES(
-        wireKey = "notes",
-        title = "视频笔记",
-        subtitle = "笔记预设 · 导出模板 · Obsidian",
+        subtitle = "翻译语言 · 翻译平台 · 导出格式",
         category = SettingsCategory.CONTENT
     ),
     STORAGE(
@@ -88,9 +82,8 @@ internal enum class SettingsSection(
                 "ai", "model" -> AI_PROVIDERS
                 "voice_search", "asr", "search" -> VOICE_SEARCH
                 "appearance", "theme" -> APPEARANCE
-                "overview_chat", "overview", "prompt" -> OVERVIEW_CHAT
+                "overview_chat", "overview" -> OVERVIEW_CHAT
                 "subtitle", "subtitles", "subtitle_asr", "translate" -> SUBTITLE
-                "notes", "note", "obsidian" -> NOTES
                 "storage", "backup", "cache" -> STORAGE
                 "transfer" -> TRANSFER
                 "about" -> ABOUT
@@ -154,65 +147,9 @@ internal data class TencentCredentialFields(
     val appId: String = ""
 )
 
-internal const val MAX_PROMPT_FIELD_BYTES: Int = 4096
-internal const val MAX_OBSIDIAN_FIELD_CHARS: Int = 120
 internal const val SILICONFLOW_TRANSLATE_PROVIDER_ID: String = "siliconflow-translate"
 internal const val INDEX_TRANSLATE_PROVIDER_ID: String = "bilibili-index-translate"
 internal const val INDEX_TRANSLATE_DEFAULT_MODEL: String = "Index-Translate-35B-A3B"
-
-internal val BUILTIN_SLASH_COMMANDS: Set<String> = setOf(
-    "note", "fact-check", "code", "critique", "quiz", "clips", "generative_ui"
-)
-
-internal val SLASH_COMMAND_REGEX: Regex = Regex("""^[\p{L}\p{N}_-]+$""")
-
-internal const val NOTE_TEMPLATE_VARIABLES_HELP: String =
-    "可用变量：{{title}} {{videoId}} {{bvid}} {{site}} {{author}} {{url}} {{date}} {{summary}} {{ai_note}} {{chapters}} {{quotes}} {{notes}} {{subtitles}}"
-
-internal const val DEFAULT_NOTE_EXPORT_TEMPLATE: String = """---
-title: "{{title}}"
-site: "{{site}}"
-video_id: "{{videoId}}"
-bvid: "{{bvid}}"
-author: "{{author}}"
-source: "{{url}}"
-date: "{{date}}"
----
-
-# {{title}}
-
-- UP主：{{author}}
-- 链接：{{url}}
-
-{{#if summary}}
-## 摘要
-
-{{summary}}
-{{/if}}
-
-{{#if ai_note}}
-## 视频笔记
-
-{{ai_note}}
-{{/if}}
-
-{{#if chapters}}
-## 章节
-
-{{chapters}}
-{{/if}}
-
-{{#if quotes}}
-## 金句
-
-{{quotes}}
-{{/if}}
-
-{{#if notes}}
-## 划词笔记
-
-{{notes}}
-{{/if}}"""
 
 internal val THINKING_LEVEL_OPTIONS: List<SettingsOption<String>> = listOf(
     SettingsOption("default", "默认（由模型决定）"),
@@ -242,37 +179,16 @@ internal val TARGET_LANG_OPTIONS: List<SettingsOption<String>> = listOf(
     SettingsOption("ms", "马来语")
 )
 
-internal val SEGMENTATION_STRATEGY_OPTIONS: List<SettingsOption<String>> = listOf(
-    SettingsOption("auto", "自动规则断句", "对平台自动字幕与语音转写字幕自动重断句"),
-    SettingsOption("rule", "规则重断句", "始终按标点与停顿规则重组句子"),
-    SettingsOption("stats", "统计分布断句", "按语速与停顿分布特征分段"),
-    SettingsOption("off", "关闭", "保留原始字幕分段")
-)
-
 internal val ASR_LANGUAGE_OPTIONS: List<SettingsOption<String>> = listOf(
     SettingsOption("auto", "自动"),
     SettingsOption("zh", "中文"),
     SettingsOption("en", "English")
 )
 
-internal val ASR_FALLBACK_OPTIONS: List<SettingsOption<String>> = listOf(
-    SettingsOption("always", "全部自动"),
-    SettingsOption("on-demand", "按需自动"),
-    SettingsOption("manual", "从不自动")
-)
-
 internal val SUBTITLE_EXPORT_FORMAT_OPTIONS: List<SettingsOption<String>> = listOf(
     SettingsOption("srt", "SRT"),
     SettingsOption("vtt", "VTT"),
     SettingsOption("txt", "TXT")
-)
-
-internal val NOTE_PROMPT_PRESET_OPTIONS: List<SettingsOption<String>> = listOf(
-    SettingsOption("general", "通用结构化笔记"),
-    SettingsOption("tutorial", "操作教程与步骤"),
-    SettingsOption("course", "课程知识体系"),
-    SettingsOption("opinion", "观点与论证拆解"),
-    SettingsOption("custom", "自定义提示词")
 )
 
 internal val VIDEO_CACHE_MB_OPTIONS: List<Int> = listOf(50, 150, 300, 500, 1024)
@@ -297,8 +213,6 @@ internal val SEARCH_TYPE_OPTIONS: List<SettingsOption<String>> = listOf(
     SettingsOption("exa", "Exa"),
     SettingsOption("firecrawl", "Firecrawl")
 )
-
-internal fun utf8ByteLength(text: String): Int = text.toByteArray(Charsets.UTF_8).size
 
 internal fun formatByteCount(bytes: Long): String {
     val safe = bytes.coerceAtLeast(0L)

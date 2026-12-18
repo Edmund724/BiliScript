@@ -42,7 +42,6 @@ import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ProviderTestResult
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
-import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.SettingsRoute
 import com.biliscript.android.ui.settings.ProviderEditorDraft
@@ -259,7 +258,7 @@ class SettingsCenterAndBackupTest {
             picker.performScrollTo()
             val title = composeRule.onNodeWithText("默认对话模型", useUnmergedTree = true)
             val value = composeRule.onNodeWithText(displayLabel, useUnmergedTree = true)
-            val hint = composeRule.onNodeWithText("用于视频概览", substring = true, useUnmergedTree = true)
+            val hint = composeRule.onNodeWithText("用于视频总结", substring = true, useUnmergedTree = true)
             val modelBounds = value.assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(title.getUnclippedBoundsInRoot().bottom <= modelBounds.top)
             assertTrue(modelBounds.bottom <= hint.getUnclippedBoundsInRoot().top)
@@ -267,7 +266,7 @@ class SettingsCenterAndBackupTest {
     }
 
     @Test
-    fun sevenSettingsSectionsMasterDetailRenderProgressiveDisclosureAndPersistUpdates() {
+    fun settingsSectionsMasterDetailRenderProgressiveDisclosureAndPersistUpdates() {
         withIsolatedEnvironment { _, _, store ->
             composeRule.setContent {
                 val settings by store.settings.collectAsState()
@@ -300,29 +299,25 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_compact_tabs").assertDoesNotExist()
             composeRule.onNodeWithTag("settings_panel_ai").assertIsDisplayed()
 
-            // Section 1: AI Providers
             composeRule.onNodeWithTag("settings_cost_guard_toggle").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.enableCostGuard }
 
-            // Section 2: Voice & Web Search (2-segment switch + conditional reveal)
             composeRule.onNodeWithTag("settings_entry_voice_search").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_voice_search").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_voice_search_segment").assertIsDisplayed()
-            composeRule.onNodeWithText("全部自动").performScrollTo().performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.asrAutoFallback == "always" }
+            composeRule.onNodeWithText("中文").performScrollTo().performClick()
+            composeRule.waitUntil(5_000) { store.settings.value.asrLanguage == "zh" }
 
             composeRule.onNodeWithText("联网搜索").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("settings_web_search_toggle").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("settings_allow_paid_search_toggle").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("settings_max_tool_calls_value").performScrollTo().assertIsDisplayed()
 
             // Turn web search off -> hides search parameters; turn back on -> reveals them
             composeRule.onNodeWithTag("settings_web_search_toggle").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { !store.settings.value.webSearchEnabled }
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("settings_allow_paid_search_toggle").assertDoesNotExist()
-            composeRule.onNodeWithTag("settings_max_tool_calls_value").assertDoesNotExist()
 
             composeRule.onNodeWithTag("settings_web_search_toggle").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.webSearchEnabled }
@@ -330,7 +325,6 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_allow_paid_search_toggle").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.allowPaidSearchProviders }
 
-            // Section 3: Appearance & Typography (conditional reveal for bilingual order)
             composeRule.onNodeWithTag("settings_entry_appearance").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_appearance").assertIsDisplayed()
             composeRule.onNodeWithText("深色").performClick()
@@ -345,76 +339,22 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithText("译文优先").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.bilingualDisplayOrder == "translation-first" }
 
-            // Section 4: Overview, Chat & Slash Skills (collapsible system prompt + slash skill)
             composeRule.onNodeWithTag("settings_entry_overview_chat").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_overview_chat").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_overview_comments_toggle").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.summaryIncludeComments }
 
-            composeRule.onNodeWithTag("settings_ai_system_prompt_input").assertDoesNotExist()
-            composeRule.onNodeWithTag("settings_system_prompt_collapsible").performScrollTo().performClick()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("settings_ai_system_prompt_input").performScrollTo().performTextInput("只用简洁要点回答")
-            composeRule.onNodeWithTag("settings_ai_system_prompt_save").performScrollTo().performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.aiSystemPrompt == "只用简洁要点回答" }
-
-            composeRule.onNodeWithTag("slash_skill_add_button").performScrollTo().performClick()
-            composeRule.onNodeWithTag("slash_skill_dialog_command").performTextInput("digest")
-            composeRule.onNodeWithTag("slash_skill_dialog_name").performTextInput("精简提纲")
-            composeRule.onNodeWithTag("slash_skill_dialog_template").performTextInput("输出三点提纲")
-            composeRule.onNodeWithTag("slash_skill_dialog_save").performClick()
-            composeRule.waitUntil(5_000) {
-                store.settings.value.slashSkills.any { it.command == "digest" }
-            }
-
-            // Section 5: Subtitle Translation & Export (collapsible glossary)
             composeRule.onNodeWithTag("settings_entry_subtitle").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_subtitle").assertIsDisplayed()
-            composeRule.onNodeWithTag("settings_glossary_input").assertDoesNotExist()
-            composeRule.onNodeWithTag("settings_glossary_collapsible").performScrollTo().performClick()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("settings_glossary_input").performScrollTo().performTextInput("Agent = 智能体")
-            composeRule.onNodeWithTag("settings_glossary_save").performScrollTo().performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.subtitleTranslateGlossary == "Agent = 智能体" }
             composeRule.onNodeWithText("VTT").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.defaultSubtitleExportFormat == "vtt" }
 
-            // Section 6: Video Notes (conditional custom prompt + collapsible export template + Obsidian)
-            composeRule.onNodeWithTag("settings_entry_notes").performScrollTo().performClick()
-            composeRule.onNodeWithTag("settings_panel_notes").assertIsDisplayed()
-            composeRule.onNodeWithTag("settings_note_custom_prompt_input").assertDoesNotExist()
-            composeRule.onNodeWithTag("settings_note_preset_picker").performScrollTo().performClick()
-            composeRule.onNodeWithText("自定义提示词").performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.notePromptPreset == "custom" }
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("settings_note_custom_prompt_input").performScrollTo().performTextInput("按三段式输出笔记")
-            composeRule.onNodeWithTag("settings_note_custom_prompt_save").performScrollTo().performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.noteCustomPrompt == "按三段式输出笔记" }
-
-            composeRule.onNodeWithTag("settings_note_date_filename_toggle").performScrollTo().performClick()
-            composeRule.waitUntil(5_000) { !store.settings.value.noteIncludeDateInFilename }
-
-            composeRule.onNodeWithTag("settings_note_template_input").assertDoesNotExist()
-            composeRule.onNodeWithTag("settings_note_template_collapsible").performScrollTo().performClick()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("settings_note_template_input").performScrollTo().assertIsDisplayed()
-
-            composeRule.onNodeWithTag("settings_obsidian_vault_input").performScrollTo().performTextInput("StudyVault")
-            composeRule.onNodeWithTag("settings_obsidian_folder_input").performScrollTo().performTextInput("Videos/Bili")
-            composeRule.onNodeWithTag("settings_obsidian_save").performScrollTo().performClick()
-            composeRule.waitUntil(5_000) {
-                store.settings.value.obsidianVaultName == "StudyVault" &&
-                    store.settings.value.obsidianFolder == "Videos/Bili"
-            }
-
-            // Section 7: Storage, Backup & Account
             composeRule.onNodeWithTag("settings_entry_storage").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_storage").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_chat_history_50").performScrollTo().performClick()
             composeRule.waitUntil(5_000) { store.settings.value.chatHistoryMaxCount == 50 }
             composeRule.onNodeWithTag("settings_about_version").assertDoesNotExist()
 
-            // Section 8: Dedicated About subpage (version, 5 links, collapsible license, always-visible bottom disclaimer)
             composeRule.onNodeWithTag("settings_entry_about").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_about").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_about_version").performScrollTo().assertIsDisplayed()
@@ -443,7 +383,7 @@ class SettingsCenterAndBackupTest {
             runBlocking {
                 val persisted = store.refreshSettings().getOrThrow()
                 assertTrue(persisted.enableCostGuard)
-                assertEquals("always", persisted.asrAutoFallback)
+                assertEquals("zh", persisted.asrLanguage)
                 assertTrue(persisted.webSearchEnabled)
                 assertTrue(persisted.allowPaidSearchProviders)
                 assertEquals(ReaderThemeMode.DARK, persisted.readerTheme)
@@ -451,15 +391,7 @@ class SettingsCenterAndBackupTest {
                 assertTrue(persisted.bilingualSubtitles)
                 assertEquals("translation-first", persisted.bilingualDisplayOrder)
                 assertTrue(persisted.summaryIncludeComments)
-                assertEquals("只用简洁要点回答", persisted.aiSystemPrompt)
-                assertTrue(persisted.slashSkills.any { it.command == "digest" && it.template == "输出三点提纲" })
-                assertEquals("Agent = 智能体", persisted.subtitleTranslateGlossary)
                 assertEquals("vtt", persisted.defaultSubtitleExportFormat)
-                assertEquals("custom", persisted.notePromptPreset)
-                assertEquals("按三段式输出笔记", persisted.noteCustomPrompt)
-                assertFalse(persisted.noteIncludeDateInFilename)
-                assertEquals("StudyVault", persisted.obsidianVaultName)
-                assertEquals("Videos/Bili", persisted.obsidianFolder)
                 assertEquals(50, persisted.chatHistoryMaxCount)
             }
         }
@@ -908,20 +840,6 @@ class SettingsCenterAndBackupTest {
                     .put("readerFontSizeScale", 115)
                     .put("defaultModel", "demo-provider")
                     .put("defaultAiModel", "model-beta")
-                    .put("obsidianVaultName", "MainVault")
-                    .put(
-                        "slashSkills",
-                        JSONArray().put(
-                            SlashSkillItem(
-                                id = "custom:tldr",
-                                command = "tldr",
-                                name = "一句话概括",
-                                description = "提炼核心结论",
-                                template = "请用一句话概括视频结论",
-                                enabled = true
-                            ).toJson()
-                        )
-                    )
             ).getOrThrow()
 
             exportedJson = sourceStore.exportRedactedSettingsJson().getOrThrow()
@@ -1009,7 +927,6 @@ class SettingsCenterAndBackupTest {
         val inspection = ConfigBackupExporter.inspectBackupJson(exportedJson).getOrThrow()
         assertFalse(inspection.includesSecrets)
         assertEquals(1, inspection.aiProviderCount)
-        assertEquals(1, inspection.slashSkillCount)
 
         withIsolatedEnvironment { _, _, targetStore ->
             val imported = targetStore.importSettingsJson(exportedJson).getOrThrow()
@@ -1018,8 +935,6 @@ class SettingsCenterAndBackupTest {
             assertEquals(115, imported.readerFontSizeScale)
             assertEquals("demo-provider", imported.defaultModel)
             assertEquals("model-beta", imported.defaultAiModel)
-            assertEquals("MainVault", imported.obsidianVaultName)
-            assertTrue(imported.slashSkills.any { it.command == "tldr" })
 
             val providers = targetStore.listProviders(ProviderFamily.AI).getOrThrow()
             assertEquals(1, providers.size)

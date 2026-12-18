@@ -30,7 +30,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
@@ -220,29 +219,6 @@ internal fun SettingsScreen(
         }
     }
 
-    fun ensureProviderModelAndUpdate(
-        providerId: String,
-        modelId: String,
-        patch: JSONObject
-    ) {
-        scope.launch {
-            val target = aiProviders.firstOrNull { it.id == providerId }
-            if (target != null && modelId.isNotBlank() && modelId !in target.models) {
-                val updated = aiProviders.map { item ->
-                    if (item.id == providerId) {
-                        item.copy(models = item.models + modelId).toInput(apiKey = null)
-                    } else {
-                        item.toInput(apiKey = null)
-                    }
-                }
-                store.saveProviders(ProviderFamily.AI, updated).onSuccess { saved ->
-                    aiProviders = saved
-                }
-            }
-            store.updateSettings(patch)
-        }
-    }
-
     fun toggleProviderEnabled(family: ProviderFamily, target: ProviderItem, enabled: Boolean) {
         scope.launch {
             val currentList = when (family) {
@@ -364,13 +340,7 @@ internal fun SettingsScreen(
                     aiPresets = aiPresets,
                     onUpdateSettings = store::updateSettings,
                     onSelectDefaultChatModel = { providerId, modelId ->
-                        ensureProviderModelAndUpdate(
-                            providerId = providerId,
-                            modelId = modelId,
-                            patch = JSONObject()
-                                .put("defaultModel", providerId)
-                                .put("defaultAiModel", modelId)
-                        )
+                        updateSettingsPatch(JSONObject().put("defaultModel", providerId).put("defaultAiModel", modelId))
                     },
                     onToggleProviderEnabled = ::toggleProviderEnabled,
                     onEditProvider = { family, id -> onOpenProviderEditor(family.wireValue, id) },
@@ -404,19 +374,6 @@ internal fun SettingsScreen(
                 SettingsSection.SUBTITLE -> SubtitleSettingsPanel(
                     settings = settings,
                     aiProviders = aiProviders,
-                    onUpdateSettings = store::updateSettings,
-                    onSelectTranslateModel = { providerId, modelId ->
-                        ensureProviderModelAndUpdate(
-                            providerId = providerId,
-                            modelId = modelId,
-                            patch = JSONObject()
-                                .put("subtitleTranslateProviderId", providerId)
-                                .put("subtitleTranslateModel", modelId)
-                        )
-                    }
-                )
-                SettingsSection.NOTES -> NotesSettingsPanel(
-                    settings = settings,
                     onUpdateSettings = store::updateSettings
                 )
                 SettingsSection.STORAGE -> StorageAccountSettingsPanel(
@@ -582,7 +539,7 @@ internal fun SettingsScreen(
         }
         BiliConfirmDialog(
             title = "导入配置备份？",
-            message = "检测到 ${summary.settingsFieldCount} 项设置、${summary.totalProviderCount} 个 HTTPS 平台配置、${summary.slashSkillCount} 条斜杠技能（$secretLabel）。确认后将覆盖匹配设置并即时生效。",
+            message = "检测到 ${summary.settingsFieldCount} 项设置、${summary.totalProviderCount} 个 HTTPS 平台配置（$secretLabel）。确认后将覆盖匹配设置并即时生效。",
             confirmLabel = "确认导入",
             busy = backupBusy,
             onConfirm = {
@@ -612,7 +569,6 @@ private fun settingsSectionIcon(section: SettingsSection): ImageVector = when (s
     SettingsSection.APPEARANCE -> Icons.Outlined.Palette
     SettingsSection.OVERVIEW_CHAT -> Icons.Outlined.Forum
     SettingsSection.SUBTITLE -> Icons.Outlined.Subtitles
-    SettingsSection.NOTES -> Icons.Outlined.Description
     SettingsSection.STORAGE -> Icons.Outlined.Storage
     SettingsSection.TRANSFER -> Icons.Outlined.QrCodeScanner
     SettingsSection.ABOUT -> Icons.Outlined.Info

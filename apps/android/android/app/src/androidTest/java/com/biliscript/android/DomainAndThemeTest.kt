@@ -61,7 +61,6 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ReaderUiEvent
-import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.store.WindowCoordinator
 import com.biliscript.android.ui.chat.GenerationStream
@@ -118,7 +117,7 @@ class DomainAndThemeTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun mobileSettingsDefaultsParsingSlashSkillsAndDiffPatchWork() {
+    fun mobileSettingsDefaultsParsingAndDiffPatchWork() {
         val defaults = MobileSettings()
         assertFalse(defaults.onboarded)
         assertEquals(ReaderThemeMode.SYSTEM, defaults.readerTheme)
@@ -141,29 +140,8 @@ class DomainAndThemeTest {
             .put("aiThinkingLevel", "high")
             .put("defaultSubtitleExportFormat", JSONObject.NULL)
             .put("downloadFormat", "vtt-bilingual")
-            .put("webSearchMaxToolCalls", 99)
             .put("videoCacheMaxMb", 500)
             .put("chatHistoryMaxCount", 50)
-            .put("obsidianVaultName", "Notes")
-            .put("obsidianFolder", JSONObject.NULL)
-            .put(
-                "slashSkills",
-                JSONArray()
-                    .put(
-                        JSONObject()
-                            .put("id", "custom:summary")
-                            .put("command", "/Summary")
-                            .put("name", "深度总结")
-                            .put("description", "三点提炼")
-                            .put("template", "请总结：{{input}}")
-                            .put("enabled", true)
-                    )
-                    .put(
-                        JSONObject()
-                            .put("command", "")
-                            .put("template", "invalid")
-                    )
-            )
 
         val parsed = MobileSettings.fromJson(raw)
         assertTrue(parsed.onboarded)
@@ -174,32 +152,20 @@ class DomainAndThemeTest {
         assertTrue(parsed.bilingualSubtitles)
         assertEquals("high", parsed.aiThinkingLevel)
         assertEquals("vtt", parsed.defaultSubtitleExportFormat)
-        assertEquals(20, parsed.webSearchMaxToolCalls)
         assertEquals(500, parsed.videoCacheMaxMb)
         assertEquals(50, parsed.chatHistoryMaxCount)
-        assertEquals("Notes", parsed.obsidianVaultName)
-        assertEquals("", parsed.obsidianFolder)
-        assertEquals(1, parsed.slashSkills.size)
-        assertEquals("summary", parsed.slashSkills.single().command)
-        assertEquals("深度总结", parsed.slashSkills.single().name)
 
         val fullRoundTrip = MobileSettings.fromJson(parsed.toPatchJson())
         assertEquals(parsed, fullRoundTrip)
 
         val updated = parsed.copy(
             readerTheme = ReaderThemeMode.LIGHT,
-            slashSkills = parsed.slashSkills + SlashSkillItem(
-                id = "custom:eli5",
-                command = "eli5",
-                name = "通俗解释",
-                template = "用通俗语言解释"
-            )
+            autoGenerateOverview = false
         )
         val diffPatch = updated.toPatchJson(parsed)
         assertEquals(2, diffPatch.length())
         assertEquals("light", diffPatch.getString("readerTheme"))
-        assertEquals(2, diffPatch.getJSONArray("slashSkills").length())
-        assertFalse(diffPatch.has("subtitleSegmentationStrategy"))
+        assertFalse(diffPatch.getBoolean("autoGenerateOverview"))
         assertFalse(diffPatch.has("videoCacheMaxMb"))
 
         val patched = parsed.applyPatch(diffPatch)

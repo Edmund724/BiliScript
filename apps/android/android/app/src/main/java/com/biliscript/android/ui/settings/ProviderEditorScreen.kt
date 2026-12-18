@@ -596,130 +596,6 @@ internal fun ProviderEditorScreenContent(
                             }
                         }
 
-                        // Basic endpoint configuration
-                        SettingsGroupCard(title = "基础信息") {
-                            SettingsTextField(
-                                label = "平台名称",
-                                value = draft.name,
-                                onValueChange = { onDraftChange(draft.copy(name = it)) },
-                                placeholder = "例如 DeepSeek / 自定义服务",
-                                fieldTestTag = "provider_field_name"
-                            )
-                            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                            SettingsTextField(
-                                label = "平台标识 (ID)",
-                                value = draft.id,
-                                onValueChange = { onDraftChange(draft.copy(id = it)) },
-                                placeholder = "唯一英文标识，如 deepseek",
-                                enabled = !isEditing,
-                                readOnly = isEditing,
-                                monospace = true,
-                                errorText = idError,
-                                supportingText = if (isEditing) "已保存平台的标识不可修改。" else null,
-                                fieldTestTag = "provider_field_id"
-                            )
-                            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                            SettingsTextField(
-                                label = "HTTPS 接口地址",
-                                value = draft.baseUrl,
-                                onValueChange = { onDraftChange(draft.copy(baseUrl = it)) },
-                                placeholder = "https://api.example.com/v1",
-                                monospace = true,
-                                errorText = baseUrlError,
-                                supportingText = if (baseUrlChangedWithSavedKey) {
-                                    "修改接口地址后原密钥不会自动沿用，请重新填写密钥。"
-                                } else {
-                                    "仅支持 HTTPS 端点，不含查询参数或凭据。"
-                                },
-                                fieldTestTag = "provider_field_base_url"
-                            )
-
-                            when (family) {
-                                ProviderFamily.AI -> {
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                                    Text(
-                                        text = "接口协议",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = colors.textPrimary
-                                    )
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-                                    BiliSegmentedControl(
-                                        options = AI_PROTOCOL_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
-                                        selected = draft.protocol,
-                                        onSelect = { protocol -> onDraftChange(draft.copy(protocol = protocol)) }
-                                    )
-                                }
-                                ProviderFamily.ASR -> {
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                                    SettingsPickerRow(
-                                        title = "语音转写接口类型",
-                                        options = ASR_TYPE_OPTIONS,
-                                        selected = draft.type.ifBlank { "openai-transcriptions" },
-                                        onSelect = { nextType ->
-                                            onDraftChange(
-                                                draft.copy(
-                                                    type = nextType,
-                                                    requiresKey = nextType != "deepseek-asr"
-                                                )
-                                            )
-                                        },
-                                        testTag = "provider_asr_type_picker"
-                                    )
-                                    if (!isDeepSeekAsr) {
-                                        Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                                        SettingsTextField(
-                                            label = "转写模型",
-                                            value = draft.model,
-                                            onValueChange = { onDraftChange(draft.copy(model = it)) },
-                                            placeholder = if (isTencent) "auto / 16k_zh / 16k_en" else "模型 ID",
-                                            monospace = true,
-                                            fieldTestTag = "provider_field_asr_model"
-                                        )
-                                        val presetModels = presets.firstOrNull { it.id == draft.presetId }?.models.orEmpty()
-                                        if (presetModels.isNotEmpty()) {
-                                            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
-                                            SettingsChoiceChips(
-                                                options = presetModels.map { SettingsOption(it, it) },
-                                                selected = draft.model,
-                                                onSelect = { onDraftChange(draft.copy(model = it)) }
-                                            )
-                                        }
-                                        if (draft.type == "openai-transcriptions") {
-                                            SettingsDivider()
-                                            SettingsToggleRow(
-                                                title = "接口返回句级时间戳",
-                                                checked = draft.supportsTimestamps,
-                                                onCheckedChange = { onDraftChange(draft.copy(supportsTimestamps = it)) }
-                                            )
-                                        }
-                                    }
-                                }
-                                ProviderFamily.SEARCH -> {
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                                    Text(
-                                        text = "搜索接口协议",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = colors.textPrimary
-                                    )
-                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-                                    BiliSegmentedControl(
-                                        options = SEARCH_TYPE_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
-                                        selected = draft.type.ifBlank { "tavily" },
-                                        onSelect = { nextType -> onDraftChange(draft.copy(type = nextType)) }
-                                    )
-                                }
-                            }
-
-                            SettingsDivider()
-                            SettingsToggleRow(
-                                title = "启用此平台",
-                                checked = draft.enabled,
-                                onCheckedChange = { onDraftChange(draft.copy(enabled = it)) },
-                                testTag = "provider_field_enabled"
-                            )
-                        }
-
-                        // Credentials section (NEVER echo saved plaintext keys!)
                         SettingsGroupCard(
                             title = "认证凭据",
                             trailing = {
@@ -850,6 +726,128 @@ internal fun ProviderEditorScreenContent(
                                     )
                                 }
                             }
+                        }
+
+                        SettingsGroupCard(title = "基础信息") {
+                            SettingsTextField(
+                                label = "平台名称",
+                                value = draft.name,
+                                onValueChange = { onDraftChange(draft.copy(name = it)) },
+                                placeholder = "例如 DeepSeek / 自定义服务",
+                                fieldTestTag = "provider_field_name"
+                            )
+                            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+                            SettingsTextField(
+                                label = "平台标识 (ID)",
+                                value = draft.id,
+                                onValueChange = { onDraftChange(draft.copy(id = it)) },
+                                placeholder = "唯一英文标识，如 deepseek",
+                                enabled = !isEditing,
+                                readOnly = isEditing,
+                                monospace = true,
+                                errorText = idError,
+                                supportingText = if (isEditing) "已保存平台的标识不可修改。" else null,
+                                fieldTestTag = "provider_field_id"
+                            )
+                            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+                            SettingsTextField(
+                                label = "HTTPS 接口地址",
+                                value = draft.baseUrl,
+                                onValueChange = { onDraftChange(draft.copy(baseUrl = it)) },
+                                placeholder = "https://api.example.com/v1",
+                                monospace = true,
+                                errorText = baseUrlError,
+                                supportingText = if (baseUrlChangedWithSavedKey) {
+                                    "修改接口地址后原密钥不会自动沿用，请重新填写密钥。"
+                                } else {
+                                    "仅支持 HTTPS 端点，不含查询参数或凭据。"
+                                },
+                                fieldTestTag = "provider_field_base_url"
+                            )
+
+                            when (family) {
+                                ProviderFamily.AI -> {
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+                                    Text(
+                                        text = "接口协议",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colors.textPrimary
+                                    )
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
+                                    BiliSegmentedControl(
+                                        options = AI_PROTOCOL_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
+                                        selected = draft.protocol,
+                                        onSelect = { protocol -> onDraftChange(draft.copy(protocol = protocol)) }
+                                    )
+                                }
+                                ProviderFamily.ASR -> {
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+                                    SettingsPickerRow(
+                                        title = "语音转写接口类型",
+                                        options = ASR_TYPE_OPTIONS,
+                                        selected = draft.type.ifBlank { "openai-transcriptions" },
+                                        onSelect = { nextType ->
+                                            onDraftChange(
+                                                draft.copy(
+                                                    type = nextType,
+                                                    requiresKey = nextType != "deepseek-asr"
+                                                )
+                                            )
+                                        },
+                                        testTag = "provider_asr_type_picker"
+                                    )
+                                    if (!isDeepSeekAsr) {
+                                        Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+                                        SettingsTextField(
+                                            label = "转写模型",
+                                            value = draft.model,
+                                            onValueChange = { onDraftChange(draft.copy(model = it)) },
+                                            placeholder = if (isTencent) "auto / 16k_zh / 16k_en" else "模型 ID",
+                                            monospace = true,
+                                            fieldTestTag = "provider_field_asr_model"
+                                        )
+                                        val presetModels = presets.firstOrNull { it.id == draft.presetId }?.models.orEmpty()
+                                        if (presetModels.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
+                                            SettingsChoiceChips(
+                                                options = presetModels.map { SettingsOption(it, it) },
+                                                selected = draft.model,
+                                                onSelect = { onDraftChange(draft.copy(model = it)) }
+                                            )
+                                        }
+                                        if (draft.type == "openai-transcriptions") {
+                                            SettingsDivider()
+                                            SettingsToggleRow(
+                                                title = "接口返回句级时间戳",
+                                                checked = draft.supportsTimestamps,
+                                                onCheckedChange = { onDraftChange(draft.copy(supportsTimestamps = it)) }
+                                            )
+                                        }
+                                    }
+                                }
+                                ProviderFamily.SEARCH -> {
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+                                    Text(
+                                        text = "搜索接口协议",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colors.textPrimary
+                                    )
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
+                                    BiliSegmentedControl(
+                                        options = SEARCH_TYPE_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
+                                        selected = draft.type.ifBlank { "tavily" },
+                                        onSelect = { nextType -> onDraftChange(draft.copy(type = nextType)) }
+                                    )
+                                }
+                            }
+
+                            SettingsDivider()
+                            SettingsToggleRow(
+                                title = "启用此平台",
+                                checked = draft.enabled,
+                                onCheckedChange = { onDraftChange(draft.copy(enabled = it)) },
+                                testTag = "provider_field_enabled"
+                            )
                         }
 
                         // AI Model management (remote fetch + search filter + multi-select + manual add/remove)

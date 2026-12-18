@@ -24,8 +24,7 @@ internal data class BackupInspection(
     val settingsFieldCount: Int,
     val aiProviderCount: Int,
     val asrProviderCount: Int,
-    val searchProviderCount: Int,
-    val slashSkillCount: Int
+    val searchProviderCount: Int
 ) {
     val totalProviderCount: Int
         get() = aiProviderCount + asrProviderCount + searchProviderCount
@@ -186,7 +185,6 @@ internal object ConfigBackupExporter {
         val aiCount = countHttpsProviders(providersObj?.optJSONArray("ai"))
         val asrCount = countHttpsProviders(providersObj?.optJSONArray("asr"))
         val searchCount = countHttpsProviders(providersObj?.optJSONArray("search"))
-        val skillsCount = root.optJSONArray("slashSkills")?.length() ?: 0
         BackupInspection(
             app = app,
             schemaVersion = schemaVersion,
@@ -195,8 +193,7 @@ internal object ConfigBackupExporter {
             settingsFieldCount = settingsObj.length(),
             aiProviderCount = aiCount,
             asrProviderCount = asrCount,
-            searchProviderCount = searchCount,
-            slashSkillCount = skillsCount
+            searchProviderCount = searchCount
         )
     }
 

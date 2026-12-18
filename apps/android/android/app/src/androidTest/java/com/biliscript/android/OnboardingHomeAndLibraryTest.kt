@@ -15,13 +15,12 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -29,7 +28,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
@@ -39,7 +37,6 @@ import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.HistoryItem
-import com.biliscript.android.model.PersonalLibraryPage
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
@@ -94,11 +91,8 @@ class OnboardingHomeAndLibraryTest {
     }
 
     @Test
-    fun onboardingStepNavigationThemeSwitchingAndFinishPersistOnboarded() {
+    fun onboardingSavesRecommendedProviderAndCompletes() {
         withIsolatedStore { store, prefs ->
-            var resolvedDark = false
-            var resolvedPalette = ReaderPalette.FLYME
-
             composeRule.setContent {
                 val settings by store.settings.collectAsState()
                 BiliScriptTheme(
@@ -106,8 +100,6 @@ class OnboardingHomeAndLibraryTest {
                     palette = settings.readerPalette,
                     fontSizeScale = settings.readerFontSizeScale
                 ) {
-                    resolvedDark = BiliScriptTheme.isDark
-                    resolvedPalette = BiliScriptTheme.palette
                     AppNavHost(
                         store = store,
                         initialOnboarded = false,
@@ -117,49 +109,18 @@ class OnboardingHomeAndLibraryTest {
                 }
             }
 
-            // Step 1: initial state and 4-quadrant orthogonal switching
-            composeRule.onNodeWithTag("onboarding_screen").assertIsDisplayed()
-            composeRule.onNodeWithTag("onboarding_step_indicator").assertIsDisplayed()
-            composeRule.onNodeWithText("1 / 3").assertIsDisplayed()
-            composeRule.onNodeWithText("外观与排版").assertIsDisplayed()
-
-            // Switch to Dark + Editorial orthogonally
-            composeRule.onNodeWithText("深色").performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.readerTheme == ReaderThemeMode.DARK }
-            composeRule.onNodeWithText("Editorial").performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.readerPalette == ReaderPalette.EDITORIAL }
-            composeRule.waitForIdle()
-            assertTrue(resolvedDark)
-            assertEquals(ReaderPalette.EDITORIAL, resolvedPalette)
-
-            // Switch Light while keeping Editorial orthogonal
-            composeRule.onNodeWithText("浅色").performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.readerTheme == ReaderThemeMode.LIGHT }
-            composeRule.waitForIdle()
-            assertFalse(resolvedDark)
-            assertEquals(ReaderPalette.EDITORIAL, resolvedPalette)
-
-            // Switch Flyme while keeping Light orthogonal
-            composeRule.onNodeWithText("Flyme").performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.readerPalette == ReaderPalette.FLYME }
-            composeRule.waitForIdle()
-            assertFalse(resolvedDark)
-            assertEquals(ReaderPalette.FLYME, resolvedPalette)
-
-            // Step 1 -> Step 2 -> Previous (Step 1) -> Step 2 -> Step 3 -> Finish
-            composeRule.onNodeWithTag("onboarding_next_button").performClick()
-            composeRule.onNodeWithText("2 / 3").assertIsDisplayed()
-            composeRule.onNodeWithText("账号与服务").assertIsDisplayed()
-
-            composeRule.onNodeWithTag("onboarding_prev_button").performClick()
-            composeRule.onNodeWithText("1 / 3").assertIsDisplayed()
-
-            composeRule.onNodeWithTag("onboarding_next_button").performClick()
-            composeRule.onNodeWithText("2 / 3").assertIsDisplayed()
-            composeRule.onNodeWithTag("onboarding_next_button").performClick()
-            composeRule.onNodeWithText("3 / 3").assertIsDisplayed()
-            composeRule.onNodeWithText("伴读方式").assertIsDisplayed()
-
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("推荐使用 DeepSeek", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("onboarding_open_ai_button").performScrollTo().performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("provider_field_api_key").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("provider_field_api_key").performScrollTo().performTextInput(UUID.randomUUID().toString())
+            composeRule.onNodeWithTag("provider_save_button").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("onboarding_finish_button").fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithTag("onboarding_finish_button").performClick()
             composeRule.waitUntil(10_000) {
                 store.settingsLoaded.value &&
@@ -169,19 +130,16 @@ class OnboardingHomeAndLibraryTest {
             composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
 
             assertTrue(prefs.read().onboarded)
-            assertEquals("light", prefs.read().readerTheme)
-            assertEquals("flyme", prefs.read().readerPalette)
             runBlocking {
                 val persisted = store.refreshSettings().getOrThrow()
                 assertTrue(persisted.onboarded)
-                assertEquals(ReaderThemeMode.LIGHT, persisted.readerTheme)
-                assertEquals(ReaderPalette.FLYME, persisted.readerPalette)
+                assertEquals("deepseek", persisted.defaultModel)
             }
         }
     }
 
     @Test
-    fun onboardingServiceSettingsReturnToAccountStep() {
+    fun onboardingCanReturnFromTransferWithoutCompleting() {
         withIsolatedStore { store, prefs ->
             composeRule.setContent {
                 BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
@@ -194,47 +152,16 @@ class OnboardingHomeAndLibraryTest {
                 }
             }
 
-            composeRule.onNodeWithTag("onboarding_next_button").performClick()
-            composeRule.onNodeWithTag("onboarding_open_ai_button").performScrollTo().performClick()
-            composeRule.onNodeWithTag("settings_panel_ai").assertIsDisplayed()
+            composeRule.onNodeWithTag("onboarding_open_transfer_button").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_panel_transfer").assertIsDisplayed()
             Espresso.pressBack()
-            composeRule.onNodeWithText("2 / 3").assertIsDisplayed()
-
-            composeRule.onNodeWithTag("onboarding_open_voice_button").performScrollTo().performClick()
-            composeRule.onNodeWithTag("settings_panel_voice_search").assertIsDisplayed()
-            Espresso.pressBack()
-            composeRule.onNodeWithText("2 / 3").assertIsDisplayed()
-
-            composeRule.onNodeWithTag("onboarding_open_ai_button").performScrollTo().performClick()
-            composeRule.onNodeWithTag("settings_back_button").performClick()
-            composeRule.onNodeWithText("账号与服务").assertIsDisplayed()
+            composeRule.onNodeWithTag("onboarding_screen").assertIsDisplayed()
             assertFalse(prefs.read().onboarded)
         }
     }
 
     @Test
-    fun clientConfirmationReturnsToOnboardingAccountStep() {
-        withClientLogin(initialOnboarded = false, openLogin = {
-            composeRule.onNodeWithTag("onboarding_next_button").performClick()
-            composeRule.onNodeWithTag("account_login_button").performScrollTo().performClick()
-        }) {
-            composeRule.onNodeWithText("2 / 3").assertIsDisplayed()
-            composeRule.onNodeWithTag("account_uname").assertIsDisplayed()
-        }
-    }
-
-    @Test
     fun clientConfirmationReturnsToMeTab() {
-        withClientLogin(initialOnboarded = true, openLogin = {
-            composeRule.onNodeWithTag("main_tab_me").performClick()
-            composeRule.onNodeWithTag("me_account_login_row").performClick()
-        }) {
-            composeRule.onNodeWithTag("me_tab_screen").assertIsDisplayed()
-            composeRule.onNodeWithText("扫码用户").assertIsDisplayed()
-        }
-    }
-
-    private fun withClientLogin(initialOnboarded: Boolean, openLogin: () -> Unit, verifyReturn: () -> Unit) {
         val confirmed = AtomicBoolean(false)
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
@@ -257,10 +184,11 @@ class OnboardingHomeAndLibraryTest {
         }) { store, _ ->
             composeRule.setContent {
                 BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
-                    AppNavHost(store, initialOnboarded, launchRequest = null, onLaunchRequestConsumed = {})
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
                 }
             }
-            openLogin()
+            composeRule.onNodeWithTag("main_tab_me").performClick()
+            composeRule.onNodeWithTag("me_account_login_row").performClick()
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodesWithTag("auth_one_tap_bili_button").fetchSemanticsNodes().isNotEmpty()
             }
@@ -273,7 +201,8 @@ class OnboardingHomeAndLibraryTest {
                     confirmed.set(true)
                     composeRule.waitUntil(10_000) { store.accountState.value is AuthAccountState.Authenticated }
                     composeRule.waitUntil(5_000) { confirmation.isDestroyed }
-                    verifyReturn()
+                    composeRule.onNodeWithTag("me_tab_screen").assertIsDisplayed()
+                    composeRule.onNodeWithText("扫码用户").assertIsDisplayed()
                 } finally {
                     instrumentation.runOnMainSync { confirmation.finish() }
                 }

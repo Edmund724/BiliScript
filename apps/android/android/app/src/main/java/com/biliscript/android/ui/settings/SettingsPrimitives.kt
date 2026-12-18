@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -83,7 +82,6 @@ import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliFormFieldColors
 import com.biliscript.android.ui.theme.codeTextStyle
 import com.biliscript.android.ui.theme.inputRadius
-import com.biliscript.android.ui.theme.multilineInputRadius
 import com.biliscript.android.ui.theme.tabularNumberStyle
 
 @Composable
@@ -607,9 +605,6 @@ internal fun SettingsTextField(
     errorText: String? = null,
     enabled: Boolean = true,
     readOnly: Boolean = false,
-    singleLine: Boolean = true,
-    minLines: Int = 1,
-    maxLines: Int = if (singleLine) 1 else 6,
     monospace: Boolean = false,
     isSecret: Boolean = false,
     secretVisible: Boolean = false,
@@ -635,9 +630,7 @@ internal fun SettingsTextField(
             onValueChange = onValueChange,
             enabled = enabled,
             readOnly = readOnly,
-            singleLine = singleLine,
-            minLines = minLines,
-            maxLines = maxLines,
+            singleLine = true,
             textStyle = textStyle,
             isError = !errorText.isNullOrBlank(),
             visualTransformation = if (isSecret && !secretVisible) {
@@ -651,7 +644,7 @@ internal fun SettingsTextField(
                         text = placeholder,
                         style = textStyle,
                         color = colors.textFaint,
-                        maxLines = if (singleLine) 1 else 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -675,9 +668,7 @@ internal fun SettingsTextField(
             } else {
                 null
             },
-            shape = RoundedCornerShape(
-                if (singleLine) colors.inputRadius else colors.multilineInputRadius
-            ),
+            shape = RoundedCornerShape(colors.inputRadius),
             colors = biliFormFieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
@@ -697,117 +688,6 @@ internal fun SettingsTextField(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
-        }
-    }
-}
-
-@Composable
-internal fun SettingsMultilineEditor(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    onSave: () -> Unit,
-    hasUnsavedChanges: Boolean,
-    modifier: Modifier = Modifier,
-    placeholder: String = "",
-    helperText: String? = null,
-    maxBytes: Int = MAX_PROMPT_FIELD_BYTES,
-    saving: Boolean = false,
-    monospace: Boolean = false,
-    secondaryActionLabel: String? = null,
-    onSecondaryAction: (() -> Unit)? = null,
-    fieldTestTag: String? = null,
-    saveButtonTestTag: String? = null
-) {
-    val colors = BiliScriptTheme.colors
-    val byteCount = remember(value) { utf8ByteLength(value) }
-    val overLimit = byteCount > maxBytes
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.textPrimary,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "$byteCount / $maxBytes B",
-                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                color = if (overLimit) colors.danger else colors.textFaint
-            )
-        }
-
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = false,
-            minLines = 3,
-            maxLines = 8,
-            isError = overLimit,
-            textStyle = if (monospace) {
-                codeTextStyle(MaterialTheme.typography.bodySmall)
-            } else {
-                MaterialTheme.typography.bodyMedium
-            },
-            placeholder = if (placeholder.isNotEmpty()) {
-                {
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textFaint
-                    )
-                }
-            } else {
-                null
-            },
-            shape = RoundedCornerShape(colors.multilineInputRadius),
-            colors = biliFormFieldColors(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (fieldTestTag != null) Modifier.testTag(fieldTestTag) else Modifier)
-        )
-
-        if (overLimit) {
-            Text(
-                text = "内容超出 $maxBytes 字节上限，请精简后再保存。",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.danger
-            )
-        } else if (!helperText.isNullOrBlank()) {
-            Text(
-                text = helperText,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BiliSecondaryButton(
-                text = if (hasUnsavedChanges) "保存修改" else "已保存",
-                onClick = onSave,
-                enabled = hasUnsavedChanges && !overLimit,
-                busy = saving,
-                modifier = if (saveButtonTestTag != null) Modifier.testTag(saveButtonTestTag) else Modifier
-            )
-            if (secondaryActionLabel != null && onSecondaryAction != null) {
-                BiliSecondaryButton(
-                    text = secondaryActionLabel,
-                    onClick = onSecondaryAction,
-                    enabled = !saving
-                )
-            }
         }
     }
 }
