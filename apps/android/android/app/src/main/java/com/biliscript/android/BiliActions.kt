@@ -1,8 +1,8 @@
 package com.biliscript.android
 
 import android.app.Activity
-import android.content.ComponentName
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -25,8 +25,8 @@ private val videoShareInput = IntentSanitizer.Builder()
     .allowAction(Intent.ACTION_SEND)
     .allowAction(Intent.ACTION_PROCESS_TEXT)
     .allowType("text/plain")
-    .allowExtra(Intent.EXTRA_TEXT, CharSequence::class.java)
-    .allowExtra(Intent.EXTRA_PROCESS_TEXT, CharSequence::class.java)
+    .allowExtra(Intent.EXTRA_TEXT, String::class.java)
+    .allowExtra(Intent.EXTRA_PROCESS_TEXT, String::class.java)
     .build()
 
 internal fun sharedVideo(intent: Intent): String? {
@@ -36,9 +36,11 @@ internal fun sharedVideo(intent: Intent): String? {
         Intent.ACTION_PROCESS_TEXT -> Intent.EXTRA_PROCESS_TEXT
         else -> return null
     }
-    // Only extract the video reference. Nothing from the sender controls the outgoing Intent.
     val text = try {
-        videoShareInput.sanitizeByFiltering(intent).getCharSequenceExtra(extra)?.toString()
+        // AndroidX Core 1.16 的 IntentSanitizer 无法复制划词传入的 SpannableString。
+        val plainText = intent.getCharSequenceExtra(extra)?.toString() ?: return null
+        val input = intent.cloneFilter().putExtra(extra, plainText)
+        videoShareInput.sanitizeByFiltering(input).getStringExtra(extra)
     } catch (_: RuntimeException) {
         Log.w("VideoShare", "Rejected malformed shared text")
         null

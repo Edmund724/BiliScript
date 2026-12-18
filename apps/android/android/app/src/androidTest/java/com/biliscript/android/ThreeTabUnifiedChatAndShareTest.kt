@@ -2,6 +2,8 @@ package com.biliscript.android
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -43,6 +45,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.export.pinVideoTarget
+import com.biliscript.android.export.videoTargets
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
@@ -528,23 +532,81 @@ class ThreeTabUnifiedChatAndShareTest {
         assertEquals(1, dismissed)
     }
 
-    private fun interceptChooser(action: () -> Unit): Intent {
-        val chooser = AtomicReference<Intent>()
+    private fun interceptLaunch(expectedAction: String, action: () -> Unit): Intent {
+        val outgoing = AtomicReference<Intent>()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val monitor = object : Instrumentation.ActivityMonitor() {
             override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
-                if (intent.action != Intent.ACTION_CHOOSER) return null
-                chooser.set(intent)
+                if (intent.action != expectedAction) return null
+                outgoing.set(intent)
                 return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
             }
         }
         instrumentation.addMonitor(monitor)
         try {
             action()
-            composeRule.waitUntil(15_000) { chooser.get() != null }
-            return requireNotNull(chooser.get().getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
+            composeRule.waitUntil(15_000) { outgoing.get() != null }
+            return outgoing.get()
         } finally {
             instrumentation.removeMonitor(monitor)
+        }
+    }
+
+    private fun interceptChooser(action: () -> Unit): Intent {
+        val chooser = interceptLaunch(Intent.ACTION_CHOOSER, action)
+        return requireNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
+    }
+
+    private fun pasteTarget(): VideoTarget {
+        val app = context.videoTargets(VideoDelivery.PASTE, "com.android.settings").first()
+        return requireNotNull(context.pinVideoTarget(app.component))
+    }
+
+    private fun openForPaste(target: VideoTarget) {
+        val clip = VideoClip("paste", subtitleBody = listOf(SubtitleCue(12.0, 13.0, "原文字幕")))
+        val opening = VideoOpening(delivery = VideoDelivery.PASTE, target = target)
+        composeRule.setContent {
+            BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                SummaryDelivery(clip, opening, isCurrent = { true }, onCancel = {}, onDelivered = {})
+            }
+        }
+    }
+
+    @Test
+    fun copyAndOpenLaunchesOnlyPinnedAppWithoutSendingExtras() {
+        val target = pasteTarget()
+        val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+        try {
+            val outgoing = interceptLaunch(Intent.ACTION_MAIN) { openForPaste(target) }
+            assertEquals(target.component, outgoing.component)
+            assertNull(outgoing.getStringExtra(Intent.EXTRA_TEXT))
+            assertNull(outgoing.clipData)
+            val text = requireNotNull(clipboard.primaryClip).getItemAt(0).text.toString()
+            assertTrue(text.contains("[00:12] 原文字幕\n\n请根据以上视频字幕"))
+        } finally {
+            clipboard.clearPrimaryClip()
+        }
+    }
+
+    @Test
+    fun changedSignatureBlocksLaunchBeforeWritingClipboard() {
+        val target = pasteTarget().copy(certificate = "invalid")
+        val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = instrumentation.addMonitor(IntentFilter(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }, null, true)
+        try {
+            clipboard.setPrimaryClip(ClipData.newPlainText("测试", "原有内容"))
+            openForPaste(target)
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("目标应用已更改或不可用，请重新选择应用。").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(0, monitor.hits)
+            assertEquals("原有内容", requireNotNull(clipboard.primaryClip).getItemAt(0).text.toString())
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            clipboard.clearPrimaryClip()
         }
     }
 
