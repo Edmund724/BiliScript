@@ -135,7 +135,9 @@ pnpm --dir apps/android test:instrument -- --install --classes 'NativeAudioTest,
 pnpm --dir apps/android test:instrument -- --install --classes 'ReaderHostTest#publicShortLink' --arg 'publicVideo=https://b23.tv/BV1mAam6tEL8'
 ```
 
-短链解析只跟随 `b23.tv` 和 `bili2233.cn` 之间的 HTTPS 跳转。收到官方视频地址后，核心直接读取公开元信息接口，无需下载网页。普通 HTTP 请求仍按网络端口规则处理重定向。匿名访问使用站点下发的标识和 Cookie，公开视频可能需要登录才能读取字幕。
+短链解析只跟随 `b23.tv` 和 `bili2233.cn` 之间的 HTTPS 跳转。收到官方视频地址后，核心直接读取公开元信息接口，无需下载网页。普通 HTTP 请求仍按网络端口规则处理重定向。
+
+普通投稿未登录且播放器未返回可用字幕时，核心使用当前分 P 的 `aid` 和 `cid` 向 `/x/v2/dm/view` 补查一次。补查和对应的字幕正文请求不带 Cookie。播放器章节保留，补查未取得字幕时仍提示登录。充电受限、试看、番剧和课堂内容跳过补查。
 
 ### 前台服务与通知
 

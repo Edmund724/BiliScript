@@ -110,6 +110,40 @@ describe("① 风控 -352（真 x/v2/reply/main 报文）→ 出声，不静默�
 });
 
 describe("② 匿名真响应（code 0 + 空字幕轨）→ 轨空、章节照收，且不编造原因", () => {
+  it("未登录时用弹幕接口补齐当前分 P 的字幕，保留播放器章节，补抓和正文都不带 Cookie", async () => {
+    const player = `https://api.bilibili.com/x/player/wbi/v2?aid=${AID}&cid=${CID}&bvid=${BVID}`;
+    const dm = `https://api.bilibili.com/x/v2/dm/view?aid=${AID}&oid=${CID}&type=1`;
+    const cdn = "aisubtitle.hdslb.com/bfs/ai_subtitle/prod/";
+    const digest = "1234567890abcdef1234567890abcdef";
+    const path = `${cdn}${AID}${CID}${digest}?test=1`;
+    const body = [{ from: 1, to: 3, content: "开场" }];
+    const routes = new Map<string, unknown>([
+      [player, { code: 0, data: { ...FIXTURE.playerEmpty.data, need_login_subtitle: true } }],
+      [dm, { code: 0, data: { subtitle: { subtitles: [
+        { id_str: "1", lan: "ai-zh", subtitle_url: `http://${cdn}${AID}${CID}9${digest}` },
+        { id_str: "2", lan: "ai-zh", lan_doc: "中文（自动生成）", subtitle_url: `http://${path}` },
+        { id_str: "3", lan: "ai-en", lan_doc: "英语（自动翻译）", subtitle_url: `//${cdn}${digest}` },
+        { id_str: "4", lan: "ja", subtitle_url: `http://aisubtitle.hdslb.com/bfs/subtitle/${digest}12345678.json` },
+        { id_str: "5", lan: "en", subtitle_url: "https://aisubtitle.hdslb.com.example.org/bfs/subtitle/other.json" }
+      ] } } }],
+      [`https://${path}`, { body }]
+    ]);
+    const requests: Array<[string, RequestCredentials | undefined]> = [];
+    vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+      requests.push([url, options.credentials]);
+      return { ok: routes.has(url), json: async () => routes.get(url) };
+    });
+
+    const bundle = await gateway.fetchSubtitleBundle(gateway.bgFetchJson, { bvid: BVID, cid: CID, aid: AID });
+    expect(bundle.tracks.map(track => track.id)).toEqual(["2", "3", "4"]);
+    expect(bundle.tracks[0]).toMatchObject({ origin: "bilibili", source: "dm-view", lan: "ai-zh", lanDoc: "中文" });
+    expect(bundle.tracks[1]).toMatchObject({ lan: "ai-en", lanDoc: "英语" });
+    expect(bundle.loginRequired).toBeUndefined();
+    expect(bundle.chapters).toHaveLength(10);
+    await expect(gateway.fetchSubtitleBodyJson(gateway.bgFetchJson, bundle.tracks[0].subtitleUrl)).resolves.toEqual(body);
+    expect(requests).toEqual([[player, "include"], [dm, "omit"], [`https://${path}`, "omit"]]);
+  });
+
   it("fetchSubtitleBundle：真 player/v2 报文 → tracks 空 + 10 条真 view_points 章节", async () => {
     const raw = FIXTURE.playerEmpty;
     expect(raw.code).toBe(0);
@@ -173,7 +207,7 @@ describe("③ 字幕 CDN 403（真 Tengine 报文）→ 传输叶只报状态码
     expect(calls[0].url).toBe(url);
     expect(calls[0].init).toMatchObject({
       method: "GET",
-      credentials: "include",
+      credentials: "omit",
       cache: "no-store",
       referrer: "https://www.bilibili.com/",
       referrerPolicy: "strict-origin-when-cross-origin"
@@ -268,7 +302,7 @@ describe("⑤ 走查工件（重跑逐字节一致，末尾与真实报文对账
         `- CDN 403：真 Tengine HTML（${cdn.byteLength} 字节）→ 传输叶抛 \`HTTP 403\`，HTML 不出现在文案里`,
         "",
         "## 没有真实报文、故不测的面",
-        "- 带字幕轨的真响应（subtitles 非空）：需带 cookie / 登录；匿名响应恒为空，仓库只有形状转写记录（bv1mAam6tEL8-subtitle-shape.md）",
+        "- 播放器登录态非空轨只保留形状记录，匿名 dm/view 补抓用合成轨道验证，不存放签名地址。",
         "- 字幕接口自身的 -352：本机对 player/v2、player/wbi/v2 多轮实测为 code 0 / -400，-352 只在 x/v2/reply/main 上复现，故风控用例落在合并热评链",
         "",
         "## 结论",

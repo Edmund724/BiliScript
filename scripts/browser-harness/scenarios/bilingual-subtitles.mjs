@@ -858,12 +858,7 @@ async function checkNoteBadge(id, screenshotName) {
   await waitFor("取消笔记高亮", () => pageCdp.evaluate(`!${badge} && !${item}.classList.contains('is-note-highlighted')`));
 }
 
-async function main() {
-  evidence.meta.dist = DEFAULT_DIST;
-  const fixtureOk = selfCheckFixture();
-  evidence.fixture.selfCheck = { ok: fixtureOk, checks: checks.length };
-  if (!fixtureOk) log("fixture 自检未全过，继续跑但读数不可当验收证据");
-
+async function startSession() {
   browser = await launchBrowser({ headless: !headed, viewport: VIEWPORT });
   evidence.meta.browser = browser.version?.Browser;
   evidence.meta.port = browser.port;
@@ -874,8 +869,6 @@ async function main() {
   const page = await attachPage(browser, { viewport: VIEWPORT });
   pageCdp = page.cdp;
   await pageCdp.send("Page.bringToFront").catch(() => {});
-  const watched = watchPage(pageCdp);
-  evidence.phase1.consoleLog = watched.consoleLog;
 
   worker = createWorkerSession({
     pageCdp,
@@ -890,7 +883,17 @@ async function main() {
       }
     }
   });
-  const workerUp = await worker.ensureAlive();
+  return worker.ensureAlive();
+}
+
+async function main() {
+  evidence.meta.dist = DEFAULT_DIST;
+  const fixtureOk = selfCheckFixture();
+  evidence.fixture.selfCheck = { ok: fixtureOk, checks: checks.length };
+  if (!fixtureOk) log("fixture 自检未全过，继续跑但读数不可当验收证据");
+
+  const workerUp = await startSession();
+  evidence.phase1.consoleLog = watchPage(pageCdp).consoleLog;
   check("sw-attach", workerUp, { url: worker.handle?.url, via: worker.handle?.via });
   if (workerUp) {
     const suffixOk = worker.handle.url.endsWith(worker.handle.suffix);
@@ -975,14 +978,21 @@ async function main() {
     }
   }
   evidence.phase1.workerNetLog = swNetLog.slice(0, 120);
+  const dmRead = swNetLog.some(r => r.status === 200 && new URL(r.url).pathname === "/x/v2/dm/view");
+  check("anonymous-subtitles", dmRead && realTrackCount > 0 && evidence.phase1.afterFetch.itemCount > 0,
+    { dmRead, realTrackCount, items: evidence.phase1.afterFetch.itemCount });
+
+  await teardown({ browser, cdps: [pageCdp, worker.handle?.cdp].filter(Boolean) });
+  check("anonymous-profile-removed", browser.profileRemoved, { profileDir: browser.profileDir });
 
   log("PHASE 2：使用原始断句，核对字幕样本和搜索期望");
-  await worker.evaluate(`chrome.storage.sync.set({ subtitleSegmentationStrategy: "off" })`);
-  await pageCdp.send("Page.navigate", { url: SAMPLE.url });
-  await waitFor("PHASE 2：扩展按钮注入", async () => pageCdp.evaluate(`!!document.getElementById('biliscript-script-button')`), { timeoutMs: 30000, intervalMs: 300 });
+  if (!await startSession()) throw new Error("固定样本的扩展后台未就绪");
   fixturePatchEnabled = true;
   evidence.matrix.patchResult = await installFixturePatch();
   startFixtureKeepAlive();
+  await worker.evaluate(`chrome.storage.sync.set({ subtitleSegmentationStrategy: "off" })`);
+  await pageCdp.send("Page.navigate", { url: SAMPLE.url });
+  await waitFor("PHASE 2：扩展按钮注入", async () => pageCdp.evaluate(`!!document.getElementById('biliscript-script-button')`), { timeoutMs: 30000, intervalMs: 300 });
   log(`fixture 补丁：${evidence.matrix.patchResult}`);
   await enterReadingMode("phase2");
   await waitFor("fixture 字幕上屏", async () => pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length > 0`), { timeoutMs: 45000, intervalMs: 400 });
@@ -1766,7 +1776,10 @@ if (fixtureOnly) {
     check("profile-removed", Boolean(browser?.profileRemoved), { profileDir });
     evidence.checks = checks;
     evidence.failed = checks.filter((c) => !c.ok).map((c) => c.name);
-    await writeEvidence(OUT_DIR, evidence);
+    const safeEvidence = JSON.stringify(evidence, (_, value) => typeof value === "string"
+      ? value.replace(/(https?:\/\/aisubtitle\.hdslb\.com\/[^?\s"'<>]+)\?[^\s"'<>]*/gi, "$1")
+      : value);
+    await writeEvidence(OUT_DIR, JSON.parse(safeEvidence));
     const passed = checks.length - evidence.failed.length;
     log(`结果：${passed}/${checks.length} 通过`);
     if (evidence.failed.length) {

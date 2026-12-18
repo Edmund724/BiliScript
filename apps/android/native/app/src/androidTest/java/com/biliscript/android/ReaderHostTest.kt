@@ -38,6 +38,7 @@ import org.junit.runner.RunWith
 private const val VIDEO = "BV1mAam6tEL8"
 private const val SHORT_LINK = "https://b23.tv/$VIDEO"
 private const val PRIMARY_KEY = "bilibili|$VIDEO|101"
+private const val ANONYMOUS_PATH = "/bfs/ai_subtitle/prod/461041234567890abcdef1234567890abcdef"
 
 internal class PublicVideoServer {
     val chineseReads = AtomicInteger()
@@ -61,6 +62,10 @@ internal class PublicVideoServer {
         }))
         "bili2233.cn" -> reply(307, headers = arrayOf("Location", "https://b23.tv/second"))
         "aisubtitle.hdslb.com" -> when (url.encodedPath) {
+            ANONYMOUS_PATH -> {
+                check(url.isHttps && header("Cookie") == null && url.query == "private=fixture")
+                json("""{"body":[{"from":0,"to":50,"content":"匿名字幕"}]}""")
+            }
             "/zh" -> {
                 chineseReads.incrementAndGet()
                 json("""{"body":[{"from":0,"to":50,"content":"公开字幕"}]}""")
@@ -112,6 +117,10 @@ internal class PublicVideoServer {
                 {"code":0,"data":{"aid":45,"bvid":"BVgap","pages":[
                     {"page":1,"cid":101},{"page":3,"cid":102}]}}
             """)
+            "aid=46" -> json("""
+                {"code":0,"data":{"aid":46,"bvid":"BV1FyHn6JE86","title":"匿名字幕示例",
+                    "pages":[{"page":1,"cid":104,"duration":60}]}}
+            """)
             else -> reply(404)
         }
         "/pgc/view/web/season" -> json("""
@@ -129,9 +138,20 @@ internal class PublicVideoServer {
             """)
             "102" -> json("""{"code":0,"data":{"need_login_subtitle":true,"subtitle":{"subtitles":[]}}}""")
             "103" -> json("""{"code":-352,"message":"private=fixture"}""")
+            "104" -> json("""
+                {"code":0,"data":{"login_mid":0,"need_login_subtitle":true,"subtitle":{"subtitles":[]},
+                    "view_points":[{"from":0,"to":60,"content":"播放器章节"}]}}
+            """)
             "201", "301" -> json("""{"code":0,"data":{"view_points":[{"from":0,"to":30,"content":"重点"}]}}""")
             else -> reply(404)
         }
+        "/x/v2/dm/view" -> if (url.queryParameter("oid") == "104") {
+            check(header("Cookie") == null && url.queryParameter("aid") == "46" && url.queryParameter("type") == "1")
+            json("""
+                {"code":0,"data":{"subtitle":{"subtitles":[{"id_str":"91","lan":"ai-zh","lan_doc":"中文（自动生成）",
+                    "subtitle_url":"http://aisubtitle.hdslb.com$ANONYMOUS_PATH?private=fixture"}]}}}
+            """)
+        } else json("""{"code":0,"data":{}}""")
         else -> reply(404)
     }
 }
@@ -376,6 +396,18 @@ class ReaderHostTest {
             assertEquals(2, preview.length())
             assertTrue(published.tryReceive().isFailure)
         }
+    }
+
+    @Test
+    fun anonymousCaptionsKeepPlayerChaptersAndHideSignedLinks() = exercise {
+        val event = open("av46")
+        val clip = event.clip()
+        assertEquals("ready", clip.getString("subtitleFetchState"))
+        assertTrue(clip.isNull("noSubtitleReason"))
+        assertEquals("中文", clip.getJSONArray("subtitleOptions").getJSONObject(0).getString("lanDoc"))
+        assertEquals("匿名字幕", clip.getJSONArray("subtitleBody").getJSONObject(0).getString("content"))
+        assertEquals("播放器章节", clip.getJSONArray("chapters").getJSONObject(0).getString("title"))
+        assertFalse(event.json.contains("private="))
     }
 
     @Test

@@ -127,7 +127,7 @@ export async function tryLoadSubtitleCandidates(
         id: item.id,
         lan: item.lan,
         lanDoc: item.lanDoc,
-        url: item.subtitleUrl
+        source: item.source
       });
       const target = resolveTrackTarget(item);
       await loadSubtitle({
@@ -723,7 +723,7 @@ export async function refreshClip(options?: {
           id: item.id,
           lan: item.lan,
           lanDoc: item.lanDoc,
-          url: item.subtitleUrl
+          source: item.source
         }))
       );
     }

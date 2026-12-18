@@ -6,7 +6,7 @@ import {
   type BiliContentKind
 } from "../shared/site.js";
 import { formatLocalDate } from "../shared/utils.js";
-import { getErrorMessage, toReadableText } from "../shared/error-helpers.js";
+import { getErrorMessage, isAbortedMarkerError, isAbortNamedError, toReadableText } from "../shared/error-helpers.js";
 import { logInfo, logWarn } from "../shared/logging.js";
 import {
   normalizeVideoTags,
@@ -15,7 +15,14 @@ import {
   type SubtitleTrackOrigin,
   type VideoTagsStatus
 } from "../shared/video-dto.js";
-import { resolveJsonTransport, VIDEO_TAGS_TIMEOUT_MS, type BiliJsonTransport, type JsonTransport } from "./gateway-core.js";
+import {
+  BILI_DM_VIEW_URL,
+  BILI_SUBTITLE_CDN,
+  resolveJsonTransport,
+  VIDEO_TAGS_TIMEOUT_MS,
+  type BiliJsonTransport,
+  type JsonTransport
+} from "./gateway-core.js";
 import {
   buildSubtitleInfoRequests,
   buildBiliApiError,
@@ -196,7 +203,7 @@ export async function fetchSubtitleBodyJson<T = unknown>(
   url: string
 ): Promise<T[]> {
   const fetchJson = resolveJsonTransport(transport);
-  logInfo("[BILISCRIPT] fetch subtitle body", { url });
+  logInfo("[BILISCRIPT] fetch subtitle body");
   const payload = asRecord(await fetchJson(url));
   return Array.isArray(payload?.body) ? (payload.body as T[]) : [];
 }
@@ -738,7 +745,8 @@ export function resolveBiliTargetUnit(
     ...(realBvid ? { bvid: realBvid } : {}),
     ...(resolved.cid ? { cid: resolved.cid } : {}),
     ...(aid ? { aid } : {}),
-    ...(epId ? { epId } : {})
+    ...(epId ? { epId } : {}),
+    ...(!epId && (meta.upowerBlocked || isPreview || contentKind !== "ugc") ? { skipAnonymous: true } : {})
   };
 
   return {
@@ -836,18 +844,26 @@ export function formatBiliSubtitleAccessBlockerMessage(
   }
 }
 
-function buildSubtitleBundleResult(result: {
-  chapters: Chapter[];
-  withUrl: SubtitleTrack[];
-  upowerBlocked: boolean;
-  loginRequired: boolean;
-}): SubtitleBundleResult {
-  return {
-    tracks: result.withUrl,
-    chapters: result.chapters,
-    ...(result.upowerBlocked ? { upowerBlocked: true } : {}),
-    ...(result.loginRequired ? { loginRequired: true } : {})
-  };
+function readSubtitleTracks(data: Record<string, unknown> | null, source: string): SubtitleTrack[] {
+  const raw = asRecord(data?.subtitle)?.subtitles;
+  return Array.isArray(raw) ? mapSubtitleTracks(raw, source).filter(track => track.subtitleUrl) : [];
+}
+
+async function fetchAnonymousTracks(transport: JsonTransport, aid: string, cid: string): Promise<SubtitleTrack[]> {
+  const url = `${BILI_DM_VIEW_URL}?aid=${aid}&oid=${cid}&type=1`;
+  const payload = asRecord(await transport(url));
+  if (payload?.code !== 0) return [];
+  const tracks = readSubtitleTracks(asRecord(payload.data), "dm-view");
+  return tracks.flatMap(track => {
+    const subtitleUrl = track.subtitleUrl.replace(/^http:\/\//i, "https://");
+    if (!subtitleUrl.startsWith(BILI_SUBTITLE_CDN)) return [];
+    const path = subtitleUrl.slice(BILI_SUBTITLE_CDN.length).replace(/[?#].*$/, "");
+    const ai = /^ai_subtitle\/prod\/(\d*)[a-f0-9]{32}$/i.exec(path);
+    if (ai?.[1] && ai[1] !== aid + cid) return [];
+    if (!ai && !/^subtitle\/[a-f0-9]{40}\.json$/i.test(path)) return [];
+    const lanDoc = track.lanDoc?.replace(/（自动(?:生成|翻译)）$/, "") || track.lan;
+    return [{ ...track, lanDoc, subtitleUrl }];
+  });
 }
 
 export interface FetchSubtitleBundleParams {
@@ -855,6 +871,7 @@ export interface FetchSubtitleBundleParams {
   cid?: string | number;
   aid?: string | number;
   epId?: string | number;
+  skipAnonymous?: boolean;
 }
 
 export async function fetchSubtitleBundle(
@@ -870,7 +887,8 @@ export async function fetchSubtitleBundle(
     ...(realBvid ? { bvid: realBvid } : {}),
     ...(params.cid !== undefined ? { cid: params.cid } : {}),
     ...(params.aid !== undefined ? { aid: params.aid } : {}),
-    ...(effectiveEpId ? { epId: effectiveEpId } : {})
+    ...(effectiveEpId ? { epId: effectiveEpId } : {}),
+    ...(params.skipAnonymous ? { skipAnonymous: true } : {})
   };
   try {
     return await fetchSubtitleBundleInner(fetchJson, sanitizedParams);
@@ -906,15 +924,7 @@ async function fetchSubtitleBundleInner(
       throw buildBiliApiError(rawPayload, "无法获取字幕列表");
     }
 
-    const data = asRecord(payload.data);
-    const subtitleBlock = asRecord(data?.subtitle);
-    const rawSubtitles = Array.isArray(subtitleBlock?.subtitles) ? subtitleBlock.subtitles : [];
-    const chapters = mapChaptersFromPlayerData(data ?? undefined);
-    const subtitles = mapSubtitleTracks(rawSubtitles, request.source);
-    const withUrl = subtitles.filter((item) => item.subtitleUrl);
-    const upowerBlocked = isUpowerBlockedPayload(data);
-    const loginRequired = isLoginRequiredPayload(data);
-    return { chapters, withUrl, upowerBlocked, loginRequired };
+    return { data: asRecord(payload.data), source: request.source };
   };
 
   const primaryRequest = requests[0];
@@ -922,13 +932,30 @@ async function fetchSubtitleBundleInner(
     return { tracks: [], chapters: [] };
   }
 
-  try {
-    return buildSubtitleBundleResult(await fetchByRequest(primaryRequest));
-  } catch (primaryError) {
+  const { data, source } = await fetchByRequest(primaryRequest).catch(primaryError => {
     const fallbackRequest = requests[1];
-    if (fallbackRequest) {
-      return buildSubtitleBundleResult(await fetchByRequest(fallbackRequest));
-    }
-    throw primaryError;
+    if (!fallbackRequest) throw primaryError;
+    return fetchByRequest(fallbackRequest);
+  });
+  const chapters = mapChaptersFromPlayerData(data);
+  const result: SubtitleBundleResult = {
+    tracks: readSubtitleTracks(data, source),
+    chapters,
+    ...(isUpowerBlockedPayload(data) ? { upowerBlocked: true } : {}),
+    ...(isLoginRequiredPayload(data) ? { loginRequired: true } : {})
+  };
+  if (result.tracks.length || !result.loginRequired || result.upowerBlocked || params.skipAnonymous || epId) {
+    return result;
   }
+  const videoId = normalizePositiveId(aid);
+  const partId = normalizePositiveId(cid);
+  if (!videoId || !partId || normalizePositiveId(data?.login_mid)) return result;
+  try {
+    const tracks = await fetchAnonymousTracks(transport, videoId, partId);
+    if (tracks.length) return { tracks, chapters };
+  } catch (error) {
+    if (isAbortedMarkerError(error) || isAbortNamedError(error)) throw error;
+    logWarn("[BILISCRIPT] anonymous subtitle request failed", { aid, cid });
+  }
+  return result;
 }

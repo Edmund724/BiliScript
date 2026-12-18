@@ -35,6 +35,7 @@ function fakeTransport(routes: [match: string, handler: unknown][]) {
 
 const wbiMatch = "x/player/wbi/v2";
 const v2Match = "x/player/v2";
+const dmMatch = "x/v2/dm/view";
 
 function subtitlePayload(subtitles: unknown[], viewPoints: unknown[] = []) {
   return { code: 0, data: { subtitle: { subtitles }, view_points: viewPoints } };
@@ -171,6 +172,7 @@ describe("fetchSubtitleBundle：主备源回退三形态", () => {
           data: {
             is_upower_exclusive: true,
             is_upower_play: false,
+            login_mid: 0,
             subtitle: { subtitles: [] },
             view_points: []
           }
@@ -182,6 +184,38 @@ describe("fetchSubtitleBundle：主备源回退三形态", () => {
 
     expect(result.tracks).toEqual([]);
     expect(result.upowerBlocked).toBe(true);
+    expect(transport.calls).toHaveLength(1);
+  });
+
+  it("备用播放器返回未登录空轨，匿名接口失败时保留章节和登录提示", async () => {
+    const player = subtitlePayload([], viewPoints);
+    const transport = fakeTransport([
+      [wbiMatch, { code: -400 }],
+      [v2Match, { code: 0, data: { ...player.data, login_mid: "0" } }],
+      [dmMatch, () => Promise.reject(new Error("HTTP 503"))]
+    ]);
+    const bundle = await fetchSubtitleBundle(transport, withAid);
+    expect(transport.calls.map(url => new URL(url).pathname)).toEqual([
+      "/x/player/wbi/v2", "/x/player/v2", "/x/v2/dm/view"
+    ]);
+    expect(bundle.tracks).toEqual([]);
+    expect(bundle.loginRequired).toBe(true);
+    expect(bundle.chapters.map(chapter => chapter.title)).toEqual(["开场", "正题"]);
+  });
+
+  it("稿件元信息标记充电受限或指定剧集时，播放器未登录空轨也不补抓", async () => {
+    const transport = fakeTransport([
+      ["/x/web-interface/view", { code: 0, data: {
+        ...withAid, is_upower_exclusive: true, is_upower_play: false
+      } }],
+      ["/x/tag/archive/tags", { code: 0, data: [] }],
+      [wbiMatch, { code: 0, data: { login_mid: 0, subtitle: { subtitles: [] } } }]
+    ]);
+    const unit = await fetchBiliTargetUnit(transport, { kind: "ugc", bvid: withAid.bvid });
+    const bundle = await fetchSubtitleBundle(transport, unit.subtitleBundleParams);
+    expect(resolveBiliSubtitleAccessBlocker(unit.meta, bundle)).toBe("upower-exclusive");
+    await fetchSubtitleBundle(transport, { ...withAid, epId: "9" });
+    expect(transport.calls.filter(url => url.includes(dmMatch))).toEqual([]);
   });
 
   it("未登录判定：login_mid=0 或 need_login_subtitle=true 时返回 loginRequired=true；已登录则缺省", async () => {
@@ -197,10 +231,12 @@ describe("fetchSubtitleBundle：主备源回退三形态", () => {
             view_points: []
           }
         }
-      ]
+      ],
+      [dmMatch, { code: 0, data: {} }]
     ]);
     const anonymousResult = await fetchSubtitleBundle(anonymousTransport, withAid);
     expect(anonymousResult.loginRequired).toBe(true);
+    expect(anonymousTransport.calls[1]).toContain(dmMatch);
 
     const needLoginTransport = fakeTransport([
       [
@@ -218,6 +254,7 @@ describe("fetchSubtitleBundle：主备源回退三形态", () => {
     ]);
     const needLoginResult = await fetchSubtitleBundle(needLoginTransport, withAid);
     expect(needLoginResult.loginRequired).toBe(true);
+    expect(needLoginTransport.calls).toHaveLength(1);
 
     const loggedInTransport = fakeTransport([
       [

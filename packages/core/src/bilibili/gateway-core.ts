@@ -8,6 +8,8 @@ export type BiliJsonTransport = JsonTransport | HttpStreamPort;
 export const VIDEO_TAGS_TIMEOUT_MS = 2500;
 
 export const BILI_DEFAULT_REFERRER = "https://www.bilibili.com/" as const;
+export const BILI_DM_VIEW_URL = "https://api.bilibili.com/x/v2/dm/view";
+export const BILI_SUBTITLE_CDN = "https://aisubtitle.hdslb.com/bfs/";
 
 export const BILI_JSON_REQUEST_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   Accept: "application/json, text/plain, */*",
@@ -32,7 +34,7 @@ export function buildBiliJsonRequest(url: string): HttpStreamRequest {
     return {
       url,
       method: "GET",
-      credentials: "include",
+      credentials: url.startsWith(`${BILI_DM_VIEW_URL}?`) || url.startsWith(BILI_SUBTITLE_CDN) ? "omit" : "include",
       headers: { ...BILI_JSON_REQUEST_HEADERS },
       referrer: BILI_DEFAULT_REFERRER
     };
