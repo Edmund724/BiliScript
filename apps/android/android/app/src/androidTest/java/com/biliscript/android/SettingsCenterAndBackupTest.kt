@@ -31,6 +31,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.export.ArtifactExporter
@@ -50,6 +51,7 @@ import com.biliscript.android.ui.settings.ProviderEditorDraft
 import com.biliscript.android.ui.settings.ProviderEditorScreen
 import com.biliscript.android.ui.settings.ProviderEditorScreenContent
 import com.biliscript.android.ui.settings.SettingsScreen
+import com.biliscript.android.ui.settings.TransferReceiver
 import com.biliscript.android.ui.settings.TransferSettingsPanel
 import com.biliscript.android.ui.settings.buildDraftFromExisting
 import com.biliscript.android.ui.settings.decodeTencentCredentialsJson
@@ -244,10 +246,11 @@ class SettingsCenterAndBackupTest {
                 .put(incoming.copy(id = "skipped", name = "未选模型").toJson().put("kind", "ai"))
             val json = JSONObject().put("entries", rows).toString()
             var qr = ""
-            composeRule.setContent {
+            val restoration = StateRestorationTester(composeRule)
+            restoration.setContent {
                 BiliScriptTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, fontSizeScale = 100) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        TransferSettingsPanel(store, onImported = {}) { scan, _ ->
+                        TransferSettingsPanel(viewModel { TransferReceiver(store) }) { scan, _ ->
                             LaunchedEffect(Unit) { scan(qr) }
                         }
                     }
@@ -279,7 +282,9 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithText("取消").performClick()
             conflict.assertIsOff().performClick()
             composeRule.onNodeWithText("允许替换").performClick()
+            restoration.emulateSavedInstanceStateRestore()
             conflict.assertIsOn()
+            composeRule.onNodeWithTag("transfer_entry_2").assertIsOff()
             composeRule.onNodeWithText("确认导入（2）").performScrollTo().performClick()
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodesWithText("已保存 2 项凭据。").fetchSemanticsNodes().isNotEmpty()

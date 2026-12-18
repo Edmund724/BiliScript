@@ -17,8 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,7 +25,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewModelScope
 import com.biliscript.android.model.TransferEntry
 import com.biliscript.android.model.TransferPreview
 import com.biliscript.android.store.ReaderStore
@@ -42,23 +42,31 @@ import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.codeTextStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private sealed interface TransferStep {
+internal sealed interface TransferStep {
     class Idle(val message: String = "") : TransferStep
     class Busy(val label: String) : TransferStep
-    class Code(val text: String, val fingerprint: String, val scanned: CompletableDeferred<String>) : TransferStep
-    class Review(val entries: List<TransferEntry>, val confirmed: CompletableDeferred<Set<Int>>) : TransferStep
+    class Code(val text: String, val fingerprint: String, val scanned: CompletableDeferred<String>) : TransferStep {
+        var scanning by mutableStateOf(false)
+    }
+    class Review(val entries: List<TransferEntry>, val confirmed: CompletableDeferred<Set<Int>>) : TransferStep {
+        val selection = mutableStateOf(entries.filter { it.status == "add" }.map { it.index }.toSet())
+        val pendingReplacement = mutableStateOf<TransferEntry?>(null)
+    }
 }
 
 private const val EXPIRED = "接收码已过期，请重新接收并在电脑上生成新二维码。"
 
-private class TransferReceiver(private val store: ReaderStore) {
+internal class TransferReceiver(private val store: ReaderStore) : ViewModel() {
+    private val imported = MutableSharedFlow<Unit>()
+    val imports = imported.asSharedFlow()
     var step by mutableStateOf<TransferStep>(TransferStep.Idle())
         private set
     private var operation: Job? = null
@@ -76,10 +84,12 @@ private class TransferReceiver(private val store: ReaderStore) {
         if (session?.isActive() == false) cancel(EXPIRED)
     }
 
-    fun start(scope: CoroutineScope, onImported: () -> Unit) {
+    override fun onCleared() = cancel()
+
+    fun start() {
         if (step !is TransferStep.Idle) return
         step = TransferStep.Busy("正在生成接收码")
-        operation = scope.launch {
+        operation = viewModelScope.launch {
             var allocated: TransferSession? = null
             var preview: TransferPreview? = null
             var expiry: Job? = null
@@ -132,29 +142,23 @@ private class TransferReceiver(private val store: ReaderStore) {
                 allocated?.close()
                 if (session === allocated) session = null
             }
-            onImported()
+            imported.emit(Unit)
         }
     }
 }
 
 @Composable
 internal fun TransferSettingsPanel(
-    store: ReaderStore,
-    onImported: () -> Unit,
+    receiver: TransferReceiver,
     scanner: @Composable ((String) -> Unit, () -> Unit) -> Unit = { scan, cancel -> TransferScanner(scan, cancel) }
 ) {
-    val receiver = remember(store) { TransferReceiver(store) }
-    val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(receiver, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) receiver.checkExpiry()
         }
         lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            receiver.cancel()
-        }
+        onDispose { lifecycle.removeObserver(observer) }
     }
     val colors = BiliScriptTheme.colors
     Column(
@@ -168,15 +172,14 @@ internal fun TransferSettingsPanel(
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )
-                BiliPrimaryButton("接收 API Key", { receiver.start(scope, onImported) }, Modifier.fillMaxWidth())
+                BiliPrimaryButton("接收 API Key", receiver::start, Modifier.fillMaxWidth())
             }
             is TransferStep.Busy -> BiliPrimaryButton(step.label, {}, Modifier.fillMaxWidth(), busy = true)
             is TransferStep.Code -> {
-                var scanning by remember(step) { mutableStateOf(false) }
-                if (scanning) {
+                if (step.scanning) {
                     scanner({ step.scanned.complete(it) }, { receiver.cancel() })
                 } else {
-                    ReceiverCode(step, onScan = { scanning = true })
+                    ReceiverCode(step, onScan = { step.scanning = true })
                     BiliSecondaryButton("取消接收", { receiver.cancel() }, Modifier.fillMaxWidth())
                 }
             }
@@ -221,10 +224,8 @@ private fun ReceiverCode(step: TransferStep.Code, onScan: () -> Unit) {
 
 @Composable
 private fun ReviewEntries(step: TransferStep.Review) {
-    var selected by remember(step) {
-        mutableStateOf(step.entries.filter { it.status == "add" }.map { it.index }.toSet())
-    }
-    var pending by remember(step) { mutableStateOf<TransferEntry?>(null) }
+    var selected by step.selection
+    var pending by step.pendingReplacement
     step.entries.groupBy { it.kind }.forEach { (kind, entries) ->
         val title = when (kind) {
             "ai" -> "AI 模型"

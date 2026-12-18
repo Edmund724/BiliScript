@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.export.BackupInspection
 import com.biliscript.android.export.CONFIG_BACKUP_MIME_TYPE
@@ -116,6 +117,10 @@ internal fun SettingsScreen(
         mutableStateOf(SettingsSection.fromWireOrNull(route.initialGroup)?.wireKey)
     }
     val activeSection = SettingsSection.fromWireOrNull(activeSectionWire)
+    val transfer = viewModel { TransferReceiver(store) }
+    LaunchedEffect(transfer, activeSection == SettingsSection.TRANSFER) {
+        if (activeSection != SettingsSection.TRANSFER) transfer.cancel()
+    }
 
     var aiProviders by remember { mutableStateOf<List<ProviderItem>>(emptyList()) }
     var asrProviders by remember { mutableStateOf<List<ProviderItem>>(emptyList()) }
@@ -154,6 +159,9 @@ internal fun SettingsScreen(
         store.listProviders(ProviderFamily.SEARCH).onSuccess { searchProviders = it }
     }
 
+    LaunchedEffect(transfer) {
+        transfer.imports.collect { refreshAllState() }
+    }
     LaunchedEffect(store) {
         store.listPresets(ProviderFamily.AI).onSuccess { aiPresets = it }
         store.listPresets(ProviderFamily.ASR).onSuccess { asrPresets = it }
@@ -301,25 +309,9 @@ internal fun SettingsScreen(
         }
     }
 
-    val detailPane: @Composable (
-        section: SettingsSection,
-        paneModifier: Modifier,
-        topOverlayPadding: Dp,
-        isActive: Boolean,
-        onScrolledChange: ((Boolean) -> Unit)?
-    ) -> Unit = { section, paneModifier, topOverlayPadding, isActive, onScrolledChange ->
-        val scrollState = rememberScrollState()
-        val isDetailScrolled by remember(scrollState) {
-            derivedStateOf { scrollState.value > 0 }
-        }
-        LaunchedEffect(section) {
-            scrollState.scrollTo(0)
-        }
-        LaunchedEffect(section, isActive, isDetailScrolled) {
-            if (isActive) {
-                onScrolledChange?.invoke(isDetailScrolled)
-            }
-        }
+    val detailScrollStates = SettingsSection.entries.associateWith { rememberScrollState() }
+    val detailPane: @Composable (SettingsSection, Modifier, Dp) -> Unit = { section, paneModifier, topOverlayPadding ->
+        val scrollState = detailScrollStates.getValue(section)
         Column(
             modifier = paneModifier
                 .fillMaxHeight()
@@ -403,7 +395,7 @@ internal fun SettingsScreen(
                     onOpenAuthLogin = onOpenAuthLogin
                 )
                 SettingsSection.TRANSFER -> if (activeSection == section) {
-                    TransferSettingsPanel(store, onImported = { scope.launch { refreshAllState() } })
+                    TransferSettingsPanel(transfer)
                 }
                 SettingsSection.ABOUT -> AboutSettingsPanel(
                     store = store,
@@ -424,20 +416,9 @@ internal fun SettingsScreen(
             val isWide = maxWidth >= MASTER_DETAIL_BREAKPOINT
             val effectiveWideSection = activeSection ?: SettingsSection.AI_PROVIDERS
             val rootScrollState = rememberScrollState()
-            val rootIsScrolled by remember(rootScrollState) {
-                derivedStateOf { rootScrollState.value > 0 }
-            }
-            var scrolledDetailSection by remember { mutableStateOf<SettingsSection?>(null) }
-            val activePaneScrolled = if (activeSection == null) {
-                rootIsScrolled
-            } else {
-                scrolledDetailSection == activeSection
-            }
-
-            LaunchedEffect(isWide, activeSection) {
-                if (isWide || activeSection == null || scrolledDetailSection != activeSection) {
-                    scrolledDetailSection = null
-                }
+            val activeScrollState = activeSection?.let { detailScrollStates.getValue(it) } ?: rootScrollState
+            val activePaneScrolled by remember(activeScrollState) {
+                derivedStateOf { activeScrollState.value > 0 }
             }
 
             val backToOverview = !isWide && activeSection != null && !route.fromOnboarding
@@ -466,7 +447,7 @@ internal fun SettingsScreen(
                                 .testTag("settings_master_pane")
                         )
                         VerticalDivider(color = colors.border, thickness = 1.dp)
-                        detailPane(effectiveWideSection, Modifier.weight(1f), 0.dp, false, null)
+                        detailPane(effectiveWideSection, Modifier.weight(1f), 0.dp)
                     }
                 }
             } else {
@@ -512,18 +493,7 @@ internal fun SettingsScreen(
                                 onOpenSection = { section -> activeSectionWire = section.wireKey }
                             )
                         } else {
-                            detailPane(
-                                targetSection,
-                                Modifier.fillMaxSize(),
-                                topOverlayPadding,
-                                targetSection == activeSection
-                            ) { scrolled ->
-                                if (scrolled) {
-                                    scrolledDetailSection = targetSection
-                                } else if (scrolledDetailSection == targetSection) {
-                                    scrolledDetailSection = null
-                                }
-                            }
+                            detailPane(targetSection, Modifier.fillMaxSize(), topOverlayPadding)
                         }
                     }
                 }

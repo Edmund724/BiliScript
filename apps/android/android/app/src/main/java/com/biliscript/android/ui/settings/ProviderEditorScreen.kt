@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.biliscript.android.LocalNetworkFailure
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderInput
@@ -209,6 +212,11 @@ private fun generateUniqueProviderId(base: String, existingIds: Set<String>): St
     return "$cleanBase-$suffix"
 }
 
+private class ProviderEditorState : ViewModel() {
+    // 草稿可能含尚未保存的凭据，只随当前导航项保留在内存中。
+    var editedDraft by mutableStateOf<ProviderEditorDraft?>(null)
+}
+
 @Composable
 internal fun ProviderEditorScreen(
     route: ProviderEditorRoute,
@@ -224,7 +232,8 @@ internal fun ProviderEditorScreen(
     var presets by remember(route.family, route.providerId) { mutableStateOf<List<ProviderItem>>(emptyList()) }
     var editingItem by remember(route.family, route.providerId) { mutableStateOf<ProviderItem?>(null) }
     var initialDraft by remember(route.family, route.providerId) { mutableStateOf(ProviderEditorDraft()) }
-    var draft by remember(route.family, route.providerId) { mutableStateOf(ProviderEditorDraft()) }
+    val editor = viewModel(key = "${route.family}:${route.providerId}") { ProviderEditorState() }
+    val draft = editor.editedDraft ?: initialDraft
 
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<ProviderTestResult?>(null) }
@@ -268,7 +277,6 @@ internal fun ProviderEditorScreen(
             buildDraftFromPreset(family, matchedPreset, existingIds)
         }
         initialDraft = seed
-        draft = seed
         loading = false
     }
 
@@ -283,13 +291,13 @@ internal fun ProviderEditorScreen(
         draft = draft,
         initialDraft = initialDraft,
         onDraftChange = { next ->
-            draft = next
+            editor.editedDraft = next
             saveError = null
         },
         onSelectPresetForCreate = { preset ->
             val existingIds = existingProviders.mapTo(mutableSetOf()) { it.id }
             val next = buildDraftFromPreset(family, preset, existingIds)
-            draft = next
+            editor.editedDraft = next
             testResult = null
             remoteModels = emptyList()
             remoteModelsError = null
@@ -410,8 +418,8 @@ internal fun ProviderEditorScreenContent(
     var showDiscardDialog by remember { mutableStateOf(false) }
     var apiKeyVisible by remember { mutableStateOf(false) }
     var tencentSecretKeyVisible by remember { mutableStateOf(false) }
-    var customModelInput by remember { mutableStateOf("") }
-    var remoteModelFilter by remember { mutableStateOf("") }
+    var customModelInput by rememberSaveable { mutableStateOf("") }
+    var remoteModelFilter by rememberSaveable { mutableStateOf("") }
 
     val isDirty = !loading && loadError == null && draft != initialDraft
     val baseUrlError = remember(draft.baseUrl) { validateHttpsBaseUrl(draft.baseUrl) }
