@@ -93,7 +93,7 @@ import {
   resolveBiliSubtitleAccessBlocker,
   type BiliSubtitleAccessBlocker
 } from "@biliscript/core/bilibili/video-api";
-import { loadTrackBody } from "./body.js";
+import { loadTrackBody, type SubtitleBodyHooks } from "./body.js";
 import { slot } from "./slot.js";
 import { clearTurnCapturedFrameCache } from "@biliscript/reader/notes/turn-frame-cache";
 
@@ -1193,39 +1193,55 @@ export interface LoadSubtitleArgs {
   preferTimedtextPot?: boolean;
 }
 
-function createTrackBodyLoader({
-  videoRef,
-  site,
-  videoId,
-  url,
-  lang,
-  preferTimedtextPot
-}: {
-  videoRef: VideoRef | null;
-  site: SiteId;
-  videoId: string;
-  url: string;
-  lang: string;
-  preferTimedtextPot?: boolean;
-}): (() => Promise<SubtitleBodyItem[]>) | undefined {
-  const effectiveSite: SiteId = videoRef ? videoRef.site : site;
-  const effectiveVideoId = videoRef?.site === "youtube" ? videoRef.videoId : videoId;
+function readClipTrackSource() {
+  const { site, bvid } = state.clip;
+  const videoRef = readClipVideoRef(state.clip);
+  const source = { site, bvid, ...(videoRef ? { videoRef } : {}) };
+  const effectiveSite = videoRef?.site ?? site;
   switch (effectiveSite) {
     case "bilibili":
-      return undefined;
+      return { ...source, youtubeVideoId: null };
     case "youtube":
-      return async () =>
-        (await import("../youtube/gateway.js")).fetchYoutubeSubtitleBody({
-          videoId: effectiveVideoId,
-          trackUrl: url,
-          lang,
-          ...(preferTimedtextPot ? { preferTimedtextPot: true } : {})
-        });
+      return { ...source, youtubeVideoId: videoRef?.site === "youtube" ? videoRef.videoId : bvid };
     default: {
       const _exhaustive: never = effectiveSite;
       return _exhaustive;
     }
   }
+}
+
+function loadClipTrackBody(
+  { youtubeVideoId, ...source }: ReturnType<typeof readClipTrackSource>,
+  { url, lang, runId, subtitleId, forceRefresh, preferTimedtextPot }: LoadSubtitleArgs & { runId: number },
+  hooks: SubtitleBodyHooks<SubtitleBodyItem>
+): Promise<SubtitleBodyItem[]> {
+  const fetchBody =
+    youtubeVideoId === null
+      ? undefined
+      : async () =>
+          (await import("../youtube/gateway.js")).fetchYoutubeSubtitleBody({
+            videoId: youtubeVideoId,
+            trackUrl: url,
+            lang,
+            ...(preferTimedtextPot ? { preferTimedtextPot: true } : {})
+          });
+  return loadTrackBody<SubtitleBodyItem>(
+    {
+      ...source,
+      cid: state.clip.cid,
+      videoDuration: state.clip.videoDuration,
+      url,
+      lang,
+      ...(subtitleId !== undefined ? { subtitleId } : {}),
+      ...(forceRefresh !== undefined ? { forceRefresh } : {}),
+      ...(state.clip.isPreview ? { isPreview: true } : {}),
+      transport: contentFetchJson,
+      ...(fetchBody ? { fetchBody } : {}),
+      checkActive: () => ensureRunActive(runId, state.clip.fetchRunId),
+      onCacheSaveFailed: notifyCacheSaveFailed
+    },
+    hooks
+  );
 }
 
 export async function isYoutubeCoarseTranscriptLoaded(videoId: string, url: string): Promise<boolean> {
@@ -1269,56 +1285,20 @@ export async function loadSubtitle({
       ensureRunActive(runId, state.clip.fetchRunId);
     }
   }
-  const activeSite = state.clip.site;
-  const activeVideoId = state.clip.bvid;
-  const clipRef = readClipVideoRef(state.clip);
-  const youtubeVideoId =
-    clipRef !== null
-      ? clipRef.site === "youtube"
-        ? clipRef.videoId
-        : null
-      : activeSite === "youtube"
-        ? activeVideoId
-        : null;
+  const source = readClipTrackSource();
   const effectiveForceRefresh =
     forceRefresh ||
-    (youtubeVideoId !== null &&
+    (source.youtubeVideoId !== null &&
       preferTimedtextPot &&
-      (await isYoutubeCoarseTranscriptLoaded(youtubeVideoId, url)));
-  const fetchBody = createTrackBodyLoader({
-    videoRef: clipRef,
-    site: activeSite,
-    videoId: activeVideoId,
-    url,
-    lang,
-    ...(preferTimedtextPot ? { preferTimedtextPot: true } : {})
-  });
-  await loadTrackBody<SubtitleBodyItem>(
+      (await isYoutubeCoarseTranscriptLoaded(source.youtubeVideoId, url)));
+  await loadClipTrackBody(
+    source,
+    { url, lang, runId, subtitleId, forceRefresh: effectiveForceRefresh, preferTimedtextPot },
     {
-      ...(clipRef !== null ? { videoRef: clipRef } : {}),
-      site: activeSite,
-      bvid: activeVideoId,
-      cid: state.clip.cid,
-      videoDuration: state.clip.videoDuration,
-      url,
-      lang,
-      subtitleId,
-      forceRefresh: effectiveForceRefresh,
-      ...(state.clip.isPreview ? { isPreview: true } : {}),
-      transport: contentFetchJson,
-      ...(fetchBody !== undefined ? { fetchBody } : {}),
-      ...(runId !== undefined ? { checkActive: () => ensureRunActive(runId, state.clip.fetchRunId) } : {}),
-      onCacheSaveFailed: notifyCacheSaveFailed
-    },
-    {
-      log: {
-        cacheHit: "[BILISCRIPT] using cached subtitle",
-        cacheMismatch: "[BILISCRIPT] cached subtitle duration mismatch, clearing cache"
-      },
       onBody: (body) =>
         acceptSubtitle({
           body,
-          selectedSubtitleId: subtitleId ? String(subtitleId) : state.clip.selectedSubtitleId,
+          selectedSubtitleId: nextId || state.clip.selectedSubtitleId,
           selectedSubtitleUrl: url,
           selectedSubtitleLang: lang,
           runId
@@ -1327,54 +1307,10 @@ export async function loadSubtitle({
   );
 }
 
-async function loadSecondaryTrackBodyInternal(
-  {
-    url,
-    lang,
-    runId = state.clip.fetchRunId,
-    subtitleId = "",
-    forceRefresh = false,
-    preferTimedtextPot = false
-  }: LoadSubtitleArgs,
-  onBody?: (body: SubtitleBodyItem[]) => void
-): Promise<SubtitleBodyItem[]> {
-  const activeSite = state.clip.site;
-  const activeVideoId = state.clip.bvid;
-  const clipRef = readClipVideoRef(state.clip);
-  const fetchBody = createTrackBodyLoader({
-    videoRef: clipRef,
-    site: activeSite,
-    videoId: activeVideoId,
-    url,
-    lang,
-    ...(preferTimedtextPot ? { preferTimedtextPot: true } : {})
-  });
-  return loadTrackBody<SubtitleBodyItem>(
-    {
-      ...(clipRef !== null ? { videoRef: clipRef } : {}),
-      site: activeSite,
-      bvid: activeVideoId,
-      cid: state.clip.cid,
-      videoDuration: state.clip.videoDuration,
-      url,
-      lang,
-      subtitleId,
-      forceRefresh,
-      ...(state.clip.isPreview ? { isPreview: true } : {}),
-      transport: contentFetchJson,
-      ...(fetchBody !== undefined ? { fetchBody } : {}),
-      ...(runId !== undefined ? { checkActive: () => ensureRunActive(runId, state.clip.fetchRunId) } : {}),
-      onCacheSaveFailed: notifyCacheSaveFailed
-    },
-    {
-      log: {
-        cacheHit: "[BILISCRIPT] using cached secondary subtitle",
-        cacheMismatch: "[BILISCRIPT] cached secondary subtitle duration mismatch, clearing cache"
-      },
-      ...(onBody ? { onBody } : {})
-    }
-  );
-}
+const SECONDARY_TRACK_LOG = {
+  cacheHit: "[BILISCRIPT] using cached secondary subtitle",
+  cacheMismatch: "[BILISCRIPT] cached secondary subtitle duration mismatch, clearing cache"
+};
 
 export async function fetchSubtitleTrackBody(args: LoadSubtitleArgs): Promise<SubtitleBodyItem[]> {
   const runId = args.runId ?? state.clip.fetchRunId;
@@ -1384,7 +1320,9 @@ export async function fetchSubtitleTrackBody(args: LoadSubtitleArgs): Promise<Su
   if (runId !== undefined) {
     ensureRunActive(runId, state.clip.fetchRunId);
   }
-  const body = await loadSecondaryTrackBodyInternal({ ...args, runId });
+  const body = await loadClipTrackBody(readClipTrackSource(), { ...args, runId }, {
+    log: SECONDARY_TRACK_LOG
+  });
   const sortedBody = sortSubtitleBodyByFrom(body);
   return Array.isArray(sortedBody) ? sortedBody : [];
 }
@@ -1403,14 +1341,16 @@ export async function loadSecondarySubtitle(args: LoadSubtitleArgs): Promise<voi
   }
 
   try {
-    await loadSecondaryTrackBodyInternal({ ...args, runId, subtitleId }, (body) =>
-      acceptSecondarySubtitle({
-        body,
-        subtitleId: subtitleId ? String(subtitleId) : "",
-        subtitleUrl: url,
-        runId
-      })
-    );
+    await loadClipTrackBody(readClipTrackSource(), { ...args, runId, subtitleId }, {
+      log: SECONDARY_TRACK_LOG,
+      onBody: (body) =>
+        acceptSecondarySubtitle({
+          body,
+          subtitleId: subtitleId ? String(subtitleId) : "",
+          subtitleUrl: url,
+          runId
+        })
+    });
   } catch (error) {
     if (!isStaleRunError(error)) {
       slot.markSecondaryError();

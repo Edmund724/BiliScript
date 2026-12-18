@@ -630,6 +630,38 @@ export function createBatchSummaryController(
       pageIndex: video.pageIndex || 1
     });
 
+    async function recordAndAdvance(
+      video: BatchCurrentVideoState,
+      result: Pick<BatchSummaryItem, "outcome" | "reason" | "conversationId">
+    ): Promise<boolean> {
+      if (!machine || !isRunActive(expectedRunId)) return false;
+      const recorded = machine.recordOutcome({ ...result, video });
+      emit(machine.getSnapshot());
+
+      const existingId = recorded.outcome === "skipped" ? recorded.conversationId : undefined;
+      const openNow =
+        existingId && (config.advanceMode === "manual" || machine.shouldStopAfterLastItem() !== null);
+      if (openNow) {
+        await deps
+          .openConversation(
+            existingId,
+            () =>
+              !deps.readHostClip().sessionClosed &&
+              isRunActive(expectedRunId) &&
+              doesBatchItemMatchVideo(recorded, getCurrentVideo())
+          )
+          .catch(() => false);
+        if (!isRunActive(expectedRunId) || !machine) return false;
+      }
+      previousProcessedVideo = toPreviousIdentity(video);
+      return maybeAdvanceToNext(
+        expectedRunId,
+        video.signature,
+        config.advanceMode,
+        existingId && !openNow ? recorded : undefined
+      );
+    }
+
     while (await waitWhilePaused(expectedRunId)) {
       if (!machine || expectedRunId !== runId) return;
 
@@ -644,7 +676,7 @@ export function createBatchSummaryController(
       });
       if (!isRunActive(expectedRunId) || !machine) return;
 
-      let current = getCurrentVideo();
+      const current = getCurrentVideo();
       const resolvedKey = buildBatchVideoKey(current);
       if (machine.hasVisited(resolvedKey)) {
         if (config.advanceMode === "manual") {
@@ -679,21 +711,19 @@ export function createBatchSummaryController(
         return;
       }
 
+      if (!(await processVideo(current, contextReady))) return;
+    }
+
+    async function processVideo(
+      current: BatchCurrentVideoState,
+      contextReady: boolean
+    ): Promise<boolean> {
+      if (!machine) return false;
       if (!contextReady) {
-        machine.recordOutcome({
+        return recordAndAdvance(current, {
           outcome: "failed",
-          reason: "等待视频字幕与上下文超时",
-          video: current
+          reason: "等待视频字幕与上下文超时"
         });
-        emit(machine.getSnapshot());
-        previousProcessedVideo = toPreviousIdentity(current);
-        const shouldContinue = await maybeAdvanceToNext(
-          expectedRunId,
-          current.signature,
-          config.advanceMode
-        );
-        if (!shouldContinue) return;
-        continue;
       }
 
       machine.beginVideo(current, "loading-context");
@@ -701,114 +731,43 @@ export function createBatchSummaryController(
 
       if (!config.overwriteExisting) {
         const existingId = await deps.findExistingSummary(current).catch(() => null);
-        if (!isRunActive(expectedRunId) || !machine) return;
+        if (!isRunActive(expectedRunId) || !machine) return false;
         if (existingId) {
-          const recorded = machine.recordOutcome({
+          return recordAndAdvance(current, {
             outcome: "skipped",
             reason: "已有历史总结",
-            conversationId: existingId,
-            video: current
+            conversationId: existingId
           });
-          emit(machine.getSnapshot());
-          const shouldOpenNow =
-            config.advanceMode === "manual" || machine.shouldStopAfterLastItem() !== null;
-          if (shouldOpenNow) {
-            await deps
-              .openConversation(
-                existingId,
-                () =>
-                  !deps.readHostClip().sessionClosed &&
-                  isRunActive(expectedRunId) &&
-                  doesBatchItemMatchVideo(recorded, getCurrentVideo())
-              )
-              .catch(() => false);
-            if (!isRunActive(expectedRunId) || !machine) return;
-          }
-          previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(
-            expectedRunId,
-            current.signature,
-            config.advanceMode,
-            shouldOpenNow ? undefined : recorded
-          );
-          if (!shouldContinue) return;
-          continue;
         }
       }
 
       if (!current.hasSubtitles) {
         if (current.subtitleFetchState === "error") {
-          machine.recordOutcome({
-            outcome: "failed",
-            reason: "字幕抓取失败",
-            video: current
-          });
-          emit(machine.getSnapshot());
-          previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(
-            expectedRunId,
-            current.signature,
-            config.advanceMode
-          );
-          if (!shouldContinue) return;
-          continue;
+          return recordAndAdvance(current, { outcome: "failed", reason: "字幕抓取失败" });
         }
         if (config.skipNoSubtitle && isSkippableNoSubtitleReason(current.noSubtitleReason)) {
-          machine.recordOutcome({
-            outcome: "skipped",
-            reason: "无字幕已跳过",
-            video: current
-          });
-          emit(machine.getSnapshot());
-          previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(
-            expectedRunId,
-            current.signature,
-            config.advanceMode
-          );
-          if (!shouldContinue) return;
-          continue;
+          return recordAndAdvance(current, { outcome: "skipped", reason: "无字幕已跳过" });
         }
         if (!canTriggerOnDemandAsrReason(current.noSubtitleReason)) {
-          machine.recordOutcome({
+          return recordAndAdvance(current, {
             outcome: "failed",
-            reason: resolveFailureReasonText(current.noSubtitleReason, "当前视频无可用字幕"),
-            video: current
+            reason: resolveFailureReasonText(current.noSubtitleReason, "当前视频无可用字幕")
           });
-          emit(machine.getSnapshot());
-          previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(
-            expectedRunId,
-            current.signature,
-            config.advanceMode
-          );
-          if (!shouldContinue) return;
-          continue;
         }
         const settings: Partial<Settings> = await deps.readSettings().catch(() => ({}));
-        if (!isRunActive(expectedRunId) || !machine) return;
+        if (!isRunActive(expectedRunId) || !machine) return false;
         const skipDecision = shouldSkipNoSubtitleInBatch({
           skipNoSubtitle: config.skipNoSubtitle,
           asrAutoFallback: settings.asrAutoFallback
         });
         if (skipDecision.skip) {
-          machine.recordOutcome({
+          return recordAndAdvance(current, {
             outcome: "skipped",
             reason:
               skipDecision.reason === "no-subtitle-skipped"
                 ? "无字幕已跳过"
-                : "手动转写策略，已跳过",
-            video: current
+                : "手动转写策略，已跳过"
           });
-          emit(machine.getSnapshot());
-          previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(
-            expectedRunId,
-            current.signature,
-            config.advanceMode
-          );
-          if (!shouldContinue) return;
-          continue;
         }
 
         machine.setStage("transcribing");
@@ -817,102 +776,53 @@ export function createBatchSummaryController(
           isStillActive: () => isRunActive(expectedRunId),
           ...(runAbortController ? { signal: runAbortController.signal } : {})
         });
-        if (!isRunActive(expectedRunId) || !machine) return;
+        if (!isRunActive(expectedRunId) || !machine) return false;
         if (!asrResult.ok) {
           if (asrResult.status === "manual-only") {
-            machine.recordOutcome({
-              outcome: "skipped",
-              reason: "手动转写策略，已跳过",
-              video: current
-            });
-          } else {
-            machine.recordOutcome({
-              outcome: "failed",
-              reason: resolveFailureReasonText(asrResult.reason, "语音转写失败"),
-              video: current
-            });
+            return recordAndAdvance(current, { outcome: "skipped", reason: "手动转写策略，已跳过" });
           }
-          emit(machine.getSnapshot());
-          previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(
-            expectedRunId,
-            current.signature,
-            config.advanceMode
-          );
-          if (!shouldContinue) return;
-          continue;
+          return recordAndAdvance(current, {
+            outcome: "failed",
+            reason: resolveFailureReasonText(asrResult.reason, "语音转写失败")
+          });
         }
         const preAsrSignature = current.signature;
         await deps.syncContext({ forceRefresh: true }).catch(() => false);
-        if (!isRunActive(expectedRunId) || !machine) return;
+        if (!isRunActive(expectedRunId) || !machine) return false;
         current = getCurrentVideo();
         if (preAsrSignature && current.signature && current.signature !== preAsrSignature) {
-          continue;
+          return true;
         }
         if (!current.hasSubtitles) {
-          machine.recordOutcome({
-            outcome: "failed",
-            reason: "转写未生成有效字幕",
-            video: current
-          });
-          emit(machine.getSnapshot());
-          previousProcessedVideo = toPreviousIdentity(current);
-          const shouldContinue = await maybeAdvanceToNext(
-            expectedRunId,
-            current.signature,
-            config.advanceMode
-          );
-          if (!shouldContinue) return;
-          continue;
+          return recordAndAdvance(current, { outcome: "failed", reason: "转写未生成有效字幕" });
         }
       }
 
-      if (!(await waitWhilePaused(expectedRunId))) return;
-      if (!machine) return;
+      if (!(await waitWhilePaused(expectedRunId))) return false;
+      if (!machine) return false;
 
       machine.setStage("summarizing");
       emit(machine.getSnapshot());
 
       await deps.startFreshConversation();
-      if (!isRunActive(expectedRunId) || !machine) return;
+      if (!isRunActive(expectedRunId) || !machine) return false;
 
       const turnResult = await runSummaryTurn({
         expectedRunId,
         prompt: config.prompt,
         expectedClipSignature: current.signature
       });
-      if (!isRunActive(expectedRunId) || !machine) return;
-
-      if (turnResult.ok) {
-        if (!turnResult.stopped) {
-          machine.recordOutcome({
-            outcome: "success",
-            ...(turnResult.conversationId ? { conversationId: turnResult.conversationId } : {}),
-            video: current
-          });
-        } else {
-          machine.recordOutcome({
-            outcome: "failed",
-            reason: "总结生成被中断",
-            video: current
-          });
-        }
-      } else {
-        machine.recordOutcome({
+      if (!isRunActive(expectedRunId) || !machine) return false;
+      if (!turnResult.ok || turnResult.stopped) {
+        return recordAndAdvance(current, {
           outcome: "failed",
-          reason: turnResult.error || "总结生成失败",
-          video: current
+          reason: turnResult.ok ? "总结生成被中断" : turnResult.error || "总结生成失败"
         });
       }
-      emit(machine.getSnapshot());
-
-      previousProcessedVideo = toPreviousIdentity(current);
-      const shouldContinue = await maybeAdvanceToNext(
-        expectedRunId,
-        current.signature,
-        config.advanceMode
-      );
-      if (!shouldContinue) return;
+      return recordAndAdvance(current, {
+        outcome: "success",
+        ...(turnResult.conversationId ? { conversationId: turnResult.conversationId } : {})
+      });
     }
   }
 
