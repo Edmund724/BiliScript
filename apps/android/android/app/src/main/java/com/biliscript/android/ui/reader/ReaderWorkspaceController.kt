@@ -399,7 +399,7 @@ internal class ReaderWorkspaceController(
 
     fun selectSubtitleTrack(trackId: String) {
         val clipKey = currentMatchedSnapshot()?.clipKey ?: return
-        reloadSubtitlesTrack(clipKey, trackId)
+        loadSubtitleTrack(clipKey, trackId, manualSelection = true)
     }
 
     fun toggleBilingual() {
@@ -911,26 +911,31 @@ internal class ReaderWorkspaceController(
             loadedSubtitles = current.clip.subtitleBody
             return
         }
-        if (current.clip.subtitleTracks.isEmpty()) {
-            return
-        }
+        if (current.clip.subtitleTracks.isEmpty()) return
+        loadSubtitleTrack(current.clipKey, current.clip.selectedSubtitleId, manualSelection = false)
+    }
+
+    private fun loadSubtitleTrack(clipKey: String, trackId: String?, manualSelection: Boolean) {
         subtitleLoadJob?.cancel()
         subtitleLoadJob = scope.launch {
             subtitleLoading = true
+            if (manualSelection) translationError = null
             publishState()
-            val result = store.loadSubtitles(current.clipKey, current.clip.selectedSubtitleId)
-            if (currentMatchedSnapshot()?.clipKey != current.clipKey) return@launch
-            result.onSuccess { raw ->
-                val track = runCatching { JSONObject(raw) }.getOrNull()
-                loadedSubtitles = SubtitleCue.listFromJsonArray(track?.optJSONArray("body"))
-                val secondary = track?.optJSONObject("secondary")
-                secondarySubtitles = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body"))
-                secondaryLang = secondary?.optString("language")?.takeIf { it.isNotBlank() }
-            }
+            val result = store.loadSubtitles(clipKey, trackId)
+            if (currentMatchedSnapshot()?.clipKey != clipKey) return@launch
+            result.onSuccess { raw -> applySubtitleTrack(raw, fallbackBody = emptyList()) }
             subtitleLoading = false
             evaluateAutoPolicies()
             publishState()
         }
+    }
+
+    private fun applySubtitleTrack(raw: String, fallbackBody: List<SubtitleCue>) {
+        val track = runCatching { JSONObject(raw) }.getOrNull()
+        loadedSubtitles = SubtitleCue.listFromJsonArray(track?.optJSONArray("body")).ifEmpty { fallbackBody }
+        val secondary = track?.optJSONObject("secondary")
+        secondarySubtitles = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body"))
+        secondaryLang = secondary?.optString("language")?.takeIf { it.isNotBlank() }
     }
 
     private fun runningConversationId(clipKey: String): String? =
@@ -1066,12 +1071,7 @@ internal class ReaderWorkspaceController(
                     val result = store.loadSubtitles(clipKey, event.trackId ?: "asr")
                     if (currentMatchedSnapshot()?.clipKey != clipKey) return@launch
                     result.onSuccess { raw ->
-                        val track = runCatching { JSONObject(raw) }.getOrNull()
-                        val body = SubtitleCue.listFromJsonArray(track?.optJSONArray("body"))
-                        if (body.isNotEmpty()) loadedSubtitles = body
-                        val secondary = track?.optJSONObject("secondary")
-                        secondarySubtitles = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body"))
-                        secondaryLang = secondary?.optString("language")?.takeIf { it.isNotBlank() }
+                        applySubtitleTrack(raw, fallbackBody = loadedSubtitles)
                         publishState()
                     }
                     if (pendingOverview != null && store.snapshot.value?.clipKey == clipKey) {
@@ -1312,30 +1312,6 @@ internal class ReaderWorkspaceController(
                     publishState()
                 }
             }
-        }
-    }
-
-    private fun reloadSubtitlesTrack(
-        clipKey: String,
-        trackId: String?
-    ) {
-        subtitleLoadJob?.cancel()
-        subtitleLoadJob = scope.launch {
-            subtitleLoading = true
-            translationError = null
-            publishState()
-            val result = store.loadSubtitles(clipKey, trackId)
-            if (currentMatchedSnapshot()?.clipKey != clipKey) return@launch
-            result.onSuccess { raw ->
-                val track = runCatching { JSONObject(raw) }.getOrNull()
-                loadedSubtitles = SubtitleCue.listFromJsonArray(track?.optJSONArray("body"))
-                val secondary = track?.optJSONObject("secondary")
-                secondarySubtitles = SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body"))
-                secondaryLang = secondary?.optString("language")?.takeIf { it.isNotBlank() }
-            }
-            subtitleLoading = false
-            evaluateAutoPolicies()
-            publishState()
         }
     }
 

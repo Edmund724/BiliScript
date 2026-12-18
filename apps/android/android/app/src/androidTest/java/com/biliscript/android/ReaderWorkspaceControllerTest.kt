@@ -193,6 +193,14 @@ class ReaderWorkspaceControllerTest {
                 controller.state.first { !it.effectiveBilingualEnabled && !it.settings.bilingualSubtitles }
             }
             assertEquals(1, server.translationReads.get())
+
+            controller.selectSubtitleTrack("12")
+            val switched = withTimeout(10_000L) {
+                controller.state.first { it.matchedSnapshot?.clip?.selectedSubtitleId == "12" && !it.subtitleLoading }
+            }
+            assertEquals("Public captions", switched.effectiveSubtitles.single().content)
+            assertTrue(switched.effectiveSecondary.isEmpty())
+            assertEquals(1, server.translationReads.get())
         } finally {
             controller.close()
             parentScope.cancel()
