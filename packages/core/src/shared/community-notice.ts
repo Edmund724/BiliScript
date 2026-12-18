@@ -1,4 +1,4 @@
-import type { DanmakuStatus, HotCommentsStatus } from "./video-dto.js";
+import type { DanmakuDigest, DanmakuStatus, HotCommentsStatus } from "./video-dto.js";
 
 const HOT_COMMENTS_FAILURE_PREFIX = "评论区获取失败（";
 const HOT_COMMENTS_LEGACY_PREFIX = "热评没拿到（";
@@ -49,14 +49,21 @@ export function formatHotCommentsIssueNotice(input: {
     : `${HOT_COMMENTS_LEGACY_PREFIX}${reason}${HOT_COMMENTS_LEGACY_SUFFIX}`;
 }
 
+export function formatDanmakuCoverageNotice(digest: DanmakuDigest | null | undefined): string {
+  if (!digest) return "";
+  if (!digest.totalSegments) return "视频时长未知，仅获取了首段弹幕。请在时长加载后重试。";
+  if (digest.sampledSegments >= digest.totalSegments) return "";
+  return `弹幕分片未全部获取（${digest.sampledSegments}/${digest.totalSegments}），仅使用已获取的弹幕。请稍后重试。`;
+}
+
 export function formatDanmakuIssueNotice(input: {
+  digest?: DanmakuDigest | null | undefined;
   status?: DanmakuStatus;
   error?: string;
   includeDanmaku?: boolean;
 }): string {
-  if (!input.includeDanmaku || input.status !== "fetch_failed") {
-    return "";
-  }
+  if (!input.includeDanmaku) return "";
+  if (input.status !== "fetch_failed") return formatDanmakuCoverageNotice(input.digest);
   const reason = extractDanmakuErrorReason(input.error) || "未知错误";
   return `${DANMAKU_FAILURE_PREFIX}${reason}${FULLWIDTH_CLOSE_PAREN}`;
 }

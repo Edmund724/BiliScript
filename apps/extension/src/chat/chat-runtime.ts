@@ -1793,6 +1793,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
       if (includeDanmakuNotice) {
         const danmakuIssueNotice = formatDanmakuIssueNotice({
+          digest: context.danmakuDigest,
           ...(context.danmakuStatus !== undefined ? { status: context.danmakuStatus } : {}),
           ...(context.danmakuError ? { error: context.danmakuError } : {}),
           includeDanmaku: true

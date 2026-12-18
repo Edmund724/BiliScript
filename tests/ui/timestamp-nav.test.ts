@@ -185,7 +185,7 @@ describe("对话时间戳跳转（parseClock 归一 + nav 哨兵 0）", () => {
     expect(findSubtitlePreviewAtTime(subtitles, 50)).toBeNull();
   });
 
-  it("悬停同时命中字幕与弹幕时展示原字幕及最多 3 条弹幕（UP 主优先、带 [UP] 与 ×N）", () => {
+  it("悬停同时命中字幕与弹幕时展示原字幕及最多 3 条弹幕（UP 主优先、带 [UP]、赞数与 ×N）", () => {
     const host = document.createElement("div");
     host.className = "chat-messages";
     const body = document.createElement("div");
@@ -195,11 +195,11 @@ describe("对话时间戳跳转（parseClock 归一 + nav 哨兵 0）", () => {
 
     const subtitles = [{ from: 58, to: 64, content: "这里演示参数配置流程" }];
     const digest: DanmakuDigest = {
-      upItems: [{ timeSec: 59, content: "UP 置顶勘误：端口号应为 8443", count: 1, weight: 6, isUp: true }],
+      upItems: [{ timeSec: 59, content: "UP 置顶勘误：端口号应为 8443", count: 1, likes: 6, isUp: true }],
       featuredItems: [
-        { timeSec: 61, content: "大家注意这里要重启服务", count: 5, weight: 10, isUp: false },
-        { timeSec: 63, content: "已实测生效", count: 2, weight: 9, isUp: false },
-        { timeSec: 64, content: "第四条应被截断不展示", count: 1, weight: 8, isUp: false }
+        { timeSec: 61, content: "大家注意这里要重启服务", count: 5, likes: 10, isUp: false },
+        { timeSec: 63, content: "已实测生效", count: 2, likes: 9, isUp: false },
+        { timeSec: 64, content: "第四条应被截断不展示", count: 1, likes: 8, isUp: false }
       ],
       sampledSegments: 1,
       totalSegments: 1,
@@ -230,10 +230,10 @@ describe("对话时间戳跳转（parseClock 归一 + nav 哨兵 0）", () => {
     expect(items[0]?.querySelector(".chat-timestamp-tooltip-danmaku-text")?.textContent).toBe(
       "UP 置顶勘误：端口号应为 8443"
     );
-    expect(items[0]?.querySelector(".chat-timestamp-tooltip-danmaku-count")).toBeNull();
+    expect(items[0]?.querySelector(".chat-timestamp-tooltip-danmaku-count")?.textContent).toBe("6 赞");
     expect(items[1]?.querySelector(".chat-timestamp-tooltip-danmaku-up")).toBeNull();
-    expect(items[1]?.querySelector(".chat-timestamp-tooltip-danmaku-count")?.textContent).toBe("×5");
-    expect(items[2]?.querySelector(".chat-timestamp-tooltip-danmaku-count")?.textContent).toBe("×2");
+    expect(items[1]?.querySelector(".chat-timestamp-tooltip-danmaku-count")?.textContent).toBe("10 赞 · ×5");
+    expect(items[2]?.querySelector(".chat-timestamp-tooltip-danmaku-count")?.textContent).toBe("9 赞 · ×2");
 
     host.remove();
   });
@@ -248,7 +248,7 @@ describe("对话时间戳跳转（parseClock 归一 + nav 哨兵 0）", () => {
 
     const subtitles = [{ from: 8, to: 14, content: "开场仅字幕无弹幕" }];
     const digest: DanmakuDigest = {
-      upItems: [{ timeSec: 178, content: "UP 补充关键背景信息", count: 3, weight: 10, isUp: true }],
+      upItems: [{ timeSec: 178, content: "UP 补充关键背景信息", count: 3, likes: 10, isUp: true }],
       featuredItems: [],
       sampledSegments: 1,
       totalSegments: 1,
@@ -303,7 +303,7 @@ describe("对话时间戳跳转（parseClock 归一 + nav 哨兵 0）", () => {
 
     const digest: DanmakuDigest = {
       upItems: [],
-      featuredItems: [{ timeSec: 32, content: "弹幕补充公式推导", count: 4, weight: 9, isUp: false }],
+      featuredItems: [{ timeSec: 32, content: "弹幕补充公式推导", count: 4, likes: 9, isUp: false }],
       sampledSegments: 1,
       totalSegments: 1,
       totalRawCount: 4

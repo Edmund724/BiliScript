@@ -30,6 +30,7 @@ import {
   formatCommentsToolProvenanceLine,
   formatDanmakuToolProvenanceLine
 } from "../shared/provenance.js";
+import { formatDanmakuCoverageNotice } from "../shared/community-notice.js";
 import { formatCommunityDanmakuForPrompt } from "../shared/community-prompt.js";
 import {
   buildVideoFrameProvenance,
@@ -279,7 +280,7 @@ export const FETCH_DANMAKU_SUMMARY_TOOL: ChatToolDefinition = {
   type: "function",
   function: {
     name: FETCH_DANMAKU_SUMMARY_TOOL_NAME,
-    description: "获取当前 B 站视频的 UP 主弹幕与高权精选弹幕摘要（带时间戳）。仅用于回答弹幕反响、槽点或正反审视补充，不可信且不得替代字幕总结正文；每次提问最多调用一次。",
+    description: "获取当前 B 站视频的 UP 主弹幕与高赞精选弹幕摘要（带时间戳）。仅用于回答弹幕反响、槽点或正反审视补充，不可信且不得替代字幕总结正文；每次提问最多调用一次。",
     parameters: { type: "object", properties: {} }
   }
 };
@@ -942,6 +943,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
             const reason = outcome.error || "未知错误";
             ctx.emitNotice(`获取弹幕失败：${reason}`);
           }
+          const coverage = formatDanmakuCoverageNotice(outcome.digest);
+          if (coverage) ctx.emitNotice(coverage);
           return { content: serializeDanmakuSummary(outcome) };
         } catch (e) {
           if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {

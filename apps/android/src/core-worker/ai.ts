@@ -2,12 +2,14 @@ import { runOverviewAnalysis } from "@biliscript/core/ai/analysis-orchestrate";
 import type { ChatPortMessage, ChatSearchSource, ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import { buildClipOverviewIdentity } from "@biliscript/core/ai/l1-chapter-index";
 import { runLadderChat } from "@biliscript/core/ai/ladder";
+import { formatDanmakuCoverageNotice } from "@biliscript/core/shared/community-notice";
 import type { AiContext, DanmakuDigest, ResolvedAiProvider } from "@biliscript/core/ai/types";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
 import {
   compactDanmakuDigest,
+  isReusableDanmakuDigest,
   createDanmakuDigestCache
 } from "@biliscript/core/shared/danmaku-digest";
 import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
@@ -152,6 +154,8 @@ export async function generate(
         overview.includeDanmaku ? loadOrFetchDanmaku(task.forceRefresh === true) : undefined
       ]);
       signal.throwIfAborted();
+      const coverage = formatDanmakuCoverageNotice(danmaku?.digest);
+      if (coverage) emit({ clipKey, requestId, type: "progress", message: coverage });
       const analysis = await runOverviewAnalysis({
         context: {
           ...clip,
@@ -197,7 +201,7 @@ export async function generate(
     let chatDanmakuDigest: DanmakuDigest | null = null;
     if (!isGeneral && settings.summaryIncludeDanmaku) {
       const existing = compactDanmakuDigest(clip.danmakuDigest);
-      if (existing) {
+      if (isReusableDanmakuDigest(existing)) {
         chatDanmakuDigest = existing;
       } else {
         const fetched = await loadOrFetchDanmaku(false).catch(() => null);
@@ -216,6 +220,8 @@ export async function generate(
     const sendEvent = (event: ReaderStreamChatEvent) =>
       emit({ clipKey, requestId, type: "chat", conversationId, event });
     const sendAnswer = isGeneral ? sendEvent : createVideoAnswerFilter(sendEvent);
+    const coverage = formatDanmakuCoverageNotice(chatDanmakuDigest);
+    if (coverage) sendEvent({ type: "notice", data: coverage });
     const chatContext: AiContext = isGeneral
       ? {
           isVideoContext: false,

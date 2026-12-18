@@ -1,3 +1,4 @@
+import { formatDanmakuCoverageNotice } from "./community-notice.js";
 import { formatClock } from "./clock-text.js";
 import type { SiteId } from "./site.js";
 import type {
@@ -117,8 +118,8 @@ function formatDanmakuLine(item: DanmakuDigestItem, maxItemChars: number): strin
   if (!text) {
     return "";
   }
-  const countSuffix = Number(item.count) > 1 ? `（×${Math.floor(Number(item.count))}）` : "";
-  return `- [${clock}] ${text}${countSuffix}`;
+  const likes = item.likes === undefined ? "" : `（${item.likes} 赞）`;
+  return `- [${clock}] ${escapeCommunityContextText(text)}${likes}`;
 }
 
 export function formatCommunityDanmakuForPrompt(
@@ -136,45 +137,29 @@ export function formatCommunityDanmakuForPrompt(
 
   const maxChars = Math.max(400, Math.floor(Number(options.maxChars) || 3000));
   const maxItemChars = Math.max(40, Math.floor(Number(options.maxItemChars) || 120));
-  const lines: string[] = [];
-  let usedChars = 0;
+  const coverage = formatDanmakuCoverageNotice(digest);
+  const lines: string[] = coverage ? [coverage] : [];
+  let remaining = maxChars - coverage.length;
 
-  const pushLine = (line: string): boolean => {
-    if (!line) return true;
-    if (lines.length > 0 && usedChars + line.length + 1 > maxChars) {
-      return false;
+  const appendGroup = (header: string, items: DanmakuDigestItem[]) => {
+    const kept: { timeSec: number; line: string }[] = [];
+    const headerCost = header.length + (lines.length ? 1 : 0);
+    const ranked = [...items].sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0) || a.timeSec - b.timeSec);
+    for (const item of ranked) {
+      const line = formatDanmakuLine(item, maxItemChars);
+      if (!line) continue;
+      const cost = (kept.length ? 0 : headerCost) + 1 + line.length;
+      if (cost > remaining) continue;
+      kept.push({ timeSec: item.timeSec, line });
+      remaining -= cost;
     }
-    lines.push(line);
-    usedChars += line.length + 1;
-    return true;
+    if (kept.length) {
+      kept.sort((a, b) => a.timeSec - b.timeSec);
+      lines.push(header, ...kept.map(item => item.line));
+    }
   };
 
-  if (upItems.length > 0) {
-    pushLine("UP 主弹幕：");
-    for (const item of upItems) {
-      if (!pushLine(formatDanmakuLine(item, maxItemChars))) {
-        break;
-      }
-    }
-  }
-
-  if (featuredItems.length > 0) {
-    const firstFeatured = featuredItems[0];
-    const firstLine = firstFeatured ? formatDanmakuLine(firstFeatured, maxItemChars) : "";
-    const header = "高权精选弹幕：";
-    if (firstLine && (lines.length === 0 || usedChars + header.length + firstLine.length + 2 <= maxChars)) {
-      pushLine(header);
-      for (const item of featuredItems) {
-        if (!pushLine(formatDanmakuLine(item, maxItemChars))) {
-          break;
-        }
-      }
-    }
-  }
-
-  if (lines.length === 0) {
-    return "";
-  }
-  const body = escapeCommunityContextText(lines.join("\n"));
-  return wrapUntrustedCommunityContext("present", body);
+  appendGroup("UP 主弹幕：", upItems);
+  appendGroup("高赞精选弹幕：", featuredItems);
+  return lines.length ? wrapUntrustedCommunityContext("present", lines.join("\n")) : "";
 }

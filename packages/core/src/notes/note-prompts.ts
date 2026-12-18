@@ -116,7 +116,7 @@ export function buildVideoNotePrompt(input: BuildVideoNotePromptInput): string {
   if (includeComments && includeDanmaku) {
     rules.push(
       `- 若上下文包含${creatorLabel}评论（含置顶或楼中楼中的作者回复）或 UP 主弹幕，视为作者官方补充或勘误，直接融入对应章节正文并显式标注（如「${creatorLabel}补充/勘误」或「UP 主弹幕补充」）。`,
-      `- 若其他观众热评或高权精选弹幕包含高价值知识点补充或事实纠错，请在笔记末尾独立增设「社区补充」小节呈现并显式注明来源（评论/弹幕补充），避免与${creatorLabel}原片观点混淆；若无实质性知识点或纠错，则自动略过，不要硬凑。`
+      `- 若其他观众热评或高赞精选弹幕包含高价值知识点补充或事实纠错，请在笔记末尾独立增设「社区补充」小节呈现并显式注明来源（评论/弹幕补充），避免与${creatorLabel}原片观点混淆；若无实质性知识点或纠错，则自动略过，不要硬凑。`
     );
   } else if (includeComments) {
     rules.push(
@@ -126,7 +126,7 @@ export function buildVideoNotePrompt(input: BuildVideoNotePromptInput): string {
   } else if (includeDanmaku) {
     rules.push(
       `- 若上下文包含 UP 主弹幕，视为作者官方补充或勘误，直接融入对应章节正文并显式标注（如「UP 主弹幕补充/勘误」）。`,
-      `- 若高权精选弹幕包含高价值知识点补充或事实纠错，请在笔记末尾独立增设「社区补充」小节呈现并显式注明为弹幕补充，避免与${creatorLabel}原片观点混淆；若无实质性知识点或纠错，则自动略过，不要硬凑。`
+      `- 若高赞精选弹幕包含高价值知识点补充或事实纠错，请在笔记末尾独立增设「社区补充」小节呈现并显式注明为弹幕补充，避免与${creatorLabel}原片观点混淆；若无实质性知识点或纠错，则自动略过，不要硬凑。`
     );
   }
 

@@ -2,9 +2,6 @@ import type { HttpStreamPort } from "../ports/http-stream.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import type { DanmakuResult } from "../shared/video-dto.js";
 import {
-  DEFAULT_DANMAKU_FEATURED_QUOTA,
-  DEFAULT_DANMAKU_MAX_SEGMENTS,
-  DEFAULT_DANMAKU_UP_QUOTA,
   decodeDmSegMobileReply,
   filterDanmakuElems,
   planDanmakuSegments,
@@ -20,7 +17,6 @@ export interface FetchBiliDanmakuOptions {
   cid: string | number;
   durationSeconds?: number;
   authorMid?: string;
-  maxSegments?: number;
   concurrency?: number;
   maxUpItems?: number;
   maxFeaturedItems?: number;
@@ -129,11 +125,11 @@ export async function fetchBiliDanmakuResult(
     };
   }
 
-  const maxSegments = Math.max(1, Math.floor(options.maxSegments ?? DEFAULT_DANMAKU_MAX_SEGMENTS));
   const concurrency = Math.max(1, Math.min(6, Math.floor(options.concurrency ?? DEFAULT_DANMAKU_CONCURRENCY)));
-  const plan = planDanmakuSegments(Number(options.durationSeconds ?? 0), maxSegments);
+  const duration = Number(options.durationSeconds ?? 0);
+  const plan = planDanmakuSegments(duration);
 
-  const collected: RawDanmakuElem[] = [];
+  const segments: RawDanmakuElem[][] = [];
   let succeededCount = 0;
   let firstError = "";
   let cursor = 0;
@@ -154,10 +150,7 @@ export async function fetchBiliDanmakuResult(
           const url = buildDanmakuSegmentUrl(cid, segIndex);
           try {
             const bytes = await transport(url, options.signal);
-            const elems = decodeDmSegMobileReply(bytes);
-            for (const elem of elems) {
-              collected.push(elem);
-            }
+            segments[segIndex - 1] = decodeDmSegMobileReply(bytes);
             succeededCount += 1;
           } catch (error) {
             if (!firstError) {
@@ -178,10 +171,10 @@ export async function fetchBiliDanmakuResult(
     };
   }
 
-  const digest = filterDanmakuElems(collected, {
+  const digest = filterDanmakuElems(segments.flat(), {
     ...(options.authorMid !== undefined ? { authorMid: options.authorMid } : {}),
-    maxUpItems: options.maxUpItems ?? DEFAULT_DANMAKU_UP_QUOTA,
-    maxFeaturedItems: options.maxFeaturedItems ?? DEFAULT_DANMAKU_FEATURED_QUOTA,
+    ...(options.maxUpItems !== undefined ? { maxUpItems: options.maxUpItems } : {}),
+    ...(options.maxFeaturedItems !== undefined ? { maxFeaturedItems: options.maxFeaturedItems } : {}),
     sampledSegments: succeededCount,
     totalSegments: plan.totalSegments
   });

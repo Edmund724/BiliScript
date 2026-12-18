@@ -357,7 +357,7 @@ function encodeVarintBytes(value: number): number[] {
   return bytes;
 }
 
-function encodeDanmakuSegReply(items: Array<{ progressMs: number; content: string; weight: number }>): Uint8Array {
+function encodeDanmakuSegReply(items: Array<{ progressMs: number; content: string; likes: number }>): Uint8Array {
   const encoder = new TextEncoder();
   const body: number[] = [];
   for (const item of items) {
@@ -366,7 +366,7 @@ function encodeDanmakuSegReply(items: Array<{ progressMs: number; content: strin
       (2 << 3) | 0, ...encodeVarintBytes(item.progressMs),
       (3 << 3) | 0, 1,
       (7 << 3) | 2, ...encodeVarintBytes(textBytes.length), ...textBytes,
-      (11 << 3) | 0, ...encodeVarintBytes(item.weight)
+      (15 << 3) | 0, ...encodeVarintBytes(item.likes)
     ];
     body.push((1 << 3) | 2, ...encodeVarintBytes(elem.length), ...elem);
   }
@@ -375,8 +375,8 @@ function encodeDanmakuSegReply(items: Array<{ progressMs: number; content: strin
 
 it("隔离运行上下文生成首轮含弹幕对话时，经宿主内存回调将 danmakuDigest 传给 finish 落盘且不写 local 临时键", async () => {
   const dmBytes = encodeDanmakuSegReply([
-    { progressMs: 12_000, content: "高权弹幕勘误：单位是秒", weight: 10 },
-    { progressMs: 12_500, content: "高权弹幕勘误：单位是秒", weight: 9 }
+    { progressMs: 12_000, content: "高赞弹幕勘误：单位是秒", likes: 10 },
+    { progressMs: 12_500, content: "高赞弹幕勘误：单位是秒", likes: 9 }
   ]);
   const { requestUrls, rows } = nativeBindings(dmBytes, answer("首轮总结见 00:12"));
   const initial = { ...chat(), messages: [{ role: "user" as const, content: "总结视频" }] };
@@ -408,7 +408,7 @@ it("隔离运行上下文生成首轮含弹幕对话时，经宿主内存回调�
 
   const saved = await sharedHistory.loadConversation(task.clipKey, initial.conversationId);
   expect(saved?.danmakuDigest?.featuredItems).toEqual([
-    { timeSec: 12, content: "高权弹幕勘误：单位是秒", count: 2, weight: 10, isUp: false }
+    { timeSec: 12, content: "高赞弹幕勘误：单位是秒", count: 2, likes: 10, isUp: false }
   ]);
   expect([...rows.keys()].filter((key) => key.startsWith("androidPendingChatDanmaku:"))).toEqual([]);
   expect(requestUrls.filter((u) => u.includes("dm/web/seg.so"))).toHaveLength(1);

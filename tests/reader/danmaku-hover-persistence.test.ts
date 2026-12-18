@@ -59,10 +59,10 @@ const VIDEO_A_URL = "https://www.bilibili.com/video/BV1hover00001/";
 const VIDEO_B_URL = "https://www.bilibili.com/video/BV1hover00002/";
 
 const VIDEO_A_DIGEST: DanmakuDigest = {
-  upItems: [{ timeSec: 72, content: "UP 勘误：表格单位应为 ms", count: 1, weight: 9, isUp: true }],
+  upItems: [{ timeSec: 72, content: "UP 勘误：表格单位应为 ms", count: 1, likes: 9, isUp: true }],
   featuredItems: [
-    { timeSec: 75, content: "这里公式少了个系数 2", count: 6, weight: 10, isUp: false },
-    { timeSec: 78, content: "实测改完就通了", count: 2, weight: 8, isUp: false }
+    { timeSec: 75, content: "这里公式少了个系数 2", count: 6, likes: 10, isUp: false },
+    { timeSec: 78, content: "实测改完就通了", count: 2, likes: 8, isUp: false }
   ],
   sampledSegments: 1,
   totalSegments: 1,
@@ -70,7 +70,7 @@ const VIDEO_A_DIGEST: DanmakuDigest = {
 };
 
 const VIDEO_B_DIGEST: DanmakuDigest = {
-  upItems: [{ timeSec: 74, content: "视频 B 的 UP 弹幕不应串入视频 A", count: 1, weight: 10, isUp: true }],
+  upItems: [{ timeSec: 74, content: "视频 B 的 UP 弹幕不应串入视频 A", count: 1, likes: 10, isUp: true }],
   featuredItems: [],
   sampledSegments: 1,
   totalSegments: 1,
@@ -325,7 +325,7 @@ describe("时间戳悬停弹幕持久化、刷新恢复与跨视图复用", () =
     expect(chatTip.textContent).toContain("[UP]");
     expect(chatTip.textContent).toContain("UP 勘误：表格单位应为 ms");
     expect(chatTip.textContent).toContain("这里公式少了个系数 2");
-    expect(chatTip.textContent).toContain("×6");
+    expect(chatTip.textContent).toContain("10 赞 · ×6");
     dom.messages.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
     const draftTarget = {

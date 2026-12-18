@@ -31,10 +31,10 @@ const SAMPLE_SUBTITLES = [
 
 const SAMPLE_DANMAKU: DanmakuDigest = {
   upItems: [
-    { timeSec: 22, content: "勘误：这里参数名应该是 --minify", weight: 10, isUp: true, count: 1 }
+    { timeSec: 22, content: "勘误：这里参数名应该是 --minify", likes: 10, isUp: true, count: 1 }
   ],
   featuredItems: [
-    { timeSec: 30, content: "实测 Node 22 需要额外开实验标志", weight: 9, isUp: false, count: 4 }
+    { timeSec: 30, content: "实测 Node 22 需要额外开实验标志", likes: 9, isUp: false, count: 4 }
   ],
   sampledSegments: 1,
   totalSegments: 1,
@@ -159,7 +159,7 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
     const userPrompt = String(captured[0]?.messages.find((m) => m.role === "user")?.content || "");
 
     expect(systemPrompt).toContain("UP 主弹幕");
-    expect(systemPrompt).toContain("高权精选弹幕");
+    expect(systemPrompt).toContain("高赞精选弹幕");
     expect(systemPrompt).toContain("communitySupplement");
     expect(systemPrompt).toContain(UNTRUSTED_COMMUNITY_CONTEXT_TAG);
     expect(systemPrompt).not.toContain("视频评论区参考");
@@ -206,7 +206,7 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
 
     expect(systemPrompt).toContain("视频评论区与弹幕参考");
     expect(systemPrompt).toContain("UP 主弹幕");
-    expect(systemPrompt).toContain("高权精选弹幕");
+    expect(systemPrompt).toContain("高赞精选弹幕");
     expect(systemPrompt).toContain("communitySupplement");
 
     expect(userPrompt).toContain("视频评论区参考：");
@@ -243,7 +243,7 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
     const closedSystem = String(capturedClosed[0]?.messages.find((m) => m.role === "system")?.content || "");
     expect(closedUser).toContain("视频弹幕参考");
     expect(closedUser).toContain("--minify");
-    expect(closedSystem).toContain("高权精选弹幕");
+    expect(closedSystem).toContain("高赞精选弹幕");
 
     const capturedYoutube: { messages: ChatMessage[] }[] = [];
     await runOverviewAnalysis(
@@ -283,7 +283,7 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
       includeKeyframes: false
     });
     expect(danmakuOnlyNote).toContain("UP 主弹幕");
-    expect(danmakuOnlyNote).toContain("高权精选弹幕");
+    expect(danmakuOnlyNote).toContain("高赞精选弹幕");
     expect(danmakuOnlyNote).toContain("社区补充");
     expect(danmakuOnlyNote).not.toContain("其他观众热评");
 
@@ -297,7 +297,7 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
       includeKeyframes: false
     });
     expect(bothNote).toContain("UP 主弹幕");
-    expect(bothNote).toContain("高权精选弹幕");
+    expect(bothNote).toContain("高赞精选弹幕");
     expect(bothNote).toContain("其他观众热评");
     expect(bothNote).toContain("社区补充");
 
@@ -310,7 +310,7 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
       includeKeyframes: false
     });
     expect(ytNote).not.toContain("UP 主弹幕");
-    expect(ytNote).not.toContain("高权精选弹幕");
+    expect(ytNote).not.toContain("高赞精选弹幕");
 
     const slashNote = buildBuiltinSlashSkillTemplate("note", {
       site: "bilibili",
@@ -321,7 +321,7 @@ describe("Issue #123 B 站弹幕融入概览总结与时间戳笔记及缓存联
       notePromptPreset: "general"
     });
     expect(slashNote).toContain("UP 主弹幕");
-    expect(slashNote).toContain("高权精选弹幕");
+    expect(slashNote).toContain("高赞精选弹幕");
 
     const messages = buildMessages({
       context: {

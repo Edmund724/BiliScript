@@ -112,6 +112,7 @@ export interface DanmakuDigestItem {
   timeSec: number;
   content: string;
   count: number;
+  likes?: number;
   weight?: number;
   isUp?: boolean;
 }

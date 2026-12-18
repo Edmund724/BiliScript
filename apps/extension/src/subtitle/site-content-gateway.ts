@@ -22,6 +22,7 @@ import {
 } from "@biliscript/core/shared/community-notice";
 import {
   compactDanmakuDigest,
+  isReusableDanmakuDigest,
   DANMAKU_DIGEST_CACHE_PREFIX
 } from "@biliscript/core/shared/danmaku-digest";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
@@ -481,7 +482,8 @@ export async function fetchSiteDanmakuWithLedger(
   }
 
   const forceRefresh = options.refresh === true;
-  if (!forceRefresh && !isolatedDefaultLedger && ledger.danmakuDigest !== null && ledger.danmakuStatus === "present") {
+  if (!forceRefresh && !isolatedDefaultLedger && ledger.danmakuStatus === "present" &&
+      isReusableDanmakuDigest(ledger.danmakuDigest)) {
     return {
       digest: ledger.danmakuDigest,
       status: "present"
@@ -502,7 +504,7 @@ export async function fetchSiteDanmakuWithLedger(
   if (!forceRefresh) {
     const cachedDigest = await loadCache(cacheTarget).catch(() => null);
     const compactedCached = compactDanmakuDigest(cachedDigest);
-    if (compactedCached) {
+    if (isReusableDanmakuDigest(compactedCached)) {
       ledger.setDanmakuDigest(compactedCached);
       ledger.setDanmakuStatus("present");
       ledger.setDanmakuNotice("");
@@ -539,7 +541,7 @@ export async function fetchSiteDanmakuWithLedger(
     };
   }
 
-  if (outcome.status === "present" && outcome.digest) {
+  if (outcome.status === "present" && isReusableDanmakuDigest(outcome.digest)) {
     await saveCache(cacheTarget, outcome.digest).catch(() => {});
   }
 
@@ -547,6 +549,7 @@ export async function fetchSiteDanmakuWithLedger(
   ledger.setDanmakuStatus(outcome.status);
   ledger.setDanmakuNotice(
     formatDanmakuIssueNotice({
+      digest: outcome.digest,
       status: outcome.status,
       ...(outcome.error ? { error: outcome.error } : {}),
       includeDanmaku: options.includeDanmaku !== false

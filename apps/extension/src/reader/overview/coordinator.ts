@@ -1,3 +1,4 @@
+import { isReusableDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import type { ChapterSource } from "@biliscript/core/shared/chapter-outline";
 import {
   extractDanmakuErrorReason,
@@ -942,7 +943,7 @@ export function createOverviewCoordinator(
           preClip.hotCommentsStatus !== "present");
       const needDanmaku =
         preCaps.supportsDanmaku &&
-        (forceRefresh || preClip.danmakuDigest == null || preClip.danmakuStatus !== "present");
+        (forceRefresh || !isReusableDanmakuDigest(preClip.danmakuDigest) || preClip.danmakuStatus !== "present");
       if (needHotComments || needDanmaku) {
         await deps
           .ensureCommunitySignals({

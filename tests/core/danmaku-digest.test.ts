@@ -12,16 +12,16 @@ import { createTestCacheStorage } from "../helpers/android-cache-storage.js";
 
 const SAMPLE_DIGEST: DanmakuDigest = {
   upItems: [
-    { timeSec: 58, content: "UP 补充：这里漏写了一个参数", count: 1, weight: 8, isUp: true },
-    { timeSec: 120, content: "远处的 UP 弹幕", count: 2, weight: 10, isUp: true }
+    { timeSec: 58, content: "UP 补充：这里漏写了一个参数", count: 1, likes: 8, isUp: true },
+    { timeSec: 120, content: "远处的 UP 弹幕", count: 2, likes: 10, isUp: true }
   ],
   featuredItems: [
-    { timeSec: 50, content: "恰好左边界 -10s 的弹幕", count: 2, weight: 7, isUp: false },
-    { timeSec: 49, content: "超出左边界 -11s 不应命中", count: 9, weight: 10, isUp: false },
-    { timeSec: 62, content: "高频高权纠错弹幕", count: 5, weight: 10, isUp: false },
-    { timeSec: 65, content: "同权低频弹幕", count: 2, weight: 10, isUp: false },
-    { timeSec: 70, content: "恰好右边界 +10s 的弹幕", count: 3, weight: 9, isUp: false },
-    { timeSec: 71, content: "超出右边界 +11s 不应命中", count: 12, weight: 10, isUp: false }
+    { timeSec: 50, content: "恰好左边界 -10s 的弹幕", count: 2, likes: 7, isUp: false },
+    { timeSec: 49, content: "超出左边界 -11s 不应命中", count: 9, likes: 10, isUp: false },
+    { timeSec: 62, content: "高赞纠错弹幕", count: 5, likes: 10, isUp: false },
+    { timeSec: 65, content: "同赞远处弹幕", count: 12, likes: 10, isUp: false },
+    { timeSec: 70, content: "恰好右边界 +10s 的弹幕", count: 3, likes: 9, isUp: false },
+    { timeSec: 71, content: "超出右边界 +11s 不应命中", count: 12, likes: 10, isUp: false }
   ],
   sampledSegments: 2,
   totalSegments: 2,
@@ -33,13 +33,13 @@ describe("danmaku-digest 精简、悬停匹配与 StoragePort 持久化契约", 
     const compacted = compactDanmakuDigest(
       {
         upItems: [
-          { timeSec: 12.8, content: "  UP   补充   说明  ", count: 2, weight: 9, isUp: false },
+          { timeSec: 12.8, content: "  UP   补充   说明  ", count: 2, likes: 9, isUp: false },
           { timeSec: -3, content: "无效负时间", count: 1 },
           { timeSec: 20, content: "   ", count: 1 },
-          { timeSec: 30, content: "超出配额的第二条 UP 弹幕", count: 1, weight: 8 }
+          { timeSec: 30, content: "超出配额的第二条 UP 弹幕", count: 1, likes: 8 }
         ],
         featuredItems: [
-          { timeSec: 45, content: "这是一条非常非常长的精选弹幕内容用于验证截断逻辑生效", count: 4, weight: 7 }
+          { timeSec: 45, content: "这是一条非常非常长的精选弹幕内容用于验证截断逻辑生效", count: 4, likes: 7 }
         ],
         sampledSegments: 3,
         totalSegments: 4,
@@ -49,9 +49,9 @@ describe("danmaku-digest 精简、悬停匹配与 StoragePort 持久化契约", 
     );
 
     expect(compacted).toEqual({
-      upItems: [{ timeSec: 12, content: "UP 补充 说明", count: 2, weight: 9, isUp: true }],
+      upItems: [{ timeSec: 12, content: "UP 补充 说明", count: 2, likes: 9, isUp: true }],
       featuredItems: [
-        { timeSec: 45, content: "这是一条非常非常长的精选弹幕内容用于验证", count: 4, weight: 7, isUp: false }
+        { timeSec: 45, content: "这是一条非常非常长的精选弹幕内容用于验证", count: 4, likes: 7, isUp: false }
       ],
       sampledSegments: 3,
       totalSegments: 4,
@@ -61,7 +61,7 @@ describe("danmaku-digest 精简、悬停匹配与 StoragePort 持久化契约", 
     expect(compactDanmakuDigest(null)).toBeNull();
   });
 
-  it("findDanmakuPreviewAtTime 在 ±10s 内最多返回 3 条，UP 主优先、其次权重与频次降序", () => {
+  it("findDanmakuPreviewAtTime 在 ±10s 内最多返回 3 条，UP 主优先、同赞时距离优先于频次", () => {
     const hits = findDanmakuPreviewAtTime(SAMPLE_DIGEST, 60);
 
     expect(hits).toEqual([
@@ -70,23 +70,23 @@ describe("danmaku-digest 精简、悬停匹配与 StoragePort 持久化契约", 
         time: "0:58",
         content: "UP 补充：这里漏写了一个参数",
         count: 1,
-        weight: 8,
+        likes: 8,
         isUp: true
       },
       {
         timeSec: 62,
         time: "1:02",
-        content: "高频高权纠错弹幕",
+        content: "高赞纠错弹幕",
         count: 5,
-        weight: 10,
+        likes: 10,
         isUp: false
       },
       {
         timeSec: 65,
         time: "1:05",
-        content: "同权低频弹幕",
-        count: 2,
-        weight: 10,
+        content: "同赞远处弹幕",
+        count: 12,
+        likes: 10,
         isUp: false
       }
     ]);
@@ -95,10 +95,10 @@ describe("danmaku-digest 精简、悬停匹配与 StoragePort 持久化契约", 
       {
         upItems: [],
         featuredItems: [
-          { timeSec: 50, content: "左边界命中", count: 1, weight: 6, isUp: false },
-          { timeSec: 70, content: "右边界命中", count: 1, weight: 6, isUp: false },
-          { timeSec: 49, content: "左越界", count: 1, weight: 10, isUp: false },
-          { timeSec: 71, content: "右越界", count: 1, weight: 10, isUp: false }
+          { timeSec: 50, content: "左边界命中", count: 1, likes: 6, isUp: false },
+          { timeSec: 70, content: "右边界命中", count: 1, likes: 6, isUp: false },
+          { timeSec: 49, content: "左越界", count: 1, likes: 10, isUp: false },
+          { timeSec: 71, content: "右越界", count: 1, likes: 10, isUp: false }
         ],
         sampledSegments: 1,
         totalSegments: 1,
@@ -111,10 +111,10 @@ describe("danmaku-digest 精简、悬停匹配与 StoragePort 持久化契约", 
     expect(findDanmakuPreviewAtTime(SAMPLE_DIGEST, -1)).toEqual([]);
   });
 
-  it("findDanmakuPreviewAtTime 合并同秒同内容弹幕并保留 UP 标识与最大权重频次", () => {
+  it("findDanmakuPreviewAtTime 同秒同内容的 UP 和观众弹幕保留各自赞数", () => {
     const duplicated: DanmakuDigest = {
-      upItems: [{ timeSec: 30, content: "关键勘误", count: 1, weight: 8, isUp: true }],
-      featuredItems: [{ timeSec: 30, content: "关键勘误", count: 6, weight: 10, isUp: false }],
+      upItems: [{ timeSec: 30, content: "关键勘误", count: 1, likes: 8, isUp: true }],
+      featuredItems: [{ timeSec: 30, content: "关键勘误", count: 6, likes: 10, isUp: false }],
       sampledSegments: 1,
       totalSegments: 1,
       totalRawCount: 7
@@ -125,11 +125,38 @@ describe("danmaku-digest 精简、悬停匹配与 StoragePort 持久化契约", 
         timeSec: 30,
         time: "0:30",
         content: "关键勘误",
-        count: 6,
-        weight: 10,
+        count: 1,
+        likes: 8,
         isUp: true
+      },
+      {
+        timeSec: 30,
+        time: "0:30",
+        content: "关键勘误",
+        count: 6,
+        likes: 10,
+        isUp: false
       }
     ]);
+  });
+
+  it("历史会话保留原文且不虚构赞数，旧摘要和部分结果均不能成为新请求的缓存", async () => {
+    const storage = createTestCacheStorage();
+    const cache = createDanmakuDigestCache(storage);
+    const clipKey = "bilibili:BV1history:23";
+    const legacy = {
+      ...SAMPLE_DIGEST, upItems: [],
+      featuredItems: [{ timeSec: 5, content: "旧记录原文", weight: 1, count: 2, isUp: false }]
+    };
+    await storage.writeCacheEntry(buildDanmakuDigestCacheKey(clipKey), legacy, {
+      family: DANMAKU_DIGEST_CACHE_PREFIX, clipKey
+    });
+    expect(await cache.load(clipKey)).toBeNull();
+    const hits = findDanmakuPreviewAtTime(compactDanmakuDigest(legacy), 5);
+    expect(hits[0]?.content).toBe("旧记录原文");
+    expect(hits[0]?.likes).toBeUndefined();
+    await cache.save(clipKey, { ...SAMPLE_DIGEST, sampledSegments: 1 });
+    expect(await cache.load(clipKey)).toBeNull();
   });
 
   it("createDanmakuDigestCache 遵循 StoragePort 缓存预算与只读不刷新 LRU 语义", async () => {

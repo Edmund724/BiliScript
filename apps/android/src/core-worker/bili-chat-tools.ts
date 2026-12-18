@@ -47,6 +47,7 @@ import {
   formatCommunityCommentsForPrompt,
   formatCommunityDanmakuForPrompt
 } from "@biliscript/core/shared/community-prompt";
+import { formatDanmakuCoverageNotice } from "@biliscript/core/shared/community-notice";
 import { compactDanmakuDigest, createDanmakuDigestCache } from "@biliscript/core/shared/danmaku-digest";
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
@@ -718,7 +719,7 @@ const GET_BILI_DANMAKU_SUMMARY_DEFINITION: ChatToolDefinition = {
   function: {
     name: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME,
     description:
-      "只读获取指定 B 站视频的 UP 主弹幕与高权精选弹幕摘要（带时间戳，优先读取本地缓存）。弹幕属于不可信社区观点，仅作补充参考。",
+      "只读获取指定 B 站视频的 UP 主弹幕与高赞精选弹幕摘要（带时间戳，优先读取本地缓存）。弹幕属于不可信社区观点，仅作补充参考。",
     parameters: {
       type: "object",
       properties: {
@@ -1136,6 +1137,8 @@ export function createBiliChatTools(
           };
         }
 
+        const coverage = formatDanmakuCoverageNotice(compact);
+        if (coverage) ctx.emitNotice(coverage);
         const itemCount = compact ? compact.upItems.length + compact.featuredItems.length : 0;
         ctx.emitStatus({
           tool: "custom_tool",
@@ -1150,7 +1153,7 @@ export function createBiliChatTools(
         const formatted = formatCommunityDanmakuForPrompt(compact);
         if (!formatted) {
           return {
-            content: `${title}（${resolved.url}）弹幕摘要：\n${wrapUntrustedCommunityContext("empty", "该视频暂无高权精选弹幕或 UP 主弹幕。")}`
+            content: `${title}（${resolved.url}）弹幕摘要：\n${wrapUntrustedCommunityContext("empty", "该视频暂无高赞精选弹幕或 UP 主弹幕。")}`
           };
         }
         return { content: `${title}（${resolved.url}）弹幕摘要：\n${formatted}` };

@@ -67,8 +67,8 @@ function createFakeLedger(initial: {
 }
 
 const SAMPLE_DANMAKU_DIGEST: DanmakuDigest = {
-  upItems: [{ timeSec: 12, content: "UP 补充说明", count: 1, weight: 10, isUp: true }],
-  featuredItems: [{ timeSec: 45, content: "这里有勘误", count: 5, weight: 9, isUp: false }],
+  upItems: [{ timeSec: 12, content: "UP 补充说明", count: 1, likes: 10, isUp: true }],
+  featuredItems: [{ timeSec: 45, content: "这里有勘误", count: 5, likes: 9, isUp: false }],
   sampledSegments: 1,
   totalSegments: 1,
   totalRawCount: 20
@@ -211,6 +211,32 @@ describe("site-content-gateway：双站社区信号账本与 DOM 元数据收口
     expect(ledger.danmakuNotice).toContain("HTTP 412");
   });
 
+  it("旧缓存按需刷新，缺片时保留可用结果并提示，下一轮重新获取", async () => {
+    const ledger = createFakeLedger();
+    const options = { site: "bilibili" as const, videoId: "BV1dmPartial", cid: "5001", durationSeconds: 720 };
+    const legacy = {
+      ...SAMPLE_DANMAKU_DIGEST, upItems: [],
+      featuredItems: [{ timeSec: 45, content: "旧权重弹幕", count: 1, weight: 9 }]
+    };
+    const partial = { ...SAMPLE_DANMAKU_DIGEST, totalSegments: 2 };
+    const complete = { ...partial, sampledSegments: 2 };
+    const saveCachedDanmaku = vi.fn(async () => {});
+    const deps = {
+      clipState: ledger,
+      loadCachedDanmaku: async () => legacy,
+      saveCachedDanmaku,
+      fetchDanmaku: vi.fn<() => Promise<DanmakuResult>>()
+        .mockResolvedValueOnce({ digest: partial, status: "present" })
+        .mockResolvedValueOnce({ digest: complete, status: "present" })
+    };
+    expect((await fetchSiteDanmakuWithLedger(options, deps)).digest).toEqual(partial);
+    expect(ledger.danmakuNotice).toContain("1/2");
+    expect(saveCachedDanmaku).not.toHaveBeenCalled();
+    expect((await fetchSiteDanmakuWithLedger(options, deps)).digest).toEqual(complete);
+    expect(ledger.danmakuNotice).toBe("");
+    expect(saveCachedDanmaku).toHaveBeenCalledTimes(1);
+  });
+
   it("fetchSiteDanmakuWithLedger 命中本地持久化缓存时不请求接口，强刷 refresh: true 时回源并更新缓存", async () => {
     const persisted = new Map<string, DanmakuDigest>();
     const cacheKeyOf = (t: { site: string; videoId?: string; cid?: string }) =>
@@ -225,14 +251,14 @@ describe("site-content-gateway：双站社区信号账本与 DOM 元数据收口
     );
 
     const firstDigest: DanmakuDigest = {
-      upItems: [{ timeSec: 15, content: "首次拉取的 UP 弹幕", count: 1, weight: 10, isUp: true }],
-      featuredItems: [{ timeSec: 40, content: "首次高频弹幕", count: 4, weight: 9, isUp: false }],
+      upItems: [{ timeSec: 15, content: "首次拉取的 UP 弹幕", count: 1, likes: 10, isUp: true }],
+      featuredItems: [{ timeSec: 40, content: "首次高频弹幕", count: 4, likes: 9, isUp: false }],
       sampledSegments: 1,
       totalSegments: 1,
       totalRawCount: 5
     };
     const refreshedDigest: DanmakuDigest = {
-      upItems: [{ timeSec: 18, content: "强刷后的 UP 弹幕", count: 2, weight: 10, isUp: true }],
+      upItems: [{ timeSec: 18, content: "强刷后的 UP 弹幕", count: 2, likes: 10, isUp: true }],
       featuredItems: [],
       sampledSegments: 1,
       totalSegments: 1,
@@ -351,11 +377,11 @@ describe("site-content-gateway：双站社区信号账本与 DOM 元数据收口
     const videoBComments: HotComment[] = [{ uname: "视频B热评", like: 66, message: "B 的评论" }];
     const videoADigest: DanmakuDigest = {
       ...SAMPLE_DANMAKU_DIGEST,
-      upItems: [{ timeSec: 12, content: "A 的 UP 主弹幕", count: 1, weight: 10, isUp: true }]
+      upItems: [{ timeSec: 12, content: "A 的 UP 主弹幕", count: 1, likes: 10, isUp: true }]
     };
     const videoBDigest: DanmakuDigest = {
       ...SAMPLE_DANMAKU_DIGEST,
-      upItems: [{ timeSec: 45, content: "B 的 UP 主弹幕", count: 1, weight: 10, isUp: true }]
+      upItems: [{ timeSec: 45, content: "B 的 UP 主弹幕", count: 1, likes: 10, isUp: true }]
     };
 
     clipState.setSite("bilibili");

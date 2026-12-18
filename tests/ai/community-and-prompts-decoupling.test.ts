@@ -46,8 +46,8 @@ const SAMPLE_COMMENTS: HotComment[] = [
 ];
 
 const SAMPLE_DANMAKU: DanmakuDigest = {
-  upItems: [{ timeSec: 25, content: "UP 主弹幕补充：实测需要 Node 22", count: 1, weight: 10, isUp: true }],
-  featuredItems: [{ timeSec: 40, content: "前方高能名场面", count: 6, weight: 9, isUp: false }],
+  upItems: [{ timeSec: 25, content: "UP 主弹幕补充：实测需要 Node 22", count: 1, likes: 10, isUp: true }],
+  featuredItems: [{ timeSec: 40, content: "前方高能名场面", count: 6, likes: 9, isUp: false }],
   sampledSegments: 1,
   totalSegments: 1,
   totalRawCount: 12
@@ -190,7 +190,7 @@ describe("Issue #186 Pillar 2: 常驻按需热评工具（含 YouTube 宿主按�
     const present = serializeDanmakuSummary({ digest: SAMPLE_DANMAKU, status: "present" });
     expect(present).toContain(`<${UNTRUSTED_COMMUNITY_CONTEXT_TAG} status="present">`);
     expect(present).toContain("UP 主弹幕：");
-    expect(present).toContain("高权精选弹幕：");
+    expect(present).toContain("高赞精选弹幕：");
     expect(present).toContain("证据状态：danmakuStatus=present");
 
     const empty = serializeDanmakuSummary({ digest: null, status: "empty" });

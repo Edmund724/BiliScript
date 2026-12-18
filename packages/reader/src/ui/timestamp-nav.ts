@@ -196,10 +196,13 @@ function showTimestampTooltip(
       dmText.className = "chat-timestamp-tooltip-danmaku-text";
       dmText.textContent = item.content;
       li.append(dmText);
-      if (item.count > 1) {
+      if (item.likes !== undefined || item.count > 1) {
         const countEl = doc.createElement("span");
         countEl.className = "chat-timestamp-tooltip-danmaku-count";
-        countEl.textContent = `×${item.count}`;
+        const stats = [];
+        if (item.likes !== undefined) stats.push(`${item.likes} 赞`);
+        if (item.count > 1) stats.push(`×${item.count}`);
+        countEl.textContent = stats.join(" · ");
         li.append(countEl);
       }
       listEl.append(li);

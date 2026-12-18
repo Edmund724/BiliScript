@@ -30,7 +30,7 @@ export interface DanmakuPreviewItem {
   time: string;
   content: string;
   count: number;
-  weight: number;
+  likes?: number;
   isUp: boolean;
 }
 
@@ -74,6 +74,7 @@ function normalizeDanmakuItem(
     timeSec: Math.floor(rawTime),
     content,
     count,
+    ...(typeof raw.likes === "number" && Number.isFinite(raw.likes) ? { likes: normalizeNonNegativeInt(raw.likes) } : {}),
     ...(hasWeight ? { weight: normalizeNonNegativeInt(raw.weight, 0) } : {}),
     isUp
   };
@@ -139,6 +140,12 @@ export function compactDanmakuDigest(
   };
 }
 
+export function isReusableDanmakuDigest(digest: DanmakuDigest | null | undefined): digest is DanmakuDigest {
+  return !!digest && digest.totalSegments > 0 && digest.sampledSegments === digest.totalSegments &&
+    digest.upItems.every(item => item.likes !== undefined) &&
+    digest.featuredItems.every(item => item.likes !== undefined && item.likes > 0);
+}
+
 export function findDanmakuPreviewAtTime(
   digest: DanmakuDigest | null | undefined,
   seconds: number,
@@ -154,10 +161,7 @@ export function findDanmakuPreviewAtTime(
     Math.floor(Number(options.maxItemChars ?? DANMAKU_PREVIEW_MAX_ITEM_CHARS))
   );
 
-  const candidates = new Map<
-    string,
-    { timeSec: number; content: string; count: number; weight: number; isUp: boolean }
-  >();
+  const candidates = new Map<string, Omit<DanmakuPreviewItem, "time">>();
 
   const collect = (items: readonly DanmakuDigestItem[] | undefined, forceUp: boolean): void => {
     if (!Array.isArray(items)) {
@@ -180,16 +184,14 @@ export function findDanmakuPreviewAtTime(
         continue;
       }
       const count = Math.max(1, normalizeNonNegativeInt(raw.count, 1));
-      const weight = normalizeNonNegativeInt(raw.weight, 0);
       const isUp = forceUp || raw.isUp === true;
-      const dedupeKey = `${timeSec}\u0000${content.toLowerCase()}`;
+      const dedupeKey = `${isUp}\u0000${timeSec}\u0000${content.toLowerCase()}`;
       const existing = candidates.get(dedupeKey);
       if (!existing) {
-        candidates.set(dedupeKey, { timeSec, content, count, weight, isUp });
+        candidates.set(dedupeKey, { timeSec, content, count, isUp, ...(raw.likes !== undefined ? { likes: raw.likes } : {}) });
         continue;
       }
-      existing.isUp = existing.isUp || isUp;
-      existing.weight = Math.max(existing.weight, weight);
+      if (raw.likes !== undefined && raw.likes > (existing.likes ?? -1)) existing.likes = raw.likes;
       existing.count = Math.max(existing.count, count);
     }
   };
@@ -206,12 +208,8 @@ export function findDanmakuPreviewAtTime(
       if (a.isUp !== b.isUp) {
         return a.isUp ? -1 : 1;
       }
-      if (b.weight !== a.weight) {
-        return b.weight - a.weight;
-      }
-      if (b.count !== a.count) {
-        return b.count - a.count;
-      }
+      const likesDiff = (b.likes ?? 0) - (a.likes ?? 0);
+      if (likesDiff !== 0) return likesDiff;
       const distDiff = Math.abs(a.timeSec - seconds) - Math.abs(b.timeSec - seconds);
       if (distDiff !== 0) {
         return distDiff;
@@ -227,7 +225,7 @@ export function findDanmakuPreviewAtTime(
           ? `${item.content.slice(0, maxItemChars).trimEnd()}…`
           : item.content,
       count: item.count,
-      weight: item.weight,
+      ...(item.likes !== undefined ? { likes: item.likes } : {}),
       isUp: item.isUp
     }));
 }
@@ -245,7 +243,8 @@ export function createDanmakuDigestCache(storage: StoragePort): DanmakuDigestCac
         return null;
       }
       const raw = await storage.get("cache", key);
-      return compactDanmakuDigest(raw);
+      const compact = compactDanmakuDigest(raw);
+      return isReusableDanmakuDigest(compact) ? compact : null;
     },
     async save(clipKey: string, digest: DanmakuDigest): Promise<void> {
       const cleanClipKey = String(clipKey ?? "").trim();
@@ -254,7 +253,7 @@ export function createDanmakuDigestCache(storage: StoragePort): DanmakuDigestCac
         return;
       }
       const compact = compactDanmakuDigest(digest);
-      if (!compact) {
+      if (!isReusableDanmakuDigest(compact)) {
         return;
       }
       await storage.writeCacheEntry(key, compact, {
