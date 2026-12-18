@@ -808,7 +808,6 @@ function readOverviewResponse(text: string, suggestQuestions: boolean) {
     const questions = normalizeVideoQuestions(isRecord(parsed) ? parsed.questions : undefined);
     return { text, parsed, questions };
   } catch {
-    // A broken optional trailing field must not invalidate a complete summary and chapter list.
     const start = text.search(/,\s*"questions"\s*:/);
     return { text: start < 0 ? text : text.slice(0, start) + "}", questions: [] };
   }
@@ -1058,6 +1057,7 @@ async function executeOverviewRun({
   );
 
   const relaySystemPrompt = selectRelaySystemPrompt({ chapterPlan, site, sections });
+  const outlineSuffix = ctx.summarizeAllChapters && chapterPlan.kind === "outline" ? "_all_chapters" : "";
   const totalWindows = windows.length;
   const stepOutcomes: Array<{ ok: true; data: RawRelayStepData } | { ok: false; from: number; to: number; error: unknown }> = [];
   let previousStateCard: StateRelayCard | null = null;
@@ -1073,7 +1073,7 @@ async function executeOverviewRun({
     const segKey = buildAnalysisSegmentCacheKey({
       context: ctx,
       segmentIndex: win.windowIndex + 1,
-      signature: `${signature}${sectionSuffix}`
+      signature: `${signature}${sectionSuffix}${outlineSuffix}`
     });
     try {
       const cachedSeg = await cache.loadSegment(segKey);

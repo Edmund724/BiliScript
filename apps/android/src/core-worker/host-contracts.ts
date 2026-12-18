@@ -55,6 +55,7 @@ export type ReaderTask = ReaderTaskId & (
       costConfirmed?: boolean;
       conversationId: ConversationId;
       messages: ChatSessionMessage[];
+      displayedOverview?: OverviewAnalysis;
       providerId?: string;
       model?: string;
       thinkingLevel?: string;

@@ -1,10 +1,10 @@
-import { isOverviewShape } from "@biliscript/core/ai/l1-chapter-index";
+import type { OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
 import { normalizeVideoQuestions, QUESTIONS_MARKER } from "@biliscript/core/ai/video-questions";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import type { ReaderStreamChatEvent } from "./host-contracts";
 
-export function formatDisplayedOverview(value: unknown): string {
-  if (!isOverviewShape(value)) return "";
+export function formatDisplayedOverview(value: OverviewAnalysis | undefined): string {
+  if (!value) return "";
   const chapters = value.chapters.map(({ from, title, summary }, index) =>
     [`第${index + 1}段`, formatClock(from, { hours: "auto" }), title, summary].filter(Boolean).join(" ")
   );
@@ -13,62 +13,66 @@ export function formatDisplayedOverview(value: unknown): string {
   return "<video_overview>\n" + content.replaceAll("<", "&lt;") + "\n</video_overview>";
 }
 
-function parseQuestions(text: string): string[] {
+const CLOSING_MARKER = "</bs-questions>";
+
+function tailStart(text: string, final: boolean): number {
+  const start = text.lastIndexOf(QUESTIONS_MARKER);
+  if (start >= 0) {
+    const tail = text.slice(start + QUESTIONS_MARKER.length).trim();
+    if (!tail && !final) return start;
+    if (tail.startsWith("[")) {
+      const array = /^\[(?:"(?:\\.|[^"\\])*"|[^\]"])*\]/s.exec(tail)?.[0];
+      const rest = array ? tail.slice(array.length).trim() : "";
+      if (!rest || rest === CLOSING_MARKER || (!final && CLOSING_MARKER.startsWith(rest))) return start;
+    }
+  }
+  const partial = text.lastIndexOf("<");
+  if (!final && partial >= 0 && QUESTIONS_MARKER.startsWith(text.slice(partial))) return partial;
+  return text.length;
+}
+
+function parseQuestions(tail: string): string[] {
+  const text = tail.slice(QUESTIONS_MARKER.length).trim();
   try {
-    return normalizeVideoQuestions(JSON.parse(text.trim().replace(/<\/bs-questions>$/, "")));
+    return normalizeVideoQuestions(JSON.parse(text.endsWith(CLOSING_MARKER) ? text.slice(0, -CLOSING_MARKER.length) : text));
   } catch {
     return [];
   }
 }
 
-export function createVideoAnswerFilter() {
+export function createVideoAnswerFilter(emit: (event: ReaderStreamChatEvent) => void) {
   let pending = "";
-  let metadata: string | undefined;
 
-  function consume(data: string): string {
-    if (metadata !== undefined) {
-      metadata += data;
-      return "";
-    }
+  function consume(data: string, final: boolean) {
     const text = pending + data;
-    pending = "";
-    const marker = text.indexOf(QUESTIONS_MARKER);
-    if (marker >= 0) {
-      metadata = text.slice(marker + QUESTIONS_MARKER.length);
-      return text.slice(0, marker);
-    }
-    // Never publish a partial delimiter, even when generation stops mid-token.
-    const start = text.lastIndexOf("<");
-    if (start >= 0 && QUESTIONS_MARKER.startsWith(text.slice(start))) {
-      pending = text.slice(start);
-      return text.slice(0, start);
-    }
-    return text;
+    const start = tailStart(text, final);
+    pending = text.slice(start);
+    if (start > 0) emit({ type: "token", data: text.slice(0, start) });
   }
 
-  return (event: ReaderStreamChatEvent): ReaderStreamChatEvent | undefined => {
+  return (event: ReaderStreamChatEvent): void => {
     switch (event.type) {
-      case "token": {
-        const data = consume(event.data);
-        return data ? { type: "token", data } : undefined;
-      }
+      case "token":
+        return consume(event.data, false);
       case "stream-reset":
-      case "tool-turn":
         pending = "";
-        metadata = undefined;
-        if (event.type === "stream-reset") return event;
-        return {
+        return emit(event);
+      case "tool-turn":
+        consume("", true);
+        pending = "";
+        return emit({
           ...event,
           messages: event.messages.map(message => message.role === "assistant"
-            ? { ...message, content: message.content.split(QUESTIONS_MARKER, 1)[0] ?? "" }
+            ? { ...message, content: message.content.slice(0, tailStart(message.content, true)) }
             : message)
-        };
+        });
       case "done": {
-        const questions = metadata ? parseQuestions(metadata) : [];
-        return questions.length ? { type: "done", questions } : event;
+        consume("", true);
+        const questions = pending ? parseQuestions(pending) : [];
+        return emit(questions.length ? { type: "done", questions } : event);
       }
       default:
-        return event;
+        return emit(event);
     }
   };
 }
