@@ -127,8 +127,6 @@ body.onboarding-page {
 
 .onboarding-logo {
   flex-shrink: 0;
-  border-radius: var(--biliscript-radius-sm);
-  corner-shape: var(--biliscript-corner-shape);
 }
 
 .onboarding-brand-title {

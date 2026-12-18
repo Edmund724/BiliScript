@@ -1,14 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="36" height="36" viewBox="0 0 36 36">
   <defs>
-    <linearGradient id="biliscript_logo_bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#FB7299" />
-      <stop offset="1" stop-color="#F0508A" />
+    <linearGradient id="biliscript-left" x2="0" y2="1">
+      <stop offset="0" stop-color="#80C3FF"/>
+      <stop offset="1" stop-color="#53A5FC"/>
     </linearGradient>
+    <linearGradient id="biliscript-right" x2="0" y2="1">
+      <stop offset="0" stop-color="#49A3FF"/>
+      <stop offset="1" stop-color="#247FF1"/>
+    </linearGradient>
+    <clipPath id="biliscript-fold">
+      <rect x="128" width="128" height="256"/>
+    </clipPath>
+    <path id="biliscript-book" fill-rule="evenodd"
+      d="M36.9898 71.8771C36.9898 62.4622 41.6973 56.9702 51.1121 55.4011C78.5721 50.6937 106.032 57.7548 128 73.4462C149.968 57.7548 177.4279 50.6937 204.8879 55.4011C214.3027 56.9702 219.0102 62.4622 219.0102 71.8771V168.3792C219.0102 180.9324 212.7336 187.2089 200.1805 186.4243C175.0742 184.8552 156.2445 188.7781 138.1994 198.9775C130.9814 203.0572 125.0186 203.0572 117.8006 198.9775C99.7555 188.7781 80.9258 184.8552 55.8195 186.4243C43.2664 187.2089 36.9898 180.9324 36.9898 168.3792Z
+        M98.406 104.7349C98.406 91.7424 107.0677 85.968 118.6165 91.7424C138.1053 101.4868 148.9323 107.6221 166.2556 119.171C176.3609 125.9026 176.3609 135.5371 166.2556 142.2687C148.9323 153.8176 138.1053 159.9529 118.6165 169.6973C107.0677 175.4717 98.406 169.6973 98.406 156.7048Z"/>
   </defs>
-  <g transform="translate(4 4) scale(0.21875)">
-    <rect width="128" height="128" rx="28" fill="url(#biliscript_logo_bg)" />
-    <path fill="#FFFFFF" transform="translate(30 72) scale(0.76)" d="M23.10-48.05Q23.10-44.92 20.58-42.58Q18.07-40.23 14.65-40.23Q9.28-40.23 6.40-43.80Q3.52-47.36 3.52-53.66Q3.52-59.52 8.47-65.48Q13.43-71.44 20.41-74.51L22.56-71.04Q17.04-68.36 13.92-64.79Q10.79-61.23 10.30-56.15L13.04-56.15Q16.06-56.15 17.97-55.47Q19.87-54.79 21.04-53.56Q22.17-52.39 22.63-50.98Q23.10-49.56 23.10-48.05M47.17-48.05Q47.17-44.92 44.65-42.58Q42.14-40.23 38.72-40.23Q33.35-40.23 30.47-43.80Q27.59-47.36 27.59-53.66Q27.59-59.52 32.54-65.48Q37.50-71.44 44.48-74.51L46.63-71.04Q41.11-68.36 37.99-64.79Q34.86-61.23 34.38-56.15L37.11-56.15Q40.14-56.15 42.04-55.47Q43.95-54.79 45.12-53.56Q46.24-52.39 46.70-50.98Q47.17-49.56 47.17-48.05Z" />
-    <rect x="34" y="84" width="60" height="9" rx="4.5" fill="#FFFFFF" />
-    <rect x="34" y="100" width="38" height="9" rx="4.5" fill="#FFFFFF" fill-opacity="0.55" />
+  <g transform="translate(4 4) scale(0.109375)">
+    <path fill="#FFFFFF" d="M80 0H176C205 0 218 2 231 11Q238 16 244 24C254 38 256 51 256 80V176C256 205 254 218 245 231Q240 238 232 244C218 254 205 256 176 256H80C51 256 38 254 25 245Q18 240 12 232C2 218 0 205 0 176V80C0 51 2 38 11 25Q16 18 24 12C38 2 51 0 80 0Z"/>
+    <use xlink:href="#biliscript-book" fill="url(#biliscript-left)"/>
+    <use xlink:href="#biliscript-book" fill="url(#biliscript-right)" clip-path="url(#biliscript-fold)"/>
   </g>
 </svg>

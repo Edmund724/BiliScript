@@ -102,8 +102,6 @@ body.grant-page {
 
 .grant-logo {
   flex-shrink: 0;
-  border-radius: var(--biliscript-radius-sm, 8px);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
 }
 
 .grant-brand-title {

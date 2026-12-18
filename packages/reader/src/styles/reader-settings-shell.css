@@ -1007,16 +1007,10 @@
   }
 
   .biliscript-about-brand-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     flex: 0 0 auto;
     width: 40px;
     height: 40px;
-    border-radius: var(--biliscript-radius-md);
-    corner-shape: var(--biliscript-corner-shape);
-    background: var(--biliscript-reader-accent-soft);
-    color: var(--biliscript-reader-accent);
+    background: url("biliscript-logo.svg") center / contain no-repeat;
   }
 
   .biliscript-about-brand-copy {

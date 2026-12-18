@@ -1,10 +1,10 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:viewportWidth="256"
+    android:viewportHeight="256">
     <path
-        android:fillColor="#FFFFFFFF"
+        android:fillColor="@android:color/white"
         android:fillType="evenOdd"
-        android:pathData="M4,3H20Q22,3 22,5V19Q22,21 20,21H4Q2,21 2,19V5Q2,3 4,3ZM4,5V19H20V5ZM10,7L15,10L10,13ZM6,15H11V17H6ZM13,15H18V17H13Z" />
+        android:pathData="@string/biliscript_logo_path" />
 </vector>

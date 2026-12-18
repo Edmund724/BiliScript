@@ -1,6 +1,5 @@
 import { BILISCRIPT_VERSION } from "@biliscript/core/settings/version";
 import { getAboutPayload } from "@biliscript/core/shared/about";
-import { renderUiIcon } from "../../icon-registry.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 import { CHEVRON_DOWN_SVG, EXTERNAL_LINK_SVG } from "./shell-and-root.js";
 
@@ -63,7 +62,7 @@ export function buildAboutPageHtml(): string {
       <section class="biliscript-set-group" data-settings-section="about-brand">
         <div class="biliscript-set-card">
           <div class="biliscript-set-row biliscript-about-brand-row">
-            <span class="biliscript-about-brand-badge" aria-hidden="true">${renderUiIcon("bookMarked", { size: 20 })}</span>
+            <span class="biliscript-about-brand-badge" aria-hidden="true"></span>
             <div class="biliscript-about-brand-copy">
               <div class="biliscript-about-brand-title">${escapeHtml(about.appName)}</div>
               <div class="biliscript-about-brand-tagline">${escapeHtml(about.tagline)}</div>

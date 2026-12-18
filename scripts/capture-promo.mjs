@@ -105,8 +105,7 @@ html, body {
 .brand-logo {
   width: 40px;
   height: 40px;
-  border-radius: 11px;
-  box-shadow: 0 6px 16px rgba(224, 74, 117, 0.22);
+  filter: drop-shadow(0 5px 8px rgba(36, 127, 241, 0.18));
 }
 .brand-name {
   font-size: 24px;
@@ -277,8 +276,7 @@ html, body {
 .brand-icon {
   width: 60px;
   height: 60px;
-  border-radius: 16px;
-  box-shadow: 0 10px 26px rgba(224, 74, 117, 0.24);
+  filter: drop-shadow(0 8px 13px rgba(36, 127, 241, 0.18));
 }
 .brand-meta {
   display: flex;
