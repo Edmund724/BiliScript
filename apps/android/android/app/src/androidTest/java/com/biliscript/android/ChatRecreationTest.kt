@@ -8,13 +8,14 @@ import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -86,7 +87,7 @@ class ChatRecreationTest {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val picker = object : Instrumentation.ActivityMonitor() {
             override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
-                if (intent.action != Intent.ACTION_OPEN_DOCUMENT) return null
+                if (intent.action != Intent.ACTION_OPEN_DOCUMENT || !intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)) return null
                 return Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(uri))
             }
         }
@@ -135,6 +136,6 @@ class ChatRecreationTest {
         compose.onNodeWithTag("reader_subtitle_search").assertTextContains("公开")
         compose.activityRule.scenario.recreate()
         display(video)
-        compose.onNodeWithTag("reader_chat_input").assertTextContains("")
+        compose.onNodeWithTag("reader_chat_input").assertTextEquals("")
     }
 }

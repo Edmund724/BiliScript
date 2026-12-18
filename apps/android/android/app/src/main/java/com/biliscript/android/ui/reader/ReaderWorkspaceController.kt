@@ -18,6 +18,7 @@ import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatComposerDraft
+import com.biliscript.android.ui.chat.ReaderDrafts
 import com.biliscript.android.ui.chat.ChatModelChoice
 import com.biliscript.android.ui.chat.GenerationStream
 import com.biliscript.android.ui.chat.ChatSessionEngine
@@ -90,8 +91,7 @@ internal data class ReaderWorkspaceUiState(
     val noteSaving: Boolean = false,
     val noteSavedNotice: String? = null,
     val highlights: List<HighlightItem> = emptyList(),
-    val activeConversationJson: String = "",
-    val autoOverviewAttemptedKeys: Set<String> = emptySet()
+    val activeConversationJson: String = ""
 ) {
     val activeAsrTask: ActiveTaskItem?
         get() = activeTasks.firstOrNull { it.kind == "asr" }
@@ -118,9 +118,7 @@ internal class ReaderWorkspaceController(
     initialSession: ReaderSessionState = initialRoute?.let(ReaderSessionState::fromRoute) ?: ReaderSessionState(),
     private val navigationMutex: Mutex? = null,
     private val onRequestNotificationPermission: () -> Unit = {},
-    initialSavedChatDraftText: String = "",
-    initialSubtitleSearchQuery: String = "",
-    initialAutoOverviewAttemptedKeys: Set<String> = emptySet()
+    private val drafts: ReaderDrafts = ReaderDrafts()
 ) {
     private val scope = CoroutineScope(
         parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job])
@@ -137,7 +135,8 @@ internal class ReaderWorkspaceController(
     private var loadError: String? = null
     private var playerError: String? = null
     private var subtitleLoading: Boolean = false
-    private var subtitleSearchQuery: String = initialSubtitleSearchQuery
+    private val subtitleSearchQuery: String
+        get() = drafts.subtitleQueries[activeDraftClipKey()].orEmpty()
 
     private var loadedSubtitles: List<SubtitleCue> = emptyList()
     private var secondarySubtitles: List<SubtitleCue> = emptyList()
@@ -166,12 +165,9 @@ internal class ReaderWorkspaceController(
 
     private var aiProviderConfigured: Boolean? = null
     private var aiModelChoices: List<ChatModelChoice> = emptyList()
-    private var autoOverviewAttemptedKeys: MutableSet<String> = initialAutoOverviewAttemptedKeys.toMutableSet()
 
     private var conversations: List<ConversationSummaryModel> = emptyList()
     private var conversationsLoading: Boolean = false
-    private val chatDraftsByClip = mutableMapOf<String, ChatComposerDraft>()
-    private var savedChatDraftText: String = initialSavedChatDraftText
     private val chat = ChatSessionEngine(
         store, scope,
         isCurrent = { key, id ->
@@ -396,7 +392,8 @@ internal class ReaderWorkspaceController(
 
     fun updateSubtitleSearchQuery(query: String) {
         if (subtitleSearchQuery == query) return
-        subtitleSearchQuery = query
+        val key = activeDraftClipKey()
+        if (query.isEmpty()) drafts.subtitleQueries.remove(key) else drafts.subtitleQueries[key] = query
         publishState()
     }
 
@@ -554,8 +551,7 @@ internal class ReaderWorkspaceController(
     fun selectThinkingLevel(level: String) = chat.selectThinkingLevel(level)
 
     fun updateChatDraft(next: ChatComposerDraft) {
-        chatDraftsByClip[activeDraftClipKey()] = next
-        savedChatDraftText = next.text
+        drafts.chatByClip[activeDraftClipKey()] = next
         publishState()
     }
 
@@ -567,8 +563,7 @@ internal class ReaderWorkspaceController(
 
     fun sendChatMessage(quickPromptOverride: String? = null) {
         chat.send(chatTarget() ?: return, currentChatDraft(), quickPromptOverride) {
-            chatDraftsByClip[activeDraftClipKey()] = it
-            savedChatDraftText = ""
+            drafts.chatByClip[activeDraftClipKey()] = it
         }
     }
 
@@ -1360,9 +1355,9 @@ internal class ReaderWorkspaceController(
             overviewError.isNullOrBlank() &&
             overviewCostGuardMessage.isNullOrBlank() &&
             subtitles.isNotEmpty() &&
-            current.clipKey !in autoOverviewAttemptedKeys
+            current.clipKey !in drafts.attemptedOverviews
         ) {
-            autoOverviewAttemptedKeys.add(current.clipKey)
+            drafts.attemptedOverviews.add(current.clipKey)
             requestOverviewGeneration(forceRefresh = false, costConfirmed = false)
         }
     }
@@ -1404,7 +1399,6 @@ internal class ReaderWorkspaceController(
         chat.reset()
         conversations = emptyList()
         conversationsLoading = false
-        savedChatDraftText = ""
         activeConversationJson = ""
 
         noteDraft = ""
@@ -1437,17 +1431,11 @@ internal class ReaderWorkspaceController(
     private fun activeDraftClipKey(): String =
         currentMatchedSnapshot()?.clipKey?.takeIf { it.isNotBlank() } ?: session.clipKey.ifBlank { "__default__" }
 
-    private fun currentChatDraft(): ChatComposerDraft {
-        val key = activeDraftClipKey()
-        val draft = chatDraftsByClip[key] ?: ChatComposerDraft(text = savedChatDraftText)
-        return if (draft.text.isEmpty() && savedChatDraftText.isNotEmpty() && !chatDraftsByClip.containsKey(key)) {
-            draft.copy(text = savedChatDraftText)
-        } else {
-            draft
-        }
-    }
+    private fun currentChatDraft(): ChatComposerDraft =
+        drafts.chatByClip[activeDraftClipKey()] ?: ChatComposerDraft()
 
     private fun publishState() {
+        drafts.session = session
         _state.value = buildUiState()
     }
 
@@ -1493,8 +1481,7 @@ internal class ReaderWorkspaceController(
             noteSaving = noteSaving,
             noteSavedNotice = noteSavedNotice,
             highlights = highlights,
-            activeConversationJson = activeConversationJson,
-            autoOverviewAttemptedKeys = autoOverviewAttemptedKeys.toSet()
+            activeConversationJson = activeConversationJson
         )
     }
 }

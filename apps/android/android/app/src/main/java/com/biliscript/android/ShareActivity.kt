@@ -39,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.biliscript.android.ui.chat.ChatDrafts
 import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.SyncSystemBars
@@ -245,11 +247,13 @@ class ShareActivity : ComponentActivity() {
                         } else {
                             // Scope controller to valid share targets so invalid input never binds stale store snapshots.
                             val controllerScope = rememberCoroutineScope()
-                            val workspaceController = remember(store) {
+                            val drafts = viewModel<ChatDrafts>().reader
+                            val workspaceController = remember(store, drafts) {
                                 ReaderWorkspaceController(
                                     store = store,
                                     parentScope = controllerScope,
                                     initialRoute = currentSession.toRoute(),
+                                    drafts = drafts,
                                     navigationMutex = app.navigation,
                                     onRequestNotificationPermission = ::requestNotificationPermissionIfNeeded
                                 )

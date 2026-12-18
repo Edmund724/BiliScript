@@ -28,6 +28,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.NavGraphBuilder
@@ -41,6 +42,7 @@ import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.BiliAuthLoginScreen
+import com.biliscript.android.ui.chat.ChatDrafts
 import com.biliscript.android.ui.chat.UnifiedChatController
 import com.biliscript.android.ui.me.FavoritesScreen
 import com.biliscript.android.ui.me.WatchHistoryScreen
@@ -105,10 +107,12 @@ internal fun AppNavHost(
 
     // Hoisted across NavHost destinations so switching to subpages (video details, Me lists, Settings)
     // preserves active chat drafts, streaming responses, and conversation history state.
-    val unifiedChatController = remember(store) {
+    val drafts = viewModel<ChatDrafts>()
+    val unifiedChatController = remember(store, drafts) {
         UnifiedChatController(
             store = store,
             parentScope = scope,
+            drafts = drafts,
             navigationMutex = navigationMutex,
             onRequestNotificationPermission = { requestNotificationPermission() }
         )
@@ -121,6 +125,11 @@ internal fun AppNavHost(
     val video = workspace?.state?.collectAsState()?.value
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val chatVisible = currentBackStackEntry?.destination?.hasRoute<HomeRoute>() == true && selectedTab == MainTab.CHAT
+    LaunchedEffect(chatVisible, launchRequest) {
+        if (chatVisible && launchRequest == null && workspace == null) {
+            drafts.reader.session?.let { unifiedChatController.openVideoForChat(it.toRoute()) }
+        }
+    }
     val chatWatchOwner = remember { Any() }
     val snapshot = video?.matchedSnapshot
     LaunchedEffect(chatVisible, video?.session, snapshot?.clipKey, snapshot?.clip?.title, video?.activeConversationJson) {
