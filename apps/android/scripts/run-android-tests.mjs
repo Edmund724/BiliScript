@@ -439,7 +439,6 @@ async function launchTestAvd(adb, signal) {
   const list = checkedOutput(runSdkTool(emulator, ["-list-avds"]), "查询本机 AVD");
   if (!list.split(/\s+/).includes(TEST_AVD)) throw new Error(`未找到 ${TEST_AVD}，请先创建该 AVD 或用 --serial 指定测试设备。`);
   process.stdout.write(`[android-test] 正在后台启动 ${TEST_AVD}。\n`);
-  // 由启动的实例回报端口，避免把同时上线的手动实例认作脚本所有。
   let serial;
   const server = createServer(socket => {
     let port = "";
@@ -472,7 +471,6 @@ async function launchTestAvd(adb, signal) {
     }
     throw new Error(`等待 ${TEST_AVD} 上线超时，请检查模拟器和 adb 连接。`);
   } catch (error) {
-    // ADB 尚未就绪时，Windows 的 emulator.exe 可能已派生 QEMU 子进程。
     if (child.pid && child.exitCode === null && !child.signalCode) {
       if (process.platform === "win32") {
         const stopped = runSdkTool("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"]);
@@ -577,7 +575,6 @@ async function acquireTarget(adb, directory, serial, signal) {
   const existing = findTarget(adb, serial);
   if (existing && !existing.serial.startsWith("emulator-")) return { target: existing };
   const target = existing ?? await launchTestAvd(adb, signal);
-  // 仅脚本启动的实例持有读锁。排队前加入，进程退出时 SQLite 自动释放。
   const lease = openLock(directory, `avd:${target.serial}:${target.transport}`);
   if (existing && !hasReaders(lease)) {
     lease.close();

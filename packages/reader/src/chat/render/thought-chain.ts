@@ -1594,7 +1594,6 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       }
     });
     chain.approvalCards.set(request.requestId, card);
-    // 待审批卡要能直接操作，决定后再归入折叠的步骤列表。
     chain.root.appendChild(card.root);
     updateThoughtChainHeader(chain);
     chain.announcerEl.setAttribute("role", "alert");

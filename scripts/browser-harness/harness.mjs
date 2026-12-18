@@ -172,7 +172,6 @@ export const DEFAULT_VIEWPORT = { width: 1600, height: 900, deviceScaleFactor: 1
 async function closeInstallPage(browser) {
   const cdp = await CDP.connect(browser.version.webSocketDebuggerUrl);
   try {
-    // 每个临时配置都会触发首次安装，先关闭欢迎页再让场景选择测试页面。
     const pages = async () => (await cdp.send("Target.getTargets")).targetInfos;
     const welcome = await waitFor("临时配置的安装欢迎页", async () =>
       (await pages()).find(t => t.type === "page" && /^chrome-extension:\/\/[a-p]{32}\/onboarding\.html(?:[?#]|$)/.test(t.url))
