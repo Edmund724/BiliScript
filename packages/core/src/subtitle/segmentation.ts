@@ -111,6 +111,9 @@ export const DEFAULT_RULE_PAUSE_TIMEOUT_MS = 500;
 
 const SENTENCE_END_RE = /[。！？.!?…]["'”’」』）\])]*$/u;
 const CLAUSE_END_RE = /[，、；：,;:]["'”’」』）\])]*$/u;
+const ZH_ASR_NOUN_PHRASE_RE = /(?:是|成为|变成|作为|做|制作|打造|创建|生成|设计|搭建|开发|提供|介绍|推荐)(?:了|出)?一[个种款套份本张段条台部][。.]$/u;
+const ZH_INDEPENDENT_START_RE = /^(?:[我你他她它您咱第再又]|[前昨今明后]天|然后|接着|谢谢|好的|对了|没错|好[。！？.!?])/u;
+const EN_ASR_ARTICLE_RE = /(?:^|\s)(?:a|an|the)\.$/u;
 const STATS_CLAUSE_END_RE = /[，、；：,;]["'”’」』）\])]*$/u;
 const CJK_INTERNAL_SPLIT_PUNCT_RE = /([。！？!?…，、；：,]+["'”’」』）\])]*)/u;
 const CJK_TRAILING_PUNCT_ONLY_RE = /^[。！？!?…，、；：,]+["'”’」』）\])]*$/u;
@@ -1249,9 +1252,31 @@ interface RuleCheckpointCollector {
   readonly checkpoints: RuleSegmentationCheckpoint[];
 }
 
+function isAsrPhrasePeriod(
+  buffer: SubtitleBuffer,
+  events: readonly AtomicSubtitleEvent[],
+  index: number,
+  pauseTimeoutMs: number
+): boolean {
+  const current = events[index];
+  const next = events[index + 1];
+  if (!current || !next || next.isNonSpeech || next.startMs - current.endMs > pauseTimeoutMs) return false;
+  if (EN_ASR_ARTICLE_RE.test(current.text)) {
+    return /^[a-z]/u.test(next.text) && !isPauseWord(next.text, false);
+  }
+  if (!/^\p{Script=Han}/u.test(next.text) || !ZH_ASR_NOUN_PHRASE_RE.test(buffer.text + current.text)) {
+    return false;
+  }
+  const following = events[index + 2];
+  const prefix = following && !following.isNonSpeech && following.startMs - next.endMs <= pauseTimeoutMs
+    ? next.text + following.text
+    : next.text;
+  return !isPauseWord(prefix, true) && !ZH_INDEPENDENT_START_RE.test(prefix);
+}
+
 function mergeSubtitlesByRuleInternal(
   events: readonly AtomicSubtitleEvent[],
-  options: MergeRuleOptions,
+  options: MergeRuleOptions & { trackKind?: SubtitleTrackKind },
   allowSecondaryResplit: boolean,
   checkpointCollector?: RuleCheckpointCollector
 ): BrandedAtomicSubtitleEvent[] {
@@ -1373,6 +1398,13 @@ function mergeSubtitlesByRuleInternal(
       });
     }
 
+    if (
+      allowSecondaryResplit && options.trackKind === "asr" && /[。.]$/u.test(ev.text) &&
+      isAsrPhrasePeriod(buffer, events, eventIdx, pauseTimeoutMs)
+    ) {
+      ev.text = ev.text.slice(0, -1);
+      if (!ev.text) continue;
+    }
     buffer.push(ev);
   }
 
@@ -1666,17 +1698,43 @@ export function hasCompleteSentenceBoundaries(
   return true;
 }
 
-export function shouldSegmentTrack({
-  strategy,
+function resolveSegmentationTrackKind({
   selectedSubtitleId = "",
   selectedSubtitleLang = "",
   trackLan = "",
   trackKind,
   origin,
   kind,
-  source,
-  items
-}: SegmentTrackDecisionInput): boolean {
+  source
+}: SegmentSubtitlesOptions): SubtitleTrackKind {
+  return trackKind ?? classifySubtitleTrack({
+    id: selectedSubtitleId,
+    lan: trackLan || selectedSubtitleLang,
+    subtitleUrl: "",
+    origin,
+    kind,
+    source
+  });
+}
+
+function resolveSegmentation(
+  items: readonly CoarseSubtitleInput[],
+  options: SegmentSubtitlesOptions
+) {
+  const strategy = options.strategy ?? "auto";
+  const effectiveLang = options.lang ?? options.trackLan ?? options.selectedSubtitleLang;
+  const trackKind = resolveSegmentationTrackKind(options);
+  const enabled = shouldSegmentTrack({ ...options, strategy, trackKind, items });
+  const ruleOptions = {
+    ...options.ruleOptions,
+    ...(effectiveLang !== undefined ? { lang: effectiveLang } : {}),
+    trackKind
+  };
+  return { enabled, strategy, effectiveLang, ruleOptions };
+}
+
+export function shouldSegmentTrack(input: SegmentTrackDecisionInput): boolean {
+  const { strategy, selectedSubtitleLang, items } = input;
   if (strategy === "off" || !Array.isArray(items) || items.length === 0) {
     return false;
   }
@@ -1684,16 +1742,7 @@ export function shouldSegmentTrack({
     return true;
   }
 
-  const resolvedKind =
-    trackKind ??
-    classifySubtitleTrack({
-      id: selectedSubtitleId,
-      lan: trackLan || selectedSubtitleLang,
-      subtitleUrl: "",
-      origin,
-      kind,
-      source
-    });
+  const resolvedKind = resolveSegmentationTrackKind(input);
 
   if (resolvedKind === "asr" || resolvedKind === "bili-ai" || resolvedKind === "youtube-auto") {
     return true;
@@ -1773,22 +1822,8 @@ export function segmentSubtitlesIncremental(
   if (!Array.isArray(items) || items.length === 0) {
     return { rawItems: [], segmented: [], checkpoints: [], mode: "passthrough" };
   }
-  const strategy = options.strategy ?? "auto";
-  const effectiveLang = options.lang ?? options.trackLan ?? options.selectedSubtitleLang;
-
-  if (
-    !shouldSegmentTrack({
-      strategy,
-      ...(options.selectedSubtitleId !== undefined ? { selectedSubtitleId: options.selectedSubtitleId } : {}),
-      ...(options.selectedSubtitleLang !== undefined ? { selectedSubtitleLang: options.selectedSubtitleLang } : {}),
-      ...(options.trackLan !== undefined ? { trackLan: options.trackLan } : {}),
-      ...(options.trackKind !== undefined ? { trackKind: options.trackKind } : {}),
-      ...(options.origin !== undefined ? { origin: options.origin } : {}),
-      ...(options.kind !== undefined ? { kind: options.kind } : {}),
-      ...(options.source !== undefined ? { source: options.source } : {}),
-      items
-    })
-  ) {
+  const { enabled, strategy, effectiveLang, ruleOptions } = resolveSegmentation(items, options);
+  if (!enabled) {
     let prefixLen = 0;
     if (previous && previous.mode === "passthrough") {
       prefixLen = findUnchangedCoarsePrefixLength(previous.rawItems, items);
@@ -1819,11 +1854,6 @@ export function segmentSubtitlesIncremental(
       mode: "full"
     };
   }
-
-  const ruleOptions: MergeRuleOptions = {
-    ...options.ruleOptions,
-    ...(effectiveLang !== undefined ? { lang: effectiveLang } : {})
-  };
 
   if (previous && previous.mode === "rule" && previous.checkpoints.length > 0) {
     const unchangedLen = findUnchangedCoarsePrefixLength(previous.rawItems, items);
@@ -1900,22 +1930,8 @@ export function segmentSubtitles(
   if (!Array.isArray(items) || items.length === 0) {
     return [];
   }
-  const strategy = options.strategy ?? "auto";
-  const effectiveLang = options.lang ?? options.trackLan ?? options.selectedSubtitleLang;
-
-  if (
-    !shouldSegmentTrack({
-      strategy,
-      ...(options.selectedSubtitleId !== undefined ? { selectedSubtitleId: options.selectedSubtitleId } : {}),
-      ...(options.selectedSubtitleLang !== undefined ? { selectedSubtitleLang: options.selectedSubtitleLang } : {}),
-      ...(options.trackLan !== undefined ? { trackLan: options.trackLan } : {}),
-      ...(options.trackKind !== undefined ? { trackKind: options.trackKind } : {}),
-      ...(options.origin !== undefined ? { origin: options.origin } : {}),
-      ...(options.kind !== undefined ? { kind: options.kind } : {}),
-      ...(options.source !== undefined ? { source: options.source } : {}),
-      items
-    })
-  ) {
+  const { enabled, strategy, effectiveLang, ruleOptions } = resolveSegmentation(items, options);
+  if (!enabled) {
     return items.map((item) => ({
       from: toNonNegativeSeconds(item?.from),
       to: toNonNegativeSeconds(item?.to),
@@ -1930,10 +1946,7 @@ export function segmentSubtitles(
           ...options.statsOptions,
           ...(effectiveLang !== undefined ? { lang: effectiveLang } : {})
         })
-      : mergeSubtitlesByRule(atomicEvents, {
-          ...options.ruleOptions,
-          ...(effectiveLang !== undefined ? { lang: effectiveLang } : {})
-        });
+      : mergeSubtitlesByRuleInternal(atomicEvents, ruleOptions, true);
 
   return fromAtomicSubtitleEvents(segmentedEvents);
 }

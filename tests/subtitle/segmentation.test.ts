@@ -16,6 +16,7 @@ import {
   breakSubtitlesByStats,
   hasNormalPunctuationDensity,
   segmentSubtitles,
+  segmentSubtitlesIncremental,
   shouldSegmentTrack
 } from "@biliscript/core/subtitle/segmentation";
 import { normalizeDashScopeTranscriptPayload } from "@biliscript/core/asr/adapters/dashscope-paraformer";
@@ -381,6 +382,96 @@ describe("验收 3：设置项归一与按轨道类型智能挂载（commit.ts�
   });
 });
 
+describe("语音转写在短语内部误加句号", () => {
+  const asr = { origin: "asr", trackLan: "asr-zh", strategy: "auto" } as const;
+  const start = { from: 187, to: 190, content: "但现在你可以通过灵光app就可以打造一个。" };
+  const end = { from: 190.1, to: 191.5, content: "万能说明书了。" };
+  const sentence = { from: 187, to: 191.5, content: "但现在你可以通过灵光app就可以打造一个万能说明书了。" };
+
+  it("百炼词级标点切开数量短语时只修正阅读轨，保留原词轴和关闭态", () => {
+    const result = normalizeDashScopeTranscriptPayload({
+      transcripts: [{
+        sentences: [{
+          begin_time: 0, end_time: 4500, text: sentence.content,
+          words: [
+            { begin_time: 0, end_time: 2500, text: "但现在你可以通过灵光app就可以打造" },
+            { begin_time: 2500, end_time: 2700, text: "一" },
+            { begin_time: 2700, end_time: 3000, text: "个", punctuation: "。" },
+            { begin_time: 3100, end_time: 4500, text: "万能说明书了", punctuation: "。" }
+          ]
+        }]
+      }]
+    });
+    const raw = synthesizeChunk({ startSec: 187, durationSec: 4.5, result });
+    expect(segmentSubtitles(raw, asr)).toEqual([sentence]);
+    expect(raw[0]?.words?.[2]?.word).toBe("个。");
+    expect(segmentSubtitles(raw, { ...asr, strategy: "off" })).toEqual([sentence]);
+  });
+
+  it("无词轴的整段正文纠正句中句号，保留原稿和真正的下一句", () => {
+    const raw = { from: 187, to: 191.5, content: start.content + end.content };
+    const next = { from: 191.5, to: 193, content: "接下来打开手机。" };
+    expect(segmentSubtitles([raw, next], { ...asr, strategy: "rule" })).toEqual([sentence, next]);
+    expect(segmentSubtitles([raw], { ...asr, strategy: "off" })).toEqual([raw]);
+  });
+
+  it("后一条迟到时增量预览与成稿一致，跨条合并使用原始起止时间", () => {
+    const intro = { from: 183, to: 186, content: "所以你还是会找不到。" };
+    const preview = segmentSubtitlesIncremental([intro, start], asr);
+    expect(preview.segmented).toEqual([intro, start]);
+    const raw = [intro, start, end];
+    expect(segmentSubtitlesIncremental(raw, asr, preview).segmented).toEqual([intro, sentence]);
+    expect(segmentSubtitles(raw, asr)).toEqual([intro, sentence]);
+  });
+
+  it.each([
+    ["这是一个。", "简单的例子。", "这是一个简单的例子。"],
+    ["我们来制作一份。", "使用指南。", "我们来制作一份使用指南。"],
+    ["We can build an.", "interactive manual.", "We can build an interactive manual."]
+  ])("连续语音中的短语不在 %s 后切断", (left, right, expected) => {
+    const raw = [{ from: 0, to: 2, content: left }, { from: 2, to: 3, content: right }];
+    expect(segmentSubtitles(raw, { selectedSubtitleId: "asr" })).toEqual([{ from: 0, to: 3, content: expected }]);
+  });
+
+  it.each([
+    ["我只要一个。", "谢谢。"],
+    ["我们可以做一个。", "但是今天来不及了。"],
+    ["我们先做一个。", "明天再做。"],
+    ["我们先做一个。", "再做一个。"],
+    ["其实就是一个。", "第二个明天再做。"],
+    ["这是第一个。", "第二个更好用。"],
+    ["你想做一个？", "万能说明书。"],
+    ["我们来创建一个。", "[音乐]"],
+    ["Pick option A.", "Next comes the demo."]
+  ])("保留独立句、强标点和音效边界 %s %s", (left, right) => {
+    const raw = [{ from: 0, to: 2, content: left }, { from: 2, to: 3, content: right }];
+    expect(segmentSubtitles(raw, { origin: "asr" })).toEqual(raw);
+  });
+
+  it("长停顿、人工和平台自动字幕保留原句界", () => {
+    const paused = [start, { ...end, from: 190.6 }];
+    expect(segmentSubtitles(paused, asr)).toEqual(paused);
+    expect(segmentSubtitles([start, end], { strategy: "rule", trackKind: "manual-cc" })).toEqual([start, end]);
+    expect(segmentSubtitles([start, end], { trackKind: "bili-ai" })).toEqual([start, end]);
+  });
+
+  it("后句的转折词被拆成单字时仍保留句界", () => {
+    const raw = [{
+      from: 0, to: 3, content: "我们可以做一个。但是时间不够。",
+      words: [
+        { word: "我们可以做一个。", start: 0, end: 1.5 },
+        { word: "但", start: 1.5, end: 1.7 },
+        { word: "是", start: 1.7, end: 1.9 },
+        { word: "时间不够。", start: 1.9, end: 3 }
+      ]
+    }];
+    expect(segmentSubtitles(raw, asr)).toEqual([
+      { from: 0, to: 1.5, content: "我们可以做一个。" },
+      { from: 1.5, to: 3, content: "但是时间不够。" }
+    ]);
+  });
+});
+
 describe("语音转写长句切分保留完整的句尾短语", () => {
   function timedWords(tokens: string[], punctuation: string, gapBeforeLastMs: number) {
     return tokens.map((text, i) => ({
@@ -682,7 +773,7 @@ describe("Issue #223：词级标点回填、换气静音校准、停顿词收紧
   });
 
   it("分段缓存签名区分算法版本与断句策略", () => {
-    expect(SEGMENTATION_ALGORITHM_VERSION).toBe("seg-v3");
+    expect(SEGMENTATION_ALGORITHM_VERSION).toBe("seg-v4");
     const sigAuto = buildSegmentationSignature({ strategy: "auto", lang: "en" });
     const sigRule = buildSegmentationSignature({ strategy: "rule", lang: "en" });
     const sigOff = buildSegmentationSignature({ strategy: "off", lang: "en" });
