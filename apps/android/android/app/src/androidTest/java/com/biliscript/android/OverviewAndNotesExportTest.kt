@@ -4,11 +4,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
@@ -28,15 +30,12 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.export.ArtifactExporter
-import com.biliscript.android.export.DEFAULT_OBSIDIAN_MAX_URI_LENGTH
 import com.biliscript.android.export.NoteTemplateRenderer
-import com.biliscript.android.export.ObsidianUriResult
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.OverviewChapter
-import com.biliscript.android.model.OverviewQuote
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
@@ -102,12 +101,6 @@ class OverviewAndNotesExportTest {
                 summary = "对称矩阵存在正交特征基"
             )
         ),
-        quotes = listOf(
-            OverviewQuote(
-                content = "特征向量指明了线性变换中保持方向不变的轴线。",
-                timeSec = 65.0
-            )
-        ),
         communitySupplement = listOf(
             "热评补充：结合 3Blue1Brown 几何视角理解更直观。",
             "弹幕聚焦：01:05 处的推导步骤值得反复回看。"
@@ -115,39 +108,24 @@ class OverviewAndNotesExportTest {
     )
 
     @Test
-    fun noteTemplateRendererHandlesIfBlocksVariablesLinkifyAndDateFileName() {
+    fun noteExportIncludesTimedHighlightsAndDateFileName() {
         val clip = sampleClip()
         val overview = sampleOverview()
         val highlights = listOf(
             HighlightItem(id = "h1", text = "对称矩阵必可正交对角化", from = 65.0, source = "subtitle", createdAt = 1L),
             HighlightItem(id = "h2", text = "保持方向不变的轴线", from = 12.0, source = "overview", createdAt = 2L)
         )
-        val settings = MobileSettings(
-            noteExportTemplate = "",
-            noteIncludeDateInFilename = true,
-            bilingualDisplayOrder = "original-first"
-        )
-
         val rendered = NoteTemplateRenderer.renderVideoNote(
             clip = clip,
             overview = overview,
             noteDraft = "我的复习记录：回看 [1:05] 的推导。\n\n```kotlin\n// 代码块里的 [0:12] 和 `0:12` 不应被替换\n```",
             highlights = highlights,
             cues = clip.subtitleBody,
-            secondaryCues = listOf(
-                SubtitleCue(from = 12.0, to = 18.0, content = "Introduce characteristic equation"),
-                SubtitleCue(from = 65.0, to = 72.0, content = "Derive orthogonal diagonalization")
-            ),
-            settings = settings,
             nowMillis = 1_760_000_000_000L,
             timeZone = TimeZone.getTimeZone("UTC")
         )
 
         assertEquals("2026-04-12-线性代数 _ 特征值与矩阵分解.md", rendered.fileName)
-        assertEquals(
-            "线性代数 _ 特征值与矩阵分解.md",
-            NoteTemplateRenderer.buildNoteFileName(clip, includeDate = false)
-        )
 
         // 150+ char video title trims only the base stem and preserves .md extension
         val longTitle = "超长线性代数与矩阵特征值正交对角化笔记标题测试".repeat(7)
@@ -155,7 +133,6 @@ class OverviewAndNotesExportTest {
         val longClip = clip.copy(title = longTitle)
         val longNoteNameWithDate = NoteTemplateRenderer.buildNoteFileName(
             clip = longClip,
-            includeDate = true,
             nowMillis = 1_760_000_000_000L,
             timeZone = TimeZone.getTimeZone("UTC")
         )
@@ -167,7 +144,6 @@ class OverviewAndNotesExportTest {
             clip = longClip,
             overview = overview,
             noteDraft = "长标题导出验证",
-            settings = settings,
             nowMillis = 1_760_000_000_000L,
             timeZone = TimeZone.getTimeZone("UTC")
         )
@@ -197,9 +173,7 @@ class OverviewAndNotesExportTest {
         assertFalse("biliscript_reader query should be stripped", rendered.markdown.contains("biliscript_reader"))
         assertTrue(rendered.markdown.contains("## 摘要"))
         assertTrue(rendered.markdown.contains("## 章节"))
-        assertTrue(rendered.markdown.contains("## 金句"))
         assertTrue(rendered.markdown.contains("## 划词笔记"))
-        assertFalse("Empty ai_note conditional section should be omitted", rendered.markdown.contains("## 视频笔记"))
 
         // Linkified timestamps preserve p=2 & convert `0:12` and [1:05] outside code fences
         assertTrue(rendered.markdown.contains("[0:12](https://www.bilibili.com/video/BV1test23901/?p=2&t=12)"))
@@ -211,24 +185,6 @@ class OverviewAndNotesExportTest {
         assertTrue(rendered.markdown.contains("对称矩阵必可正交对角化"))
         assertTrue(rendered.markdown.contains("保持方向不变的轴线"))
 
-        // Custom template supports all variables including ai_note and subtitles
-        val customVars = NoteTemplateRenderer.buildVariables(
-            clip = clip,
-            overview = overview,
-            noteDraft = "草稿正文",
-            highlights = highlights,
-            cues = clip.subtitleBody,
-            aiNote = "<think>内部思考</think>整理后的精炼结论"
-        )
-        val customOutput = NoteTemplateRenderer.renderTemplate(
-            template = "# {{title}} ({{videoId}}/{{site}})\n{{#if ai_note}}AI: {{ai_note}}{{/if}}\n{{#if subtitles}}\nSUB:\n{{subtitles}}\n{{/if}}",
-            variables = customVars
-        )
-        assertTrue(customOutput.contains("# 线性代数 / 特征值与矩阵分解 (BV1test23901/bilibili)"))
-        assertTrue(customOutput.contains("AI: 整理后的精炼结论"))
-        assertFalse(customOutput.contains("内部思考"))
-        assertTrue(customOutput.contains("`0:12` 首先引入特征方程概念"))
-
         // Bangumi episode timestamp deep-link
         val bangumiClip = VideoClip(
             clipKey = "bilibili|bangumi:ep12345|1",
@@ -238,75 +194,14 @@ class OverviewAndNotesExportTest {
         val bangumiLinkified = NoteTemplateRenderer.linkifyNoteTimestamps("- `1:30` 关键台词", bangumiClip)
         assertEquals("- [1:30](https://www.bilibili.com/bangumi/play/ep12345?t=90) 关键台词", bangumiLinkified)
 
-        // Helper API for appending AI replies and deduplicating overview quotes
         val appended = NoteTemplateRenderer.appendMarkdownToNoteDraft("已有内容", "<think>x</think>新增 AI 回答", "AI 解答")
         assertEquals("已有内容\n\n### AI 解答\n\n新增 AI 回答", appended)
-        val (afterFirst, addedFirst) = NoteTemplateRenderer.appendOverviewQuoteToHighlights(
-            emptyList(),
-            OverviewQuote("金句一", 10.0),
-            nowMillis = 1000L
-        )
-        assertTrue(addedFirst)
-        assertEquals(1, afterFirst.size)
-        assertEquals("overview", afterFirst[0].source)
-        val (afterDup, addedDup) = NoteTemplateRenderer.appendOverviewQuoteToHighlights(
-            afterFirst,
-            OverviewQuote("金句一", 10.0),
-            nowMillis = 2000L
-        )
-        assertFalse(addedDup)
-        assertEquals(1, afterDup.size)
     }
 
     @Test
-    fun obsidianUriNormalAndLongClipboardFallbackAndLongFileProviderExport() {
-        // Normal URI with vault & folder
-        val withFolder = NoteTemplateRenderer.buildObsidianUri(
-            vault = "My Vault",
-            folder = "/Videos/BiliScript/",
-            fileName = "2026-04-12-测试 笔记.md",
-            content = "# Hello World"
-        )
-        assertFalse(withFolder.usedClipboardFallback)
-        assertTrue(withFolder.uri.startsWith("obsidian://new?"))
-        assertTrue(withFolder.uri.contains("vault=My%20Vault"))
-        assertTrue(withFolder.uri.contains("file=Videos%2FBiliScript%2F2026-04-12-"))
-        assertTrue(withFolder.uri.contains("content=%23%20Hello%20World"))
-        assertFalse("Must use %20 instead of + for spaces", withFolder.uri.contains("Hello+World"))
-
-        // Without folder -> uses name=<base>
-        val withoutFolder = NoteTemplateRenderer.buildObsidianUri(
-            vault = "",
-            folder = "",
-            fileName = "SimpleNote.md",
-            content = "Body"
-        )
-        assertFalse(withoutFolder.usedClipboardFallback)
-        assertTrue(withoutFolder.uri.contains("name=SimpleNote"))
-        assertFalse(withoutFolder.uri.contains("file="))
-        assertFalse(withoutFolder.uri.contains("vault="))
-
-        // Long content exceeds maxUriLength -> switches to clipboard=true
-        val longContent = buildString {
-            repeat(500) { idx ->
-                append("- [0:12](https://www.bilibili.com/video/BV1test23901/?t=12) 长笔记条目 #$idx 用于验证超长笔记降级剪贴板策略与无截断文件导出。\n")
-            }
-        }
-        assertTrue(longContent.length > DEFAULT_OBSIDIAN_MAX_URI_LENGTH)
-        val fallback = NoteTemplateRenderer.buildObsidianUri(
-            vault = "Study",
-            folder = "Bili",
-            fileName = "LongNote.md",
-            content = longContent,
-            maxUriLength = DEFAULT_OBSIDIAN_MAX_URI_LENGTH
-        )
-        assertTrue(fallback.usedClipboardFallback)
-        assertTrue(fallback.uri.contains("clipboard=true"))
-        assertFalse(fallback.uri.contains("content="))
-        assertTrue(fallback.uri.length < 300)
-
+    fun longNoteFileProviderExportPreservesContent() {
+        val veryLongNote = "长笔记条目\n".repeat(20_000)
         // Long note FileProvider export writes full text without Binder TransactionTooLargeException risk
-        val veryLongNote = longContent.repeat(3)
         assertTrue("Expected > 100k chars, got ${veryLongNote.length}", veryLongNote.length > 100_000)
         val exportedFile = ArtifactExporter.writeTempExportFile(
             context = context,
@@ -347,10 +242,9 @@ class OverviewAndNotesExportTest {
     }
 
     @Test
-    fun overviewPanelRendersStructuredSectionsInlineMathQuoteSaveJumpAndRefresh() {
+    fun overviewPanelRendersStructuredSectionsInlineMathJumpAndRefresh() {
         var jumpedSeconds: Double? = null
         var refreshCount by mutableIntStateOf(0)
-        var savedHighlights by mutableStateOf<List<HighlightItem>>(emptyList())
         val overview = sampleOverview()
 
         composeRule.setContent {
@@ -364,12 +258,7 @@ class OverviewAndNotesExportTest {
                         onForceRefresh = { refreshCount++ },
                         onCancelTask = {},
                         onJumpToBilibili = { jumpedSeconds = it },
-                        highlights = savedHighlights,
-                        onSaveQuoteToNotes = { quote ->
-                            val (next, added) = NoteTemplateRenderer.appendOverviewQuoteToHighlights(savedHighlights, quote)
-                            savedHighlights = next
-                            added
-                        }
+                        modifier = Modifier.verticalScroll(rememberScrollState())
                     )
                 }
             }
@@ -384,42 +273,23 @@ class OverviewAndNotesExportTest {
         }
 
         // Chapter 44dp+ timestamp pill triggers jump
-        composeRule.onNodeWithTag("reader_overview_panel")
-            .performScrollToNode(hasTestTag("reader_overview_chapter_jump_0"))
-        composeRule.onNodeWithTag("reader_overview_chapter_jump_0")
+        composeRule.onNodeWithTag("reader_overview_chapter_jump_0").performScrollTo()
             .assertIsDisplayed()
             .assertHeightIsAtLeast(44.dp)
             .assertWidthIsAtLeast(44.dp)
             .performClick()
         assertEquals(12.0, jumpedSeconds ?: -1.0, 0.01)
 
-        // Quote save-to-notes saves overview highlight and updates label
-        composeRule.onNodeWithTag("reader_overview_panel")
-            .performScrollToNode(hasTestTag("reader_overview_quote_save_0"))
-        composeRule.onNodeWithTag("reader_overview_quote_save_0")
-            .assertIsDisplayed()
-            .assertHeightIsAtLeast(44.dp)
-            .performClick()
-        composeRule.waitForIdle()
-        assertEquals(1, savedHighlights.size)
-        assertEquals("overview", savedHighlights[0].source)
-        assertEquals(65.0, savedHighlights[0].from ?: -1.0, 0.01)
-        composeRule.onNodeWithText("已存入笔记").assertIsDisplayed()
-
         // Community supplement renders
-        composeRule.onNodeWithTag("reader_overview_panel")
-            .performScrollToNode(hasTestTag("reader_overview_community_section"))
-        composeRule.onNodeWithTag("reader_overview_community_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_overview_community_section").performScrollTo().assertIsDisplayed()
 
         // Force refresh triggers callback
-        composeRule.onNodeWithTag("reader_overview_panel")
-            .performScrollToNode(hasTestTag("reader_overview_refresh"))
-        composeRule.onNodeWithTag("reader_overview_refresh").performClick()
+        composeRule.onNodeWithTag("reader_overview_refresh").performScrollTo().performClick()
         assertEquals(1, refreshCount)
     }
 
     @Test
-    fun overviewPanelHandlesStreamingCancelCostGuardMissingAiKeyAndSubmoduleToggles() {
+    fun overviewPanelHandlesStreamingCancelCostGuardMissingAiKey() {
         // Provider configuration helpers
         assertFalse(isAiProviderConfigured(emptyList(), MobileSettings(defaultModel = "openai")))
         assertFalse(
@@ -448,9 +318,6 @@ class OverviewAndNotesExportTest {
         var chainingAsr by mutableStateOf(false)
         var costGuard by mutableStateOf<String?>(null)
         var aiConfigured by mutableStateOf(true)
-        var summaryEnabled by mutableStateOf(true)
-        var chaptersEnabled by mutableStateOf(true)
-        var quotesEnabled by mutableStateOf(true)
         var cancelledId: String? = null
         var cancelledAsrChainCount = 0
         var confirmedCostCount = 0
@@ -468,9 +335,7 @@ class OverviewAndNotesExportTest {
                         errorMessage = null,
                         costGuardMessage = costGuard,
                         aiProviderConfigured = aiConfigured,
-                        overviewAiSummary = summaryEnabled,
-                        overviewAiChapters = chaptersEnabled,
-                        overviewAiQuotes = quotesEnabled,
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
                         onGenerateOverview = {},
                         onConfirmCostGuard = {
                             confirmedCostCount++
@@ -530,30 +395,19 @@ class OverviewAndNotesExportTest {
             .assertHeightIsAtLeast(44.dp)
             .performClick()
         assertEquals(1, openAiSettingsCount)
-
-        // All submodules disabled shows explicit guidance
-        composeRule.runOnUiThread {
-            aiConfigured = true
-            summaryEnabled = false
-            chaptersEnabled = false
-            quotesEnabled = false
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("reader_overview_submodules_disabled").assertIsDisplayed()
     }
 
     @Test
-    fun notesPanelSupportsLiveEditPreviewHighlightsExportAndConditionalObsidian() {
+    fun notesPanelSupportsLiveEditPreviewHighlightsAndExport() {
         val clip = sampleClip()
         val overview = sampleOverview()
         var draft by mutableStateOf("初始笔记：理解 \$\\alpha + \\beta\$")
         var highlights by mutableStateOf(
             listOf(
                 HighlightItem(id = "sub-1", text = "字幕关键摘录", from = 12.0, source = "subtitle", createdAt = 1L),
-                HighlightItem(id = "ov-1", text = "概览精选金句", from = 65.0, source = "overview", createdAt = 2L)
+                HighlightItem(id = "ov-1", text = "总结摘录", from = 65.0, source = "overview", createdAt = 2L)
             )
         )
-        var obsidianInstalled by mutableStateOf(false)
         var showNotes by mutableStateOf(true)
         var fullSheetRequested = 0
         var saveCount = 0
@@ -562,7 +416,6 @@ class OverviewAndNotesExportTest {
         var copiedMarkdown: String? = null
         var sharedFile: File? = null
         var sharedIntent: Intent? = null
-        var openedObsidian: ObsidianUriResult? = null
 
         composeRule.setContent {
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
@@ -572,11 +425,6 @@ class OverviewAndNotesExportTest {
                             clip = clip,
                             overview = overview,
                             cues = clip.subtitleBody,
-                            settings = MobileSettings(
-                                obsidianVaultName = "Knowledge",
-                                obsidianFolder = "Videos",
-                                noteIncludeDateInFilename = true
-                            ),
                             noteDraft = draft,
                             onNoteDraftChange = { draft = it },
                             saving = false,
@@ -587,14 +435,10 @@ class OverviewAndNotesExportTest {
                             onDeleteHighlight = { id -> highlights = highlights.filterNot { it.id == id } },
                             onJumpToBilibili = { jumpedSeconds = it },
                             onRequestFullSheet = { fullSheetRequested++ },
-                            obsidianInstalledOverride = obsidianInstalled,
                             onCopyMarkdownOverride = { copiedMarkdown = it },
                             onShareExportOverride = { intent, file, _ ->
                                 sharedIntent = intent
                                 sharedFile = file
-                            },
-                            onOpenObsidianOverride = { uriResult, _ ->
-                                openedObsidian = uriResult
                             }
                         )
                     }
@@ -615,14 +459,10 @@ class OverviewAndNotesExportTest {
         composeRule.onNodeWithTag("reader_notes_preview").assertIsDisplayed()
         composeRule.onNodeWithText("α + β", substring = true).assertIsDisplayed()
 
-        // Obsidian hidden when not installed
         composeRule.onNodeWithTag("reader_notes_panel")
             .performScrollToNode(hasTestTag("reader_notes_export_bar"))
         composeRule.onNodeWithTag("reader_notes_export_copy").assertIsDisplayed().assertHeightIsAtLeast(44.dp)
         composeRule.onNodeWithTag("reader_notes_export_share").assertIsDisplayed()
-        composeRule.onNodeWithTag("reader_notes_export_downloads").assertIsDisplayed()
-        composeRule.onNodeWithTag("reader_notes_export_save_as").assertIsDisplayed()
-        composeRule.onNodeWithTag("reader_notes_export_obsidian").assertDoesNotExist()
 
         // Copy action renders full Markdown template with linkified timestamps
         composeRule.onNodeWithTag("reader_notes_export_copy").performClick()
@@ -641,35 +481,6 @@ class OverviewAndNotesExportTest {
         } finally {
             sharedFile?.delete()
         }
-
-        // Enable Obsidian -> button appears & triggers URI builder (and long-note clipboard fallback)
-        composeRule.runOnUiThread { obsidianInstalled = true }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("reader_notes_export_obsidian")
-            .assertIsDisplayed()
-            .assertHeightIsAtLeast(44.dp)
-            .performClick()
-        composeRule.waitForIdle()
-        assertNotNull(openedObsidian)
-        assertFalse(openedObsidian!!.usedClipboardFallback)
-        assertTrue(openedObsidian!!.uri.startsWith("obsidian://new?vault=Knowledge&file=Videos%2F"))
-
-        // Long draft exceeds Obsidian URI limit -> copies full Markdown to clipboard and passes clipboard=true
-        composeRule.runOnUiThread {
-            copiedMarkdown = null
-            openedObsidian = null
-            draft = "超长复习笔记段落。".repeat(700)
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("reader_notes_panel")
-            .performScrollToNode(hasTestTag("reader_notes_export_obsidian"))
-        composeRule.onNodeWithTag("reader_notes_export_obsidian").performClick()
-        composeRule.waitForIdle()
-        assertNotNull(openedObsidian)
-        assertTrue(openedObsidian!!.usedClipboardFallback)
-        assertTrue(openedObsidian!!.uri.contains("clipboard=true"))
-        assertNotNull("Long note fallback must copy full Markdown to clipboard first", copiedMarkdown)
-        assertTrue(copiedMarkdown!!.length > 6000)
 
         // Highlights manager: jump pill (44dp+) and single-tap delete
         composeRule.onNodeWithTag("reader_notes_panel")

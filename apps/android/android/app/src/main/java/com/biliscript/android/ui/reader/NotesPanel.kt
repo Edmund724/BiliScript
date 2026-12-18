@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,11 +29,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Launch
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.SaveAs
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -71,10 +67,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.export.NoteTemplateRenderer
-import com.biliscript.android.export.ObsidianUriResult
 import com.biliscript.android.export.RenderedNoteExport
 import com.biliscript.android.model.HighlightItem
-import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
@@ -120,14 +114,9 @@ internal fun NotesPanel(
     clip: VideoClip? = null,
     overview: OverviewAnalysisModel? = null,
     cues: List<SubtitleCue> = clip?.subtitleBody.orEmpty(),
-    secondaryCues: List<SubtitleCue> = emptyList(),
-    settings: MobileSettings = MobileSettings(),
     onFlushDraft: (() -> Unit)? = null,
-    obsidianInstalledOverride: Boolean? = null,
     onCopyMarkdownOverride: ((String) -> Unit)? = null,
     onShareExportOverride: ((Intent, File, String) -> Unit)? = null,
-    onSaveToDownloadsOverride: ((String, String) -> Result<String>)? = null,
-    onOpenObsidianOverride: ((ObsidianUriResult, String) -> Unit)? = null,
     topOverlayPadding: Dp = 0.dp,
     listState: LazyListState = rememberLazyListState()
 ) {
@@ -140,9 +129,7 @@ internal fun NotesPanel(
 
     var editorMode by rememberSaveable { mutableStateOf(NOTES_MODE_EDIT) }
     var exportFeedback by remember { mutableStateOf<Pair<String, BiliStatusTone>?>(null) }
-    var exportingAction by remember { mutableStateOf<String?>(null) }
-    val exporting = exportingAction != null
-    var pendingSafMarkdown by remember { mutableStateOf<String?>(null) }
+    var exporting by remember { mutableStateOf(false) }
 
     val latestFlush by rememberUpdatedState(onFlushDraft)
     DisposableEffect(Unit) {
@@ -158,10 +145,6 @@ internal fun NotesPanel(
         }
     }
 
-    val isObsidianAvailable = remember(context, obsidianInstalledOverride) {
-        obsidianInstalledOverride ?: NoteTemplateRenderer.isObsidianInstalled(context)
-    }
-
     fun buildRenderedExport(): RenderedNoteExport {
         val effectiveClip = clip ?: VideoClip(
             clipKey = "draft",
@@ -173,9 +156,7 @@ internal fun NotesPanel(
             overview = overview,
             noteDraft = noteDraft,
             highlights = highlights,
-            cues = cues,
-            secondaryCues = secondaryCues,
-            settings = settings
+            cues = cues
         )
     }
 
@@ -186,27 +167,6 @@ internal fun NotesPanel(
         }
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
-    }
-
-    val createDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ArtifactExporter.CreateDocumentWithMimeContract
-    ) { uri: Uri? ->
-        val markdown = pendingSafMarkdown
-        pendingSafMarkdown = null
-        if (uri == null || markdown == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            exportingAction = "save_as"
-            val result = ArtifactExporter.writeToSafUri(context, uri) {
-                markdown.toByteArray(Charsets.UTF_8)
-            }
-            exportFeedback = result.fold(
-                onSuccess = { "已另存为 Markdown 文件" to BiliStatusTone.SUCCESS },
-                onFailure = { err ->
-                    (err.message?.takeIf { it.isNotBlank() } ?: "另存为失败，请重试。") to BiliStatusTone.DANGER
-                }
-            )
-            exportingAction = null
-        }
     }
 
     val sectionHeader = Modifier.padding(top = BiliScriptSpacing.section - BiliScriptSpacing.item)
@@ -386,12 +346,12 @@ internal fun NotesPanel(
                         label = "分享",
                         icon = Icons.Outlined.Share,
                         busy = exporting,
-                        showSpinner = exportingAction == "share",
+                        showSpinner = exporting,
                         onClick = {
                             onSaveNow()
                             val rendered = buildRenderedExport()
                             scope.launch {
-                                exportingAction = "share"
+                                exporting = true
                                 val result = ArtifactExporter.shareTempFile(
                                     context = context,
                                     fileName = rendered.fileName,
@@ -408,109 +368,11 @@ internal fun NotesPanel(
                                         (err.message?.takeIf { it.isNotBlank() } ?: "分享失败，请重试。") to BiliStatusTone.DANGER
                                     }
                                 )
-                                exportingAction = null
+                                exporting = false
                             }
                         },
                         modifier = Modifier.testTag("reader_notes_export_share")
                     )
-                    NotesExportActionChip(
-                        label = "存入下载",
-                        icon = Icons.Outlined.Download,
-                        busy = exporting,
-                        showSpinner = exportingAction == "downloads",
-                        onClick = {
-                            onSaveNow()
-                            val rendered = buildRenderedExport()
-                            scope.launch {
-                                exportingAction = "downloads"
-                                val result = if (onSaveToDownloadsOverride != null) {
-                                    onSaveToDownloadsOverride(rendered.fileName, rendered.markdown)
-                                } else {
-                                    ArtifactExporter.saveToDownloads(
-                                        context = context,
-                                        fileName = rendered.fileName,
-                                        mimeType = MARKDOWN_MIME_TYPE,
-                                        bytesProvider = { rendered.markdown.toByteArray(Charsets.UTF_8) }
-                                    ).map { "已存入 下载/BiliScript/${rendered.fileName}" }
-                                }
-                                exportFeedback = result.fold(
-                                    onSuccess = { msg -> msg to BiliStatusTone.SUCCESS },
-                                    onFailure = { err ->
-                                        (err.message?.takeIf { it.isNotBlank() } ?: "存入下载失败，请重试。") to BiliStatusTone.DANGER
-                                    }
-                                )
-                                exportingAction = null
-                            }
-                        },
-                        modifier = Modifier.testTag("reader_notes_export_downloads")
-                    )
-                    NotesExportActionChip(
-                        label = "另存为",
-                        icon = Icons.Outlined.SaveAs,
-                        busy = exporting,
-                        showSpinner = exportingAction == "save_as",
-                        onClick = {
-                            onSaveNow()
-                            val rendered = buildRenderedExport()
-                            pendingSafMarkdown = rendered.markdown
-                            ArtifactExporter.launchSafCreateDocument(
-                                launcher = createDocumentLauncher,
-                                fileName = rendered.fileName,
-                                mimeType = MARKDOWN_MIME_TYPE
-                            ).onFailure { err ->
-                                pendingSafMarkdown = null
-                                exportFeedback = (err.message ?: "当前环境无法打开系统文件选择器") to BiliStatusTone.DANGER
-                            }
-                        },
-                        modifier = Modifier.testTag("reader_notes_export_save_as")
-                    )
-                    if (isObsidianAvailable) {
-                        NotesExportActionChip(
-                            label = "Obsidian",
-                            icon = Icons.AutoMirrored.Outlined.Launch,
-                            busy = exporting,
-                            accent = true,
-                            onClick = {
-                                onSaveNow()
-                                val rendered = buildRenderedExport()
-                                val uriResult = NoteTemplateRenderer.buildObsidianUri(
-                                    vault = settings.obsidianVaultName,
-                                    folder = settings.obsidianFolder,
-                                    fileName = rendered.fileName,
-                                    content = rendered.markdown
-                                )
-                                if (uriResult.usedClipboardFallback) {
-                                    copyToClipboard(rendered.fileName, rendered.markdown)
-                                }
-                                if (onOpenObsidianOverride != null) {
-                                    onOpenObsidianOverride(uriResult, rendered.markdown)
-                                    exportFeedback = if (uriResult.usedClipboardFallback) {
-                                        "笔记较长，已复制全文并打开 Obsidian" to BiliStatusTone.ACCENT
-                                    } else {
-                                        "正在打开 Obsidian" to BiliStatusTone.SUCCESS
-                                    }
-                                } else {
-                                    val launchResult = runCatching {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriResult.uri))
-                                        ArtifactExporter.launchIntentSafely(context, intent)
-                                    }
-                                    exportFeedback = launchResult.fold(
-                                        onSuccess = {
-                                            if (uriResult.usedClipboardFallback) {
-                                                "笔记较长，已复制全文并打开 Obsidian" to BiliStatusTone.ACCENT
-                                            } else {
-                                                "正在打开 Obsidian" to BiliStatusTone.SUCCESS
-                                            }
-                                        },
-                                        onFailure = {
-                                            "无法唤起 Obsidian，请确认应用已安装。" to BiliStatusTone.DANGER
-                                        }
-                                    )
-                                }
-                            },
-                            modifier = Modifier.testTag("reader_notes_export_obsidian")
-                        )
-                    }
                 }
             }
         }
@@ -575,7 +437,7 @@ internal fun NotesPanel(
                             )
                         }
                         Text(
-                            text = if (highlight.source == "overview") "概览金句" else "字幕摘录",
+                            text = if (highlight.source == "overview") "总结摘录" else "字幕摘录",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textFaint,
                             modifier = Modifier.weight(1f)

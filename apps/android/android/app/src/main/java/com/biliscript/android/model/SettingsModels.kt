@@ -44,60 +44,6 @@ internal enum class ProviderFamily(val wireValue: String) {
 }
 
 @Immutable
-internal data class SlashSkillItem(
-    val id: String,
-    val command: String,
-    val name: String,
-    val description: String = "",
-    val template: String,
-    val enabled: Boolean = true
-) {
-    fun toJson(): JSONObject = JSONObject()
-        .put("id", id)
-        .put("command", command)
-        .put("name", name)
-        .put("description", description)
-        .put("template", template)
-        .put("enabled", enabled)
-
-    companion object {
-        fun fromJson(json: JSONObject): SlashSkillItem? {
-            val rawCommand = json.optStringOrDefault("command", json.optStringOrDefault("trigger", ""))
-                .trim()
-                .trimStart('/')
-                .lowercase()
-            val template = json.optStringOrDefault("template", json.optStringOrDefault("prompt", ""))
-                .replace("\r\n", "\n")
-                .replace("\r", "\n")
-                .trim()
-            if (rawCommand.isEmpty() || template.isEmpty()) return null
-            val id = json.optStringOrDefault("id", "").trim().ifEmpty { "custom:$rawCommand" }
-            val name = json.optStringOrDefault("name", "").trim().ifEmpty { "/$rawCommand" }
-            val description = json.optStringOrDefault("description", "").trim()
-            val enabled = json.optBooleanOrDefault("enabled", true)
-            return SlashSkillItem(
-                id = id,
-                command = rawCommand,
-                name = name,
-                description = description,
-                template = template,
-                enabled = enabled
-            )
-        }
-
-        fun listFromJsonArray(array: JSONArray?): List<SlashSkillItem> {
-            if (array == null) return emptyList()
-            val result = ArrayList<SlashSkillItem>(array.length())
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                fromJson(item)?.let(result::add)
-            }
-            return result
-        }
-    }
-}
-
-@Immutable
 internal data class MobileSettings(
     // Appearance & Typography
     val onboarded: Boolean = false,
@@ -112,35 +58,19 @@ internal data class MobileSettings(
     val aiThinkingLevel: String = "default",
     val chatThinkingLevel: String? = null,
     val autoGenerateOverview: Boolean = true,
-    val overviewAiSummary: Boolean = true,
-    val overviewAiChapters: Boolean = true,
-    val overviewAiQuotes: Boolean = true,
     val summaryIncludeComments: Boolean = false,
     val summaryIncludeDanmaku: Boolean = false,
-    val aiSystemPrompt: String = "",
     val enableCostGuard: Boolean = false,
-    val slashSkills: List<SlashSkillItem> = emptyList(),
     // Subtitles & ASR
     val subtitleTranslateProviderId: String = DEFAULT_TRANSLATE_PROVIDER_ID,
     val subtitleTranslateModel: String = DEFAULT_TRANSLATE_MODEL,
-    val subtitleTranslateGlossary: String = "",
     val readerBilingualTargetLang: String = "zh",
-    val subtitleSegmentationStrategy: String = "auto",
     val activeAsrProviderId: String = "",
     val asrLanguage: String = "auto",
-    val asrAutoFallback: String = "on-demand",
     val asrSiliconFlowPaidConfirmed: Boolean = false,
     val defaultSubtitleExportFormat: String = "srt",
-    // Notes & Export
-    val notePromptPreset: String = "general",
-    val noteCustomPrompt: String = "",
-    val noteExportTemplate: String = "",
-    val noteIncludeDateInFilename: Boolean = true,
-    val obsidianVaultName: String = "",
-    val obsidianFolder: String = "",
     // Storage & Search
     val webSearchEnabled: Boolean = true,
-    val webSearchMaxToolCalls: Int = 5,
     val allowPaidSearchProviders: Boolean = false,
     val activeSearchProviderId: String = "",
     val videoCacheMaxMb: Int = 150,
@@ -168,34 +98,17 @@ internal data class MobileSettings(
         putIfChanged("aiThinkingLevel", aiThinkingLevel, previous?.aiThinkingLevel)
         chatThinkingLevel?.let { putIfChanged("chatThinkingLevel", it, previous?.chatThinkingLevel) }
         putIfChanged("autoGenerateOverview", autoGenerateOverview, previous?.autoGenerateOverview)
-        putIfChanged("overviewAiSummary", overviewAiSummary, previous?.overviewAiSummary)
-        putIfChanged("overviewAiChapters", overviewAiChapters, previous?.overviewAiChapters)
-        putIfChanged("overviewAiQuotes", overviewAiQuotes, previous?.overviewAiQuotes)
         putIfChanged("summaryIncludeComments", summaryIncludeComments, previous?.summaryIncludeComments)
         putIfChanged("summaryIncludeDanmaku", summaryIncludeDanmaku, previous?.summaryIncludeDanmaku)
-        putIfChanged("aiSystemPrompt", aiSystemPrompt, previous?.aiSystemPrompt)
         putIfChanged("enableCostGuard", enableCostGuard, previous?.enableCostGuard)
-        putIfChanged("slashSkills", slashSkills, previous?.slashSkills) { list ->
-            JSONArray().apply { list.forEach { put(it.toJson()) } }
-        }
         putIfChanged("subtitleTranslateProviderId", subtitleTranslateProviderId, previous?.subtitleTranslateProviderId)
         putIfChanged("subtitleTranslateModel", subtitleTranslateModel, previous?.subtitleTranslateModel)
-        putIfChanged("subtitleTranslateGlossary", subtitleTranslateGlossary, previous?.subtitleTranslateGlossary)
         putIfChanged("readerBilingualTargetLang", readerBilingualTargetLang, previous?.readerBilingualTargetLang)
-        putIfChanged("subtitleSegmentationStrategy", subtitleSegmentationStrategy, previous?.subtitleSegmentationStrategy)
         putIfChanged("activeAsrProviderId", activeAsrProviderId, previous?.activeAsrProviderId)
         putIfChanged("asrLanguage", asrLanguage, previous?.asrLanguage)
-        putIfChanged("asrAutoFallback", asrAutoFallback, previous?.asrAutoFallback)
         putIfChanged("asrSiliconFlowPaidConfirmed", asrSiliconFlowPaidConfirmed, previous?.asrSiliconFlowPaidConfirmed)
         putIfChanged("defaultSubtitleExportFormat", defaultSubtitleExportFormat, previous?.defaultSubtitleExportFormat)
-        putIfChanged("notePromptPreset", notePromptPreset, previous?.notePromptPreset)
-        putIfChanged("noteCustomPrompt", noteCustomPrompt, previous?.noteCustomPrompt)
-        putIfChanged("noteExportTemplate", noteExportTemplate, previous?.noteExportTemplate)
-        putIfChanged("noteIncludeDateInFilename", noteIncludeDateInFilename, previous?.noteIncludeDateInFilename)
-        putIfChanged("obsidianVaultName", obsidianVaultName, previous?.obsidianVaultName)
-        putIfChanged("obsidianFolder", obsidianFolder, previous?.obsidianFolder)
         putIfChanged("webSearchEnabled", webSearchEnabled, previous?.webSearchEnabled)
-        putIfChanged("webSearchMaxToolCalls", webSearchMaxToolCalls, previous?.webSearchMaxToolCalls)
         putIfChanged("allowPaidSearchProviders", allowPaidSearchProviders, previous?.allowPaidSearchProviders)
         putIfChanged("activeSearchProviderId", activeSearchProviderId, previous?.activeSearchProviderId)
         putIfChanged("videoCacheMaxMb", videoCacheMaxMb, previous?.videoCacheMaxMb)
@@ -220,10 +133,7 @@ internal data class MobileSettings(
         private val VALID_CACHE_MB = setOf(50, 150, 300, 500, 1024)
         private val VALID_CHAT_HISTORY_MAX = setOf(0, 20, 50, 100, 200)
         private val VALID_THINKING_LEVELS = setOf("default", "off", "minimal", "low", "medium", "high", "xhigh", "max")
-        private val VALID_SEGMENTATION = setOf("auto", "rule", "stats", "off")
-        private val VALID_ASR_FALLBACK = setOf("always", "on-demand", "manual")
         private val VALID_ASR_LANG = setOf("auto", "zh", "en")
-        private val VALID_NOTE_PRESETS = setOf("general", "tutorial", "course", "opinion", "custom")
 
         fun fromJson(json: JSONObject): MobileSettings {
             val defaults = MobileSettings()
@@ -248,14 +158,9 @@ internal data class MobileSettings(
                     ?: defaults.aiThinkingLevel,
                 chatThinkingLevel = json.optNullableString("chatThinkingLevel")?.takeIf { it in VALID_THINKING_LEVELS },
                 autoGenerateOverview = json.optBooleanOrDefault("autoGenerateOverview", defaults.autoGenerateOverview),
-                overviewAiSummary = json.optBooleanOrDefault("overviewAiSummary", defaults.overviewAiSummary),
-                overviewAiChapters = json.optBooleanOrDefault("overviewAiChapters", defaults.overviewAiChapters),
-                overviewAiQuotes = json.optBooleanOrDefault("overviewAiQuotes", defaults.overviewAiQuotes),
                 summaryIncludeComments = json.optBooleanOrDefault("summaryIncludeComments", defaults.summaryIncludeComments),
                 summaryIncludeDanmaku = json.optBooleanOrDefault("summaryIncludeDanmaku", defaults.summaryIncludeDanmaku),
-                aiSystemPrompt = json.optStringOrDefault("aiSystemPrompt", defaults.aiSystemPrompt),
                 enableCostGuard = json.optBooleanOrDefault("enableCostGuard", defaults.enableCostGuard),
-                slashSkills = SlashSkillItem.listFromJsonArray(json.optJSONArray("slashSkills")),
                 subtitleTranslateProviderId = json.optStringOrDefault(
                     "subtitleTranslateProviderId",
                     defaults.subtitleTranslateProviderId
@@ -264,43 +169,20 @@ internal data class MobileSettings(
                     "subtitleTranslateModel",
                     defaults.subtitleTranslateModel
                 ),
-                subtitleTranslateGlossary = json.optStringOrDefault(
-                    "subtitleTranslateGlossary",
-                    defaults.subtitleTranslateGlossary
-                ),
                 readerBilingualTargetLang = json.optStringOrDefault(
                     "readerBilingualTargetLang",
                     defaults.readerBilingualTargetLang
                 ).ifBlank { defaults.readerBilingualTargetLang },
-                subtitleSegmentationStrategy = json.optNullableString("subtitleSegmentationStrategy")
-                    ?.takeIf { it in VALID_SEGMENTATION }
-                    ?: defaults.subtitleSegmentationStrategy,
                 activeAsrProviderId = json.optStringOrDefault("activeAsrProviderId", defaults.activeAsrProviderId),
                 asrLanguage = json.optNullableString("asrLanguage")
                     ?.takeIf { it in VALID_ASR_LANG }
                     ?: defaults.asrLanguage,
-                asrAutoFallback = json.optNullableString("asrAutoFallback")
-                    ?.takeIf { it in VALID_ASR_FALLBACK }
-                    ?: defaults.asrAutoFallback,
                 asrSiliconFlowPaidConfirmed = json.optBooleanOrDefault(
                     "asrSiliconFlowPaidConfirmed",
                     defaults.asrSiliconFlowPaidConfirmed
                 ),
                 defaultSubtitleExportFormat = normalizeExportFormat(rawFormat),
-                notePromptPreset = json.optNullableString("notePromptPreset")
-                    ?.takeIf { it in VALID_NOTE_PRESETS }
-                    ?: defaults.notePromptPreset,
-                noteCustomPrompt = json.optStringOrDefault("noteCustomPrompt", defaults.noteCustomPrompt),
-                noteExportTemplate = json.optStringOrDefault("noteExportTemplate", defaults.noteExportTemplate),
-                noteIncludeDateInFilename = json.optBooleanOrDefault(
-                    "noteIncludeDateInFilename",
-                    defaults.noteIncludeDateInFilename
-                ),
-                obsidianVaultName = json.optStringOrDefault("obsidianVaultName", defaults.obsidianVaultName),
-                obsidianFolder = json.optStringOrDefault("obsidianFolder", defaults.obsidianFolder),
                 webSearchEnabled = json.optBooleanOrDefault("webSearchEnabled", defaults.webSearchEnabled),
-                webSearchMaxToolCalls = json.optIntOrDefault("webSearchMaxToolCalls", defaults.webSearchMaxToolCalls)
-                    .coerceIn(1, 20),
                 allowPaidSearchProviders = json.optBooleanOrDefault(
                     "allowPaidSearchProviders",
                     defaults.allowPaidSearchProviders
