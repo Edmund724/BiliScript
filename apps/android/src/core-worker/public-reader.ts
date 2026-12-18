@@ -1,7 +1,7 @@
 import { createTranslationStore } from "./translation";
 import { createHistory } from "./history";
 import type { AiContext } from "@biliscript/core/ai/types";
-import { buildBiliJsonRequest, type JsonTransport } from "@biliscript/core/bilibili/gateway-core";
+import { BILI_DM_VIEW_URL, buildBiliJsonRequest, type JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
   fetchBiliTargetUnit,
@@ -15,6 +15,7 @@ import {
 import { avToBvid, buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { isCid } from "@biliscript/core/shared/brand";
+import { isRecord } from "@biliscript/core/shared/record";
 import { createDanmakuDigestCache } from "@biliscript/core/shared/danmaku-digest";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
@@ -76,13 +77,11 @@ function subtitleCache(storage: StoragePort, clipKey: string): SubtitleBodyCache
   };
 }
 
-function confirmsEmptyTracks(payload: unknown): boolean {
-  if (!payload || typeof payload !== "object" || !("data" in payload)) return false;
-  const { data } = payload;
-  if (!data || typeof data !== "object" || !("subtitle" in data)) return false;
-  const { subtitle } = data;
-  if (!subtitle || typeof subtitle !== "object" || !("subtitles" in subtitle)) return false;
-  return Array.isArray(subtitle.subtitles) && subtitle.subtitles.length === 0;
+function subtitleListState(payload: unknown) {
+  if (!isRecord(payload) || payload.code !== 0) return "error";
+  const subtitle = isRecord(payload.data) ? payload.data.subtitle : null;
+  const tracks = isRecord(subtitle) ? subtitle.subtitles : null;
+  return Array.isArray(tracks) && tracks.length === 0 ? "empty" : "unconfirmed";
 }
 
 function isReaderSubtitles(value: unknown): value is ReaderSubtitles {
@@ -275,17 +274,20 @@ export function createPublicReader(
     const url = buildCanonicalVideoUrl(storageBvid, pageIndex, "bilibili");
     const transport = videoTransport(http, url);
     const clipKey = buildBilingualVideoKey("bilibili", storageBvid, cid);
-    let emptyTracks = false;
+    let anonymousLookup = false;
+    let lastResponse: unknown;
     const bundle = await fetchSubtitleBundle(async request => {
       const targetUrl =
         signWbiUrl && request.includes("/x/player/wbi/")
           ? await signWbiUrl(request).catch(() => request)
           : request;
-      const payload = await transport(targetUrl);
-      emptyTracks = confirmsEmptyTracks(payload);
-      return payload;
+      anonymousLookup = request.startsWith(`${BILI_DM_VIEW_URL}?`);
+      lastResponse = undefined;
+      lastResponse = await transport(targetUrl);
+      return lastResponse;
     }, unit.subtitleBundleParams).catch(() => null);
     const tracks = bundle?.tracks ?? null;
+    const listState = subtitleListState(lastResponse);
     const clip: AiContext = {
       site: "bilibili",
       bvid: storageBvid,
@@ -314,8 +316,9 @@ export function createPublicReader(
       }),
       subtitleOptions: (tracks ?? []).map(track => ({ ...track, subtitleUrl: "" })),
       subtitleBody: [],
-      subtitleFetchState: bundle ? "empty" : "error",
-      noSubtitleReason: tracks?.length === 0 ? resolveBiliSubtitleAccessBlocker(meta, bundle) : null
+      subtitleFetchState: bundle && listState !== "error" ? "empty" : "error",
+      noSubtitleReason: unit.isPreview && !tracks?.length ? "bili-preview-only" :
+        tracks?.length === 0 ? resolveBiliSubtitleAccessBlocker(meta, bundle) : null
     };
     const source = { clipKey, unit, tracks, transport };
     if (tracks?.length) {
@@ -330,7 +333,9 @@ export function createPublicReader(
       const cached = await readAsr(storage, source);
       if (cached) Object.assign(clip, asrFields(cached));
     }
-    return { source, clip, emptyTracks };
+    const canTranscribe = !clip.noSubtitleReason || (anonymousLookup && clip.noSubtitleReason === "bili-login-required");
+    const asrEligible = !unit.isPreview && canTranscribe && listState === "empty" && clip.subtitleFetchState === "empty";
+    return { source, clip, asrEligible };
   }
 
   async function readForShare(input: string) {
@@ -340,7 +345,7 @@ export function createPublicReader(
   }
 
   async function open(input: string) {
-    const { source, clip, emptyTracks } = await readVideo(input);
+    const { source, clip, asrEligible } = await readVideo(input);
     const { unit, clipKey } = source;
     const { meta, storageBvid } = unit;
     active = source;
@@ -358,7 +363,6 @@ export function createPublicReader(
       clip.danmakuDigest = cachedDanmaku;
       clip.danmakuStatus = "present";
     }
-    const asrEligible = emptyTracks && !unit.isPreview && !clip.noSubtitleReason && clip.subtitleFetchState === "empty";
     return { clipKey, clip, asrEligible, pages, secondary, ...await history.record(clipKey, clip) };
   }
 

@@ -181,6 +181,31 @@ class OnboardingHomeAndLibraryTest {
     }
 
     @Test
+    fun anonymousVideoWithoutPublicCaptionsOffersLoginAndAsrSettings() {
+        val server = PublicVideoServer().apply {
+            anonymousResponse = """{"code":0,"data":{"subtitle":{"subtitles":[]}}}"""
+        }
+        withIsolatedStore(http = NativeHttp(server.client)) { store, _ ->
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            composeRule.onNodeWithTag("home_video_input").performTextInput("https://www.bilibili.com/video/BV1mAam6tEL8?p=2")
+            composeRule.onNodeWithTag("home_open_button").performClick()
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithTag("reader_subtitle_login_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("reader_subtitle_login_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("subtitle_asr_start_button").assertDoesNotExist()
+            composeRule.onNodeWithText("ASR Key", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText("设置语音转写").performClick()
+            composeRule.onNodeWithTag("settings_panel_voice_search").assertIsDisplayed()
+            assertEquals(0, server.unexpectedReads.get())
+        }
+    }
+
+    @Test
     fun companionTabInputHistoryFilterDeleteAndEmptyStatesWork() {
         withIsolatedStore { _, _ ->
             val sampleItems = listOf(

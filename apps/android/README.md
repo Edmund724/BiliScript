@@ -137,7 +137,7 @@ pnpm --dir apps/android test:instrument -- --install --classes 'ReaderHostTest#p
 
 短链解析只跟随 `b23.tv` 和 `bili2233.cn` 之间的 HTTPS 跳转。收到官方视频地址后，核心直接读取公开元信息接口，无需下载网页。普通 HTTP 请求仍按网络端口规则处理重定向。
 
-普通投稿未登录且播放器未返回可用字幕时，核心使用当前分 P 的 `aid` 和 `cid` 向 `/x/v2/dm/view` 补查一次。补查和对应的字幕正文请求不带 Cookie。播放器章节保留，补查未取得字幕时仍提示登录。充电受限、试看、番剧和课堂内容跳过补查。
+普通投稿未登录且播放器未返回可用字幕时，核心使用当前分 P 的 `aid` 和 `cid` 向 `/x/v2/dm/view` 补查一次。补查和对应的字幕正文请求不带 Cookie，保留播放器章节。补查明确返回空字幕列表时，可以登录后重新获取字幕，也可以手动转写。补查失败时可以重试，响应缺少字幕列表时只提示登录。充电受限、试看、番剧和课堂内容跳过补查。
 
 ### 前台服务与通知
 
@@ -176,6 +176,6 @@ try {
 - `state` 保存当前视频快照，`events` 分发事件。`subscribe` 先提供匹配的已有快照，再按 `clipKey` 接收更新。`ReaderEvent.json` 对齐[核心任务与事件契约](src/core-worker/host-contracts.ts)。
 - `dispatch("loadSubtitles", args)` 接收 JSON 数组 `[clipKey, trackId?]`，返回序列化的 `ReaderSubtitles`。轨道下载地址留在 worker 内。原生模块通过 `register` 注册命令，通过 `publish` 发布增量事件。只有 `open` 可以设置当前视频快照。
 - `snapshot.clip.subtitleFetchState` 为 `ready` 时可读取 `subtitleBody`。空轨为 `empty`，需要登录时 `noSubtitleReason` 为 `bili-login-required`。请求失败为 `error`，保留已有元信息和可解析的简介章节。
-- 字幕接口明确返回空列表、视频可完整访问且没有缓存成稿时，调用 `dispatch("startTask", args)` 启动云端转写。参数形如 `[{"kind":"asr","clipKey":"…","requestId":"…","providerId":"…","language":"zh"}]`。`providerId` 和 `language` 可省略，默认读取当前配置。
+- `snapshot.asrEligible` 表示可手动转写，匿名补查明确返回空列表时可与 `bili-login-required` 同时出现。未配置平台或缺少密钥时，字幕页提供设置入口。用户手动启动后，调用 `dispatch("startTask", args)` 获取音轨并转写，拒绝试看音轨。参数形如 `[{"kind":"asr","clipKey":"…","requestId":"…","providerId":"…","language":"zh"}]`。`providerId` 和 `language` 可省略，默认读取当前配置。
 - `snapshot.activeTasks` 列出进行中的任务。`progress` 事件的 `preview.islands` 提供已转写的字幕片段。`asr-ready` 表示成稿已保存，可调用 `loadSubtitles(clipKey, "asr")` 重读。调用 `dispatch("cancelTask", args)` 时传入 `[{"clipKey":"…","requestId":"…"}]`，两个标识都匹配才能取消。取消和失败分别发送 `cancelled` 和 `failed`。
 - 同一阅读页重试语音转写时，仅清除上一次转写错误。其他任务当前显示的错误会保留，即使提示文字相同。旧请求迟到的失败事件按 `requestId` 过滤。

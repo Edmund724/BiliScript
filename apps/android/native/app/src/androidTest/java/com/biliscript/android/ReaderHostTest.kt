@@ -41,6 +41,7 @@ private const val PRIMARY_KEY = "bilibili|$VIDEO|101"
 private const val ANONYMOUS_PATH = "/bfs/ai_subtitle/prod/461041234567890abcdef1234567890abcdef"
 
 internal class PublicVideoServer {
+    var anonymousResponse = """{"code":0,"data":{}}"""
     val chineseReads = AtomicInteger()
     val translationReads = AtomicInteger()
     val unexpectedReads = AtomicInteger()
@@ -151,7 +152,7 @@ internal class PublicVideoServer {
                 {"code":0,"data":{"subtitle":{"subtitles":[{"id_str":"91","lan":"ai-zh","lan_doc":"中文（自动生成）",
                     "subtitle_url":"http://aisubtitle.hdslb.com$ANONYMOUS_PATH?private=fixture"}]}}}
             """)
-        } else json("""{"code":0,"data":{}}""")
+        } else json(anonymousResponse)
         else -> reply(404)
     }
 }
@@ -420,9 +421,24 @@ class ReaderHostTest {
         assertEquals("第二段", clip.getString("pageTitle"))
         assertEquals("empty", clip.getString("subtitleFetchState"))
         assertEquals("bili-login-required", clip.getString("noSubtitleReason"))
+        assertFalse(event.snapshot().getBoolean("asrEligible"))
         assertEquals(0, clip.getJSONArray("subtitleBody").length())
         assertEquals(0, clip.getJSONArray("chapters").length())
         assertTrue(runCatching { loadSubtitles(PRIMARY_KEY) }.isFailure)
+    }
+
+    @Test
+    fun anonymousSubtitleFailureAllowsRetryWithoutOfferingTranscription() = exercise {
+        server.anonymousResponse = """{"code":-1,"data":{"subtitle":{"subtitles":[]}}}"""
+        val failed = open("https://bili2233.cn/demo")
+        assertEquals("error", failed.clip().getString("subtitleFetchState"))
+        assertFalse(failed.snapshot().getBoolean("asrEligible"))
+
+        server.anonymousResponse = """{"code":0,"data":{"subtitle":{"subtitles":[]}}}"""
+        val retried = open("https://bili2233.cn/demo")
+        assertEquals("empty", retried.clip().getString("subtitleFetchState"))
+        assertEquals("bili-login-required", retried.clip().getString("noSubtitleReason"))
+        assertTrue(retried.snapshot().getBoolean("asrEligible"))
     }
 
     @Test

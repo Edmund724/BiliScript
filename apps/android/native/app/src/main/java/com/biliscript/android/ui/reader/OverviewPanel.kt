@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.biliscript.android.ui.settings.SettingsSection
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -81,6 +82,8 @@ internal fun OverviewPanel(
     aiProviderConfigured: Boolean = true,
     hasSubtitles: Boolean = true,
     asrEligible: Boolean = false,
+    asrSetup: AsrSetup? = null,
+    onOpenAsrSettings: (SettingsSection) -> Unit = {},
     summaryIncludeComments: Boolean = false,
     summaryIncludeDanmaku: Boolean = false,
     onForceRefresh: () -> Unit = onGenerateOverview,
@@ -139,6 +142,11 @@ internal fun OverviewPanel(
             return@Column
         }
 
+        if (overview == null && !hasSubtitles && asrEligible && asrSetup != null && activeAsrTask == null) {
+            AsrSetupPrompt(asrSetup, onOpenAsrSettings)
+            return@Column
+        }
+
         if (missingAiConfig) {
             Column(
                 modifier = Modifier.fillMaxWidth().testTag("reader_overview_missing_ai_config"),
@@ -168,7 +176,7 @@ internal fun OverviewPanel(
         if (overview == null) {
             if (missingAiConfig || !costGuardMessage.isNullOrBlank()) return@Column
             val description = when {
-                !hasSubtitles && asrEligible -> "视频没有字幕，需要先用语音服务转写，可能产生费用。"
+                !hasSubtitles && asrEligible -> "没有可用字幕。转写会将音频发送给所选平台，可能产生费用。"
                 !hasSubtitles -> "暂时无法获取字幕，请在「字幕」页查看原因。"
                 summaryIncludeComments && summaryIncludeDanmaku -> "总结将参考字幕、热门评论和弹幕。"
                 summaryIncludeComments -> "总结将参考字幕和热门评论。"

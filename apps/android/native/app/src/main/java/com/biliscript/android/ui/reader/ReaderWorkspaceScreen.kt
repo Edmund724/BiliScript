@@ -90,10 +90,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.biliscript.android.ui.chat.ChatDrafts
 import com.biliscript.android.VideoOpening
+import com.biliscript.android.model.AuthAccountState
+import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.openPlayer
 import com.biliscript.android.playbackUri
@@ -107,6 +112,7 @@ import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.findActivity
 import com.biliscript.android.ui.richmedia.RichMediaSandboxEngine
+import com.biliscript.android.ui.settings.SettingsSection
 import com.biliscript.android.ui.share.CompanionInlineHandleWidth
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -151,6 +157,28 @@ internal fun snapshotMatchesTarget(
     if (page != snapshot.clip.pageIndex) return false
     return (snapshot.clip.aid > 0L && normalized.equals("av${snapshot.clip.aid}", ignoreCase = true)) ||
         (snapshot.clip.bvid.isNotBlank() && normalized.contains(snapshot.clip.bvid, ignoreCase = true))
+}
+
+@Composable
+private fun rememberAsrSetup(store: ReaderStore, providerId: String): AsrSetup? {
+    if (providerId.isBlank()) return AsrSetup.PLATFORM
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var setup by remember(store, providerId) { mutableStateOf<AsrSetup?>(AsrSetup.CHECKING) }
+    LaunchedEffect(store, providerId, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val result = store.listProviders(ProviderFamily.ASR)
+            val provider = result.getOrNull()?.find { it.id == providerId && it.enabled }
+            setup = when {
+                result.isFailure -> AsrSetup.UNAVAILABLE
+                provider == null -> AsrSetup.PLATFORM
+                provider.hasSavedKey -> null
+                provider.type == "deepseek-asr" -> AsrSetup.DEEPSEEK
+                provider.requiresKey -> AsrSetup.KEY
+                else -> null
+            }
+        }
+    }
+    return setup
 }
 
 @Composable
@@ -357,6 +385,9 @@ internal fun ReaderWorkspaceScreen(
     }
 
     val settings = uiState.settings
+    val asrEligible = matchedSnapshot?.asrEligible == true
+    val asrSetup = if (asrEligible) rememberAsrSetup(store, settings.activeAsrProviderId) else null
+    val openAsrSettings = { section: SettingsSection -> onOpenSettings(section.wireKey) }
     val openConversationHistory: () -> Unit = {
         activeController.refreshConversations()
         if (onOpenConversationHistoryExternal != null) {
@@ -394,7 +425,7 @@ internal fun ReaderWorkspaceScreen(
                 videoOpening = store.videoOpening.collectAsState().value ?: VideoOpening(),
                 cues = uiState.effectiveSubtitles,
                 secondaryCues = uiState.effectiveSecondary,
-                subtitleLoading = uiState.subtitleLoading,
+                subtitleLoading = uiState.subtitleLoading || uiState.loadingVideo,
                 activeAsrTask = uiState.activeAsrTask,
                 asrProgress = uiState.asrProgress,
                 searchQuery = uiState.subtitleSearchQuery,
@@ -410,7 +441,11 @@ internal fun ReaderWorkspaceScreen(
                 targetLanguage = settings.readerBilingualTargetLang,
                 fontSizeScale = settings.readerFontSizeScale,
                 defaultExportFormat = settings.defaultSubtitleExportFormat,
-                asrEligible = currentSnapshot.asrEligible,
+                asrEligible = asrEligible,
+                asrSetup = asrSetup,
+                onOpenAsrSettings = openAsrSettings,
+                onRetrySubtitles = activeController::retryLoad,
+                loggedIn = store.accountState.collectAsState().value is AuthAccountState.Authenticated,
                 asrFraction = uiState.asrFraction,
                 asrPreview = uiState.asrPreview,
                 asrError = uiState.asrError,
@@ -446,7 +481,9 @@ internal fun ReaderWorkspaceScreen(
                             costGuardMessage = uiState.overviewCostGuardMessage,
                             aiProviderConfigured = uiState.aiProviderConfigured,
                             hasSubtitles = uiState.effectiveSubtitles.isNotEmpty(),
-                            asrEligible = matchedSnapshot?.asrEligible == true,
+                            asrEligible = asrEligible,
+                            asrSetup = asrSetup,
+                            onOpenAsrSettings = openAsrSettings,
                             summaryIncludeComments = settings.summaryIncludeComments,
                             summaryIncludeDanmaku = settings.summaryIncludeDanmaku,
                             onForceRefresh = {
