@@ -105,12 +105,21 @@ function resolveAsrMetadata(language: string, body: readonly SubtitleBodyItem[])
   };
 }
 
-function asrFields(body: SubtitleBodyItem[], language: string) {
+function asrReadingTrack(rawBody: SubtitleBodyItem[], language: string): Required<ReaderSubtitles> {
+  const resolved = resolveAsrMetadata(language, rawBody);
+  return {
+    body: segmentForReading(rawBody, { kind: "asr", ...resolved }),
+    language: resolved.language,
+    trackId: ASR_SUBTITLE_TRACK_ID
+  };
+}
+
+function asrFields({ body, language, trackId }: Required<ReaderSubtitles>) {
   const resolved = resolveAsrMetadata(language, body);
   return {
     subtitleBody: body,
     subtitleOptions: [createAsrPseudoTrack("语音转写", resolved.trackLan)],
-    selectedSubtitleId: ASR_SUBTITLE_TRACK_ID,
+    selectedSubtitleId: trackId,
     selectedSubtitleLang: resolved.language,
     subtitleSource: "offscreen_asr",
     subtitleFetchState: "ready",
@@ -121,7 +130,7 @@ function asrFields(body: SubtitleBodyItem[], language: string) {
 function segmentForReading(
   rawBody: SubtitleBodyItem[],
   meta:
-    | { kind: "asr"; language: string; trackLan?: string }
+    | { kind: "asr"; language: string; trackLan: string }
     | { kind: "native"; track: SubtitleTrack }
 ): SubtitleBodyItem[] {
   const sortedInput = sortSubtitleBodyByFrom(rawBody) ?? [];
@@ -135,7 +144,7 @@ function segmentForReading(
           strategy,
           selectedSubtitleId: ASR_SUBTITLE_TRACK_ID,
           selectedSubtitleLang: meta.language,
-          trackLan: meta.trackLan ?? resolveAsrTrackLan({ configuredLanguage: meta.language, items: sortedInput }),
+          trackLan: meta.trackLan,
           origin: "asr"
         })
       : segmentSubtitles(sortedInput, {
@@ -158,13 +167,7 @@ export async function saveAsr(
   if (!body.length) throw new Error("未识别到有效字幕，请检查音轨和转写语言。");
   const key = `${SUBTITLE_CACHE_KEY_PREFIX}${clip.bvid}_${clip.cid}_${result.sourceKey}`;
   await subtitleCache(storage, clipKey).save(key, body);
-  const resolved = resolveAsrMetadata(result.language, body);
-  const readingBody = segmentForReading(body, {
-    kind: "asr",
-    language: resolved.language,
-    trackLan: resolved.trackLan
-  });
-  return asrFields(readingBody, resolved.language);
+  return asrFields(asrReadingTrack(body, result.language));
 }
 
 async function readAsr(storage: StoragePort, { clipKey, unit }: ActiveClip) {
@@ -176,11 +179,7 @@ async function readAsr(storage: StoragePort, { clipKey, unit }: ActiveClip) {
     const parsed = parseSubtitleCacheKey(key);
     if (parsed?.kind !== "raw" || !isAsrVariantSourceKey(parsed.trackKey)) continue;
     const body = await subtitleCache(storage, clipKey).load(key);
-    if (body?.length) {
-      const rawLanguage = extractAsrLangFromTrackKey(parsed.trackKey);
-      const resolved = resolveAsrMetadata(rawLanguage, body);
-      return { body, language: resolved.language, trackLan: resolved.trackLan, trackId: ASR_SUBTITLE_TRACK_ID };
-    }
+    if (body?.length) return asrReadingTrack(body, extractAsrLangFromTrackKey(parsed.trackKey));
   }
   return null;
 }
@@ -329,14 +328,7 @@ export function createPublicReader(
       }
     } else {
       const cached = await readAsr(storage, source);
-      if (cached) {
-        const readingBody = segmentForReading(cached.body, {
-          kind: "asr",
-          language: cached.language,
-          trackLan: cached.trackLan
-        });
-        Object.assign(clip, asrFields(readingBody, cached.language));
-      }
+      if (cached) Object.assign(clip, asrFields(cached));
     }
     return { source, clip, emptyTracks };
   }
@@ -374,14 +366,7 @@ export function createPublicReader(
     if (active?.clipKey !== clipKey) throw new Error("当前视频已切换，请重新打开视频。");
     if (trackId === ASR_SUBTITLE_TRACK_ID || (trackId === undefined && !active.tracks?.length)) {
       const cached = await readAsr(storage, active);
-      if (cached) {
-        const body = segmentForReading(cached.body, {
-          kind: "asr",
-          language: cached.language,
-          trackLan: cached.trackLan
-        });
-        return { body, language: cached.language, trackId: cached.trackId };
-      }
+      if (cached) return cached;
     }
     const loaded = await readTrack(active, trackId);
     if (!loaded) {
