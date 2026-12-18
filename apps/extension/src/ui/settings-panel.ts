@@ -355,6 +355,7 @@ function applySiteSettingsGating(
   const enhancedSubtitlesRow =
     toggleRow(elements.enableEnhancedPlayerSubtitles);
   setElementGated(enhancedSubtitlesRow, !siteCaps.supportsPlayerInterpretOverlay);
+  setElementGated(toggleRow(elements.reduceBiliPageMargins), !siteCaps.supportsPageMarginReduction);
 }
 
 async function syncLiveVoiceFallbackHint(

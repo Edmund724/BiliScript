@@ -145,7 +145,9 @@ function isBiliPlayerElementWide(player: Element | null): boolean {
   if (!player) {
     return false;
   }
-  return player.getAttribute("data-screen") === "wide" || player.classList.contains("bpx-state-wide");
+  const screen = player.getAttribute("data-screen");
+  if (screen === "mini") return player === observedBiliPlayer && lastBiliWideState;
+  return screen === "wide" || player.classList.contains("bpx-state-wide");
 }
 
 function isBiliWidescreenMode(): boolean {

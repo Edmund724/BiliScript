@@ -149,6 +149,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   enableExtraPlaybackRates: "enableExtraPlaybackRates",
   enableWatchLaterRemoveButton: "enableWatchLaterRemoveButton",
   enableEnhancedPlayerSubtitles: "enableEnhancedPlayerSubtitles",
+  reduceBiliPageMargins: "reduceBiliPageMargins",
   downloadFormat: "downloadFormat",
   includeDateInFilename: "includeDateInFilename",
   includeTimestampInBody: "includeTimestampInBody",

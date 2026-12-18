@@ -562,6 +562,7 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
     expect(playerBehavior.querySelector("#enablePlayerAiQuickAction")).not.toBeNull();
     expect(playerBehavior.querySelector("#enableWatchLaterRemoveButton")).not.toBeNull();
     expect(playerBehavior.querySelector<HTMLInputElement>("#enableWatchLaterRemoveButton")!.checked).toBe(false);
+    expect(playerBehavior.querySelector<HTMLInputElement>("#reduceBiliPageMargins")!.checked).toBe(false);
     expect(playerBehavior.querySelector("#playerAiActionMode")).not.toBeNull();
     expect(playerBehavior.querySelector("#playerAiQuickPrompt")).not.toBeNull();
     expect(playerBehavior.querySelector("#enablePlayerLiveQuickAction")).not.toBeNull();
@@ -595,6 +596,7 @@ describe("设置子页播放器按钮归位、站点门控、摘要与三大受�
       expect(aiRow.hidden).toBe(false);
       expect(watchLaterRow.hidden).toBe(true);
       expect(watchLaterRow.getAttribute("aria-hidden")).toBe("true");
+      expect(host.querySelector<HTMLElement>('[data-settings-item="reduce-bili-page-margins"]')!.hidden).toBe(true);
       expect(liveRow.hidden).toBe(true);
       expect(liveHint.hidden).toBe(true);
     } finally {
