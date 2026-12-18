@@ -15,10 +15,10 @@ export const SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS: ReadonlyArray<{
   readonly value: SubtitleSegmentationStrategy;
   readonly label: string;
 }> = [
-  { value: "auto", label: "自动规则断句（平台自动 / 语音转写字幕）" },
-  { value: "rule", label: "规则重断句" },
-  { value: "stats", label: "统计分布断句" },
-  { value: "off", label: "关闭" }
+  { value: "auto", label: "自动判断" },
+  { value: "rule", label: "按标点和停顿断句" },
+  { value: "stats", label: "按说话节奏断句" },
+  { value: "off", label: "保留原始断句" }
 ];
 
 export type DetachedWindowMode = "pip" | "popup";

@@ -1354,23 +1354,17 @@
 
 .live-overlay-status-dot.is-connecting,
 .live-overlay-status-dot.is-reconnecting {
-  background: var(--biliscript-primitive-color-amber-500, rgb(var(--biliscript-primitive-color-amber-500-rgb, 255, 159, 10)));
-  animation: live-overlay-pulse 1s infinite alternate;
+  background: currentColor;
 }
 
 .live-overlay-status-dot.is-failure {
-  background: var(--biliscript-reader-danger, rgb(var(--biliscript-primitive-color-red-500-rgb, 217, 48, 37)));
+  background: var(--biliscript-primitive-color-amber-500);
 }
 
 .live-overlay-status-capsule.is-talking .live-overlay-status-dot {
   background: rgb(var(--biliscript-primitive-color-blue-blob-d4-rgb, 56, 189, 248));
   box-shadow: 0 0 8px rgb(var(--biliscript-primitive-color-blue-blob-d4-rgb, 56, 189, 248));
   transform: scale(1.3);
-}
-
-@keyframes live-overlay-pulse {
-  from { opacity: 0.4; }
-  to { opacity: 1; }
 }
 
 .live-overlay-header-actions {
@@ -2396,11 +2390,6 @@
   .biliscript-live-room-gemini-configure-btn,
   .biliscript-live-room-settings-reconnect-btn {
     transition: none;
-  }
-
-  .live-overlay-status-dot.is-connecting,
-  .live-overlay-status-dot.is-reconnecting {
-    animation: none;
   }
 
   #biliscript-player-live-quick-action:hover,

@@ -37,8 +37,9 @@ export function resolveLiveFailureActions(
     kind === "gemini-credential";
   const showRetry = kind !== "provider-unconfigured" && kind !== "key-missing";
   const retryLabel = kind === "permission-denied" ? "重新授权" : "重试";
-  const reason =
-    kind === "unknown"
+  const reason = kind === "network"
+    ? "伴看连接已断开，请检查网络后重试"
+    : kind === "unknown"
       ? "实时伴看启动失败，请重试"
       : error || "伴看连接失败，请重试";
   return {

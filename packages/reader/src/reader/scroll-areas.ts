@@ -12,7 +12,7 @@ export const SCROLL_AREAS = COMPACT +
   ".biliscript-md-mermaid-svg,.biliscript-md-svg-stage,.biliscript-md-svg-dialog-body," +
   ".chat-thinking-text,.chat-live-tool-records,.chat-history-list,.chat-text-viewer-body," +
   ".chat-note-draft-preview,.chat-tool-approval-args,.provider-editor-body," +
-  ".biliscript-quote-share-dialog,.biliscript-quote-share-patterns,.confirm-dialog";
+  ".biliscript-quote-share-dialog,.confirm-dialog";
 
 export function bindReaderScrollbars(root: HTMLElement): () => void {
   return bindOverlayScrollbars(root, SCROLL_AREAS, COMPACT);

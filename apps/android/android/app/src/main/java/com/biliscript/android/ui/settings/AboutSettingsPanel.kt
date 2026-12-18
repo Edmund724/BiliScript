@@ -114,14 +114,14 @@ internal fun AboutSettingsPanel(
     fun runUpdateCheck() {
         if (checkingUpdate) return
         checkingUpdate = true
+        updateResult = null
         linkError = null
         scope.launch {
             val result = store.checkForUpdates(versionName)
-            updateResult = result.getOrElse { error ->
+            updateResult = result.getOrElse {
                 ReleaseCheckResultModel.Failure(
                     reason = "network",
-                    message = error.message?.takeIf { it.isNotBlank() }
-                        ?: "检查更新失败，请稍后重试或前往 Releases 查看。",
+                    message = "检查更新失败，请稍后重试或前往 Releases 查看。",
                     releasesUrl = ReleaseCheckCandidateModel.DEFAULT_RELEASES_URL
                 )
             }
@@ -232,7 +232,7 @@ internal fun AboutSettingsPanel(
                 Text(
                     text = errorText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.danger
+                    color = colors.warn
                 )
             }
         }
@@ -393,16 +393,11 @@ private fun AboutUpdateFeedbackBlock(
     onOpenUrl: (String) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    val containerColor = when (result) {
-        is ReleaseCheckResultModel.Failure -> colors.dangerSoft
-        else -> colors.surface2
-    }
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
-            .background(containerColor)
+            .background(colors.surface2)
             .padding(BiliScriptSpacing.item)
             .testTag("settings_about_update_feedback"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
@@ -463,7 +458,7 @@ private fun AboutUpdateFeedbackBlock(
             is ReleaseCheckResultModel.Failure -> {
                 BiliStatusDot(
                     label = "检查更新未完成",
-                    tone = BiliStatusTone.DANGER
+                    tone = BiliStatusTone.NEUTRAL
                 )
                 Text(
                     text = result.message,

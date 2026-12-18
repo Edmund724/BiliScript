@@ -31,7 +31,7 @@ const headed = process.argv.includes("--headed");
 const fixtureOnly = process.argv.includes("--fixture-only");
 
 const SCENARIOS = [
-  { id: "Q1", slug: "01-baseline-flyme-light", title: "flyme 浅色基线：容器 28px/superellipse(1.25)/面板阴影/mask、关闭键 34×34、操作钮 32/999、相纸 16:9 卡 20px/品牌/双段标记" },
+  { id: "Q1", slug: "01-baseline-flyme-light", title: "flyme 浅色基线，校验容器、操作按钮、纹样和相纸的圆角与间距" },
   { id: "Q2", slug: "02-pointer", title: "真指针：close hover=fill-hover 字色不变、active scale(.91)；操作钮 hover/active" },
   { id: "Q3", slug: "03-keyboard", title: "真 Tab 键：focus-visible 底=fill-hover 字=text" },
   { id: "Q4", slug: "04-copy", title: "复制：busy 禁用 .45、is-success 字色=accent 不铺底、剪贴板真回读到 image/png" },
@@ -147,8 +147,14 @@ const JS = {
     const csScrim = scrim ? getComputedStyle(scrim) : null;
     const presetBtn = host.querySelector('.biliscript-quote-preset-btn.is-active');
     const patternBtn = host.querySelector('.biliscript-quote-pattern-btn.is-active');
+    const innerRadius = cs => Math.max(0, parseFloat(cs.borderTopLeftRadius) - parseFloat(cs.paddingLeft) - parseFloat(cs.borderLeftWidth));
     const cornerShape = csDialog.cornerShape || csDialog.getPropertyValue('corner-shape') || '';
     return {
+      innerRadius: {
+        dialog: innerRadius(csDialog),
+        sheet: innerRadius(csSheet),
+        patterns: patternBtn ? innerRadius(getComputedStyle(patternBtn.parentElement)) : null
+      },
       view: (() => { const v = document.getElementById('biliscript-reading-view'); return v ? { theme: v.getAttribute('data-theme'), palette: v.getAttribute('data-palette') } : null; })(),
       rects: { dialog: rect(dialog), close: rect(close), copy: rect(copy), save: rect(save), card: rect(card), text: rect(cardText), textInner: cardTextInner ? rect(cardTextInner) : null, sheet: rect(sheet), brand: rect(brand), preset: presetBtn ? rect(presetBtn) : null, pattern: patternBtn ? rect(patternBtn) : null },
       sheet: { backgroundColor: csSheet.backgroundColor },
@@ -219,7 +225,7 @@ const JS = {
   })()`
 };
 
-let READER_URL = null;
+const readerModule = 'globalThis.__BILISCRIPT_RESOLVE_CHUNK__("reader/index.ts")';
 const contentScriptContexts = new Set();
 let readerContextId = null;
 
@@ -277,12 +283,7 @@ function renderOverviewExpression(quote) {
       });
       return !!body.querySelector('.biliscript-reading-ov-quote-share');
     };
-    if (globalThis.__biliscriptReaderMod) {
-      return { ok: apply(globalThis.__biliscriptReaderMod), via: 'cache' };
-    }
-    return import(${JSON.stringify(READER_URL)})
-      .then((mod) => { globalThis.__biliscriptReaderMod = mod; return { ok: apply(mod), via: 'import' }; })
-      .catch((err) => ({ ok: false, reason: String(err && err.message || err) }));
+    return { ok: apply(${readerModule}) };
   })()`;
 }
 
@@ -428,7 +429,6 @@ let pageCdp = null;
 let worker = null;
 let patchKeepAlive = null;
 let fixturePatchEnabled = false;
-let extensionId = null;
 
 function record(id, payload) {
   evidence.scenarios[id] = { ...(evidence.scenarios[id] || {}), ...payload };
@@ -488,7 +488,10 @@ async function openModalViaQuote(label) {
     attempts[attempts.length - 1].click = hit;
     if (!hit.ok) continue;
     try {
-      await waitFor(`${label}：弹窗打开`, () => pageCdp.evaluate(JS.modalOpen), { timeoutMs: 3000, intervalMs: 120 });
+      await waitFor(`${label}：弹窗布局稳定`, () => pageCdp.evaluate(`(() => {
+        const dialog = document.querySelector('.biliscript-quote-share-dialog');
+        return !!dialog && dialog.getAnimations().every(animation => animation.playState === 'finished');
+      })()`), { timeoutMs: 3000, intervalMs: 120 });
       return { ok: true, attempts };
     } catch {
     }
@@ -550,6 +553,17 @@ async function switchPaletteEditorial(label) {
   return true;
 }
 
+function checkQuoteRadii(label, probe) {
+  const verify = (name, expected) => {
+    const actual = parseFloat(probe?.[name]?.borderRadius);
+    check(`${label}.${name}-radius`, Number.isFinite(expected) && Math.abs(actual - expected) < 0.1, { actual, expected });
+  };
+  verify("card", probe?.innerRadius?.sheet);
+  verify("pattern", probe?.innerRadius?.patterns);
+  verify("copy", probe?.innerRadius?.dialog);
+  verify("save", probe?.innerRadius?.dialog);
+}
+
 async function probeThemedModal(label) {
   const p = await pageCdp.evaluate(JS.probe);
   const s = p?.dialog || {};
@@ -567,7 +581,7 @@ async function probeThemedModal(label) {
   check(`${label}.close-color-is-text-token`, p && p.close?.color === t.text, { color: p?.close?.color, token: t.text });
   check(`${label}.save-bg-is-accent`, p && p.save?.backgroundColor === t.accent, { bg: p?.save?.backgroundColor, token: t.accent });
   check(`${label}.save-color-is-on-fill`, p && p.save?.color === t.onFill, { color: p?.save?.color, token: t.onFill });
-  check(`${label}.card-radius-20`, p && p.card?.borderRadius === "20px", { borderRadius: p?.card?.borderRadius });
+  checkQuoteRadii(label, p);
   return p;
 }
 
@@ -629,17 +643,17 @@ async function main() {
 
   const swUrl = worker.handle?.url || "";
   const idMatch = swUrl.match(/chrome-extension:\/\/([a-z]+)\//);
-  extensionId = idMatch ? idMatch[1] : null;
+  const extensionId = idMatch ? idMatch[1] : null;
   check("extension-id-derived", extensionId !== null, { swUrl });
-  READER_URL = `chrome-extension://${extensionId}/entry/chunks/reader.mjs`;
 
   await pageCdp.send("Page.navigate", { url: SAMPLE.url });
-  await waitFor("扩展按钮注入", async () => pageCdp.evaluate(`!!document.getElementById('biliscript-script-button')`), { timeoutMs: 30000, intervalMs: 300 });
+  const readerButton = `document.getElementById('biliscript-script-button')`;
+  await waitFor("阅读按钮可点击", async () => (await hitTestElement(pageCdp, "进入阅读模式", readerButton)).ok, { timeoutMs: 30000, intervalMs: 300 });
   fixturePatchEnabled = true;
   evidence.meta.patchResult = await installFixturePatch();
   startFixtureKeepAlive();
 
-  const scriptBtn = await clickElement(pageCdp, "进入阅读模式", `document.getElementById('biliscript-script-button')`);
+  const scriptBtn = await clickElement(pageCdp, "进入阅读模式", readerButton);
   check("enter-reading-mode", scriptBtn.ok === true, scriptBtn);
   await waitFor("阅读视图打开", async () =>
     pageCdp.evaluate(`(() => { const v = document.getElementById('biliscript-reading-view'); return !!v && v.classList.contains('open') && v.getAttribute('data-biliscript-reader-ready') !== '0'; })()`), { timeoutMs: 30000, intervalMs: 250 });
@@ -657,16 +671,15 @@ async function main() {
 
   await waitFor("扩展内容脚本执行上下文", findContentScriptContext, { timeoutMs: 15000, intervalMs: 200 });
   evidence.meta.readerContextId = readerContextId;
-  const importProbe = await evaluateInContentScript(`import(${JSON.stringify(READER_URL)}).then(m => ({ ok: typeof m.renderReadingOverview === 'function' })).catch(e => ({ ok: false, reason: String(e && e.message || e) }))`);
-  check("reader-module-importable", importProbe?.ok === true, importProbe);
+  const readerReady = await evaluateInContentScript(`typeof ${readerModule}?.renderReadingOverview === 'function'`);
+  check("reader-module-ready", readerReady);
 
   try {
     {
       const rendered = await evaluateInContentScript(renderOverviewExpression(QUOTE));
       check("Q12.overview-rendered", rendered?.ok === true, rendered);
       const probe = await evaluateInContentScript(`(async () => {
-        const mod = globalThis.__biliscriptReaderMod || await import(${JSON.stringify(READER_URL)});
-        globalThis.__biliscriptReaderMod = mod;
+        const mod = ${readerModule};
         const body = document.getElementById('biliscript-reading-overview-body');
         body.scrollTop = Math.min(40, body.scrollHeight);
         const scrollBefore = body.scrollTop;
@@ -777,15 +790,12 @@ async function main() {
       checkEquals("Q1.close-color-is-text-token", q1.probe?.close?.color, t.text);
       check("Q1.close-bg-transparent", q1.probe?.close?.backgroundColor === "rgba(0, 0, 0, 0)", { bg: q1.probe?.close?.backgroundColor });
       checkEquals("Q1.copy-height-32", q1.probe?.copy?.height, "32px");
-      checkEquals("Q1.copy-radius-999", q1.probe?.copy?.borderRadius, "999px");
       check("Q1.copy-transparent-secondary", q1.probe?.copy?.backgroundColor === "rgba(0, 0, 0, 0)" && q1.probe?.copy?.color === t.muted, { bg: q1.probe?.copy?.backgroundColor, color: q1.probe?.copy?.color, token: t.muted });
       checkEquals("Q1.save-height-32", q1.probe?.save?.height, "32px");
-      checkEquals("Q1.save-radius-999", q1.probe?.save?.borderRadius, "999px");
       check("Q1.save-accent-primary", q1.probe?.save?.backgroundColor === t.accent && q1.probe?.save?.color === t.onFill, { bg: q1.probe?.save?.backgroundColor, color: q1.probe?.save?.color, accent: t.accent, onFill: t.onFill });
       checkEquals("Q1.save-font-weight-600", q1.probe?.save?.fontWeight, "600");
       checkEquals("Q1.preset-radius-12", q1.probe?.preset?.borderRadius, "12px");
       checkEquals("Q1.preset-count-6", q1.probe?.preset?.count, 6);
-      checkEquals("Q1.pattern-radius-12", q1.probe?.pattern?.borderRadius, "12px");
       check("Q1.pattern-count-positive", (q1.probe?.pattern?.count ?? 0) > 0, { count: q1.probe?.pattern?.count });
       for (const kind of ["preset", "pattern"]) {
         const pill = q1.probe?.[kind];
@@ -793,7 +803,7 @@ async function main() {
         checkEquals(`Q1.${kind}-active-font-weight-600`, pill?.fontWeight, "600");
         check(`Q1.${kind}-active-has-no-border-or-shadow`, pill?.borderTopWidth === "0px" && pill?.boxShadow === "none", { borderTopWidth: pill?.borderTopWidth, boxShadow: pill?.boxShadow });
       }
-      checkEquals("Q1.card-radius-20", q1.probe?.card?.borderRadius, "20px");
+      checkQuoteRadii("Q1", q1.probe);
       const cardRect = q1.probe?.rects?.card;
       const sheetRect = q1.probe?.rects?.sheet;
       const textRect = q1.probe?.rects?.text;

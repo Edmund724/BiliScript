@@ -219,11 +219,13 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(systemView.hidden).toBe(false);
     expect(title.textContent?.trim()).toBe("快捷键、数据与外部连接");
     expect(systemView.querySelector('[data-settings-section="data-storage"] .biliscript-set-h')?.textContent?.trim()).toBe(
-      "存储缓存与配置备份"
+      "聊天记录与视频缓存"
     );
-    expect(systemView.querySelector('[data-settings-section="debug"] .biliscript-set-h')?.textContent?.trim()).toBe(
-      "调试日志"
-    );
+    const debug = systemView.querySelector<HTMLDetailsElement>('[data-settings-section="debug"] details')!;
+    expect(debug.open).toBe(false);
+    debug.querySelector("summary")!.click();
+    expect(debug.open).toBe(true);
+    expect(debug.querySelector("#enableDebugLogs")).not.toBeNull();
 
     panelEl.scrollTop = 36;
     openShortcutsBtn.click();

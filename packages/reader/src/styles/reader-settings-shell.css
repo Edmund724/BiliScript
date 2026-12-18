@@ -408,13 +408,17 @@
     height: 5px;
     margin-right: var(--bs-gap-detail);
     border-radius: var(--biliscript-radius-circle, 50%);
-    background: var(--biliscript-primitive-color-amber-500);
+    background: var(--biliscript-reader-warning);
     vertical-align: 1px;
   }
 
   .biliscript-set-card > .biliscript-set-row .biliscript-set-select {
     width: auto;
     min-width: 140px;
+  }
+
+  [data-settings-section="data-storage"] .biliscript-set-select {
+    text-align: end;
   }
 
   .biliscript-set-card > .biliscript-set-textarea {
@@ -550,6 +554,51 @@
     font-size: var(--biliscript-font-size-sm);
   }
 
+  @container (min-width: 720px) {
+    :scope {
+      --bs-settings-split: 1;
+      grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
+      align-items: start;
+    }
+
+    .biliscript-settings-nav-bar {
+      grid-column: 1 / -1;
+    }
+
+    #biliscriptSettingsRootView {
+      grid-column: 1;
+      gap: var(--bs-gap-group);
+    }
+
+    .biliscript-settings-view:not(#biliscriptSettingsRootView) {
+      grid-column: 2;
+      container-type: inline-size;
+    }
+
+    .biliscript-set-actions {
+      grid-column: 1 / -1;
+      flex-direction: row-reverse;
+    }
+
+    .biliscript-set-card > .biliscript-root-entry-row {
+      min-height: 44px;
+      padding-block: var(--biliscript-space-sm);
+    }
+
+    #biliscriptSettingsRootView .biliscript-root-entry-row[aria-current="page"] {
+      background: var(--biliscript-reader-accent-soft);
+    }
+
+    .biliscript-root-entry-row .biliscript-entry-subtitle,
+    .biliscript-root-entry-row .biliscript-entry-summary {
+      display: none;
+    }
+
+    .biliscript-entry-copy > .biliscript-set-label {
+      white-space: normal;
+    }
+  }
+
   .biliscript-entry-summary {
     display: inline-flex;
     align-items: center;
@@ -570,6 +619,18 @@
   .biliscript-entry-chevron {
     color: var(--biliscript-reader-faint);
     flex-shrink: 0;
+  }
+
+  .biliscript-advanced-settings > summary {
+    list-style: none;
+  }
+
+  .biliscript-advanced-settings[open] .biliscript-entry-chevron {
+    transform: rotate(90deg);
+  }
+
+  .biliscript-advanced-settings:not(:has(input:checked)) .biliscript-debug-enabled {
+    display: none;
   }
 
   .biliscript-set-card > .biliscript-collapsible-trigger {
@@ -758,6 +819,7 @@
 
   .biliscript-set-inline-input {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--bs-gap-detail);
     width: 100%;
@@ -765,7 +827,7 @@
   }
 
   .biliscript-set-inline-input .biliscript-set-input {
-    flex: 1;
+    flex: 1 1 12em;
     min-width: 0;
   }
 
@@ -924,13 +986,13 @@
   }
 
   .biliscript-set-status[data-error="true"] {
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
   }
 
   .biliscript-set-input[aria-invalid="true"],
   .biliscript-set-textarea[aria-invalid="true"],
   .biliscript-set-select[aria-invalid="true"] {
-    border-color: var(--biliscript-reader-danger);
+    border-color: var(--biliscript-reader-warning);
   }
 
   .biliscript-form-error-slot {
@@ -976,7 +1038,7 @@
   .biliscript-form-error-slot[data-error-phase="collapsing"] > .biliscript-form-error-inner::before {
     content: attr(data-collapsing-text);
     display: block;
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
     overflow-wrap: anywhere;
   }
 
@@ -992,7 +1054,7 @@
     margin: 0;
     font-size: var(--biliscript-font-size-sm);
     line-height: 1.4;
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
     overflow-wrap: anywhere;
   }
 
@@ -1115,14 +1177,6 @@
 
   .biliscript-about-update-feedback[data-tone="update"] .biliscript-about-update-status {
     color: var(--biliscript-reader-accent);
-  }
-
-  .biliscript-about-update-feedback[data-tone="error"] .biliscript-about-update-dot {
-    background: var(--biliscript-reader-danger);
-  }
-
-  .biliscript-about-update-feedback[data-tone="error"] .biliscript-about-update-status {
-    color: var(--biliscript-reader-danger);
   }
 
   .biliscript-about-update-detail,

@@ -819,6 +819,7 @@ describe("LiveChatController", () => {
       String(text).includes("回退默认画质")
     );
     expect(fallbackNotices).toHaveLength(1);
+    expect(fallbackNotices[0]?.[0]).not.toContain("unsupported");
 
     await controller.stop();
   });
@@ -874,7 +875,7 @@ describe("LiveChatController", () => {
     expect(showNotice).toHaveBeenNthCalledWith(1, "正在联网查证：最新财报", 35000);
     expect(showNotice).toHaveBeenNthCalledWith(2, "联网查证完成：最新财报（3 条结果）");
     expect(showNotice).toHaveBeenNthCalledWith(3, "联网查证无结果：不存在的事实", 6000);
-    expect(showNotice).toHaveBeenNthCalledWith(4, "联网查证失败：超时查询：联网搜索超时", 6000);
+    expect(showNotice).toHaveBeenNthCalledWith(4, "联网查证失败：超时查询，请稍后重试", 6000);
     expect(controller.getState()).toBe("connected");
     await controller.stop();
   });
@@ -1638,7 +1639,7 @@ describe("LiveChatController video context and page tools", () => {
       await controller.stop();
     });
 
-    it("displays reconnecting notice with only safe progress and WebSocket code", async () => {
+    it("重连只更新状态，保留内部关闭码且不弹出限时提示", async () => {
       const fakePort = new FakePort();
       const showNotice = vi.fn();
       const onReconnecting = vi.fn();
@@ -1674,12 +1675,9 @@ describe("LiveChatController video context and page tools", () => {
         attempt: 1,
         maxAttempts: 3,
         code: 1006,
-        notice: "伴看连接已断开（关闭码: 1006），正在尝试自动重连 (第 1/3 次)..."
+        notice: "正在重新连接伴看（1/3）"
       });
-      expect(showNotice).toHaveBeenCalledWith(
-        "伴看连接已断开（关闭码: 1006），正在尝试自动重连 (第 1/3 次)...",
-        6000
-      );
+      expect(showNotice).not.toHaveBeenCalled();
 
       fakePort.simulateMessage({ type: "connected" });
       expect(controller.getState()).toBe("connected");

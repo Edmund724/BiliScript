@@ -1,4 +1,5 @@
 import { installDesktopReaderControls } from "../ui/desktop-controls.js";
+import { describeProviderFailure } from "@biliscript/reader/ui/provider-feedback";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
 import {
@@ -990,17 +991,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     aiModelCombobox?.setOptions(models);
   }
 
-  function setLiveAiModels(models: readonly string[], presetId: string): void {
-    const normalized = [...new Set(models.map((m) => String(m || "").trim()).filter(Boolean))];
-    if (normalized.length === 0) {
-      populateAiModelSuggestions(presetId);
-      return;
-    }
-    aiModelCombobox?.setOptions(normalized);
-    if (aiModelInput && normalized[0]) {
+  function setLiveAiModels(models: readonly string[]): void {
+    aiModelCombobox?.setOptions(models);
+    if (aiModelInput && models[0]) {
       const current = aiModelInput.value.trim();
-      if (!current || (!aiModelEdited && !normalized.includes(current))) {
-        aiModelInput.value = normalized[0];
+      if (!current || (!aiModelEdited && !models.includes(current))) {
+        aiModelInput.value = models[0];
         setFieldIssue(aiModelInput, aiModelError, null);
       }
     }
@@ -1028,9 +1024,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     });
     if (disposed || seq !== liveModelFetchSeq) return;
     if (aiPresetSelect && aiPresetSelect.value !== presetId) return;
-    if (res.ok && (res.models?.length ?? 0) > 0) {
+    const models = res.ok ? normalizeProviderModels(res) : [];
+    if (models.length > 0) {
       fetchedAiModelsKey = buildAiFetchFingerprint(presetId, protocol, baseUrl, "");
-      setLiveAiModels(res.models ?? [], presetId);
+      setLiveAiModels(models);
     }
   }
 
@@ -1091,26 +1088,26 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         preset
       });
       if (disposed || seq !== liveModelFetchSeq) return;
-      if (!res.ok) {
-        populateAiModelSuggestions(preset.id);
-        setStatusLine(aiStatus, res.error || "拉取模型失败，已展示推荐模型", "error");
-        shakeFormTarget(aiModelDropdownToggle);
+      const models = res.ok ? normalizeProviderModels(res) : [];
+      if (!models.length) {
+        showFallback();
         return;
       }
-      const models = res.models ?? [];
       fetchedAiModelsKey = fingerprint;
-      setLiveAiModels(models, preset.id);
-      if (models.length > 0) {
-        setStatusLine(aiStatus, `已拉取 ${models.length} 个可用模型`, "neutral");
-      }
+      setLiveAiModels(models);
+      setStatusLine(aiStatus, `已拉取 ${models.length} 个可用模型`, "neutral");
     }
 
-    void task.catch((error) => {
-      if (disposed || seq !== liveModelFetchSeq) return;
+    function showFallback(): void {
       populateAiModelSuggestions(preset.id);
-      const msg = error instanceof Error ? error.message : "";
-      setStatusLine(aiStatus, msg || "拉取模型失败，已展示推荐模型", "error");
-      shakeFormTarget(aiModelDropdownToggle);
+      setStatusLine(aiStatus, SUGGESTED_AI_MODELS[preset.id]?.length
+        ? "暂时无法获取模型列表，可选推荐模型或手动填写"
+        : "暂时无法获取模型列表，请手动填写模型");
+    }
+
+    void task.catch(() => {
+      if (disposed || seq !== liveModelFetchSeq) return;
+      showFallback();
     });
   }
 
@@ -1180,28 +1177,26 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         ...(editingAsrId ? { providerId: editingAsrId } : {})
       });
       if (disposed || seq !== liveAsrModelFetchSeq) return;
-      if (!res.ok) {
-        populateAsrModelSuggestions(preset.id, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
-        setStatusLine(asrStatus, res.error || "拉取转写模型失败，已展示推荐模型", "error");
-        shakeFormTarget(asrModelDropdownToggle);
+      const models = res.ok ? normalizeProviderModels(res) : [];
+      if (!models.length) {
+        showFallback();
         return;
       }
-      const models = [...new Set(res.models.map((m) => String(m || "").trim()).filter(Boolean))];
       fetchedAsrModelsKey = fingerprint;
-      if (models.length === 0) {
-        populateAsrModelSuggestions(preset.id, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
-        return;
-      }
       asrModelCombobox?.setOptions(models);
       setStatusLine(asrStatus, `已拉取 ${models.length} 个可用转写模型`, "neutral");
     }
 
-    void task.catch((error) => {
-      if (disposed || seq !== liveAsrModelFetchSeq) return;
+    function showFallback(): void {
       populateAsrModelSuggestions(preset.id, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
-      const msg = error instanceof Error ? error.message : "";
-      setStatusLine(asrStatus, msg || "拉取转写模型失败，已展示推荐模型", "error");
-      shakeFormTarget(asrModelDropdownToggle);
+      setStatusLine(asrStatus, SUGGESTED_ASR_MODELS[preset.id]?.length
+        ? "暂时无法获取模型列表，可选推荐模型或手动填写"
+        : "暂时无法获取模型列表，请手动填写模型");
+    }
+
+    void task.catch(() => {
+      if (disposed || seq !== liveAsrModelFetchSeq) return;
+      showFallback();
     });
   }
 
@@ -1584,14 +1579,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         })
       : options.run();
     void task
-      .catch((error) => {
-        const msg =
-          error instanceof Error
-            ? error.message
-            : error && typeof error === "object" && "message" in error && typeof error.message === "string"
-              ? error.message
-              : "";
-        setStatusLine(options.statusEl, msg || options.fallbackError, "error");
+      .catch(() => {
+        setStatusLine(options.statusEl, options.fallbackError, "error");
         shakeFormTarget(options.button);
       })
       .finally(() => {
@@ -1882,7 +1871,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
             presetId: draft.preset.id
           });
           if (!testRes.ok) {
-            setStatusLine(aiStatus, testRes.error || "连接失败，请检查 Key、模型或网络后重试", "error");
+            setStatusLine(aiStatus, describeProviderFailure(testRes.error, "test"), "error");
             if (aiSaveDirectBtn) aiSaveDirectBtn.hidden = false;
             shakeFormTarget(skipVerify ? aiSaveDirectBtn : aiSaveBtn);
             return;

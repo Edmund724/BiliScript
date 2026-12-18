@@ -783,7 +783,7 @@ body.onboarding-page {
 }
 
 .onboarding-page :is(input[type="text"], input[type="url"], input[type="password"]):is([aria-invalid="true"], :user-invalid) {
-  border-color: var(--biliscript-reader-danger);
+  border-color: var(--biliscript-reader-warning);
 }
 
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) :is(
@@ -791,8 +791,8 @@ body.onboarding-page {
   input[type="url"],
   input[type="password"]
 ):is([aria-invalid="true"], :user-invalid) {
-  border-color: var(--biliscript-reader-danger);
-  box-shadow: 0 0 0 1px var(--biliscript-reader-danger),
+  border-color: var(--biliscript-reader-warning);
+  box-shadow: 0 0 0 1px var(--biliscript-reader-warning),
     var(--onboarding-field-drop-shadow),
     var(--onboarding-field-inset-highlight);
 }
@@ -803,14 +803,14 @@ body.onboarding-page {
   input[type="url"],
   input[type="password"]
 ):is([aria-invalid="true"], :user-invalid):focus {
-  border-color: var(--biliscript-reader-danger);
-  box-shadow: 0 0 0 1px var(--biliscript-reader-danger),
-    0 0 0 3px var(--biliscript-reader-danger-soft);
+  border-color: var(--biliscript-reader-warning);
+  box-shadow: 0 0 0 1px var(--biliscript-reader-warning),
+    0 0 0 3px color-mix(in srgb, var(--biliscript-reader-warning) 16%, transparent);
 }
 
 .field-error {
   display: block;
-  color: var(--biliscript-reader-danger);
+  color: var(--biliscript-reader-warning);
   font-size: var(--biliscript-font-size-base);
   line-height: 1.45;
 }
@@ -862,7 +862,7 @@ body.onboarding-page {
 .biliscript-form-error-slot[data-error-phase="collapsing"] > .biliscript-form-error-inner::before {
   content: attr(data-collapsing-text);
   display: block;
-  color: var(--biliscript-reader-danger);
+  color: var(--biliscript-reader-warning);
   overflow-wrap: anywhere;
 }
 
@@ -1455,7 +1455,9 @@ body.onboarding-page {
 }
 
 .card-status[data-error="true"] {
-  color: var(--biliscript-reader-danger);
+  color: var(--biliscript-reader-text);
+  border-inline-start: 3px solid var(--biliscript-reader-warning);
+  padding-inline-start: var(--biliscript-space-sm);
 }
 
 .card-status[data-success="true"] {
@@ -1741,6 +1743,7 @@ body.onboarding-page {
 
 .key-guide-top {
   position: relative;
+  container-type: inline-size;
   z-index: 2;
   flex: 0 0 auto;
 }
@@ -1804,20 +1807,22 @@ body.onboarding-page {
 }
 
 .key-guide-tabs {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--bs-gap-detail);
   padding: var(--biliscript-space-xs) var(--biliscript-space-xl) var(--biliscript-space-md);
   border-bottom: none;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x proximity;
+}
+
+@container (max-width: 460px) {
+  .key-guide-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .key-guide-tab {
-  height: 36px;
-  padding: 0 var(--biliscript-space-md);
+  min-height: 36px;
+  padding: 0 var(--biliscript-space-xs);
   border: 1px solid transparent;
   border-radius: var(--biliscript-radius-pill);
   background: transparent;
@@ -1825,8 +1830,7 @@ body.onboarding-page {
   font: inherit;
   font-size: var(--biliscript-font-size-base);
   font-weight: 500;
-  white-space: nowrap;
-  scroll-snap-align: start;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: background-color var(--biliscript-reader-duration-fast) ease-out,
     color var(--biliscript-reader-duration-fast) ease-out,
@@ -2071,6 +2075,10 @@ body.onboarding-page {
 }
 
 @media (pointer: coarse) {
+  .key-guide-tab {
+    min-height: 44px;
+  }
+
   .onboarding-icon-btn {
     width: 44px;
     height: 44px;

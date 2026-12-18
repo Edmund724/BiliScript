@@ -1,4 +1,5 @@
 import { testAiProviderConnection } from "../ai/provider-test.js";
+import { describeProviderFailure } from "@biliscript/reader/ui/provider-feedback";
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
 import { formatAsrProbeFailureMessage } from "@biliscript/core/settings/asr-failure-notice";
@@ -31,7 +32,7 @@ const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbeIo>> = 
         model,
         ...(apiKey ? { apiKey } : {})
       }),
-    formatFailure: (error) => `失败：${formatAsrProbeFailureMessage(error)}`
+    formatFailure: formatAsrProbeFailureMessage
   },
   live: {
     fetchModels: listLiveModels,
@@ -45,7 +46,7 @@ const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbeIo>> = 
         model,
         ...(apiKey ? { apiKey } : {})
       }),
-    formatFailure: (error) => `失败：${error || "未知错误"}`
+    formatFailure: (error) => describeProviderFailure(error, "test")
   },
   search: {
     probePlatform: ({ id, presetId, type, baseUrl, apiKey, requiresKey }) => {

@@ -171,10 +171,10 @@ export function buildAiPreferencesHtml(): string {
               <option value="">暂无可用模型</option>
             </select>
           </div>
-          <div class="biliscript-set-check biliscript-toggle-row" title="生成全片概览或 AI 对话分析超长视频预计消耗较多 Token 时弹窗确认">
-            <span class="biliscript-toggle-text">长视频高 Token 消耗前确认</span>
+          <div class="biliscript-set-check biliscript-toggle-row" title="生成概览或对话分析预计消耗较多 Token 时，请我确认后再继续">
+            <span class="biliscript-toggle-text">分析长视频用量较大时先确认</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.enableCostGuard}" type="checkbox" class="biliscript-toggle-input" aria-label="长视频高 Token 消耗前确认" aria-description="生成全片概览或 AI 对话分析超长视频预计消耗较多 Token 时弹窗确认" />
+              <input id="${ids.enableCostGuard}" type="checkbox" class="biliscript-toggle-input" aria-label="分析长视频用量较大时先确认" aria-description="生成概览或对话分析预计消耗较多 Token 时，请我确认后再继续" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>

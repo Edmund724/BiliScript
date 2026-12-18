@@ -881,7 +881,7 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
       expect(result.dataset.state).toBe("error");
     });
     expect(result.dataset.unsaved).toBeUndefined();
-    expect(result.title).toBe("失败：quota exceeded");
+    expect(result.title).toContain("额度不足");
   });
 
   it("行级测试失败：行内 ✕ + title 原因 + 列表下方诊断区展示，不落盘", async () => {
@@ -898,10 +898,10 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
     await waitForFast(() => {
       expect(row.querySelector<HTMLElement>(".provider-editor-model-result")!.dataset.state).toBe("error");
     });
-    expect(row.querySelector<HTMLElement>(".provider-editor-model-result")!.title).toBe("失败：quota exceeded");
+    expect(row.querySelector<HTMLElement>(".provider-editor-model-result")!.title).toContain("额度不足");
     const catalogError = dialog.querySelector<HTMLElement>(".provider-editor-catalog-error")!;
     expect(catalogError.hidden).toBe(false);
-    expect(catalogError.textContent).toContain("quota exceeded");
+    expect(catalogError.textContent).toContain("额度不足");
     expect(sent.some((message) => message.type === "ai-providers-save")).toBe(false);
     expect(row.querySelector<HTMLButtonElement>(".provider-editor-model-test")!.disabled).toBe(false);
   });
@@ -1024,7 +1024,7 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
     await waitForFast(() => {
       expect(row.querySelector<HTMLElement>(".provider-editor-model-result")!.dataset.state).toBe("error");
     });
-    expect(row.querySelector<HTMLElement>(".provider-editor-model-result")!.title).toBe("失败：model not found");
+    expect(row.querySelector<HTMLElement>(".provider-editor-model-result")!.title).toContain("找不到模型");
   });
 
   it("ASR 保留平台级测试按钮：权限代申请先于探针，成功回「连接成功」", async () => {
@@ -1313,7 +1313,14 @@ describe("provider-editor：「获取可用模型」弹窗（拍板 Q5/Q11）", 
     await waitForFast(() => {
       expect(document.querySelector<HTMLElement>(".provider-editor-fetch-error")!.hidden).toBe(false);
     });
-    expect(document.querySelector<HTMLElement>(".provider-editor-fetch-error")!.textContent).toContain("HTTP 401");
+    const feedback = document.querySelector<HTMLElement>(".provider-editor-fetch-error")!;
+    expect(feedback.textContent).toContain("请检查 API Key");
+    expect(feedback.textContent).not.toContain("unauthorized");
+    const details = feedback.querySelector("details")!;
+    expect(details.open).toBe(false);
+    details.querySelector("summary")!.click();
+    expect(details.open).toBe(true);
+    expect(details.textContent).toContain("HTTP 401");
 
     modelsResponder = () => ({ ok: true, models: ["gpt-4o-mini"] });
     fireClick(document.querySelector(".provider-editor-fetch-retry"));

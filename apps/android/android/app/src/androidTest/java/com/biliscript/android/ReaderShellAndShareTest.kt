@@ -318,6 +318,9 @@ class ReaderShellAndShareTest {
         val barBounds = composeRule.onNodeWithTag("reader_compact_merged_bar").getUnclippedBoundsInRoot()
         assertTrue("Expected compact merged bar height <= 50dp, got ${barBounds.height}", barBounds.height <= 50.dp)
         assertTrue("Expected compact merged bar height >= 44dp, got ${barBounds.height}", barBounds.height >= 44.dp)
+        composeRule.onNodeWithTag("reader_multip_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_more_button").performClick()
+        composeRule.onNodeWithTag("reader_settings_button").assertIsDisplayed().performClick()
 
         composeRule.onNodeWithTag("slot_subtitles").assertIsDisplayed()
         composeRule.onNodeWithText("概览").assertDoesNotExist()

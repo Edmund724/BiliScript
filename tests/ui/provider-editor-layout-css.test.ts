@@ -83,30 +83,30 @@ describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适
   const SHELL_CSS = read("packages/reader/src/styles/reader-settings-shell.css");
   const GATE_CSS = read("packages/reader/src/styles/reader-gate.css");
 
-  it("错误文案/边框/图标统一使用 --biliscript-reader-danger，不误用 --biliscript-reader-accent", () => {
+  it("表单校验和连接异常使用警告色，模型列表与目录提示使用正文色", () => {
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-field-error")).toContain(
-      "var(--biliscript-reader-danger)"
+      "var(--biliscript-reader-warning)"
     );
     expect(ruleBlock(PROVIDERS_CSS, '.provider-editor-status[data-error="true"]')).toContain(
-      "var(--biliscript-reader-danger)"
+      "var(--biliscript-reader-warning)"
     );
     expect(ruleBlock(PROVIDERS_CSS, '.provider-editor-model-result[data-state="error"]')).toContain(
-      "var(--biliscript-reader-danger)"
+      "var(--biliscript-reader-warning)"
     );
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-catalog-error")).toContain(
-      "var(--biliscript-reader-danger)"
+      "var(--biliscript-reader-text)"
     );
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-fetch-error")).toContain(
-      "var(--biliscript-reader-danger)"
+      "var(--biliscript-reader-text)"
     );
     expect(ruleBlock(ROWS_CSS, ".provider-editor-host .ai-provider-model-error")).toContain(
-      "var(--biliscript-reader-danger)"
+      "var(--biliscript-reader-warning)"
     );
     expect(ruleBlock(SHELL_CSS, '.biliscript-set-status[data-error="true"]')).toContain(
-      "var(--biliscript-reader-danger)"
+      "var(--biliscript-reader-warning)"
     );
     expect(ruleBlock(READER_CSS, ".biliscript-reading-explain-card-state.is-error")).toContain(
-      "var(--biliscript-reader-danger)"
+      "var(--biliscript-reader-warning)"
     );
   });
 
@@ -126,7 +126,7 @@ describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适
     for (const rule of [...gateValid, ...gateInvalid]) {
       expect(rule).toContain(":is([required], [pattern])");
     }
-    expect(gateInvalid[0]).toContain("var(--biliscript-reader-danger)");
+    expect(gateInvalid[0]).toContain("var(--biliscript-reader-warning)");
   });
 
   it("子视图实底隔离底层头/表防 Flyme 透字叠影；底栏可折行、控件改 min-height 并支持长错换行", () => {

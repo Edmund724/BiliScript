@@ -163,6 +163,6 @@ describe("testSearchConnection", () => {
     mocks.executeWebSearch.mockRejectedValueOnce(new Error("network timeout"));
     await expect(
       testSearchConnection({ presetId: "tavily", type: "tavily", baseUrl: "https://api.tavily.com" })
-    ).resolves.toEqual({ ok: false, error: "连接失败：network timeout" });
+    ).resolves.toEqual({ ok: false, error: "暂时无法连接搜索平台，请检查网络和接口地址后重试" });
   });
 });

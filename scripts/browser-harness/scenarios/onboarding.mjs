@@ -237,6 +237,27 @@ try {
 
   await screenshot(onboardingCdp, path.join(OUT_DIR, "01-onboarding-initial.png"));
 
+  await clickCenter(onboardingCdp, "#aiKeyGuideBtn");
+  await onboardingCdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 320, height: 720, deviceScaleFactor: 1, mobile: true
+  });
+  const guide = await onboardingCdp.evaluate(`(() => {
+    const tabs = document.querySelector("#keyGuideTabs");
+    const rects = Array.from(tabs.querySelectorAll("[role=tab]"), el => el.getBoundingClientRect());
+    return {
+      overflow: tabs.scrollWidth - tabs.clientWidth,
+      visible: rects.every(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight),
+      widths: rects.map(r => r.width)
+    };
+  })()`);
+  check("key-guide-all-tabs-visible", guide.visible && guide.overflow === 0 && guide.widths.length > 1 &&
+    Math.max(...guide.widths) - Math.min(...guide.widths) < 1, guide);
+  await screenshot(onboardingCdp, path.join(OUT_DIR, "key-guide-320.png"));
+  await clickCenter(onboardingCdp, "#keyGuideCloseBtn");
+  await onboardingCdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 1280, height: 900, deviceScaleFactor: 1, mobile: false
+  });
+
   const worker = createWorkerSession({
     pageCdp: onboardingCdp,
     browser,
@@ -366,6 +387,49 @@ try {
     { timeoutMs: 10000 }
   );
 
+  const resizeReader = width => videoPage.cdp.evaluate(`(() => {
+    const view = document.getElementById("biliscript-reading-view");
+    view.style.setProperty("left", "12px", "important");
+    view.style.setProperty("width", "${width}px", "important");
+  })()`);
+  await resizeReader(800);
+  await waitFor("宽栏默认显示平台详情", () => videoPage.cdp.evaluate(
+    'document.querySelector("#openAiProvidersBtn")?.getAttribute("aria-current") === "page"'
+  ));
+  await clickCenter(videoPage.cdp, "#openSystemHubBtn");
+  const panes = await videoPage.cdp.evaluate(`(() => {
+    const nav = document.getElementById("biliscriptSettingsRootView").getBoundingClientRect();
+    const detail = document.getElementById("biliscriptSettingsSubpageSystemHub").getBoundingClientRect();
+    return { navWidth: nav.width, detailWidth: detail.width, gap: detail.left - nav.right, dy: detail.top - nav.top };
+  })()`);
+  check("settings-side-by-side", panes.navWidth > 0 && panes.detailWidth > panes.navWidth && panes.gap > 0 && Math.abs(panes.dy) < 1, panes);
+  await screenshot(videoPage.cdp, path.join(OUT_DIR, "settings-wide.png"));
+  await resizeReader(320);
+  await waitFor("窄栏保留当前设置页", () => videoPage.cdp.evaluate(
+    'document.getElementById("biliscriptSettingsRootView").hidden && !document.getElementById("biliscriptSettingsSubpageSystemHub").hidden'
+  ));
+  await clickCenter(videoPage.cdp, ".biliscript-advanced-settings summary");
+  const narrow = await videoPage.cdp.evaluate(`(() => {
+    const panel = document.getElementById("biliscriptSettingsSubpageSystemHub");
+    return {
+      expanded: panel.querySelector("details").open,
+      overflow: panel.scrollWidth - panel.clientWidth,
+      values: [...panel.querySelectorAll('[data-settings-section="data-storage"] .custom-select-trigger')].map(trigger => {
+        const text = trigger.querySelector(".custom-select-value").getBoundingClientRect();
+        const arrow = trigger.querySelector(".custom-select-arrow").getBoundingClientRect();
+        return { right: text.right, gap: arrow.left - text.right, expected: parseFloat(getComputedStyle(trigger).columnGap) };
+      }),
+      widths: [...panel.querySelectorAll(".biliscript-config-backup-btn")].map(el => el.getBoundingClientRect().width)
+    };
+  })()`);
+  check("settings-narrow-actions", narrow.expanded && !narrow.overflow && narrow.widths.length === 2 &&
+    narrow.widths[0] > 0 && Math.abs(narrow.widths[0] - narrow.widths[1]) < 1, narrow);
+  check("settings-values-align-end", narrow.values.length === 2 &&
+    Math.abs(narrow.values[0].right - narrow.values[1].right) < 1 &&
+    narrow.values.every(value => Math.abs(value.gap - value.expected) < 1), narrow.values);
+  await screenshot(videoPage.cdp, path.join(OUT_DIR, "settings-320.png"));
+  await clickCenter(videoPage.cdp, "#biliscript-reading-settings-back-btn");
+  await waitFor("返回设置概览", () => videoPage.cdp.evaluate('!document.getElementById("biliscriptSettingsRootView").hidden'));
   const beforeTargetIds = new Set(
     (await listPageTargets(browser.port))
       .filter((t) => /\/onboarding\.html(?:$|\?)/.test(t.url || ""))

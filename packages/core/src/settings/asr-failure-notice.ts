@@ -21,6 +21,7 @@ export const SIDEPANEL_EMPTY_NOTICE = "这个视频没有识别到语音内容�
 export const SIDEPANEL_ASR_DISABLED_NOTICE = "当前视频无字幕，自动转写未开启";
 
 export const ASR_FAILURE_DETAIL_MAX_CHARS = 80;
+export const OFFLINE_MODEL_NOT_INSTALLED_TEST_ERROR = "请先下载离线语音模型后再测试";
 
 type NonNullReason = NonNullable<NoSubtitleReason>;
 
@@ -327,20 +328,32 @@ export function formatAsrFailureNoticeMessage(
   return [notice.cause, notice.remedyText, detailLine].filter(Boolean).join(" ");
 }
 
-const PROBE_AUTH_ALREADY_EXPLAINED_RE = /API\s*Key|密钥|鉴权|未授权|无权限|SecretId|SecretKey|APPID/i;
 const PROBE_AUTH_ERROR_RE =
   /\bHTTP\s*(?:401|403)\b|\b(?:token\s+is\s+invalid|invalid[_\s-]?token|invalid[_\s-]?api[_\s-]?key|unauthorized|authfailure|authentication\s+failed)\b/i;
 
 export function formatAsrProbeFailureMessage(error?: string | null): string {
   const trimmed = String(error ?? "").trim();
-  if (!trimmed) {
-    return "未知错误";
+  if (trimmed === OFFLINE_MODEL_NOT_INSTALLED_TEST_ERROR) return trimmed;
+  if (trimmed.startsWith("阿里云百炼鉴权失败")) {
+    return "阿里云百炼鉴权失败，请确认使用华北2（北京）地域 API Key";
   }
-  if (PROBE_AUTH_ALREADY_EXPLAINED_RE.test(trimmed)) {
-    return trimmed;
+  if (trimmed.startsWith("阿里云百炼免费额度") || /\bHTTP\s*402\b/i.test(trimmed)) {
+    return "转写额度不足，请检查平台剩余额度和账户余额";
+  }
+  if (/腾讯云.*(?:密钥|签名|SecretId)/i.test(trimmed)) {
+    return "腾讯云转写验证失败，请检查 SecretId 和 SecretKey";
+  }
+  if (/离线语音|离线模型/.test(trimmed)) {
+    return "离线转写不可用，请检查浏览器支持情况和模型下载状态";
   }
   if (PROBE_AUTH_ERROR_RE.test(trimmed)) {
-    return `API Key 无效或未授权，请检查或更换（${trimmed}）`;
+    return "转写平台未授权，请检查 API Key 和访问权限";
   }
-  return trimmed;
+  if (/\bHTTP\s*429\b|触发限流/i.test(trimmed)) {
+    return "转写请求过于频繁或额度不足，请稍后重试或检查额度";
+  }
+  if (trimmed.includes("DeepSeek") && /密钥|API Key/.test(trimmed)) {
+    return "请先在 AI 平台中配置并启用 DeepSeek 密钥";
+  }
+  return "暂时无法验证转写服务，请检查网络、接口地址和模型后重试";
 }

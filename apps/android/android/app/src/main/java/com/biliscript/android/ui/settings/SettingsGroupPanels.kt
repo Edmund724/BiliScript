@@ -172,7 +172,7 @@ internal fun AiProvidersSettingsPanel(
 
             SettingsPickerRow(
                 title = "思考强度",
-                subtitle = "控制支持推理链的模型的思考深度",
+                subtitle = "调整模型回答前的思考深度",
                 options = THINKING_LEVEL_OPTIONS,
                 selected = settings.aiThinkingLevel,
                 onSelect = { level ->
@@ -537,7 +537,7 @@ internal fun AppearanceSettingsPanel(
         SettingsGroupCard(title = "双语字幕排版") {
             SettingsToggleRow(
                 title = "默认开启双语字幕",
-                subtitle = "打开视频时自动加载并展示译文副轨",
+                subtitle = "打开视频时同时显示原文和译文",
                 checked = settings.bilingualSubtitles,
                 onCheckedChange = { checked ->
                     onUpdateSettings(JSONObject().put("bilingualSubtitles", checked))
@@ -552,7 +552,7 @@ internal fun AppearanceSettingsPanel(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SettingsDivider()
                     Text(
-                        text = "双语字幕上下主次顺序",
+                        text = "字幕显示顺序",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -756,7 +756,7 @@ internal fun SubtitleSettingsPanel(
             )
 
             SettingsPickerRow(
-                title = "默认双语目标语种",
+                title = "默认翻译语言",
                 options = TARGET_LANG_OPTIONS,
                 selected = settings.readerBilingualTargetLang,
                 onSelect = { lang ->
@@ -791,6 +791,7 @@ internal fun StorageAccountSettingsPanel(
     settings: MobileSettings,
     cacheBytes: Long,
     clearingCache: Boolean,
+    clearCacheFailed: Boolean,
     backupBusy: Boolean,
     backupFeedback: Pair<String, Boolean>?,
     onUpdateSettings: (JSONObject) -> Unit,
@@ -813,13 +814,13 @@ internal fun StorageAccountSettingsPanel(
     ) {
         SettingsGroupCard(title = "存储与缓存") {
             Text(
-                text = "可淘汰视频缓存容量上限",
+                text = "视频缓存上限",
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.textPrimary
             )
             Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             Text(
-                text = "修改后将立即按新容量执行 LRU 裁剪，仅淘汰派生缓存。",
+                text = "修改后立即生效，超出上限时优先清理最久未使用的缓存。",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
@@ -863,7 +864,7 @@ internal fun StorageAccountSettingsPanel(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "当前派生缓存占用",
+                        text = "已用视频缓存",
                         style = MaterialTheme.typography.bodyLarge,
                         color = colors.textPrimary
                     )
@@ -883,7 +884,7 @@ internal fun StorageAccountSettingsPanel(
             }
             Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
             BiliDangerButton(
-                text = "清空派生缓存",
+                text = "清空视频缓存",
                 onClick = { showClearCacheDialog = true },
                 busy = clearingCache,
                 leadingIcon = {
@@ -895,6 +896,13 @@ internal fun StorageAccountSettingsPanel(
                 },
                 modifier = Modifier.testTag("settings_clear_cache_button")
             )
+            if (clearCacheFailed) {
+                Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
+                BiliStatusDot(
+                    label = "无法确认清理结果，请重新打开设置查看缓存占用。",
+                    tone = BiliStatusTone.WARN
+                )
+            }
         }
 
         SettingsGroupCard(title = "配置备份与迁移") {
@@ -962,14 +970,14 @@ internal fun StorageAccountSettingsPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(BiliScriptRadius.sm))
-                        .background(if (isError) colors.dangerSoft else colors.surface2)
+                        .background(if (isError) colors.warnSoft else colors.surface2)
                         .padding(BiliScriptSpacing.item)
                         .testTag("settings_backup_feedback"),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
                     BiliStatusDot(
                         label = if (isError) "操作未完成" else "已完成",
-                        tone = if (isError) BiliStatusTone.DANGER else BiliStatusTone.SUCCESS
+                        tone = if (isError) BiliStatusTone.WARN else BiliStatusTone.SUCCESS
                     )
                     Text(
                         text = message,
@@ -983,8 +991,8 @@ internal fun StorageAccountSettingsPanel(
 
     if (showClearCacheDialog) {
         BiliConfirmDialog(
-            title = "清空派生缓存？",
-            message = "将清理视频历史记录、字幕、译文与视频总结；本地笔记与历史对话不受影响。",
+            title = "清空视频缓存？",
+            message = "将清理视频历史记录、字幕、译文和总结。保留本地笔记和历史对话。",
             confirmLabel = "确认清空",
             destructive = true,
             busy = clearingCache,

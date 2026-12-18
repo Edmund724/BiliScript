@@ -93,7 +93,7 @@ export function buildContentPagesHtml(): string {
               <option value="Index-Translate-35B-A3B">Index-Translate-35B-A3B</option>
             </select>
           </div>
-          <div id="${ids.subtitleTranslateSiliconFlowKeyRow}" class="biliscript-set-row" hidden>
+          <div id="${ids.subtitleTranslateSiliconFlowKeyRow}" class="biliscript-set-row biliscript-set-row-stack" hidden>
             <label class="biliscript-set-label" for="${ids.subtitleTranslateSiliconFlowKey}">硅基流动 Key</label>
             <div class="biliscript-set-inline-input">
               <input
@@ -341,17 +341,17 @@ export function buildOverviewPreferencesHtml(): string {
       <section class="biliscript-set-group" data-settings-section="chat">
         <div class="biliscript-set-h">AI 对话</div>
         <div class="biliscript-set-card">
-          <div class="biliscript-set-check biliscript-toggle-row" title="开启后在对话初始上下文中附带评论区参考；关闭时 AI 仍可在需要时按需调用评论工具查询">
-            <span class="biliscript-toggle-text">对话初始上下文附带评论区</span>
+          <div class="biliscript-set-check biliscript-toggle-row" title="关闭后，AI 仍可按需查询评论">
+            <span class="biliscript-toggle-text">开始对话时附带评论</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.summaryIncludeComments}" type="checkbox" class="biliscript-toggle-input" aria-label="对话初始上下文附带评论区" />
+              <input id="${ids.summaryIncludeComments}" type="checkbox" class="biliscript-toggle-input" aria-label="开始对话时附带评论" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
-          <div class="biliscript-set-check biliscript-toggle-row" title="开启后在对话初始上下文中附带 UP 主与精选弹幕（仅 B 站生效）；关闭时 AI 仍可在需要时按需调用弹幕工具查询">
-            <span class="biliscript-toggle-text">对话初始上下文附带弹幕</span>
+          <div class="biliscript-set-check biliscript-toggle-row" title="仅附带 UP 主与精选弹幕。关闭后，AI 仍可按需查询弹幕">
+            <span class="biliscript-toggle-text">开始对话时附带弹幕</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.summaryIncludeDanmaku}" type="checkbox" class="biliscript-toggle-input" aria-label="对话初始上下文附带弹幕" aria-describedby="${ids.summaryIncludeDanmaku}Hint" />
+              <input id="${ids.summaryIncludeDanmaku}" type="checkbox" class="biliscript-toggle-input" aria-label="开始对话时附带弹幕" aria-describedby="${ids.summaryIncludeDanmaku}Hint" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
@@ -369,7 +369,7 @@ export function buildSegmentationHtml(): string {
         <div class="biliscript-set-h">字幕断句</div>
         <div class="biliscript-set-card">
           <div class="biliscript-set-row">
-            <label class="biliscript-set-label" for="${ids.subtitleSegmentationStrategy}">断句策略</label>
+            <label class="biliscript-set-label" for="${ids.subtitleSegmentationStrategy}">断句方式</label>
             <select id="${ids.subtitleSegmentationStrategy}" class="biliscript-set-select">
               ${optionsHtml}
             </select>

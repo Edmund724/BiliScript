@@ -1,3 +1,4 @@
+import { OFFLINE_MODEL_NOT_INSTALLED_TEST_ERROR } from "@biliscript/core/settings/asr-failure-notice";
 import type {
   OfflineAsrEngine,
   OfflineAsrSelfTestOptions,
@@ -49,7 +50,7 @@ export const SENSEVOICE_LANGUAGE_IDS = {
 
 export type SenseVoiceLanguageCode = keyof typeof SENSEVOICE_LANGUAGE_IDS;
 
-export const OFFLINE_MODEL_NOT_INSTALLED_TEST_ERROR = "请先下载离线语音模型后再测试" as const;
+export { OFFLINE_MODEL_NOT_INSTALLED_TEST_ERROR };
 export const OFFLINE_MODEL_NOT_INSTALLED_TRANSCRIBE_ERROR =
   "离线语音模型尚未下载，请先在设置页下载模型" as const;
 

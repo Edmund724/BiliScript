@@ -77,7 +77,7 @@ export function buildSettingsRootViewHtml(): string {
             ${rootIcon("captions")}
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">字幕翻译与导出</span>
-              <span class="biliscript-entry-subtitle">断句策略 · 翻译模型 · 术语表 · 导出</span>
+              <span class="biliscript-entry-subtitle">断句方式 · 翻译模型 · 术语表 · 导出</span>
             </span>
             <span class="biliscript-entry-summary">
               ${CHEVRON_RIGHT_SVG}

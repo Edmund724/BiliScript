@@ -16,6 +16,7 @@ const { outputFiles } = await build({
     contents: `
       export { buildResultSectionsHtml } from "./packages/reader/src/reader/overview-ui.ts";
       export { buildReaderTabsHtml } from "./packages/reader/src/reader/tabs.ts";
+      export { openQuoteShareModal } from "./packages/reader/src/reader/quote-share-modal.ts";
     `
   },
   bundle: true,
@@ -98,6 +99,44 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       log(`${ok ? "PASS" : "FAIL"} ${width}px × ${scale} ${JSON.stringify(metric)}`);
       await screenshot(cdp, path.join(out, `reader-${width}-${scale}.png`));
     }
+  }
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await cdp.evaluate('ReaderSpacing.openQuoteShareModal({ content: "每条笔记都可以回到原视频。" })');
+  for (const [width, scale] of [[320, 1], [320, 1.6], [540, 1], [540, 1.6]]) {
+    const patterns = await cdp.evaluate(`(() => {
+      document.getElementById("biliscript-reading-view").style.width = "${width}px";
+      document.getElementById("biliscript-reading-view").style.setProperty("--biliscript-reader-font-scale", "${scale}");
+      const bar = document.querySelector(".biliscript-quote-share-patterns");
+      const buttons = [...bar.querySelectorAll("button")];
+      const actions = [...document.querySelectorAll(".biliscript-quote-action-btn")];
+      const dialog = document.querySelector(".biliscript-quote-share-dialog");
+      const sheet = document.querySelector(".biliscript-quote-card-sheet");
+      const card = sheet.querySelector(".biliscript-quote-card");
+      const radius = el => parseFloat(getComputedStyle(el).borderTopLeftRadius);
+      const inner = el => Math.max(0, radius(el) - parseFloat(getComputedStyle(el).paddingLeft) - parseFloat(getComputedStyle(el).borderLeftWidth));
+      const widths = buttons.map(el => el.getBoundingClientRect().width);
+      return {
+        count: buttons.length,
+        radii: [radius(dialog), radius(bar), radius(buttons[0]), radius(actions[1])],
+        concentric: Math.abs(radius(bar) - inner(dialog)) < 0.1 &&
+          Math.abs(radius(buttons[0]) - inner(bar)) < 0.1 &&
+          Math.abs(radius(actions[1]) - inner(dialog)) < 0.1 &&
+          Math.abs(radius(card) - inner(sheet)) < 0.1,
+        minWidth: Math.min(...widths),
+        maxWidth: Math.max(...widths),
+        overflow: Math.max(bar.scrollWidth - bar.clientWidth, ...buttons.map(el => el.scrollWidth - el.clientWidth)),
+        actionsFit: actions.length === 2 && actions.every(el => {
+          const text = el.querySelector(".biliscript-quote-action-text").getBoundingClientRect();
+          const bounds = el.getBoundingClientRect();
+          return text.width > 0 && text.top >= bounds.top && text.bottom <= bounds.bottom &&
+            text.left >= bounds.left && text.right <= bounds.right;
+        })
+      };
+    })()`);
+    const ok = patterns.concentric && patterns.actionsFit && patterns.count > 1 && patterns.minWidth > 0 && patterns.maxWidth - patterns.minWidth < 1 && !patterns.overflow;
+    checks.push({ width, scale, ok, patterns });
+    log(`${ok ? "PASS" : "FAIL"} quote ${width}px × ${scale} ${JSON.stringify(patterns)}`);
+    await screenshot(cdp, path.join(out, `quote-${width}-${scale}.png`));
   }
   await writeEvidence(out, { checks });
   if (checks.some((entry) => !entry.ok)) process.exitCode = 1;

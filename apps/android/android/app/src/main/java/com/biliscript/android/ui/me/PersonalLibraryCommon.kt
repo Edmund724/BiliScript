@@ -470,14 +470,14 @@ internal fun MeLibraryErrorBanner(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(BiliScriptRadius.md))
-            .background(colors.dangerSoft)
+            .background(colors.warnSoft)
             .padding(BiliScriptSpacing.item),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.danger,
+            color = colors.warn,
             modifier = if (errorTestTag != null) Modifier.testTag(errorTestTag) else Modifier
         )
         BiliSecondaryButton(

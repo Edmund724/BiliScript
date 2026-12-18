@@ -752,7 +752,7 @@ describe("subtitle-aware session and tool calls", () => {
       expect(formatLiveCloseDiagnostics({ code: "sk-live-secret" })).toBe("伴看连接已断开。");
     });
 
-    it("重连通知仅保留安全进度与关闭码", () => {
+    it("重连时只展示进度", () => {
       const text = formatLiveCloseDiagnostics({
         isReconnect: true,
         attempt: 1,
@@ -761,7 +761,7 @@ describe("subtitle-aware session and tool calls", () => {
         reason: "Abnormal Closure",
         error: "WebSocket 连接失败"
       });
-      expect(text).toBe("伴看连接已断开（关闭码: 1006），正在尝试自动重连 (第 1/3 次)...");
+      expect(text).toBe("正在重新连接伴看（1/3）");
     });
 
     it("保留重连耗尽次数与关闭码", () => {

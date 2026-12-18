@@ -535,8 +535,7 @@ private fun HomeOmniBar(
                 .border(
                     border = biliSurfaceBorder(
                         colors = colors,
-                        focused = isFocused,
-                        isError = errorMessage != null
+                        focused = isFocused
                     ),
                     shape = CircleShape
                 )
@@ -710,14 +709,14 @@ private fun HomeOmniBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(BiliScriptRadius.md))
-                    .background(colors.dangerSoft)
+                    .background(colors.warnSoft)
                     .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                     .testTag("home_input_error")
             ) {
                 Text(
                     text = errorMessage,
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.danger
+                    color = colors.warn
                 )
             }
         }

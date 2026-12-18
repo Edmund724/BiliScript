@@ -420,11 +420,10 @@ export function supportsCssCornerShape(): boolean {
   );
 }
 
-function syncContinuousCornerFallback(card: HTMLElement, width: number, height: number): void {
+function syncContinuousCornerFallback(card: HTMLElement, width: number, height: number, radius: number): void {
   if (supportsCssCornerShape()) {
     return;
   }
-  const radius = QUOTE_CARD_CANONICAL_RADIUS * (width / QUOTE_CARD_CANONICAL_WIDTH);
   const d = buildContinuousCornerSvgPath(width, height, radius);
   if (!d) {
     return;
@@ -466,12 +465,20 @@ function fitQuoteCardText(host: HTMLElement): void {
     return;
   }
 
-  const rect = card.getBoundingClientRect();
-  const cardWidth = rect.width || QUOTE_CARD_CANONICAL_WIDTH;
+  const style = resolveNodeWindow(card).getComputedStyle(card);
+  const cardWidth = parseFloat(style.width) || QUOTE_CARD_CANONICAL_WIDTH;
   const cardHeight =
-    rect.height || (cardWidth * QUOTE_CARD_CANONICAL_HEIGHT) / QUOTE_CARD_CANONICAL_WIDTH;
+    parseFloat(style.height) || (cardWidth * QUOTE_CARD_CANONICAL_HEIGHT) / QUOTE_CARD_CANONICAL_WIDTH;
+  if (
+    Math.abs(cardWidth - state.lastCardWidth) < 0.5 &&
+    Math.abs(cardHeight - state.lastCardHeight) < 0.5
+  ) {
+    return;
+  }
   const layout = layoutQuoteCardText(state.content, getQuoteTextMeasurer());
   const domScale = cardWidth / QUOTE_CARD_CANONICAL_WIDTH;
+  const radius = QUOTE_CARD_CANONICAL_RADIUS * domScale;
+  card.closest<HTMLElement>(".biliscript-quote-card-sheet")?.style.setProperty("--biliscript-radius-quote-art", `${radius}px`);
 
   card.style.setProperty("--quote-fit-size", `${(layout.fontSize * domScale).toFixed(2)}px`);
   card.style.setProperty("--quote-text-left", `${(layout.textLeft * domScale).toFixed(2)}px`);
@@ -479,7 +486,7 @@ function fitQuoteCardText(host: HTMLElement): void {
   state.lastCardWidth = cardWidth;
   state.lastCardHeight = cardHeight;
 
-  syncContinuousCornerFallback(card, cardWidth, cardHeight);
+  syncContinuousCornerFallback(card, cardWidth, cardHeight, radius);
 }
 
 function observeCardResize(host: HTMLElement): void {
@@ -495,20 +502,7 @@ function observeCardResize(host: HTMLElement): void {
     return;
   }
   state.resizeObserver = new Obs(() => {
-    if (!state.host) {
-      return;
-    }
-    const rect = card.getBoundingClientRect();
-    if (rect.width <= 0) {
-      return;
-    }
-    if (
-      Math.abs(rect.width - state.lastCardWidth) < 0.5 &&
-      Math.abs(rect.height - state.lastCardHeight) < 0.5
-    ) {
-      return;
-    }
-    fitQuoteCardText(state.host);
+    if (state.host === host) fitQuoteCardText(host);
   });
   state.resizeObserver.observe(card);
 }

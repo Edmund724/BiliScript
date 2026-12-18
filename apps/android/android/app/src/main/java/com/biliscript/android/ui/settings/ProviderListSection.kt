@@ -230,15 +230,12 @@ private fun ProviderListRow(
                 BiliStatusDot(label = statusLabel, tone = statusTone)
                 val metaSummary = when (family) {
                     ProviderFamily.AI -> if (item.models.isNotEmpty()) {
-                        "${item.models.size} 个模型 · ${item.protocol ?: "openai"}"
+                        "${item.models.size} 个模型"
                     } else {
-                        "未添加模型 · ${item.protocol ?: "openai"}"
+                        "未添加模型"
                     }
-                    ProviderFamily.ASR -> listOfNotNull(
-                        item.type?.takeIf { it.isNotBlank() },
-                        item.model?.takeIf { it.isNotBlank() }
-                    ).joinToString(" · ")
-                    ProviderFamily.SEARCH -> item.type.orEmpty()
+                    ProviderFamily.ASR -> item.model.orEmpty()
+                    ProviderFamily.SEARCH -> ""
                 }
                 if (metaSummary.isNotBlank()) {
                     Text(

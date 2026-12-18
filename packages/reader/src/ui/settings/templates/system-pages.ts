@@ -245,7 +245,7 @@ ${shortcuts}
       </section>
 
       <section class="biliscript-set-group" data-settings-section="data-storage">
-        <div class="biliscript-set-h">存储缓存与配置备份</div>
+        <div class="biliscript-set-h">聊天记录与视频缓存</div>
         <div class="biliscript-set-card">
           <div class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.chatHistoryMaxCount}">保留聊天记录</label>
@@ -259,7 +259,7 @@ ${shortcuts}
           </div>
 
           <div class="biliscript-set-row">
-            <label class="biliscript-set-label" for="${ids.videoCacheMaxMb}">视频字幕与概览缓存</label>
+            <label class="biliscript-set-label" for="${ids.videoCacheMaxMb}">视频缓存上限</label>
             <select id="${ids.videoCacheMaxMb}" class="biliscript-set-select">
               <option value="50">50 MB</option>
               <option value="150">150 MB</option>
@@ -270,15 +270,21 @@ ${shortcuts}
           </div>
 
           <div class="biliscript-set-row">
-            <span class="biliscript-set-label">当前缓存占用</span>
+            <span class="biliscript-set-label">已用视频缓存</span>
             <span id="${ids.videoCacheUsage}" class="biliscript-entry-summary-text">计算中…</span>
           </div>
         </div>
       </section>
 
       <section class="biliscript-set-group" data-settings-section="debug">
-        <div class="biliscript-set-h">调试日志</div>
-        <div class="biliscript-set-card">
+        <details class="biliscript-set-card biliscript-advanced-settings">
+          <summary class="biliscript-set-row biliscript-collapsible-trigger">
+            <span class="biliscript-set-label">高级设置</span>
+            <span class="biliscript-entry-summary">
+              <span class="biliscript-entry-summary-text">调试日志<span class="biliscript-debug-enabled">已开启</span></span>
+              ${CHEVRON_RIGHT_SVG}
+            </span>
+          </summary>
           <div class="biliscript-set-check biliscript-toggle-row">
             <span class="biliscript-toggle-text">启用调试日志</span>
             <label class="biliscript-toggle-switch">
@@ -286,7 +292,7 @@ ${shortcuts}
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
-        </div>
+        </details>
       </section>
 
       <section class="biliscript-set-group" data-settings-section="config-backup">
@@ -301,8 +307,8 @@ ${shortcuts}
           </div>
           <p id="${ids.configBackupSecretsWarning}" class="biliscript-config-backup-warning">开启后，导出文件包含明文 API Key。仅限本人设备迁移，请勿公开分享。</p>
           <div class="biliscript-set-row biliscript-config-backup-actions">
-            <button id="${ids.configBackupExportBtn}" type="button" class="biliscript-agent-bridge-secondary biliscript-config-backup-btn">导出配置（.json）</button>
-            <button id="${ids.configBackupImportBtn}" type="button" class="biliscript-agent-bridge-secondary biliscript-config-backup-btn">导入配置（.json）</button>
+            <button id="${ids.configBackupExportBtn}" type="button" class="biliscript-agent-bridge-secondary biliscript-config-backup-btn">导出配置</button>
+            <button id="${ids.configBackupImportBtn}" type="button" class="biliscript-agent-bridge-secondary biliscript-config-backup-btn">导入配置</button>
             <input id="${ids.configBackupFileInput}" type="file" accept=".json,application/json" hidden />
           </div>
           <div class="biliscript-config-backup-status-row" hidden>

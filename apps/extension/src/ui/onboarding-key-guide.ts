@@ -81,7 +81,7 @@ export interface KeyGuideProviderSpec {
 export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
   {
     id: "modelscope",
-    tabLabel: "ModelScope（魔搭）",
+    tabLabel: "ModelScope",
     summary: "填写 ms- 开头的访问令牌，每日签到可领取免费推理积分；首次使用需先绑定阿里云账号。",
     portalLabel: "前往 ModelScope 访问令牌页 ↗",
     portalUrl: MODELSCOPE_API_KEY_URL,
@@ -167,7 +167,7 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
   },
   {
     id: "groq",
-    tabLabel: "Groq（需国外网络）",
+    tabLabel: "Groq",
     summary: "需国外网络环境，提供每日 8 小时免费语音转写额度（20 RPM），支持 whisper-large-v3-turbo 与 whisper-large-v3。",
     portalLabel: "前往 Groq Console API Keys ↗",
     portalUrl: GROQ_API_KEY_URL,

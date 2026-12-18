@@ -397,7 +397,7 @@ describe("五类表单与连通测试本地错误反馈接线", () => {
     const retryBtn = document.querySelector<HTMLButtonElement>(".provider-editor-fetch-retry")!;
     expect(
       animateSpy.records.some((r) => r.target === retryBtn || r.target === fetchBtn)
-    ).toBe(true);
+    ).toBe(false);
 
     closeProviderEditor(true);
 

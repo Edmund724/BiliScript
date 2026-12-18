@@ -397,7 +397,7 @@ export function classifyGitHubReleaseHttpFailure(
     ok: false,
     reason: "http-error",
     statusCode: status,
-    message: `检查更新失败（HTTP ${status}），请稍后重试或前往 Releases 查看。`,
+    message: "暂时无法获取最新版本，请稍后重试或前往 Releases 查看。",
     releasesUrl: GITHUB_RELEASES_PAGE_URL
   };
 }

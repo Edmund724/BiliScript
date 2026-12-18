@@ -6,7 +6,7 @@ import {
   resolveNodeWindow,
   safeRemoveListener,
 } from "../shared/cross-doc.js";
-import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { describeProviderFailure } from "./provider-feedback.js";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   createFloatingDropdownPositioner,
@@ -516,7 +516,7 @@ export function wireModelPicker(
     const apiKey = (row.querySelector<HTMLInputElement>(`.${apiKeyClass}`)?.value ?? "").trim();
 
     if (!baseUrl) {
-      showStatus(statusNode, "请先填写 baseUrl", true);
+      showStatus(statusNode, "请先填写 API 地址", true);
       return;
     }
 
@@ -558,7 +558,7 @@ export function wireModelPicker(
       const permission = await requestOrigins?.([baseUrl]);
       if (isStale()) return;
       if (permission && !permission.ok) {
-        combobox.renderMessage(permission.error || "未取得该平台域名权限，无法拉取模型列表", "error");
+        combobox.renderMessage("平台域名未授权，请允许访问后重试");
         return;
       }
       const resp = await fetchModels({
@@ -575,18 +575,11 @@ export function wireModelPicker(
           combobox.renderMessage("未找到可用模型");
         }
       } else {
-        combobox.renderMessage(resp?.error || "拉取失败", "error");
+        combobox.renderMessage(describeProviderFailure(resp?.error, "list"));
       }
     } catch (error) {
       if (isStale()) return;
-      const message = readErrorMessage(error, "");
-      try {
-        combobox.renderMessage(
-          message && message.includes("port closed") ? "连接中断，请重试" : (message || "拉取失败"),
-          "error"
-        );
-      } catch {
-      }
+      combobox.renderMessage(describeProviderFailure(error, "list"));
     } finally {
       if (generation === fetchGeneration) {
         fetchInFlight = false;

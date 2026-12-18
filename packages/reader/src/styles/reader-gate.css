@@ -218,6 +218,7 @@ body[data-biliscript-reader-mode="1"],
   --biliscript-reader-highlight: rgba(var(--biliscript-primitive-color-amber-500-rgb), 0.14);
   --biliscript-reader-track: rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.1);
   --biliscript-reader-success: var(--biliscript-primitive-color-green-500);
+  --biliscript-reader-warning: var(--biliscript-primitive-color-amber-600);
   --biliscript-reader-danger: var(--biliscript-primitive-color-red-500);
   --biliscript-reader-danger-soft: rgba(var(--biliscript-primitive-color-red-500-rgb), 0.14);
   --biliscript-reader-mask-bg: rgba(var(--biliscript-primitive-color-mask-rgb), 0.28);
@@ -461,6 +462,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
   --biliscript-reader-highlight: rgba(var(--biliscript-primitive-color-amber-500-rgb), 0.14);
   --biliscript-reader-track: rgba(var(--biliscript-primitive-color-dark-gray-100-rgb), 0.18);
   --biliscript-reader-success: var(--biliscript-primitive-color-green-400);
+  --biliscript-reader-warning: var(--biliscript-primitive-color-amber-500);
   --biliscript-reader-danger: var(--biliscript-primitive-color-red-400);
   --biliscript-reader-danger-soft: rgba(var(--biliscript-primitive-color-red-400-rgb), 0.2);
   --biliscript-reader-shadow:
@@ -954,7 +956,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   }
 
   :scope#biliscript-reading-view .provider-editor-dialog :is(input[type="text"], input[type="password"]):is([required], [pattern]):user-invalid {
-    box-shadow: 0 0 0 1.5px var(--biliscript-reader-danger);
+    box-shadow: 0 0 0 1.5px var(--biliscript-reader-warning);
   }
 
   :scope#biliscript-reading-view .provider-editor-dialog :is(input[type="text"], input[type="password"]):is([required], [pattern]):user-valid {

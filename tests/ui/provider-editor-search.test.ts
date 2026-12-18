@@ -245,7 +245,7 @@ describe("搜索 Modal：测试动作五态与前置校验（spec §6.6 / §10 �
     expect(statusNode(dialog).dataset.error).toBe("true");
   });
 
-  it("其余类 →「连接失败：<原因>」", async () => {
+  it("连接异常提示检查网络和接口地址", async () => {
     const { host } = await mountPanel();
     const dialog = await openSearchEditor(host);
     await fillBaseUrl(dialog);
@@ -253,7 +253,7 @@ describe("搜索 Modal：测试动作五态与前置校验（spec §6.6 / §10 �
 
     await clickTest(dialog);
 
-    expect(statusNode(dialog).textContent).toBe("连接失败：请求超时，请检查 baseUrl 或稍后重试");
+    expect(statusNode(dialog).textContent).toBe("暂时无法连接搜索平台，请检查网络和接口地址后重试");
     expect(statusNode(dialog).dataset.error).toBe("true");
   });
 

@@ -85,11 +85,11 @@ describe("Issue #186 Pillar 1: 设置页迁移、BM25 缓存签名剥离与成�
     expect(chatSlice).toContain('<div class="biliscript-set-h">AI 对话</div>');
     expect(chatSlice).toContain('id="summaryIncludeComments"');
     expect(chatSlice).toContain('id="summaryIncludeDanmaku"');
-    expect(chatSlice).toContain("对话初始上下文附带评论区");
-    expect(chatSlice).toContain(">对话初始上下文附带弹幕</span>");
+    expect(chatSlice).toContain("开始对话时附带评论");
+    expect(chatSlice).toContain(">开始对话时附带弹幕</span>");
     expect(chatSlice).toContain(">仅 B 站生效</p>");
-    expect(chatSlice).toContain("按需调用评论工具查询");
-    expect(chatSlice).toContain("按需调用弹幕工具查询");
+    expect(chatSlice).toContain("按需查询评论");
+    expect(chatSlice).toContain("按需查询弹幕");
   });
 
   it("切换评论/弹幕预注入开关不改变 BM25 纯字幕词法分块缓存键且复用同一索引实例", () => {

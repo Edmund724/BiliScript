@@ -226,7 +226,7 @@ function renderUpdateResult(
   container.hidden = false;
 
   if (!result.ok) {
-    container.dataset.tone = "error";
+    container.dataset.tone = "neutral";
     container.appendChild(createStatusLine(doc, "检查更新未完成"));
     const detail = doc.createElement("p");
     detail.className = "biliscript-about-update-detail";
@@ -337,12 +337,7 @@ function resolveCheckUpdateResponse(
     if (response.timeout) {
       return classifyGitHubReleaseFetchError({ name: "TimeoutError" });
     }
-    return {
-      ok: false,
-      reason: "network",
-      message: response.error || "无法连接到 GitHub，请检查网络环境或直接前往 Releases 页面查看。",
-      releasesUrl: GITHUB_RELEASES_PAGE_URL
-    };
+    return classifyGitHubReleaseFetchError(response.error);
   }
   if (response.status < 200 || response.status >= 300) {
     return classifyGitHubReleaseHttpFailure(
@@ -416,6 +411,7 @@ export function bindAboutSettings(
   const checkForUpdates = async (): Promise<void> => {
     if (checking || disposed) return;
     checking = true;
+    elements.aboutUpdateFeedback.hidden = true;
     setCheckBusy(true);
     try {
       const response = await sendRuntimeMessage({ type: "check-update" });

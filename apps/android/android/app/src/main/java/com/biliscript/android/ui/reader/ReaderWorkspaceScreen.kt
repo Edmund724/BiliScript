@@ -52,7 +52,6 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.OpenInFull
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.CircularProgressIndicator
@@ -109,7 +108,6 @@ import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.findActivity
 import com.biliscript.android.ui.richmedia.RichMediaSandboxEngine
 import com.biliscript.android.ui.share.CompanionInlineHandleWidth
-import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -593,32 +591,14 @@ internal fun ReaderWorkspaceContent(
                             applyStatusBarPadding = applySystemInsets
                         )
                     }
-                    isUltraShort -> {
-                        UltraShortMergedHeaderBar(
-                            title = activeClip?.title?.ifBlank { "阅读器" }
-                                ?: if (loadingVideo) "加载中..." else "阅读器",
-                            showTitle = availableWidth >= 460.dp,
-                            activeTab = stackedSelectedTab,
-                            onSelectTab = onSelectTab,
-                            hasMultiPages = hasMultiPages,
-                            multiPageLabel = multiPageLabel,
-                            canOpenBilibili = activeClip != null,
-                            backContentDescription = "返回",
-                            onBack = onBack,
-                            onOpenMultiPagePicker = onOpenMultiPagePicker,
-                            onOpenBilibili = { onJumpToBilibili(null) },
-                            onOpenNotes = onOpenNotes,
-                            onOpenSettings = onOpenSettings,
-                            sheetIsFullscreen = sheetIsFullscreen,
-                            onToggleSheetFullscreen = onToggleSheetFullscreen,
-                            onTransferToMain = onTransferToMain,
-                            applyStatusBarPadding = applySystemInsets
-                        )
-                    }
                     else -> {
                         ReaderTopHeaderBar(
-                            title = activeClip?.title?.ifBlank { "加载中..." }
+                            title = activeClip?.title?.ifBlank { "阅读器" }
                                 ?: if (loadingVideo) "加载中..." else "阅读器",
+                            merged = isUltraShort,
+                            showTitle = !isUltraShort || availableWidth >= 460.dp,
+                            activeTab = stackedSelectedTab,
+                            onSelectTab = onSelectTab,
                             hasMultiPages = hasMultiPages,
                             multiPageLabel = multiPageLabel,
                             canOpenBilibili = activeClip != null,
@@ -654,14 +634,14 @@ internal fun ReaderWorkspaceContent(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(colors.dangerSoft)
+                            .background(colors.warnSoft)
                             .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
                             .testTag("reader_player_error")
                     ) {
                         Text(
                             text = playerError,
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.danger
+                            color = colors.warn
                         )
                     }
                 }
@@ -707,7 +687,7 @@ internal fun ReaderWorkspaceContent(
                                     Text(
                                         text = loadError,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.danger
+                                        color = colors.warn
                                     )
                                     Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     BiliPrimaryButton(
@@ -858,6 +838,10 @@ private fun SheetFullscreenOrTransferButton(
 @Composable
 private fun ReaderTopHeaderBar(
     title: String,
+    merged: Boolean,
+    showTitle: Boolean,
+    activeTab: String,
+    onSelectTab: (String) -> Unit,
     hasMultiPages: Boolean,
     multiPageLabel: String,
     canOpenBilibili: Boolean,
@@ -879,12 +863,15 @@ private fun ReaderTopHeaderBar(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (applyStatusBarPadding) Modifier.safeTopPadding() else Modifier)
-            .testTag("reader_top_bar")
+            .testTag(if (merged) "reader_compact_merged_bar" else "reader_top_bar")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BiliScriptSpacing.detail),
+                .then(
+                    if (merged) Modifier.height(48.dp).padding(horizontal = BiliScriptSpacing.detail)
+                    else Modifier.padding(BiliScriptSpacing.detail)
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BiliTouchIconButton(
@@ -897,18 +884,32 @@ private fun ReaderTopHeaderBar(
                     contentDescription = null
                 )
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.textPrimary,
-                textAlign = TextAlign.Start,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = BiliScriptSpacing.detail)
-                    .testTag("reader_title")
-            )
+            if (merged) {
+                BiliSegmentedControl(
+                    options = videoTabs,
+                    selected = activeTab,
+                    onSelect = onSelectTab,
+                    modifier = if (showTitle) Modifier else Modifier.weight(1f),
+                    fillWidth = !showTitle,
+                    compact = true,
+                    backdropColor = colors.canvas
+                )
+                Spacer(Modifier.width(BiliScriptSpacing.detail))
+            }
+            if (showTitle) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Start,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = BiliScriptSpacing.detail)
+                        .testTag("reader_title")
+                )
+            }
             if (hasMultiPages) {
                 MultiPageChip(
                     label = multiPageLabel,
@@ -1021,132 +1022,6 @@ private fun ReaderTopHeaderBar(
                         modifier = Modifier.testTag("reader_settings_button")
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun UltraShortMergedHeaderBar(
-    title: String,
-    showTitle: Boolean,
-    activeTab: String,
-    onSelectTab: (String) -> Unit,
-    hasMultiPages: Boolean,
-    multiPageLabel: String,
-    canOpenBilibili: Boolean,
-    backContentDescription: String,
-    onBack: () -> Unit,
-    onOpenMultiPagePicker: () -> Unit,
-    onOpenBilibili: () -> Unit,
-    onOpenNotes: () -> Unit,
-    onOpenSettings: () -> Unit,
-    sheetIsFullscreen: Boolean,
-    onToggleSheetFullscreen: (() -> Unit)?,
-    onTransferToMain: (() -> Unit)?,
-    applyStatusBarPadding: Boolean
-) {
-    val colors = BiliScriptTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (applyStatusBarPadding) Modifier.safeTopPadding() else Modifier)
-            .testTag("reader_compact_merged_bar")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .padding(horizontal = BiliScriptSpacing.detail),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BiliTouchIconButton(
-                onClick = onBack,
-                contentDescription = backContentDescription,
-                modifier = Modifier.testTag("reader_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .biliHorizontalScroll(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-            ) {
-                BiliSegmentedControl(
-                    options = videoTabs,
-                    selected = activeTab,
-                    onSelect = onSelectTab,
-                    fillWidth = false,
-                    compact = true,
-                    backdropColor = colors.canvas
-                )
-                if (showTitle) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.textPrimary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .padding(horizontal = BiliScriptSpacing.detail)
-                            .testTag("reader_title")
-                    )
-                }
-                if (hasMultiPages) {
-                    MultiPageChip(
-                        label = multiPageLabel,
-                        onClick = onOpenMultiPagePicker
-                    )
-                }
-            }
-            BiliTouchIconButton(
-                onClick = onOpenBilibili,
-                contentDescription = "在 B 站打开",
-                enabled = canOpenBilibili,
-                tint = colors.accent,
-                modifier = Modifier.testTag("reader_open_bilibili_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            BiliTouchIconButton(
-                onClick = onOpenNotes,
-                contentDescription = "笔记",
-                enabled = canOpenBilibili,
-                modifier = Modifier.testTag("reader_notes_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.EditNote,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            SheetFullscreenOrTransferButton(
-                sheetIsFullscreen = sheetIsFullscreen,
-                onToggleSheetFullscreen = onToggleSheetFullscreen,
-                onTransferToMain = onTransferToMain,
-                iconSize = 18.dp
-            )
-            BiliTouchIconButton(
-                onClick = onOpenSettings,
-                contentDescription = "设置",
-                modifier = Modifier.testTag("reader_settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
             }
         }
     }

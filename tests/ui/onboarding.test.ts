@@ -428,6 +428,8 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     await waitForFast(() => {
       expect(aiSaveDirectBtn.hidden).toBe(false);
     });
+    expect(document.getElementById("aiStatus")?.textContent).toContain("检查 API Key");
+    expect(document.getElementById("aiStatus")?.textContent).not.toContain("bad key");
     expect(store.getAiProviders()).toHaveLength(0);
     expect(document.getElementById("aiReadyBadge")?.getAttribute("data-ready")).toBe("false");
 
@@ -501,6 +503,24 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect(modelInput.value).toBe("deepseek-model-9");
     expect(dropdown.hidden).toBe(true);
 
+    ctrl.dispose();
+  });
+
+  it("远端没有模型时保留推荐项、手填值和中性提示", async () => {
+    installOnboardingRuntimeMock({ fetchedModels: [] });
+    const ctrl = await mountOnboardingPage(document);
+    const input = document.querySelector<HTMLInputElement>("#aiModelInput")!;
+    const key = document.querySelector<HTMLInputElement>("#aiApiKeyInput")!;
+    key.value = "test-key";
+    key.dispatchEvent(new Event("input", { bubbles: true }));
+    input.value = "chosen-model";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    document.getElementById("aiModelDropdownToggle")!.click();
+    const status = document.getElementById("aiStatus")!;
+    await waitForFast(() => expect(status.textContent).toContain("手动填写"));
+    expect(status.dataset.error).toBe("false");
+    expect(input.value).toBe("chosen-model");
+    expect(document.querySelector("#aiModelDropdown .model-picker-option")).not.toBeNull();
     ctrl.dispose();
   });
 

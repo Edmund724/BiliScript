@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -254,7 +255,7 @@ internal fun ProviderEditorScreen(
         val loadedProviders = store.listProviders(family)
         val loadedPresets = store.listPresets(family)
         if (loadedProviders.isFailure) {
-            loadError = loadedProviders.exceptionOrNull()?.message ?: "无法读取平台列表，请返回重试。"
+            loadError = "无法读取平台列表，请返回重试。"
             loading = false
             return@LaunchedEffect
         }
@@ -323,7 +324,6 @@ internal fun ProviderEditorScreen(
                     onFailure = { error ->
                         ProviderTestResult(
                             ok = false,
-                            error = error.message,
                             isLocalNetworkError = error is LocalNetworkFailure || isLikelyLocalNetworkError(error.message)
                         )
                     }
@@ -351,7 +351,11 @@ internal fun ProviderEditorScreen(
                 }.onFailure { error ->
                     val isLocal = error is LocalNetworkFailure || isLikelyLocalNetworkError(error.message)
                     remoteModelsLocalError = isLocal
-                    remoteModelsError = formatProviderFailureMessage(ProviderFamily.AI, error.message, isLocal)
+                    remoteModelsError = if (isLocal) {
+                        formatProviderFailureMessage(ProviderFamily.AI, error.message, true)
+                    } else {
+                        "无法获取模型列表，请检查接口地址和密钥，或手动添加模型。"
+                    }
                 }
             }
         },
@@ -381,9 +385,8 @@ internal fun ProviderEditorScreen(
                 result.onSuccess {
                     initialDraft = draft
                     onBack()
-                }.onFailure { error ->
-                    saveError = error.message?.takeIf { it.isNotBlank() }
-                        ?: "保存平台配置失败，请检查地址与字段后重试。"
+                }.onFailure {
+                    saveError = "无法保存平台，请检查接口地址、平台标识和设备存储空间。"
                 }
             }
         },
@@ -423,6 +426,7 @@ internal fun ProviderEditorScreenContent(
     var apiKeyVisible by remember { mutableStateOf(false) }
     var tencentSecretKeyVisible by remember { mutableStateOf(false) }
     var customModelInput by rememberSaveable { mutableStateOf("") }
+    var showAdvanced by rememberSaveable(draft.presetId) { mutableStateOf(false) }
     var remoteModelFilter by rememberSaveable { mutableStateOf("") }
 
     val isDirty = !loading && loadError == null && draft != initialDraft
@@ -552,7 +556,7 @@ internal fun ProviderEditorScreenContent(
                         Text(
                             text = loadError,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = colors.danger
+                            color = colors.warn
                         )
                     }
                 }
@@ -752,19 +756,6 @@ internal fun ProviderEditorScreenContent(
                             )
                             Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                             SettingsTextField(
-                                label = "平台标识 (ID)",
-                                value = draft.id,
-                                onValueChange = { onDraftChange(draft.copy(id = it)) },
-                                placeholder = "唯一英文标识，如 deepseek",
-                                enabled = !isEditing,
-                                readOnly = isEditing,
-                                monospace = true,
-                                errorText = idError,
-                                supportingText = if (isEditing) "已保存平台的标识不可修改。" else null,
-                                fieldTestTag = "provider_field_id"
-                            )
-                            Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                            SettingsTextField(
                                 label = "HTTPS 接口地址",
                                 value = draft.baseUrl,
                                 onValueChange = { onDraftChange(draft.copy(baseUrl = it)) },
@@ -779,8 +770,36 @@ internal fun ProviderEditorScreenContent(
                                 fieldTestTag = "provider_field_base_url"
                             )
 
+                            val usePreset = draft.presetId != "custom"
+                            val advancedVisible = !usePreset || showAdvanced || idError != null
+                            if (usePreset) {
+                                Text(
+                                    text = if (showAdvanced) "收起高级设置" else "高级设置",
+                                    color = colors.tintedAccentText,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier
+                                        .testTag("provider_advanced")
+                                        .clickable(role = Role.Button) { showAdvanced = !showAdvanced }
+                                        .heightIn(min = BiliScriptTouchMin)
+                                        .wrapContentHeight()
+                                )
+                            }
+                            if (advancedVisible) {
+                                SettingsTextField(
+                                    label = "平台标识 (ID)",
+                                    value = draft.id,
+                                    onValueChange = { onDraftChange(draft.copy(id = it)) },
+                                    placeholder = "唯一英文标识，如 deepseek",
+                                    enabled = !isEditing,
+                                    readOnly = isEditing,
+                                    monospace = true,
+                                    errorText = idError,
+                                    supportingText = if (isEditing) "已保存平台的标识不可修改。" else null,
+                                    fieldTestTag = "provider_field_id"
+                                )
+                            }
                             when (family) {
-                                ProviderFamily.AI -> {
+                                ProviderFamily.AI -> if (advancedVisible) {
                                     Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     Text(
                                         text = "接口协议",
@@ -1104,7 +1123,7 @@ internal fun ProviderEditorScreenContent(
                             Text(
                                 text = saveError,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.danger
+                                color = colors.warn
                             )
                         }
                 }
@@ -1140,14 +1159,14 @@ internal fun ProviderFailureBanner(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(BiliScriptRadius.md))
-            .background(if (isLocalNetworkError) colors.warnSoft else colors.dangerSoft)
+            .background(colors.warnSoft)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .padding(BiliScriptSpacing.item),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
         BiliStatusDot(
             label = if (isLocalNetworkError) "Android 17 局域网访问限制提示" else "连接失败",
-            tone = if (isLocalNetworkError) BiliStatusTone.WARN else BiliStatusTone.DANGER
+            tone = BiliStatusTone.WARN
         )
         Text(
             text = message,

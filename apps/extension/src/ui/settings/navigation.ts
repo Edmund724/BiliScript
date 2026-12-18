@@ -306,6 +306,23 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
   let unregisterCloseListener: (() => void) | null = null;
   let scrollStateController: SubpageScrollStateController | null = null;
   let boundScrollContainer: HTMLElement | null = null;
+  let layoutObserver: ResizeObserver | null = null;
+  let split = false;
+
+  function syncNavigation(elements: SettingsElements, caps: SettingsCapabilities): void {
+    const view = activeSettingsView;
+    const parent = navStack.at(-1)?.view ?? null;
+    const root = elements.settingsRootView;
+    root.hidden = !split && view !== "root";
+    elements.resetBtn.hidden = root.hidden;
+    root.querySelector("[aria-current]")?.removeAttribute("aria-current");
+    if (split) getDefaultReturnButton(elements, "root", view)?.setAttribute("aria-current", "page");
+    elements.settingsTitle.textContent = resolveViewTitle(view, caps);
+    elements.backBtn.setAttribute(
+      "aria-label",
+      resolveBackAriaLabel(view, split && parent === "root" ? null : parent, caps)
+    );
+  }
 
   function ensureScrollStateBinding(scrollContainer: HTMLElement): SubpageScrollStateController {
     if (scrollStateController && boundScrollContainer === scrollContainer) {
@@ -396,14 +413,16 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     } = {}
   ): void {
     const caps = resolveSettingsCapabilities();
-    const targetView: SettingsViewId = isSettingsViewAllowed(view) ? view : "root";
-    const previousView = activeSettingsView;
     const scrollContainer = getScrollContainer(host);
+    const requested = isSettingsViewAllowed(view) ? view : "root";
+    const targetView = split && requested === "root" && !scrollContainer.hidden ? "ai-providers" : requested;
+    const previousView = activeSettingsView;
 
     cancelNavTransition(host);
 
     const shouldAnimate =
       options.animate !== false
+      && !split
       && previousView !== targetView
       && !scrollContainer.hidden
       && supportsWebAnimations(host);
@@ -436,7 +455,6 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     }
 
     const allViews: SettingsViewId[] = [
-      "root",
       "ai-providers",
       "voice-search-live",
       "ai-prompt",
@@ -474,10 +492,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       resolvedSegment !== undefined ? { segment: resolvedSegment } : undefined
     );
 
-    const parentView = navStack[navStack.length - 1]?.view ?? null;
-    elements.settingsTitle.textContent = resolveViewTitle(targetView, caps);
-    elements.resetBtn.hidden = targetView !== "root";
-    elements.backBtn.setAttribute("aria-label", resolveBackAriaLabel(targetView, parentView, caps));
+    syncNavigation(elements, caps);
 
     const shouldFocus = options.focusOnEnter !== false;
     if (previousView === "agent-address" && targetView !== "agent-address") {
@@ -610,6 +625,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
   }
 
   function bindSettingsNavigation(host: HTMLElement, elements: SettingsElements): void {
+    layoutObserver?.disconnect();
+    split = false;
     activeSettingsView = "root";
     activeVoiceSearchLiveSegment = getDefaultVoiceSearchLiveSegment();
     navStack = [];
@@ -619,6 +636,23 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     ensureScrollStateBinding(getScrollContainer(host));
     applyVoiceSearchLiveSegment(elements, activeVoiceSearchLiveSegment, { focusTab: false, notify: false });
     navigateView(host, elements, "root", { focusOnEnter: false, animate: false });
+
+    const win = host.ownerDocument.defaultView;
+    if (win?.ResizeObserver) {
+      layoutObserver = new win.ResizeObserver(() => {
+        const next = host.ownerDocument.defaultView?.getComputedStyle(host)
+          .getPropertyValue("--bs-settings-split").trim() === "1" && host.clientWidth > 0;
+        if (split === next) return;
+        split = next;
+        cancelNavTransition(host);
+        if (split && activeSettingsView === "root") {
+          navigateView(host, elements, "ai-providers", { focusOnEnter: false, animate: false });
+          return;
+        }
+        syncNavigation(elements, resolveSettingsCapabilities());
+      });
+      layoutObserver.observe(host);
+    }
 
     bindVoiceSearchLiveTabs(elements);
 
@@ -638,13 +672,18 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     for (const [button, view] of entries) {
       button.addEventListener("click", () => {
         if (!isSettingsViewAllowed(view)) return;
-        navigateView(host, elements, view, { returnButton: button, focusOnEnter: true });
+        const fromRail = split && elements.settingsRootView.contains(button);
+        navigateView(host, elements, view, {
+          returnButton: button,
+          focusOnEnter: true,
+          ...(fromRail ? { stackOverride: buildCanonicalParentStack(elements, view) } : {})
+        });
       });
     }
 
     unregisterBackInterceptor?.();
     unregisterBackInterceptor = registerReaderSettingsBackInterceptor(() => {
-      if (activeSettingsView === "root") return false;
+      if (activeSettingsView === "root" || (split && getSettingsViewDepth(activeSettingsView) === 1)) return false;
       const frame: NavStackFrame = navStack.pop() ?? {
         view: "root",
         scrollTop: 0,
@@ -803,12 +842,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       notify: false,
       caps
     });
-    const parentView = navStack[navStack.length - 1]?.view ?? null;
-    current.elements.settingsTitle.textContent = resolveViewTitle(activeSettingsView, caps);
-    current.elements.backBtn.setAttribute(
-      "aria-label",
-      resolveBackAriaLabel(activeSettingsView, parentView, caps)
-    );
+    syncNavigation(current.elements, caps);
   }
 
   function flushPendingTarget(): void {
@@ -820,6 +854,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
   }
 
   function dispose(): void {
+    layoutObserver?.disconnect();
+    layoutObserver = null;
     cancelNavTransition(deps.getMounted()?.host ?? null);
     pendingSettingsTarget = null;
     activeSettingsView = "root";

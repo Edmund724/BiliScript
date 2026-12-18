@@ -1,12 +1,10 @@
 import { isElementNode, isTagElement, resolveNodeDocument } from "../shared/cross-doc.js";
-import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { describeProviderFailure, providerHttpCode } from "./provider-feedback.js";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { resolveAiModelListTarget } from "@biliscript/core/ai/provider-models";
 import { isConfirmDialogOpen } from "./confirm-dialog.js";
 import { createFocusScope, type FocusScope } from "./focus-scope.js";
 import {
-  cancelFormShake,
-  shakeFormTarget,
   upgradeFormErrorSlot,
   type FormErrorSlotController
 } from "./form-error-feedback.js";
@@ -53,10 +51,6 @@ export class FetchModelsController {
     const trigger = this.trigger;
     trigger?.removeAttribute("aria-busy");
     this.trigger = null;
-    cancelFormShake(trigger);
-    if (closingSubview) {
-      cancelFormShake(closingSubview.querySelector<HTMLElement>(".provider-editor-fetch-retry"));
-    }
     this.errorSlot?.destroy();
     this.errorSlot = null;
     this.scrollState?.destroy();
@@ -119,13 +113,10 @@ export class FetchModelsController {
         }),
       {
         alive: () => this.isOpen() && generation === this.generation,
-        denied: (error) => {
+        denied: () => {
           this.inFlight = false;
           this.trigger?.removeAttribute("aria-busy");
-          this.renderError(
-            `未拉取：${error || "未取得该平台域名权限，无法拉取模型列表"}。请重新授权后重试`,
-            isRetryInPlace
-          );
+          this.renderError("平台域名未授权，未拉取模型列表。请重新授权后重试");
         },
         ok: (resp) => {
           this.inFlight = false;
@@ -133,13 +124,13 @@ export class FetchModelsController {
           if (resp?.ok) {
             this.renderList(resp.models);
           } else {
-            this.renderError(String(resp?.error || "拉取失败"), isRetryInPlace);
+            this.renderError(describeProviderFailure(resp?.error, "list"), providerHttpCode(resp?.error));
           }
         },
         fail: (error) => {
           this.inFlight = false;
           this.trigger?.removeAttribute("aria-busy");
-          this.renderError(readErrorMessage(error, "拉取失败"), isRetryInPlace);
+          this.renderError(describeProviderFailure(error, "list"), providerHttpCode(error));
         }
       }
     );
@@ -238,7 +229,7 @@ export class FetchModelsController {
       </label>
       <ul class="provider-editor-fetch-list biliscript-subpage-scroll-host" hidden></ul>
       <p class="provider-editor-fetch-empty-server" hidden>该平台未返回可用模型，可返回手动添加</p>
-      <p class="provider-editor-fetch-error" hidden></p>
+      <div class="provider-editor-fetch-error" hidden></div>
       <p class="provider-editor-fetch-note" hidden></p>
       <footer class="provider-editor-fetch-foot">
         <button type="button" class="provider-editor-fetch-cancel" data-provider-editor-action="close-fetch">取消</button>
@@ -443,7 +434,7 @@ export class FetchModelsController {
     }
   }
 
-  private renderError(message: string, isRetry = false): void {
+  private renderError(message: string, code?: string): void {
     const dialog = this.getDialog();
     const list = dialog?.querySelector<HTMLElement>(".provider-editor-fetch-list");
     const error = dialog?.querySelector<HTMLElement>(".provider-editor-fetch-error");
@@ -460,11 +451,15 @@ export class FetchModelsController {
     retry.dataset.providerEditorAction = "retry-fetch";
     retry.textContent = "重试";
     error.appendChild(retry);
-    this.errorSlot?.syncFromDom({ isError: true });
-    shakeFormTarget(retry);
-    if (!isRetry) {
-      shakeFormTarget(this.trigger);
+    if (code) {
+      const doc = resolveNodeDocument(dialog);
+      const details = doc.createElement("details");
+      const summary = doc.createElement("summary");
+      summary.textContent = "技术详情";
+      details.append(summary, `HTTP ${code}`);
+      error.appendChild(details);
     }
+    this.errorSlot?.syncFromDom({ tone: "neutral" });
     this.syncSelectionState();
   }
 }

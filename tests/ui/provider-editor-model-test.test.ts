@@ -388,7 +388,7 @@ describe("AI 平台编辑器单模型行测试：多行独立反馈与诊断文�
     });
     expect(row401.dataset.testState).toBe("error");
     expect(catalogError.hidden).toBe(false);
-    expect(catalogError.textContent).toContain("HTTP 401");
+    expect(catalogError.textContent).toContain("请检查 API Key");
     expect(catalogError.textContent).not.toContain("网络错误：");
     expect(rowOk.querySelector<HTMLElement>(".provider-editor-model-result")!.dataset.state).toBe("ok");
 
@@ -396,8 +396,8 @@ describe("AI 平台编辑器单模型行测试：多行独立反馈与诊断文�
     await waitForAssertion(() => {
       expect(row404.querySelector<HTMLElement>(".provider-editor-model-result")!.dataset.state).toBe("error");
     });
-    expect(catalogError.textContent).toContain("HTTP 404");
-    expect(catalogError.textContent).toContain("model not found");
+    expect(catalogError.textContent).toContain("找不到模型");
+    expect(catalogError.textContent).not.toContain("model not found");
     expect(catalogError.textContent).not.toContain("网络错误：");
 
     fireClick(rowIpc.querySelector(".provider-editor-model-test"));
@@ -418,7 +418,7 @@ describe("AI 平台编辑器单模型行测试：多行独立反馈与诊断文�
     await waitForAssertion(() => {
       expect(rowNet.querySelector<HTMLElement>(".provider-editor-model-result")!.dataset.state).toBe("error");
     });
-    expect(catalogError.textContent).toContain("无法连接：connection reset");
+    expect(catalogError.textContent).toContain("请检查网络和接口地址");
     expect(catalogError.textContent).not.toContain("网络错误：");
     expect(rowOk.querySelector<HTMLElement>(".provider-editor-model-result")!.dataset.state).toBe("ok");
   });

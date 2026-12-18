@@ -1132,7 +1132,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
           activeVideoCapture?.configure(msg.video);
           if (msg.error && !videoConfigErrorNotified) {
             videoConfigErrorNotified = true;
-            showNotice(`伴看画面参数未生效，已回退默认画质：${msg.error}`, 6000);
+            showNotice("当前画质不可用，已回退默认画质", 6000);
           }
           break;
         case "speaking_state":
@@ -1178,7 +1178,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
               showNotice(`联网查证无结果${querySuffix}`, 6000);
               break;
             case "failed":
-              showNotice(`联网查证失败${querySuffix}${event.error ? `：${event.error}` : ""}`, 6000);
+              showNotice(`联网查证失败${querySuffix}，请稍后重试`, 6000);
               break;
             default: {
               const _exhaustive: never = event.status;
@@ -1194,11 +1194,9 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
           const notice = formatLiveCloseDiagnostics({
             isReconnect: true,
             attempt: msg.attempt,
-            maxAttempts: msg.maxAttempts,
-            ...(msg.code !== undefined ? { code: msg.code } : {})
+            maxAttempts: msg.maxAttempts
           });
           updateUi({ kind: "connecting", reconnectingNotice: notice });
-          showNotice(notice, 6000);
           onReconnecting?.({
             attempt: msg.attempt,
             maxAttempts: msg.maxAttempts,

@@ -155,7 +155,8 @@ describe("扩展设置页「关于」子页与更新检查", () => {
     };
     checkBtn.click();
     await waitForFast(() => {
-      expect(feedback.dataset.tone).toBe("error");
+      expect(feedback.dataset.tone).toBe("neutral");
+      expect(feedback.hidden).toBe(false);
       expect(checkBtn.textContent).toBe("重新检查");
     });
     expect(feedback.textContent).toContain("请求受限");

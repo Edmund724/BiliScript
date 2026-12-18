@@ -177,7 +177,7 @@
   }
 
   .provider-editor-host .ai-provider-model-error {
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
     overflow-wrap: anywhere;
   }
 
@@ -584,7 +584,7 @@
   }
 
   .agent-bridge-pair-input[aria-invalid="true"] {
-    border-color: var(--biliscript-reader-danger);
+    border-color: var(--biliscript-reader-warning);
   }
 
   .agent-bridge-pair-status {
@@ -1253,6 +1253,7 @@
 
   .biliscript-agent-bridge-address-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--bs-gap-related);
   }
@@ -1543,7 +1544,9 @@
     display: none;
   }
 
-  .biliscript-slash-skill-row {
+  .biliscript-set-row.biliscript-slash-skill-row {
+    display: flex;
+    padding: var(--biliscript-space-md) var(--biliscript-space-lg);
     align-items: center;
     justify-content: space-between;
     gap: var(--bs-gap-related);
@@ -1559,13 +1562,15 @@
 
   .biliscript-slash-skill-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: var(--bs-gap-related);
     min-width: 0;
   }
 
   .biliscript-slash-skill-cmd {
-    flex: 0 0 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-family: var(--biliscript-reader-font-mono);
     font-size: var(--biliscript-font-size-base);
     font-weight: 600;
@@ -1704,7 +1709,7 @@
   }
 
   .biliscript-agent-mcp-dot[data-state="error"] {
-    background: var(--biliscript-reader-danger);
+    background: var(--biliscript-reader-warning);
   }
 
   .biliscript-agent-mcp-meta {
@@ -1717,7 +1722,7 @@
   }
 
   .biliscript-agent-mcp-meta[data-state="error"] {
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
   }
 
   .biliscript-agent-mcp-target {
@@ -1732,9 +1737,22 @@
 
   .biliscript-agent-mcp-controls {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--bs-gap-detail);
     flex: 0 0 auto;
+  }
+
+  @container (max-width: 460px) {
+    .biliscript-slash-skill-editor-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .biliscript-agent-mcp-top,
+    .biliscript-set-header-row:has(.biliscript-agent-mcp-head-actions) {
+      flex-direction: column;
+      align-items: stretch;
+    }
   }
 
   .biliscript-agent-mcp-expand svg {
@@ -1863,11 +1881,19 @@
     color: var(--biliscript-reader-danger);
   }
 
+  .biliscript-config-backup-card:not(:has(input:checked)) .biliscript-config-backup-warning {
+    color: var(--biliscript-reader-muted);
+  }
+
   .biliscript-config-backup-actions {
     display: flex;
     align-items: center;
     gap: var(--bs-gap-related);
     flex-wrap: wrap;
+  }
+
+  .biliscript-config-backup-btn {
+    flex: 1 1 8em;
   }
 
   .biliscript-config-backup-status-row {
@@ -1897,7 +1923,7 @@
   }
 
   .biliscript-config-backup-status[data-error="true"] {
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
   }
 
   @media (prefers-reduced-motion: reduce) {

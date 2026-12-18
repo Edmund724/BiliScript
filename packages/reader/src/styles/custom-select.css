@@ -161,6 +161,10 @@
   min-width: 140px;
 }
 
+#biliscript-reading-view [data-settings-section="data-storage"] .custom-select-trigger {
+  justify-content: flex-end;
+}
+
 #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-row .custom-select-dropdown {
   left: auto;
   right: 0;

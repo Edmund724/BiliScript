@@ -130,6 +130,7 @@ internal fun SettingsScreen(
     var searchPresets by remember { mutableStateOf<List<ProviderItem>>(emptyList()) }
 
     var clearingCache by remember { mutableStateOf(false) }
+    var clearCacheFailed by remember { mutableStateOf(false) }
     var backupBusy by remember { mutableStateOf(false) }
     var backupFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var pendingImport by remember { mutableStateOf<PendingBackupImport?>(null) }
@@ -374,14 +375,16 @@ internal fun SettingsScreen(
                     settings = settings,
                     cacheBytes = cacheBytes,
                     clearingCache = clearingCache,
+                    clearCacheFailed = clearCacheFailed,
                     backupBusy = backupBusy,
                     backupFeedback = backupFeedback,
                     onUpdateSettings = ::updateSettingsPatch,
                     onClearDerivedCache = {
                         if (clearingCache) return@StorageAccountSettingsPanel
                         clearingCache = true
+                        clearCacheFailed = false
                         scope.launch {
-                            store.clearDerivedCache()
+                            clearCacheFailed = store.clearDerivedCache().isFailure
                             clearingCache = false
                         }
                     },

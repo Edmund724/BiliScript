@@ -1061,17 +1061,9 @@ describe("连续圆角 SVG 路径生成与非支持引擎 clip-path 降级同步
     expect(svgs[0].getAttribute("viewBox")).toBe("0 0 408 229.5");
     expect(svgs[0].querySelector("path")?.getAttribute("d")).toBe(initialPath);
 
-    vi.spyOn(card, "getBoundingClientRect").mockReturnValue({
-      left: 0,
-      top: 0,
-      width: 306,
-      height: 172.125,
-      right: 306,
-      bottom: 172.125,
-      x: 0,
-      y: 0,
-      toJSON: () => ({})
-    });
+    card.style.width = "306px";
+    card.style.height = "172.125px";
+    card.style.transform = "scale(0.93)";
     expect(resizeCallbacks.length).toBe(1);
     resizeCallbacks[0]([], {} as ResizeObserver);
 

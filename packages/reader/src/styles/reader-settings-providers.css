@@ -219,7 +219,7 @@
     margin: 0;
     font-size: var(--biliscript-font-size-base);
     line-height: 1.4;
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
     overflow-wrap: anywhere;
   }
 
@@ -228,15 +228,15 @@
   }
 
   .provider-editor-dialog input[aria-invalid="true"] {
-    border-color: var(--biliscript-reader-danger);
+    border-color: var(--biliscript-reader-warning);
   }
 
   .provider-editor-dialog .provider-editor-model-add[aria-invalid="true"] {
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
   }
 
   .provider-editor-dialog :is(input[type="text"], input[type="password"]):is([required], [pattern]):user-invalid {
-    border-color: var(--biliscript-reader-danger);
+    border-color: var(--biliscript-reader-warning);
   }
 
   .provider-editor-dialog :is(input[type="text"], input[type="password"]):is([required], [pattern]):user-valid {
@@ -372,7 +372,7 @@
   }
 
   .provider-editor-status[data-error="true"] {
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
   }
 
   .provider-editor-linked-credential {
@@ -504,10 +504,6 @@
     min-width: 0;
   }
 
-  .provider-editor-model-row[data-test-state="error"] .provider-editor-model-id {
-    border-color: var(--biliscript-reader-danger);
-  }
-
   [data-model-meta] {
     flex: 0 0 auto;
     display: inline-flex;
@@ -579,7 +575,7 @@
   }
 
   .provider-editor-model-result[data-state="error"] {
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
   }
 
   .provider-editor-model-result[data-state="error"]::before {
@@ -649,7 +645,7 @@
   }
 
   .provider-editor-catalog-error {
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-text);
   }
 
   .provider-editor-catalog-empty[hidden],
@@ -861,8 +857,14 @@
     margin: 0;
     font-size: var(--biliscript-font-size-base);
     line-height: 1.4;
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-text);
     overflow-wrap: anywhere;
+  }
+
+  .provider-editor-fetch-error summary {
+    cursor: pointer;
+    color: var(--biliscript-reader-muted);
+    padding-block: var(--biliscript-space-sm);
   }
 
   .provider-editor-fetch-error[hidden] {

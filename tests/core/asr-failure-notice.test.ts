@@ -342,25 +342,26 @@ describe("formatAsrFailureNoticeMessage 与 formatAsrProbeFailureMessage", () =>
     );
   });
 
-  it("formatAsrProbeFailureMessage：英文 401/403 或 Token invalid 自动补中文密钥无效提示并保留原详情", () => {
+  it("转写授权失败给出处理方式，隐藏平台返回的原始响应", () => {
     expect(
       formatAsrProbeFailureMessage('HTTP 401: {"code":30014,"data":null,"message":"Token is invalid."}')
-    ).toBe('API Key 无效或未授权，请检查或更换（HTTP 401: {"code":30014,"data":null,"message":"Token is invalid."}）');
+    ).toBe("转写平台未授权，请检查 API Key 和访问权限");
     expect(formatAsrProbeFailureMessage("HTTP 403: Forbidden")).toBe(
-      "API Key 无效或未授权，请检查或更换（HTTP 403: Forbidden）"
+      "转写平台未授权，请检查 API Key 和访问权限"
     );
     expect(formatAsrProbeFailureMessage("Token is invalid.")).toBe(
-      "API Key 无效或未授权，请检查或更换（Token is invalid.）"
+      "转写平台未授权，请检查 API Key 和访问权限"
     );
   });
 
-  it("formatAsrProbeFailureMessage：已有中文鉴权说明与非鉴权错误保持原样", () => {
-    expect(formatAsrProbeFailureMessage("HTTP 401：API Key 无效或未授权")).toBe("HTTP 401：API Key 无效或未授权");
-    expect(formatAsrProbeFailureMessage("阿里云百炼鉴权失败，请确认使用华北2（北京）地域 API Key")).toBe(
+  it("保留平台配置指引，服务异常提示下一步", () => {
+    expect(formatAsrProbeFailureMessage("HTTP 401：API Key 无效或未授权")).toContain("检查 API Key");
+    expect(formatAsrProbeFailureMessage("阿里云百炼鉴权失败，请确认使用华北2（北京）地域 API Key（InvalidApiKey）")).toBe(
       "阿里云百炼鉴权失败，请确认使用华北2（北京）地域 API Key"
     );
-    expect(formatAsrProbeFailureMessage("HTTP 503: service unavailable")).toBe("HTTP 503: service unavailable");
-    expect(formatAsrProbeFailureMessage("")).toBe("未知错误");
+    expect(formatAsrProbeFailureMessage("HTTP 503: service unavailable")).toContain("检查网络");
+    expect(formatAsrProbeFailureMessage("HTTP 429")).toContain("检查额度");
+    expect(formatAsrProbeFailureMessage("")).toContain("重试");
   });
 });
 

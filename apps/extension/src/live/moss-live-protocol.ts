@@ -983,8 +983,8 @@ export function formatLiveCloseDiagnostics(options: LiveCloseDiagnosticsOptions)
   const detailStr = safeCode ? `（关闭码: ${safeCode}）` : "";
 
   if (options.isReconnect) {
-    const attemptStr = options.attempt ? ` (第 ${options.attempt}/${options.maxAttempts ?? MAX_MOSS_RECONNECT_ATTEMPTS} 次)` : "";
-    return `伴看连接已断开${detailStr}，正在尝试自动重连${attemptStr}...`;
+    const attemptStr = options.attempt ? `（${options.attempt}/${options.maxAttempts ?? MAX_MOSS_RECONNECT_ATTEMPTS}）` : "";
+    return `正在重新连接伴看${attemptStr}`;
   }
 
   if (options.attempt && options.maxAttempts && options.attempt >= options.maxAttempts) {

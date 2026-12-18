@@ -218,7 +218,7 @@
 
   .biliscript-reading-icon-btn.is-copy-failed,
   .biliscript-reading-ov-quote-copy.is-copy-failed {
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
   }
 
   .biliscript-reading-icon-btn:is([aria-busy="true"], [data-busy="1"], .is-loading) {
@@ -1009,7 +1009,7 @@
     opacity: 1;
     font-size: var(--biliscript-font-size-md);
     line-height: 1.4;
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
     transition:
       grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
       opacity var(--biliscript-reader-duration-fast) ease-out,
@@ -1645,7 +1645,7 @@
   .biliscript-reading-explain-card-state.is-error {
     display: block;
     padding-bottom: var(--biliscript-space-md);
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
     overflow-wrap: anywhere;
   }
 
@@ -1855,7 +1855,7 @@
     --primary: var(--biliscript-reader-accent);
     --primary-foreground: var(--biliscript-reader-on-fill);
     --success: var(--biliscript-reader-success);
-    --warning: var(--biliscript-primitive-color-amber-600);
+    --warning: var(--biliscript-reader-warning);
     --error: var(--biliscript-reader-danger);
     --chart-1: var(--biliscript-primitive-color-gemini-blue-light);
     --chart-2: var(--biliscript-primitive-color-green-500);
@@ -3077,11 +3077,11 @@
   }
 
   .biliscript-reading-ov-strip.is-error {
-    background: var(--biliscript-reader-danger-soft);
+    background: color-mix(in srgb, var(--biliscript-reader-warning) 10%, transparent);
   }
 
   .biliscript-reading-ov-strip.is-error .biliscript-reading-ov-strip-text {
-    color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-warning);
   }
 
   .biliscript-reading-ov-strip-text {
@@ -4188,6 +4188,8 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
 
   .biliscript-quote-share-dialog {
     --biliscript-subpage-nav-scrim-bg: var(--biliscript-reader-surface);
+    --quote-border: 1px;
+    --biliscript-radius-quote-inner: max(0px, calc(var(--biliscript-radius-panel) - var(--bs-gutter) - var(--quote-border)));
     position: relative;
     z-index: 1;
     transform-origin: top right;
@@ -4198,11 +4200,11 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     flex-direction: column;
     align-items: center;
     background: var(--biliscript-reader-surface, var(--biliscript-primitive-color-dark-gray-900));
-    border: 1px solid var(--biliscript-reader-border, rgba(var(--biliscript-primitive-color-white-rgb), 0.1));
+    border: var(--quote-border) solid var(--biliscript-reader-border, rgba(var(--biliscript-primitive-color-white-rgb), 0.1));
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape);
     box-shadow: var(--biliscript-reader-shadow);
-    padding: 0 var(--bs-gutter) var(--biliscript-space-lg);
+    padding: 0 var(--bs-gutter) var(--bs-gutter);
     box-sizing: border-box;
     scroll-padding-top: var(--biliscript-subpage-nav-scroll-pad, 80px);
     overflow-y: auto;
@@ -4228,6 +4230,9 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
 
   .biliscript-quote-share-controls {
     width: 100%;
+    container-type: inline-size;
+    font-size: var(--biliscript-font-size-sm);
+    flex-shrink: 0;
     display: flex;
     flex-direction: column;
     gap: var(--bs-gap-item);
@@ -4299,39 +4304,48 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
   }
 
   .biliscript-quote-share-patterns {
+    --quote-pattern-inset: var(--biliscript-space-xs);
     width: 100%;
-    display: flex;
-    align-items: stretch;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: var(--bs-gap-detail);
-    padding: var(--biliscript-space-xs);
-    border-radius: var(--biliscript-radius-panel);
+    padding: var(--quote-pattern-inset);
+    border-radius: var(--biliscript-radius-quote-inner);
     corner-shape: var(--biliscript-corner-shape);
     background: var(--pill-track-bg, var(--biliscript-reader-surface-2, rgba(var(--biliscript-primitive-color-white-rgb), 0.04)));
-    border: 1px solid var(--pill-track-border, var(--biliscript-reader-border, transparent));
+    border: var(--quote-border) solid var(--pill-track-border, var(--biliscript-reader-border, transparent));
     box-shadow: var(--pill-track-shadow, none);
-    overflow-x: auto;
-    scroll-snap-type: x proximity;
+  }
+
+  @container (max-width: 26em) {
+    .biliscript-quote-share-patterns {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 
   .biliscript-quote-pattern-btn {
-    flex: 1 0 auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-block-size: 32px;
     padding: 0 var(--biliscript-space-xs);
-    border-radius: var(--biliscript-radius-md);
+    border-radius: max(0px, calc(var(--biliscript-radius-quote-inner) - var(--quote-pattern-inset) - var(--quote-border)));
     corner-shape: var(--biliscript-corner-shape);
     border: 1px solid transparent;
     background: transparent;
     color: var(--pill-text, var(--biliscript-reader-muted, var(--biliscript-primitive-color-dark-gray-400)));
     font-size: var(--biliscript-font-size-sm);
     font-family: var(--biliscript-reader-font-sans);
-    white-space: nowrap;
-    scroll-snap-align: center;
+    overflow-wrap: anywhere;
     cursor: pointer;
     transition: background 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 100ms ease-out;
     user-select: none;
+  }
+
+  @media (pointer: coarse) {
+    .biliscript-quote-pattern-btn {
+      min-block-size: 44px;
+    }
   }
 
   .biliscript-quote-preset-btn:active,
@@ -4377,6 +4391,7 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
 
   .biliscript-quote-share-preview {
     width: 100%;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -4385,9 +4400,12 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
   }
 
   .biliscript-quote-card-sheet {
+    --quote-sheet-inset: 2.4cqi;
     position: relative;
     width: 100%;
-    padding: 2.4cqi 2.4cqi 0;
+    padding: var(--quote-sheet-inset) var(--quote-sheet-inset) 0;
+    border-radius: calc(var(--biliscript-radius-quote-art) + var(--quote-sheet-inset));
+    corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-primitive-color-white);
     box-shadow: inset 0 0 0 1px rgba(var(--biliscript-primitive-color-black-rgb), 0.06), 0 12px 30px rgba(var(--biliscript-primitive-color-black-rgb), 0.16);
   }
@@ -4397,7 +4415,7 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
-    border-radius: var(--biliscript-radius-xl);
+    border-radius: var(--biliscript-radius-quote-art);
     corner-shape: var(--biliscript-corner-shape);
     box-shadow: var(--biliscript-reader-fine-border, inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-black-rgb), 0.12));
     overflow: hidden;
@@ -4421,7 +4439,7 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
 
   .biliscript-quote-card-motif {
     position: absolute;
-    left: 2.4cqi;
+    left: var(--quote-sheet-inset);
     bottom: 0;
     height: 8cqi;
     display: inline-flex;
@@ -4587,6 +4605,7 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     width: 100%;
     flex-shrink: 0;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
     gap: var(--bs-gap-item);
@@ -4594,13 +4613,15 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
   }
 
   .biliscript-quote-action-btn {
+    flex: 1 1 8em;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: var(--bs-gap-related);
-    height: 32px;
-    padding: 0 var(--biliscript-space-lg);
-    border-radius: var(--btn-radius);
+    min-height: 32px;
+    padding: var(--biliscript-space-xs) var(--biliscript-space-md);
+    border-radius: var(--biliscript-radius-quote-inner);
+    corner-shape: var(--biliscript-corner-shape);
     border: 0;
     background: transparent;
     color: var(--biliscript-reader-muted);
@@ -4609,6 +4630,12 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
     cursor: pointer;
     transition: transform 100ms ease-out;
     user-select: none;
+  }
+
+  @media (pointer: coarse) {
+    .biliscript-quote-action-btn {
+      min-height: 44px;
+    }
   }
 
   .biliscript-quote-share-close:focus-visible,
@@ -5193,7 +5220,6 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
 }
 
 #biliscript-reading-view[data-theme="dark"] .biliscript-md-svg-stage {
-  --warning: var(--biliscript-primitive-color-amber-500);
   --chart-1: var(--biliscript-primitive-color-gemini-blue-dark);
   --chart-2: var(--biliscript-primitive-color-green-400);
   --chart-3: var(--biliscript-primitive-color-gemini-amber-dark);

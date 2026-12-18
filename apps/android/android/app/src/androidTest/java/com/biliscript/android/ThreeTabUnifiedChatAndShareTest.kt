@@ -43,6 +43,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.export.pinVideoTarget
@@ -141,8 +142,10 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithTag("settings_entry_ai").performScrollTo().performClick()
             composeRule.onNodeWithTag("provider_add_ai").performScrollTo().performClick()
             composeRule.waitUntil(5000) {
-                composeRule.onAllNodesWithTag("provider_field_id").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithTag("provider_advanced").fetchSemanticsNodes().isNotEmpty()
             }
+            composeRule.onNodeWithTag("provider_field_id").assertDoesNotExist()
+            composeRule.onNodeWithTag("provider_advanced").performScrollTo().performClick()
             composeRule.onNodeWithTag("provider_field_id").assertTextContains("deepseek")
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             val filter = IntentFilter(Intent.ACTION_VIEW).apply {
@@ -375,6 +378,10 @@ class ThreeTabUnifiedChatAndShareTest {
 
         val lastChip = composeRule.onNodeWithTag("chat_quick_prompt_2")
         val row = lastChip.getUnclippedBoundsInRoot()
+        val available = composeRule.onNodeWithTag("chat_quick_prompts_row").getUnclippedBoundsInRoot()
+        val first = composeRule.onNodeWithTag("chat_quick_prompt_0").getUnclippedBoundsInRoot()
+        assertTrue(row.right <= available.right && first.left >= available.left)
+        assertTrue(kotlin.math.abs((row.width - first.width).value) < 1f)
         composeRule.mainClock.autoAdvance = false
         imeVisible = false
         composeRule.mainClock.advanceTimeBy(128L)

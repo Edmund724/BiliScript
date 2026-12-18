@@ -1,5 +1,6 @@
 import { isHtmlElement } from "../shared/cross-doc.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { describeProviderFailure } from "./provider-feedback.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
@@ -17,7 +18,6 @@ import {
   applyModelRowTestErrorDom,
   applyModelRowTestLoadingDom,
   applyModelRowTestOkDom,
-  formatModelTestError,
   isModelRowTestable,
   modelRowHtml,
   refreshModelCatalogMetaDom,
@@ -1126,7 +1126,7 @@ export class ProviderEditorSession {
         alive: () => row.isConnected,
         workAlive: () => Number(row.dataset.testToken) === token,
         denied: (error) => {
-          const detail = formatModelTestError(error, "未取得该平台域名权限，无法测试连接");
+          const detail = error || "未取得该平台域名权限，无法测试连接";
           fail(detail, detail);
           this.syncModelRowTestButtonDisabled(row);
         },
@@ -1136,13 +1136,13 @@ export class ProviderEditorSession {
             applyModelRowTestOkDom(row, elapsedMs, dirtyDraft);
             this.clearOwnedCatalogError(row);
           } else {
-            const detail = formatModelTestError(resp?.error, "未知错误");
+            const detail = describeProviderFailure(resp?.error, "test");
             fail(`失败：${detail}`, `${model}：${detail}`);
           }
           this.syncModelRowTestButtonDisabled(row);
         },
         fail: (error) => {
-          const detail = formatModelTestError(error, "未知错误");
+          const detail = describeProviderFailure(error, "test");
           fail(`失败：${detail}`, `${model}：${detail}`);
           this.syncModelRowTestButtonDisabled(row);
         }

@@ -69,10 +69,8 @@ export async function testSearchConnection(
         return { ok: false, error: "额度已用尽" };
       case "auth":
         return { ok: false, error: "Key 无效或无权限" };
-      case "other": {
-        const detail = error instanceof Error && error.message ? error.message : "未知错误";
-        return { ok: false, error: `连接失败：${detail}` };
-      }
+      case "other":
+        return { ok: false, error: "暂时无法连接搜索平台，请检查网络和接口地址后重试" };
       default: {
         const _exhaustive: never = failure;
         return _exhaustive;
