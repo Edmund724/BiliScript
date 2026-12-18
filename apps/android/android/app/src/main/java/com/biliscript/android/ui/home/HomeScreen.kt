@@ -24,16 +24,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
@@ -72,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -304,6 +312,7 @@ internal fun CompanionTabContent(
         ) {
             val availableWidth = maxWidth
             val isWide = availableWidth >= 600.dp
+            val topInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
             val gutter = if (isWide) 0.dp else BiliScriptTheme.pageGutter
             val input: @Composable () -> Unit = {
                 HomeOmniBar(
@@ -352,11 +361,12 @@ internal fun CompanionTabContent(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .consumeWindowInsets(topInset)
                             .testTag("home_history_list"),
                         contentPadding = PaddingValues(
                             start = gutter,
                             end = gutter,
-                            top = if (isWide) BiliScriptSpacing.detail else 0.dp,
+                            top = if (isWide) BiliScriptSpacing.detail else topInset.asPaddingValues().calculateTopPadding(),
                             bottom = bottomOverlayPadding + BiliScriptSpacing.section
                         )
                     ) {
@@ -415,6 +425,13 @@ internal fun CompanionTabContent(
                         }
                     }
                 }
+            }
+            if (!isWide && historyState.canScrollBackward) {
+                Spacer(
+                    Modifier.fillMaxWidth()
+                        .windowInsetsTopHeight(topInset)
+                        .background(Brush.verticalGradient(listOf(colors.canvas, colors.canvas.copy(alpha = 0.8f))))
+                )
             }
         }
     }

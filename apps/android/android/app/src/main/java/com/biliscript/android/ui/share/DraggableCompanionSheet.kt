@@ -13,15 +13,17 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,6 +68,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import com.biliscript.android.ui.theme.BiliScriptRadius
+import com.biliscript.android.ui.navigation.EdgeToEdgeContent
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import kotlinx.coroutines.launch
@@ -240,7 +243,7 @@ internal fun DraggableCompanionSheet(
             }
         }
 
-        val statusBars = WindowInsets.statusBars
+        val safeDrawing = WindowInsets.safeDrawing
         val expandFraction by remember(halfOffsetPx) {
             derivedStateOf { (1f - offsetY.value / halfOffsetPx.coerceAtLeast(1f)).coerceIn(0f, 1f) }
         }
@@ -308,15 +311,14 @@ internal fun DraggableCompanionSheet(
             color = colors.canvas,
             contentColor = colors.textPrimary
         ) {
-            Box(
+            EdgeToEdgeContent(
                 modifier = Modifier
-                    .fillMaxSize()
                     .layout { measurable, bounds ->
-                        val inset = (statusBars.getTop(this) * expandFraction).roundToInt().coerceAtMost(bounds.maxHeight)
+                        val inset = (safeDrawing.getTop(this) * expandFraction).roundToInt().coerceAtMost(bounds.maxHeight)
                         val child = measurable.measure(bounds.offset(vertical = -inset))
                         layout(child.width, child.height + inset) { child.place(0, inset) }
                     }
-                    .navigationBarsPadding()
+                    .consumeWindowInsets(safeDrawing.only(WindowInsetsSides.Top))
                     .imePadding()
             ) {
                 Box(

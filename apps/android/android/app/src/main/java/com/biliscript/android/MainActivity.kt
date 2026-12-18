@@ -216,7 +216,7 @@ open class MainActivity : ComponentActivity() {
                 palette = settings.readerPalette,
                 fontSizeScale = settings.readerFontSizeScale
             ) {
-                SyncSystemBars(isDark = BiliScriptTheme.isDark)
+                SyncSystemBars(isDark = BiliScriptTheme.isDark, protectsNavigationBar = true)
                 BiliRiskDialog(app.authManager.requests)
                 CompositionLocalProvider(
                     LocalKeyboardShortcuts provides shortcuts,

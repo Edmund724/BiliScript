@@ -38,10 +38,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,6 +103,7 @@ import com.biliscript.android.ui.chat.ChatFloatingMenu
 import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
+import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.navigation.findActivity
@@ -122,6 +121,7 @@ import com.biliscript.android.ui.theme.BiliSubpageScaffold
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.LocalPageGutter
+import com.biliscript.android.ui.theme.safeTopPadding
 import com.biliscript.android.ui.theme.tabularNumberStyle
 
 internal const val WIDE_SPLIT_DEFAULT = 0.5f
@@ -311,7 +311,7 @@ internal fun ReaderWorkspaceScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .let { if (applySystemInsets) it.navigationBarsPadding().imePadding() else it }
+                    .let { if (applySystemInsets) it.imePadding() else it }
             ) {
                 when (inlineSubpage) {
                     InlineSubpage.NOTES -> {
@@ -429,6 +429,7 @@ internal fun ReaderWorkspaceScreen(
         },
         chatContent = {
             ChatPanel(
+                modifier = Modifier.padding(bottom = LocalBottomOverlayPadding.current),
                 input = ChatPanelInput(
                     overview = {
                         OverviewPanel(
@@ -669,7 +670,7 @@ internal fun ReaderWorkspaceContent(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .let { if (applySystemInsets) it.navigationBarsPadding().imePadding() else it }
+                        .let { if (applySystemInsets) it.imePadding() else it }
                 ) {
                     when {
                         loadingVideo && activeClip == null -> {
@@ -698,6 +699,7 @@ internal fun ReaderWorkspaceContent(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .padding(bottom = LocalBottomOverlayPadding.current)
                                     .padding(BiliScriptTheme.pageGutter),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -754,7 +756,7 @@ private fun ShareFocusChatHeaderBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
+            .then(if (applyStatusBarPadding) Modifier.safeTopPadding() else Modifier)
             .padding(horizontal = BiliScriptSpacing.related)
             .testTag("reader_top_bar"),
         verticalAlignment = Alignment.CenterVertically
@@ -876,7 +878,7 @@ private fun ReaderTopHeaderBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
+            .then(if (applyStatusBarPadding) Modifier.safeTopPadding() else Modifier)
             .testTag("reader_top_bar")
     ) {
         Row(
@@ -1048,7 +1050,7 @@ private fun UltraShortMergedHeaderBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
+            .then(if (applyStatusBarPadding) Modifier.safeTopPadding() else Modifier)
             .testTag("reader_compact_merged_bar")
     ) {
         Row(

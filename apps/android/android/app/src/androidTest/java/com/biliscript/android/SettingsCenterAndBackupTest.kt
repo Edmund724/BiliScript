@@ -3,6 +3,10 @@ package com.biliscript.android
 import android.content.Intent
 import androidx.core.content.IntentCompat
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
@@ -26,6 +31,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -174,6 +180,38 @@ class SettingsCenterAndBackupTest {
             width = 360.dp
             composeRule.onNodeWithTag("settings_master_pane").assertDoesNotExist()
             assertTrue(detailOffset() > 0f)
+        }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Test
+    fun providerEditorKeepsFocusedFieldAndSaveButtonAboveKeyboard() {
+        withIsolatedEnvironment { _, _, store ->
+            lateinit var ime: WindowInsets
+            lateinit var target: WindowInsets
+            composeRule.setContent {
+                ime = WindowInsets.ime
+                target = WindowInsets.imeAnimationTarget
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    ProviderEditorScreen(ProviderEditorRoute(ProviderFamily.AI.wireValue), store, {})
+                }
+            }
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("provider_field_base_url").fetchSemanticsNodes().isNotEmpty()
+            }
+            val field = composeRule.onNodeWithTag("provider_field_base_url")
+            field.performScrollTo().performClick().assertIsFocused()
+            val density = composeRule.density
+            composeRule.waitUntil(5_000) {
+                ime.getBottom(density) > 0 && ime.getBottom(density) == target.getBottom(density)
+            }
+            val keyboardTop = with(density) {
+                (composeRule.onRoot().fetchSemanticsNode().size.height - ime.getBottom(this)).toDp()
+            }
+            val save = composeRule.onNodeWithTag("provider_save_button").assertIsDisplayed().getUnclippedBoundsInRoot()
+            val input = field.assertIsFocused().assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("保存按钮底部 ${save.bottom} 超出键盘上沿 $keyboardTop", save.bottom <= keyboardTop)
+            assertTrue("接口地址输入框 $input 被操作栏 $save 遮挡", input.bottom <= save.top)
         }
     }
 

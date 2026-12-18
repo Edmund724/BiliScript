@@ -41,6 +41,7 @@ import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSecondaryButton
@@ -219,7 +220,7 @@ internal fun InSheetQuickSettingsContent(
                 start = BiliScriptTheme.pageGutter,
                 end = BiliScriptTheme.pageGutter,
                 top = topOverlayPadding + BiliScriptSpacing.group,
-                bottom = BiliScriptSpacing.group
+                bottom = LocalBottomOverlayPadding.current + BiliScriptSpacing.group
             ),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
     ) {

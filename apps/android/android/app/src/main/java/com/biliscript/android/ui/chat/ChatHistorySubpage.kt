@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ConversationSummaryModel
+import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -69,7 +70,7 @@ internal fun ChatHistorySubpage(
             start = BiliScriptTheme.pageGutter,
             end = BiliScriptTheme.pageGutter,
             top = topOverlayPadding + BiliScriptSpacing.group,
-            bottom = BiliScriptSpacing.group
+            bottom = LocalBottomOverlayPadding.current + BiliScriptSpacing.group
         ),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {

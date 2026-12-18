@@ -114,6 +114,7 @@ import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.settings.SettingsOption
 import com.biliscript.android.ui.settings.TARGET_LANG_OPTIONS
 import com.biliscript.android.ui.share.SummaryDelivery
+import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliInputField
@@ -928,6 +929,7 @@ internal fun SubtitlePanel(
                 .fillMaxWidth()
         ) {
             val hasSelection = !isStreamingPreview && selectedIndices.isNotEmpty()
+            val bottomOverlayPadding = LocalBottomOverlayPadding.current
             val listBottomPadding = if (hasSelection) 132.dp else BiliScriptSpacing.group
 
             BiliLazyColumn(
@@ -939,7 +941,7 @@ internal fun SubtitlePanel(
                     start = BiliScriptTheme.pageGutter - BiliScriptSpacing.related,
                     end = BiliScriptTheme.pageGutter - BiliScriptSpacing.related,
                     top = BiliScriptSpacing.detail,
-                    bottom = listBottomPadding
+                    bottom = bottomOverlayPadding + listBottomPadding
                 ),
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
@@ -1109,6 +1111,7 @@ internal fun SubtitlePanel(
                     onClearSelection = ::clearSelection,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .padding(bottom = bottomOverlayPadding)
                         .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                 )
             }

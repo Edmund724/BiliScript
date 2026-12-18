@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -189,7 +190,7 @@ class ShareActivity : ComponentActivity() {
                 palette = settings.readerPalette,
                 fontSizeScale = settings.readerFontSizeScale
             ) {
-                SyncSystemBars(isDark = BiliScriptTheme.isDark)
+                SyncSystemBars(isDark = BiliScriptTheme.isDark, protectsNavigationBar = true)
                 BiliRiskDialog(app.authManager.requests)
                 val requested = incomingLaunch.second
                 if (pendingOpen && requested != null) {
@@ -511,6 +512,7 @@ private fun ShareInvalidInputContent(onClose: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .navigationBarsPadding()
             .padding(BiliScriptTheme.pageGutter)
             .testTag("share_invalid_input"),
         contentAlignment = Alignment.Center

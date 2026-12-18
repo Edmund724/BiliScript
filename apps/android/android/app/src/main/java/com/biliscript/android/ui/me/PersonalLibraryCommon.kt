@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -65,6 +64,7 @@ import com.biliscript.android.libraryIntent
 import com.biliscript.android.model.PersonalFolderItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.home.VideoCoverThumbnail
+import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalOpenInReader
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.theme.BiliConfirmDialog
@@ -214,14 +214,13 @@ internal fun MeLibraryGrid(
             state = gridState,
             modifier = Modifier
                 .fillMaxSize()
-                .navigationBarsPadding()
                 .imePadding()
                 .testTag(listTestTag),
             contentPadding = PaddingValues(
                 start = BiliScriptTheme.pageGutter,
                 top = topOverlayPadding + BiliScriptSpacing.group,
                 end = BiliScriptTheme.pageGutter,
-                bottom = BiliScriptSpacing.group
+                bottom = LocalBottomOverlayPadding.current + BiliScriptSpacing.group
             ),
             content = { content(Modifier.focusRequester(focus)) }
         )

@@ -19,10 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,7 +62,6 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -89,6 +86,7 @@ import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.rememberBiliReducedTransparencyEnabled
+import com.biliscript.android.ui.theme.safeTopPadding
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
 import com.biliscript.android.store.ReaderStore
@@ -107,6 +105,7 @@ internal fun UnifiedChatTab(
     imeVisibleOverride: Boolean? = null
 ) {
     val colors = BiliScriptTheme.colors
+    val bottomOverlayPadding = LocalBottomOverlayPadding.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val uiState by controller.state.collectAsState()
@@ -173,7 +172,7 @@ internal fun UnifiedChatTab(
                     topEnd = BiliScriptRadius.xl,
                     bottomEnd = BiliScriptRadius.xl
                 ),
-                windowInsets = WindowInsets(0, 0, 0, 0),
+                windowInsets = WindowInsets.ime,
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(0.84f)
@@ -185,7 +184,7 @@ internal fun UnifiedChatTab(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .statusBarsPadding()
+                            .safeTopPadding()
                             .padding(
                                 horizontal = BiliScriptTheme.pageGutter,
                                 vertical = BiliScriptSpacing.item
@@ -265,10 +264,13 @@ internal fun UnifiedChatTab(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .imePadding()
                             .testTag("unified_chat_drawer_list"),
-                        contentPadding = PaddingValues(BiliScriptTheme.pageGutter),
+                        contentPadding = PaddingValues(
+                            start = BiliScriptTheme.pageGutter,
+                            top = BiliScriptTheme.pageGutter,
+                            end = BiliScriptTheme.pageGutter,
+                            bottom = BiliScriptTheme.pageGutter + bottomOverlayPadding
+                        ),
                         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
                         if (uiState.conversationsLoading && filteredConversations.isEmpty()) {
@@ -341,9 +343,6 @@ internal fun UnifiedChatTab(
                 .testTag("unified_chat_screen"),
             color = colors.canvas
         ) {
-            val density = LocalDensity.current
-            val effectiveImeVisible = imeVisibleOverride ?: (WindowInsets.ime.getBottom(density) > 0)
-            val bottomOverlayPadding = if (effectiveImeVisible) 0.dp else LocalBottomOverlayPadding.current
             if (session != null) {
                 ReaderWorkspaceScreen(
                     route = session.toRoute(),
@@ -356,8 +355,7 @@ internal fun UnifiedChatTab(
                         keyboard?.hide()
                         scope.launch { drawerState.open() }
                     },
-                    imeVisibleOverride = imeVisibleOverride,
-                    modifier = Modifier.padding(bottom = bottomOverlayPadding)
+                    imeVisibleOverride = imeVisibleOverride
                 )
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -365,7 +363,7 @@ internal fun UnifiedChatTab(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .statusBarsPadding()
+                            .safeTopPadding()
                             .padding(
                                 horizontal = BiliScriptSpacing.related,
                                 vertical = BiliScriptSpacing.detail

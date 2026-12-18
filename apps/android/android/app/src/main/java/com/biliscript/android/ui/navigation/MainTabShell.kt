@@ -10,22 +10,30 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,13 +47,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,7 +92,29 @@ import kotlin.math.abs
 
 private val WIDE_NAVIGATION_BREAKPOINT = 600.dp
 
-internal val LocalBottomOverlayPadding = staticCompositionLocalOf<Dp> { 0.dp }
+internal val LocalBottomOverlayPadding = compositionLocalOf<Dp> { 0.dp }
+
+@Composable
+internal fun EdgeToEdgeContent(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+    val canvas = BiliScriptTheme.colors.canvas
+    val safeDrawing = WindowInsets.safeDrawing
+    val bottom = safeDrawing.exclude(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
+    Box(
+        modifier.fillMaxSize()
+            .background(canvas)
+            .windowInsetsPadding(safeDrawing.only(WindowInsetsSides.Horizontal))
+    ) {
+        CompositionLocalProvider(LocalBottomOverlayPadding provides bottom) {
+            content()
+        }
+        Spacer(
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                .background(canvas.copy(alpha = 0.88f))
+        )
+    }
+}
 
 @Composable
 internal fun MainTabShell(
@@ -159,15 +189,8 @@ internal fun MainTabShell(
                         onSelectTab = onSelectTab
                     )
                     VerticalDivider(color = colors.border, thickness = 1.dp)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .navigationBarsPadding()
-                    ) {
-                        CompositionLocalProvider(LocalBottomOverlayPadding provides 0.dp) {
-                            ActiveTabBody()
-                        }
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        ActiveTabBody()
                     }
                 }
             } else {
@@ -284,7 +307,7 @@ private fun MainBottomNavigationBar(
                     Modifier
                 }
             )
-            .navigationBarsPadding()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
             .padding(top = BiliScriptSpacing.detail, bottom = BiliScriptSpacing.item)
             .testTag("main_bottom_nav"),
         contentAlignment = Alignment.Center
@@ -390,8 +413,7 @@ private fun MainNavigationRail(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
                 .padding(horizontal = BiliScriptSpacing.detail, vertical = BiliScriptSpacing.group),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)

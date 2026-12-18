@@ -4,9 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -81,8 +80,7 @@ internal fun OnboardingScreen(
     ) {
         Column(
             modifier = Modifier
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .safeDrawingPadding()
                 .biliVerticalScroll()
                 .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.group),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group, Alignment.CenterVertically)

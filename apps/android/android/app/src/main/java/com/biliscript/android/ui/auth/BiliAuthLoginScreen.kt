@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -782,7 +783,7 @@ internal fun ManualCookieLoginDialog(
     val colors = BiliScriptTheme.colors
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("auth_manual_cookie_dialog"),
+        modifier = Modifier.imePadding().testTag("auth_manual_cookie_dialog"),
         shape = RoundedCornerShape(BiliScriptRadius.xl),
         containerColor = colors.elevated,
         titleContentColor = colors.textPrimary,
@@ -796,7 +797,10 @@ internal fun ManualCookieLoginDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
+            Column(
+                modifier = Modifier.biliVerticalScroll(),
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+            ) {
                 Text(
                     text = "需包含 SESSDATA、bili_jct、DedeUserID，凭据仅保存于本机 Android Keystore。",
                     style = MaterialTheme.typography.bodySmall,

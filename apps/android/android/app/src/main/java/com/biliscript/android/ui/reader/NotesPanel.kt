@@ -77,6 +77,7 @@ import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.ui.markdown.MarkdownView
 import com.biliscript.android.ui.markdown.isSafeMarkdownUrl
+import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -183,7 +184,7 @@ internal fun NotesPanel(
             start = BiliScriptTheme.pageGutter,
             end = BiliScriptTheme.pageGutter,
             top = topOverlayPadding + BiliScriptSpacing.group,
-            bottom = BiliScriptSpacing.group
+            bottom = LocalBottomOverlayPadding.current + BiliScriptSpacing.group
         ),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
     ) {

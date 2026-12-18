@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.me.WatchHistoryScreen
+import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -59,7 +60,12 @@ internal fun QuickCompanionContent(
     val colors = BiliScriptTheme.colors
     BiliLazyColumn(
         modifier = Modifier.fillMaxWidth().testTag("quick_companion_choices"),
-        contentPadding = PaddingValues(BiliScriptTheme.pageGutter),
+        contentPadding = PaddingValues(
+            start = BiliScriptTheme.pageGutter,
+            top = BiliScriptTheme.pageGutter,
+            end = BiliScriptTheme.pageGutter,
+            bottom = BiliScriptTheme.pageGutter + LocalBottomOverlayPadding.current
+        ),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
         item {
