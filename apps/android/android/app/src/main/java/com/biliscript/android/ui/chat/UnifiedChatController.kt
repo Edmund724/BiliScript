@@ -47,6 +47,7 @@ internal data class UnifiedChatUiState(
 internal class UnifiedChatController(
     private val store: ReaderStore,
     parentScope: CoroutineScope,
+    private val drafts: ChatDrafts,
     private val navigationMutex: Mutex? = null,
     private val onRequestNotificationPermission: () -> Unit = {}
 ) {
@@ -61,13 +62,12 @@ internal class UnifiedChatController(
     private var settings: MobileSettings = store.settings.value
     private var aiModelChoices: List<ChatModelChoice> = emptyList()
 
-    private var activeConversationId: String = ""
-    private var isNewConversation: Boolean = true
+    private var activeConversationId = drafts.generalConversationId.orEmpty()
+    private var isNewConversation = activeConversationId.isBlank()
     private var allConversations: List<ConversationSummaryModel> = emptyList()
     private var conversationsLoading: Boolean = false
-    private var conversationSearchQuery: String = ""
-
-    private var draft = ChatComposerDraft()
+    private var conversationSearchQuery by drafts::conversationSearchQuery
+    private var draft by drafts::general
 
     private val chat = ChatSessionEngine(
         store, scope,
@@ -89,6 +89,17 @@ internal class UnifiedChatController(
     val state: StateFlow<UnifiedChatUiState> = _state.asStateFlow()
 
     init {
+        if (drafts.generalConversationId == null) {
+            val preview = store.activeChatPreview(contextKey)
+            chat.preview.replace(preview)
+            activeConversationId = preview?.conversationId.orEmpty()
+            isNewConversation = activeConversationId.isBlank()
+        } else if (activeConversationId.isNotBlank()) {
+            syncActiveChatPreviewForContext(contextKey, activeConversationId)
+        }
+        if (activeConversationId.isNotBlank()) {
+            loadConversationForContext(contextKey, activeConversationId)
+        }
         if (!store.settingsLoaded.value) {
             scope.launch {
                 store.refreshSettings()
@@ -102,16 +113,6 @@ internal class UnifiedChatController(
             }
         }
         refreshAllConversations()
-        val initialGeneralPreview = store.activeChatPreview(GENERAL_CHAT_CONTEXT_KEY)
-        if (initialGeneralPreview != null) {
-            chat.preview.replace(initialGeneralPreview)
-            val convId = initialGeneralPreview.conversationId.orEmpty()
-            if (convId.isNotBlank()) {
-                activeConversationId = convId
-                isNewConversation = false
-                loadConversationForContext(GENERAL_CHAT_CONTEXT_KEY, convId)
-            }
-        }
         scope.launch {
             store.subscribeClip(contextKey).collect { event -> handleContextEvent(contextKey, event) }
         }
@@ -134,6 +135,7 @@ internal class UnifiedChatController(
             store = store,
             parentScope = scope,
             initialRoute = route,
+            drafts = drafts.reader,
             navigationMutex = navigationMutex,
             onRequestNotificationPermission = onRequestNotificationPermission
         )
@@ -144,6 +146,7 @@ internal class UnifiedChatController(
     private fun openGeneralConversation(id: String) {
         video.value?.close()
         video.value = null
+        drafts.reader.session = null
         conversationLoadJob?.cancel()
         activeConversationId = id
         isNewConversation = id.isBlank()
@@ -370,6 +373,7 @@ internal class UnifiedChatController(
     }
 
     private fun publishState() {
+        drafts.generalConversationId = activeConversationId
         _state.value = buildUiState()
     }
 
