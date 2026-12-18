@@ -125,11 +125,7 @@ export function renderOcrTask(container: HTMLElement) {
   const doc = container.ownerDocument;
   container.classList.toggle("biliscript-ocr-pending", active && !state.clip.subtitleBody.length);
   if (phase.kind === "missing" && modelHost?.parentElement === container) return;
-  const current = container.querySelector("progress");
-  const status = container.querySelector('[role="status"]');
-  if (phase.kind === "progress" && current && status) {
-    current.value = phase.seconds;
-    status.textContent = progressTitle(phase);
+  if (phase.kind === "progress" && updateProgress(container, phase)) {
     if (preview) appendPreview(container, preview);
     return;
   }
@@ -145,17 +141,26 @@ export function renderOcrTask(container: HTMLElement) {
   title.setAttribute("role", "status");
   row.append(title);
   container.append(row);
-  if (active && phase.kind !== "saving") button(row, "取消", cancelOcr);
+  if (active && phase.kind !== "saving") button(row, "取消", cancelOcr).className = "biliscript-ocr-cancel";
   switch (phase.kind) {
     case "starting": title.textContent = "正在定位画面字幕…"; break;
     case "saving": title.textContent = "正在保存画面字幕…"; break;
     case "progress": {
-      title.textContent = progressTitle(phase);
-      const progress = doc.createElement("progress");
-      progress.max = phase.duration;
-      progress.value = phase.seconds;
-      progress.setAttribute("aria-label", "画面字幕识别进度");
-      container.append(progress);
+      title.className = "biliscript-reading-asr-title";
+      title.textContent = "识别画面字幕";
+      const track = doc.createElement("div");
+      track.className = "biliscript-reading-asr-track";
+      track.setAttribute("role", "progressbar");
+      track.setAttribute("aria-label", "画面字幕识别进度");
+      const fill = doc.createElement("div");
+      fill.className = "biliscript-reading-asr-fill is-determinate";
+      fill.dataset.determinate = "true";
+      track.append(fill);
+      const foot = doc.createElement("div");
+      foot.className = "biliscript-reading-asr-foot";
+      foot.append(doc.createElement("span"), doc.createElement("span"));
+      container.append(track, foot);
+      updateProgress(container, phase);
       break;
     }
     case "choose": {
@@ -189,8 +194,18 @@ export function renderOcrTask(container: HTMLElement) {
   if (preview) appendPreview(container, preview);
 }
 
-function progressTitle({seconds, duration}: {seconds: number; duration: number}) {
-  return "识别画面字幕  " + formatClock(seconds) + " / " + formatClock(duration);
+function updateProgress(container: HTMLElement, {seconds, duration}: {seconds: number; duration: number}) {
+  const track = container.querySelector(".biliscript-reading-asr-track");
+  const fill = track?.querySelector<HTMLElement>(".biliscript-reading-asr-fill");
+  const foot = container.querySelector(".biliscript-reading-asr-foot");
+  if (!track || !fill || !foot?.firstElementChild || !foot.lastElementChild) return false;
+  const ratio = Math.min(1, seconds / duration);
+  const percent = String(Math.floor(ratio * 100));
+  track.setAttribute("aria-valuenow", percent);
+  fill.style.width = ratio * 100 + "%";
+  foot.firstElementChild.textContent = formatClock(seconds) + " / " + formatClock(duration);
+  foot.lastElementChild.textContent = percent + "%";
+  return true;
 }
 
 function appendPreview(container: HTMLElement, preview: readonly { from: number; content: string }[]) {
@@ -201,9 +216,18 @@ function appendPreview(container: HTMLElement, preview: readonly { from: number;
     list.className = "biliscript-ocr-preview";
     container.append(list);
   }
+  if (preview.length === list.childElementCount) return;
   const follow = list.scrollHeight - list.clientHeight - list.scrollTop < 5;
   for (const line of preview.slice(list.childElementCount)) {
-    button(list, formatClock(line.from) + "  " + line.content, () => { void jumpReadingTarget(line.from); });
+    const item = button(list, "", () => { void jumpReadingTarget(line.from); });
+    item.className = "biliscript-ocr-line";
+    const stamp = list.ownerDocument.createElement("span");
+    stamp.className = "biliscript-reading-time";
+    stamp.textContent = formatClock(line.from);
+    const text = list.ownerDocument.createElement("span");
+    text.className = "biliscript-reading-text";
+    text.textContent = line.content;
+    item.append(stamp, text);
   }
   if (follow) list.scrollTop = list.scrollHeight;
 }

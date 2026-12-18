@@ -13,9 +13,15 @@ pnpm harness:scenario ocr-subtitles
 pnpm harness:scenario ocr-subtitles -- --review
 pnpm harness:scenario ocr-subtitles -- --empty
 pnpm harness:scenario ocr-subtitles -- --empty --missing
+pnpm harness:scenario ocr-subtitles -- --download
+pnpm harness:scenario ocr-subtitles -- --profile
 ```
 
 扩展场景在独立的无头 Edge 中使用公开投稿 `BV1mAam6tEL8`。默认从字幕菜单手动识别。`--empty` 仅替换站点字幕列表响应，验证关闭自动语音转写后仍可按需识别。两者使用 `input/det.onnx`、`tiny.onnx`、`tiny.yml` 预置本机模型，校验、读流、解码、推理、取消、重试和缓存由扩展执行。遇到位置存疑时，脚本根据该视频的对白位置换帧框选。计时和视频字节数从重试开始，包含演示框选，不含首次取消前的开销。`--missing` 不预置模型，检查缺模型提示和本机存储，不点击授权或下载。
+
+`--download` 单独使用，在带界面的临时 Edge 配置中保留默认关闭状态，不预置模型和域名权限。脚本从字幕菜单开启识别并发起下载。在该窗口核对并确认魔搭域名的原生权限提示。脚本检查同步设置的本机值、下载来源和本机落盘文件，使用 Web Crypto 重新计算 SHA-256 并逐个对照安装清单，再跑识别和重载。此模式通过 CDP 模拟页面获得焦点，避免窗口被遮挡后暂停分批渲染。下载时间以首次观察到下载中和已就绪之间的差值估算，排除等待授权的时间。临时配置在结束后清理。
+
+`--profile` 采集离屏页的 CPU 采样分布，汇总在 `evidence.json` 的 `cpu` 字段。比较耗时应使用未开启采样的默认场景。每轮先核对站点、视频和框选区间，再逐项对照 `lines` 中的文字与起点。状态轮询间隔约 300 毫秒，框选等待时间从对应区间起点的进度提示到首次出现框选界面。进度卡片截图保存在同目录的 `progress.png`。
 
 `--review` 使用课堂视频第 278.31 秒处的存疑句。重载后重新框选该处没有对白的画面，检查空选区允许重选、确认无对白后仅移除这一句。视频版本或返回清晰度改变可能导致此处的识别结果不同。
 

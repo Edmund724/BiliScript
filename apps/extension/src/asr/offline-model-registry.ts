@@ -9,7 +9,7 @@ export type OfflineModelSourceId = "modelscope" | "huggingface";
 
 export interface OfflineModelFileSpec {
   readonly name: string;
-  readonly remotePath?: string;
+  readonly remotePath?: Readonly<Record<OfflineModelSourceId, string>>;
   readonly bytes: number;
   readonly sha256: string;
 }
@@ -54,57 +54,64 @@ const SENSEVOICE_SMALL_INT8_FILES: readonly OfflineModelFileSpec[] = [
   }
 ];
 
-const HUGGING_FACE_ORIGINS = [
-  "https://huggingface.co/*",
-  "https://*.hf.co/*",
-  "https://*.huggingface.co/*"
-] as const;
-
-const SENSEVOICE_SMALL_INT8_SOURCES: Readonly<Record<OfflineModelSourceId, OfflineModelSourceSpec>> = {
-  modelscope: {
-    id: "modelscope",
-    label: "ModelScope（国内直连）",
-    baseUrl: "https://www.modelscope.cn/models/iic/SenseVoiceSmall-onnx/resolve/master/",
-    permissionOrigins: [
-      "https://www.modelscope.cn/*",
-      "https://*.modelscope.cn/*"
-    ]
-  },
-  huggingface: {
-    id: "huggingface",
-    label: "HuggingFace（备用源）",
-    baseUrl: "https://huggingface.co/haixuantao/SenseVoiceSmall-onnx/resolve/main/",
-    permissionOrigins: HUGGING_FACE_ORIGINS
-  }
-};
+function modelSources(paths: Readonly<Record<OfflineModelSourceId, string>>) {
+  return {
+    defaultSource: "modelscope",
+    fallbackOrder: ["modelscope", "huggingface"],
+    sources: {
+      modelscope: {
+        id: "modelscope",
+        label: "ModelScope（国内直连）",
+        baseUrl: "https://www.modelscope.cn/models/" + paths.modelscope,
+        permissionOrigins: ["https://www.modelscope.cn/*", "https://*.modelscope.cn/*"]
+      },
+      huggingface: {
+        id: "huggingface",
+        label: "HuggingFace（备用源）",
+        baseUrl: "https://huggingface.co/" + paths.huggingface,
+        permissionOrigins: ["https://huggingface.co/*", "https://*.hf.co/*", "https://*.huggingface.co/*"]
+      }
+    }
+  } as const;
+}
 
 export const SENSEVOICE_SMALL_INT8_SPEC: OfflineModelSpec = {
   id: SENSEVOICE_SMALL_INT8_MODEL_ID,
   name: "SenseVoice Small (int8)",
   totalBytes: 241581392,
   files: SENSEVOICE_SMALL_INT8_FILES,
-  defaultSource: "modelscope",
-  fallbackOrder: ["modelscope", "huggingface"],
-  sources: SENSEVOICE_SMALL_INT8_SOURCES
+  ...modelSources({
+    modelscope: "iic/SenseVoiceSmall-onnx/resolve/master/",
+    huggingface: "haixuantao/SenseVoiceSmall-onnx/resolve/main/"
+  })
 };
 
-const OCR_RECOGNIZER_PATH = "PP-OCRv6_tiny_rec_onnx/resolve/2612ab37152ae0a677521bae4e1e3d4fb4cf7c30/";
+function recognitionFile(file: string) {
+  return {
+    modelscope: "PP-OCRv6_tiny_rec_onnx/resolve/a0542d3d31b789512446abc4ddbdda0d48e764e8/" + file,
+    huggingface: "PP-OCRv6_tiny_rec_onnx/resolve/2612ab37152ae0a677521bae4e1e3d4fb4cf7c30/" + file
+  };
+}
+
 const OCR_MODEL_FILES = [
   {
     name: "det.onnx",
-    remotePath: "PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx",
+    remotePath: {
+      modelscope: "PP-OCRv6_tiny_det_onnx/resolve/750411b8371743f219e6fd76c33372292f55f92f/inference.onnx",
+      huggingface: "PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx"
+    },
     bytes: 1780590,
     sha256: "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8"
   },
   {
     name: "tiny.onnx",
-    remotePath: OCR_RECOGNIZER_PATH + "inference.onnx",
+    remotePath: recognitionFile("inference.onnx"),
     bytes: 4462639,
     sha256: "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6"
   },
   {
     name: "tiny.yml",
-    remotePath: OCR_RECOGNIZER_PATH + "inference.yml",
+    remotePath: recognitionFile("inference.yml"),
     bytes: 55571,
     sha256: "66170210bad538e83fff3c4a3867e547d6bf20b50d64b20347c4b913f3034ea1"
   }
@@ -115,16 +122,7 @@ export const OCR_MODEL_SPEC = {
   name: "PP-OCRv6 tiny",
   totalBytes: OCR_MODEL_FILES.reduce((total, file) => total + file.bytes, 0),
   files: OCR_MODEL_FILES,
-  defaultSource: "huggingface",
-  fallbackOrder: ["huggingface"],
-  sources: {
-    huggingface: {
-      id: "huggingface",
-      label: "Hugging Face",
-      baseUrl: "https://huggingface.co/PaddlePaddle/",
-      permissionOrigins: HUGGING_FACE_ORIGINS
-    }
-  }
+  ...modelSources({ modelscope: "PaddlePaddle/", huggingface: "PaddlePaddle/" })
 } as const satisfies OfflineModelSpec;
 
 export function isOfflineModelSourceId(value: unknown): value is OfflineModelSourceId {
@@ -156,7 +154,7 @@ export function resolveOfflineModelFileUrl(
   const base = getOfflineModelSource(spec, sourceId).baseUrl;
   const file = spec.files.find((entry) => entry.name === fileName);
   if (!file) throw new Error(`${spec.name} 的下载清单中没有文件 ${fileName}。`);
-  return base + (file.remotePath ?? file.name);
+  return base + (file.remotePath?.[sourceId] ?? file.name);
 }
 
 export function getOfflineModelSourcePermissionOrigins(

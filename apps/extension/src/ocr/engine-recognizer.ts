@@ -36,29 +36,33 @@ function context(width: number, height: number) {
   return ctx;
 }
 
-function pixels(ctx: OffscreenCanvasRenderingContext2D, width: number, rows: number, stride: number, detect: boolean) {
-  const data = ctx.getImageData(0, 0, width, rows).data;
+function channel(mean: number, std: number) {
+  return Float32Array.from({ length: 256 }, (_, byte) => (byte / 255 - mean) / std);
+}
+
+const detectorChannels = [channel(0.485, 0.229), channel(0.456, 0.224), channel(0.406, 0.225)] as const;
+const glyph = channel(0.5, 0.5);
+
+function pixels(ctx: OffscreenCanvasRenderingContext2D, top: number, width: number, rows: number, stride: number, detect: boolean) {
+  const data = ctx.getImageData(0, top, width, rows).data;
+  const [blue, green, red] = detect ? detectorChannels : [glyph, glyph, glyph] as const;
   const plane = stride * rows;
   const values = new Float32Array(3 * plane);
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4;
       const j = y * stride + x;
-      const b = Number(data[i + 2]);
-      const g = Number(data[i + 1]);
-      const r = Number(data[i]);
-      values[j] = detect ? (b / 255 - 0.485) / 0.229 : b / 127.5 - 1;
-      values[j + plane] = detect ? (g / 255 - 0.456) / 0.224 : g / 127.5 - 1;
-      values[j + 2 * plane] = detect ? (r / 255 - 0.406) / 0.225 : r / 127.5 - 1;
+      values[j] = Number(blue[Number(data[i + 2])]);
+      values[j + plane] = Number(green[Number(data[i + 1])]);
+      values[j + 2 * plane] = Number(red[Number(data[i])]);
     }
   }
   return values;
 }
 
-function components(probability: Float32Array, top: number, rows: number, shortLines: boolean) {
+function components(probability: Float32Array, top: number, rows: number, shortLines: boolean, queue: Int32Array) {
   if (probability.length !== IMAGE_WIDTH * rows) throw new Error("OCR 检测结果尺寸异常，请重新下载模型");
   const boxes: Box[] = [];
-  const queue = new Int32Array(probability.length);
   for (let i = 0; i < probability.length; i++) {
     let sum = Number(probability[i]);
     if (sum <= 0.2) continue;
@@ -109,13 +113,18 @@ function decodeText(data: Float32Array, dims: readonly number[], alphabet: reado
   let count = 0;
   for (let start = 0; start < data.length; start += classes) {
     let id = 0;
+    let best = Number(data[start]);
     for (let j = 1; j < classes; j++) {
-      if (Number(data[start + j]) > Number(data[start + id])) id = j;
+      const score = Number(data[start + j]);
+      if (score > best) {
+        id = j;
+        best = score;
+      }
     }
     const character = alphabet[id];
     if (previous !== id && character) {
       text += character;
-      sum += Number(data[start + id]);
+      sum += best;
       count++;
     }
     previous = id;
@@ -128,9 +137,12 @@ export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, s
   const line = context(MAX_LINE_WIDTH, LINE_HEIGHT);
   const surface = context(1, 1);
   const { canvas } = surface;
+  const queue = new Int32Array(IMAGE_WIDTH * IMAGE_HEIGHT);
+  let drawn: VideoFrame | undefined;
 
   async function infer<T>(
     kind: "detector" | "recognizer",
+    top: number,
     width: number,
     rows: number,
     stride: number,
@@ -143,7 +155,7 @@ export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, s
       modelSource: model[kind]
     });
     signal.throwIfAborted();
-    const values = pixels(detecting ? screen : line, width, rows, stride, detecting);
+    const values = pixels(detecting ? screen : line, top, width, rows, stride, detecting);
     const input = await runtime.createTensor("float32", values, [1, 3, rows, stride]);
     try {
       const outputs = await session.run({ x: input });
@@ -165,9 +177,12 @@ export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, s
       canvas.width = frame.displayWidth;
       canvas.height = frame.displayHeight;
     }
-    surface.drawImage(frame, 0, 0);
-    screen.drawImage(canvas, 0, -top, IMAGE_WIDTH, IMAGE_HEIGHT);
-    return infer("detector", IMAGE_WIDTH, rows, IMAGE_WIDTH, data => components(data, top, rows, shortLines));
+    if (drawn !== frame) {
+      surface.drawImage(frame, 0, 0);
+      screen.drawImage(canvas, 0, 0, IMAGE_WIDTH, IMAGE_HEIGHT);
+      drawn = frame;
+    }
+    return infer("detector", top, IMAGE_WIDTH, rows, IMAGE_WIDTH, data => components(data, top, rows, shortLines, queue));
   }
 
   async function recognize(box: Box): Promise<Reading> {
@@ -181,7 +196,7 @@ export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, s
     const stride = Math.max(320, Math.min(MAX_LINE_WIDTH, Math.floor(scaled)));
     const real = Math.min(Math.ceil(scaled), stride);
     line.drawImage(canvas, x, y, w, h, 0, 0, real, LINE_HEIGHT);
-    return infer("recognizer", real, LINE_HEIGHT, stride, (data, dims) => ({
+    return infer("recognizer", 0, real, LINE_HEIGHT, stride, (data, dims) => ({
       box, ...decodeText(data, dims, model.alphabet)
     }));
   }

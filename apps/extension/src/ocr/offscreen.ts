@@ -66,19 +66,15 @@ async function openVideo({ urls, duration }: OcrStart, signal: AbortSignal) {
   throw new Error("没有可完整解码的视频流");
 }
 
-async function previewFrame(frame: VideoFrame): Promise<string> {
+function previewFrame(frame: VideoFrame): string {
   const scale = Math.min(1, 800 / Math.max(frame.displayWidth, frame.displayHeight));
-  const canvas = new OffscreenCanvas(Math.round(frame.displayWidth * scale), Math.round(frame.displayHeight * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(frame.displayWidth * scale);
+  canvas.height = Math.round(frame.displayHeight * scale);
   const context = canvas.getContext("2d");
   if (!context) throw new Error("预览画面不可用");
   context.drawImage(frame, 0, 0, canvas.width, canvas.height);
-  const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.86 });
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
+  return canvas.toDataURL("image/jpeg", 0.86);
 }
 
 export function attachOcr(port: chrome.runtime.Port, runtime: OnnxRuntimeManager, signal: AbortSignal) {
@@ -108,7 +104,7 @@ export function attachOcr(port: chrome.runtime.Port, runtime: OnnxRuntimeManager
         choose: async (from, to, times, emptySelection) => {
           if (!emptySelection) {
             images = [];
-            await video.read(times, async frame => { images.push(await previewFrame(frame)); });
+            await video.read(times, async frame => { images.push(previewFrame(frame)); });
           }
           return new Promise<OcrRegion | null>((resolve, reject) => {
             signal.throwIfAborted();

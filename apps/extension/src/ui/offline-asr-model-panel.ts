@@ -180,7 +180,7 @@ export function mountOfflineAsrModelPanel(
   actionRow.append(noticeText, primaryBtn, secondaryBtn);
 
   if (isOcr) {
-    actionRow.replaceChildren(statusRow, primaryBtn);
+    actionRow.replaceChildren(statusRow, primaryBtn, secondaryBtn);
     section.append(actionRow, progressRow, errorRow);
   } else {
     const card = mk("div", "biliscript-set-card");
@@ -301,6 +301,7 @@ export function mountOfflineAsrModelPanel(
     if (disposed) return;
     const busy = busyOp !== null;
     const phase = snapshot.phase;
+    const sourceName = selectedSource === "modelscope" ? "魔搭" : " Hugging Face ";
     const effectiveError = localError || (phase === "error" ? snapshot.error ?? "下载失败" : "");
     section.dataset.phase = phase;
     statusBadge.dataset.phase = phase;
@@ -344,7 +345,7 @@ export function mountOfflineAsrModelPanel(
         sourceRow.hidden = false;
         sourceSelect.disabled = busy;
         progressRow.hidden = true;
-        primaryBtn.textContent = busy ? "请求权限…" : isOcr ? "从 Hugging Face 下载" : "下载模型";
+        primaryBtn.textContent = busy ? "请求权限…" : isOcr ? `从${sourceName}下载` : "下载模型";
         break;
       case "downloading": {
         statusBadge.textContent = "下载中";
@@ -373,7 +374,7 @@ export function mountOfflineAsrModelPanel(
         progressRow.hidden = true;
         primaryBtn.textContent = busyOp === "delete" ? "删除中…" : "删除本地模型";
         primaryBtn.dataset.tone = "danger";
-        secondaryBtn.hidden = false;
+        secondaryBtn.hidden = isOcr;
         secondaryBtn.textContent = busyOp === "probe" ? "检测中…" : "检测运行";
         break;
       case "error": {
@@ -381,7 +382,7 @@ export function mountOfflineAsrModelPanel(
         sourceRow.hidden = false;
         sourceSelect.disabled = busy;
         progressRow.hidden = true;
-        primaryBtn.textContent = busy ? "重试中…" : "重试下载";
+        primaryBtn.textContent = busy ? "重试中…" : isOcr ? `从${sourceName}重试` : "重试下载";
         const alt = getAlternateOfflineModelSource(spec, selectedSource);
         if (alt) {
           secondaryBtn.hidden = false;

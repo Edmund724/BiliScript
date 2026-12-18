@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { REPO_ROOT, attachPage, createWorkerSession, screenshot, waitFor, withBrowser, writeEvidence } from "../harness.mjs";
 
@@ -10,6 +10,10 @@ const task = "#biliscript-reading-ocr-task";
 const list = "#biliscript-reading-subtitle";
 const emptySite = process.argv.includes("--empty");
 const missingModel = process.argv.includes("--missing");
+const profile = process.argv.includes("--profile");
+const download = process.argv.includes("--download");
+const modelOrigins = ["https://www.modelscope.cn/*","https://*.modelscope.cn/*"];
+const modelAccess = `chrome.permissions.contains({origins:${JSON.stringify(modelOrigins)}})`;
 evidence.site = emptySite ? "empty-fixture" : "live";
 function check(name, pass) {
   evidence.checks.push({ name, pass });
@@ -45,6 +49,48 @@ async function seedModel(worker) {
   })()`);
 }
 
+async function installModel(cdp, worker) {
+  const panel = task + " .offline-ocr-model";
+  check("授权前没有下载权限", !await worker.evaluate(modelAccess));
+  await screenshot(cdp,path.join(out,"before-download.png"));
+  await click(cdp, panel + " button","从魔搭下载");
+  console.log("请在测试 Edge 中确认 BiliScript 的模型下载权限");
+  const started = Date.now();
+  evidence.download = { phases:[] };
+  const result = await waitFor("下载并校验模型", async () => {
+    const status = await cdp.evaluate(`(() => {
+      const panel = document.querySelector("${panel}");
+      return {phase:panel?.dataset.phase, error:!!panel?.querySelector(".offline-asr-err")?.textContent};
+    })()`);
+    if (evidence.download.phases.at(-1)?.phase !== status.phase) {
+      console.log("本机模型",status);
+      evidence.download.phases.push({phase:status.phase,ms:Date.now()-started});
+    }
+    return (status.error || status.phase === "ready") && status;
+  }, {timeoutMs:180000});
+  await screenshot(cdp,path.join(out,"download-result.png"));
+  check("已授予模型下载权限", await worker.evaluate(modelAccess));
+  check("下载与校验已完成", result.phase === "ready" && !result.error);
+  const installed = await worker.evaluate(`(async()=>{
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("biliscript-offline-models");
+    const model = await dir.getDirectoryHandle("pp-ocrv6-tiny");
+    const manifest = JSON.parse(await (await (await model.getFileHandle("manifest.json")).getFile()).text());
+    const files = [];
+    for(const spec of manifest.files) {
+      const file = await (await model.getFileHandle(spec.name)).getFile();
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",await file.arrayBuffer()));
+      const sha256 = [...hash].map(n=>n.toString(16).padStart(2,"0")).join("");
+      files.push({name:spec.name,bytes:file.size,sha256,valid:spec.sha256===sha256 && spec.bytes===file.size});
+    }
+    return {files,source:manifest.sourceId};
+  })()`);
+  Object.assign(evidence.download,installed);
+  check("首次默认从魔搭下载", installed.source === "modelscope");
+  check("独立复核模型和字典的长度与 SHA-256", installed.files.length === 3 && installed.files.every(file=>file.valid));
+  check("开关已同步", await worker.evaluate('chrome.storage.sync.get("ocrEnabled").then(s=>s.ocrEnabled === true)'));
+  await click(cdp,task + " button","开始识别");
+}
+
 async function click(cdp, selector, label = "") {
   const point = await waitFor(selector + label, () => cdp.evaluate(`(async () => {
     const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(node => !node.disabled &&
@@ -78,6 +124,19 @@ async function frameChoice(cdp, index) {
   await click(cdp, task + " button", "按选区识别");
 }
 
+async function captureProgress(cdp) {
+  const clip = await cdp.evaluate(`(() => {
+    const el = document.querySelector("${task}");
+    const row = el.querySelector(".biliscript-reading-asr-foot");
+    if (!row) return null;
+    const r = el.getBoundingClientRect();
+    return {x:r.left - 10,y:r.top - 10,width:r.width + 20,height:r.height + 20,scale:1};
+  })()`);
+  if (!clip) return;
+  const {data} = await cdp.send("Page.captureScreenshot", {format:"png",clip,fromSurface:true});
+  await writeFile(path.join(out,"progress.png"),Buffer.from(data,"base64"));
+}
+
 async function run(ctx) {
   const { cdp } = await attachPage(ctx.browser);
   ctx.cdps = [cdp];
@@ -100,7 +159,9 @@ async function run(ctx) {
   const status = () => cdp.evaluate(`(() => {
     const task = document.querySelector("${task}");
     const list = document.querySelector("${list}");
-    return { stage: task?.querySelector('[role="status"]')?.textContent || "",
+    const title = task?.querySelector('[role="status"]')?.textContent || "";
+    const time = task?.querySelector(".biliscript-reading-asr-foot span")?.textContent;
+    return { stage: time ? title + "  " + time : title,
       preview: task?.querySelectorAll(".biliscript-ocr-preview button").length || 0,
       lines: list?.querySelectorAll(".biliscript-reading-item").length || 0,
       choices: document.querySelectorAll(".biliscript-ocr-frame").length,
@@ -117,10 +178,11 @@ async function run(ctx) {
     await worker.evaluate(`(async()=>{
       const tabs = await chrome.tabs.query({url:chrome.runtime.getURL("onboarding.html")});
       await chrome.tabs.remove(tabs.map(t=>t.id));
-      await chrome.storage.sync.set({ocrEnabled:true, asrAutoFallback:"manual",autoGenerateOverview:false,subtitleSegmentationStrategy:"off"});
+      await chrome.storage.sync.set({${download ? "" : "ocrEnabled:true,"} asrAutoFallback:"manual",autoGenerateOverview:false,subtitleSegmentationStrategy:"off"});
       return true;
     })()`);
-    if (!missingModel) await seedModel(worker);
+    if (!missingModel && !download) await seedModel(worker);
+    if (download) await cdp.send("Emulation.setFocusEmulationEnabled",{enabled:true});
     await cdp.send("Page.bringToFront");
     await cdp.send("Page.navigate", { url: "https://www.bilibili.com/video/" + evidence.video + "/" });
     await click(cdp, "#biliscript-script-button");
@@ -136,7 +198,12 @@ async function run(ctx) {
       await click(cdp, ".biliscript-reading-track-picker .custom-select-trigger");
       await click(cdp, "#biliscript-reading-ocr-menu button");
     }
-    if (missingModel) {
+    if (download) {
+      await waitFor("首次识别说明", () => cdp.evaluate('!!document.querySelector(".confirm-dialog-confirm")'));
+      await screenshot(cdp,path.join(out,"consent.png"));
+      await click(cdp, ".confirm-dialog-confirm","开启识别");
+    }
+    if (missingModel || download) {
       await waitFor("模型下载提示", () => cdp.evaluate('!!document.querySelector("#biliscript-reading-ocr-task .offline-ocr-model[data-phase=not-installed]")'));
       check("缺少模型时等待手动下载", (await status()).stage === "本机画面字幕模型");
       check("本机未自动安装", await worker.evaluate(`(async()=>{
@@ -144,7 +211,8 @@ async function run(ctx) {
         const models = await root.getDirectoryHandle("biliscript-offline-models").catch(()=>null);
         return !models || !await models.getDirectoryHandle("pp-ocrv6-tiny").catch(()=>null);
       })()`));
-      return;
+      if (!download) return;
+      await installModel(cdp,worker);
     }
     await waitFor("画面识别开始", async () => (await status()).stage.startsWith("识别画面字幕"), { timeoutMs: 45000 });
     await screenshot(cdp, path.join(out,"start.png"));
@@ -164,11 +232,20 @@ async function run(ctx) {
       if (sid === sessionId && requests.has(params.requestId)) evidence.mediaBytes += params.dataLength;
     });
     await cdp.send("Network.enable",{},sessionId);
+    if (profile) {
+      await cdp.send("Profiler.enable",{},sessionId);
+      await cdp.send("Profiler.start",{},sessionId);
+    }
     await click(cdp, task + " button", "重新识别");
     const started = Date.now();
     evidence.regions = [];
+    let capturedProgress = false;
     const final = await waitFor("整片识别", async () => {
       const s = await status();
+      if (!capturedProgress && s.preview >= 90) {
+        capturedProgress = true;
+        await captureProgress(cdp);
+      }
       if (evidence.stages.at(-1)?.stage !== s.stage) {
         evidence.stages.push({stage: s.stage, preview: s.preview, ms: Date.now()-started});
         if (s.stage.endsWith(":00 / 7:40") || s.choices) console.log(s.stage, s.preview);
@@ -180,10 +257,21 @@ async function run(ctx) {
         return false;
       }
       if (/未能|下载|未检测|已取消|本机画面字幕模型/.test(s.stage)) return s;
-      return !s.stage && s.lines && s;
+      return !s.stage && s.lines && s.lines >= Math.max(...evidence.stages.map(entry=>entry.preview)) && s;
     }, { timeoutMs: 300000, intervalMs: 300 });
     evidence.result = final;
     evidence.elapsed = Date.now() - started;
+    if (profile) {
+      const { profile: cpu } = await cdp.send("Profiler.stop",{},sessionId);
+      const summary = new Map();
+      for (const {callFrame:frame, hitCount} of cpu.nodes) {
+        const label = frame.url.endsWith(".wasm") || frame.url.startsWith("wasm:") ? "WASM" :
+          [frame.url.split("/").at(-1).split("?")[0],frame.functionName,frame.columnNumber].join(" ");
+        summary.set(label, (summary.get(label) ?? 0) + hitCount);
+      }
+      evidence.cpu = [...summary.entries()].sort((a,b) => b[1] - a[1]).slice(0,40);
+      console.log(evidence.cpu.slice(0,10));
+    }
     await cdp.send("Network.disable",{},sessionId);
     check("扫描完成", !final.stage);
     check("预览可见", evidence.stages.some(stage=>stage.preview > 0));
@@ -201,7 +289,7 @@ async function run(ctx) {
     await waitFor("重载且阅读面板恢复", () => cdp.evaluate(`performance.timeOrigin !== ${previous} && !!document.querySelector("#biliscript-reading-view.open")`));
     const cached = await waitFor("复用缓存", async () => {
       const s = await status();
-      return (s.lines || s.stage) && s;
+      return (s.lines === lines.length || s.stage) && s;
     });
     check("重载复用缓存", cached.lines > 0 && !cached.stage && cached.tracks.some(label=>label.includes("画面字幕")) &&
       await cdp.evaluate('document.querySelector("#biliscript-reading-subtitle-select").selectedOptions[0]?.textContent.includes("画面字幕")'));
@@ -248,7 +336,7 @@ async function run(ctx) {
 }
 
 try {
-  await withBrowser({ headless:true }, run);
+  await withBrowser({ headless:!download }, run);
 } finally {
   await writeEvidence(out, evidence);
 }

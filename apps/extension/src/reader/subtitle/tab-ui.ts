@@ -142,7 +142,7 @@ export function buildSubtitleTabBodyHtml(): string {
               </div>
             </aside>
 
-            <div id="${OCR_TASK_ID}" hidden></div>
+            <aside id="${OCR_TASK_ID}" class="biliscript-reading-asr-banner" hidden></aside>
             <section class="biliscript-reading-main">
               <div id="${ids.readingSubtitleList}" class="biliscript-reading-subtitle"></div>
             </section>
