@@ -48,9 +48,9 @@ const PAGES = [
   {
     src: "docs/agent-bridge.md",
     out: "docs/agent-bridge.html",
-    topLabel: "Agent 桥接",
-    navTitle: "本地 Agent 桥接指南",
-    description: "通过本机 WebSocket 桥接支持 DSH 原生插件、Skill + CLI 与 MCP 客户端读取 B 站与 YouTube 视频字幕、热评与关键帧。"
+    topLabel: "Agent 接入",
+    navTitle: "Agent 接入指南",
+    description: "只安装 biliscript Skill 即可免登录读取 B 站公开字幕。通过 DSH、Skill + CLI 或 MCP 连接扩展，还能读取 B 站与 YouTube 视频的热评与关键帧。"
   },
   {
     src: "PRIVACY.md",

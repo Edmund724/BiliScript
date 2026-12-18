@@ -20,7 +20,7 @@
 - **多模态 AI 对话与交互图解**：支持 YouTube 公开视频 Gemini 原生看视频对话（报错可一键改用字幕重试）、长视频多步工具推理与区间逐字稿精读、多视频页并发总结与**批量总结模式**（AI 对话「更多」菜单进入，支持手动切集与自动连播双模式，命中已有总结自动打开，批量汇总清单支持跨视频原位导航与对话自动定位）、`@` 跨视频引用与记忆检索、`/` 技能指令与自定义模板、上文原气泡编辑重发、对话正文**划词引用追问**、划词悬浮胶囊解释（支持未授权就地一键授权自动重试）、页内截图提问（框选抓帧与标注/文字批注）、粘贴图片、上传本地纯文本附件与多时间点清晰度档位截帧；支持 `/generative_ui` 交互图解、静态 SVG 与三类视频原生交互微件（看点连播单 / 时间戳自测卡 / Anki 抽认卡），以及对话中控制播放器（含 AB 循环复读）、结合 B 站弹幕与评论区问答、检索 B 站稍后再看与收藏夹/合集、受控打开 B 站/YouTube 视频（支持同页无刷新跳播）、关联外链深读、外部 MCP 工具接入与内联审批确认；内置思考强度调节、按轮次折叠思维链、证据溯源时间戳、四家官方原生联网搜索优先（默认开启，免 Key 第三方搜索兜底）及语音朗读。
 - **原生侧边栏、独立阅读窗口、页面适配与配置迁移**：Chrome / Edge 支持**浏览器原生侧边栏模式**（不遮挡视频页右侧推荐、收藏夹与选集列表，可与页内浮层面板双向即时切换并保留在途对话与阅读状态），也支持将文摘面板弹出为**置顶画中画**或**普通窗口**（保留视频跳转与在途流式对话）；覆盖 B 站常规视频页、番剧、课堂、`/list/*` 与 `/medialist/play/*` 播单页、`/festival/*` 活动专题页及 YouTube 视频、Shorts 与直播回放页；内置纯本地 `.json` 配置备份与迁移（默认脱敏分享，可选含密钥迁移与新域名一键授权）。
 - **实时音画伴看（Chrome / Edge）**：接入 MOSS Live 与 Gemini Live，支持语音控制播放器（倍速 / 进度 / 音量）、播放器控制栏入口开关、浮窗播报静音与打断、底部文字提问、视频原声压低与直播间双向音画互动。
-- **本地 Agent 桥接**：通过本机 WebSocket 与 4 位配对码安全配对，支持 **DSH 原生插件**（DeepSeek Harness，从 GitHub 子目录 `github:Edmund724/BiliScript#path:/packages/dsh-plugin` 安装，免装 CLI）、**编程 Agent（Skill + CLI）** 与 **MCP 桌面客户端**（Claude Desktop、Cherry Studio 等）三种方式读取 B 站（含番剧/课堂/av/播单）或 YouTube 视频的字幕、热评与多时间点关键帧、按需触发语音转写，以及检索 B 站稍后再看/收藏夹/合集并受控打开或跳播视频，详见 [本地 Agent 桥接指南](docs/agent-bridge.md)。
+- **Agent 只需安装 `biliscript` Skill** 就能免登录读取 B 站普通投稿的公开字幕。通过 DSH 原生插件、Skill + CLI 或 MCP 连接扩展后，还能读取 B 站和 YouTube 视频的字幕、热评与关键帧、转写音频、检索 B 站片单、打开或跳播视频。详见 [Agent 接入指南](docs/agent-bridge.md)。
 
 | 字幕精读与检索 | 交互式图解与微件 |
 | :---: | :---: |
@@ -28,10 +28,18 @@
 | **多轮 AI 对话** | **模型与思考强度调节** |
 | ![BiliScript AI 对话标签页](assets/demo-ai-chat.png) | ![BiliScript 模型与思考强度选择弹层](assets/demo-model-thinking.png) |
 
+## 只用 Skill 读取 B 站公开字幕
+
+将 [SKILL.md](https://raw.githubusercontent.com/Edmund724/BiliScript/main/skills/biliscript/SKILL.md) 保存到 Agent 个人技能目录下的 `biliscript/SKILL.md`。以 Codex 为例，路径是 `~/.agents/skills/biliscript/SKILL.md`。只要 Agent 能直接访问 B 站接口并下载字幕，就能这样提问，无需登录 B 站、安装扩展或运行 CLI。
+
+> 请用 biliscript 免登录读取 BV1FyHn6JE86 的中文字幕，总结前两分钟并标出时间点。
+
+也可发送 av 号或带 `?p=2` 的视频链接。客户端无法安装 Skill 时，可[把读取步骤直接发给 Agent](docs/agent-bridge.md#无法安装-skill-时怎么办)。
+
 ## 快速开始
 
 > [!NOTE]
-> **环境与隐私边界**：支持 Chrome / Edge 120+ 与桌面端 Firefox 153+（暂不支持移动端 Firefox；桌面端 Firefox 暂不提供浏览器原生侧边栏、浏览器内置离线语音模型、实时音画伴看与原生视频画中画双语字幕跟随，无字幕转写沿用云端或自建服务），首次安装提供内置交互式新手引导页。本项目无后端服务器，也不售卖或中转 API Key；所有请求由浏览器直连目标服务商，密钥与历史仅保存在本机（详见 [PRIVACY.md](PRIVACY.md)）。
+> 扩展支持 Chrome / Edge 120+ 与桌面端 Firefox 153+（暂不支持移动端 Firefox；桌面端 Firefox 暂不提供浏览器原生侧边栏、浏览器内置离线语音模型、实时音画伴看与原生视频画中画双语字幕跟随，无字幕转写沿用云端或自建服务），首次安装提供内置交互式新手引导页。本项目无后端服务器，也不售卖或中转 API Key。扩展通过浏览器直连目标服务商，密钥与历史仅保存在本机（详见 [PRIVACY.md](PRIVACY.md)）。
 
 > [!IMPORTANT]
 > **无字幕语音转写默认采用「按需自动」**。从 v2.9.0 升级时，原来关闭自动转写的用户会切换到「按需自动」，原来开启的用户会切换到「全部自动」。按需模式下，仅打开视频不会转写，发起总结、对话、概览或使用 AI 字幕时可能触发转写。使用付费平台可能产生费用。如需每次手动启动，请在设置的「转写策略」中将「无字幕语音转写」改为「从不自动」。
@@ -61,7 +69,7 @@
 
 1. **总结与对话（纯免费可选）**：内置预设已将免费平台置顶，可直接选用 [ModelScope](https://modelscope.cn/)（每日签到免费积分，创建 `ms-` Token）、[SenseNova 商汤](https://platform.sensenova.cn/console/keys)、[AMD Radeon Cloud](https://developer.amd.com.cn/radeon/tokenfactory) 或 [Intern 书生·端砚](https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=0)（科研模型 TokenPlan 免费额度），亦支持任意 OpenAI / Anthropic / Gemini 协议平台。
 2. **无字幕转写（免费/免 Key 可选）**：默认推荐 [阿里云百炼](https://bailian.console.aliyun.com/?tab=model#/api-key)（国内直连，每月 10h 免费，请使用华北2北京地域 Key 并开启「免费额度用完即停」）；Chrome / Edge 用户也可直接选用第 2 位预设 **浏览器内置离线（SenseVoice · 免 Key）**（首次按需下载约 230 MB 模型至本地，支持 ModelScope 主源与 HuggingFace 备用源，本地多线程 WASM CPU 推理，空闲 3 分钟自动释放内存，永久离线免费，区别于需自建服务的「本地 Whisper 服务」；Firefox 沿用云端或自建服务）；选择 **必剪（免 Key · 实验性）** 会将音频上传至必剪，连续转写可能触发风控。云端亦支持 [Groq](https://console.groq.com/keys)（需国外网络，每日 8h 免费）、[腾讯云 ASR](https://console.cloud.tencent.com/cam/capi)（国内直连，每月 10h 免费）、[OpenRouter](https://openrouter.ai/keys)（需国外网络，免费模型 `fish-audio/transcribe-2-pro:free`，音频接口预检需账户余额与 Key 额度 ≥ $0.50，免费模型本身不扣费）、硅基流动（`XingChenAGI/*` 已按量计费）、复用官方 DeepSeek AI Key 或接入本地 Whisper。
-3. **宿主机接入本地 Agent（可选）**：详见 [本地 Agent 桥接指南](docs/agent-bridge.md)
+3. **需要 Agent 连接本机扩展时**，按 [Agent 接入指南](docs/agent-bridge.md) 配置。仅读取 B 站公开字幕可跳过这一步。
    - **DeepSeek Harness（DSH 原生插件，免装 CLI）**：在 DSH「插件 → 添加插件」中填入 GitHub 安装地址 `github:Edmund724/BiliScript#path:/packages/dsh-plugin`（或下载仓库内 `packages/dsh-plugin` 目录本地安装），按提示输入 4 位配对码即可。
    - **其他编程 Agent（Skill + CLI）或 MCP 桌面客户端**：执行一键安装（需 Node.js 22.20+）：
 
@@ -90,7 +98,7 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 | 文档 | 内容归属 |
 | :--- | :--- |
 | [配置与排障指南](docs/guide.md) | 支持平台清单与 ASR 模型对比，联网搜索、实时伴看配置及常见问题（FAQ） |
-| [本地 Agent 桥接指南](docs/agent-bridge.md) | DSH 原生插件、Skill + CLI 与 MCP 桌面客户端三种接入配置、多时间点截帧、多实例路由与卸载清理 |
+| [Agent 接入指南](docs/agent-bridge.md) | 只用 Skill 免登录读取 B 站公开字幕、免安装用法，以及通过 DSH、Skill + CLI 或 MCP 连接扩展 |
 | [隐私政策](PRIVACY.md) | 扩展权限逐项说明、数据流向与本地存储隔离策略 |
 
 ## 致谢与许可
@@ -104,5 +112,5 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 ## 免责声明
 
 - **本地数据**：API Key、平台配置、笔记、对话与伴看历史及字幕缓存等保存在本地浏览器扩展存储中（其中 API Key 等敏感配置以明文形式存储在本地设备，本项目无后端服务器且不提供开发者云端同步服务；仅部分非敏感偏好设置可随浏览器账号同步）。请妥善保管您的设备、浏览器配置文件及导出的文件（详见 [PRIVACY.md](PRIVACY.md)）。
-- **用户责任**：请仅在已登录且有访问权限的前提下合规使用，遵守 B 站、YouTube 用户协议、第三方模型服务条款及相关法律法规。因使用本项目而产生的任何后果均由用户个人承担，与开发者无关。
+- **用户责任**：请仅访问有权查看的内容，需登录时先登录对应账号，遵守 B 站、YouTube 用户协议、第三方模型服务条款及相关法律法规。因使用本项目而产生的任何后果均由用户个人承担，与开发者无关。
 - **版权声明**：「哔哩哔哩」及「Bilibili」名称、LOGO 及相关图形是上海幻电信息科技有限公司的注册商标或商标。本项目与哔哩哔哩及其关联公司无任何关联、合作、授权或背书关系。

@@ -1,14 +1,48 @@
-# 本地 Agent 桥接指南
+# Agent 接入指南
 
-BiliScript 通过本机回环桥接向外部客户端提供视频字幕、热门评论与多时间点关键帧读取能力，支持 **DSH 原生插件**（面向 DeepSeek Harness）、**Skill + CLI**（面向其他编程 Agent）与 **MCP Server**（面向桌面对话客户端）三种接入方式。扩展与本地 Bridge 仅经本机 `127.0.0.1` 通信，首次通过 4 位一次性配对码完成配对，后续自动鉴权重连，不经过任何第三方服务器；后续分析的数据流向遵循所用客户端或 Agent 自身的模型与隐私设置。
+只想根据 BV 号、av 号或视频链接提取公开字幕、总结内容或定位时间点，安装 `biliscript` Skill 即可。要读取当前标签页、检索个人片单、查看热评、截帧、转写音频，或处理番剧、课堂和 YouTube 视频，请[连接本机扩展](#连接本机扩展)。
 
-## 前置要求
+## 只安装 Skill 读取 B 站公开字幕
+
+对于 B 站普通投稿，Agent 可以免登录读取公开字幕。它需要能用 HTTP 工具或脚本请求 `api.bilibili.com`，再从 `aisubtitle.hdslb.com` 下载字幕正文。整个过程不带 Cookie，无需安装扩展、运行 CLI、启动 Bridge 或填写配对码。字幕由你使用的 Agent 处理。
+
+1. 在 Agent 的个人技能目录中新建 `biliscript` 文件夹，将 [SKILL.md 原文](https://raw.githubusercontent.com/Edmund724/BiliScript/main/skills/biliscript/SKILL.md) 保存为其中的 `SKILL.md`。以 Codex 为例，完整路径是 `~/.agents/skills/biliscript/SKILL.md`。
+2. 让客户端重新加载技能，直接发送视频链接或编号。若未自动选中技能，在对话中明确指定 `biliscript`。
+
+```text
+请用 biliscript 免登录读取 https://www.bilibili.com/video/BV1FyHn6JE86/ 的公开中文字幕。
+按时间顺序总结前两分钟，给每条要点标出时间。若取不到正文，请说明哪一步失败。
+```
+
+多 P 视频默认读取第 1 P。要读第 2 P，保留链接中的 `?p=2` 或在提问时直接指定。也可指定字幕语言。
+
+公开接口未返回字幕时，无法据此判断登录后是否有字幕。若已有字幕文件，可直接交给 Agent。需要语音转写时再连接扩展。
+
+### 无法安装 Skill 时怎么办
+
+如果客户端能直接发起 HTTP 请求，可以把下面这段话发给它。把示例 BV 号换成你的视频链接即可。
+
+```text
+请阅读 https://raw.githubusercontent.com/Edmund724/BiliScript/main/skills/biliscript/SKILL.md
+只参考「直接读取 B 站公开字幕」一节，不安装软件，不使用登录信息。
+请读取 BV1FyHn6JE86 的公开字幕，列出开头 30 秒的时间戳和原文。
+找不到该节时，请我粘贴。如果无法下载字幕，请说明原因，不要根据标题或简介推测内容。
+```
+
+- 如果客户端打不开 GitHub 或读到旧版，直接粘贴 [「直接读取 B 站公开字幕」一节](../skills/biliscript/SKILL.md#直接读取-b-站公开字幕)，或上传 `SKILL.md` 作为附件。
+- 如果客户端无法访问 B 站接口或下载字幕，可从浏览器扩展导出 TXT，或用 [BiliScript Android 的「复制字幕和提示词」](../apps/android/README.md#视频打开方式)把带时间戳的字幕发给它。
+
+经常用 ChatGPT 的 dot 处理视频，也可以在自己的电脑上安装 Skill。在这台电脑上打开 ChatGPT 桌面应用，进入 dot 个人资料的 `Computers`，确认访问范围后授权连接，再让 dot 在本机使用 `biliscript`。使用期间需保持电脑在线、应用开启。详见 [OpenAI 的 dot 电脑连接说明](https://learn.chatgpt.com/docs/dots/computers-and-apps)。
+
+## 连接本机扩展
+
+以下配置仅适用于扩展桥接。扩展与 Bridge 通过本机 `127.0.0.1` 通信，首次使用 4 位一次性配对码，后续自动鉴权重连。视频内容的分析遵循所用客户端或 Agent 的模型与隐私设置。
 
 - 已在 Chrome / Edge 120+ 或桌面端 Firefox 153+ 安装 BiliScript 扩展。
-- 宿主机已安装 **Node.js 22.20+**（DSH 原生插件直接复用 DSH 内置运行时，无需额外安装 CLI）。
+- 使用 Skill + CLI 或 MCP 时，宿主机需安装 **Node.js 22.20+**。DSH 原生插件直接复用 DSH 内置运行时。
 - Bridge 必须与浏览器运行在同一宿主机环境中（非容器、非沙箱、非 WSL）；若编程 Agent 运行在隔离沙箱内，需由用户在本机终端执行安装命令。
 
-## 接入方式选型
+### 选择扩展接入方式
 
 | 维度 | 方式 A：DSH 原生插件（`@edmund724/dsh-biliscript`） | 方式 B：编程 Agent（Skill + CLI） | 方式 C：桌面对话客户端（MCP Server） |
 | :--- | :--- | :--- | :--- |
@@ -20,7 +54,7 @@ BiliScript 通过本机回环桥接向外部客户端提供视频字幕、热门
 > [!IMPORTANT]
 > **同一客户端请勿重复启用多种接入方式**：在 DeepSeek Harness 中安装 `@edmund724/dsh-biliscript` 后无需再配置 CLI 或 MCP（插件注册的 `runtime` 级 `/biliscript` 技能会自动覆盖用户目录旧版 `~/.agents/skills/biliscript`）。
 
-## 启用与安装
+## 启用与安装本地桥接
 
 ### 1. 开启扩展桥接并完成首次 4 位码配对
 
@@ -89,7 +123,7 @@ curl -fsSL https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts/i
 运行一键安装脚本后，支持 `~/.agents/skills` 目录的编程 Agent 可直接加载技能。如需安装至 Claude Code 等其他 Agent 的全局技能目录，可执行：
 
 ```bash
-pnpm dlx skills add Edmund724/BiliScript -g -y
+pnpm dlx skills add Edmund724/BiliScript --skill biliscript -g -y
 ```
 
 安装后按 [skills/biliscript/SKILL.md](../skills/biliscript/SKILL.md) 中的说明调用即可。
@@ -152,7 +186,7 @@ pnpm dlx skills add Edmund724/BiliScript -g -y
 
 保存配置并重启客户端即可开始对话。
 
-## 使用方式
+## 通过 Agent 调用扩展
 
 安装接通后，直接让 DSH、编程 Agent 或桌面客户端分析当前打开的 B 站或 YouTube 视频，或提供 BV 号、av 号、番剧/课堂链接（裸 `ep`/`ss` 编号请带 `bangumi:` 或 `cheese:` 前缀消歧）及视频链接即可；YouTube 视频需在浏览器标签页中保持打开。
 
@@ -185,6 +219,8 @@ pnpm dlx skills add Edmund724/BiliScript -g -y
    - 无字幕转写耗时过长时，检查扩展「设置 → 语音识别」是否已选用合适的免费额度平台（如阿里云百炼、Groq［需国外网络］或腾讯云 ASR）与正常网络环境（详见 [配置与排障指南](guide.md)）。
 
 ## 卸载与清理
+
+如果只手动安装了 `SKILL.md`，从客户端的技能目录移除自己添加的 `biliscript/SKILL.md` 即可。以下步骤适用于已配置本地桥接的用户。
 
 1. 在扩展「设置 → 本地 Agent 连接」中断开并关闭开关；如使用 DSH 原生插件，在 DSH 插件列表中卸载或禁用 `@edmund724/dsh-biliscript`（自动释放端口，可按需移除 DSH 凭据 `BILISCRIPT_AGENT_TOKEN` 与 `~/.biliscript/agent-token`）；如曾配置 MCP 客户端，从客户端 MCP 配置中移除 `biliscript` 条目。
 2. 若安装了 Skill + CLI / MCP 脚本，停止后台进程并清理本机文件（以下以默认安装目录与默认端口 `18492` 为例）：

@@ -151,7 +151,7 @@ function renderFooter({ page, version, siteUrl }) {
       <span>BiliScript v${escapeHtml(version)} · 开源浏览器扩展 · MIT License</span>
       <div class="site-footer-links">
         <a href="${escapeAttr(siteUrl("docs/guide.html"))}">配置与排障</a>
-        <a href="${escapeAttr(siteUrl("docs/agent-bridge.html"))}">Agent 桥接</a>
+        <a href="${escapeAttr(siteUrl("docs/agent-bridge.html"))}">Agent 接入</a>
         <a href="${escapeAttr(siteUrl("privacy.html"))}">隐私政策</a>
         ${sourceLink}
       </div>
@@ -667,9 +667,9 @@ export function renderLandingBody({ siteUrl, basePath }) {
           <a class="text-link" href="${escapeAttr(siteUrl("docs/guide.html"))}">查看伴看配置说明 ${ICONS.arrowRight}</a>
         </div>
         <div class="capability-col">
-          <h3 class="workflow-title">本地 Agent 桥接</h3>
-          <p class="workflow-text">通过本机 WebSocket 与 4 位配对码安全连接，支持 DSH 原生插件（免装 CLI）、Skill + CLI（Claude Code、Cursor、Codex）与 MCP 桌面客户端直接读取 B 站和 YouTube 字幕、热评与关键帧。</p>
-          <a class="text-link" href="${escapeAttr(siteUrl("docs/agent-bridge.html"))}">配置本地 Agent 桥接 ${ICONS.arrowRight}</a>
+          <h3 class="workflow-title">Agent 接入</h3>
+          <p class="workflow-text">只安装 biliscript Skill，能直接请求 B 站接口的 Agent 就能免登录读取公开字幕。通过 DSH 原生插件、Skill + CLI 或 MCP 连接扩展后，还能读取 B 站和 YouTube 的热评与关键帧。</p>
+          <a class="text-link" href="${escapeAttr(siteUrl("docs/agent-bridge.html"))}">查看 Agent 接入指南 ${ICONS.arrowRight}</a>
         </div>
       </div>
     </section>
@@ -731,7 +731,7 @@ export function renderLandingBody({ siteUrl, basePath }) {
               </div>
             </div>
           </div>
-          <p class="step-body">DSH 在「插件 → 添加插件」填入上方地址即可免 CLI 接入；Skill / MCP 方式需 Node.js 22.20+，详见 <a href="${escapeAttr(siteUrl("docs/agent-bridge.html"))}">本地 Agent 桥接指南</a>。</p>
+          <p class="step-body">仅读取 B 站公开字幕时，可跳过桥接，按 <a href="${escapeAttr(siteUrl("docs/agent-bridge.html"))}">Agent 接入指南</a> 只安装 Skill。连接扩展时，DSH 在「插件 → 添加插件」填入上方地址即可，Skill + CLI 或 MCP 需要 Node.js 22.20+。</p>
         </li>
       </ol>
     </section>
