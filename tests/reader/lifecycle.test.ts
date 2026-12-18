@@ -7,9 +7,9 @@ import { READER_READY_ATTR } from "../../apps/extension/src/reader/presentation-
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
+let transitionReaderShell: typeof import("@biliscript/reader/state/page-state").transitionReaderShell;
 let shell: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let impl: typeof shell;
 let scriptHost: typeof import("../../apps/extension/src/reader/script-host.js");
 
@@ -24,11 +24,11 @@ vi.mock("../../apps/extension/src/reader/script-host.js", async (importActual) =
 
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
-  const stateMod = await import("../../packages/reader/src/core/state.js");
+  const stateMod = await import("@biliscript/reader/state/page-state");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
   shell = await import("../../apps/extension/src/reader/index.js");
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   scriptHost = await import("../../apps/extension/src/reader/script-host.js");
   impl = shell;
   return { state, shell, ids };
@@ -241,7 +241,7 @@ describe("reader 生命周期", () => {
     const video = document.querySelector("video") as HTMLVideoElement;
     expect(syncRunning()).toBe(true);
     state.reader.setSettingsExpanded(true);
-    const { confirmDialogWithResult, isConfirmDialogOpen } = await import("../../packages/reader/src/ui/confirm-dialog.js");
+    const { confirmDialogWithResult, isConfirmDialogOpen } = await import("@biliscript/reader/ui/confirm-dialog");
     const pendingConfirmation = confirmDialogWithResult({ message: "等待授权" });
     expect(isConfirmDialogOpen()).toBe(true);
 
@@ -299,7 +299,7 @@ describe("reader 生命周期", () => {
   });
 
   it("字幕缓存属上一个视频（bvid 与当前地址不符）：进入阅读模式触发后台重抓", async () => {
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     const refreshSpy = vi.fn(() => Promise.resolve());
     readerBus.subscribeSubtitleRefresh(refreshSpy);
     const video = document.querySelector("video") as HTMLVideoElement;
@@ -317,7 +317,7 @@ describe("reader 生命周期", () => {
   });
 
   it("字幕缓存与当前地址同 bvid：进入阅读模式不触发后台重抓", async () => {
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     const refreshSpy = vi.fn(() => Promise.resolve());
     readerBus.subscribeSubtitleRefresh(refreshSpy);
 
@@ -338,7 +338,7 @@ describe("reader 生命周期", () => {
     document.body.appendChild(select);
     shell.renderReadingView();
 
-    const customSelect = await import("../../packages/reader/src/ui/custom-select.js");
+    const customSelect = await import("@biliscript/reader/ui/custom-select");
     const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     const rebuild = vi.spyOn(customSelect, "rebuildCustomSelectOptions");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
@@ -383,7 +383,7 @@ describe("reader 生命周期", () => {
     });
 
     it("视图未打开时：对账路径整条跳过，subtitle-ready 通知仍执行双语副轨装载（Q1 决议）", async () => {
-      const secSubtitle = await import("../../apps/extension/src/reader/secondary-subtitle.js");
+      const secSubtitle = await import("../../apps/extension/src/reader/subtitle/secondary-track.js");
       const secSpy = vi.spyOn(secSubtitle, "ensureSecondarySubtitleForCurrentClip").mockReturnValue({
         kind: "skipped",
         reason: "bilingual-off"
@@ -402,7 +402,7 @@ describe("reader 生命周期", () => {
     });
 
     it("进入阅读模式：若字幕已在手（如预抓取落定），按偏好确保副轨发起装载", async () => {
-      const secSubtitle = await import("../../apps/extension/src/reader/secondary-subtitle.js");
+      const secSubtitle = await import("../../apps/extension/src/reader/subtitle/secondary-track.js");
       const secSpy = vi.spyOn(secSubtitle, "ensureSecondarySubtitleForCurrentClip").mockReturnValue({
         kind: "skipped",
         reason: "bilingual-off"

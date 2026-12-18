@@ -44,8 +44,8 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,
   isBiliUrl: gatewayCoreMock.isBiliUrl
 }));
-vi.mock("../../packages/reader/src/chat/image-compress.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../packages/reader/src/chat/image-compress.js")>();
+vi.mock("@biliscript/reader/chat/image-compress", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@biliscript/reader/chat/image-compress")>();
   return {
     ...actual,
     createImageCompressor: () => ({
@@ -55,14 +55,14 @@ vi.mock("../../packages/reader/src/chat/image-compress.js", async (importOrigina
 });
 
 let state: TestState;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
-let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let lazyChat: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
 let explainIntent: typeof import("../../apps/extension/src/reader/explain-intent.js");
-let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
-let chatState: typeof import("../../packages/reader/src/chat/chat-state.js");
-let applyConversationIdentity: typeof import("../../packages/reader/src/chat/chat-state.js").applyConversationIdentity;
-let setSavedConversations: typeof import("../../packages/reader/src/chat/chat-state.js").setSavedConversations;
+let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
+let chatState: typeof import("@biliscript/reader/chat/chat-state");
+let applyConversationIdentity: typeof import("@biliscript/reader/chat/chat-state").applyConversationIdentity;
+let setSavedConversations: typeof import("@biliscript/reader/chat/chat-state").setSavedConversations;
 let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
 
 interface FakePort {
@@ -132,12 +132,12 @@ async function waitFor(predicate: () => boolean, { timeoutMs = 1000 } = {}): Pro
 
 async function loadShell() {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
-  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
   explainIntent = await import("../../apps/extension/src/reader/explain-intent.js");
-  chatState = await import("../../packages/reader/src/chat/chat-state.js");
+  chatState = await import("@biliscript/reader/chat/chat-state");
   chatSessionState = chatState.chatSessionState;
   applyConversationIdentity = chatState.applyConversationIdentity;
   setSavedConversations = chatState.setSavedConversations;
@@ -692,7 +692,7 @@ describe("subtitle-wait kick 总线接线", () => {
 
 describe("发送前主动起跑字幕抓取（抓取未起跑的 idle 窗口不再发空上下文）", () => {
   it("字幕体为空且抓取尚未起跑：主动触发一轮抓取，抓取落定前不发提示词", async () => {
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     let resolveFetch: () => void = () => {};
     const refreshSpy = vi.fn(() => {
       state.clip.subtitleFetchState = "loading";
@@ -733,7 +733,7 @@ describe("发送前主动起跑字幕抓取（抓取未起跑的 idle 窗口不�
   });
 
   it("非视频页：不起跑抓取（对话仍可用，不落一条抓取失败状态行）", async () => {
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     const refreshSpy = vi.fn(() => Promise.resolve());
     readerBus.subscribeSubtitleRefresh(refreshSpy);
 
@@ -752,7 +752,7 @@ describe("发送前主动起跑字幕抓取（抓取未起跑的 idle 窗口不�
   });
 
   it("快照落后于 state（另一轮抓取刚落账）：不重复起跑抓取，按最新 state 发送", async () => {
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     const refreshSpy = vi.fn(() => Promise.resolve());
     readerBus.subscribeSubtitleRefresh(refreshSpy);
 
@@ -790,7 +790,7 @@ describe("发送前主动起跑字幕抓取（抓取未起跑的 idle 窗口不�
     const { registerDebugGate } = await import("@biliscript/core/shared/logging");
     registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     const refreshError = new Error("subtitle refresh failed boom");
     const refreshSpy = vi.fn(async () => {
       throw refreshError;
@@ -1147,7 +1147,7 @@ describe("历史内容模式", () => {
   });
 
   it("历史与笔记草稿抽屉使用 arrowLeft 浮起返回键、工具栏下沉与单一伴看详情返回流", async () => {
-    const { renderUiIcon } = await import("../../packages/reader/src/ui/icon-registry.js");
+    const { renderUiIcon } = await import("@biliscript/reader/ui/icon-registry");
     seedReadyContext();
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
@@ -1236,7 +1236,7 @@ describe("历史内容模式", () => {
     seedReadyContext();
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     const historyPage = document.getElementById(ids.readingChatHistoryPopover) as HTMLElement;
     const commands: Array<{ name: string; payload: unknown; historyHidden: boolean }> = [];
     readerBus.subscribeUiCommand((name, payload) => {
@@ -1548,7 +1548,7 @@ describe("player-ai 快捷动作 seam（无损续问）", () => {
   });
 
   it("一键总结被 YouTube 无字幕拦下后，点重新抓取成功即移除旧提示并自动发出总结提示词", async () => {
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     let fetchAttempt = 0;
     const refreshSpy = vi.fn(async (options?: { forceRefresh?: boolean }) => {
       fetchAttempt += 1;
@@ -1593,7 +1593,7 @@ describe("player-ai 快捷动作 seam（无损续问）", () => {
   });
 
   it("手动发送被无字幕拦下后点重新抓取：成功后移除重新抓取按钮并展示成功反馈，不自动发送草稿", async () => {
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     const refreshSpy = vi.fn(async (options?: { forceRefresh?: boolean }) => {
       if (options?.forceRefresh) {
         state.clip.subtitleFetchState = "ready";
@@ -2664,7 +2664,7 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
   it("空草稿收归 ⋮ 菜单、非空跨三标签浮出与清空关闭跨标签焦点兜底（#99）", async () => {
     seedReadyContext();
     const { activateScriptTab, openNoteDraftOverlay } = await import("../../apps/extension/src/reader/script-tab-activation.js");
-    const { getReaderActiveScriptTab } = await import("../../packages/reader/src/reader/state.js");
+    const { getReaderActiveScriptTab } = await import("@biliscript/reader/state/tab-state");
 
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();

@@ -30,7 +30,7 @@ const VIDEO_URL_P2 = `https://www.bilibili.com/video/${BVID}/?p=2`;
 const ASR_BVID = "BV1xr4y1c7dE";
 const ASR_CID = 42393349999;
 const ASR_URL = `https://www.bilibili.com/video/${ASR_BVID}/?p=1`;
-const ASR_AUDIO_BYTES = readFileSync(path.join(REPO_ROOT, "tests/asr/fixtures/fmp4-audio-sample.bin"));
+const ASR_AUDIO_BYTES = readFileSync(path.join(REPO_ROOT, "tests/fixtures/asr/fmp4-audio-sample.bin"));
 const ASR_AUDIO_URL = "https://upos-sz-mirrorcos.bilivideo.com/fixture/asr-audio.m4s";
 const AI_BASE_URL = "https://api.bilibili.com";
 const ASR_BASE_URL = "https://api.bilibili.com/v1";
@@ -411,7 +411,7 @@ async function evaluateInContentScript(page, expression) {
 
 async function readM1ClipSnapshot(page) {
   return evaluateInContentScript(page, `(() => {
-    const stateObj = globalThis.__BILISCRIPT_STATE__ || globalThis.__BILISCRIPT_RT__?.["@biliscript/reader/core/state.ts"]?.state;
+    const stateObj = globalThis.__BILISCRIPT_STATE__?.state || globalThis.__BILISCRIPT_RT__?.["@biliscript/reader/state/page-state.ts"]?.state;
     if (!stateObj?.clip) return null;
     const subtitles = stateObj.clip.subtitleBody;
     const previous = subtitles.length > 0 ? globalThis.__m1SubtitleRef || null : null;

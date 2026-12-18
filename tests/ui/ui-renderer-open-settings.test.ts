@@ -42,7 +42,7 @@ describe("ui-renderer：open-settings 目标页分发与错误日志留痕", () 
     registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     await import("../../apps/extension/src/ui/ui-renderer.js");
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
 
     readerBus.requestUiCommand("open-settings", { target: "live" });
     await vi.waitFor(() => {
@@ -89,7 +89,7 @@ describe("ui-renderer：open-settings 目标页分发与错误日志留痕", () 
     mocks.openAppearanceSettings.mockRejectedValueOnce(targetError);
 
     await import("../../apps/extension/src/ui/ui-renderer.js");
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     readerBus.requestUiCommand("open-settings", { target: "appearance" });
 
     await vi.waitFor(() => {

@@ -1,8 +1,8 @@
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import { detectActiveSite } from "@biliscript/reader/shared/site";
 import { getYoutubeVideoElement, isIgnoredYoutubeVideoCandidate } from "../youtube/host-adapter.js";
-import { readerPorts } from "./reader-bus.js";
+import { readerPorts } from "./event-bus.js";
 
 function isYoutubeSiteActive(): boolean {
   return state.clip.site === "youtube" || detectActiveSite() === "youtube";

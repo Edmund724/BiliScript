@@ -13,20 +13,20 @@ import {
   SILICONFLOW_ASR_PRESET_ID
 } from "@biliscript/core/settings/presets";
 import { createAsrNotConfiguredError } from "@biliscript/core/settings/asr-failure-notice";
-import { clipState, state } from "../../packages/reader/src/core/state.js";
+import { clipState, state } from "@biliscript/reader/state/page-state";
 import { requestReaderManualAsr } from "../../apps/extension/src/asr/asr-trigger.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { makeStaleRunError } from "@biliscript/core/shared/error-helpers";
 import { publishSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import {
   READING_ASR_BILLING_WARNING_ID,
   projectSubtitleList,
   syncSiliconFlowPreBillingBanner
-} from "../../apps/extension/src/reader/transcribe-banner.js";
-import { dismissConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
+} from "../../apps/extension/src/reader/subtitle/transcribe-banner.js";
+import { dismissConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { createProviderSettingsHost } from "../../apps/extension/src/ui/provider-settings-host.js";
 import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
-import { SETTINGS_PANEL_DOM_IDS } from "../../packages/reader/src/ui/settings/dom-ids.js";
+import { SETTINGS_PANEL_DOM_IDS } from "@biliscript/reader/ui/settings/dom-ids";
 import { installChromeHost } from "../helpers/chrome-host.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";

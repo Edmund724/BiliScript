@@ -1,4 +1,4 @@
-import { state } from "../core/state.js";
+import { state } from "../state/page-state.js";
 import {
   widgetHost,
   type VideoPlayerController,

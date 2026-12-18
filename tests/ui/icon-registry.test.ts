@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { renderUiIcon, UI_ICON_PATHS, UI_ICON_STROKE_WIDTH, type UiIconName } from "../../packages/reader/src/ui/icon-registry.js";
-import { READING_HEADER_ICONS } from "../../packages/reader/src/ui/reading-header-icons.js";
+import { renderUiIcon, UI_ICON_PATHS, UI_ICON_STROKE_WIDTH, type UiIconName } from "@biliscript/reader/ui/icon-registry";
+import { READING_HEADER_ICONS } from "@biliscript/reader/ui/reading-header-icons";
 import {
   READING_CHECK_ICON,
   READING_CHEVRON_DOWN_ICON,
@@ -15,7 +15,7 @@ import {
   READING_SHARE_ICON,
   READING_SPEAKER_ICON,
   READING_STOP_ICON
-} from "../../packages/reader/src/ui/reading-icons.js";
+} from "@biliscript/reader/ui/reading-icons";
 
 function collectTsFiles(dir: string): string[] {
   const out: string[] = [];
@@ -86,7 +86,7 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
       "apps/extension/src/reader",
       "apps/extension/src/chat",
       "packages/reader/src/ui",
-      "packages/reader/src/reader",
+      "packages/reader/src/views",
       "packages/reader/src/chat",
       "apps/extension/src/live"
     ];
@@ -94,10 +94,10 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
       ["packages/reader/src/ui/icon-svg.ts", 1],
       ["packages/reader/src/ui/source-site-icons.ts", 1],
       ["packages/reader/src/ui/icons.ts", 6],
-      ["apps/extension/src/reader/chat-suggestions-slot.ts", 1],
-      ["apps/extension/src/reader/chat-template.ts", 1],
-      ["packages/reader/src/reader/chat-template.ts", 1],
-      ["packages/reader/src/reader/quote-share-export.ts", 6],
+      ["apps/extension/src/reader/chat/suggestions-slot.ts", 1],
+      ["apps/extension/src/reader/chat/template.ts", 1],
+      ["packages/reader/src/views/chat-template.ts", 1],
+      ["packages/reader/src/views/quote-share-export.ts", 6],
       ["packages/reader/src/ui/svg-render.ts", 2]
     ]);
 

@@ -49,7 +49,7 @@ import {
   isAutoOpenEligible,
   isSupportedVideoPage
 } from "../../apps/extension/src/bilibili/video-id-shared.js";
-import { state, transitionReaderShell } from "../../packages/reader/src/core/state.js";
+import { state, transitionReaderShell } from "@biliscript/reader/state/page-state";
 import { handleYoutubeLiveRoute } from "../../apps/extension/src/subtitle/fetcher.js";
 
 function makeReaderStub() {

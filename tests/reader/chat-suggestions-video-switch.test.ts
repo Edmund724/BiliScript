@@ -38,10 +38,10 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
 }));
 
 let state: TestState;
-let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
-let writeCachedQuickPrompts: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").writeCachedQuickPrompts;
-let notifyReaderPresenter: typeof import("../../apps/extension/src/reader/reader-bus.js").notifyReaderPresenter;
-let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
+let lazyChat: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
+let writeCachedQuickPrompts: typeof import("@biliscript/reader/chat/quick-prompt-cache").writeCachedQuickPrompts;
+let notifyReaderPresenter: typeof import("../../apps/extension/src/reader/event-bus.js").notifyReaderPresenter;
+let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
 let suggestionsId: string;
 let inputId: string;
 
@@ -107,14 +107,14 @@ beforeEach(async () => {
   document.documentElement.removeAttribute("data-biliscript-reader-mode");
   document.body.removeAttribute("data-biliscript-reader-mode");
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
-  writeCachedQuickPrompts = (await import("../../packages/reader/src/chat/quick-prompt-cache.js")).writeCachedQuickPrompts;
-  notifyReaderPresenter = (await import("../../apps/extension/src/reader/reader-bus.js")).notifyReaderPresenter;
-  chatSessionState = (await import("../../packages/reader/src/chat/chat-state.js")).chatSessionState;
-  const ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
+  writeCachedQuickPrompts = (await import("@biliscript/reader/chat/quick-prompt-cache")).writeCachedQuickPrompts;
+  notifyReaderPresenter = (await import("../../apps/extension/src/reader/event-bus.js")).notifyReaderPresenter;
+  chatSessionState = (await import("@biliscript/reader/chat/chat-state")).chatSessionState;
+  const ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   suggestionsId = ids.readingChatSuggestions;
   inputId = ids.readingChatInput;
-  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
   (await import("../../apps/extension/src/ui/ui-renderer.js")).ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
   stubChromeByType();

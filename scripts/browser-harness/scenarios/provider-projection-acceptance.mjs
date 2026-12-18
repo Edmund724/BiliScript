@@ -32,7 +32,7 @@ const ASR_CID = 42393349999;
 const ASR_URL = `https://www.bilibili.com/video/${ASR_BVID}/?p=1`;
 const ASR_BVID2 = "BV1yf4y1k7mN";
 const ASR_URL2 = `https://www.bilibili.com/video/${ASR_BVID2}/?p=1`;
-const ASR_AUDIO_BYTES = readFileSync(path.join(REPO_ROOT, "tests/asr/fixtures/fmp4-audio-sample.bin"));
+const ASR_AUDIO_BYTES = readFileSync(path.join(REPO_ROOT, "tests/fixtures/asr/fmp4-audio-sample.bin"));
 const ASR_AUDIO_URL = "https://upos-sz-mirrorcos.bilivideo.com/fixture/asr-audio.m4s";
 const AI_A_BASE = "https://api.bilibili.com/ai-alpha";
 const AI_B_BASE = "https://api.bilibili.com/ai-beta";

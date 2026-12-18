@@ -922,7 +922,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
           aiProviderKeys: { "openai-1": "sk-test" }
         }
       });
-      const { state } = await import("../../packages/reader/src/core/state.js");
+      const { state } = await import("@biliscript/reader/state/page-state");
       const { buildClipOverviewIdentity, saveAnalysisFinal } = await import("../../apps/extension/src/ai/l1-chapter-index.js");
       const identity = buildClipOverviewIdentity(state.clip);
       await saveAnalysisFinal(identity.finalKey, {

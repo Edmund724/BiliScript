@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProviderRowItem, ProviderRowPreset } from "../../packages/reader/src/ui/provider-row.js";
+import type { ProviderRowItem, ProviderRowPreset } from "@biliscript/reader/ui/provider-row";
 
 const mocks = vi.hoisted(() => ({
   listLiveVoices: vi.fn(async (): Promise<{ ok: boolean; voices: { id: string; name?: string }[] }> => ({

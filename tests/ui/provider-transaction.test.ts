@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ProviderRowItem } from "../../packages/reader/src/ui/provider-row.js";
+import type { ProviderRowItem } from "@biliscript/reader/ui/provider-row";
 
 type FamilyStub = {
   list: ReturnType<typeof vi.fn>;

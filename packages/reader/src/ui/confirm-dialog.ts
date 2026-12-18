@@ -1,6 +1,6 @@
 import { confirmDialogHost } from "./dialog-host.js";
 import { bindOverlayScrollbars } from "./overlay-scrollbar.js";
-import { state as readerState } from "../core/state.js";
+import { state as readerState } from "../state/page-state.js";
 import { activeById, getOpenerDocument } from "../shared/active-host.js";
 import { isElementNode, isHtmlElement, safeRemoveListener } from "../shared/cross-doc.js";
 import { ids } from "../shared/dom-ids.js";

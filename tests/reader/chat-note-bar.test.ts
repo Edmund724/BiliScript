@@ -3,13 +3,13 @@ import { NOTE_PROMPT_PRESET_OPTIONS } from "@biliscript/core/notes/note-prompts"
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 
-let createChatNoteBar: typeof import("../../apps/extension/src/reader/chat-note-bar.js").createChatNoteBar;
-let buildChatTabBodyHtml: typeof import("../../apps/extension/src/reader/chat-template.js").buildChatTabBodyHtml;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
-let state: typeof import("../../packages/reader/src/core/state.js").state;
-let chatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../packages/reader/src/chat/chat-state.js").applyConversationIdentity;
-let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
+let createChatNoteBar: typeof import("../../apps/extension/src/reader/chat/note-bar.js").createChatNoteBar;
+let buildChatTabBodyHtml: typeof import("../../apps/extension/src/reader/chat/template.js").buildChatTabBodyHtml;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
+let state: typeof import("@biliscript/reader/state/page-state").state;
+let chatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("@biliscript/reader/chat/chat-state").applyConversationIdentity;
+let resetChatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").resetChatSessionStateForTests;
 
 const VIDEO_CONTEXT = { isVideoContext: true, title: "测试视频", url: "https://www.bilibili.com/video/BV1" };
 
@@ -20,11 +20,11 @@ function clickOnce(el: Element, detail = 1): void {
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  createChatNoteBar = (await import("../../apps/extension/src/reader/chat-note-bar.js")).createChatNoteBar;
-  buildChatTabBodyHtml = (await import("../../apps/extension/src/reader/chat-template.js")).buildChatTabBodyHtml;
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
-  state = (await import("../../packages/reader/src/core/state.js")).state;
-  const chatState = await import("../../packages/reader/src/chat/chat-state.js");
+  createChatNoteBar = (await import("../../apps/extension/src/reader/chat/note-bar.js")).createChatNoteBar;
+  buildChatTabBodyHtml = (await import("../../apps/extension/src/reader/chat/template.js")).buildChatTabBodyHtml;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
+  state = (await import("@biliscript/reader/state/page-state")).state;
+  const chatState = await import("@biliscript/reader/chat/chat-state");
   chatSessionStateForTests = chatState.chatSessionStateForTests;
   applyConversationIdentity = chatState.applyConversationIdentity;
   resetChatSessionStateForTests = chatState.resetChatSessionStateForTests;

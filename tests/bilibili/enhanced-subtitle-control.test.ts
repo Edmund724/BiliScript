@@ -66,7 +66,7 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
 
   it("存在原生字幕按钮时原地接管，悬停展开与延时关闭，关闭开关后完整还原", async () => {
     vi.useRealTimers();
-    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
+    const { state, clipState } = await import("@biliscript/reader/state/page-state");
     state.setSettings({ ...DEFAULT_SETTINGS, enableEnhancedPlayerSubtitles: true });
     clipState.setBvid("BV1enhancedSub");
     clipState.setCid("2001");
@@ -221,7 +221,7 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
 
   it("关闭 enableEnhancedPlayerSubtitles 后停止播放器画面字幕叠层，不影响侧边栏双语字幕状态", async () => {
     vi.useRealTimers();
-    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
+    const { state, clipState } = await import("@biliscript/reader/state/page-state");
     state.setSettings({
       ...DEFAULT_SETTINGS,
       enableEnhancedPlayerSubtitles: true,

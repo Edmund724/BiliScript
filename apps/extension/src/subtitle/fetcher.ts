@@ -5,8 +5,8 @@ import {
   isReaderViewOpen,
   clipState,
   triggerSubtitleSessionBoundary
-} from "@biliscript/reader/core/state";
-import type { SubtitleBodyItem } from "@biliscript/reader/core/state";
+} from "@biliscript/reader/state/page-state";
+import type { SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import { parseBvid } from "@biliscript/core/shared/brand";
 import {
   computeCurrentClipSignature,
@@ -77,7 +77,7 @@ import {
   isAutoAsrOnOpenSuppressed,
   notifyReaderPresenter,
   subscribeSubtitleRefresh
-} from "../reader/reader-bus.js";
+} from "../reader/event-bus.js";
 import { acceptSubtitle, acceptSecondarySubtitle, commitNoSubtitle, configureCommitUi } from "./commit.js";
 import {
   fetchBiliTargetMeta as gatewayFetchBiliTargetMeta,

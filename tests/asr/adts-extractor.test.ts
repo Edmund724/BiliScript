@@ -12,9 +12,9 @@ import { ASR_DOWNLOAD_LIMIT_MESSAGE } from "../../apps/extension/src/asr/protoco
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixture = new Uint8Array(
-  readFileSync(join(__dirname, "fixtures", "fmp4-audio-sample.bin"))
+  readFileSync(join(__dirname, "../fixtures/asr", "fmp4-audio-sample.bin"))
 );
-const big = new Uint8Array(readFileSync(join(__dirname, "fixtures", "fmp4-1mb.bin")));
+const big = new Uint8Array(readFileSync(join(__dirname, "../fixtures/asr", "fmp4-1mb.bin")));
 
 function collectViaStream(bytes: Uint8Array, options?: Fmp4AdtsStreamOptions): Uint8Array[] {
   const stream = createFmp4AdtsStream(options);

@@ -12,8 +12,8 @@ import {
   saveConversationEntry
 } from "../../apps/extension/src/chat/conversation-storage.js";
 import { toConversationSummaryItem } from "@biliscript/core/ai/conversation-types";
-import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
-import { createChatLiveTextRecords } from "../../apps/extension/src/reader/chat-live-text-records.js";
+import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat/note-draft-drawer.js";
+import { createChatLiveTextRecords } from "../../apps/extension/src/reader/chat/live-text-records.js";
 import { saveVideoNoteDraft } from "../../apps/extension/src/notes/note-draft-store.js";
 import { createSubtitleIdbStore, type SubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
@@ -25,7 +25,7 @@ import {
   chatSessionState,
   resetChatSessionStateForTests
 } from "@biliscript/reader/chat/chat-state";
-import { clipState } from "@biliscript/reader/core/state";
+import { clipState } from "@biliscript/reader/state/page-state";
 import {
   findDanmakuPreviewAtTime,
   linkifyAssistantTimestamps

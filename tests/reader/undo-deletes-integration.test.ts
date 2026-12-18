@@ -8,20 +8,20 @@ import {
   chatSessionState,
   noteLiveTabUrl,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import {
   listConversationSummaries,
   readConversationById,
   saveConversationEntry
 } from "../../apps/extension/src/chat/conversation-storage.js";
 import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
-import type { OrdinaryConversation } from "../../packages/reader/src/chat/conversation-types.js";
+import type { OrdinaryConversation } from "@biliscript/reader/chat/conversation-types";
 import {
   CUSTOM_SLASH_SKILLS_STORAGE_KEY,
   saveCustomSlashSkills,
   type CustomSlashSkill
 } from "../../apps/extension/src/chat/slash-skills.js";
-import { state } from "../../packages/reader/src/core/state.js";
+import { state } from "@biliscript/reader/state/page-state";
 import { loadVideoHighlights } from "../../apps/extension/src/notes/highlights-store.js";
 import {
   appendToVideoNoteDraft,
@@ -32,9 +32,9 @@ import {
 import {
   bindCapturedFramesToMessage,
   clearTurnCapturedFrameCache
-} from "../../packages/reader/src/notes/turn-frame-cache.js";
-import { createReaderChatLists } from "../../apps/extension/src/reader/chat-lists.js";
-import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
+} from "@biliscript/reader/notes/turn-frame-cache";
+import { createReaderChatLists } from "../../apps/extension/src/reader/chat/lists.js";
+import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat/note-draft-drawer.js";
 import {
   addSubtitleItemHighlight,
   getCachedHighlightedSubtitleIndexes,
@@ -43,14 +43,14 @@ import {
   resetSubtitleHighlightsUiForTests,
   SUBTITLE_HIGHLIGHT_BADGE_CLASS,
   SUBTITLE_HIGHLIGHT_CLASS
-} from "../../apps/extension/src/reader/subtitle-highlights-ui.js";
-import { projectReaderFollowUi } from "../../apps/extension/src/reader/subtitle-scroll-follow.js";
+} from "../../apps/extension/src/reader/subtitle/highlights-ui.js";
+import { projectReaderFollowUi } from "../../apps/extension/src/reader/subtitle/scroll-follow.js";
 import {
   ensureReaderUndoCapsule,
   getReaderUndoCapsule,
   resetReaderUndoControllerForTests
 } from "../../apps/extension/src/reader/undo-controller.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import {
@@ -58,7 +58,7 @@ import {
   resetSubtitleStoreClientForTests
 } from "../../apps/extension/src/subtitle/store-client.js";
 import { bindSlashSkillsSettings } from "../../apps/extension/src/ui/settings/slash-skills-settings.js";
-import { UNDO_CAPSULE_BOTTOM_OFFSET_VAR } from "../../packages/reader/src/ui/undo-capsule.js";
+import { UNDO_CAPSULE_BOTTOM_OFFSET_VAR } from "@biliscript/reader/ui/undo-capsule";
 
 function createMemoryStorage(): {
   area: StorageArea;

@@ -13,7 +13,7 @@ pnpm build:android
 node apps/android/scripts/init-signing.mjs
 ```
 
-也可通过环境变量 `BILISCRIPT_ANDROID_KEYSTORE_PATH`、`BILISCRIPT_ANDROID_KEYSTORE_STORE_PASSWORD`、`BILISCRIPT_ANDROID_KEYSTORE_KEY_ALIAS`（及可选 `BILISCRIPT_ANDROID_KEYSTORE_KEY_PASSWORD`）或未跟踪文件 `apps/android/android/keystore.properties` 注入签名凭据，严禁将任何密钥库或口令提交进版本库。日常构建调试包与仪器测试包：
+也可通过环境变量 `BILISCRIPT_ANDROID_KEYSTORE_PATH`、`BILISCRIPT_ANDROID_KEYSTORE_STORE_PASSWORD`、`BILISCRIPT_ANDROID_KEYSTORE_KEY_ALIAS`（及可选 `BILISCRIPT_ANDROID_KEYSTORE_KEY_PASSWORD`）或未跟踪文件 `apps/android/native/keystore.properties` 注入签名凭据，严禁将任何密钥库或口令提交进版本库。日常构建调试包与仪器测试包：
 
 ```powershell
 pnpm --dir apps/android build:instrument
@@ -24,14 +24,16 @@ Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器（Compose 编�
 `preBuild` 自动执行 `bundleAndroidAssets` 任务并运行 `pnpm build`。版本由根 `package.json` 单源派生（`pnpm version:check` 强校验四源一致），构建产物分工如下：
 
 - `release/BiliScript-v<version>-Android.apk`：由 `pnpm build:android` 产出，启用 R8 压缩混淆与资源裁剪、仅打包 `arm64-v8a` 原生库，强制 V2/V3 正式签名并通过 `aapt2` / `apksigner` / 资产完整性产检。
-- `apps/android/android/app/build/outputs/apk/debug/app-debug.apk`：保留 `arm64-v8a` 与 `x86_64` 原生库，供桌面/CI 安卓模拟器调试与测试。
-- `apps/android/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` 为原版仪器包。若曾临时加入其他测试源，移除后用 `.\gradlew.bat :app:assembleDebugAndroidTest --rerun-tasks --no-build-cache` 重建并核对测试类。
+- `apps/android/native/app/build/outputs/apk/debug/app-debug.apk`：保留 `arm64-v8a` 与 `x86_64` 原生库，供桌面/CI 安卓模拟器调试与测试。
+- `apps/android/native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` 为原版仪器包。若曾临时加入其他测试源，移除后用 `pnpm --dir apps/android build:instrument` 重建并核对测试类。
 
 ## 宿主与资源
 
+用 Android Studio 打开 `apps/android/native/`。回归记录见 [Android 16 和 17 集成测试](../../docs/regressions/android/2026-12-13-integration.md) 与 [目标 API 37 迁移](../../docs/regressions/android/2026-12-13-api-37.md)。
+
 - **原生界面**：应用主体由 Kotlin + Jetpack Compose 驱动。`MainActivity` 承载首次引导、首页与片单、全屏阅读器、设置中心与 B 站账号登录；`ShareActivity` 作为半透明可拖拽浮层承接系统分享与划词（`ACTION_SEND` / `ACTION_PROCESS_TEXT`）；`BiliLibraryActivity` 运行在独立进程 `:bili_auth`，隔离可选的 B 站登录与网页片单数据。普通手机上请求竖屏，大屏（最小宽度至少 600 dp）自动解锁方向；系统栏与安全区由 `enableEdgeToEdge()` 和 `SyncSystemBars` 统一管理。
-- **QuickJS 核心 Worker**：使用 `tsconfig.json` 编译并打包 `src/core-worker/` 与 `@biliscript/core`，输出 `app/src/main/assets/biliscript-core.js`。任务、事件与服务商契约定义在 `src/core-worker/host-contracts.ts` 和 `src/settings-contract.ts`。
-- **块级局部富媒体 WebView 沙箱**：使用 `tsconfig.rich-media.json` 编译并打包 `src/rich-media/`，输出 `app/src/main/assets/rich-media/`（`index.html`、`main.js`、`styles.css`）。`RichMediaSandboxEngine` 通过 `WebViewAssetLoader` 在固定本地来源 `https://appassets.androidplatform.net/assets/rich-media/` 下离屏渲染单个数学公式（KaTeX MathML）、Mermaid 图表与清洗后的 SVG，执行严格 CSP（`default-src 'none'; connect-src 'none'`）且不接触业务网络、存储或 JS 核心上下文。
+- **QuickJS 核心 Worker**：使用 `tsconfig.json` 编译并打包 `src/core-worker/` 与 `@biliscript/core`，输出 `native/app/src/main/assets/biliscript-core.js`。任务、事件与服务商契约定义在 `src/core-worker/host-contracts.ts` 和 `src/settings-contract.ts`。
+- **块级局部富媒体 WebView 沙箱**：使用 `tsconfig.rich-media.json` 编译并打包 `src/rich-media/`，输出 `native/app/src/main/assets/rich-media/`（`index.html`、`main.js`、`styles.css`）。`RichMediaSandboxEngine` 通过 `WebViewAssetLoader` 在固定本地来源 `https://appassets.androidplatform.net/assets/rich-media/` 下离屏渲染单个数学公式（KaTeX MathML）、Mermaid 图表与清洗后的 SVG，执行严格 CSP（`default-src 'none'; connect-src 'none'`）且不接触业务网络、存储或 JS 核心上下文。
 - **静态构建守卫**：`scripts/check-rich-media.mjs`（构建自动执行，亦可单独运行 `pnpm --dir apps/android check:rich-media`）按 esbuild 依赖图限制进入富媒体沙箱的最小模块白名单，校验 CSP 与零外部 URL，并拦截 `chrome`、宿主运行时符号及动态代码求值片段。新增网络、AI 或 ASR 能力均由原生宿主与 QuickJS 核心执行。
 
 凭据由本机 Android Keystore 密钥加密。SQLite 数据库不参与系统云备份或设备间迁移，同库的笔记和会话历史也仅保留在本机。

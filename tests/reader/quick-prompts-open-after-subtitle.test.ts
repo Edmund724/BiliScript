@@ -3,7 +3,7 @@ import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mockPlayerRects, mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import { DEFAULT_INITIAL_QUICK_PROMPTS } from "@biliscript/core/settings/default-prompts";
 import type { TestState } from "./reader-test-env.js";
-import type { ChatSuggestionsSlot } from "../../apps/extension/src/reader/chat-suggestions-slot.js";
+import type { ChatSuggestionsSlot } from "../../apps/extension/src/reader/chat/suggestions-slot.js";
 
 const mocks = vi.hoisted(() => ({
   resolveActiveProvider: vi.fn(),
@@ -65,26 +65,26 @@ describe("字幕已落定后打开面板：建议区的预热触发", () => {
     stubStreamingAnswer();
     mocks.offscreenProviderHttp.mockResolvedValue({ ok: true });
 
-    state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
+    state = (await import("@biliscript/reader/state/page-state")).state as TestState;
     shell = await import("../../apps/extension/src/reader/index.js");
-    const ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+    const ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
     mountReaderSkeleton(ids);
     mountPlayerChain();
     mockPlayerRects();
 
     const messages = document.createElement("div");
     document.body.appendChild(messages);
-    suggestions = (await import("../../apps/extension/src/reader/chat-suggestions-slot.js")).createChatSuggestionsSlot({
+    suggestions = (await import("../../apps/extension/src/reader/chat/suggestions-slot.js")).createChatSuggestionsSlot({
       messages,
       id: "test-chat-suggestions",
       onPick: () => {}
     });
-    const { subscribeQuickPromptsChange } = await import("../../packages/reader/src/chat/quick-prompt-cache.js");
+    const { subscribeQuickPromptsChange } = await import("@biliscript/reader/chat/quick-prompt-cache");
     subscribeQuickPromptsChange(() => {
       suggestions.refresh();
     });
 
-    const chatState = await import("../../packages/reader/src/chat/chat-state.js");
+    const chatState = await import("@biliscript/reader/chat/chat-state");
     chatState.resetChatSessionStateForTests();
     chatState.chatSessionStateForTests.providers = [{ id: "p1", name: "平台一", enabled: true }];
     chatState.chatSessionStateForTests.contextData = {

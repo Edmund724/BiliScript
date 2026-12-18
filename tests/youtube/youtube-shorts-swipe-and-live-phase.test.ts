@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
 import type { AiProvider, ChapterItem } from "@biliscript/core/ai/types";
-import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
+import type { SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import { NORMAL_PAGE_URL, resetModuleState } from "../setup.js";
 
 const SHORT_A = "aaaaaaaaaaa";
@@ -74,7 +74,7 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
     const { createShortsSwipeCoordinator, SHORTS_PAID_DWELL_MS } = await import(
       "../../apps/extension/src/youtube/shorts-swipe-coordinator.js"
     );
-    const { createOverviewCoordinator } = await import("../../apps/extension/src/reader/overview-coordinator.js");
+    const { createOverviewCoordinator } = await import("../../apps/extension/src/reader/overview/coordinator.js");
     const {
       createChromeTranslatorResolution,
       createIndexTranslateResolution,
@@ -221,7 +221,7 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
   });
 
   it("Shorts 快照缺失 commentsContinuation 时经 youtubei/v1/next 兜底提取热评，且 watch/shorts/live 共享同一 yt~<videoId> 缓存键", async () => {
-    const { resolveVideoStorageKey, extractYoutubeVideoId } = await import("../../packages/reader/src/shared/site.js");
+    const { resolveVideoStorageKey, extractYoutubeVideoId } = await import("@biliscript/reader/shared/site");
     const { fetchYoutubeHotCommentsResult } = await import("../../apps/extension/src/youtube/gateway.js");
     const {
       setYoutubeMainWorldReaderForTests,
@@ -361,8 +361,8 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
       isYoutubeBroadcastRestricted,
       YOUTUBE_BROADCAST_RESTRICTED_MESSAGE
     } = await import("../../apps/extension/src/youtube/broadcast-phase.js");
-    const { isYoutubeAutoOpenEligible } = await import("../../packages/reader/src/shared/site.js");
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { isYoutubeAutoOpenEligible } = await import("@biliscript/reader/shared/site");
+    const { state } = await import("@biliscript/reader/state/page-state");
     const { injectScriptButton, removeScriptButton } = await import("../../apps/extension/src/ui/script-button.js");
     const { startPlayerAiQuickAction, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
     const { startPlayerControlBar, stopPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");

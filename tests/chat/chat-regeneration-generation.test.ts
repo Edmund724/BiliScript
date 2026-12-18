@@ -6,7 +6,7 @@ import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-r
 import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
-let state: typeof import("../../packages/reader/src/chat/chat-state.js");
+let state: typeof import("@biliscript/reader/chat/chat-state");
 
 type ChatRuntime = ReturnType<typeof createChatRuntime>;
 type TestDeps = ReturnType<typeof makeDeps>;
@@ -221,7 +221,7 @@ beforeEach(async () => {
     }
     return runtime;
   }) as typeof rawCreateChatRuntime;
-  state = await import("../../packages/reader/src/chat/chat-state.js");
+  state = await import("@biliscript/reader/chat/chat-state");
   state.resetChatSessionStateForTests();
 });
 

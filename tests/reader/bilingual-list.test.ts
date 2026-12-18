@@ -3,12 +3,12 @@ import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { formatClock } from "@biliscript/core/shared/clock-text";
-import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
+import type { SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import type { ReadingSubtitleItem } from "../../apps/extension/src/subtitle/core.js";
 import type { TestState } from "./reader-test-env.js";
 
-vi.mock("../../packages/reader/src/subtitle/alignment.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../packages/reader/src/subtitle/alignment.js")>();
+vi.mock("@biliscript/reader/subtitle/alignment", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@biliscript/reader/subtitle/alignment")>();
   return { ...actual, secondaryAlignmentFor: vi.fn(actual.secondaryAlignmentFor) };
 });
 
@@ -33,13 +33,13 @@ function singleTrackItemHtml(item: ReadingSubtitleItem, withHours: boolean): str
 }
 
 let state: TestState;
-let clipState: typeof import("../../packages/reader/src/core/state.js").clipState;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let clipState: typeof import("@biliscript/reader/state/page-state").clipState;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let core: typeof import("../../apps/extension/src/subtitle/core.js");
-let alignment: typeof import("../../packages/reader/src/subtitle/alignment.js");
-let render: typeof import("../../packages/reader/src/reader/batched-render.js");
+let alignment: typeof import("@biliscript/reader/subtitle/alignment");
+let render: typeof import("@biliscript/reader/views/batched-render");
 let search: ReturnType<
-  typeof import("../../apps/extension/src/reader/subtitle-search.js").createSubtitleSearch
+  typeof import("../../apps/extension/src/reader/subtitle/search.js").createSubtitleSearch
 >;
 
 const MAIN_BODY: SubtitleBodyItem[] = [
@@ -153,15 +153,15 @@ beforeEach(async () => {
   setLocationUrl(READER_MODE_URL);
   Element.prototype.scrollIntoView = () => {};
 
-  const coreState = await import("../../packages/reader/src/core/state.js");
+  const coreState = await import("@biliscript/reader/state/page-state");
   state = coreState.state as TestState;
   clipState = coreState.clipState;
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   core = await import("../../apps/extension/src/subtitle/core.js");
-  alignment = await import("../../packages/reader/src/subtitle/alignment.js");
+  alignment = await import("@biliscript/reader/subtitle/alignment");
   vi.mocked(alignment.secondaryAlignmentFor).mockClear();
-  render = await import("../../packages/reader/src/reader/batched-render.js");
-  const searchMod = await import("../../apps/extension/src/reader/subtitle-search.js");
+  render = await import("@biliscript/reader/views/batched-render");
+  const searchMod = await import("../../apps/extension/src/reader/subtitle/search.js");
   mountSearchShell();
   search = searchMod.createSubtitleSearch({
     getSearchInput: () =>

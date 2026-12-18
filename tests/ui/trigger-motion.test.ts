@@ -14,9 +14,9 @@ import {
   TRIGGER_EXIT_DURATION_MS,
   TRIGGER_FROM_SCALE,
   TRIGGER_MICRO_OFFSET_PX
-} from "../../packages/reader/src/ui/trigger-motion.js";
-import { closeConfirmDialog, confirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
-import { closeQuoteShareModal, openQuoteShareModal } from "../../packages/reader/src/reader/quote-share-modal.js";
+} from "@biliscript/reader/ui/trigger-motion";
+import { closeConfirmDialog, confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
+import { closeQuoteShareModal, openQuoteShareModal } from "@biliscript/reader/views/quote-share-modal";
 import { registerDebugGate } from "@biliscript/core/shared/logging";
 
 function createFakeAnimation(progress?: number) {

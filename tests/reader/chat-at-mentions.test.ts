@@ -6,10 +6,10 @@ import {
   filterAtMentionItems,
   type AtMentionItem
 } from "../../apps/extension/src/chat/at-mentions.js";
-import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat-at-mentions-ui.js";
-import { createChatSlashSkillsUi } from "../../apps/extension/src/reader/chat-slash-skills-ui.js";
+import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat/at-mentions-ui.js";
+import { createChatSlashSkillsUi } from "../../apps/extension/src/reader/chat/slash-skills-ui.js";
 import { buildMessages } from "@biliscript/core/ai/context";
-import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "../../packages/reader/src/shared/site.js";
+import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "@biliscript/reader/shared/site";
 import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
 
 function dispatchKey(el: HTMLElement, key: string): KeyboardEvent {

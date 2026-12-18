@@ -1,4 +1,4 @@
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { type Settings } from "@biliscript/core/settings/defaults";
 import {
   activeById,
@@ -21,8 +21,8 @@ import {
   writeThemeSnapshot
 } from "../shared/host-theme.js";
 export { applyPrePaintReaderTheme };
-import { ids } from "@biliscript/reader/reader/state";
-import { applyDetachedHostDocumentAttrs } from "./detached-window.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { applyDetachedHostDocumentAttrs } from "./window/detached.js";
 import {
   refreshThemeButton,
   syncReaderHeaderActionButtons,

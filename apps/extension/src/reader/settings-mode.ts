@@ -1,12 +1,13 @@
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { activeById, getActiveReaderDocument } from "@biliscript/reader/shared/active-host";
 import { isHtmlElement } from "@biliscript/reader/shared/cross-doc";
-import { getReaderActiveScriptTab, ids } from "@biliscript/reader/reader/state";
-import { hasReaderSettingsDropdownOpen } from "@biliscript/reader/reader/settings-dropdown-open";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { getReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
+import { hasReaderSettingsDropdownOpen } from "@biliscript/reader/views/settings-dropdown-open";
 import { invalidateReaderSetupFlows } from "./setup-resume.js";
 
 export { hasReaderSettingsDropdownOpen };
-import { closeQuoteShareModal, isQuoteShareModalOpen } from "@biliscript/reader/reader/quote-share-modal";
+import { closeQuoteShareModal, isQuoteShareModalOpen } from "@biliscript/reader/views/quote-share-modal";
 import {
   cancelNavTransition,
   runHorizontalLayerTransition,

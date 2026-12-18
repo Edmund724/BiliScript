@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { state, clipState } from "../../packages/reader/src/core/state.js";
+import { state, clipState } from "@biliscript/reader/state/page-state";
 import {
   findActiveSubtitleIndex,
   getReadingSubtitleItems,
@@ -13,7 +13,7 @@ import {
   readVideoTitle
 } from "../../apps/extension/src/subtitle/core.js";
 import { getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
-import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
+import type { SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 
 const HOT_COMMENTS = [{ uname: "甲", like: 3, message: "热评一" }];
 

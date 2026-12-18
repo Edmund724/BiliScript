@@ -42,7 +42,7 @@ function chromeStub(): { runtime: { sendMessage: Mock } } {
 interface PanelHarness {
   panel: typeof import("../../apps/extension/src/ui/settings-panel.js");
   leaf: typeof import("../../apps/extension/src/reader/setup-resume.js");
-  core: typeof import("../../packages/reader/src/core/state.js");
+  core: typeof import("@biliscript/reader/state/page-state");
   host: HTMLElement;
   sent: SentMessage[];
   refresh: Mock;
@@ -63,8 +63,8 @@ async function mountPanel(overrides: Record<string, MessageResponder> = {}): Pro
   const [panel, leaf, state, readerBus] = await Promise.all([
     import("../../apps/extension/src/ui/settings-panel.js"),
     import("../../apps/extension/src/reader/setup-resume.js"),
-    import("../../packages/reader/src/core/state.js"),
-    import("../../apps/extension/src/reader/reader-bus.js")
+    import("@biliscript/reader/state/page-state"),
+    import("../../apps/extension/src/reader/event-bus.js")
   ]);
   const refresh = vi.fn(async () => undefined);
   readerBus.subscribeSubtitleRefresh(refresh as unknown as () => Promise<unknown>);
@@ -416,8 +416,8 @@ describe("字幕空态：配置类 ASR 补救投影为实际设置动作", () =>
     const [panel, leaf, core, readerBus, reader] = await Promise.all([
       import("../../apps/extension/src/ui/settings-panel.js"),
       import("../../apps/extension/src/reader/setup-resume.js"),
-      import("../../packages/reader/src/core/state.js"),
-      import("../../apps/extension/src/reader/reader-bus.js"),
+      import("@biliscript/reader/state/page-state"),
+      import("../../apps/extension/src/reader/event-bus.js"),
       import("../../apps/extension/src/reader/index.js")
     ]);
     const refresh = vi.fn(async () => undefined);
@@ -465,7 +465,7 @@ describe("对话拦截「前往设置」：带 ASR 目标经壳命令直达设�
     });
     const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     uiRenderer.ensureUiReady({ forceRecreate: true });
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     readerBus.requestUiCommand("open-settings", { target: "asr" });
     await vi.waitFor(() => {
       expect(document.querySelector(".provider-editor-dialog")).not.toBeNull();

@@ -6,9 +6,9 @@ import {
   buildChatBatchMenuItemHtml,
   buildChatBatchPopoverHtml,
   createChatBatchUi
-} from "../../packages/reader/src/reader/chat-batch-ui.js";
-import { createChatSurfaceStack } from "../../packages/reader/src/reader/chat-popovers.js";
-import { ids } from "../../packages/reader/src/shared/dom-ids.js";
+} from "@biliscript/reader/views/chat-batch-ui";
+import { createChatSurfaceStack } from "@biliscript/reader/views/chat-popovers";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 
 afterEach(() => {
   document.body.innerHTML = "";

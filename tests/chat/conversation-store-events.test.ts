@@ -6,11 +6,11 @@ import { mustConversationId } from "../helpers/brand-fixtures.js";
 import type { CreateConversationStoreDeps } from "../../apps/extension/src/chat/conversation-store.js";
 
 let createConversationStore: typeof import("../../apps/extension/src/chat/conversation-store.js").createConversationStore;
-let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
-let chatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionStateForTests;
-let applyConversationIdentity: typeof import("../../packages/reader/src/chat/chat-state.js").applyConversationIdentity;
-let setSavedConversations: typeof import("../../packages/reader/src/chat/chat-state.js").setSavedConversations;
-let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
+let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
+let chatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").chatSessionStateForTests;
+let applyConversationIdentity: typeof import("@biliscript/reader/chat/chat-state").applyConversationIdentity;
+let setSavedConversations: typeof import("@biliscript/reader/chat/chat-state").setSavedConversations;
+let resetChatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").resetChatSessionStateForTests;
 
 const URL_A = "https://www.bilibili.com/video/BV1abc";
 
@@ -124,7 +124,7 @@ beforeEach(async () => {
     applyConversationIdentity,
     setSavedConversations,
     resetChatSessionStateForTests
-  } = await import("../../packages/reader/src/chat/chat-state.js"));
+  } = await import("@biliscript/reader/chat/chat-state"));
   resetChatSessionStateForTests();
 });
 

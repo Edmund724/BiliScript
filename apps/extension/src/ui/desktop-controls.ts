@@ -1,4 +1,4 @@
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { setConfirmDialogHost } from "@biliscript/reader/ui/dialog-host";
 import { getFullscreenHost, isPlayerFullscreen } from "../bilibili/fullscreen.js";
 import { resolveEffectiveTheme, resolveReaderThemeMode } from "../shared/host-theme.js";

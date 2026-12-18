@@ -1,5 +1,5 @@
 import { installDesktopReaderControls } from "../ui/desktop-controls.js";
-import { bindReaderScrollbars } from "@biliscript/reader/reader/scroll-areas";
+import { bindReaderScrollbars } from "@biliscript/reader/views/scroll-areas";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { ensureLiveRoomSettingsStyles } from "../shared/style-injector.js";

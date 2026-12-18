@@ -5,7 +5,7 @@ import {
   openShortcutsSettings,
   renderReaderSettingsPanel
 } from "../../apps/extension/src/ui/settings-panel.js";
-import { state, transitionReaderShell } from "../../packages/reader/src/core/state.js";
+import { state, transitionReaderShell } from "@biliscript/reader/state/page-state";
 import {
   isShortcutRecordingActive,
   setShortcutRecordingActive

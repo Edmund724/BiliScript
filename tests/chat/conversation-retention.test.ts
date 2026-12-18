@@ -16,10 +16,10 @@ import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   chatSessionState,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { formatCacheBytes } from "../../apps/extension/src/ui/settings/data-retention-settings.js";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";

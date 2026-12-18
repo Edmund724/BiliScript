@@ -17,9 +17,9 @@ vi.mock("../../apps/extension/src/ai/provider-models.js", async (importOriginal)
 });
 
 import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
-import type { ProviderRowPreset } from "../../packages/reader/src/ui/provider-row.js";
+import type { ProviderRowPreset } from "@biliscript/reader/ui/provider-row";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
-import { closeConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
+import { closeConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 const AI_PRESETS: ProviderRowPreset[] = [

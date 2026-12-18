@@ -1,4 +1,4 @@
-import { state, uiState, clipState, isReaderViewOpen, getReaderShellState, triggerSubtitleSessionBoundary } from "@biliscript/reader/core/state";
+import { state, uiState, clipState, isReaderViewOpen, getReaderShellState, triggerSubtitleSessionBoundary } from "@biliscript/reader/state/page-state";
 import { BILISCRIPT_VERSION } from "@biliscript/core/settings/defaults";
 
 import { startUrlWatcher } from "../core/url-watcher.js";
@@ -19,7 +19,7 @@ import { ensureUiReady } from "../ui/lazy-ui.js";
 import { isPlayerAiLoaded } from "../ai/lazy-player-ai.js";
 
 import { ensureReaderShell } from "../reader/lazy-shell.js";
-import { enforceNormalPageStateIfNeeded } from "../reader/page-state.js";
+import { enforceNormalPageStateIfNeeded } from "../reader/page-guard.js";
 import {
   isAutoOpenSuppressedForUrl,
   reconcileAutoOpenSuppressionForUrl
@@ -28,7 +28,7 @@ import {
   requestLiveCompanionStop,
   requestSubtitleRefresh,
   setAutoAsrOnOpenSuppressed
-} from "../reader/reader-bus.js";
+} from "../reader/event-bus.js";
 import { syncPlayerAiQuickAction } from "../reader/init-essentials.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { logWarn } from "@biliscript/core/shared/logging";
@@ -65,11 +65,11 @@ import {
 } from "../shared/side-panel-page-state.js";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 
-type SidePanelTabBridgeModule = typeof import("../reader/side-panel-tab-bridge.js");
+type SidePanelTabBridgeModule = typeof import("../reader/window/side-panel-tab-bridge.js");
 const sidePanelTabBridgeLoader =
   typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
     ? null
-    : createLazyLoader<SidePanelTabBridgeModule>(() => import("../reader/side-panel-tab-bridge.js"));
+    : createLazyLoader<SidePanelTabBridgeModule>(() => import("../reader/window/side-panel-tab-bridge.js"));
 
 function syncSidePanelBridgeForOpenState(open: boolean): void {
   if (

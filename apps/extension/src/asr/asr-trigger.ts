@@ -22,13 +22,13 @@ import {
 } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { ASR_SUBTITLE_TRACK_ID } from "@biliscript/core/subtitle/selection";
-import { isReaderTranscribing } from "@biliscript/reader/core/reader-transcribing";
+import { isReaderTranscribing } from "@biliscript/reader/state/transcribing";
 import {
   clipState,
   state,
   triggerSubtitleSessionBoundary,
   type NoSubtitleReason
-} from "@biliscript/reader/core/state";
+} from "@biliscript/reader/state/page-state";
 import { getSiteCapabilities, type SiteId } from "@biliscript/reader/shared/site";
 import { confirmDialog, type ConfirmDialogOptions } from "@biliscript/reader/ui/confirm-dialog";
 import { getSettings } from "../core/runtime.js";

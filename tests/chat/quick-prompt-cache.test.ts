@@ -5,14 +5,14 @@ import { resetModuleState } from "../setup.js";
 
 const ROOT = process.cwd();
 
-let readCachedQuickPrompts: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").readCachedQuickPrompts;
-let writeCachedQuickPrompts: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").writeCachedQuickPrompts;
-let subscribeQuickPromptsChange: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").subscribeQuickPromptsChange;
-let resetQuickPromptCacheForTests: typeof import("../../packages/reader/src/chat/quick-prompt-cache.js").resetQuickPromptCacheForTests;
+let readCachedQuickPrompts: typeof import("@biliscript/reader/chat/quick-prompt-cache").readCachedQuickPrompts;
+let writeCachedQuickPrompts: typeof import("@biliscript/reader/chat/quick-prompt-cache").writeCachedQuickPrompts;
+let subscribeQuickPromptsChange: typeof import("@biliscript/reader/chat/quick-prompt-cache").subscribeQuickPromptsChange;
+let resetQuickPromptCacheForTests: typeof import("@biliscript/reader/chat/quick-prompt-cache").resetQuickPromptCacheForTests;
 let maxEntries: number;
 
 async function importModule() {
-  const module = await import("../../packages/reader/src/chat/quick-prompt-cache.js");
+  const module = await import("@biliscript/reader/chat/quick-prompt-cache");
   readCachedQuickPrompts = module.readCachedQuickPrompts;
   writeCachedQuickPrompts = module.writeCachedQuickPrompts;
   subscribeQuickPromptsChange = module.subscribeQuickPromptsChange;

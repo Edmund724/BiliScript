@@ -4,7 +4,7 @@ import { resetModuleState } from "../setup.js";
 import {
   triggerSubtitleSessionBoundary,
   type SubtitleBodyItem
-} from "../../packages/reader/src/core/state.js";
+} from "@biliscript/reader/state/page-state";
 import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
 import type { InterpretSessionSnapshot } from "../../apps/extension/src/live/interpret-session-controller.js";
 import type { InterpretSubtitleMenuChoice } from "../../apps/extension/src/live/player-interpret.js";

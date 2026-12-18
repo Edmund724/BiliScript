@@ -19,7 +19,7 @@ import {
   computeContextStateSignature
 } from "@biliscript/core/settings/context-payload";
 import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
-import type { ClipState, HotComment } from "@biliscript/reader/core/state";
+import type { ClipState, HotComment } from "@biliscript/reader/state/page-state";
 
 export type ContextFetchPayload = AiContext | { unchanged: true };
 

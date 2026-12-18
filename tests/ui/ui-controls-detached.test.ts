@@ -19,8 +19,8 @@ afterEach(() => {
 describe("ui 控件、拖拽、时间戳、切换开关与触发动效的跨 Realm 与独立宿主行为", () => {
   it("customSelect 在跨 Realm 节点下支持搜索、键盘导航、点击外部收起与宿主切换自动关闭", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const customSelect = await import("../../packages/reader/src/ui/custom-select.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const customSelect = await import("@biliscript/reader/ui/custom-select");
     const modelPicker = await import("../../apps/extension/src/ui/model-picker.js");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
@@ -93,8 +93,8 @@ describe("ui 控件、拖拽、时间戳、切换开关与触发动效的跨 Rea
 
   it("toggleSwitch 在跨 Realm 下正确初始化、使用 active-window rAF 并响应宿主切换", async () => {
     realm = createDetachedRealm({ reducedMotion: false });
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const toggleMod = await import("../../packages/reader/src/ui/toggle-switch.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const toggleMod = await import("@biliscript/reader/ui/toggle-switch");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
     const label = realm.doc.createElement("label");
@@ -119,8 +119,8 @@ describe("ui 控件、拖拽、时间戳、切换开关与触发动效的跨 Rea
 
   it("providerRowDrag 在跨 Realm 下支持键盘排序并在宿主切换时取消拖拽", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const dragMod = await import("../../packages/reader/src/ui/provider-row-drag.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const dragMod = await import("@biliscript/reader/ui/provider-row-drag");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
     const list = realm.doc.createElement("div");
@@ -149,9 +149,9 @@ describe("ui 控件、拖拽、时间戳、切换开关与触发动效的跨 Rea
 
   it("timestampNav 与 triggerMotion 在跨 Realm Text / Element 上正常工作", async () => {
     realm = createDetachedRealm({ reducedMotion: true });
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const tsNav = await import("../../packages/reader/src/ui/timestamp-nav.js");
-    const motion = await import("../../packages/reader/src/ui/trigger-motion.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const tsNav = await import("@biliscript/reader/ui/timestamp-nav");
+    const motion = await import("@biliscript/reader/ui/trigger-motion");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
 
@@ -176,9 +176,9 @@ describe("ui 控件、拖拽、时间戳、切换开关与触发动效的跨 Rea
 
   it("customSelect 选项点击与 toggleSwitch 拖拽在跨 Realm 下正确触发 change 事件", async () => {
     realm = createDetachedRealm({ reducedMotion: true });
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const customSelect = await import("../../packages/reader/src/ui/custom-select.js");
-    const toggleMod = await import("../../packages/reader/src/ui/toggle-switch.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const customSelect = await import("@biliscript/reader/ui/custom-select");
+    const toggleMod = await import("@biliscript/reader/ui/toggle-switch");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
 
@@ -219,10 +219,10 @@ describe("ui 控件、拖拽、时间戳、切换开关与触发动效的跨 Rea
 
   it("openProviderEditor(asr) 与 wireModelPicker 在跨 Realm 下可初始化并选择模型而不触发 AbortSignal/Event TypeError", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
     const editorMod = await import("../../apps/extension/src/ui/provider-editor.js");
     const modelPicker = await import("../../apps/extension/src/ui/model-picker.js");
-    const { ids } = await import("../../packages/reader/src/shared/dom-ids.js");
+    const { ids } = await import("@biliscript/reader/shared/dom-ids");
 
     const readingView = realm.doc.createElement("div");
     readingView.id = ids.readingView;
@@ -288,7 +288,7 @@ describe("ui 控件、拖拽、时间戳、切换开关与触发动效的跨 Rea
 
   it("animateTriggerExit 在死亡窗口 matchMedia 抛错时不抛出未捕获异常", async () => {
     realm = createDetachedRealm();
-    const motion = await import("../../packages/reader/src/ui/trigger-motion.js");
+    const motion = await import("@biliscript/reader/ui/trigger-motion");
 
     const target = realm.doc.createElement("div");
     realm.doc.body.appendChild(target);

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { YOUTUBE_UNIT_CID } from "../../packages/reader/src/shared/site.js";
+import { YOUTUBE_UNIT_CID } from "@biliscript/reader/shared/site";
 
 const lazy = vi.hoisted(() => ({
   nativeCalls: [] as unknown[][],
@@ -37,7 +37,7 @@ vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
       subtitleId?: string;
     }) => {
       lazy.primaryCalls.push([url, lang, runId, subtitleId]);
-      const { clipState } = await import("../../packages/reader/src/core/state.js");
+      const { clipState } = await import("@biliscript/reader/state/page-state");
       clipState.setSelectedSubtitleId(subtitleId);
       clipState.setSelectedSubtitleUrl(url);
       clipState.setSelectedSubtitleLang(lang);
@@ -91,7 +91,7 @@ vi.mock("../../apps/extension/src/subtitle/lazy.js", () => ({
   }))
 }));
 
-type SecondaryModule = typeof import("../../apps/extension/src/reader/secondary-subtitle.js");
+type SecondaryModule = typeof import("../../apps/extension/src/reader/subtitle/secondary-track.js");
 type EnsureOutcome = ReturnType<SecondaryModule["ensureSecondarySubtitleForCurrentClip"]>;
 type SelectionOutcome = ReturnType<SecondaryModule["selectSecondaryOption"]>;
 
@@ -110,8 +110,8 @@ function expectTranslation(outcome: EnsureOutcome | SelectionOutcome) {
 }
 
 let module: SecondaryModule;
-let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
-let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
+let state: (typeof import("@biliscript/reader/state/page-state"))["state"];
+let clipState: (typeof import("@biliscript/reader/state/page-state"))["clipState"];
 
 const EN_TRACK = {
   id: "2121827445538866944",
@@ -181,8 +181,8 @@ function seedTranslationClip(tracks: unknown[] = [ASR_TRACK], mainId = "asr", bo
 
 beforeEach(async () => {
   resetModuleState();
-  module = await import("../../apps/extension/src/reader/secondary-subtitle.js");
-  const stateModule = await import("../../packages/reader/src/core/state.js");
+  module = await import("../../apps/extension/src/reader/subtitle/secondary-track.js");
+  const stateModule = await import("@biliscript/reader/state/page-state");
   state = stateModule.state;
   clipState = stateModule.clipState;
   lazy.nativeCalls = [];
@@ -436,7 +436,7 @@ describe("自动装载入口 ensureSecondarySubtitleForCurrentClip（单入口�
 
 describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主轨切换 / storage 同步", () => {
   it("selectSecondaryOption（原生）：选主轨清空副轨并返 main-track，选非主轨写偏好并装载", async () => {
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     const persist = vi.spyOn(readerBus, "persistReaderSettingsThroughSeam");
     const notify = vi.spyOn(readerBus, "notifyReaderPresenter");
 
@@ -474,7 +474,7 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
   });
 
   it("selectSecondaryOption（译文）：在飞改选目标语言 abort 旧请求并按新语言重发，仅写 readerBilingualTargetLang 不改 liveInterpretTargetLang，非法值 auto 归一", async () => {
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     const persist = vi.spyOn(readerBus, "persistReaderSettingsThroughSeam");
 
     seedTranslationClip();
@@ -570,7 +570,7 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
   });
 
   it("toggleBilingualSubtitles / triggerSecondaryAction（重试）/ syncBilingualSettingsFromStorage", async () => {
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     const persist = vi.spyOn(readerBus, "persistReaderSettingsThroughSeam");
     const notify = vi.spyOn(readerBus, "notifyReaderPresenter");
 

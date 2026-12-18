@@ -1,4 +1,4 @@
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { getAsrFailureNotice } from "@biliscript/core/settings/asr-failure-notice";
 import {
   buildCanonicalVideoUrl,

@@ -1,13 +1,13 @@
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { requireActiveById } from "@biliscript/reader/shared/cross-doc";
 import {
   getActiveAsrPreviewSession,
   getRenderableSubtitleItems
-} from "@biliscript/reader/core/reader-transcribing";
+} from "@biliscript/reader/state/transcribing";
 import { applyReadingViewPresentation } from "./presentation.js";
-import { ids } from "@biliscript/reader/reader/state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { projectReaderSettingsMode } from "./settings-mode.js";
-import { projectSubtitleList } from "./transcribe-banner.js";
+import { projectSubtitleList } from "./subtitle/transcribe-banner.js";
 import { syncReaderUndoCapsuleLayout } from "./undo-controller.js";
 
 export { getActiveAsrPreviewSession, getRenderableSubtitleItems };

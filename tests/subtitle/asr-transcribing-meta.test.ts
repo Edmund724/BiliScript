@@ -17,8 +17,8 @@ vi.mock("../../apps/extension/src/bilibili/gateway.js", async (importOriginal) =
 vi.mock("../../apps/extension/src/reader/page-context.js", () => ({
   resolvePageContext: vi.fn(() => ({ pageIndex: 1, cid: "101", cidSource: "test", pageTitle: "P1", duration: 300 }))
 }));
-vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/reader-bus.js")>();
+vi.mock("../../apps/extension/src/reader/event-bus.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/event-bus.js")>();
   return {
     ...actual,
     notifyReaderPresenter: vi.fn(actual.notifyReaderPresenter)
@@ -39,11 +39,11 @@ const AUTHOR = "硅谷101";
 
 describe("ASR 转写进行中：meta 行显示 UP主", () => {
   let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
-  let state: typeof import("../../packages/reader/src/core/state.js").state;
-  let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+  let state: typeof import("@biliscript/reader/state/page-state").state;
+  let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
   let pipeline: typeof import("../../apps/extension/src/asr/pipeline.js");
   let notifyReaderPresenter: MockedFunction<
-    typeof import("../../apps/extension/src/reader/reader-bus.js").notifyReaderPresenter
+    typeof import("../../apps/extension/src/reader/event-bus.js").notifyReaderPresenter
   >;
 
   function stubRuntimeMessages() {
@@ -84,16 +84,16 @@ describe("ASR 转写进行中：meta 行显示 UP主", () => {
     });
     vi.mocked(gateway.fetchSubtitleBundle).mockResolvedValue({ tracks: [], chapters: [] });
 
-    ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+    ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
     if (openReader) {
       mountReaderSkeleton(ids);
       mountPlayerChain();
     }
-    const stateMod = await import("../../packages/reader/src/core/state.js");
+    const stateMod = await import("@biliscript/reader/state/page-state");
     state = stateMod.state;
     stateMod.transitionReaderShell(openReader ? "open" : "closed");
     await import("../../apps/extension/src/reader/index.js");
-    const bus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const bus = await import("../../apps/extension/src/reader/event-bus.js");
     notifyReaderPresenter = vi.mocked(bus.notifyReaderPresenter);
     notifyReaderPresenter.mockClear();
     pipeline = await import("../../apps/extension/src/asr/pipeline.js");

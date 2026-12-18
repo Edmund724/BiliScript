@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DOMAIN_ICON_RULES, SOURCE_SITE_ICON_PATHS } from "../packages/reader/src/ui/source-site-icons.ts";
+import { DOMAIN_ICON_RULES, SOURCE_SITE_ICON_PATHS } from "@biliscript/reader/ui/source-site-icons";
 import { JSDOM } from "jsdom";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -171,7 +171,7 @@ syncFile(
   fs.readFileSync(path.join(kubaiDir, "LICENSE"), "utf8").replace(/\r\n/g, "\n")
 );
 syncFile(
-  path.join(rootDir, "apps/android/android/app/src/main/java/com/biliscript/android/ui/chat/SourceSiteIcons.generated.kt"),
+  path.join(rootDir, "apps/android/native/app/src/main/java/com/biliscript/android/ui/chat/SourceSiteIcons.generated.kt"),
   `package com.biliscript.android.ui.chat
 
 internal val sourceSiteDomains = mapOf(

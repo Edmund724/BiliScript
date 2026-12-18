@@ -4,7 +4,7 @@ import {
   initRangeSlider,
   setResettableRangeValue,
   syncRangeProgress
-} from "../../packages/reader/src/ui/range-slider.js";
+} from "@biliscript/reader/ui/range-slider";
 
 function mountSliderDom(attrs: { min?: number; max?: number; value?: number } = {}) {
   const min = attrs.min ?? 70;

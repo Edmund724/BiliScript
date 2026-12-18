@@ -27,9 +27,9 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
 }));
 
 let state: TestState;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
-let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let lazyChat: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
 
 interface FakePort {
   name: string;
@@ -93,10 +93,10 @@ function seedReadyContext(): void {
 
 async function loadShell(): Promise<void> {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
-  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
 }

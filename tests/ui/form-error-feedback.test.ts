@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASR_PROVIDER_PRESETS, PRESETS } from "@biliscript/core/settings/presets";
 import type { AgentBridgeHostClient } from "../../apps/extension/src/agent-bridge/host-client.js";
 import type { McpConfigSnapshot } from "../../apps/extension/src/agent-bridge/host-protocol.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { openAgentBridgePairDialog, closeAgentBridgePairDialog } from "../../apps/extension/src/ui/agent-bridge-pair-dialog.js";
 import { bindAgentMcpSettings, type AgentMcpSettingsElements } from "../../apps/extension/src/ui/agent-mcp-settings.js";
@@ -16,7 +16,7 @@ import {
   setControlInvalidState,
   shakeFormTarget,
   upgradeFormErrorSlot
-} from "../../packages/reader/src/ui/form-error-feedback.js";
+} from "@biliscript/reader/ui/form-error-feedback";
 import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { bindSlashSkillsSettings } from "../../apps/extension/src/ui/settings/slash-skills-settings.js";
 import { mountOnboardingPage } from "../../apps/extension/src/entry/onboarding.js";

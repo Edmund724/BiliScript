@@ -10,7 +10,7 @@ import {
   fitImageSize,
   type ImageCompressEnv,
   type ImageDecodeResult
-} from "../../packages/reader/src/chat/image-compress.js";
+} from "@biliscript/reader/chat/image-compress";
 
 function makeBlob(bytes: number[], type = IMAGE_OUTPUT_MIME): Blob {
   return new Blob([new Uint8Array(bytes)], { type });

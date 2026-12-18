@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { state, clipState } from "../../packages/reader/src/core/state.js";
+import { state, clipState } from "@biliscript/reader/state/page-state";
 import { normalizeSubtitleSegmentationStrategy } from "@biliscript/core/settings/validators";
 import { acceptSubtitle, configureCommitUi } from "../../apps/extension/src/subtitle/commit.js";
 import {
@@ -33,7 +33,7 @@ vi.mock("../../apps/extension/src/subtitle/core.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../apps/extension/src/reader/reader-bus.js", () => ({
+vi.mock("../../apps/extension/src/reader/event-bus.js", () => ({
   notifyReaderPresenter: vi.fn(),
   subscribeSubtitleRefresh: vi.fn(() => () => {}),
   subscribeReaderPresenter: vi.fn(() => () => {})

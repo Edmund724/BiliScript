@@ -23,7 +23,7 @@ vi.mock("../../apps/extension/src/ui/settings-panel.js", () => ({
   renderReaderSettingsPanel: mocks.renderReaderSettingsPanel,
   openLiveSettings: mocks.openLiveSettings
 }));
-vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/chat/lazy-tab.js", () => ({
   ensureReaderChatTab: vi.fn(),
   isReaderChatTabLoaded: vi.fn(() => false)
 }));
@@ -31,13 +31,13 @@ vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: vi.fn()
 }));
 
-let state: typeof import("../../packages/reader/src/core/state.js").state;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
-let readerState: typeof import("../../packages/reader/src/reader/state.js");
+let state: typeof import("@biliscript/reader/state/page-state").state;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
+let readerState: typeof import("@biliscript/reader/state/tab-state");
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let activation: typeof import("../../apps/extension/src/reader/script-tab-activation.js");
 let ensureReaderDomain: typeof import("../../apps/extension/src/reader/lazy-reader.js").ensureReaderDomain;
-let ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
+let ensureReaderChatTab: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js").ensureReaderChatTab;
 
 function element(id: string): HTMLElement {
   return document.getElementById(id) as HTMLElement;
@@ -60,15 +60,15 @@ beforeEach(async () => {
   mocks.redockReaderShell.mockResolvedValue(true);
   mocks.ensureChatTabActivated.mockResolvedValue(undefined);
 
-  const coreState = await import("../../packages/reader/src/core/state.js");
-  readerState = await import("../../packages/reader/src/reader/state.js");
+  const coreState = await import("@biliscript/reader/state/page-state");
+  readerState = await import("@biliscript/reader/state/tab-state");
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
   const viewRender = await import("../../apps/extension/src/reader/view-render.js");
   const lazyReader = await import("../../apps/extension/src/reader/lazy-reader.js");
-  const lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  const lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
   state = coreState.state;
-  ids = readerState.ids;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   ensureReaderDomain = lazyReader.ensureReaderDomain;
   ensureReaderChatTab = lazyChat.ensureReaderChatTab;
   vi.mocked(ensureReaderDomain).mockResolvedValue({
@@ -235,8 +235,8 @@ describe("设置与弹层逐层退出", () => {
 
   afterEach(async () => {
     const { closeProviderEditor } = await import("../../apps/extension/src/ui/provider-editor.js");
-    const { closeConfirmDialog } = await import("../../packages/reader/src/ui/confirm-dialog.js");
-    const { closeAllCustomSelects } = await import("../../packages/reader/src/ui/custom-select.js");
+    const { closeConfirmDialog } = await import("@biliscript/reader/ui/confirm-dialog");
+    const { closeAllCustomSelects } = await import("@biliscript/reader/ui/custom-select");
     closeProviderEditor(true);
     closeConfirmDialog();
     closeAllCustomSelects();
@@ -258,7 +258,7 @@ describe("设置与弹层逐层退出", () => {
     const select = document.createElement("select");
     select.innerHTML = '<option value="srt">SRT</option><option value="txt">TXT</option>';
     element(ids.readingSettingsHost).appendChild(select);
-    const { initCustomSelect } = await import("../../packages/reader/src/ui/custom-select.js");
+    const { initCustomSelect } = await import("@biliscript/reader/ui/custom-select");
     initCustomSelect(select);
     const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;
     const trigger = wrapper.querySelector<HTMLButtonElement>(".custom-select-trigger")!;

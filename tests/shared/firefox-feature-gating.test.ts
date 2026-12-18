@@ -180,7 +180,7 @@ describe("TTS 后台防御判空与界面门控", () => {
   });
 
   it("Firefox 缺少 speechSynthesis 时不挂载朗读按钮，具备 speechSynthesis 时与 Chromium 一样正常挂载", async () => {
-    const { createChatStreamRenderer } = await import("../../packages/reader/src/chat/chat-stream-render.js");
+    const { createChatStreamRenderer } = await import("@biliscript/reader/chat/chat-stream-render");
     const { createChatSpeechController } = await import("../../apps/extension/src/chat/chat-speech.js");
     const createRenderer = (scheme: "moz-extension" | "chrome-extension", withWebSpeech = false) => {
       vi.unstubAllGlobals();
@@ -294,7 +294,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
       syncPlayerInterpretQuickAction: vi.fn(),
       togglePlayerInterpretMenu: vi.fn()
     }));
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../apps/extension/src/ai/player-ai.js");
     const { startPlayerControlBar, stopPlayerControlBar } = await import("../../apps/extension/src/ui/player-control-bar.js");
@@ -359,7 +359,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
   });
 
   it("Firefox 下对话模板与激活态不显示实时伴看按钮，Chromium 正常显示", async () => {
-    const template = await import("../../apps/extension/src/reader/chat-template.js");
+    const template = await import("../../apps/extension/src/reader/chat/template.js");
     stubRuntimeScheme("moz-extension");
     document.body.innerHTML = template.buildChatTabBodyHtml();
     const ffBtn = document.getElementById("biliscript-reading-chat-send-btn") as HTMLButtonElement;
@@ -461,8 +461,8 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
 
   it("Firefox 下清空历史确认弹窗仅在存在伴看记录时提及伴看，Chromium 保持完整文案", async () => {
     const { createConversationStore } = await import("../../apps/extension/src/chat/conversation-store.js");
-    const { setSavedConversations } = await import("../../packages/reader/src/chat/chat-state.js");
-    type ConversationSummaryInput = import("../../packages/reader/src/chat/conversation-types.js").ConversationSummaryInput;
+    const { setSavedConversations } = await import("@biliscript/reader/chat/chat-state");
+    type ConversationSummaryInput = import("@biliscript/reader/chat/conversation-types").ConversationSummaryInput;
     const runClearAllPrompt = async (
       scheme: "moz-extension" | "chrome-extension",
       history: readonly ConversationSummaryInput[]

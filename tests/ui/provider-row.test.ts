@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { renderUiIcon } from "../../packages/reader/src/ui/icon-registry.js";
+import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 
 const { sendRuntimeMessageMock } = vi.hoisted(() => ({
   sendRuntimeMessageMock: vi.fn()

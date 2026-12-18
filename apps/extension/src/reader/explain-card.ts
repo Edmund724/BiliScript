@@ -1,5 +1,5 @@
-import { state } from "@biliscript/reader/core/state";
-import { getRenderableSubtitleItems } from "@biliscript/reader/core/reader-transcribing";
+import { state } from "@biliscript/reader/state/page-state";
+import { getRenderableSubtitleItems } from "@biliscript/reader/state/transcribing";
 import { activeById } from "@biliscript/reader/shared/active-host";
 import {
   isElementNode,
@@ -23,7 +23,7 @@ import { resolveActiveProvider } from "../ai/active-provider.js";
 import { resolveWebSearchRuntime } from "../search/search-runtime.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { bindScrollTopRecede, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
-import { ids } from "@biliscript/reader/reader/state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { setPendingExplainIntent } from "./explain-intent.js";
 import { registerExplainCardClickHandler } from "./explain-pop-ui.js";
 import { beginReaderAiSetupFlow, invalidateReaderSetupFlows } from "./setup-resume.js";
@@ -32,7 +32,7 @@ import {
   hasReaderSettingsOverlayOpen,
   onReaderSettingsClosed
 } from "./settings-mode.js";
-import { findSubtitleItem } from "@biliscript/reader/reader/subtitle-item-dom";
+import { findSubtitleItem } from "@biliscript/reader/views/subtitle-item-dom";
 import { activateScriptTab } from "./script-tab-activation.js";
 import {
   animateTriggerEnter,

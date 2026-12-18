@@ -6,14 +6,14 @@ const OTHER_VIDEO_URL = "https://www.bilibili.com/video/BV1test999999/";
 const SAME_VIDEO_NOISY_URL = "https://www.bilibili.com/video/BV1test000000/?t=42";
 
 let state: TestState;
-let clipState: typeof import("../../packages/reader/src/core/state.js").clipState;
+let clipState: typeof import("@biliscript/reader/state/page-state").clipState;
 let messageHandler: typeof import("../../apps/extension/src/entry/message-handler.js");
 let videoIdShared: typeof import("../../apps/extension/src/bilibili/video-id-shared.js");
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 
 async function loadModules() {
   setLocationUrl(NORMAL_PAGE_URL);
-  const stateModule = await import("../../packages/reader/src/core/state.js") as typeof import("../../packages/reader/src/core/state.js");
+  const stateModule = await import("@biliscript/reader/state/page-state") as typeof import("@biliscript/reader/state/page-state");
   state = stateModule.state as TestState;
   clipState = stateModule.clipState;
   messageHandler = await import("../../apps/extension/src/entry/message-handler.js");

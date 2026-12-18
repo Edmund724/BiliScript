@@ -1,5 +1,5 @@
 import type { KnownSettingKey } from "@biliscript/core/settings/defaults";
-import type { ReaderState } from "@biliscript/reader/core/state";
+import type { ReaderState } from "@biliscript/reader/state/page-state";
 
 export type ReaderPresentationFieldKind =
   | "presentation"

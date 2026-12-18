@@ -37,16 +37,16 @@ import {
 import { runToolLoop } from "../../apps/extension/src/ai/tool-loop.js";
 import { streamChat } from "../../apps/extension/src/ai/client.js";
 import { runLadderChat, type ChatEventSink, type StreamChatArgs } from "../../apps/extension/src/ai/ladder.js";
-import { buildQuickPromptMessages } from "../../packages/reader/src/chat/quick-prompts.js";
+import { buildQuickPromptMessages } from "@biliscript/reader/chat/quick-prompts";
 import type { ChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 import type { ChatCompletionInput } from "../../apps/extension/src/ai/completion.js";
 import type { L1VideoIndexCacheRecord } from "@biliscript/core/ai/long-video-hybrid-types";
 import type { ChapterItem } from "@biliscript/core/ai/types";
-import { clipState } from "../../packages/reader/src/core/state.js";
+import { clipState } from "@biliscript/reader/state/page-state";
 import { createInProcessContextFetch } from "../../apps/extension/src/core/context-assembly.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import { attachOffscreenChatPort } from "../../apps/extension/src/entry/offscreen-chat-port.js";
-import { createOverviewCoordinator } from "../../apps/extension/src/reader/overview-coordinator.js";
+import { createOverviewCoordinator } from "../../apps/extension/src/reader/overview/coordinator.js";
 import { buildL1VideoIndex } from "@biliscript/core/ai/l1-directory";
 import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 
@@ -860,8 +860,8 @@ describe("划词解释与快捷提问站点参数化", () => {
       resolveWebSearchRuntime: vi.fn(async () => ({}))
     }));
 
-    const { clipState: freshClipState } = await import("../../packages/reader/src/core/state.js");
-    const { ids } = await import("../../packages/reader/src/reader/state.js");
+    const { clipState: freshClipState } = await import("@biliscript/reader/state/page-state");
+    const { ids } = await import("@biliscript/reader/shared/dom-ids");
     const { openReaderExplainCard, closeReaderExplainCard } = await import("../../apps/extension/src/reader/explain-card.js");
 
     document.body.innerHTML = `<div id="${ids.readingExplainCard}" hidden></div>`;
@@ -920,7 +920,7 @@ describe("划词解释与快捷提问站点参数化", () => {
       offscreenProviderHttp: vi.fn()
     }));
 
-    const { warmUpInitialQuickPrompts } = await import("../../apps/extension/src/reader/quick-prompts.js");
+    const { warmUpInitialQuickPrompts } = await import("../../apps/extension/src/reader/chat/quick-prompts.js");
     await warmUpInitialQuickPrompts({
       bvid: "ytQuick1234",
       cid: "yt",

@@ -36,10 +36,10 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
 }));
 
 let state: TestState;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
-let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
-let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
+let lazyChat: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
+let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
 let setupResume: typeof import("../../apps/extension/src/reader/setup-resume.js");
 
 const ports: FakePort[] = [];
@@ -110,11 +110,11 @@ function seedReadyContext(): void {
 
 async function loadShell(): Promise<void> {
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
-  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
-  chatSessionState = (await import("../../packages/reader/src/chat/chat-state.js")).chatSessionState;
+  lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
+  chatSessionState = (await import("@biliscript/reader/chat/chat-state")).chatSessionState;
   setupResume = await import("../../apps/extension/src/reader/setup-resume.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
@@ -466,7 +466,7 @@ describe("取消 / 换视频 / 关会话：返回意图作废", () => {
     await vi.waitFor(() => expect(setupMock.openReaderAiSetup).toHaveBeenCalledTimes(1));
     const [, session] = capturedSetupSession();
 
-    const { applyConversationIdentity } = await import("../../packages/reader/src/chat/chat-state.js");
+    const { applyConversationIdentity } = await import("@biliscript/reader/chat/chat-state");
     applyConversationIdentity({ id: mustConversationId("conv-other") });
     session.onAfterSave();
     await Promise.resolve();

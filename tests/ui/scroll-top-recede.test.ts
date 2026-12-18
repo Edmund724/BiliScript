@@ -6,14 +6,14 @@ import {
   THINKING_LINE_CLASS,
   createThinkingBufferController,
   renderThinkingTextLines
-} from "../../packages/reader/src/chat/render/thinking-buffer.js";
-import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
-import { clearSubtitleListSurface } from "../../apps/extension/src/reader/transcribe-banner.js";
+} from "@biliscript/reader/chat/render/thinking-buffer";
+import { createChatStreamRenderer } from "@biliscript/reader/chat/chat-stream-render";
+import { clearSubtitleListSurface } from "../../apps/extension/src/reader/subtitle/transcribe-banner.js";
 import {
   SCROLL_TOP_ACTIVE_ATTR,
   bindScrollTopRecede,
   syncScrollTopRecedeState
-} from "../../packages/reader/src/ui/spring-motion.js";
+} from "@biliscript/reader/ui/spring-motion";
 
 describe("scroll-top-recede：顶边 36px 缩窄退隐门控、思考流行块拆分与全仓样式契约", () => {
   beforeEach(() => {

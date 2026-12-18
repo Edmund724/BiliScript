@@ -14,7 +14,7 @@ import {
   registerReaderSettingsBackInterceptor,
   registerReaderSettingsCloseListener
 } from "../../reader/settings-mode.js";
-import { ids } from "@biliscript/reader/reader/state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { activeById } from "@biliscript/reader/shared/active-host";
 import type { AiCredentialLinkTarget } from "../ai-credential-link.js";
 import {

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 
-type ActiveHostModule = typeof import("../../packages/reader/src/shared/active-host.js");
+type ActiveHostModule = typeof import("@biliscript/reader/shared/active-host");
 
 function makeMockWindow(closed = false): Window {
   return { closed } as unknown as Window;
@@ -16,7 +16,7 @@ beforeEach(() => {
 
 describe("active-host 主/子宿主上下文与跨实例共享", () => {
   it("默认处于停靠状态：opener 与 active 均为当前主文档/主窗口", async () => {
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
 
     expect(activeHost.getOpenerDocument()).toBe(document);
     expect(activeHost.getOpenerWindow()).toBe(window);
@@ -31,7 +31,7 @@ describe("active-host 主/子宿主上下文与跨实例共享", () => {
   });
 
   it("setActiveReaderHost 与 resetActiveReaderHost 切换活跃上下文并保留 opener 不变", async () => {
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
     const detachedDoc = document.implementation.createHTMLDocument("Detached");
     const detachedWin = makeMockWindow(false);
 
@@ -61,7 +61,7 @@ describe("active-host 主/子宿主上下文与跨实例共享", () => {
   });
 
   it("onActiveHostChange 去重、支持取消订阅与 AbortSignal、隔离监听器异常", async () => {
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
     const detachedDoc = document.implementation.createHTMLDocument("Detached");
     const detachedWin = makeMockWindow(false);
 
@@ -109,7 +109,7 @@ describe("active-host 主/子宿主上下文与跨实例共享", () => {
   });
 
   it("Firefox XrayWrapper 死亡对象与 closed 窗口自动安全回落 opener", async () => {
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
     const detachedDoc = document.implementation.createHTMLDocument("Detached");
 
     const closedWin = makeMockWindow(true);
@@ -134,9 +134,9 @@ describe("active-host 主/子宿主上下文与跨实例共享", () => {
   });
 
   it("跨实例（resident vs lazy）共享活跃宿主状态、变更事件与模式切换钩子", async () => {
-    const resident: ActiveHostModule = await import("../../packages/reader/src/shared/active-host.js");
+    const resident: ActiveHostModule = await import("@biliscript/reader/shared/active-host");
     vi.resetModules();
-    const lazy: ActiveHostModule = await import("../../packages/reader/src/shared/active-host.js");
+    const lazy: ActiveHostModule = await import("@biliscript/reader/shared/active-host");
 
     expect(lazy).not.toBe(resident);
 
@@ -164,7 +164,7 @@ describe("active-host 主/子宿主上下文与跨实例共享", () => {
   });
 
   it("onActiveHostChange 内重入 resetActiveReaderHost 时中止外层陈旧 detached 通知", async () => {
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
     const detachedDoc = document.implementation.createHTMLDocument("Detached");
     const detachedWin = makeMockWindow(false);
     const seenByDownstream: Array<{ detached: boolean; live: boolean }> = [];
@@ -184,7 +184,7 @@ describe("active-host 主/子宿主上下文与跨实例共享", () => {
   });
 
   it("半主宿主配对 (document, foreignWin) 或 (foreignDoc, window) 不得判定为分离态", async () => {
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
     const foreignDoc = document.implementation.createHTMLDocument("Foreign");
     const foreignWin = makeMockWindow(false);
 
@@ -200,7 +200,7 @@ describe("active-host 主/子宿主上下文与跨实例共享", () => {
   });
 
   it("传入空 doc 或空 win 时安全回落 opener 且不触发 detached: true 事件", async () => {
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
     const foreignDoc = document.implementation.createHTMLDocument("Foreign");
     const foreignWin = makeMockWindow(false);
     const events: Array<{ doc: Document; win: Window; detached: boolean }> = [];
@@ -226,7 +226,7 @@ describe("active-host 主/子宿主上下文与跨实例共享", () => {
   });
 
   it("activeById 按小写 tagName 校验跨文档节点并在标签不匹配时返回 null", async () => {
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
     const realm = createDetachedRealm();
     try {
       const btn = realm.doc.createElement("button");

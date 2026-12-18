@@ -17,7 +17,7 @@ vi.mock("../../apps/extension/src/bilibili/gateway.js", async (importOriginal) =
 });
 
 let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
-let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
+let state: (typeof import("@biliscript/reader/state/page-state"))["state"];
 let gateway: MockedObject<typeof import("../../apps/extension/src/bilibili/gateway.js")>;
 let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
 let sourceKey: typeof import("@biliscript/core/subtitle/source-key");
@@ -29,7 +29,7 @@ beforeEach(async () => {
   delete (window as unknown as Record<string, unknown>).__INITIAL_STATE__;
 
   fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
-  state = (await import("../../packages/reader/src/core/state.js")).state;
+  state = (await import("@biliscript/reader/state/page-state")).state;
   gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
   cache = await import("../../apps/extension/src/subtitle/cache.js");
   sourceKey = await import("@biliscript/core/subtitle/source-key");

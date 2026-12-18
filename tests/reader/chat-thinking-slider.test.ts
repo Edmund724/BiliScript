@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ThinkingView } from "../../packages/reader/src/chat/thinking-picker.js";
+import type { ThinkingView } from "@biliscript/reader/chat/thinking-picker";
 
 const ROOT = process.cwd();
 const CHAT_CSS_PATH = "packages/reader/src/styles/reader-chat.css";
@@ -30,13 +30,13 @@ function getRuleBody(css: string, selector: string): string {
 }
 
 describe("05: 思考强度滑轨运行时几何与交互契约", () => {
-  let createReaderChatModelPanel: typeof import("../../apps/extension/src/reader/chat-model-panel.js").createReaderChatModelPanel;
-  let thinkingPickerEntries: typeof import("../../packages/reader/src/chat/thinking-picker.js").thinkingPickerEntries;
+  let createReaderChatModelPanel: typeof import("../../apps/extension/src/reader/chat/model-panel.js").createReaderChatModelPanel;
+  let thinkingPickerEntries: typeof import("@biliscript/reader/chat/thinking-picker").thinkingPickerEntries;
 
   beforeEach(async () => {
     resetModuleState();
-    createReaderChatModelPanel = (await import("../../apps/extension/src/reader/chat-model-panel.js")).createReaderChatModelPanel;
-    thinkingPickerEntries = (await import("../../packages/reader/src/chat/thinking-picker.js")).thinkingPickerEntries;
+    createReaderChatModelPanel = (await import("../../apps/extension/src/reader/chat/model-panel.js")).createReaderChatModelPanel;
+    thinkingPickerEntries = (await import("@biliscript/reader/chat/thinking-picker")).thinkingPickerEntries;
     document.body.innerHTML = "";
     window.matchMedia = ((query: string) => ({
       matches: false,

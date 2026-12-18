@@ -1,4 +1,4 @@
-import { isReaderViewOpen, state, uiState } from "@biliscript/reader/core/state";
+import { isReaderViewOpen, state, uiState } from "@biliscript/reader/state/page-state";
 import { getSettings } from "../core/runtime.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";

@@ -20,9 +20,9 @@ afterEach(() => {
 describe("cross-doc 跨文档与跨 Realm 工具", () => {
   it("跨 Realm 节点与 Blob/DOMException 类型守卫不依赖全局 instanceof", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const crossDoc = await import("../../packages/reader/src/shared/cross-doc.js");
-    const domUtils = await import("../../packages/reader/src/shared/dom-utils.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const crossDoc = await import("@biliscript/reader/shared/cross-doc");
+    const domUtils = await import("@biliscript/reader/shared/dom-utils");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
 
@@ -64,9 +64,9 @@ describe("cross-doc 跨文档与跨 Realm 工具", () => {
 
   it("requireActiveById、isVisibleReaderControl 与 safeRemoveListener 在 detached 宿主与死亡对象上安全工作", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const crossDoc = await import("../../packages/reader/src/shared/cross-doc.js");
-    const domUtils = await import("../../packages/reader/src/shared/dom-utils.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const crossDoc = await import("@biliscript/reader/shared/cross-doc");
+    const domUtils = await import("@biliscript/reader/shared/dom-utils");
 
     const panel = realm.doc.createElement("div");
     panel.id = "detached-panel";
@@ -98,8 +98,8 @@ describe("cross-doc 跨文档与跨 Realm 工具", () => {
 
   it("writeActiveClipboardText 优先写入活跃窗口剪贴板，并在失败时回退 opener", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const crossDoc = await import("../../packages/reader/src/shared/cross-doc.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const crossDoc = await import("@biliscript/reader/shared/cross-doc");
 
     const openerWrite = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
@@ -119,8 +119,8 @@ describe("cross-doc 跨文档与跨 Realm 工具", () => {
 
   it("scheduleActiveAnimationFrame 在签发窗口调度并在同一窗口安全取消", async () => {
     realm = createDetachedRealm();
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const crossDoc = await import("../../packages/reader/src/shared/cross-doc.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const crossDoc = await import("@biliscript/reader/shared/cross-doc");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
     const cb = vi.fn();
@@ -144,8 +144,8 @@ describe("cross-doc 跨文档与跨 Realm 工具", () => {
 
   it("createActiveEvent、dispatchCrossDocEvent 与 prefersActiveReducedMotion 兼容跨 Realm 与死亡窗口", async () => {
     realm = createDetachedRealm({ reducedMotion: true });
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const crossDoc = await import("../../packages/reader/src/shared/cross-doc.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const crossDoc = await import("@biliscript/reader/shared/cross-doc");
 
     activeHost.setActiveReaderHost(realm.doc, realm.win);
     const input = realm.doc.createElement("input");
@@ -170,8 +170,8 @@ describe("cross-doc 跨文档与跨 Realm 工具", () => {
   });
 
   it("scheduleMigratingFrame 在宿主连续切换时取消旧帧并迁至新宿主，且屏蔽旧窗口迟到回调", async () => {
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const crossDoc = await import("../../packages/reader/src/shared/cross-doc.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const crossDoc = await import("@biliscript/reader/shared/cross-doc");
 
     const openerQueue = new Map<number, FrameRequestCallback>();
     let openerSeq = 1;
@@ -223,8 +223,8 @@ describe("cross-doc 跨文档与跨 Realm 工具", () => {
   it("scheduleMigratingFrame 支持 cancel 幂等取消、同步 rAF 清理与无 rAF/死亡窗口 setTimeout 降级迁移", async () => {
     vi.useFakeTimers();
     try {
-      const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-      const crossDoc = await import("../../packages/reader/src/shared/cross-doc.js");
+      const activeHost = await import("@biliscript/reader/shared/active-host");
+      const crossDoc = await import("@biliscript/reader/shared/cross-doc");
 
       const openerQueue = new Map<number, FrameRequestCallback>();
       let openerSeq = 1;
@@ -318,8 +318,8 @@ describe("cross-doc 跨文档与跨 Realm 工具", () => {
   });
 
   it("yieldToActiveMainThread 优先使用活跃窗口 scheduler.yield，不可用或死亡时逐级降级到 setTimeout(0)", async () => {
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
-    const crossDoc = await import("../../packages/reader/src/shared/cross-doc.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
+    const crossDoc = await import("@biliscript/reader/shared/cross-doc");
 
     realm = createDetachedRealm();
     const yieldSpy = vi.fn(() => Promise.resolve());

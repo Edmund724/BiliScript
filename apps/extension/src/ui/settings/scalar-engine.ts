@@ -15,7 +15,7 @@ import {
   normalizeSettingField,
   stripUnsupportedRuntimeSettingsPatch
 } from "../../core/settings-store.js";
-import { getReaderShellState, isReaderViewOpen, state } from "@biliscript/reader/core/state";
+import { getReaderShellState, isReaderViewOpen, state } from "@biliscript/reader/state/page-state";
 import { normalizeReaderTheme } from "@biliscript/core/settings/validators";
 import {
   applyLiveAudioSettings,
@@ -28,7 +28,7 @@ import {
   applyChatDisplaySettings,
   persistChatDisplaySettings,
   type ChatDisplaySettingsPatch
-} from "../../reader/chat-display-settings.js";
+} from "../../reader/chat/display-settings.js";
 import {
   applyChatInputGlow,
   applyReaderHeaderButtonsVisibility,
@@ -53,7 +53,7 @@ import { getSidePanelBridgeRuntime } from "../../shared/side-panel-runtime-hooks
 import {
   captureReaderMigrationSnapshot,
   closeOverlayForSidePanelMigration
-} from "../../reader/side-panel-migration.js";
+} from "../../reader/window/side-panel-migration.js";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { initCustomSelect, setCustomSelectState, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
 import { bindResettableRangeSlider, setResettableRangeValue } from "@biliscript/reader/ui/range-slider";

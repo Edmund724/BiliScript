@@ -5,7 +5,7 @@ import {
   normalizeCustomPanelWidth,
   normalizeAutoOpenReader
 } from "@biliscript/core/settings/validators";
-import { state } from "../../packages/reader/src/core/state.js";
+import { state } from "@biliscript/reader/state/page-state";
 import { relayoutScriptHost, closeScriptHost } from "../../apps/extension/src/reader/script-host.js";
 
 describe("自定义文摘面板宽度与自动展开配置", () => {
@@ -177,7 +177,7 @@ describe("自定义文摘面板宽度与自动展开配置", () => {
         toJSON: () => ({})
       } as DOMRect);
 
-      const { state: activeState } = await import("../../packages/reader/src/core/state.js");
+      const { state: activeState } = await import("@biliscript/reader/state/page-state");
       const { openScriptHost, closeScriptHost } = await import("../../apps/extension/src/reader/script-host.js");
       activeState.patchSettings({ customPanelWidthEnabled: true, customPanelWidth: 350 });
       openScriptHost();

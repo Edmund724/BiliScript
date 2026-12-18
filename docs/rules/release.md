@@ -10,7 +10,7 @@
 
 ## 版本同步与体积门禁
 
-- **四源单源版本守卫**：以根 `package.json` 为单一版本派发源，通过 `pnpm version:check` 强校验四源一致——根 `package.json`（严格三段 `X.Y.Z` 且 `minor`/`patch` 小于 `1000`）、`apps/extension/public/manifest.json`、`packages/core/src/settings/version.ts` 与 `apps/android/android/app/build.gradle.kts`（动态读取根 `package.json` 派生 `versionName` 与确定性整数 `versionCode = major * 1_000_000 + minor * 1_000 + patch`）。任一版本不一致或退化为手工硬编码即非零退出阻断构建；AMO 源码包离线复现环境在缺少 `apps/android/` 时自动校验前三源。
+- **四源单源版本守卫**：以根 `package.json` 为单一版本派发源，通过 `pnpm version:check` 强校验四源一致——根 `package.json`（严格三段 `X.Y.Z` 且 `minor`/`patch` 小于 `1000`）、`apps/extension/public/manifest.json`、`packages/core/src/settings/version.ts` 与 `apps/android/native/app/build.gradle.kts`（动态读取根 `package.json` 派生 `versionName` 与确定性整数 `versionCode = major * 1_000_000 + minor * 1_000 + patch`）。任一版本不一致或退化为手工硬编码即非零退出阻断构建；AMO 源码包离线复现环境在缺少 `apps/android/` 时自动校验前三源。
 - **体积预算守卫**：常驻壳、后台、共享分块、跨分组重复字节、双端运行时总包体与三份发布归档的字节级体积预算统一在发版打包（`build:release`）阶段强校验，日常功能构建仅报告当前体积不阻断；触达上限时先排查意外膨胀与跨包重复，仅当确认属于合法功能增长后方可小幅上调预算并重新校验，不得绕过守卫。
 
 ## 人工审批门禁

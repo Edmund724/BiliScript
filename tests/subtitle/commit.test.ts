@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { state, clipState, transitionReaderShell } from "../../packages/reader/src/core/state.js";
-import type { NoSubtitleReason, SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
+import { state, clipState, transitionReaderShell } from "@biliscript/reader/state/page-state";
+import type { NoSubtitleReason, SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import {
   acceptSubtitle,
   commitNoSubtitle,
@@ -15,7 +15,7 @@ import {
 } from "@biliscript/core/settings/asr-failure-notice";
 import { refreshHotComments, refreshDerivedContent } from "../../apps/extension/src/subtitle/core.js";
 import { saveSegmentedSubtitleTrack } from "../../apps/extension/src/subtitle/cache.js";
-import { notifyReaderPresenter } from "../../apps/extension/src/reader/reader-bus.js";
+import { notifyReaderPresenter } from "../../apps/extension/src/reader/event-bus.js";
 import { getSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { registerDebugGate } from "@biliscript/core/shared/logging";
 
@@ -34,7 +34,7 @@ vi.mock("../../apps/extension/src/subtitle/cache.js", async (importOriginal) => 
     saveSegmentedSubtitleTrack: vi.fn(actual.saveSegmentedSubtitleTrack)
   };
 });
-vi.mock("../../apps/extension/src/reader/reader-bus.js", () => ({
+vi.mock("../../apps/extension/src/reader/event-bus.js", () => ({
   notifyReaderPresenter: vi.fn(),
   subscribeSubtitleRefresh: vi.fn(() => () => {}),
   subscribeReaderPresenter: vi.fn(() => () => {})
@@ -460,7 +460,7 @@ describe("未接线防护", () => {
   it("configureCommitUi 未注入时 commitNoSubtitle 拒绝执行（防静默丢渲染）", async () => {
     vi.resetModules();
     const freshCommit = await import("../../apps/extension/src/subtitle/commit.js");
-    const freshState = await import("../../packages/reader/src/core/state.js");
+    const freshState = await import("@biliscript/reader/state/page-state");
 
     await expect(freshCommit.commitNoSubtitle({})).rejects.toThrow("configureCommitUi");
     expect(freshState.clipState.subtitleFetchState).toBe("idle");

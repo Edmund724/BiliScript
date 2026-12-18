@@ -21,7 +21,7 @@ export { updateReaderFollowState } from "./sync.js";
 export { resumeReaderFollowPlayback, resetReaderScrollFollow } from "./sync.js";
 
 export { refreshReadingSubtitleSearch, moveReadingSubtitleSearch, clearReadingSubtitleSearch } from "./lifecycle.js";
-export { updateReadingTranscribeBanner, isReaderTranscribing } from "./transcribe-banner.js";
+export { updateReadingTranscribeBanner, isReaderTranscribing } from "./subtitle/transcribe-banner.js";
 export {
   ensureOnDemandAsrSubtitle,
   runWithOnDemandAsr,
@@ -52,14 +52,14 @@ export type {
   ReaderOverviewPhase,
   ReaderOverviewSnapshot,
   ReaderOverviewCoordinator
-} from "./overview-coordinator.js";
-export { onReadingOverviewClick } from "./overview-ui.js";
+} from "./overview/coordinator.js";
+export { onReadingOverviewClick } from "./overview/ui.js";
 
 export {
   openQuoteShareModal,
   closeQuoteShareModal,
   isQuoteShareModalOpen
-} from "@biliscript/reader/reader/quote-share-modal";
+} from "@biliscript/reader/views/quote-share-modal";
 
 export {
   openCommandPalette,

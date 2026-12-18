@@ -1,5 +1,5 @@
 import { READER_MODE_URL } from "../setup.js";
-import type { ids as readerIds } from "../../packages/reader/src/reader/state.js";
+import type { ids as readerIds } from "@biliscript/reader/shared/dom-ids";
 
 const DEFAULT_VIDEO_PROPS = {
   duration: 600,

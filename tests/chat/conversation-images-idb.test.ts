@@ -30,7 +30,7 @@ import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import {
   chatSessionState,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 const IMG_A = { mime: "image/webp", data: "QUJDREVGR0hJSktMTU5PUA==" };

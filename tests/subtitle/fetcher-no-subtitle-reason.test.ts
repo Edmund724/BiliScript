@@ -2,9 +2,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, setupEnvironment } from "../setup.js";
 import { installChromeHost, type CacheEntry, type ChromeHost } from "../helpers/chrome-host.js";
-import { clipState } from "../../packages/reader/src/core/state.js";
+import { clipState } from "@biliscript/reader/state/page-state";
 
-vi.mock("../../apps/extension/src/reader/reader-bus.js", () => ({
+vi.mock("../../apps/extension/src/reader/event-bus.js", () => ({
   subscribeSubtitleRefresh: vi.fn(),
   notifyReaderPresenter: vi.fn()
 }));

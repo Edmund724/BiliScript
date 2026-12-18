@@ -2,10 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock, MockInstance } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { renderMarkdown } from "../../packages/reader/src/ui/markdown.js";
+import { renderMarkdown } from "@biliscript/reader/ui/markdown";
 import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 import type { GateOutcome } from "../../apps/extension/src/chat/send-gate.js";
-import type { ChatSessionState } from "../../packages/reader/src/chat/chat-state.js";
+import type { ChatSessionState } from "@biliscript/reader/chat/chat-state";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
 
 type MockedMethods<T> = {
@@ -29,8 +29,8 @@ interface TestDeps extends CreateChatRuntimeDeps {
 
 let createChatRuntime: (deps: CreateChatRuntimeDeps & { ports?: TestPort[] }) => ChatRuntime;
 let chatSessionState: ChatSessionState;
-let chatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionStateForTests;
-let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
+let chatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").chatSessionStateForTests;
+let resetChatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").resetChatSessionStateForTests;
 const runtimePorts = new WeakMap<ChatRuntime, TestPort[]>();
 
 const SLOW_NOTICE_TEXT = "模型响应较慢，可能正在思考，请稍候…";
@@ -127,7 +127,7 @@ beforeEach(async () => {
     }
     return runtime;
   };
-  ({ chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } = await import("../../packages/reader/src/chat/chat-state.js"));
+  ({ chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } = await import("@biliscript/reader/chat/chat-state"));
   resetChatSessionStateForTests();
 });
 

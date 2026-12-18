@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
-import { state } from "../../packages/reader/src/core/state.js";
+import { state } from "@biliscript/reader/state/page-state";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import {
   captureLiveClipSignature,
   clearSessionNoteRecords,
@@ -16,17 +16,17 @@ import {
 import {
   bindCapturedFramesToMessage,
   clearTurnCapturedFrameCache
-} from "../../packages/reader/src/notes/turn-frame-cache.js";
+} from "@biliscript/reader/notes/turn-frame-cache";
 import {
   buildOverviewExportButtonHtml,
   onReadingOverviewClick,
   renderReadingOverview
-} from "../../apps/extension/src/reader/overview-ui.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+} from "../../apps/extension/src/reader/overview/ui.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import {
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../../packages/reader/src/shared/active-host.js";
+} from "@biliscript/reader/shared/active-host";
 
 const READY_SNAPSHOT = {
   phase: "ready" as const,

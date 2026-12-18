@@ -8,14 +8,14 @@ import {
 } from "../../apps/extension/src/subtitle/store-client.js";
 import { saveVideoNoteDraft, type VideoNoteDraftTarget } from "../../apps/extension/src/notes/note-draft-store.js";
 import { resetReaderUndoControllerForTests } from "../../apps/extension/src/reader/undo-controller.js";
-import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
-import { SPRING_LINEAR_PRESETS } from "../../packages/reader/src/ui/spring-motion.js";
+import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat/note-draft-drawer.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { resetActiveReaderHost, setActiveReaderHost } from "@biliscript/reader/shared/active-host";
+import { SPRING_LINEAR_PRESETS } from "@biliscript/reader/ui/spring-motion";
 import {
   cancelAllPanelOverlapTransitions,
   PANEL_SWITCH_EXIT_DURATION_MS
-} from "../../packages/reader/src/ui/panel-switch-motion.js";
+} from "@biliscript/reader/ui/panel-switch-motion";
 import * as uiRenderer from "../../apps/extension/src/ui/ui-renderer.js";
 
 interface FakeAnimationRecord {

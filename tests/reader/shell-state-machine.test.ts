@@ -7,7 +7,7 @@ const ensureUiReadyMock = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: ensureReaderDomainMock
 }));
-vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/chat/lazy-tab.js", () => ({
   ensureReaderChatTab: vi.fn(),
   isReaderChatTabLoaded: vi.fn(() => false)
 }));
@@ -27,7 +27,7 @@ vi.mock("../../apps/extension/src/bilibili/reader-url.js", async (importOriginal
 });
 
 type Shell = typeof import("../../apps/extension/src/reader/shell.js");
-type StateModule = typeof import("../../packages/reader/src/core/state.js");
+type StateModule = typeof import("@biliscript/reader/state/page-state");
 
 let shell: Shell;
 let stateModule: StateModule;
@@ -40,7 +40,7 @@ beforeEach(async () => {
   setLocationUrl(NORMAL_PAGE_URL);
   ensureReaderDomainMock.mockReset();
   ensureUiReadyMock.mockClear();
-  stateModule = await import("../../packages/reader/src/core/state.js");
+  stateModule = await import("@biliscript/reader/state/page-state");
   shell = await import("../../apps/extension/src/reader/shell.js");
   warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 });

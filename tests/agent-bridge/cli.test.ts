@@ -25,7 +25,7 @@ import {
   startDaemon
 } from "../../skills/biliscript/scripts/biliscript.mjs";
 import { formatClock } from "@biliscript/core/shared/clock-text";
-import { buildTxt } from "../../packages/reader/src/notes/render.js";
+import { buildTxt } from "@biliscript/reader/notes/render";
 
 const port = 21000 + Math.floor(Math.random() * 1000);
 mkdirSync(join(process.cwd(), ".scratch"), { recursive: true });

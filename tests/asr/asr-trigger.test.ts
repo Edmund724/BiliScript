@@ -128,7 +128,7 @@ function createFakeAsrFallback(overrides: Partial<AsrFallback> = {}): AsrFallbac
   };
 }
 
-let coreState: typeof import("../../packages/reader/src/core/state.js");
+let coreState: typeof import("@biliscript/reader/state/page-state");
 let activeFallbackMod: typeof import("../../apps/extension/src/asr/active-fallback.js");
 let asrTrigger: typeof import("../../apps/extension/src/asr/asr-trigger.js");
 let sidePanelHooks: typeof import("../../apps/extension/src/shared/side-panel-runtime-hooks.js");
@@ -140,7 +140,7 @@ beforeEach(async () => {
   installChromeHost();
 
   [coreState, activeFallbackMod, asrTrigger, sidePanelHooks, subtitleLazy] = await Promise.all([
-    import("../../packages/reader/src/core/state.js"),
+    import("@biliscript/reader/state/page-state"),
     import("../../apps/extension/src/asr/active-fallback.js"),
     import("../../apps/extension/src/asr/asr-trigger.js"),
     import("../../apps/extension/src/shared/side-panel-runtime-hooks.js"),

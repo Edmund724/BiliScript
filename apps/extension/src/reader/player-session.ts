@@ -1,18 +1,18 @@
 import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { activeById, getOpenerDocument, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { getSidePanelBridgeRuntime, resolveActiveVideoUrl } from "../shared/side-panel-runtime-hooks.js";
-import { showSubtitleNotice } from "./subtitle-notice.js";
+import { showSubtitleNotice } from "./subtitle/notice.js";
 import { createPlayerLoopBar, type PlayerLoopBarHandle } from "./player-loop-bar.js";
-import { ids } from "@biliscript/reader/reader/state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import {
   computeSubtitleLoopRange,
   resolveSubtitleIndexForTime,
   SUBTITLE_MIN_AB_LOOP_SPAN_SECONDS
-} from "./subtitle-loop.js";
+} from "./subtitle/loop.js";
 import { syncReadingViewPlayback } from "./sync.js";
 import {
   createVideoPlayerController,

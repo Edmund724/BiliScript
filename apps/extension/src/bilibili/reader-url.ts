@@ -1,4 +1,4 @@
-import { clipState } from "@biliscript/reader/core/state";
+import { clipState } from "@biliscript/reader/state/page-state";
 import { computeCurrentClipSignature, isReaderMode, type ClipSignatureEpisodeHint } from "./video-id-shared.js";
 import { isBrowserSidePanelModeEnabled } from "../shared/side-panel-page-state.js";
 import { logWarn } from "@biliscript/core/shared/logging";

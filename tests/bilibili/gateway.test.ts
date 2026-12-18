@@ -16,7 +16,7 @@ import {
   normalizeBiliCoverUrl,
   resolveBiliSubtitleAccessBlocker
 } from "@biliscript/core/bilibili/video-api";
-import { clipState } from "../../packages/reader/src/core/state.js";
+import { clipState } from "@biliscript/reader/state/page-state";
 import { formatLocalDate } from "@biliscript/core/shared/utils";
 
 function fakeTransport(routes: [match: string, handler: unknown][]) {

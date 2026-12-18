@@ -4,22 +4,22 @@ import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
+let transitionReaderShell: typeof import("@biliscript/reader/state/page-state").transitionReaderShell;
 let reader: typeof import("../../apps/extension/src/reader/index.js");
-let readerState: typeof import("../../packages/reader/src/reader/state.js");
+let readerState: typeof import("@biliscript/reader/state/tab-state");
 let activation: typeof import("../../apps/extension/src/reader/script-tab-activation.js");
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  const stateMod = await import("../../packages/reader/src/core/state.js");
+  const stateMod = await import("@biliscript/reader/state/page-state");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
   reader = await import("../../apps/extension/src/reader/index.js");
-  readerState = await import("../../packages/reader/src/reader/state.js");
+  readerState = await import("@biliscript/reader/state/tab-state");
   activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
-  ids = readerState.ids;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }
 

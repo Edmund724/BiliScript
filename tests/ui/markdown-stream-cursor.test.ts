@@ -4,7 +4,7 @@ import {
   createThinkStripCursor,
   renderMarkdown,
   stripThinkBlocks
-} from "../../packages/reader/src/ui/markdown.js";
+} from "@biliscript/reader/ui/markdown";
 
 const CORPUS = [
   "第一段\n\n第二段开头，仍在增长\n\n第三段",

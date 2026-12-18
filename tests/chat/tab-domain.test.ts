@@ -13,10 +13,10 @@ import {
   chatSessionStateForTests,
   resetChatSessionStateForTests,
   type ChatSessionContextSnapshot
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import type { ContextFetchOutcome } from "../../apps/extension/src/core/context-assembly.js";
 import type { ChatRuntimePort } from "../../apps/extension/src/chat/chat-runtime.js";
-import { createReaderChatFeedback } from "../../packages/reader/src/reader/chat-notices.js";
+import { createReaderChatFeedback } from "@biliscript/reader/views/chat-notices";
 
 function makeSnapshot(overrides: Partial<ChatSessionContextSnapshot> = {}): ChatSessionContextSnapshot {
   return {

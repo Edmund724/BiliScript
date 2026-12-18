@@ -4,8 +4,8 @@ import { isSiliconFlowXingChenBillingTarget } from "@biliscript/core/asr/silicon
 import { requestOptionalPermissionViaBackground } from "../../core/host-permissions.js";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { getSettings } from "../../core/runtime.js";
-import { state } from "@biliscript/reader/core/state";
-import { requestSubtitleRefresh } from "../../reader/reader-bus.js";
+import { state } from "@biliscript/reader/state/page-state";
+import { requestSubtitleRefresh } from "../../reader/event-bus.js";
 import { closeReaderSettingsMode, openReaderSettingsMode } from "../../reader/settings-mode.js";
 import {
   consumeAsrSetupResumeToken,
@@ -14,7 +14,7 @@ import {
   peekAsrSetupResumeToken,
   setAsrSetupResumeToken
 } from "../../reader/setup-resume.js";
-import { ids } from "@biliscript/reader/reader/state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { activeById } from "@biliscript/reader/shared/active-host";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { sendRuntimeMessage } from "../../shared/messaging.js";

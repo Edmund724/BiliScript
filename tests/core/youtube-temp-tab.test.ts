@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createYoutubeTempTabCollector } from "../../apps/extension/src/core/youtube-temp-tab.js";
 import type { AgentBridgeContentSubtitlesResult } from "../../apps/extension/src/agent-bridge/protocol.js";
-import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "../../packages/reader/src/shared/site.js";
+import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "@biliscript/reader/shared/site";
 
 function makeMemoryStorage(initial: Record<string, unknown> = {}) {
   const data = new Map<string, unknown>(Object.entries(initial));

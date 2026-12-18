@@ -8,7 +8,7 @@ import {
   resolveSourceSiteMonogramLetter,
   SOURCE_SITE_ICON_PATHS,
   type SourceSiteIconId
-} from "../../packages/reader/src/ui/source-site-icons.js";
+} from "@biliscript/reader/ui/source-site-icons";
 
 describe("纯本地来源站点图标与语义首字母圆标 (source-site-icons)", () => {
   it("内置 15-20 个高频站点单色矢量剪影，均以 currentColor 渲染且零外链资源", () => {

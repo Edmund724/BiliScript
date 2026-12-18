@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
-import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
+import type { SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import type { AiProvider, ChapterItem } from "@biliscript/core/ai/types";
-import type { OverviewUiActions } from "../../apps/extension/src/reader/overview-ui.js";
+import type { OverviewUiActions } from "../../apps/extension/src/reader/overview/ui.js";
 import {
   HOST_IPC_ERROR_HINT,
   HOST_PERMISSION_HINT,
@@ -87,10 +87,10 @@ async function createHarness(options: {
   getActiveDocument?: () => Document | null;
   onActiveDocumentChange?: (listener: () => void) => () => void;
 } = {}) {
-  const [readerState, overviewUi, coordinatorMod, settingsMode] = await Promise.all([
-    import("../../packages/reader/src/reader/state.js"),
-    import("../../apps/extension/src/reader/overview-ui.js"),
-    import("../../apps/extension/src/reader/overview-coordinator.js"),
+  const [{ ids }, overviewUi, coordinatorMod, settingsMode] = await Promise.all([
+    import("@biliscript/reader/shared/dom-ids"),
+    import("../../apps/extension/src/reader/overview/ui.js"),
+    import("../../apps/extension/src/reader/overview/coordinator.js"),
     import("../../apps/extension/src/reader/settings-mode.js")
   ]);
 
@@ -115,7 +115,7 @@ async function createHarness(options: {
     openTranscribeSettings: () => {}
   };
 
-  mountReaderSkeleton(readerState.ids);
+  mountReaderSkeleton(ids);
   overviewUi.bindReadingOverviewEvents();
 
   const coordinator = coordinatorMod.createOverviewCoordinator({
@@ -143,7 +143,7 @@ async function createHarness(options: {
     clearInterval: (() => {}) as unknown as typeof clearInterval
   });
 
-  const bodyEl = () => document.getElementById(readerState.ids.readingOverviewBody) as HTMLElement;
+  const bodyEl = () => document.getElementById(ids.readingOverviewBody) as HTMLElement;
 
   const cleanup = () => {
     coordinator.dispose();

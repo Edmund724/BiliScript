@@ -6,22 +6,22 @@ import {
   resetSubtitleStoreClientForTests
 } from "../../apps/extension/src/subtitle/store-client.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { state } from "../../packages/reader/src/core/state.js";
+import { state } from "@biliscript/reader/state/page-state";
 import { copyCurrentVideoNote } from "../../apps/extension/src/notes/export-actions.js";
-import { registerReaderOverviewSource } from "../../apps/extension/src/reader/live-overview-source.js";
-import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat-note-draft-drawer.js";
-import { createMessageActionsController } from "../../packages/reader/src/chat/render/message-actions.js";
-import { createChatImageViewer } from "../../packages/reader/src/chat/chat-image-viewer.js";
-import { createSourcePreviewController } from "../../packages/reader/src/chat/render/source-preview.js";
-import { createThinkingBufferController } from "../../packages/reader/src/chat/render/thinking-buffer.js";
-import { createThoughtChainController } from "../../packages/reader/src/chat/render/thought-chain.js";
-import { createTokenStreamController } from "../../packages/reader/src/chat/render/token-stream.js";
+import { registerReaderOverviewSource } from "../../apps/extension/src/reader/overview/live-source.js";
+import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat/note-draft-drawer.js";
+import { createMessageActionsController } from "@biliscript/reader/chat/render/message-actions";
+import { createChatImageViewer } from "@biliscript/reader/chat/chat-image-viewer";
+import { createSourcePreviewController } from "@biliscript/reader/chat/render/source-preview";
+import { createThinkingBufferController } from "@biliscript/reader/chat/render/thinking-buffer";
+import { createThoughtChainController } from "@biliscript/reader/chat/render/thought-chain";
+import { createTokenStreamController } from "@biliscript/reader/chat/render/token-stream";
 import {
   loadVideoNoteDraft,
   saveVideoNoteDraft,
   type VideoNoteDraftTarget
 } from "../../apps/extension/src/notes/note-draft-store.js";
-import { clearTurnCapturedFrameCache } from "../../packages/reader/src/notes/turn-frame-cache.js";
+import { clearTurnCapturedFrameCache } from "@biliscript/reader/notes/turn-frame-cache";
 import { resetReaderUndoControllerForTests } from "../../apps/extension/src/reader/undo-controller.js";
 
 function createDrawerDom(doc: Document = document) {

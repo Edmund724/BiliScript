@@ -3,9 +3,9 @@ import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
-import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
-import { createConversationReplay } from "../../packages/reader/src/chat/replay.js";
-import { applyConversationIdentity, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
+import { createChatStreamRenderer } from "@biliscript/reader/chat/chat-stream-render";
+import { createConversationReplay } from "@biliscript/reader/chat/replay";
+import { applyConversationIdentity, resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
 import type { ConversationId } from "@biliscript/core/shared/brand";
 import type { TestState } from "./reader-test-env.js";
 
@@ -31,9 +31,9 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
 }));
 
 let state: TestState;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
-let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let lazyChat: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
 
 interface FakePort {
   name: string;
@@ -147,10 +147,10 @@ beforeEach(async () => {
   ports.length = 0;
   stubCanvasPrimitives();
   setLocationUrl(READER_MODE_URL);
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
-  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
   stubChrome();

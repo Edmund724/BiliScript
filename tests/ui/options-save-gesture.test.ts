@@ -68,7 +68,7 @@ describe("调用方手势同步链（调用前零先行 await）", () => {
   });
 
   it("概览错误条「允许权限并重试」click → grantOverviewPermission → requestProviderOriginsViaBackground 之间零先行 await", () => {
-    const uiSource = readSource("../../apps/extension/src/reader/overview-ui.js");
+    const uiSource = readSource("../../apps/extension/src/reader/overview/ui.js");
     const bindStart = uiSource.indexOf("export function bindReadingOverviewEvents(");
     const clickListenerStart = uiSource.indexOf('readingOverviewBody.addEventListener("click"', bindStart);
     const fastPathCall = uiSource.indexOf("onReadingOverviewClick(event)", clickListenerStart);
@@ -89,7 +89,7 @@ describe("调用方手势同步链（调用前零先行 await）", () => {
       "onReadingOverviewClick 入口到 grantPermission 调用之间不得有 await"
     ).toEqual([]);
 
-    const coordSource = readSource("../../apps/extension/src/reader/overview-coordinator.js");
+    const coordSource = readSource("../../apps/extension/src/reader/overview/coordinator.js");
     const fnStart = coordSource.indexOf("function grantOverviewPermission(");
     const reqCall = coordSource.indexOf("permissionRecovery.grant()", fnStart);
     expect(fnStart).toBeGreaterThan(-1);

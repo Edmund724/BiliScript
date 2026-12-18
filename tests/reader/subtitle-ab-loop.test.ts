@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { clipState, state } from "../../packages/reader/src/core/state.js";
+import { clipState, state } from "@biliscript/reader/state/page-state";
 import {
   bindReadingExplainEvents,
   buildExplainCardHostHtml,
@@ -19,13 +19,13 @@ vi.mock("../../apps/extension/src/ui/reader-gate.js", () => ({
     void fn({ startSubtitleRangeLoop });
   }
 }));
-import { ids } from "../../packages/reader/src/reader/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { onReadingSubtitleClick } from "../../apps/extension/src/reader/sync.js";
 import { getActiveVideoPlayerController } from "../../apps/extension/src/reader/video-player-controller.js";
 import {
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../../packages/reader/src/shared/active-host.js";
+} from "@biliscript/reader/shared/active-host";
 
 function createFakeVideo(doc: Document = document, duration = 120): HTMLVideoElement {
   const video = doc.createElement("video");

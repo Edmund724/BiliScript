@@ -7,7 +7,7 @@ import { resolveAndroidSigningConfig } from "./signing-config.mjs";
 
 const ANDROID_WORKSPACE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPO_ROOT = path.resolve(ANDROID_WORKSPACE_DIR, "..", "..");
-const ANDROID_PROJECT_DIR = path.join(ANDROID_WORKSPACE_DIR, "android");
+const ANDROID_PROJECT_DIR = path.join(ANDROID_WORKSPACE_DIR, "native");
 const RELEASE_DIR = path.join(REPO_ROOT, "release");
 const EXPECTED_APPLICATION_ID = "com.biliscript.android";
 const EXPECTED_RELEASE_ABI = "arm64-v8a";

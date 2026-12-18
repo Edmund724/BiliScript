@@ -116,7 +116,7 @@ describe("content 端 reader-toggle 处理器：开/关双向切换", () => {
   });
 
   it("侧边栏未展开时调用 enterReaderShell，已展开时调用 exitReaderShell", async () => {
-    const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { transitionReaderShell } = await import("@biliscript/reader/state/page-state");
     const { dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
 
     transitionReaderShell("closed");

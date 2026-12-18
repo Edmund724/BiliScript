@@ -27,7 +27,7 @@ vi.mock("../../apps/extension/src/core/runtime.js", async (importOriginal) => {
   };
 });
 
-import { state, clipState } from "../../packages/reader/src/core/state.js";
+import { state, clipState } from "@biliscript/reader/state/page-state";
 import {
   computeContextStateSignature,
   createReaderContextPayload
@@ -51,9 +51,9 @@ import {
   READER_SETTINGS_WATCH_KEYS,
   READER_SYNCED_SETTING_KEYS
 } from "../../apps/extension/src/reader/presentation-fields.js";
-import { subscribeReaderPresenter } from "../../apps/extension/src/reader/reader-bus.js";
-import { refreshSecondaryForSegmentationChange } from "../../apps/extension/src/reader/secondary-subtitle.js";
-import { secondaryContentFor } from "../../packages/reader/src/subtitle/alignment.js";
+import { subscribeReaderPresenter } from "../../apps/extension/src/reader/event-bus.js";
+import { refreshSecondaryForSegmentationChange } from "../../apps/extension/src/reader/subtitle/secondary-track.js";
+import { secondaryContentFor } from "@biliscript/reader/subtitle/alignment";
 import {
   buildSegmentationSignature,
   buildTranslationSignature
@@ -71,8 +71,8 @@ import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-st
 import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
 import { copySubtitleTranscript, downloadSubtitle } from "../../apps/extension/src/subtitle/ui.js";
-import { YOUTUBE_UNIT_CID, resolveVideoStorageKey } from "../../packages/reader/src/shared/site.js";
-import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
+import { YOUTUBE_UNIT_CID, resolveVideoStorageKey } from "@biliscript/reader/shared/site";
+import type { SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 
 const YOUTUBE_AUTO_FRAGMENTS: SubtitleBodyItem[] = [
   { from: 0.0, to: 0.6, content: "Hello everyone" },

@@ -7,25 +7,25 @@ import {
   formatChatQuoteSingleLine,
   normalizeChatMessageQuote,
   type ChatMessageQuote
-} from "../../packages/reader/src/chat/message-quote.js";
-import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
-import { createUserMessageEditController } from "../../packages/reader/src/chat/user-message-edit.js";
+} from "@biliscript/reader/chat/message-quote";
+import { createChatStreamRenderer } from "@biliscript/reader/chat/chat-stream-render";
+import { createUserMessageEditController } from "@biliscript/reader/chat/user-message-edit";
 import { createChatRuntime, type CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   applyContextToMain,
   applyLiveContextSnapshot,
   chatSessionState
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import {
   createChatQuoteUi,
   resolveChatSelectionTarget
-} from "../../apps/extension/src/reader/chat-quote-ui.js";
+} from "../../apps/extension/src/reader/chat/quote-ui.js";
 import {
   createReaderChatComposer,
   QUOTE_TEXT_REQUIRED_NOTICE
-} from "../../packages/reader/src/reader/chat-tab-composer.js";
-import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
-import { ids } from "../../packages/reader/src/shared/dom-ids.js";
+} from "@biliscript/reader/views/chat-tab-composer";
+import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat/template.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { resetModuleState } from "../setup.js";
 
 function selectNodeRange(startNode: Node, startOffset: number, endNode: Node, endOffset: number): Selection {

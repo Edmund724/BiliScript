@@ -4,8 +4,8 @@ import { resetModuleState } from "../setup.js";
 import type { ChatPortMessage } from "../../apps/extension/src/chat/chat-runtime.js";
 
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
-let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
-let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
+let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
+let resetChatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").resetChatSessionStateForTests;
 
 type ChatRuntime = ReturnType<typeof createChatRuntime>;
 
@@ -104,7 +104,7 @@ beforeEach(async () => {
     }
     return runtime;
   }) as typeof rawCreateChatRuntime;
-  ({ chatSessionState, resetChatSessionStateForTests } = await import("../../packages/reader/src/chat/chat-state.js"));
+  ({ chatSessionState, resetChatSessionStateForTests } = await import("@biliscript/reader/chat/chat-state"));
   resetChatSessionStateForTests();
 });
 

@@ -1,4 +1,4 @@
-import { state } from "@biliscript/reader/core/state";
+import { isReaderViewOpen, state } from "@biliscript/reader/state/page-state";
 import { activateListboxOption } from "./listbox-selection.js";
 import {
   activeById,
@@ -28,9 +28,9 @@ import {
   normalizeThinkingLevel,
   type ThinkingLevelValue
 } from "@biliscript/core/ai/thinking-levels";
-import { ids, isReaderViewOpen } from "@biliscript/reader/reader/state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import { activateScriptTab } from "./script-tab-activation.js";
-import { requestUiCommand } from "./reader-bus.js";
+import { requestUiCommand } from "./event-bus.js";
 import { jumpReadingTarget } from "./sync.js";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import {
@@ -40,7 +40,7 @@ import {
 } from "@biliscript/reader/ui/trigger-motion";
 import { ensureReaderShell } from "./lazy-shell.js";
 import { ensureReaderDomain } from "./lazy-reader.js";
-import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";
+import { ensureReaderChatTab, isReaderChatTabLoaded } from "./chat/lazy-tab.js";
 
 const THINKING_LEVEL_LOCAL_KEY = "biliscript_ai_thinking_level";
 const COMMAND_PALETTE_ID = "biliscript-command-palette";

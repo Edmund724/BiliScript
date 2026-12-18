@@ -3,22 +3,22 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { setActiveReaderHost, resetActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
-import { createChatSuggestionsSlot } from "../../apps/extension/src/reader/chat-suggestions-slot.js";
-import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
-import { createConversationReplay } from "../../packages/reader/src/chat/replay.js";
-import { createToolApprovalCard } from "../../packages/reader/src/chat/render/tool-approval-card.js";
-import { createUserMessageEditController } from "../../packages/reader/src/chat/user-message-edit.js";
+import { setActiveReaderHost, resetActiveReaderHost } from "@biliscript/reader/shared/active-host";
+import { createChatSuggestionsSlot } from "../../apps/extension/src/reader/chat/suggestions-slot.js";
+import { createChatStreamRenderer } from "@biliscript/reader/chat/chat-stream-render";
+import { createConversationReplay } from "@biliscript/reader/chat/replay";
+import { createToolApprovalCard } from "@biliscript/reader/chat/render/tool-approval-card";
+import { createUserMessageEditController } from "@biliscript/reader/chat/user-message-edit";
 import {
   appendChatHistory,
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import {
   resetQuickPromptCacheForTests,
   writeCachedQuickPrompts
-} from "../../packages/reader/src/chat/quick-prompt-cache.js";
-import { state } from "../../packages/reader/src/core/state.js";
+} from "@biliscript/reader/chat/quick-prompt-cache";
+import { state } from "@biliscript/reader/state/page-state";
 
 interface MockAnimCall {
   target: Element;

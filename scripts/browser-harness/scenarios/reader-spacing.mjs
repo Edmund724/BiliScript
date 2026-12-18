@@ -14,8 +14,8 @@ const { outputFiles } = await build({
   stdin: {
     resolveDir: REPO_ROOT,
     contents: `
-      export { buildResultSectionsHtml } from "./packages/reader/src/reader/overview-ui.ts";
-      export { buildReaderTabsHtml } from "./packages/reader/src/reader/tabs.ts";
+      export { buildResultSectionsHtml } from "@biliscript/reader/views/overview-ui";
+      export { buildReaderTabsHtml } from "@biliscript/reader/views/tabs";
     `
   },
   bundle: true,

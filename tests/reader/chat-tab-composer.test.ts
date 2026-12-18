@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { createReaderChatComposer, type ReaderChatComposerBaseDeps } from "../../packages/reader/src/reader/chat-tab-composer.js";
-import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
+import { createReaderChatComposer, type ReaderChatComposerBaseDeps } from "@biliscript/reader/views/chat-tab-composer";
+import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat/template.js";
 
 function setupComposer(overrides: Partial<ReaderChatComposerBaseDeps> = {}) {
   const input = document.createElement("textarea");

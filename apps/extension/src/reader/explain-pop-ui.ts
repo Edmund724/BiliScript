@@ -1,5 +1,5 @@
-import { state } from "@biliscript/reader/core/state";
-import { getRenderableSubtitleItems } from "@biliscript/reader/core/reader-transcribing";
+import { state } from "@biliscript/reader/state/page-state";
+import { getRenderableSubtitleItems } from "@biliscript/reader/state/transcribing";
 import { activeById } from "@biliscript/reader/shared/active-host";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import {
@@ -13,15 +13,15 @@ import type { NoteHighlightSource } from "../notes/highlights-store.js";
 import { withReader } from "../ui/reader-gate.js";
 import { flashCopySweep } from "@biliscript/reader/ui/copy-feedback";
 import { createSelectionPopover, elementFromNode } from "./selection-popover.js";
-import { ids } from "@biliscript/reader/reader/state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import {
   closestSubtitleItem,
   findSubtitleItem,
   getMainLineText,
   getSubtextNode,
   SUBTITLE_SUBTEXT_CLASS
-} from "@biliscript/reader/reader/subtitle-item-dom";
-import { addSubtitleItemHighlight } from "./subtitle-highlights-ui.js";
+} from "@biliscript/reader/views/subtitle-item-dom";
+import { addSubtitleItemHighlight } from "./subtitle/highlights-ui.js";
 
 export type SelectionToolbarAction =
   | "highlight"

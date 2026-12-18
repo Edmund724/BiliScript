@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
-vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/chat/lazy-tab.js", () => ({
   ensureReaderChatTab: vi.fn(),
   isReaderChatTabLoaded: vi.fn(() => false)
 }));
@@ -11,15 +11,15 @@ vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
 
 type Modules = {
   activateScriptTab: typeof import("../../apps/extension/src/reader/script-tab-activation.js").activateScriptTab;
-  subscribeTabIntent: typeof import("../../apps/extension/src/reader/reader-bus.js").subscribeTabIntent;
-  reportTabIntent: typeof import("../../apps/extension/src/reader/reader-bus.js").reportTabIntent;
-  subscribeUiCommand: typeof import("../../apps/extension/src/reader/reader-bus.js").subscribeUiCommand;
-  isReadingSubtitleBodyVisible: typeof import("../../packages/reader/src/reader/state.js").isReadingSubtitleBodyVisible;
-  ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
+  subscribeTabIntent: typeof import("../../apps/extension/src/reader/event-bus.js").subscribeTabIntent;
+  reportTabIntent: typeof import("../../apps/extension/src/reader/event-bus.js").reportTabIntent;
+  subscribeUiCommand: typeof import("../../apps/extension/src/reader/event-bus.js").subscribeUiCommand;
+  isReadingSubtitleBodyVisible: typeof import("@biliscript/reader/state/tab-state").isReadingSubtitleBodyVisible;
+  ensureReaderChatTab: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js").ensureReaderChatTab;
   ensureReaderDomain: typeof import("../../apps/extension/src/reader/lazy-reader.js").ensureReaderDomain;
   registerDebugGate: typeof import("@biliscript/core/shared/logging").registerDebugGate;
-  state: typeof import("../../packages/reader/src/core/state.js").state;
-  transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
+  state: typeof import("@biliscript/reader/state/page-state").state;
+  transitionReaderShell: typeof import("@biliscript/reader/state/page-state").transitionReaderShell;
 };
 
 let m: Modules;
@@ -35,12 +35,12 @@ beforeEach(async () => {
   vi.mocked(chrome.storage.local.set).mockReset().mockResolvedValue(undefined);
 
   const activation = await import("../../apps/extension/src/reader/script-tab-activation.js");
-  const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
-  const lazyChatTab = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
+  const lazyChatTab = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
   vi.mocked(lazyChatTab.isReaderChatTabLoaded).mockReturnValue(false);
   const lazyReader = await import("../../apps/extension/src/reader/lazy-reader.js");
-  const readerState = await import("../../packages/reader/src/reader/state.js");
-  const coreState = await import("../../packages/reader/src/core/state.js");
+  const readerState = await import("@biliscript/reader/state/tab-state");
+  const coreState = await import("@biliscript/reader/state/page-state");
   const logging = await import("@biliscript/core/shared/logging");
 
   m = {
@@ -109,7 +109,7 @@ describe("单次激活顺序（状态位 → 持久化 → 投影 → 二级激�
   it("离开已装载的 chat：停止朗读并关闭对话浮层；未装载时不为停止而加载对话域", async () => {
     const stopChatSpeech = vi.fn();
     const deactivateChatTabOverlays = vi.fn();
-    const lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+    const lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
     vi.mocked(lazyChat.isReaderChatTabLoaded).mockReturnValue(true);
     (m.ensureReaderChatTab as ReturnType<typeof vi.fn>).mockResolvedValue({ stopChatSpeech, deactivateChatTabOverlays });
 

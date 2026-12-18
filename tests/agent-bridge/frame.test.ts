@@ -191,7 +191,7 @@ describe("Agent Bridge 视频帧编码", () => {
   });
 
   it("YouTube 站点支持当前帧与多时间点历史截帧，超 6 个分散簇时直接拦截", async () => {
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     clipState.setSite("youtube");
     try {
       const current = await captureAgentBridgeFrames({ bvid: "dQw4w9WgXcQ", cid: "yt" });

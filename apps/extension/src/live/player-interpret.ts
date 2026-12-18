@@ -1,7 +1,7 @@
 import { bindOverlayScrollbars } from "@biliscript/reader/ui/overlay-scrollbar";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { normalizeAsrAutoFallback } from "@biliscript/core/settings/validators";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { getSettings } from "../core/runtime.js";
 import { getFullscreenHost } from "../bilibili/fullscreen.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
@@ -23,7 +23,7 @@ import { createDisposableContext, type DisposableContext } from "../shared/dispo
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { ensureInterpretSubtitleStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { subscribeReaderPresenter } from "../reader/reader-bus.js";
+import { subscribeReaderPresenter } from "../reader/event-bus.js";
 import {
   INTERPRET_SUBTITLE_BG_OPACITY_DEFAULT,
   INTERPRET_SUBTITLE_BG_OPACITY_MAX,

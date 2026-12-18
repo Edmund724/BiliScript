@@ -5,10 +5,10 @@ import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let clipState: typeof import("../../packages/reader/src/core/state.js").clipState;
+let clipState: typeof import("@biliscript/reader/state/page-state").clipState;
 let shell: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
-let readerState: typeof import("../../packages/reader/src/reader/state.js");
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
+let readerState: typeof import("@biliscript/reader/state/tab-state");
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let video: HTMLVideoElement;
 
@@ -49,12 +49,12 @@ function flushAnimationFrames(maxRounds = 30) {
 
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
-  const coreState = await import("../../packages/reader/src/core/state.js");
+  const coreState = await import("@biliscript/reader/state/page-state");
   state = coreState.state as TestState;
   clipState = coreState.clipState;
   shell = await import("../../apps/extension/src/reader/index.js");
-  readerState = await import("../../packages/reader/src/reader/state.js");
-  ids = readerState.ids;
+  readerState = await import("@biliscript/reader/state/tab-state");
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
 }
 
@@ -585,17 +585,17 @@ describe("转写预览期感知骨架的面板关键词搜索 (#116)", () => {
   let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
   let previewSessionMod: typeof import("../../apps/extension/src/asr/preview-session.js");
   let pipelineMod: typeof import("../../apps/extension/src/asr/pipeline.js");
-  let readerBusMod: typeof import("../../apps/extension/src/reader/reader-bus.js");
+  let readerBusMod: typeof import("../../apps/extension/src/reader/event-bus.js");
   let commitMod: typeof import("../../apps/extension/src/subtitle/commit.js");
-  let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
+  let transitionReaderShell: typeof import("@biliscript/reader/state/page-state").transitionReaderShell;
 
   beforeEach(async () => {
     statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     previewSessionMod = await import("../../apps/extension/src/asr/preview-session.js");
     pipelineMod = await import("../../apps/extension/src/asr/pipeline.js");
-    readerBusMod = await import("../../apps/extension/src/reader/reader-bus.js");
+    readerBusMod = await import("../../apps/extension/src/reader/event-bus.js");
     commitMod = await import("../../apps/extension/src/subtitle/commit.js");
-    transitionReaderShell = (await import("../../packages/reader/src/core/state.js")).transitionReaderShell;
+    transitionReaderShell = (await import("@biliscript/reader/state/page-state")).transitionReaderShell;
 
     commitMod.configureCommitUi({ setStatus: (msg) => state.ui.setStatusText(msg) });
     clipState.setSite("bilibili");

@@ -346,7 +346,7 @@ describe("site-content-gateway：双站社区信号账本与 DOM 元数据收口
   });
 
   it("跨视频/跨站按需拉取社区信号时隔离全局 clipState，不返回视频 A 缓存且不污染视频 A 状态", async () => {
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     const videoAComments: HotComment[] = [{ uname: "视频A热评", like: 88, message: "A 的评论" }];
     const videoBComments: HotComment[] = [{ uname: "视频B热评", like: 66, message: "B 的评论" }];
     const videoADigest: DanmakuDigest = {

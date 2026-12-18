@@ -1,4 +1,4 @@
-import { uiState } from "@biliscript/reader/core/state";
+import { uiState } from "@biliscript/reader/state/page-state";
 import { parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { isExtensionContextInvalidated } from "../shared/runtime-capabilities.js";

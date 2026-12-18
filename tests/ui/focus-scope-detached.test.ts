@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDetachedRealm, type DetachedRealm } from "../helpers/detached-realm.js";
 import { ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
-import * as coreState from "../../packages/reader/src/core/state.js";
-import * as activeHost from "../../packages/reader/src/shared/active-host.js";
-import { ids } from "../../packages/reader/src/shared/dom-ids.js";
+import * as coreState from "@biliscript/reader/state/page-state";
+import * as activeHost from "@biliscript/reader/shared/active-host";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import * as bridgeMod from "../../apps/extension/src/ui/agent-bridge-install-dialog.js";
-import * as confirmMod from "../../packages/reader/src/ui/confirm-dialog.js";
-import * as focusScopeMod from "../../packages/reader/src/ui/focus-scope.js";
+import * as confirmMod from "@biliscript/reader/ui/confirm-dialog";
+import * as focusScopeMod from "@biliscript/reader/ui/focus-scope";
 import * as providerEditorMod from "../../apps/extension/src/ui/provider-editor.js";
 import * as settingsPanelMod from "../../apps/extension/src/ui/settings-panel.js";
-import * as themeBtnMod from "../../packages/reader/src/ui/theme-button.js";
+import * as themeBtnMod from "@biliscript/reader/ui/theme-button";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 
 let realm: DetachedRealm | null = null;
@@ -332,7 +332,7 @@ describe("ui 核心浮层、弹窗、主题与设置面板的独立宿主迁移"
     document.body.appendChild(readingView);
 
     const { hasReaderSettingsOverlayOpen } = await import("../../apps/extension/src/reader/settings-mode.js");
-    const { openQuoteShareModal, closeQuoteShareModal } = await import("../../packages/reader/src/reader/quote-share-modal.js");
+    const { openQuoteShareModal, closeQuoteShareModal } = await import("@biliscript/reader/views/quote-share-modal");
 
     providerEditorMod.openProviderEditor({
       kind: "asr",

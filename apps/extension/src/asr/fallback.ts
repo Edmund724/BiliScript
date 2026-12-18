@@ -1,11 +1,11 @@
 import { ensureRunActive, isStaleRunError, getErrorMessage, makeStaleRunError } from "@biliscript/core/shared/error-helpers";
 import { logInfo, logWarn } from "@biliscript/core/shared/logging";
-import { state, clipState, registerSubtitleSessionBoundaryHooks } from "@biliscript/reader/core/state";
-import type { NoSubtitleReason, SubtitleBodyItem } from "@biliscript/reader/core/state";
-import { buildAsrPreviewClipKey } from "@biliscript/reader/core/reader-transcribing";
+import { state, clipState, registerSubtitleSessionBoundaryHooks } from "@biliscript/reader/state/page-state";
+import type { NoSubtitleReason, SubtitleBodyItem } from "@biliscript/reader/state/page-state";
+import { buildAsrPreviewClipKey } from "@biliscript/reader/state/transcribing";
 import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "@biliscript/core/settings/asr-failure-notice";
 import { isPlayurlRestrictedError } from "./audio-source.js";
-import { notifyReaderPresenter } from "../reader/reader-bus.js";
+import { notifyReaderPresenter } from "../reader/event-bus.js";
 import { buildChunkPlan } from "@biliscript/core/asr/chunker";
 import {
   createAsrPreviewSessionController,

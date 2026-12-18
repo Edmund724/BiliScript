@@ -1,7 +1,7 @@
 import { extractAid, extractVideoId, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
-import { clipState, state } from "@biliscript/reader/core/state";
+import { clipState, state } from "@biliscript/reader/state/page-state";
 import {
   detectActiveSite,
   extractYoutubeVideoId,

@@ -12,7 +12,7 @@ import {
   syncPlayerLiveToggleButton
 } from "../live/player-live-toggle.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { watchLiveCredentialReady } from "../shared/live-credential-ready.js";

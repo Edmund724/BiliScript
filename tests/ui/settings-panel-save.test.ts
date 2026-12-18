@@ -9,9 +9,9 @@ vi.mock("../../apps/extension/src/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))
 }));
 
-import { state } from "../../packages/reader/src/core/state.js";
+import { state } from "@biliscript/reader/state/page-state";
 import { buildModelOptionValue } from "@biliscript/core/shared/selected-provider";
-import { applyChatDisplaySettings } from "../../apps/extension/src/reader/chat-display-settings.js";
+import { applyChatDisplaySettings } from "../../apps/extension/src/reader/chat/display-settings.js";
 import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";
 import { disposeReaderSettingsPanel, renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";

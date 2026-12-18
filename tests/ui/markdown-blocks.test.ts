@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderMarkdown, createMarkdownTailCursor } from "../../packages/reader/src/ui/markdown.js";
+import { renderMarkdown, createMarkdownTailCursor } from "@biliscript/reader/ui/markdown";
 
 describe("renderMarkdown 引用块", () => {
   it("连续 > 行收集成一块，行内格式正常解析", () => {

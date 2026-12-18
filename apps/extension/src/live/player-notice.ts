@@ -3,7 +3,7 @@ import {
   VIDEO_PLAYER_CONTAINER_SELECTOR,
   findVideoPlayerContainer
 } from "../bilibili/host-selectors.js";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { prefersActiveReducedMotion } from "@biliscript/reader/shared/cross-doc";
 import { detectActiveSite } from "@biliscript/reader/shared/site";
 import { ensureInterpretSubtitleStyles } from "../shared/style-injector.js";

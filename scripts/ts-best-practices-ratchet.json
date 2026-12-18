@@ -96,7 +96,7 @@
   "apps/extension/src/core/settings-store.ts": {
     "otherAs": 11
   },
-  "packages/reader/src/core/state.ts": {
+  "packages/reader/src/state/page-state.ts": {
     "literalAs": 5,
     "otherAs": 8
   },
@@ -147,47 +147,47 @@
   "apps/extension/src/notes/video-notes-tool-executor.ts": {
     "otherAs": 1
   },
-  "packages/reader/src/reader/batched-render.ts": {
+  "packages/reader/src/views/batched-render.ts": {
     "otherAs": 2
   },
-  "apps/extension/src/reader/chat-model-panel.ts": {
+  "apps/extension/src/reader/chat/model-panel.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/reader/chat-note-bar.ts": {
+  "apps/extension/src/reader/chat/note-bar.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/reader/chat-scroll-follow.ts": {
+  "apps/extension/src/reader/chat/scroll-follow.ts": {
     "otherAs": 1,
     "nonNull": 1
   },
-  "apps/extension/src/reader/chat-tab.ts": {
+  "apps/extension/src/reader/chat/tab.ts": {
     "otherAs": 2
   },
   "apps/extension/src/reader/command-palette.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/reader/detached-window.ts": {
+  "apps/extension/src/reader/window/detached.ts": {
     "otherAs": 1
   },
   "apps/extension/src/reader/explain-pop-ui.ts": {
     "otherAs": 2
   },
-  "apps/extension/src/reader/panel-resize.ts": {
+  "apps/extension/src/reader/window/panel-resize.ts": {
     "otherAs": 4
   },
   "apps/extension/src/reader/presentation.ts": {
     "nonNull": 2
   },
-  "packages/reader/src/reader/quote-share-export.ts": {
+  "packages/reader/src/views/quote-share-export.ts": {
     "otherAs": 5
   },
-  "packages/reader/src/reader/quote-share-modal.ts": {
+  "packages/reader/src/views/quote-share-modal.ts": {
     "otherAs": 1
   },
-  "apps/extension/src/reader/page-state.ts": {
+  "apps/extension/src/reader/page-guard.ts": {
     "otherAs": 1
   },
-  "packages/reader/src/reader/subtitle-item-dom.ts": {
+  "packages/reader/src/views/subtitle-item-dom.ts": {
     "otherAs": 2
   },
   "apps/extension/src/reader/video-player-controller.ts": {

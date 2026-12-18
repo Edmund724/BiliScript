@@ -12,7 +12,7 @@ import {
   decodeTencentCredentials,
   encodeTencentCredentials
 } from "@biliscript/core/asr/tencent-credentials";
-import type { ProviderRowItem } from "../../packages/reader/src/ui/provider-row.js";
+import type { ProviderRowItem } from "@biliscript/reader/ui/provider-row";
 import type { ProviderEditorSave } from "../../apps/extension/src/ui/provider-editor.js";
 
 const mocks = vi.hoisted(() => ({
@@ -27,7 +27,7 @@ vi.mock("../../apps/extension/src/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: true, models: [] }))
 }));
 
-import { closeConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
+import { closeConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { closeProviderEditor, openProviderEditor } from "../../apps/extension/src/ui/provider-editor.js";
 import { asrProviderStore } from "../../apps/extension/src/asr/asr-provider-store.js";
 import { flushMicrotasks, resetProviderEditorState } from "../helpers/reset-provider-editor-state.js";

@@ -137,11 +137,11 @@ vi.mock("../../apps/extension/src/ui/reader-gate.js", () => ({
 }));
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let transitionReaderShell: typeof import("@biliscript/reader/state/page-state").transitionReaderShell;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let shell: typeof import("../../apps/extension/src/reader/index.js");
-let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let readerBus: typeof import("../../apps/extension/src/reader/event-bus.js");
 let lazyModule: typeof import("../../apps/extension/src/subtitle/lazy.js");
 let readerGate: typeof import("../../apps/extension/src/ui/reader-gate.js");
 
@@ -243,14 +243,14 @@ beforeEach(async () => {
   setupResumeMock.beginReaderAsrSetupFlow.mockReset();
   setupResumeMock.beginReaderAsrSetupFlow.mockResolvedValue(undefined);
 
-  const stateMod = await import("../../packages/reader/src/core/state.js");
+  const stateMod = await import("@biliscript/reader/state/page-state");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   shell = await import("../../apps/extension/src/reader/index.js");
   await import("../../apps/extension/src/reader/lifecycle.js");
-  readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+  readerBus = await import("../../apps/extension/src/reader/event-bus.js");
   lazyModule = await import("../../apps/extension/src/subtitle/lazy.js");
   vi.mocked(lazyModule.ensureSummarizeChain).mockReset();
   vi.mocked(lazyModule.ensureSummarizeChain).mockImplementation(defaultSummarizeChain as never);
@@ -865,7 +865,7 @@ describe("08 选轨控件：六态（03 号票 Q13–Q15 状态机）", () => {
     shell.renderReadingView();
     expect(triggerText()).toBe("抓取中…");
 
-    const customSelect = await import("../../packages/reader/src/ui/custom-select.js");
+    const customSelect = await import("@biliscript/reader/ui/custom-select");
     const rebuild = vi.spyOn(customSelect, "rebuildCustomSelectOptions");
     const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
 
@@ -935,7 +935,7 @@ describe("08 选轨控件：壳重建（forceRecreate）后的接线", () => {
 
 describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
   it("构造注入 notice：切轨失败回包经注入假身断言", async () => {
-    const { createSubtitleToolbar } = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+    const { createSubtitleToolbar } = await import("../../apps/extension/src/reader/subtitle/tab-ui.js");
     const onNotice = vi.fn();
     const toolbar = createSubtitleToolbar({ onNotice });
 
@@ -951,7 +951,7 @@ describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
   });
 
   it("跨「壳重建」语义：模拟重建后注入回调仍可用（替代模块闭包存活隐式依赖）", async () => {
-    const { createSubtitleToolbar } = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+    const { createSubtitleToolbar } = await import("../../apps/extension/src/reader/subtitle/tab-ui.js");
     const onNotice = vi.fn();
     const toolbar = createSubtitleToolbar({ onNotice });
 
@@ -971,7 +971,7 @@ describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
   });
 
   it("相位订阅由实例 bindEvents 承载：三相位驱动 render、subtitle-ready 不驱动", async () => {
-    const { createSubtitleToolbar } = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+    const { createSubtitleToolbar } = await import("../../apps/extension/src/reader/subtitle/tab-ui.js");
     const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     const toolbar = createSubtitleToolbar();
 
@@ -980,7 +980,7 @@ describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
     toolbar.render();
     toolbar.bindEvents();
 
-    const customSelect = await import("../../packages/reader/src/ui/custom-select.js");
+    const customSelect = await import("@biliscript/reader/ui/custom-select");
     const rebuild = vi.spyOn(customSelect, "rebuildCustomSelectOptions");
 
     statusBus.publishSubtitleStatusPhase("subtitle-ready");
@@ -998,7 +998,7 @@ describe("04 深 module 实例接缝（createSubtitleToolbar）", () => {
 describe("字幕空态手动转写入口（data-subtitle-action=manual-asr）", () => {
   it("转写中守卫、stale 静默过滤、未配置跳转与按钮忙碌态恢复均经统一编排生效", async () => {
     const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
-    const { projectSubtitleList } = await import("../../apps/extension/src/reader/transcribe-banner.js");
+    const { projectSubtitleList } = await import("../../apps/extension/src/reader/subtitle/transcribe-banner.js");
 
     state.clip.setSite("bilibili");
     state.clip.setFetchRunId(5);

@@ -7,7 +7,7 @@ import {
   applyConversationIdentity,
   chatSessionState,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import { createConversationStore } from "../../apps/extension/src/chat/conversation-store.js";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { patchConversationSummaryAnchorEntry, readConversationById } from "../../apps/extension/src/chat/conversation-storage.js";

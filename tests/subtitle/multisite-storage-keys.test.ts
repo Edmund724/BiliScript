@@ -5,7 +5,7 @@ import { installChromeHost } from "../helpers/chrome-host.js";
 import {
   YOUTUBE_UNIT_CID,
   encodeVideoStorageBvid
-} from "../../packages/reader/src/shared/site.js";
+} from "@biliscript/reader/shared/site";
 import {
   buildSubtitlePageId,
   createSubtitleIdbStore,

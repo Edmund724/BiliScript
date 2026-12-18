@@ -21,7 +21,7 @@ import {
 } from "@biliscript/core/settings/presets";
 import { isRetryableNetworkError } from "@biliscript/core/shared/error-helpers";
 import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
-import { ASR_PRESET_CREDENTIAL_META } from "../../packages/reader/src/ui/preset-credentials.js";
+import { ASR_PRESET_CREDENTIAL_META } from "@biliscript/reader/ui/preset-credentials";
 
 const http = createBrowserHttpStreamPort();
 

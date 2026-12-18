@@ -5,12 +5,12 @@ import {
   ensureReaderOverviewSource,
   getReaderOverviewSource,
   subscribeReaderOverviewSource
-} from "../reader/live-overview-source.js";
+} from "../reader/overview/live-source.js";
 import {
   requestUiCommand,
   setLiveCompanionStopHandler,
   subscribeReaderPresenter
-} from "../reader/reader-bus.js";
+} from "../reader/event-bus.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
 import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import { isBrowserSidePanelModeEnabled } from "../shared/side-panel-page-state.js";

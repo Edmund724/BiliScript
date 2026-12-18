@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { isWatchLaterRemoveLoaded, loadWatchLaterRemove } from "../bilibili/lazy-watchlater-remove.js";
 import { WATCHLATER_REMOVE_SETTING_KEY, isWatchlaterPage } from "../bilibili/video-id-shared.js";

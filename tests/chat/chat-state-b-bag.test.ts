@@ -12,8 +12,8 @@ import {
   resetLiveContext,
   setAiThinkingLevel,
   setWebSearchEnabled
-} from "../../packages/reader/src/chat/chat-state.js";
-import type { ChatSessionContextSnapshot } from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
+import type { ChatSessionContextSnapshot } from "@biliscript/reader/chat/chat-state";
 
 const ROOT = process.cwd();
 

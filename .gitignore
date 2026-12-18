@@ -10,15 +10,15 @@ node_modules/
 /coverage/
 /.pages-dist/
 __pycache__/
-/apps/android/android/.gradle/
-/apps/android/android/.kotlin/
-/apps/android/android/.idea/
-/apps/android/android/local.properties
-/apps/android/android/keystore.properties
+/apps/android/native/.gradle/
+/apps/android/native/.kotlin/
+/apps/android/native/.idea/
+/apps/android/native/local.properties
+/apps/android/native/keystore.properties
 *.jks
 *.keystore
-/apps/android/android/**/build/
-/apps/android/android/app/src/main/assets/
+/apps/android/native/**/build/
+/apps/android/native/app/src/main/assets/
 
 # Local / agent / IDE（例外：仓库级受管 skill 入库）
 .agents/*

@@ -16,7 +16,7 @@ import {
   SPRING_PRESETS,
   springFromResponse,
   stepSpringAnalytical
-} from "../../packages/reader/src/ui/spring-motion.js";
+} from "@biliscript/reader/ui/spring-motion";
 
 function mockMatchMedia(overrides: Record<string, boolean> = {}): void {
   window.matchMedia = vi.fn((query: string) => ({

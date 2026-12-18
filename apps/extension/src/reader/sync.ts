@@ -1,6 +1,6 @@
 import type { PlayerBridge } from "../shared/player-bridge.js";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import { activeById, getActiveReaderWindow, getOpenerDocument, isReaderDetached } from "@biliscript/reader/shared/active-host";
 import { advanceToNextVideo, canAdvanceToNextVideo } from "./player-next-video.js";
 import { isElementNode, requireActiveById } from "@biliscript/reader/shared/cross-doc";
@@ -11,22 +11,19 @@ import {
   getRenderableSubtitleItems
 } from "../subtitle/core.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
-import {
-  ids,
-  isReadingOverviewBodyVisible,
-  isReadingSubtitleBodyVisible
-} from "@biliscript/reader/reader/state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { isReadingOverviewBodyVisible, isReadingSubtitleBodyVisible } from "@biliscript/reader/state/tab-state";
 import {
   projectReaderFollowUi,
   subtitleScrollFollow
-} from "./subtitle-scroll-follow.js";
+} from "./subtitle/scroll-follow.js";
 import { bindReadingViewVideo, unbindReadingViewVideoSync } from "./video-bind.js";
-import { showSubtitleNotice } from "./subtitle-notice.js";
-import { readerPorts } from "./reader-bus.js";
-import { syncTranscribeStatus } from "./transcribe-banner.js";
+import { showSubtitleNotice } from "./subtitle/notice.js";
+import { readerPorts } from "./event-bus.js";
+import { syncTranscribeStatus } from "./subtitle/transcribe-banner.js";
 import { isReaderExplainCardOpen } from "./explain-card.js";
-import { closestSubtitleItem, findSubtitleItem, SUBTITLE_ITEM_CLASS } from "@biliscript/reader/reader/subtitle-item-dom";
-import { isSubtitleClickOutsideAbLoop } from "./subtitle-loop.js";
+import { closestSubtitleItem, findSubtitleItem, SUBTITLE_ITEM_CLASS } from "@biliscript/reader/views/subtitle-item-dom";
+import { isSubtitleClickOutsideAbLoop } from "./subtitle/loop.js";
 import { getActiveVideoPlayerController } from "./video-player-controller.js";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";

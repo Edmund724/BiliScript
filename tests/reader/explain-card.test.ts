@@ -23,13 +23,13 @@ vi.mock("../../apps/extension/src/ai/explain.js", () => ({
 }));
 
 let state: TestState;
-let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
-let transitionReaderShell: (typeof import("../../packages/reader/src/core/state.js"))["transitionReaderShell"];
+let clipState: (typeof import("@biliscript/reader/state/page-state"))["clipState"];
+let transitionReaderShell: (typeof import("@biliscript/reader/state/page-state"))["transitionReaderShell"];
 let reader: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let explainIntent: typeof import("../../apps/extension/src/reader/explain-intent.js");
-let ensureReaderChatTab: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js").ensureReaderChatTab;
+let ensureReaderChatTab: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js").ensureReaderChatTab;
 let video: HTMLVideoElement;
 
 let rafPending: Map<number, (time: number) => void>;
@@ -74,14 +74,14 @@ function flushAnimationFrames(maxRounds = 30) {
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
   explainIntent = await import("../../apps/extension/src/reader/explain-intent.js");
-  const stateModule = await import("../../packages/reader/src/core/state.js");
+  const stateModule = await import("@biliscript/reader/state/page-state");
   state = stateModule.state as TestState;
   clipState = stateModule.clipState;
   transitionReaderShell = stateModule.transitionReaderShell;
   reader = await import("../../apps/extension/src/reader/index.js");
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
-  ensureReaderChatTab = (await import("../../apps/extension/src/reader/lazy-chat-tab.js")).ensureReaderChatTab;
+  ensureReaderChatTab = (await import("../../apps/extension/src/reader/chat/lazy-tab.js")).ensureReaderChatTab;
 }
 
 function tabBody(name: "Subtitle" | "Overview" | "Chat") {
@@ -860,7 +860,7 @@ describe("转写预览期已到达字幕划词解释 (#116)", () => {
     const statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
     const previewSessionMod = await import("../../apps/extension/src/asr/preview-session.js");
     const pipelineMod = await import("../../apps/extension/src/asr/pipeline.js");
-    const readerBusMod = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBusMod = await import("../../apps/extension/src/reader/event-bus.js");
 
     clipState.setSite("bilibili");
     clipState.setBvid("BV1explainpreview");
@@ -1006,7 +1006,7 @@ describe("转写预览期已到达字幕划词解释 (#116)", () => {
   });
 
   it("独立分离窗口宿主：转写预览期间选中已到达字幕正常弹出 explain-card 并带预览上下文", async () => {
-    const detachedMod = await import("../../apps/extension/src/reader/detached-window.js");
+    const detachedMod = await import("../../apps/extension/src/reader/window/detached.js");
     const { statusBus } = await mountTranscribingPreviewSession();
 
     const detachedDoc = document.implementation.createHTMLDocument("detached-explain");

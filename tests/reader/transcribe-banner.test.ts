@@ -6,13 +6,13 @@ import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleto
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
-let clipState: typeof import("../../packages/reader/src/core/state.js").clipState;
-let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
+let clipState: typeof import("@biliscript/reader/state/page-state").clipState;
+let transitionReaderShell: typeof import("@biliscript/reader/state/page-state").transitionReaderShell;
 let shell: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
-let bannerCopy: typeof import("../../apps/extension/src/reader/transcribe-banner.js");
-let detachedMod: typeof import("../../apps/extension/src/reader/detached-window.js");
+let bannerCopy: typeof import("../../apps/extension/src/reader/subtitle/transcribe-banner.js");
+let detachedMod: typeof import("../../apps/extension/src/reader/window/detached.js");
 let commitMod: typeof import("../../apps/extension/src/subtitle/commit.js");
 let clockMod: typeof import("@biliscript/core/shared/clock-text");
 let video: HTMLVideoElement;
@@ -20,14 +20,14 @@ let video: HTMLVideoElement;
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
   statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
-  const stateMod = await import("../../packages/reader/src/core/state.js");
+  const stateMod = await import("@biliscript/reader/state/page-state");
   state = stateMod.state as TestState;
   clipState = stateMod.clipState;
   transitionReaderShell = stateMod.transitionReaderShell;
   shell = await import("../../apps/extension/src/reader/index.js");
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
-  bannerCopy = await import("../../apps/extension/src/reader/transcribe-banner.js");
-  detachedMod = await import("../../apps/extension/src/reader/detached-window.js");
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
+  bannerCopy = await import("../../apps/extension/src/reader/subtitle/transcribe-banner.js");
+  detachedMod = await import("../../apps/extension/src/reader/window/detached.js");
   commitMod = await import("../../apps/extension/src/subtitle/commit.js");
   clockMod = await import("@biliscript/core/shared/clock-text");
 }
@@ -393,18 +393,18 @@ describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
 describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进度与门控隔离 (#114)", () => {
   let previewSessionMod: typeof import("../../apps/extension/src/asr/preview-session.js");
   let pipelineMod: typeof import("../../apps/extension/src/asr/pipeline.js");
-  let secondarySubtitleMod: typeof import("../../apps/extension/src/reader/secondary-subtitle.js");
-  let subtitleTabUiMod: typeof import("../../apps/extension/src/reader/subtitle-tab-ui.js");
-  let readerBusMod: typeof import("../../apps/extension/src/reader/reader-bus.js");
+  let secondarySubtitleMod: typeof import("../../apps/extension/src/reader/subtitle/secondary-track.js");
+  let subtitleTabUiMod: typeof import("../../apps/extension/src/reader/subtitle/tab-ui.js");
+  let readerBusMod: typeof import("../../apps/extension/src/reader/event-bus.js");
 
   beforeEach(async () => {
     resetModuleState();
     await loadReaderModules();
     previewSessionMod = await import("../../apps/extension/src/asr/preview-session.js");
     pipelineMod = await import("../../apps/extension/src/asr/pipeline.js");
-    secondarySubtitleMod = await import("../../apps/extension/src/reader/secondary-subtitle.js");
-    subtitleTabUiMod = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
-    readerBusMod = await import("../../apps/extension/src/reader/reader-bus.js");
+    secondarySubtitleMod = await import("../../apps/extension/src/reader/subtitle/secondary-track.js");
+    subtitleTabUiMod = await import("../../apps/extension/src/reader/subtitle/tab-ui.js");
+    readerBusMod = await import("../../apps/extension/src/reader/event-bus.js");
     document.body.innerHTML = "";
     mountReaderSkeleton(ids);
     video = mountPlayerChain();
@@ -769,7 +769,7 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
   });
 
   it("Stage 2 顺序尾分片追加与无变更入队：复用已有 DOM 节点且不改写手动滚动位置", async () => {
-    const { subtitleScrollFollow } = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
+    const { subtitleScrollFollow } = await import("../../apps/extension/src/reader/subtitle/scroll-follow.js");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
 
     const ac = new AbortController();
@@ -891,7 +891,7 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
   });
 
   it("Stage 2 视口上方乱序回填：复用下游节点并同步补偿滚动，单帧稳定不抢控用户滚动", async () => {
-    const { subtitleScrollFollow } = await import("../../apps/extension/src/reader/subtitle-scroll-follow.js");
+    const { subtitleScrollFollow } = await import("../../apps/extension/src/reader/subtitle/scroll-follow.js");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
 
     const rafQueue: FrameRequestCallback[] = [];
@@ -1101,7 +1101,7 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
   });
 
   it("Stage 2 增量 DOM 索引在尾部追加与乱序回填平移后均与真实 DOM 节点一一对应", async () => {
-    const { findSubtitleItem } = await import("@biliscript/reader/reader/subtitle-item-dom");
+    const { findSubtitleItem } = await import("@biliscript/reader/views/subtitle-item-dom");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
 
     const ac = new AbortController();
@@ -1178,7 +1178,7 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
       SUBTITLE_SCROLL_EXIT_LITE_THRESHOLD,
       cancelReadingSubtitleAppend,
       startReadingSubtitleAppendTask
-    } = await import("@biliscript/reader/reader/batched-render");
+    } = await import("@biliscript/reader/views/batched-render");
     const list = subtitleList();
 
     clipState.setSubtitleFetchState("empty");

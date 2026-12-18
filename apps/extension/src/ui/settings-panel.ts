@@ -6,7 +6,7 @@ import { SEARCH_PROVIDERS_STORAGE } from "../search/search-provider-store.js";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { getSettings } from "../core/runtime.js";
 import { normalizeSettingField } from "../core/settings-store.js";
-import { state } from "@biliscript/reader/core/state";
+import { isReaderViewOpen, state } from "@biliscript/reader/state/page-state";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import {
   LIVE_VOICE_FALLBACK_NOTICE_TEXT,
@@ -15,22 +15,22 @@ import {
 import {
   isChatDisplaySliderAvailable,
   watchChatDisplaySettings
-} from "../reader/chat-display-settings.js";
+} from "../reader/chat/display-settings.js";
 import {
   applyReadingViewPresentation,
   hydrateReaderStateFromSettings
 } from "../reader/presentation.js";
 import { hasReaderSettingsOverlayOpen, openReaderSettingsMode, stepBackReaderSettings } from "../reader/settings-mode.js";
-import { registerSettingsMigrationHooks } from "../reader/side-panel-migration.js";
+import { registerSettingsMigrationHooks } from "../reader/window/side-panel-migration.js";
 import { peekAsrSetupResumeToken } from "../reader/setup-resume.js";
-import { ids, isReaderViewOpen } from "@biliscript/reader/reader/state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import {
   activeById,
   getActiveReaderDocument,
   isReaderDetached,
   requestDetachedModeSwitch,
 } from "@biliscript/reader/shared/active-host";
-import { pinOpenerRealmWrappers } from "../reader/detached-window.js";
+import { pinOpenerRealmWrappers } from "../reader/window/detached.js";
 import { setInnerHtmlPreservingOpenerRealm } from "@biliscript/reader/shared/cross-doc";
 import { ensureReaderSettingsStyles, whenReaderSettingsStylesReady } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";

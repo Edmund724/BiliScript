@@ -15,7 +15,7 @@ import {
 import { isExtensionContextInvalidated } from "../shared/runtime-capabilities.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { normalizeShowVideoPageReaderButton } from "@biliscript/core/settings/validators";
-import { state, isReaderViewOpen } from "@biliscript/reader/core/state";
+import { state, isReaderViewOpen } from "@biliscript/reader/state/page-state";
 import {
   getShortcutBinding,
   isEditableKeyboardTarget,

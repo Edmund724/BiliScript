@@ -2,12 +2,12 @@ import { installDesktopReaderWidgets } from "../../apps/extension/src/ui/desktop
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMessages, NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT } from "@biliscript/core/ai/context";
 import { speechTextFromElement } from "../../apps/extension/src/chat/chat-speech.js";
-import { appendChatHistory, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
-import { createChatStreamRenderer } from "../../packages/reader/src/chat/chat-stream-render.js";
-import { createConversationReplay } from "../../packages/reader/src/chat/replay.js";
+import { appendChatHistory, resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
+import { createChatStreamRenderer } from "@biliscript/reader/chat/chat-stream-render";
+import { createConversationReplay } from "@biliscript/reader/chat/replay";
 import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../apps/extension/src/chat/slash-skills.js";
 import { DEFAULT_AI_SYSTEM_PROMPT } from "@biliscript/core/settings/default-prompts";
-import { state } from "../../packages/reader/src/core/state.js";
+import { state } from "@biliscript/reader/state/page-state";
 import {
   createVideoPlayerController,
   registerActiveVideoPlayerController
@@ -18,16 +18,16 @@ import {
   NATIVE_WIDGET_BLOCK_ATTR,
   NATIVE_WIDGET_KIND_ATTR,
   renderMarkdown
-} from "../../packages/reader/src/ui/markdown.js";
+} from "@biliscript/reader/ui/markdown";
 import {
   getActiveNativeWidgetDisposerCountForTests,
   resetNativeWidgetsForTests
-} from "../../packages/reader/src/ui/native-widget-render.js";
+} from "@biliscript/reader/ui/native-widget-render";
 import {
   buildAnkiTsvFilename,
   formatAnkiTsv,
   parseNativeWidgetBlock
-} from "../../packages/reader/src/ui/native-widget-schema.js";
+} from "@biliscript/reader/ui/native-widget-schema";
 import { createDetachedRealm, type DetachedRealm } from "../helpers/detached-realm.js";
 import { resetModuleState } from "../setup.js";
 
@@ -578,9 +578,9 @@ describe("历史无状态回放、/clips 与 /quiz 技能联动、朗读过滤�
 
   it("独立窗口跨 Realm 下创建 DOM、触发跨文档 Anki 导出与主窗视频跳播，卸载后零监听泄漏", async () => {
     realm = createDetachedRealm({ innerHeight: 500 });
-    const activeHost = await import("../../packages/reader/src/shared/active-host.js");
+    const activeHost = await import("@biliscript/reader/shared/active-host");
     (await import("../../apps/extension/src/ui/desktop-widgets.js")).installDesktopReaderWidgets();
-    const lazyNative = await import("../../packages/reader/src/ui/lazy-native-widget.js");
+    const lazyNative = await import("@biliscript/reader/ui/lazy-native-widget");
     const vpc = await import("../../apps/extension/src/reader/video-player-controller.js");
 
     const harness = createFakeVideo(400);

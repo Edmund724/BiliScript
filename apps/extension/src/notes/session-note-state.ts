@@ -1,6 +1,6 @@
 import { buildContextKey } from "@biliscript/core/ai/conversation";
 import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
-import { state } from "@biliscript/reader/core/state";
+import { state } from "@biliscript/reader/state/page-state";
 import {
   parseClipSignature,
   parseContextKey,

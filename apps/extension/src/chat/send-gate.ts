@@ -19,8 +19,8 @@ import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { parseVideoRef } from "@biliscript/core/shared/video-ref";
 import { isPinnedContextStrict } from "./context-load.js";
 import { isPinnedYoutubeCacheEvicted } from "./conversation-store.js";
-import type { ClipState, NoSubtitleReason, SubtitleFetchState } from "@biliscript/reader/core/state";
-import type { ChatNoticeSlot } from "@biliscript/reader/reader/chat-notices";
+import type { ClipState, NoSubtitleReason, SubtitleFetchState } from "@biliscript/reader/state/page-state";
+import type { ChatNoticeSlot } from "@biliscript/reader/views/chat-notices";
 
 interface SubtitleReadiness {
   hasBody: boolean;

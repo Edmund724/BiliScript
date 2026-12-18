@@ -8,7 +8,7 @@ import {
   SILICONFLOW_BILLING_PRICE_LABEL
 } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { SILICONFLOW_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
-import { dismissConfirmDialog } from "../../packages/reader/src/ui/confirm-dialog.js";
+import { dismissConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import type { TestState } from "./reader-test-env.js";
 
 const { gatewayMock, gatewayCoreMock, asrFallbackMock } = vi.hoisted(() => ({
@@ -77,11 +77,11 @@ const SILICONFLOW_V32 = {
 };
 
 let state: TestState;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
-let lazyChat: typeof import("../../apps/extension/src/reader/lazy-chat-tab.js");
+let lazyChat: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
 let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
-let readerBus: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let readerBus: typeof import("../../apps/extension/src/reader/event-bus.js");
 let contentEventBus: typeof import("../../apps/extension/src/shared/content-event-bus.js").contentEventBus;
 
 const ports: FakePort[] = [];
@@ -175,13 +175,13 @@ beforeEach(async () => {
   asrFallbackMock.awaitActiveAsrTranscribe.mockReset();
   asrFallbackMock.awaitActiveAsrTranscribe.mockResolvedValue(undefined);
 
-  state = (await import("../../packages/reader/src/core/state.js")).state as TestState;
+  state = (await import("@biliscript/reader/state/page-state")).state as TestState;
   state.settings.asrAutoFallback = "manual";
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
-  lazyChat = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+  lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
   statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
-  readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+  readerBus = await import("../../apps/extension/src/reader/event-bus.js");
   contentEventBus = (await import("../../apps/extension/src/shared/content-event-bus.js")).contentEventBus;
 
   uiRenderer.ensureUiReady({ forceRecreate: true });

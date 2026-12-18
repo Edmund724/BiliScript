@@ -4,24 +4,24 @@ import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { TestState, ChromeRuntimeStub } from "./reader-test-env.js";
 
 let state: TestState;
-let transitionReaderShell: typeof import("../../packages/reader/src/core/state.js").transitionReaderShell;
+let transitionReaderShell: typeof import("@biliscript/reader/state/page-state").transitionReaderShell;
 let presentation: typeof import("../../apps/extension/src/reader/presentation.js");
 let lifecycle: typeof import("../../apps/extension/src/reader/index.js");
 let initEssentials: typeof import("../../apps/extension/src/reader/init-essentials.js");
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
-let presenter: typeof import("../../apps/extension/src/reader/reader-bus.js");
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
+let presenter: typeof import("../../apps/extension/src/reader/event-bus.js");
 let chromeStub: ChromeRuntimeStub;
 
 async function loadReaderModules() {
   setLocationUrl(READER_MODE_URL);
-  const stateMod = await import("../../packages/reader/src/core/state.js");
+  const stateMod = await import("@biliscript/reader/state/page-state");
   state = stateMod.state as TestState;
   transitionReaderShell = stateMod.transitionReaderShell;
-  presenter = await import("../../apps/extension/src/reader/reader-bus.js");
+  presenter = await import("../../apps/extension/src/reader/event-bus.js");
   presentation = await import("../../apps/extension/src/reader/presentation.js");
   initEssentials = await import("../../apps/extension/src/reader/init-essentials.js");
   lifecycle = await import("../../apps/extension/src/reader/index.js");
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   chromeStub = globalThis.chrome as unknown as ChromeRuntimeStub;
   presenter.registerContentCapabilities({
     async saveSettings(patch) {

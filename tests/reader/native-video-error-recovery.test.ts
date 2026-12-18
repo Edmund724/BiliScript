@@ -2,28 +2,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverviewAnalysis } from "../../apps/extension/src/ai/analysis.js";
 import type { AiProvider, ImagePart } from "@biliscript/core/ai/types";
 import { MISSING_PROVIDER_KEY_MESSAGE } from "@biliscript/core/settings/overview-setup-error";
-import type { ClipState, NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../../packages/reader/src/core/state.js";
+import type { ClipState, NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "@biliscript/reader/state/page-state";
 import { createChatRuntime, type ChatRuntimePort, type CommittedChatTurnInfo } from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import { createSendGate } from "../../apps/extension/src/chat/send-gate.js";
-import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
+import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat/template.js";
 import {
   createNativeVideoStateStore,
   syncNativeVideoToggleBar,
   type NativeVideoStateStore
 } from "../../apps/extension/src/reader/native-video-state.js";
-import { createOverviewCoordinator } from "../../apps/extension/src/reader/overview-coordinator.js";
+import { createOverviewCoordinator } from "../../apps/extension/src/reader/overview/coordinator.js";
 import {
   buildOverviewTabBodyHtml,
   onReadingOverviewClick,
   registerOverviewUiActions,
   syncOverviewNativeVideoBar,
   type OverviewUiActions
-} from "../../apps/extension/src/reader/overview-ui.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+} from "../../apps/extension/src/reader/overview/ui.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";
 const CANONICAL_URL = `https://www.youtube.com/watch?v=${VALID_VIDEO_ID}`;

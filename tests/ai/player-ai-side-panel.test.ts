@@ -31,7 +31,7 @@ afterEach(async () => {
 
 describe("player-ai 浏览器侧边栏同步手势直通（#220-B）", () => {
   it("侧边栏模式下点击播放器快捷按钮零前置异步同步发 side-panel-open-request（quick-action）且不调用 get-settings", async () => {
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     const { syncSidePanelModePreference, setSidePanelOpenForTab } = await import(
       "../../apps/extension/src/shared/side-panel-page-state.js"
     );
@@ -85,7 +85,7 @@ describe("player-ai 浏览器侧边栏同步手势直通（#220-B）", () => {
   });
 
   it("动作模式为 overview 或 note 时同步携带对应 intent", async () => {
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     const { syncSidePanelModePreference } = await import(
       "../../apps/extension/src/shared/side-panel-page-state.js"
     );

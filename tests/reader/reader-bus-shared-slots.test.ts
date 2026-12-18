@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
-type ReaderBus = typeof import("../../apps/extension/src/reader/reader-bus.js");
+type ReaderBus = typeof import("../../apps/extension/src/reader/event-bus.js");
 type Capabilities = Parameters<ReaderBus["registerContentCapabilities"]>[0];
 
 let resident: ReaderBus;
@@ -9,9 +9,9 @@ let lazy: ReaderBus;
 
 beforeEach(async () => {
   resetModuleState();
-  resident = await import("../../apps/extension/src/reader/reader-bus.js");
+  resident = await import("../../apps/extension/src/reader/event-bus.js");
   vi.resetModules();
-  lazy = await import("../../apps/extension/src/reader/reader-bus.js");
+  lazy = await import("../../apps/extension/src/reader/event-bus.js");
 });
 
 function registerCapabilities(target: ReaderBus, overrides: Partial<Capabilities> = {}) {

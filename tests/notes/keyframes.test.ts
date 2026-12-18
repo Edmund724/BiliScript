@@ -15,7 +15,7 @@ import {
   sanitizeKeyframeAlt,
   type NoteKeyframeHistoricalSession
 } from "../../apps/extension/src/notes/keyframes.js";
-import { clearTurnCapturedFrameCache } from "../../packages/reader/src/notes/turn-frame-cache.js";
+import { clearTurnCapturedFrameCache } from "@biliscript/reader/notes/turn-frame-cache";
 
 beforeEach(() => {
   resetModuleState();
@@ -426,12 +426,12 @@ describe("chat-runtime 对话轮内存帧索引与生命周期隔离", () => {
       chatSessionState,
       detachConversationIdentity,
       resetChatSessionStateForTests
-    } = await import("../../packages/reader/src/chat/chat-state.js");
+    } = await import("@biliscript/reader/chat/chat-state");
     const {
       getCapturedFramesForHistoryIndex: getIndexFrames,
       getCapturedFramesForMessage: getMessageFrames,
       getLatestCapturedFrames: getLatestFrames
-    } = await import("../../packages/reader/src/notes/turn-frame-cache.js");
+    } = await import("@biliscript/reader/notes/turn-frame-cache");
     resetChatSessionStateForTests();
 
     const syncSet = vi.fn();
@@ -579,7 +579,7 @@ describe("chat-runtime 对话轮内存帧索引与生命周期隔离", () => {
       bindCapturedFramesToMessage,
       getCapturedFramesForHistoryIndex,
       clearTurnCapturedFrameCache: clearCache
-    } = await import("../../packages/reader/src/notes/turn-frame-cache.js");
+    } = await import("@biliscript/reader/notes/turn-frame-cache");
     clearCache();
 
     expect(MAX_HISTORY_INDEX_FRAME_TURNS).toBe(12);

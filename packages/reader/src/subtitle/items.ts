@@ -1,5 +1,5 @@
-import { state, type State } from "../core/state.js";
-import { getRenderableSubtitleItems } from "../core/reader-transcribing.js";
+import { state, type State } from "../state/page-state.js";
+import { getRenderableSubtitleItems } from "../state/transcribing.js";
 
 export interface ReadingSubtitleItem {
   index: number;

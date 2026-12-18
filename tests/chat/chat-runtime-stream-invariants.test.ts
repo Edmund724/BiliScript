@@ -4,13 +4,13 @@ import type { ChatRuntimePort, ChatPortMessage } from "../../apps/extension/src/
 import { isChatPortMessage } from "../../apps/extension/src/chat/protocol.js";
 import { chatMarkup } from "./chat-markup.js";
 
-vi.mock("../../packages/reader/src/ui/lazy-mermaid.js", () => ({
+vi.mock("@biliscript/reader/ui/lazy-mermaid", () => ({
   hydrateMermaid: vi.fn()
 }));
 
 import { createChatRuntime as rawCreateChatRuntime } from "../../apps/extension/src/chat/chat-runtime.js";
-import { chatSessionState, resetChatSessionStateForTests } from "../../packages/reader/src/chat/chat-state.js";
-import * as md from "../../packages/reader/src/ui/markdown.js";
+import { chatSessionState, resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
+import * as md from "@biliscript/reader/ui/markdown";
 
 const createChatRuntime: typeof rawCreateChatRuntime = ((deps) => {
   const runtime = rawCreateChatRuntime(deps);

@@ -9,17 +9,17 @@ import {
 import {
   buildOverviewTabBodyHtml,
   syncOverviewNativeVideoBar
-} from "../../apps/extension/src/reader/overview-ui.js";
-import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat-template.js";
+} from "../../apps/extension/src/reader/overview/ui.js";
+import { buildChatTabBodyHtml } from "../../apps/extension/src/reader/chat/template.js";
 import { createSendGate } from "../../apps/extension/src/chat/send-gate.js";
 import { createChatRuntime, type ChatRuntimePort, type CommittedChatTurnInfo } from "../../apps/extension/src/chat/chat-runtime.js";
 import {
   chatSessionState,
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
-import type { ClipState } from "../../packages/reader/src/core/state.js";
+} from "@biliscript/reader/chat/chat-state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import type { ClipState } from "@biliscript/reader/state/page-state";
 
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";
 const CANONICAL_URL = `https://www.youtube.com/watch?v=${VALID_VIDEO_ID}`;

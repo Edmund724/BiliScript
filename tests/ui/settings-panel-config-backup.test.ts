@@ -16,7 +16,7 @@ import {
   ConfigBackupImportError,
   type BiliScriptConfigBackupV1
 } from "../../apps/extension/src/core/config-backup.js";
-import { state } from "../../packages/reader/src/core/state.js";
+import { state } from "@biliscript/reader/state/page-state";
 import { DEFAULT_NOTE_TEMPLATE } from "@biliscript/core/notes/template-defaults";
 import { LIVE_PROVIDER_KEYS_STORAGE, LIVE_PROVIDERS_STORAGE } from "../../apps/extension/src/live/live-provider-store.js";
 import {

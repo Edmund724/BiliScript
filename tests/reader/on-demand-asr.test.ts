@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clipState, state } from "../../packages/reader/src/core/state.js";
+import { clipState, state } from "@biliscript/reader/state/page-state";
 import {
   ensureOnDemandAsrSubtitle,
   runWithOnDemandAsr

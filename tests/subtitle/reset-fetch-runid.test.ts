@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi, type MockedObject } from "vitest"
 import { resetModuleState } from "../setup.js";
 import { installChromeHost } from "../helpers/chrome-host.js";
 
-vi.mock("../../apps/extension/src/reader/reader-bus.js", () => ({
+vi.mock("../../apps/extension/src/reader/event-bus.js", () => ({
   subscribeSubtitleRefresh: vi.fn(),
   notifyReaderPresenter: vi.fn()
 }));
@@ -55,8 +55,8 @@ function createPending<T = void>() {
 
 let fetcher: typeof import("../../apps/extension/src/subtitle/fetcher.js");
 let cache: typeof import("../../apps/extension/src/subtitle/cache.js");
-let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
-let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
+let state: (typeof import("@biliscript/reader/state/page-state"))["state"];
+let clipState: (typeof import("@biliscript/reader/state/page-state"))["clipState"];
 let gateway: MockedObject<typeof import("../../apps/extension/src/bilibili/gateway.js")>;
 let uiStatus: MockedObject<typeof import("../../apps/extension/src/core/ui-status.js")>;
 let core: MockedObject<typeof import("../../apps/extension/src/subtitle/core.js")>;
@@ -65,7 +65,7 @@ async function importEpoch() {
   cache = await import("../../apps/extension/src/subtitle/cache.js");
   cache.setSubtitleCacheWriteInterceptorForTests(null);
   fetcher = await import("../../apps/extension/src/subtitle/fetcher.js");
-  const stateModule = await import("../../packages/reader/src/core/state.js");
+  const stateModule = await import("@biliscript/reader/state/page-state");
   state = stateModule.state;
   clipState = stateModule.clipState;
   gateway = vi.mocked(await import("../../apps/extension/src/bilibili/gateway.js"));
@@ -114,7 +114,7 @@ describe("事务级 runId 自检（commit.acceptSubtitle / commitNoSubtitle）",
     expect(state.clip.subtitleBody).toEqual([]);
     expect(state.clip.subtitleFetchState).toBe("idle");
     expect(core.refreshHotComments).not.toHaveBeenCalled();
-    const { notifyReaderPresenter } = await import("../../apps/extension/src/reader/reader-bus.js");
+    const { notifyReaderPresenter } = await import("../../apps/extension/src/reader/event-bus.js");
     expect(notifyReaderPresenter).not.toHaveBeenCalled();
   });
 

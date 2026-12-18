@@ -34,7 +34,7 @@ const TRACK = {
 
 let body: typeof import("../../apps/extension/src/subtitle/body.js");
 let cache: MockedObject<typeof import("../../apps/extension/src/subtitle/cache.js")>;
-let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
+let state: (typeof import("@biliscript/reader/state/page-state"))["state"];
 let transport: ReturnType<typeof vi.fn<JsonTransport>>;
 
 function makeExit() {
@@ -78,7 +78,7 @@ beforeEach(async () => {
   resetModuleState();
   body = await import("../../apps/extension/src/subtitle/body.js");
   cache = vi.mocked(await import("../../apps/extension/src/subtitle/cache.js"));
-  state = (await import("../../packages/reader/src/core/state.js")).state;
+  state = (await import("@biliscript/reader/state/page-state")).state;
   transport = vi.fn<JsonTransport>();
 
   cache.loadSubtitleFromCache.mockReset().mockResolvedValue(null);

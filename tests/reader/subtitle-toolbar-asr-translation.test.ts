@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { SubtitleTrack } from "../../apps/extension/src/bilibili/gateway.js";
-import type { BilingualPickerView } from "../../apps/extension/src/reader/secondary-subtitle.js";
-import type { SubtitleToolbarFacts } from "../../apps/extension/src/reader/subtitle-tab-ui.js";
+import type { BilingualPickerView } from "../../apps/extension/src/reader/subtitle/secondary-track.js";
+import type { SubtitleToolbarFacts } from "../../apps/extension/src/reader/subtitle/tab-ui.js";
 import { LIVE_INTERPRET_TARGET_LANG_OPTIONS } from "@biliscript/core/settings/interpret-subtitle-preferences";
 
 const READER_MODE_URL = "https://www.bilibili.com/video/BV1test000000/?biliscript_reader=1";
@@ -16,10 +16,10 @@ const ASR_TRACK: SubtitleTrack = {
   source: "asr"
 };
 
-let tabUi: typeof import("../../apps/extension/src/reader/subtitle-tab-ui.js");
-let toolbar: import("../../apps/extension/src/reader/subtitle-tab-ui.js").SubtitleToolbar;
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
-let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
+let tabUi: typeof import("../../apps/extension/src/reader/subtitle/tab-ui.js");
+let toolbar: import("../../apps/extension/src/reader/subtitle/tab-ui.js").SubtitleToolbar;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
+let state: (typeof import("@biliscript/reader/state/page-state"))["state"];
 
 function translationPicker(overrides: Partial<BilingualPickerView> = {}): BilingualPickerView {
   return {
@@ -128,10 +128,10 @@ beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
   location.href = READER_MODE_URL;
-  tabUi = await import("../../apps/extension/src/reader/subtitle-tab-ui.js");
+  tabUi = await import("../../apps/extension/src/reader/subtitle/tab-ui.js");
   toolbar = tabUi.createSubtitleToolbar();
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
-  state = (await import("../../packages/reader/src/core/state.js")).state;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
+  state = (await import("@biliscript/reader/state/page-state")).state;
   state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true });
   mountAnchor();
 });

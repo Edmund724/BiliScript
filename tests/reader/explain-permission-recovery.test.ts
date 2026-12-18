@@ -103,10 +103,10 @@ function readSource(relativePath: string): string {
 
 let state: TestState;
 let reader: typeof import("../../apps/extension/src/reader/index.js");
-let ids: typeof import("../../packages/reader/src/reader/state.js").ids;
+let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let uiRenderer: typeof import("../../apps/extension/src/ui/ui-renderer.js");
 let settingsMode: typeof import("../../apps/extension/src/reader/settings-mode.js");
-let activeHost: typeof import("../../packages/reader/src/shared/active-host.js");
+let activeHost: typeof import("@biliscript/reader/shared/active-host");
 
 let rafPending: Map<number, (time: number) => void>;
 let rafNextId: number;
@@ -142,13 +142,13 @@ function flushAnimationFrames(maxRounds = 30) {
 
 async function loadModules() {
   setLocationUrl(READER_MODE_URL);
-  const stateModule = await import("../../packages/reader/src/core/state.js");
+  const stateModule = await import("@biliscript/reader/state/page-state");
   state = stateModule.state as TestState;
   reader = await import("../../apps/extension/src/reader/index.js");
-  ids = (await import("../../packages/reader/src/reader/state.js")).ids;
+  ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
   uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   settingsMode = await import("../../apps/extension/src/reader/settings-mode.js");
-  activeHost = await import("../../packages/reader/src/shared/active-host.js");
+  activeHost = await import("@biliscript/reader/shared/active-host");
 }
 
 function explainCard(): HTMLElement {

@@ -43,7 +43,7 @@ function createTempWorkspace({
   );
 
   if (includeAndroid) {
-    fs.mkdirSync(path.resolve(dir, "apps", "android", "android", "app"), { recursive: true });
+    fs.mkdirSync(path.resolve(dir, "apps", "android", "native", "app"), { recursive: true });
     fs.writeFileSync(
       path.resolve(dir, "apps", "android", "package.json"),
       JSON.stringify({ name: "@biliscript/android", version: androidPkgVersion, private: true }),
@@ -61,7 +61,7 @@ function createTempWorkspace({
       "}"
     ].join("\n");
     fs.writeFileSync(
-      path.resolve(dir, "apps", "android", "android", "app", "build.gradle.kts"),
+      path.resolve(dir, "apps", "android", "native", "app", "build.gradle.kts"),
       gradleBody ?? defaultGradle,
       "utf8"
     );

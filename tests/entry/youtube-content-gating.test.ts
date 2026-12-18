@@ -133,7 +133,7 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
     setCrossOriginLocation(YT_WATCH_URL);
     stubYoutubeRuntime();
 
-    const { state } = await import("../../packages/reader/src/core/state.js");
+    const { state } = await import("@biliscript/reader/state/page-state");
     await import("../../apps/extension/src/entry/content.js");
     await vi.waitFor(() => {
       expect(mocks.loadScriptButton).toHaveBeenCalledTimes(1);
@@ -147,7 +147,7 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
 
   it("Agent Bridge 快照在 YouTube 与 B 站下均按需懒加载返回快照", async () => {
     setCrossOriginLocation(YT_WATCH_URL);
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     const { dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
 
     clipState.setSite("youtube");
@@ -177,7 +177,7 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
 
   it("YouTube SPA 离开 watch 页至首页时关闭阅读面板并调用 resetClipState() 清理状态", async () => {
     setCrossOriginLocation(YT_WATCH_URL);
-    const { clipState, transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { clipState, transitionReaderShell } = await import("@biliscript/reader/state/page-state");
     const { bindUrlChangeHandler } = await import("../../apps/extension/src/entry/message-handler.js");
 
     clipState.setSite("youtube");
@@ -198,7 +198,7 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
   it("停留在 B 站番剧 ss 路由页内切集时，url-watcher 观测到分集签名变化并触发换片重置", async () => {
     setCrossOriginLocation("https://www.bilibili.com/bangumi/play/ss28281");
     document.body.innerHTML = `<div class="ep-item on"><a href="/bangumi/play/ep229832" data-cid="101">第1集</a></div>`;
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     const { bindUrlChangeHandler } = await import("../../apps/extension/src/entry/message-handler.js");
     clipState.setSite("bilibili");
     clipState.setContentKind("bangumi");
@@ -215,7 +215,7 @@ describe("YouTube 内容脚本启动门控与 Agent 桥接懒加载", () => {
 
   it("课程列表晚挂载后切换 active 项，离开课程后列表变化不再换片", async () => {
     setCrossOriginLocation("https://www.bilibili.com/cheese/play/ss42");
-    const { clipState } = await import("../../packages/reader/src/core/state.js");
+    const { clipState } = await import("@biliscript/reader/state/page-state");
     const { bindUrlChangeHandler, dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
     clipState.setCurrentClipSignature("cheese|ss|42|1|101");
     bindUrlChangeHandler();

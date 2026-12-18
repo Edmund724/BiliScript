@@ -3,17 +3,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { normalizeConversations } from "@biliscript/core/ai/conversation";
-import { renderMarkdown } from "../../packages/reader/src/ui/markdown.js";
+import { renderMarkdown } from "@biliscript/reader/ui/markdown";
 import type { CreateChatRuntimeDeps } from "../../apps/extension/src/chat/chat-runtime.js";
 
 let createChatRuntime: typeof import("../../apps/extension/src/chat/chat-runtime.js").createChatRuntime;
-let chatSessionState: typeof import("../../packages/reader/src/chat/chat-state.js").chatSessionState;
-let resetChatSessionStateForTests: typeof import("../../packages/reader/src/chat/chat-state.js").resetChatSessionStateForTests;
-let applyContextToMain: typeof import("../../packages/reader/src/chat/chat-state.js").applyContextToMain;
-let applyConversationIdentity: typeof import("../../packages/reader/src/chat/chat-state.js").applyConversationIdentity;
-let appendChatHistory: typeof import("../../packages/reader/src/chat/chat-state.js").appendChatHistory;
-let createConversationReplay: typeof import("../../packages/reader/src/chat/replay.js").createConversationReplay;
-let createChatStreamRenderer: typeof import("../../packages/reader/src/chat/chat-stream-render.js").createChatStreamRenderer;
+let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
+let resetChatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").resetChatSessionStateForTests;
+let applyContextToMain: typeof import("@biliscript/reader/chat/chat-state").applyContextToMain;
+let applyConversationIdentity: typeof import("@biliscript/reader/chat/chat-state").applyConversationIdentity;
+let appendChatHistory: typeof import("@biliscript/reader/chat/chat-state").appendChatHistory;
+let createConversationReplay: typeof import("@biliscript/reader/chat/replay").createConversationReplay;
+let createChatStreamRenderer: typeof import("@biliscript/reader/chat/chat-stream-render").createChatStreamRenderer;
 
 function makeRuntimeDeps(): CreateChatRuntimeDeps & {
   messages: HTMLElement;
@@ -75,9 +75,9 @@ async function flushTurn(): Promise<void> {
 beforeEach(async () => {
   resetModuleState();
   ({ createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js"));
-  ({ chatSessionState, resetChatSessionStateForTests, appendChatHistory, applyContextToMain, applyConversationIdentity } = await import("../../packages/reader/src/chat/chat-state.js"));
-  ({ createConversationReplay } = await import("../../packages/reader/src/chat/replay.js"));
-  ({ createChatStreamRenderer } = await import("../../packages/reader/src/chat/chat-stream-render.js"));
+  ({ chatSessionState, resetChatSessionStateForTests, appendChatHistory, applyContextToMain, applyConversationIdentity } = await import("@biliscript/reader/chat/chat-state"));
+  ({ createConversationReplay } = await import("@biliscript/reader/chat/replay"));
+  ({ createChatStreamRenderer } = await import("@biliscript/reader/chat/chat-stream-render"));
   resetChatSessionStateForTests();
 });
 

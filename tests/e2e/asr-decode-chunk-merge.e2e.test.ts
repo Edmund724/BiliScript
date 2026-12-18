@@ -6,9 +6,8 @@ import type { WavChunk } from "@biliscript/core/asr/vad-pipeline";
 import type { AsrChunkRecord, OffscreenChunkHost } from "../../apps/extension/src/asr/offscreen-bridge.page.js";
 import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 
-const ASR_FIXTURE_DIR = join(process.cwd(), "tests", "asr", "fixtures");
 const BILI_FIXTURE_DIR = join(process.cwd(), "tests", "fixtures", "bilibili");
-const PLATFORM_FIXTURE_DIR = join(process.cwd(), "tests", "fixtures", "asr");
+const ASR_FIXTURE_DIR = join(process.cwd(), "tests", "fixtures", "asr");
 const ARTIFACT_DIR = join(process.cwd(), ".scratch", "tickets", "test-suite-trim", "artifacts");
 
 const SMALL_FMP4 = new Uint8Array(readFileSync(join(ASR_FIXTURE_DIR, "fmp4-audio-sample.bin")));
@@ -21,8 +20,8 @@ const PLAYURL_HTML5 = JSON.parse(
   readFileSync(join(BILI_FIXTURE_DIR, "bv1q9he6seyx-playurl-html5-no-dash.json"), "utf8")
 );
 
-const SF_401 = JSON.parse(readFileSync(join(PLATFORM_FIXTURE_DIR, "siliconflow-transcriptions-401.json"), "utf8"));
-const SF_404 = JSON.parse(readFileSync(join(PLATFORM_FIXTURE_DIR, "siliconflow-unknown-route-404.json"), "utf8"));
+const SF_401 = JSON.parse(readFileSync(join(ASR_FIXTURE_DIR, "siliconflow-transcriptions-401.json"), "utf8"));
+const SF_404 = JSON.parse(readFileSync(join(ASR_FIXTURE_DIR, "siliconflow-unknown-route-404.json"), "utf8"));
 
 const WALKTHROUGH_CHUNK_SECONDS = 45;
 
@@ -678,7 +677,7 @@ describe("⑤ 走查工件（重跑逐字节一致，末尾与真实产物对账
       [
         "# ASR 解码→切片→合并走查工件（由 tests/e2e/asr-decode-chunk-merge.e2e.test.ts 生成）",
         "",
-        "## ① 真 fMP4 → 真 ADTS（tests/asr/fixtures/fmp4-1mb.bin，1,048,576 字节）",
+        "## ① 真 fMP4 → 真 ADTS（tests/fixtures/asr/fmp4-1mb.bin，1,048,576 字节）",
         `- 容器：顶层 moof ${container.moofCount} 个，trun 逐 sample size ${container.allSizes.length} 条`,
         `- 提取器 frameCount：${layout.frames}；段数：${layout.segments.length}；每段帧数：${layout.framesPerSegment.join(" / ")}`,
         `- 每段负载字节：${parsedSegments.map((parsed) => parsed.payloadBytes).join(" / ")}`,

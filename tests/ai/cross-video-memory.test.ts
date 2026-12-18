@@ -32,7 +32,7 @@ import type {
   SubtitlePageRecord
 } from "../../apps/extension/src/subtitle/idb-store.js";
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
-import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "../../packages/reader/src/shared/site.js";
+import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "@biliscript/reader/shared/site";
 import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
 
 function makePageRecord(

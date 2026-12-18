@@ -86,8 +86,8 @@ const CC_EN_TRACK = {
 };
 
 let idbStore: SubtitleIdbStore;
-let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
-let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
+let state: (typeof import("@biliscript/reader/state/page-state"))["state"];
+let clipState: (typeof import("@biliscript/reader/state/page-state"))["clipState"];
 let buildTranslationSignature: (typeof import("../../apps/extension/src/subtitle/cache.js"))["buildTranslationSignature"];
 let configureSubtitleCacheStoreForTests: (typeof import("../../apps/extension/src/subtitle/cache.js"))["configureSubtitleCacheStoreForTests"];
 let loadTranslatedSubtitleTrack: (typeof import("../../apps/extension/src/subtitle/cache.js"))["loadTranslatedSubtitleTrack"];
@@ -112,7 +112,7 @@ function seedClip(options?: { bvid?: string; cid?: string; body?: SubtitleBodyIt
 
 beforeEach(async () => {
   resetModuleState();
-  const stateMod = await import("../../packages/reader/src/core/state.js");
+  const stateMod = await import("@biliscript/reader/state/page-state");
   const cacheMod = await import("../../apps/extension/src/subtitle/cache.js");
   const idbStoreMod = await import("../../apps/extension/src/subtitle/idb-store.js");
   const asrMod = await import("../../apps/extension/src/subtitle/asr-translation.js");

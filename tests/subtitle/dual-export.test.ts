@@ -13,8 +13,8 @@ const SECONDARY_MERGED = [{ from: 0, to: 30, content: "English merged" }];
 const OFF_TXT = "0:00 第一句话\n0:10 第二句话";
 const OFF_SRT = "1\n00:00:00,000 --> 00:00:10,000\n第一句话\n\n2\n00:00:10,000 --> 00:00:30,000\n第二句话";
 
-let state: (typeof import("../../packages/reader/src/core/state.js"))["state"];
-let clipState: (typeof import("../../packages/reader/src/core/state.js"))["clipState"];
+let state: (typeof import("@biliscript/reader/state/page-state"))["state"];
+let clipState: (typeof import("@biliscript/reader/state/page-state"))["clipState"];
 let core: typeof import("../../apps/extension/src/subtitle/core.js");
 
 function seed(main: typeof MAIN, secondary: typeof SECONDARY_MERGED | null, bilingual: boolean) {
@@ -31,7 +31,7 @@ function seed(main: typeof MAIN, secondary: typeof SECONDARY_MERGED | null, bili
 }
 
 async function bootstrap() {
-  const stateModule = await import("../../packages/reader/src/core/state.js");
+  const stateModule = await import("@biliscript/reader/state/page-state");
   state = stateModule.state;
   clipState = stateModule.clipState;
   core = await import("../../apps/extension/src/subtitle/core.js");
@@ -116,7 +116,7 @@ describe("显式单/双语字幕下载格式与复制字幕行为", () => {
     notices = [];
     clipboardText = "";
 
-    const readerBus = await import("../../apps/extension/src/reader/reader-bus.js");
+    const readerBus = await import("../../apps/extension/src/reader/event-bus.js");
     unsubscribeNotice = readerBus.subscribeReaderPresenter((event) => {
       if (event.kind === "notice" && typeof event.text === "string") {
         notices.push(event.text);
@@ -214,7 +214,7 @@ describe("显式单/双语字幕下载格式与复制字幕行为", () => {
     expect(await runDownload("txt")).toBe(true);
     await vi.waitFor(() => expect(blobTexts).toHaveLength(3));
 
-    const { buildSrt, buildVtt, buildTxt } = await import("../../packages/reader/src/notes/render.js");
+    const { buildSrt, buildVtt, buildTxt } = await import("@biliscript/reader/notes/render");
     expect(state.clip.subtitleBody.length).toBeLessThan(RAW_MANUAL.length);
     expect(blobTexts[0]).toBe(buildSrt(RAW_MANUAL, undefined, activeSettings));
     expect(blobTexts[0]).not.toContain("English merged");

@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeReaderSettingsMode, openReaderSettingsMode } from "../../apps/extension/src/reader/settings-mode.js";
-import { resetActiveReaderHost, setActiveReaderHost } from "../../packages/reader/src/shared/active-host.js";
+import { resetActiveReaderHost, setActiveReaderHost } from "@biliscript/reader/shared/active-host";
 import {
   createCollapsibleController,
   setCollapsibleInert,
   type CollapsiblePhase
-} from "../../packages/reader/src/ui/collapsible-motion.js";
+} from "@biliscript/reader/ui/collapsible-motion";
 import { bindSettingsCollapsibles } from "../../apps/extension/src/ui/settings/collapsibles.js";
 import { collectElements } from "../../apps/extension/src/ui/settings/elements.js";
 import { buildSettingsHtml } from "../../apps/extension/src/ui/settings-panel-html.js";

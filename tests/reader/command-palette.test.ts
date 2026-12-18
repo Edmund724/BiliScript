@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { state, clipState, transitionReaderShell } from "../../packages/reader/src/core/state.js";
+import { state, clipState, transitionReaderShell } from "@biliscript/reader/state/page-state";
 import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
+} from "@biliscript/reader/chat/chat-state";
 import {
   captureLiveClipSignature,
   clearSessionNoteRecords,
@@ -21,7 +21,7 @@ import {
   resolveCommandPaletteItems,
   scoreFuzzyMatch
 } from "../../apps/extension/src/reader/command-palette.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 
 const mockJump = vi.fn((..._args: unknown[]) => {});
 const mockActivateTab = vi.fn(async (..._args: unknown[]) => {});
@@ -34,7 +34,7 @@ const mockStartNewChatConversation = vi.fn(async () => {});
 const mockOpenChatHistoryPopover = vi.fn(async () => {});
 const mockStartChatScreenshot = vi.fn(async () => {});
 
-vi.mock("../../apps/extension/src/reader/lazy-chat-tab.js", () => ({
+vi.mock("../../apps/extension/src/reader/chat/lazy-tab.js", () => ({
   isReaderChatTabLoaded: () => false,
   ensureReaderChatTab: vi.fn(async () => ({
     runVideoNotePrompt: mockRunVideoNotePrompt,
@@ -52,8 +52,8 @@ vi.mock("../../apps/extension/src/reader/script-tab-activation.js", () => ({
   activateScriptTab: (...args: unknown[]) => mockActivateTab(...args)
 }));
 
-vi.mock("../../apps/extension/src/reader/reader-bus.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/reader-bus.js")>();
+vi.mock("../../apps/extension/src/reader/event-bus.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/reader/event-bus.js")>();
   return {
     ...actual,
     requestUiCommand: (...args: unknown[]) => mockUiCommand(...args)

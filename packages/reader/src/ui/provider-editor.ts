@@ -3,8 +3,8 @@ import { activeById } from "../shared/active-host.js";
 import { isElementNode } from "../shared/cross-doc.js";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 
-import { ids } from "../reader/state.js";
-import { hasReaderSettingsDropdownOpen } from "../reader/settings-dropdown-open.js";
+import { ids } from "../shared/dom-ids.js";
+import { hasReaderSettingsDropdownOpen } from "../views/settings-dropdown-open.js";
 
 import { isConfirmDialogOpen } from "./confirm-dialog.js";
 import { initCustomSelect } from "./custom-select.js";

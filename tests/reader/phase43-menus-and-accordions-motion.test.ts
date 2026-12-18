@@ -2,32 +2,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_SLASH_SKILLS } from "../../apps/extension/src/chat/slash-skills.js";
 import type { AtMentionItem } from "../../apps/extension/src/chat/at-mentions.js";
-import { createUserMessageEditController } from "../../packages/reader/src/chat/user-message-edit.js";
+import { createUserMessageEditController } from "@biliscript/reader/chat/user-message-edit";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
-} from "../../packages/reader/src/chat/chat-state.js";
-import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat-at-mentions-ui.js";
-import { createChatMcpMenu } from "../../apps/extension/src/reader/chat-mcp-menu.js";
-import { createChatNoteBar } from "../../apps/extension/src/reader/chat-note-bar.js";
-import { createChatSlashSkillsUi } from "../../apps/extension/src/reader/chat-slash-skills-ui.js";
+} from "@biliscript/reader/chat/chat-state";
+import { createChatAtMentionsUi } from "../../apps/extension/src/reader/chat/at-mentions-ui.js";
+import { createChatMcpMenu } from "../../apps/extension/src/reader/chat/mcp-menu.js";
+import { createChatNoteBar } from "../../apps/extension/src/reader/chat/note-bar.js";
+import { createChatSlashSkillsUi } from "../../apps/extension/src/reader/chat/slash-skills-ui.js";
 import {
   bindReadingExplainEvents,
   buildExplainCardHostHtml,
   buildExplainPopHtml,
   unbindReadingExplainEvents
 } from "../../apps/extension/src/reader/explain-pop-ui.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
+import { ids } from "@biliscript/reader/shared/dom-ids";
 import {
   resetActiveReaderHost,
   setActiveReaderHost
-} from "../../packages/reader/src/shared/active-host.js";
+} from "@biliscript/reader/shared/active-host";
 import {
   SUGGESTION_GLIDE_INDICATOR_CLASS,
   SUGGESTION_HEIGHT_DURATION_MS,
   SUGGESTION_HEIGHT_EASING
-} from "../../packages/reader/src/ui/suggestion-menu-motion.js";
-import { TRIGGER_ENTER_EASING } from "../../packages/reader/src/ui/trigger-motion.js";
+} from "@biliscript/reader/ui/suggestion-menu-motion";
+import { TRIGGER_ENTER_EASING } from "@biliscript/reader/ui/trigger-motion";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 import { resetModuleState } from "../setup.js";
 import type { AgentBridgeHostClient } from "../../apps/extension/src/agent-bridge/host-client.js";

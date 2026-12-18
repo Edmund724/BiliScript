@@ -280,11 +280,11 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     );
 
     const { state, clipState, transitionReaderShell } = await import(
-      "../../packages/reader/src/core/state.js"
+      "@biliscript/reader/state/page-state"
     );
     const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     const { registerReaderPorts, notifyReaderPresenter, requestSubtitleRefresh } = await import(
-      "../../apps/extension/src/reader/reader-bus.js"
+      "../../apps/extension/src/reader/event-bus.js"
     );
     const { seekReadingTarget, syncReadingViewPlayback } = await import(
       "../../apps/extension/src/reader/sync.js"
@@ -449,10 +449,10 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       }
     );
 
-    const { state, transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { state, transitionReaderShell } = await import("@biliscript/reader/state/page-state");
     const { contentEventBus } = await import("../../apps/extension/src/shared/content-event-bus.js");
     const { registerReaderPorts, requestSubtitleRefresh } = await import(
-      "../../apps/extension/src/reader/reader-bus.js"
+      "../../apps/extension/src/reader/event-bus.js"
     );
     registerReaderPorts({
       noteManualReaderInteraction: vi.fn(),
@@ -535,8 +535,8 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       return { ok: true };
     };
     const { startSidePanelRuntime } = await import("../../apps/extension/src/side-panel/side-panel-runtime.js");
-    const { registerSubtitleSessionBoundaryHooks, state } = await import("../../packages/reader/src/core/state.js");
-    const { chatSessionState } = await import("../../packages/reader/src/chat/chat-state.js");
+    const { registerSubtitleSessionBoundaryHooks, state } = await import("@biliscript/reader/state/page-state");
+    const { chatSessionState } = await import("@biliscript/reader/chat/chat-state");
     const runtime = await startSidePanelRuntime({
       host: mockHost.host,
       sendTabMessage,
@@ -547,7 +547,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
         (await import("../../apps/extension/src/ui/ui-renderer.js")).ensureUiReady({ forceRecreate: true });
       }
     });
-    const { ensureReaderChatTab } = await import("../../apps/extension/src/reader/lazy-chat-tab.js");
+    const { ensureReaderChatTab } = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
     const chat = await ensureReaderChatTab();
     await chat.ensureChatTabActivated();
     const unregister = registerSubtitleSessionBoundaryHooks({ flush: () => flush(gate) });
@@ -613,7 +613,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       }
     });
 
-    const bridgeMod = await import("../../apps/extension/src/reader/side-panel-tab-bridge.js");
+    const bridgeMod = await import("../../apps/extension/src/reader/window/side-panel-tab-bridge.js");
     const { bindRuntimeEvents } = await import(
       "../../apps/extension/src/entry/message-handler.js"
     );
@@ -648,8 +648,8 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     const uiCommands: Array<unknown[]> = [];
     const focusSpy = vi.fn();
 
-    const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
-    const { subscribeUiCommand } = await import("../../apps/extension/src/reader/reader-bus.js");
+    const { transitionReaderShell } = await import("@biliscript/reader/state/page-state");
+    const { subscribeUiCommand } = await import("../../apps/extension/src/reader/event-bus.js");
     subscribeUiCommand((...args) => {
       uiCommands.push(args);
     });
@@ -767,7 +767,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       }
     );
 
-    const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { transitionReaderShell } = await import("@biliscript/reader/state/page-state");
     const { startSidePanelRuntime } = await import(
       "../../apps/extension/src/side-panel/side-panel-runtime.js"
     );
@@ -895,7 +895,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       }
     );
 
-    const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { transitionReaderShell } = await import("@biliscript/reader/state/page-state");
     const { contentEventBus } = await import("../../apps/extension/src/shared/content-event-bus.js");
     const { desktopPlayer } = await import("../../apps/extension/src/reader/sync.js");
     const { startSidePanelRuntime } = await import(
@@ -986,7 +986,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       }
     );
 
-    const { state, transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { state, transitionReaderShell } = await import("@biliscript/reader/state/page-state");
     const { startSidePanelRuntime } = await import(
       "../../apps/extension/src/side-panel/side-panel-runtime.js"
     );
@@ -1036,7 +1036,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     const { registerSidePanelBridgeRuntime } = await import(
       "../../apps/extension/src/shared/side-panel-runtime-hooks.js"
     );
-    const { state, clipState } = await import("../../packages/reader/src/core/state.js");
+    const { state, clipState } = await import("@biliscript/reader/state/page-state");
     const { runOnDemandAsr } = await import("../../apps/extension/src/asr/asr-trigger.js");
 
     clipState.setSite("youtube");
@@ -1228,7 +1228,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     );
 
     const { state, clipState, transitionReaderShell } = await import(
-      "../../packages/reader/src/core/state.js"
+      "@biliscript/reader/state/page-state"
     );
     const { startSidePanelRuntime } = await import(
       "../../apps/extension/src/side-panel/side-panel-runtime.js"

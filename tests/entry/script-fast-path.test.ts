@@ -5,7 +5,7 @@ import { resetModuleState, setLocationUrl, NORMAL_PAGE_URL, READER_MODE_URL } fr
 const mocks = vi.hoisted(() => ({
   loadScriptButton: vi.fn(() => Promise.resolve({})),
   enterReaderMode: vi.fn(async () => {
-    const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+    const { transitionReaderShell } = await import("@biliscript/reader/state/page-state");
     transitionReaderShell("open");
   })
 }));
@@ -230,8 +230,8 @@ describe("无 URL 参数同步页面的刷新恢复", () => {
     options: { invokePersist?: boolean } = {}
   ) {
     if (options.invokePersist) {
-      const { getReaderShellState } = await import("../../packages/reader/src/core/state.js");
-      const { persistReaderReloadRestoreState } = await import("../../apps/extension/src/reader/page-state.js");
+      const { getReaderShellState } = await import("@biliscript/reader/state/page-state");
+      const { persistReaderReloadRestoreState } = await import("../../apps/extension/src/reader/page-guard.js");
       const shellState = getReaderShellState();
       persistReaderReloadRestoreState(shellState === "open" || shellState === "entering");
     }
@@ -279,7 +279,7 @@ describe("无 URL 参数同步页面的刷新恢复", () => {
     const tracker = trackPageHideListeners();
     try {
       await bootContent(beforeUrl);
-      const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+      const { transitionReaderShell } = await import("@biliscript/reader/state/page-state");
       transitionReaderShell("open");
 
       await simulateReloadBoundary(tracker, afterUrl, { invokePersist: true });
@@ -302,7 +302,7 @@ describe("无 URL 参数同步页面的刷新恢复", () => {
     const tracker = trackPageHideListeners();
     try {
       await bootContent(WATCHLATER_URL);
-      const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+      const { transitionReaderShell } = await import("@biliscript/reader/state/page-state");
       transitionReaderShell("open");
       transitionReaderShell("closed");
 
@@ -321,7 +321,7 @@ describe("无 URL 参数同步页面的刷新恢复", () => {
     const tracker = trackPageHideListeners();
     try {
       await bootContent(WATCHLATER_URL);
-      const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+      const { transitionReaderShell } = await import("@biliscript/reader/state/page-state");
       transitionReaderShell("open");
 
       await simulateReloadBoundary(tracker, WATCHLATER_URL, { invokePersist: true });
@@ -344,7 +344,7 @@ describe("无 URL 参数同步页面的刷新恢复", () => {
     const tracker = trackPageHideListeners();
     try {
       await bootContent(WATCHLATER_URL);
-      const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+      const { transitionReaderShell } = await import("@biliscript/reader/state/page-state");
       transitionReaderShell("open");
 
       await simulateReloadBoundary(tracker, WATCHLATER_URL, { invokePersist: true });
@@ -362,7 +362,7 @@ describe("无 URL 参数同步页面的刷新恢复", () => {
     const tracker = trackPageHideListeners();
     try {
       await bootContent(WATCHLATER_URL);
-      const { transitionReaderShell } = await import("../../packages/reader/src/core/state.js");
+      const { transitionReaderShell } = await import("@biliscript/reader/state/page-state");
       transitionReaderShell("open");
 
       await simulateReloadBoundary(tracker, WATCHLATER_URL, { invokePersist: true });

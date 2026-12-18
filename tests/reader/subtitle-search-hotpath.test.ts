@@ -1,10 +1,10 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
-import type { SubtitleBodyItem } from "../../packages/reader/src/core/state.js";
-import { state } from "../../packages/reader/src/core/state.js";
-import { ids } from "../../packages/reader/src/reader/state.js";
-import { createSubtitleSearch } from "../../apps/extension/src/reader/subtitle-search.js";
-import { indexSubtitleItems } from "../../packages/reader/src/reader/subtitle-item-dom.js";
+import type { SubtitleBodyItem } from "@biliscript/reader/state/page-state";
+import { state } from "@biliscript/reader/state/page-state";
+import { ids } from "@biliscript/reader/shared/dom-ids";
+import { createSubtitleSearch } from "../../apps/extension/src/reader/subtitle/search.js";
+import { indexSubtitleItems } from "@biliscript/reader/views/subtitle-item-dom";
 
 const TOTAL_ITEMS = 100;
 const KEYWORD = "目标词";
