@@ -22,6 +22,7 @@ import {
 } from "../../apps/extension/src/core/host-permissions.js";
 import { formatAsrFailureDetail } from "@biliscript/core/settings/asr-failure-notice";
 import { createCloudAsrTranscriber } from "@biliscript/core/asr/cloud-dispatch";
+import { runAsrPortSession } from "../../apps/extension/src/asr/port-session.js";
 import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import {
   SILICONFLOW_ASR_PRESET_ID,
@@ -256,6 +257,103 @@ describe("resolveAsrProvider 配置解析与结构化 skip 原因", () => {
   });
 });
 
+function failMiddleChunk(failedAudio: Blob[]): AsrAdapterFn {
+  return async ({ wavBlob, durationSec }) => {
+    if (durationSec === 60) {
+      failedAudio.push(wavBlob);
+      throw Object.assign(new Error("HTTP 500"), { status: 500, kind: "asr-server" });
+    }
+    return { text: "原片", segments: [{ start: 0, end: 2, text: "原片" }] };
+  };
+}
+
+describe("createAsrDecodeSession 分片重试", () => {
+  it("中片失败后只重试原片，保留软切的重叠区、原始编号和音频内容", async () => {
+    const failedAudio: Blob[] = [];
+    const initial = createDecodeFixture({ resolveAdapter: () => failMiddleChunk(failedAudio) });
+    const task = { audioUrl: "https://cdn.example/audio.m4s", trigger: "manual" };
+    const result = await runAsrPortSession({}, (sink) => {
+      const { port } = createMemoryPort();
+      void initial.handler(task, { ...port, postMessage: sink.handleMessage });
+    });
+    expect(result.results.map(record => record.index)).toEqual([0, 2]);
+    expect(result.retryChunks).toEqual([{ index: 1, startSec: 13.5, durationSec: 60, overlapLeadSec: 1.5 }]);
+
+    const adapter = vi.fn<AsrAdapterFn>(async () => ({ text: "补齐" }));
+    const retry = createDecodeFixture({ resolveAdapter: () => adapter });
+    const retried = await runAsrPortSession({}, (sink) => {
+      const { port } = createMemoryPort();
+      void retry.handler({ ...task, retryChunks: result.retryChunks }, { ...port, postMessage: sink.handleMessage });
+    });
+    expect(adapter).toHaveBeenCalledTimes(1);
+    expect(await adapter.mock.calls[0][0].wavBlob.arrayBuffer()).toEqual(await failedAudio[0].arrayBuffer());
+    expect(retried).toEqual({
+      results: [{ index: 1, startSec: 13.5, durationSec: 60, overlapLeadSec: 1.5, result: { text: "补齐" } }],
+      totalChunks: 1,
+      skippedSegments: 0,
+      failedChunks: 0
+    });
+  });
+
+  it.each([
+    { retryChunks: [] },
+    { retryChunks: null },
+    { retryChunks: [{ index: -1, startSec: 1, durationSec: 3 }] },
+    { retryChunks: [{ index: 1, startSec: 0, durationSec: 0 }] },
+    { retryChunks: [{ index: 2, startSec: 1, durationSec: 1 }, { index: 2, startSec: 3, durationSec: 1 }] },
+    { retryChunks: [{ index: 1, startSec: 0, durationSec: 1, speechRanges: [{ startSample: 0, endSample: 20000 }] }] }
+  ])(
+    "无效补片参数 $retryChunks 不得触发全量上传", async ({ retryChunks }) => {
+      const { handler, openAudioSource } = createDecodeFixture();
+      const { port, posted } = createMemoryPort();
+      await handler({ audioUrl: "https://cdn.example/audio.m4s", retryChunks }, port);
+      expect(openAudioSource).not.toHaveBeenCalled();
+      expect(posted.at(-1)).toMatchObject({ type: "error", error: expect.stringContaining("重试") });
+    }
+  );
+
+  it("合片只按原语音区间对齐，无时间戳响应保留中途停顿", async () => {
+    const { handler } = createDecodeFixture({
+      pcmSegments: [makeSpeechPcm(6)],
+      resolveAdapter: () => async () => ({ text: "这是前面的一句。这是后面的一句。" })
+    });
+    const { port, posted } = createMemoryPort();
+    await handler({
+      audioUrl: "https://cdn.example/audio.m4s",
+      retryChunks: [{
+        index: 7, startSec: 2, durationSec: 3,
+        speechRanges: [
+          { startSample: 2 * SAMPLE_RATE, endSample: 3 * SAMPLE_RATE },
+          { startSample: 4 * SAMPLE_RATE, endSample: 5 * SAMPLE_RATE }
+        ]
+      }]
+    }, port);
+    expect(posted.find(message => message.type === "chunk-result")).toMatchObject({
+      index: 7, startSec: 2,
+      result: { segments: [{ start: 0, end: 1 }, { start: 2, end: 3 }] }
+    });
+  });
+
+  it("补片前解码段损坏时停止，避免跳过损坏段后上传错位的音频", async () => {
+    const { handler, defaultAdapter } = createDecodeFixture({
+      createAudioDecoder: () => ({
+        decode: vi.fn()
+          .mockRejectedValueOnce(new Error("音频损坏"))
+          .mockRejectedValueOnce(new Error("音频损坏"))
+          .mockResolvedValue(makeSpeechPcm(6)),
+        close: () => {}
+      })
+    });
+    const { port, posted } = createMemoryPort();
+    await handler({
+      audioUrl: "https://cdn.example/audio.m4s",
+      retryChunks: [{ index: 1, startSec: 2, durationSec: 1 }]
+    }, port);
+    expect(defaultAdapter).not.toHaveBeenCalled();
+    expect(posted.at(-1)).toMatchObject({ type: "error", error: "音频损坏" });
+  });
+});
+
 describe("createAsrDecodeSession：致命中止、可重试失败、并发抢占与端口断开", () => {
   it("必剪遇到 412 后不继续上传，不把已预览的片段作为完整字幕返回", async () => {
     const result = JSON.stringify({ utterances: [{ start_time: 0, end_time: 1200, transcript: "开头" }] });
@@ -318,6 +416,7 @@ describe("createAsrDecodeSession：致命中止、可重试失败、并发抢占
         failedStatus: 401
       });
       expect(String(done?.failedDetail)).toContain("platform rejected with 401");
+      expect(done?.retryChunks).toBeUndefined();
       expect(JSON.stringify(done)).not.toContain(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
       expect(
         formatAsrFailureDetail({

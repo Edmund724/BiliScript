@@ -24,7 +24,7 @@ import type {
 } from "./port-session.js";
 import type { AsrFailureKind } from "@biliscript/core/asr/failure-kind";
 import type { OffloadTaskResponse } from "../shared/messaging-protocol.js";
-import type { AsrTriggerMode, AsrProbeResultMessage, AsrVideoMetadata } from "./protocol.js";
+import type { AsrTriggerMode, AsrProbeResultMessage, AsrRetryChunk, AsrVideoMetadata } from "./protocol.js";
 
 export type { AsrChunkResult } from "./protocol.js";
 export type { AsrChunkQueuedMeta, AsrChunkRecord, AsrChunkStreamEvent } from "./port-session.js";
@@ -42,6 +42,7 @@ export type AudioStreamSource = (ctx: {
 }) => AsyncIterable<PushedAudioSegment>;
 
 interface OffscreenChunkHostBaseArgs {
+  retryChunks?: AsrRetryChunk[];
   trigger?: AsrTriggerMode;
   videoMeta?: AsrVideoMetadata;
   onProgress?: (message: string) => void;
@@ -251,26 +252,20 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
             sink.fail(new Error("音频解码中断：后台连接已断开"));
           });
 
-          if (args.sourceMode === "stream") {
-            port.postMessage({
-              action: ASR_DECODE_ACTION,
-              task: {
-                sourceMode: "stream",
-                ...(trigger ? { trigger } : {}),
-                ...(videoMeta ? { videoMeta } : {})
-              }
-            });
-          } else {
-            port.postMessage({
-              action: ASR_DECODE_ACTION,
-              task: {
-                audioUrl: String(args.audioUrl || "").trim(),
-                backupUrls: Array.isArray(args.backupUrls) ? args.backupUrls : [],
-                ...(trigger ? { trigger } : {}),
-                ...(videoMeta ? { videoMeta } : {})
-              }
-            });
-          }
+          port.postMessage({
+            action: ASR_DECODE_ACTION,
+            task: {
+              ...(args.sourceMode === "stream"
+                ? { sourceMode: "stream" }
+                : {
+                    audioUrl: String(args.audioUrl || "").trim(),
+                    backupUrls: Array.isArray(args.backupUrls) ? args.backupUrls : []
+                  }),
+              ...(args.retryChunks !== undefined ? { retryChunks: args.retryChunks } : {}),
+              ...(trigger ? { trigger } : {}),
+              ...(videoMeta ? { videoMeta } : {})
+            }
+          });
 
           return () => {
             streamPusher?.abort();

@@ -15,6 +15,7 @@ import {
 import type {
   AsrChunkQueuedMeta,
   AsrChunkRecord,
+  AsrRetryChunk,
   AsrFailureFields
 } from "@biliscript/core/asr/protocol";
 import type { AsrFailureKind } from "@biliscript/core/asr/failure-kind";
@@ -27,6 +28,7 @@ export interface AsrPortSessionResult extends AsrFailureFields {
   totalChunks: number;
   skippedSegments: number;
   failedChunks: number;
+  retryChunks?: AsrRetryChunk[];
 }
 
 export type AsrPortSessionError = Error & {
@@ -170,16 +172,21 @@ export function runAsrPortSession(
             });
             break;
           }
-          case ASR_MSG_DONE:
+          case ASR_MSG_DONE: {
             results.sort((a, b) => a.index - b.index);
+            const retryChunks = msg.retryChunks;
+            const completePlan = retryChunks && results.length + retryChunks.length === msg.totalChunks &&
+              new Set([...results, ...retryChunks].map(chunk => chunk.index)).size === msg.totalChunks;
             finish(resolve, {
               results,
               totalChunks: msg.totalChunks || results.length,
               skippedSegments: msg.skippedSegments,
               failedChunks: msg.failedChunks,
+              ...(completePlan ? { retryChunks } : {}),
               ...projectAsrFailureSummary(readAsrFailureSummary(msg))
             });
             break;
+          }
           case ASR_MSG_ERROR: {
             const error: AsrPortSessionError = new Error(msg.error);
             if (msg.code) {

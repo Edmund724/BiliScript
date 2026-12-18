@@ -306,6 +306,29 @@ describe.each(ADAPTER_FACTORIES)("共享 ASR 会话契约：%s", (_label, create
 });
 
 describe("createOffscreenChunkHost：chrome.runtime.Port 适配层", () => {
+  it("补片跨端口传递原始分片位置，部分失败时只返回仍缺失的片段", async () => {
+    const { connections } = installConnectMock();
+    const { createOffscreenChunkHost } = await import("../../apps/extension/src/asr/offscreen-bridge.page.js");
+    const host = createOffscreenChunkHost();
+    const earlier = { index: 2, startSec: 72, durationSec: 60, overlapLeadSec: 1.5 };
+    const later = { index: 4, startSec: 189, durationSec: 30, overlapLeadSec: 1.5 };
+    const promise = host({
+      sourceMode: "url",
+      audioUrl: "https://x/a.m4s",
+      retryChunks: [earlier, later],
+      trigger: "manual"
+    });
+    await vi.waitFor(() => expect(connections).toHaveLength(1));
+    const port = connections[0];
+    expect(port.posted[0]).toMatchObject({ task: { retryChunks: [earlier, later] } });
+    port._emit({ type: "chunk-result", ...earlier, result: { text: "补齐" } });
+    port._emit({ type: "done", totalChunks: 2, skippedSegments: 0, failedChunks: 1, retryChunks: [later] });
+    await expect(promise).resolves.toMatchObject({
+      results: [{ index: 2, result: { text: "补齐" } }],
+      retryChunks: [later]
+    });
+  });
+
   it("任务参数透传：audioUrl/backupUrls/trigger，且 cleanup 回收 prepare 返回的 ruleId", async () => {
     const { connect, connections, sendMessage } = installConnectMock((message) =>
       message?.taskType === "asr-decode-prepare" ? { ok: true, ruleId: 32005 } : { ok: true }

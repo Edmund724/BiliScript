@@ -12,7 +12,7 @@ import {
 } from "./vad-segmenter.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
-import { ASR_PENDING_CHUNKS_LIMIT_MESSAGE, type TranscriptionResult } from "./protocol.js";
+import { ASR_PENDING_CHUNKS_LIMIT_MESSAGE, type AsrRetryChunk, type TranscriptionResult } from "./protocol.js";
 
 export function hasResultTimestamps(result: TranscriptionResult | null | undefined): boolean {
   if (!result) {
@@ -53,6 +53,7 @@ type VadScorerFactory = () => Promise<VadFrameScorer> | VadFrameScorer;
 export type StreamAsrAudioChunksOptions = StreamAsrAudioChunksBaseOptions &
   (
     | { readonly mode: "fixed"; readonly plan: AudioChunkPlanInput }
+    | { readonly mode: "retry"; readonly chunks: readonly AsrRetryChunk[] }
     | { readonly mode: "vad"; readonly createScorer?: VadScorerFactory; readonly mergeShortChunks?: boolean }
     | {
         readonly mode: "adaptive-vad";
@@ -334,12 +335,12 @@ class AsrAudioStream {
   skippedSegments = 0;
   emittedChunks = 0;
   private readonly iterator: AsyncIterator<unknown>;
-  private readonly options: StreamAsrAudioChunksBaseOptions;
+  private readonly options: StreamAsrAudioChunksOptions;
   private readonly skipWavEncode: boolean;
   private exhausted = false;
   private segmentIndex = 0;
 
-  constructor(segments: Iterable<unknown> | AsyncIterable<unknown>, options: StreamAsrAudioChunksBaseOptions) {
+  constructor(segments: Iterable<unknown> | AsyncIterable<unknown>, options: StreamAsrAudioChunksOptions) {
     this.iterator = toAsyncIterator(segments);
     this.options = options;
     this.skipWavEncode =
@@ -376,17 +377,20 @@ class AsrAudioStream {
     return false;
   }
 
-  async emit(pcm: Float32Array, spec: Omit<ChunkSpec, "index"> & Pick<WavChunk, "speechRanges">): Promise<WavChunk> {
-    const index = this.emittedChunks;
+  async emit(
+    pcm: Float32Array,
+    spec: Omit<WavChunk, "index" | "wavBlob" | "pcm16k"> & { index?: number }
+  ): Promise<WavChunk> {
+    const index = spec.index ?? this.emittedChunks;
     this.emittedChunks += 1;
     const chunk: WavChunk = this.skipWavEncode
       ? {
-          index,
           ...spec,
+          index,
           wavBlob: new Blob([], { type: "audio/wav" }),
           pcm16k: pcm.byteOffset === 0 && pcm.byteLength === pcm.buffer.byteLength ? pcm : pcm.slice()
         }
-      : { index, ...spec, wavBlob: encodeWav(pcm, SAMPLE_RATE) };
+      : { ...spec, index, wavBlob: encodeWav(pcm, SAMPLE_RATE) };
     if ((await this.options.onChunk(chunk)) === false) {
       throw new Error(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
     }
@@ -420,7 +424,7 @@ class AsrAudioStream {
         lastError = error;
       }
     }
-    if (!this.options.skipFailedSegments) {
+    if (this.options.mode === "retry" || !this.options.skipFailedSegments) {
       throw lastError;
     }
     this.skippedSegments += 1;
@@ -430,6 +434,21 @@ class AsrAudioStream {
       error: getErrorMessage(lastError)
     });
     return null;
+  }
+}
+
+async function runRetryStage(stream: AsrAudioStream, chunks: readonly AsrRetryChunk[]): Promise<void> {
+  const { buffer } = stream;
+  for (const chunk of chunks) {
+    const start = Math.round(chunk.startSec * SAMPLE_RATE);
+    const end = start + Math.round(chunk.durationSec * SAMPLE_RATE);
+    while (buffer.end < end) {
+      buffer.dropBefore(start);
+      if (!(await stream.pull())) {
+        throw new Error("音频长度不足，无法重试原片段，请重新抓取字幕。");
+      }
+    }
+    await stream.emit(buffer.slice(start, end), { ...chunk, overlapLeadSec: chunk.overlapLeadSec ?? 0 });
   }
 }
 
@@ -871,7 +890,9 @@ export async function streamAsrAudioChunks(
   const stream = new AsrAudioStream(segments, options);
   let vadBackend: VadFrameScorer["kind"] | null = null;
   try {
-    if (options.mode === "vad") {
+    if (options.mode === "retry") {
+      await runRetryStage(stream, options.chunks);
+    } else if (options.mode === "vad") {
       vadBackend = await runVadStage(stream, options.createScorer, 0, options.mergeShortChunks === true);
     } else {
       const plan = resolveChunkPlan(options.plan);
