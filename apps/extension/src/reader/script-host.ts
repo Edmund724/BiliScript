@@ -127,6 +127,7 @@ let youtubeFlexyObserver: MutationObserver | null = null;
 let observedBiliPlayer: Element | null = null;
 let biliPlayerObserver: MutationObserver | null = null;
 let lastBiliWideState = false;
+let miniPlayerTranslate = "";
 let layoutRafId = 0;
 let scrollIdleTimer = 0;
 let lastSnapshot: { mode: ScriptDockMode; values: string[] } | null = null;
@@ -155,6 +156,33 @@ function isBiliWidescreenMode(): boolean {
     return false;
   }
   return isBiliPlayerElementWide(getBiliPlayerElement());
+}
+
+function clearBiliMiniOffset(): void {
+  const player = observedBiliPlayer;
+  if (miniPlayerTranslate && player instanceof HTMLElement && player.style.translate === miniPlayerTranslate) {
+    player.style.removeProperty("translate");
+  }
+  miniPlayerTranslate = "";
+}
+
+function syncBiliMiniOffset(left: number, top: number, mode: ScriptDockMode): void {
+  const player = observedBiliPlayer;
+  if (mode === "below" || !(player instanceof HTMLElement) || player.dataset.screen !== "mini") {
+    clearBiliMiniOffset();
+    return;
+  }
+  const nativeLeft = player.offsetLeft;
+  const overlap = nativeLeft + player.offsetWidth - Math.round(left);
+  if (nativeLeft <= 0 || overlap <= 0 || player.offsetTop + player.offsetHeight <= top) {
+    clearBiliMiniOffset();
+    return;
+  }
+  if (player.style.translate && player.style.translate !== miniPlayerTranslate) return;
+  miniPlayerTranslate = `${-Math.min(nativeLeft, overlap + PLAYER_GAP)}px`;
+  if (player.style.translate !== miniPlayerTranslate) {
+    player.style.translate = miniPlayerTranslate;
+  }
 }
 
 function clearBiliWideDockLayout(
@@ -372,6 +400,7 @@ function bindYoutubeWatchFlexyObserver(scope: DisposableContext): void {
 }
 
 function disconnectBiliPlayerObserver(): void {
+  clearBiliMiniOffset();
   biliPlayerObserver?.disconnect();
   biliPlayerObserver = null;
   observedBiliPlayer = null;
@@ -391,17 +420,20 @@ function bindBiliPlayerObserver(scope: DisposableContext): void {
   }
   lastBiliWideState = isBiliPlayerElementWide(player);
   if (!biliPlayerObserver) {
-    biliPlayerObserver = new MutationObserver(() => {
+    biliPlayerObserver = new MutationObserver((records) => {
       const nextWide = isBiliPlayerElementWide(observedBiliPlayer);
       if (nextWide !== lastBiliWideState) {
         lastBiliWideState = nextWide;
         applyScriptRect();
+      } else if (records.some((record) => record.attributeName === "data-screen")) {
+        scheduleScriptLayout();
       }
     });
     scope.track(biliPlayerObserver);
   } else {
     biliPlayerObserver.disconnect();
   }
+  clearBiliMiniOffset();
   observedBiliPlayer = player;
   if (player) {
     biliPlayerObserver.observe(player, {
@@ -964,7 +996,10 @@ function getPlayerRect(): DOMRect | null {
   if (!host) {
     return null;
   }
-  const rect = host.getBoundingClientRect();
+  const anchor = host.getAttribute("data-screen") === "mini"
+    ? host.closest("#playerWrap, .player-wrap") ?? host
+    : host;
+  const rect = anchor.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) {
     return null;
   }
@@ -974,8 +1009,9 @@ function getPlayerRect(): DOMRect | null {
 function applyDockedRect(
   readingView: HTMLElement,
   rect: { left: number; top: number; width: number; height: number },
-  mode: "pinned" | "below" | "drawer"
+  mode: ScriptDockMode
 ): void {
+  syncBiliMiniOffset(rect.left, rect.top, mode);
   const values = [
     `${Math.round(rect.left)}px`,
     `${Math.round(rect.top)}px`,

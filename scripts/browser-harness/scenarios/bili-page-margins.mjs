@@ -35,13 +35,15 @@ await withBrowser({}, async (ctx) => {
         const left = rect(".left-container");
         const right = rect(".right-container");
         if (!player || !left || !right) return null;
+        const panel = rect("#biliscript-reading-view.open");
         return {
           mode: document.querySelector(".bpx-player-container").dataset.screen,
           left: left.x, width: left.width, right: right.right, viewport: document.documentElement.clientWidth,
           playerX: player.x, playerY: player.y, playerWidth: player.width, playerHeight: player.height,
+          panelLeft: panel?.left, panelBottom: panel?.bottom,
           placeholder: rect("#playerWrap")?.height,
           docked: document.documentElement.dataset.biliscriptBiliWideDock === "1",
-          panel: !!document.querySelector("#biliscript-reading-view.open"),
+          panel: !!panel,
           page: document.documentElement.dataset.biliscriptReaderMode,
           shell: document.querySelector("#biliscript-reading-view")?.className,
           button: document.querySelector("#biliscript-script-button")?.title
@@ -64,6 +66,7 @@ await withBrowser({}, async (ctx) => {
   const hover = () => cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 600, y: 350 });
   const margins = g => g.left === 10 && g.viewport - g.right === 10;
   const mini = g => g.mode === "mini" && g.playerWidth < 500 && g.playerY > 0 && g.playerY + g.playerHeight <= 900;
+  const besidePanel = g => mini(g) && g.panelBottom === 900 && g.playerX >= 0 && g.playerX + g.playerWidth < g.panelLeft;
   try {
     await prefs({ autoOpenReader: false, readerSplitLayout: false });
     await cdp.send("Network.setBlockedURLs", { urls: ["*.bilivideo.com/*", "*.bilivideo.cn/*"] });
@@ -79,7 +82,7 @@ await withBrowser({}, async (ctx) => {
     await capture("side-panel", g => margins(g) && g.width === normal.width);
     await prefs({ readerSplitLayout: false });
     await scroll(1300);
-    await capture("normal-mini", g => mini(g) && margins(g) && g.width === normal.width);
+    const original = await capture("normal-mini", g => mini(g) && margins(g) && g.width === normal.width);
     await scroll(0);
     await capture("normal-back", g => g.mode === "normal" && margins(g));
     await hover();
@@ -101,13 +104,37 @@ await withBrowser({}, async (ctx) => {
     await hover();
     await click(cdp, ".bpx-player-ctrl-full");
     await capture("fullscreen-back", g => g.mode === "wide" && margins(g));
-    await cdp.evaluate("document.getElementById('biliscript-script-button').scrollIntoView({block: 'center'})");
+    await cdp.evaluate("document.getElementById('biliscript-script-button').scrollIntoView({block: 'center', behavior: 'instant'})");
+    await waitFor("按钮滚动到视口中央", () => cdp.evaluate(`(() => {
+      const button = document.getElementById("biliscript-script-button").getBoundingClientRect();
+      return !document.fullscreenElement && Math.abs(button.y + button.height / 2 - innerHeight / 2) <= 1;
+    })()`));
     await click(cdp, "#biliscript-script-button");
     const dock = await capture("dock", g => g.panel && g.docked && g.playerWidth < wide.playerWidth);
     await scroll(1300);
-    await capture("dock-mini", g => mini(g) && g.docked && g.width === dock.width && g.left === dock.left && g.placeholder === dock.placeholder);
+    await capture("dock-mini", g => besidePanel(g) && g.docked && g.width === dock.width && g.left === dock.left &&
+      g.placeholder === dock.placeholder);
     await scroll(0);
-    await capture("dock-back", g => g.docked && g.mode === "wide" && g.width === dock.width);
+    await capture("dock-back", g => g.docked && g.mode === "wide" && g.width === dock.width && g.playerX === dock.playerX);
+    await hover();
+    await click(cdp, ".bpx-player-ctrl-wide");
+    await capture("normal-open", g => g.panel && g.mode === "normal" && !g.docked && margins(g));
+    await scroll(1300);
+    const shifted = await capture("normal-dock-mini", g => besidePanel(g) && g.playerY === original.playerY);
+    await prefs({ customPanelWidthEnabled: true, customPanelWidth: 540 });
+    await capture("resized-mini", g => besidePanel(g) && g.panelLeft === g.viewport - 540 && g.playerX < shifted.playerX);
+    await click(cdp, "#biliscript-reading-close-btn");
+    await capture("closed-mini", g => mini(g) && !g.panel && g.playerX === original.playerX && g.playerY === original.playerY);
+    await scroll(0);
+    await capture("closed-back", g => g.mode === "normal" && margins(g));
+    await click(cdp, "#biliscript-script-button");
+    await capture("reopened", g => g.panel && g.panelLeft === g.viewport - 540);
+    await scroll(1300);
+    await capture("reopened-mini", g => besidePanel(g) && g.playerY === original.playerY);
+    await cdp.evaluate("document.querySelector('.bpx-player-container').style.right = '700px'");
+    await prefs({ customPanelWidth: 480 });
+    await capture("non-overlapping-mini", g => besidePanel(g) && g.panelLeft === g.viewport - 480 &&
+      g.playerX + g.playerWidth === g.viewport - 700);
   } finally {
     await writeEvidence(out, { sample, checks });
   }
