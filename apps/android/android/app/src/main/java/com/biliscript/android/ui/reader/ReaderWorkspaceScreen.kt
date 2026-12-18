@@ -3,6 +3,26 @@ package com.biliscript.android.ui.reader
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import com.biliscript.android.ui.theme.LocalWindowFold
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -74,6 +94,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.biliscript.android.ui.chat.ChatDrafts
 import com.biliscript.android.VideoOpening
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.openPlayer
@@ -167,9 +189,7 @@ internal fun ReaderWorkspaceScreen(
     var savedSession by rememberSaveable(stateSaver = ReaderSessionState.Saver) {
         mutableStateOf(ReaderSessionState.fromRoute(route))
     }
-    var savedSubtitleSearchQuery by rememberSaveable { mutableStateOf("") }
-    var savedAutoOverviewAttemptedKeys by rememberSaveable { mutableStateOf("") }
-    var savedChatDraftText by rememberSaveable(savedSession.clipKey) { mutableStateOf("") }
+    val readerDrafts = if (ownsController) viewModel<ChatDrafts>().reader else null
 
     val activeController = controller ?: remember(store) {
         ReaderWorkspaceController(
@@ -179,12 +199,7 @@ internal fun ReaderWorkspaceScreen(
             initialSession = savedSession,
             navigationMutex = navigationMutex,
             onRequestNotificationPermission = { requestNotificationPermission() },
-            initialSavedChatDraftText = savedChatDraftText,
-            initialSubtitleSearchQuery = savedSubtitleSearchQuery,
-            initialAutoOverviewAttemptedKeys = savedAutoOverviewAttemptedKeys
-                .split('\n')
-                .filter { it.isNotBlank() }
-                .toSet()
+            drafts = checkNotNull(readerDrafts)
         )
     }
 
@@ -209,26 +224,17 @@ internal fun ReaderWorkspaceScreen(
         onPauseOrDispose { activeController.flushNoteDraft() }
     }
     val uiState by activeController.state.collectAsState()
-    var inlineSubpage by remember(uiState.session.clipKey) { mutableStateOf(InlineSubpage.NONE) }
+    var inlineSubpage by rememberSaveable(uiState.session.clipKey) { mutableStateOf(InlineSubpage.NONE) }
     LaunchedEffect(uiState.session.activeTab) {
         if (uiState.session.activeTab == READER_TAB_NOTES) {
             inlineSubpage = InlineSubpage.NOTES
             activeController.selectTab(READER_TAB_CHAT)
         }
     }
-    var showMultiPagePicker by remember { mutableStateOf(false) }
+    var showMultiPagePicker by rememberSaveable(uiState.session.clipKey) { mutableStateOf(false) }
     if (ownsController) {
         LaunchedEffect(uiState.session) {
             savedSession = uiState.session
-        }
-        LaunchedEffect(uiState.subtitleSearchQuery) {
-            savedSubtitleSearchQuery = uiState.subtitleSearchQuery
-        }
-        LaunchedEffect(uiState.currentChatDraft.text) {
-            savedChatDraftText = uiState.currentChatDraft.text
-        }
-        LaunchedEffect(uiState.autoOverviewAttemptedKeys) {
-            savedAutoOverviewAttemptedKeys = uiState.autoOverviewAttemptedKeys.joinToString("\n")
         }
     }
 
@@ -533,9 +539,9 @@ internal fun ReaderWorkspaceContent(
     }
 
     val stackedSelectedTab = if (activeTab == READER_TAB_SUBTITLES) READER_TAB_SUBTITLES else READER_TAB_CHAT
-    BackHandler(enabled = stackedSelectedTab == READER_TAB_SUBTITLES) {
-        onSelectTab(READER_TAB_CHAT)
-    }
+    val density = LocalDensity.current
+    val fold = LocalWindowFold.current?.takeIf { it.vertical }
+    var foldStart by remember(fold) { mutableStateOf(Dp.Unspecified) }
     var splitFraction by rememberSaveable {
         mutableFloatStateOf(initialSplitFraction.coerceIn(WIDE_SPLIT_MIN, WIDE_SPLIT_MAX))
     }
@@ -546,13 +552,30 @@ internal fun ReaderWorkspaceContent(
             .testTag("reader_screen"),
         color = colors.canvas
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val availableWidth = maxWidth
+        BoxWithConstraints(
+            Modifier.fillMaxSize().then(
+                if (fold == null) Modifier else Modifier.onGloballyPositioned { coordinates ->
+                    val local = coordinates.windowToLocal(Offset(fold.bounds.left.toFloat(), fold.bounds.top.toFloat()))
+                    foldStart = with(density) { local.x.toDp() }
+                }
+            )
+        ) {
+            val foldWidth = with(density) { (fold?.bounds?.width ?: 0).toDp() }
+            val intersects = fold != null && foldStart.value.isFinite() && foldStart > 0.dp && foldStart < maxWidth
+            val trailing = maxWidth - foldStart - foldWidth
+            val span = intersects && foldStart >= MinReaderPane && trailing >= MinReaderPane
+            val useSingleSide = intersects && !span
+            val leftInset = if (useSingleSide && trailing >= foldStart) foldStart + foldWidth else 0.dp
+            val rightInset = if (useSingleSide && trailing < foldStart) maxWidth - foldStart else 0.dp
+            val availableWidth = maxWidth - leftInset - rightInset
             val availableHeight = maxHeight
-            val isWide = availableWidth >= WIDE_SCREEN_MIN_WIDTH_DP.dp
+            val isWide = span || availableWidth >= WIDE_SCREEN_MIN_WIDTH_DP.dp
             val isUltraShort = !isWide && availableHeight < ULTRA_SHORT_MAX_HEIGHT_DP.dp
+            BackHandler(enabled = !isWide && stackedSelectedTab == READER_TAB_SUBTITLES) {
+                onSelectTab(READER_TAB_CHAT)
+            }
 
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().absolutePadding(left = leftInset, right = rightInset)) {
                 when {
                     shareFocusChatMode -> {
                         ShareFocusChatHeaderBar(
@@ -692,28 +715,20 @@ internal fun ReaderWorkspaceContent(
                                 }
                             }
                         }
-                        activeClip != null && isWide -> {
-                            WideDualPaneBody(
+                        activeClip != null -> key(activeClip.clipKey) {
+                            ReaderPanes(
+                                wide = isWide,
+                                short = isUltraShort,
+                                selected = stackedSelectedTab,
+                                hinge = if (span) foldStart to foldWidth else null,
                                 splitFraction = splitFraction,
                                 onSplitFractionChange = { next ->
-                                    val clamped = next.coerceIn(WIDE_SPLIT_MIN, WIDE_SPLIT_MAX)
-                                    splitFraction = clamped
-                                    onSplitFractionChange(clamped)
+                                    splitFraction = next
+                                    onSplitFractionChange(next)
                                 },
                                 subtitlesContent = subtitlesContent,
-                                chatContent = chatContent,
+                                chatContent = chatContent
                             )
-                        }
-                        activeClip != null -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag(
-                                        if (isUltraShort) "reader_compact_content" else "reader_standard_layout"
-                                    )
-                            ) {
-                                if (stackedSelectedTab == READER_TAB_CHAT) chatContent() else subtitlesContent()
-                            }
                         }
                     }
                 }
@@ -1175,94 +1190,123 @@ private fun MultiPageChip(
     }
 }
 
+private val MinReaderPane = 272.dp
+
 @Composable
-private fun WideDualPaneBody(
+private fun ReaderPanes(
+    wide: Boolean,
+    short: Boolean,
+    selected: String,
+    hinge: Pair<Dp, Dp>?,
     splitFraction: Float,
     onSplitFractionChange: (Float) -> Unit,
     subtitlesContent: @Composable () -> Unit,
-    chatContent: @Composable () -> Unit,
+    chatContent: @Composable () -> Unit
 ) {
-    val colors = BiliScriptTheme.colors
-    val density = LocalDensity.current
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("reader_wide_layout")
-    ) {
-        val containerWidth = maxWidth
-        val totalWidthPx = with(density) { containerWidth.toPx() }.coerceAtLeast(1f)
-        val clampedFraction = splitFraction.coerceIn(WIDE_SPLIT_MIN, WIDE_SPLIT_MAX)
-        val panesWidth = containerWidth - BiliScriptTouchMin
-        val leftGutter = BiliScriptSpacing.gutterFor(panesWidth * clampedFraction)
-        val rightGutter = BiliScriptSpacing.gutterFor(panesWidth * (1f - clampedFraction))
-        val currentFraction by rememberUpdatedState(clampedFraction)
-        val currentOnSplitChange by rememberUpdatedState(onSplitFractionChange)
-
-        Row(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .weight(clampedFraction)
-                    .fillMaxHeight()
-                    .testTag("reader_wide_left_pane")
-            ) {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    CompositionLocalProvider(LocalPageGutter provides leftGutter) {
-                        subtitlesContent()
+    val panels = rememberSaveableStateHolder()
+    val layoutTag = when {
+        wide -> "reader_wide_layout"
+        short -> "reader_compact_content"
+        else -> "reader_standard_layout"
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().testTag(layoutTag)) {
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val gap = hinge?.second ?: if (wide) BiliScriptTouchMin else 0.dp
+        val panesWidth = maxWidth - gap
+        val range = (MinReaderPane / panesWidth).coerceIn(WIDE_SPLIT_MIN, 0.5f)
+        val limits = range..(1f - range)
+        val fraction = splitFraction.coerceIn(limits)
+        val subtitleWidth = when {
+            !wide -> maxWidth
+            hinge == null -> panesWidth * fraction
+            rtl -> panesWidth - hinge.first
+            else -> hinge.first
+        }
+        val chatWidth = if (wide) panesWidth - subtitleWidth else maxWidth
+        Row(Modifier.fillMaxSize()) {
+            if (wide || selected == READER_TAB_SUBTITLES) {
+                Box(Modifier.width(subtitleWidth).fillMaxHeight().then(
+                    if (wide) Modifier.testTag("reader_wide_left_pane") else Modifier
+                )) {
+                    CompositionLocalProvider(LocalPageGutter provides BiliScriptSpacing.gutterFor(subtitleWidth)) {
+                        panels.SaveableStateProvider(READER_TAB_SUBTITLES, subtitlesContent)
                     }
                 }
             }
-
-            Box(
-                modifier = Modifier
-                    .width(BiliScriptTouchMin)
-                    .fillMaxHeight()
-                    .background(colors.canvas)
-                    .pointerInput(totalWidthPx) {
-                        var liveFraction = currentFraction
-                        detectHorizontalDragGestures(
-                            onDragStart = {
-                                liveFraction = currentFraction
-                            },
-                            onHorizontalDrag = { change, dragAmount ->
-                                change.consume()
-                                liveFraction = (liveFraction + dragAmount / totalWidthPx)
-                                    .coerceIn(WIDE_SPLIT_MIN, WIDE_SPLIT_MAX)
-                                currentOnSplitChange(liveFraction)
-                            }
-                        )
-                    }
-                    .semantics {
-                        contentDescription = "调整左右分栏比例"
-                        stateDescription = "${(clampedFraction * 100).toInt()}%"
-                    }
-                    .testTag("reader_pane_divider"),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(colors.border)
-                )
-                Box(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .height(32.dp)
-                        .clip(CircleShape)
-                        .background(colors.textFaint.copy(alpha = 0.45f))
-                )
+            if (hinge != null) {
+                Spacer(Modifier.width(gap))
+            } else if (wide) {
+                ReaderDivider(panesWidth, fraction, limits, rtl, onSplitFractionChange)
             }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f - clampedFraction)
-                    .fillMaxHeight()
-                    .testTag("reader_wide_right_pane")
-            ) {
-                CompositionLocalProvider(LocalPageGutter provides rightGutter) {
-                    chatContent()
+            if (wide || selected == READER_TAB_CHAT) {
+                Box(Modifier.weight(1f).fillMaxHeight().then(
+                    if (wide) Modifier.testTag("reader_wide_right_pane") else Modifier
+                )) {
+                    CompositionLocalProvider(LocalPageGutter provides BiliScriptSpacing.gutterFor(chatWidth)) {
+                        panels.SaveableStateProvider(READER_TAB_CHAT, chatContent)
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReaderDivider(
+    panesWidth: Dp,
+    fraction: Float,
+    limits: ClosedFloatingPointRange<Float>,
+    rtl: Boolean,
+    onChange: (Float) -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    val widthPx = with(LocalDensity.current) { panesWidth.toPx() }
+    val direction = if (rtl) -1f else 1f
+    val currentFraction by rememberUpdatedState(fraction)
+    val currentChange by rememberUpdatedState(onChange)
+    var focused by remember { mutableStateOf(false) }
+
+    Box(
+        Modifier.width(BiliScriptTouchMin).fillMaxHeight()
+            .pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW))
+            .pointerInput(widthPx, direction) {
+                var live = currentFraction
+                detectHorizontalDragGestures(
+                    onDragStart = { live = currentFraction },
+                    onHorizontalDrag = { change, amount ->
+                        change.consume()
+                        live = (live + direction * amount / widthPx).coerceIn(limits)
+                        currentChange(live)
+                    }
+                )
+            }
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val next = when (event.key) {
+                    Key.DirectionLeft -> fraction - direction * 0.05f
+                    Key.DirectionRight -> fraction + direction * 0.05f
+                    else -> return@onKeyEvent false
+                }
+                onChange(next.coerceIn(limits))
+                true
+            }
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .semantics {
+                contentDescription = "调整左右分栏比例"
+                stateDescription = "${(fraction * 100).toInt()}%"
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction, limits)
+                setProgress { next ->
+                    val value = next.coerceIn(limits)
+                    if (value != fraction) onChange(value)
+                    value != fraction
+                }
+            }
+            .testTag("reader_pane_divider"),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.width(1.dp).fillMaxHeight().background(if (focused) colors.accent else colors.border))
+        Box(Modifier.width(4.dp).height(32.dp).clip(CircleShape)
+            .background(if (focused) colors.accent else colors.textFaint.copy(alpha = 0.45f)))
     }
 }

@@ -65,6 +65,7 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.navigation.SyncSystemBars
 import com.biliscript.android.ui.reader.applyResponsiveOrientation
+import com.biliscript.android.ui.theme.avoidWindowFold
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -345,6 +346,7 @@ class BiliLibraryActivity : ComponentActivity() {
                 Surface(
                     modifier = Modifier
                         .fillMaxSize()
+                        .avoidWindowFold()
                         .testTag("library_screen"),
                     color = colors.canvas
                 ) {

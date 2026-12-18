@@ -1,5 +1,8 @@
 package com.biliscript.android.ui.settings
 
+import android.view.KeyEvent
+import com.biliscript.android.ui.navigation.CtrlShortcut
+
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -449,6 +452,8 @@ internal fun ProviderEditorScreenContent(
         baseUrlError == null &&
         credentialError == null &&
         (family != ProviderFamily.AI || draft.models.isNotEmpty())
+
+    if (canSave && !saving) CtrlShortcut(KeyEvent.KEYCODE_S, "保存平台", onSave)
 
     fun handleBackAttempt() {
         if (saving) return
