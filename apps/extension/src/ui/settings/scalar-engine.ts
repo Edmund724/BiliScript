@@ -685,6 +685,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   },
   {
     kind: "toggle",
+    key: "reduceBiliPageMargins",
+    getElement: (el) => el.reduceBiliPageMargins,
+    watchSync: true
+  },
+  {
+    kind: "toggle",
     key: "chatInputGlow",
     getElement: (el) => el.chatInputGlow,
     onApply: () => {

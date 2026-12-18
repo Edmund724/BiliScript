@@ -50,7 +50,7 @@ import {
   syncWatchLaterRemoveForCurrentRoute
 } from "./watchlater-route-sync.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
-import { ensureReaderStyles, removeReaderStyles } from "../shared/style-injector.js";
+import { ensureReaderStyles, removeReaderStyles, setBiliPageMarginStyles } from "../shared/style-injector.js";
 import { registerDebugLogGate } from "../shared/debug-log-gate.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { supportsBrowserSidePanel } from "../shared/runtime-capabilities.js";
@@ -162,6 +162,13 @@ function init(): void {
   if (siteCaps.supportsWatchLaterRemoveButton) {
     bindWatchLaterRemoveWatcher();
   }
+  if (siteCaps.supportsPageMarginReduction) {
+    watchStorageKeys((changes) => {
+      const enabled = changes.reduceBiliPageMargins?.newValue === true;
+      state.patchSettings({ reduceBiliPageMargins: enabled });
+      setBiliPageMarginStyles(enabled);
+    }, { sync: ["reduceBiliPageMargins"] });
+  }
   loadScriptButton().catch((error) => {
     logWarn("[BILISCRIPT] script-button module load failed", error);
   });
@@ -200,6 +207,9 @@ function init(): void {
         syncSidePanelModePreference(sidePanelModeActive);
       }
       const currentCaps = getSiteCapabilities(state.clip.site);
+      if (currentCaps.supportsPageMarginReduction && settings.reduceBiliPageMargins) {
+        setBiliPageMarginStyles(true);
+      }
       if (currentCaps.supportsExtraPlaybackRates && settings.enableExtraPlaybackRates) {
         playbackRateFeature.start();
       }

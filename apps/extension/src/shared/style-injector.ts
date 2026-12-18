@@ -474,6 +474,16 @@ export function removePlayerAiStyles(): void {
   unmountStyles(["entry/styles/player-ai.css"]);
 }
 
+export function setBiliPageMarginStyles(enabled: boolean): void {
+  const paths = ["entry/styles/bili-page-margins.css"];
+  if (!enabled) {
+    unmountMainStyles(paths);
+    return;
+  }
+  ensureMirrorRuntime();
+  void mountMainStyles(paths);
+}
+
 export function ensurePlaybackRateStyles(): void {
   ensureMirrorRuntime();
   void mountStyles(["entry/styles/playback-rate.css"]);

@@ -1365,9 +1365,11 @@ describe("script-host B 站宽屏模式适配与吸顶顶栏避让", () => {
       "1101px"
     );
 
-    vi.spyOn(window, "scrollY", "get").mockReturnValue(200);
-    anchor.getBoundingClientRect = () => makeRect(741, -136, 350, 2000) as DOMRect;
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(1300);
+    anchor.getBoundingClientRect = () => makeRect(741, -1236, 350, 2000) as DOMRect;
     runRafSynchronously();
+    host.setAttribute("data-screen", "mini");
+    await Promise.resolve();
     window.dispatchEvent(new Event("scroll"));
 
     expect(vars(readingView())).toEqual({

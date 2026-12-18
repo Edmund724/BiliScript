@@ -194,6 +194,7 @@ const SETTINGS_SCHEMA_SPECS = {
   enableExtraPlaybackRates: [boolFalse, true],
   enableWatchLaterRemoveButton: [boolFalse, true],
   enableEnhancedPlayerSubtitles: [booleanField(true), true],
+  reduceBiliPageMargins: [boolFalse, true],
   noteExportTemplate: [normalizeNoteExportTemplate],
   obsidianVaultName: [normalizeObsidianVaultName],
   obsidianFolder: [normalizeObsidianFolder],
