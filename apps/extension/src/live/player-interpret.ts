@@ -1029,6 +1029,7 @@ export type InterpretSubtitleMenuChoice =
 export interface InterpretSubtitleMenuPreferences {
   targetLang: string;
   displayMode: string;
+  ocrTrackId?: string;
   sessionKind?: InterpretSessionKind;
   translationSkipped?: boolean;
   sourceLan?: string;
@@ -1697,14 +1698,15 @@ async function renderMenu(): Promise<void> {
         secondaryList.appendChild(item);
       }
       secondaryCol.appendChild(secondaryList);
-    } else {
+    }
+    if (prefs.ocrTrackId || !nativeTracks.length) {
       const originalItem = document.createElement("div");
       originalItem.className = "biliscript-interpret-menu-item is-selected is-static";
       originalItem.setAttribute("aria-current", "true");
       const originalLabel = document.createElement("span");
       originalLabel.className = "biliscript-interpret-menu-item-label";
-      originalLabel.textContent = "原文";
-      if (showAiBadges) {
+      originalLabel.textContent = prefs.ocrTrackId ? "画面字幕" : "原文";
+      if (showAiBadges && !prefs.ocrTrackId) {
         originalItem.append(originalLabel, buildAiBadge());
       } else {
         originalItem.append(originalLabel);
@@ -2613,7 +2615,8 @@ function buildPlayerInterpretMenuDeps(): InterpretSubtitleMenuDeps {
       const snapshot = ensureInterpretController().getSnapshot();
       return {
         targetLang: String(settings.liveInterpretTargetLang || "zh"),
-        displayMode: String(settings.liveInterpretDisplayMode || "auto"),
+        displayMode: snapshot.ocrTrackId ? snapshot.displayMode : String(settings.liveInterpretDisplayMode || "auto"),
+        ...(snapshot.ocrTrackId ? { ocrTrackId: snapshot.ocrTrackId } : {}),
         sessionKind: snapshot.sessionKind,
         translationSkipped: snapshot.translationSkipped === true,
         sourceLan: snapshot.sourceLan,
@@ -2693,6 +2696,18 @@ export async function quickTogglePlayerSubtitle(anchor: HTMLElement): Promise<vo
     return;
   }
   const lastChoice = lastQuickSubtitleChoice;
+  if (snapshot.ocrTrackId) {
+    if (!lastChoice || (lastChoice.kind !== "translation" && lastChoice.kind !== "bilingual")) {
+      await openPlayerInterpretMenu(anchor);
+      return;
+    }
+    await applyInterpretMenuChoice({
+      kind: snapshot.displayMode === "bilingual" ? "bilingual" : "translation",
+      targetLang: snapshot.targetLang
+    });
+    void syncInterpretSubtitleMenu();
+    return;
+  }
   if (lastChoice) {
     if (lastChoice.kind === "native-single") {
       const stillPresent = snapshot.nativeTracks.some(

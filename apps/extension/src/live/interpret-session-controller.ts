@@ -133,6 +133,7 @@ export interface InterpretSessionSnapshot {
   targetLang: LiveInterpretTargetLang;
   displayMode: InterpretSubtitleDisplayMode;
   translationSkipped?: boolean;
+  ocrTrackId?: string;
   nativePairAvailable: boolean;
   youtubeOfficialAvailable?: boolean;
   youtubeOfficialKind?: "none" | "native" | "tlang";
@@ -408,6 +409,10 @@ export function createInterpretSessionController(
     return (state.clip.subtitles || []).filter((track) => isLoadableNativeTrack(track));
   }
 
+  function selectedOcrTrack() {
+    return state.clip.subtitles.find(track => track.origin === "ocr" && track.id === state.clip.selectedSubtitleId);
+  }
+
   function findNativeTrackById(
     nativeTracks: ReturnType<typeof currentNativeTracks>,
     trackId: string
@@ -461,11 +466,12 @@ export function createInterpretSessionController(
     return String(state.settings?.liveInterpretTargetLang || "zh");
   }
 
-  function resolveConfiguredDisplayMode(): InterpretSubtitleDisplayMode {
+  function resolveConfiguredDisplayMode(ocrSelected: boolean): InterpretSubtitleDisplayMode {
     if (isOnShortsSurface() && shortsSessionDisplayMode) {
       return shortsSessionDisplayMode;
     }
-    return normalizeInterpretDisplayMode(state.settings?.liveInterpretDisplayMode);
+    const mode = normalizeInterpretDisplayMode(state.settings?.liveInterpretDisplayMode);
+    return ocrSelected && mode === "auto" ? "translation" : mode;
   }
 
   function resolveCurrentTargetLang(): LiveInterpretTargetLang {
@@ -514,6 +520,7 @@ export function createInterpretSessionController(
     const isYoutube = state.clip.site === "youtube";
     const plan = resolveCurrentBilingualPlan();
     const youtubeOfficial = isYoutube ? plan.youtubeOfficialCandidate : null;
+    const ocr = selectedOcrTrack();
     return {
       state: stateVal,
       sessionKind: stateVal === "idle" ? "idle" : activeSessionKind,
@@ -522,7 +529,8 @@ export function createInterpretSessionController(
       generation,
       sourceLan: plan.sourceLan,
       targetLang: normalizeLiveInterpretTargetLang(plan.targetLang),
-      displayMode: resolveConfiguredDisplayMode(),
+      displayMode: resolveConfiguredDisplayMode(Boolean(ocr)),
+      ...(ocr ? { ocrTrackId: ocr.id } : {}),
       translationSkipped: stateVal !== "idle" && asrTranslationSkipped,
       nativePairAvailable: !isYoutube && plan.canNativePair,
       youtubeOfficialAvailable: Boolean(youtubeOfficial),
@@ -657,7 +665,7 @@ export function createInterpretSessionController(
     return false;
   }
 
-  async function refreshAvailability(): Promise<InterpretAvailability> {
+  async function refreshAvailability(startingSession?: number): Promise<InterpretAvailability> {
     const currentGeneration = ++availabilityGeneration;
     try {
       if (requestedMode === "asr-single") {
@@ -684,6 +692,20 @@ export function createInterpretSessionController(
       }
 
       if (!hasPrimaryReadyInMemoryOrCache()) {
+        if (state.clip.site === "bilibili" && state.clip.contentKind === "ugc") {
+          if (startingSession !== undefined) {
+            const { beforeSpeech } = await import("../ocr/task.js");
+            if (isSessionStale(startingSession)) return availability;
+            const outcome = await beforeSpeech("on-demand");
+            if (isSessionStale(startingSession)) return availability;
+            if (outcome === "skip") {
+              return updateAvailability({ ok: false, error: "画面字幕尚未就绪，请到字幕页查看识别状态。" });
+            }
+            if (outcome === "done") return updateAvailability({ ok: true });
+          } else if (state.settings?.ocrEnabled && !state.clip.isPreview) {
+            return updateAvailability({ ok: true });
+          }
+        }
         if (!getSiteCapabilities(state.clip.site).supportsAsr) {
           return updateAvailability({
             ok: false,
@@ -1401,10 +1423,11 @@ export function createInterpretSessionController(
     const currentGeneration = generation;
     overlay?.setSessionGeneration?.(currentGeneration);
     initSessionAbortControllers();
+    if (selectedOcrTrack()) activeSessionKind = "cc-translate";
     updateState("connecting");
 
     try {
-      const avail = await refreshAvailability();
+      const avail = await refreshAvailability(currentGeneration);
       if (isSessionStale(currentGeneration)) return false;
       if (!avail.ok) {
         showNotice(avail.error, 6000);
@@ -1422,6 +1445,7 @@ export function createInterpretSessionController(
 
       const nativeTracks = currentNativeTracks();
       const refineMode = getAiRefineMode();
+      const ocr = selectedOcrTrack();
 
       if (requestedMode === "asr-single") {
         activeSessionKind = "asr";
@@ -1471,7 +1495,7 @@ export function createInterpretSessionController(
         state.clip.site !== "youtube" &&
         refineMode === "off" &&
         (requestedMode === "native-pair" ||
-          (requestedMode === "auto" && canUseNativeBilingualPair(nativeTracks, state.clip.site))) &&
+          (requestedMode === "auto" && !ocr && canUseNativeBilingualPair(nativeTracks, state.clip.site))) &&
         nativeTracks.length > 0
       ) {
         activeSessionKind = "native-pair";
@@ -1521,13 +1545,14 @@ export function createInterpretSessionController(
         return true;
       }
 
-      if (nativeTracks.length > 0) {
+      if (ocr || nativeTracks.length > 0) {
         activeSessionKind = "cc-translate";
         const foreignSource =
           refineMode === "foreign-refine" ? findManualForeignTrackForAiRefine(nativeTracks) : null;
         const sourceTrack =
           foreignSource ??
           findNativeTrackById(nativeTracks, preferredNativePrimaryId) ??
+          ocr ??
           findTrackByRef(nativeTracks, {
             id: state.clip.selectedSubtitleId,
             url: state.clip.selectedSubtitleUrl
@@ -1535,7 +1560,7 @@ export function createInterpretSessionController(
           nativeTracks[0];
         if (!sourceTrack) return false;
         const sourceTarget = resolveTrackTarget(sourceTrack, nativeTracks);
-        preferredNativePrimaryId = sourceTarget.id;
+        preferredNativePrimaryId = sourceTrack.origin === "ocr" ? "" : sourceTarget.id;
         preferredNativeSecondaryId = "";
         let shouldUpgradeYoutubeCoarse = false;
         if (state.clip.site === "youtube" && !hasCustomLoadNativePrimary) {
@@ -1550,6 +1575,7 @@ export function createInterpretSessionController(
           (sourceTarget.id && String(state.clip.selectedSubtitleId || "") !== sourceTarget.id) ||
           shouldUpgradeYoutubeCoarse
         ) {
+          if (sourceTrack.origin === "ocr") throw new Error("画面字幕尚未就绪，请到字幕页重新识别。");
           try {
             await loadNativePrimaryTrack(sourceTarget);
           } catch (upgradeErr) {
@@ -2211,8 +2237,8 @@ export function createInterpretSessionController(
     if (intent.sourceTrackId) {
       preferredNativePrimaryId = intent.sourceTrackId;
     }
-    const isNativeClip = currentNativeTracks().length > 0;
-    const resolvedLang = isNativeClip
+    const hasSubtitleSource = Boolean(selectedOcrTrack()) || currentNativeTracks().length > 0;
+    const resolvedLang = hasSubtitleSource
       ? normalizeLiveInterpretTargetLang(
           resolveTargetLang(resolveCurrentSourceLan(), intent.targetLang),
           intent.targetLang
