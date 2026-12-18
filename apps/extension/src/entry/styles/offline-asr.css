@@ -1,4 +1,32 @@
 @scope (#biliscript-reading-view) {
+  .offline-ocr-model {
+    display: grid;
+    min-width: 0;
+    gap: var(--bs-gap-related);
+  }
+
+  .biliscript-set-card > .offline-ocr-model {
+    padding: var(--biliscript-space-md) var(--biliscript-space-lg);
+  }
+
+  .offline-ocr-model .offline-asr-act {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--bs-gap-related);
+  }
+
+  .offline-ocr-model .offline-asr-act > .biliscript-set-row {
+    display: grid;
+    gap: var(--bs-gap-detail);
+  }
+
+  .offline-ocr-model .offline-asr-status {
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+  }
+
   .offline-asr-status,
   .offline-asr-meta {
     font-variant-numeric: tabular-nums;

@@ -195,6 +195,20 @@ export function buildAsrPreferencesHtml(): string {
           </div>
         </section>
 
+        <section id="${ids.ocrPreferences}" class="biliscript-set-group" data-settings-section="ocr" hidden>
+          <div class="biliscript-set-h">画面字幕（OCR）</div>
+          <div id="${ids.ocrModelHost}" class="biliscript-set-card">
+            <div class="biliscript-set-check biliscript-toggle-row">
+              <label class="biliscript-toggle-text" for="${ids.ocrEnabled}">无字幕时优先识别画面文字</label>
+              <label class="biliscript-toggle-switch">
+                <input id="${ids.ocrEnabled}" type="checkbox" class="biliscript-toggle-input" aria-describedby="${ids.ocrHint}" />
+                <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+              </label>
+            </div>
+            <p id="${ids.ocrHint}" class="biliscript-set-hint">仅限 B 站普通投稿。每台设备需下载约 6.3 MB 模型，识别时可能额外加载整片（最高 720p）。画面仅在本机处理，识别文字按现有 AI 设置使用。</p>
+          </div>
+        </section>
+
         <section class="biliscript-set-group" data-settings-section="asr-preferences">
           <div class="biliscript-set-h">转写策略</div>
           <div class="biliscript-set-card">

@@ -102,7 +102,7 @@ function parseManifest(raw: string, spec: OfflineModelSpec): OfflineModelManifes
   if (!isRecord(parsed)) return null;
   if (parsed.version !== 1) return null;
   if (parsed.modelId !== spec.id) return null;
-  if (!isOfflineModelSourceId(parsed.sourceId)) return null;
+  if (!isOfflineModelSourceId(parsed.sourceId) || !spec.sources[parsed.sourceId]) return null;
   if (typeof parsed.totalBytes !== "number" || !Number.isFinite(parsed.totalBytes)) return null;
   if (typeof parsed.installedAt !== "number" || !Number.isFinite(parsed.installedAt)) return null;
   if (!Array.isArray(parsed.files)) return null;

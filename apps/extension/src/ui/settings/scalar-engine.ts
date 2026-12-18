@@ -735,6 +735,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     key: "aiSystemPrompt",
     getElement: (el) => el.aiSystemPrompt
   },
+  {
+    kind: "toggle",
+    key: "ocrEnabled",
+    getElement: (el) => el.ocrEnabled,
+    watchSync: true
+  },
   defineSelectBinding({
     key: "asrAutoFallback",
     getElement: (el) => el.asrAutoFallback,

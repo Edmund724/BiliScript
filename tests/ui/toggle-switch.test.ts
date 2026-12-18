@@ -7,6 +7,7 @@ import { initToggleSwitch, syncToggleSwitch } from "@biliscript/reader/ui/toggle
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 
 const TOGGLE_IDS = [
+  "ocrEnabled",
   "enableCostGuard",
   "allowPaidSearchProviders",
   "autoGenerateOverview",

@@ -1141,13 +1141,14 @@ describe("配置备份与迁移：跨存储域（sync + local）失败快照原�
     }
   });
 
-  it("桌面配置备份完整导出并导入恢复 showVideoPageReaderButton，Firefox 导入不覆写云同步 readerSplitLayout 原值", async () => {
+  it("配置导入恢复通用偏好，Firefox 合并和覆盖均保留本机隐藏的侧栏与画面字幕同步值", async () => {
     const { exportConfigBackup, importConfigBackup, parseAndValidateConfigBackup } = await import(
       "../../apps/extension/src/core/config-backup.js"
     );
 
     const sourceSync = createMemoryStorage({
       showVideoPageReaderButton: false,
+      ocrEnabled: true,
       readerSplitLayout: false
     });
     const sourceLocal = createMemoryStorage({});
@@ -1169,12 +1170,14 @@ describe("配置备份与迁移：跨存储域（sync + local）失败快照原�
       storage: { sync: chromiumTargetSync.area, local: chromiumTargetLocal.area }
     });
     expect(mergedChromium.settings.showVideoPageReaderButton).toBe(false);
+    expect(chromiumTargetSync.data.ocrEnabled).toBe(true);
     expect(chromiumTargetSync.data.showVideoPageReaderButton).toBe(false);
 
     vi.spyOn(chrome.runtime, "getURL").mockImplementation((path) => `moz-extension://test/${path}`);
 
     const ffMergeSync = createMemoryStorage({
       readerSplitLayout: true,
+      ocrEnabled: false,
       showVideoPageReaderButton: true
     });
     const ffMergeLocal = createMemoryStorage({});
@@ -1186,9 +1189,11 @@ describe("配置备份与迁移：跨存储域（sync + local）失败快照原�
     expect(ffMerged.settings.readerSplitLayout).toBe(true);
     expect(ffMergeSync.data.showVideoPageReaderButton).toBe(false);
     expect(ffMergeSync.data.readerSplitLayout).toBe(true);
+    expect(ffMergeSync.data.ocrEnabled).toBe(false);
 
     const ffOverwriteSync = createMemoryStorage({
       readerSplitLayout: true,
+      ocrEnabled: false,
       showVideoPageReaderButton: true
     });
     const ffOverwriteLocal = createMemoryStorage({});
@@ -1200,5 +1205,6 @@ describe("配置备份与迁移：跨存储域（sync + local）失败快照原�
     expect(ffOverwritten.settings.readerSplitLayout).toBe(true);
     expect(ffOverwriteSync.data.showVideoPageReaderButton).toBe(false);
     expect(ffOverwriteSync.data.readerSplitLayout).toBe(true);
+    expect(ffOverwriteSync.data.ocrEnabled).toBe(false);
   });
 });

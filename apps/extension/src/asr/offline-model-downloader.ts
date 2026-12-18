@@ -1,6 +1,7 @@
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   getAlternateOfflineModelSource,
+  getOfflineModelSource,
   getOfflineModelSpec,
   resolveOfflineModelFileUrl,
   SENSEVOICE_SMALL_INT8_MODEL_ID,
@@ -131,7 +132,7 @@ export function createOfflineModelDownloader(
     const id = (modelId ?? SENSEVOICE_SMALL_INT8_MODEL_ID).trim() || SENSEVOICE_SMALL_INT8_MODEL_ID;
     const spec = resolveSpec(id);
     if (!spec) {
-      throw new Error(`未知的离线语音模型：${id}`);
+      throw new Error(`未知的离线模型：${id}`);
     }
     return spec;
   }
@@ -365,6 +366,7 @@ export function createOfflineModelDownloader(
     }
 
     const primarySource: OfflineModelSourceId = options.sourceId ?? spec.defaultSource;
+    const primary = getOfflineModelSource(spec, primarySource);
     const allowFallback = options.allowFallback !== false;
     const controller = new AbortController();
     const initialStatus: OfflineModelStatusSnapshot = {
@@ -393,7 +395,7 @@ export function createOfflineModelDownloader(
       try {
         const primaryAllowed = await hasSourcePermission(spec, primarySource);
         if (!primaryAllowed) {
-          throw new Error(`未授予 ${spec.sources[primarySource].label} 下载域名权限`);
+          throw new Error(`未授予 ${primary.label} 下载域名权限`);
         }
 
         try {
@@ -417,7 +419,7 @@ export function createOfflineModelDownloader(
           const alternateAllowed = await hasSourcePermission(spec, alternateSource);
           if (!alternateAllowed) {
             throw new Error(
-              `${getErrorMessage(primaryError)}；可切换至 ${spec.sources[alternateSource].label} 并授权后重试`
+              `${getErrorMessage(primaryError)}；可切换至 ${getOfflineModelSource(spec, alternateSource).label} 并授权后重试`
             );
           }
           return await downloadWithRetriesForSource(

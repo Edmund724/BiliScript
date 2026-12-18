@@ -55,6 +55,7 @@ import {
   type OfflineAsrModelPanelController
 } from "./offline-asr-model-panel.js";
 import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
+import { mountOcrModelPanel } from "../ocr/model-panel.js";
 import {
   createProviderSettingsHost,
   type ProviderSettingsHost,
@@ -157,6 +158,7 @@ interface MountedSettingsHost {
   agentMcp?: AgentMcpSettingsController;
   liveRoomPermission?: LiveRoomPermissionSettingsController;
   offlineAsrModel?: OfflineAsrModelPanelController;
+  ocrModel?: ReturnType<typeof mountOcrModelPanel>;
   dataRetention?: DataRetentionSettingsController;
   configBackup?: ConfigBackupSettingsController;
   shortcuts?: ShortcutsSettingsController;
@@ -311,6 +313,7 @@ function applySiteSettingsGating(
   }
 
   setElementGated(elements.voiceSearchLiveTabAsr, !asrAvailable);
+  setElementGated(elements.ocrPreferences, !capabilities.ocrAvailable);
   if (!asrAvailable) {
     elements.voiceSearchLivePanelAsr.hidden = true;
   }
@@ -543,7 +546,7 @@ function teardownMountedHost(): void {
   prev.unwatchStorageSync?.();
   prev.unwatchLiveCredentialReady?.();
   for (const controller of [
-    prev.agentBridge, prev.agentMcp, prev.liveRoomPermission, prev.offlineAsrModel,
+    prev.agentBridge, prev.agentMcp, prev.liveRoomPermission, prev.offlineAsrModel, prev.ocrModel,
     prev.dataRetention, prev.configBackup, prev.shortcuts, prev.slashSkills,
     prev.collapsibles, prev.aboutSettings, prev.providerHost
   ]) {
@@ -593,6 +596,10 @@ function enterVoiceSearchLiveSegment(segment: VoiceSearchLiveSegment): void {
     segment === "asr" && capabilities.asrAvailable &&
     supportsBuiltinOfflineAsr()
   ) {
+    if (capabilities.ocrAvailable) {
+      ctx.ocrModel?.dispose();
+      ctx.ocrModel = mountOcrModelPanel(elements.ocrModelHost);
+    }
     if (ctx.offlineAsrModel) {
       void ctx.offlineAsrModel.refresh();
       return;

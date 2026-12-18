@@ -72,17 +72,17 @@ export function bindSettingsWatcher() {
         const layoutChanged =
           Object.prototype.hasOwnProperty.call(changes, "customPanelWidthEnabled") ||
           Object.prototype.hasOwnProperty.call(changes, "customPanelWidth");
-        const asrPolicyChanged = Object.prototype.hasOwnProperty.call(changes, "asrAutoFallback");
+        const subtitlePolicyChanged = Object.hasOwn(changes, "asrAutoFallback") || Object.hasOwn(changes, "ocrEnabled");
         void (async () => {
           try {
             await hydrateReaderStateFromSettings(next);
             await applyReadingViewPresentation();
-            if (layoutChanged || asrPolicyChanged) {
+            if (layoutChanged || subtitlePolicyChanged) {
               const reader = await ensureReaderDomain();
               if (layoutChanged) {
                 reader.relayoutScriptHost();
               }
-              if (asrPolicyChanged) {
+              if (subtitlePolicyChanged) {
                 reader.renderReadingOverview();
               }
             }

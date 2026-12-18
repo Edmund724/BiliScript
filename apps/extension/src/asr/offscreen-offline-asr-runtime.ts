@@ -7,7 +7,10 @@ import {
   createOffscreenOfflineModelRuntime,
   type OffscreenOfflineModelRuntime
 } from "./offscreen-offline-model.js";
-import { SENSEVOICE_SMALL_INT8_MODEL_ID } from "./offline-model-registry.js";
+import {
+  OCR_DETECTOR_ID, OCR_MODEL_ID, OCR_RECOGNIZER_ID,
+  SENSEVOICE_SMALL_INT8_MODEL_ID
+} from "./offline-model-registry.js";
 import { createOfflineModelStore, type OfflineModelStore } from "./offline-model-store.js";
 import {
   DEFAULT_ONNX_IDLE_TIMEOUT_MS,
@@ -62,6 +65,7 @@ export function createOffscreenOfflineAsrRuntime(
     withTask: deps.withTask,
     store,
     getActiveBackend: (modelId) => {
+      if (modelId === OCR_MODEL_ID) return runtimeManager.getSessionBackend(OCR_RECOGNIZER_ID);
       const engine = engineRegistry.getByModelId(modelId);
       if (!engine) return null;
       return engine.getActiveBackend() ?? engine.getLastBackend();
@@ -71,6 +75,13 @@ export function createOffscreenOfflineAsrRuntime(
       return engine?.getRuntimeInfo?.() ?? runtimeManager.getWasmRuntimeInfo();
     },
     onDeleteModel: async (modelId) => {
+      if (modelId === OCR_MODEL_ID) {
+        await Promise.all([
+          runtimeManager.releaseSession(OCR_DETECTOR_ID),
+          runtimeManager.releaseSession(OCR_RECOGNIZER_ID)
+        ]);
+        return;
+      }
       const engine = engineRegistry.getByModelId(modelId);
       if (engine) {
         engine.resetObservedBackend?.();
