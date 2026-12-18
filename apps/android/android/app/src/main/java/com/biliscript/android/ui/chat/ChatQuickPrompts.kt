@@ -48,25 +48,10 @@ import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.rememberBiliHighContrastEnabled
 
-internal val FEATURED_VIDEO_QUICK_PROMPTS: List<ChatQuickPromptItem> = listOf(
-    ChatQuickPromptItem(
-        label = "总结核心观点",
-        prompt = "用 3 句话总结这个视频，并提炼最关键的观点与结论。"
-    ),
-    ChatQuickPromptItem(
-        label = "提取关键片段",
-        prompt = "请按时间顺序提取这期视频最值得回看的关键片段，并附带时间戳与 biliscript-clips 卡片。"
-    ),
-    ChatQuickPromptItem(
-        label = "出几道测验题",
-        prompt = "请围绕这期视频的核心知识点出 3 道自测题，使用 biliscript-quiz 卡片格式输出。"
-    )
-)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatQuickPromptsBar(
-    prompts: List<ChatQuickPromptItem> = FEATURED_VIDEO_QUICK_PROMPTS,
+    prompts: List<String>,
     busy: Boolean,
     onSendQuickPrompt: (String) -> Unit,
     imeVisibleOverride: Boolean? = null,
@@ -129,9 +114,9 @@ internal fun ChatQuickPromptsBar(
         val vertical = (progress.value * 2f - 1f).coerceAtLeast(0f)
         val step = lerp(height + gap, 0, vertical)
         val padding = lerp(BiliScriptSpacing.related.roundToPx(), gap, progress.value)
-        val width = chips.dropLast(1).sumOf { it.width + gap }
+        val width = chips.dropLast(1).sumOf { it.width + gap } + chips.last().width
         layout(
-            constraints.constrainWidth(lerp(0, width, horizontal) + chips.last().width),
+            constraints.constrainWidth(lerp(chips.maxOf { it.width }, width, horizontal)),
             constraints.constrainHeight(height + step * chips.lastIndex + padding * 2)
         ) {
             var x = 0
@@ -145,14 +130,14 @@ internal fun ChatQuickPromptsBar(
 
 @Composable
 private fun ChatQuickPromptChip(
-    item: ChatQuickPromptItem,
+    item: String,
     index: Int,
     busy: Boolean,
     onSendQuickPrompt: (String) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     Surface(
-        onClick = { if (!busy) onSendQuickPrompt(item.prompt) },
+        onClick = { if (!busy) onSendQuickPrompt(item) },
         shape = RoundedCornerShape(BiliScriptRadius.pill),
         color = colors.card,
         border = biliSurfaceBorder(colors = colors),
@@ -169,7 +154,7 @@ private fun ChatQuickPromptChip(
             modifier = Modifier.padding(horizontal = BiliScriptSpacing.item)
         ) {
             Text(
-                text = item.label,
+                text = item,
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.textPrimary,
                 maxLines = 1,

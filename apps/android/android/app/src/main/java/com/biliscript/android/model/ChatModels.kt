@@ -258,30 +258,11 @@ internal data class ChatQuoteAttachment(
     }
 }
 
-@Immutable
-internal data class ChatSlashSkillMeta(
-    val id: String,
-    val command: String,
-    val name: String,
-    val source: String = "custom"
-) {
-    fun toJson(): JSONObject = JSONObject()
-        .put("id", id)
-        .put("command", command)
-        .put("name", name)
-        .put("source", if (source == "builtin") "builtin" else "custom")
-
-    companion object {
-        fun fromJson(json: JSONObject?): ChatSlashSkillMeta? {
-            if (json == null) return null
-            val command = json.optStringOrDefault("command", "").trim().trimStart('/').lowercase()
-            if (command.isEmpty()) return null
-            val source = if (json.optNullableString("source") == "builtin") "builtin" else "custom"
-            val id = json.optNullableString("id") ?: "$source:$command"
-            val name = json.optNullableString("name") ?: "/$command"
-            return ChatSlashSkillMeta(id = id, command = command, name = name, source = source)
-        }
-    }
+internal fun JSONObject.suggestedQuestions(): List<String> {
+    val items = optJSONArray("questions") ?: return emptyList()
+    return (0 until items.length()).mapNotNull { index ->
+        (items.opt(index) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    }.distinct()
 }
 
 @Immutable
@@ -427,11 +408,11 @@ internal data class ChatMessageRecord(
     val toolSteps: List<ChatToolStep> = emptyList(),
     val images: List<ChatImageAttachment> = emptyList(),
     val attachments: List<ChatTextAttachment> = emptyList(),
-    val slashSkill: ChatSlashSkillMeta? = null,
     val quote: ChatQuoteAttachment? = null,
     val stopped: Boolean = false,
     val rawExtraJson: JSONObject? = null,
-    val processElapsedMs: Long? = null
+    val processElapsedMs: Long? = null,
+    val questions: List<String> = emptyList()
 ) {
     fun displayUserText(): String {
         if (!userInput.isNullOrBlank()) return userInput
@@ -472,7 +453,7 @@ internal data class ChatMessageRecord(
         } else {
             obj.remove("attachments")
         }
-        if (slashSkill != null) obj.put("slashSkill", slashSkill.toJson()) else obj.remove("slashSkill")
+        if (questions.isNotEmpty()) obj.put("questions", JSONArray(questions)) else obj.remove("questions")
         if (quote != null) obj.put("quote", quote.toJson()) else obj.remove("quote")
         obj.put("processElapsedMs", processElapsedMs)
         if (stopped) obj.put("stopped", true) else obj.remove("stopped")
@@ -482,7 +463,7 @@ internal data class ChatMessageRecord(
     companion object {
         private val KNOWN_KEYS = setOf(
             "id", "role", "content", "userInput", "thinking",
-            "toolSteps", "images", "attachments", "slashSkill", "quote", "stopped", "processElapsedMs"
+            "toolSteps", "images", "attachments", "questions", "quote", "stopped", "processElapsedMs"
         )
 
         fun newId(prefix: String = "msg"): String = "${prefix}-${UUID.randomUUID()}"
@@ -500,7 +481,7 @@ internal data class ChatMessageRecord(
                 toolSteps = ChatToolStep.listFromJsonArray(json.optJSONArray("toolSteps")),
                 images = ChatImageAttachment.listFromJsonArray(json.optJSONArray("images")),
                 attachments = ChatTextAttachment.listFromJsonArray(json.optJSONArray("attachments")),
-                slashSkill = ChatSlashSkillMeta.fromJson(json.optJSONObject("slashSkill")),
+                questions = json.suggestedQuestions(),
                 quote = ChatQuoteAttachment.fromJson(json.optJSONObject("quote")),
                 processElapsedMs = json.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
                 stopped = json.optBooleanOrDefault("stopped", false),

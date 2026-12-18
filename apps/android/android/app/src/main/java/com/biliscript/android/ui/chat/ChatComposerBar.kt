@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -40,7 +39,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -95,14 +93,12 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
-import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.ui.displayModelName
 import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.biliVerticalScroll
@@ -111,7 +107,6 @@ import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.codeTextStyle
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -120,7 +115,6 @@ internal data class ChatComposerDraft(
     val quote: ChatQuoteAttachment? = null,
     val images: List<ChatImageAttachment> = emptyList(),
     val attachments: List<ChatTextAttachment> = emptyList(),
-    val selectedSlashSkill: SlashSkillItem? = null,
     val overrideProviderId: String? = null,
     val overrideModel: String? = null
 ) {
@@ -128,8 +122,7 @@ internal data class ChatComposerDraft(
         get() = text.isNotBlank() ||
             quote != null ||
             images.isNotEmpty() ||
-            attachments.isNotEmpty() ||
-            selectedSlashSkill != null
+            attachments.isNotEmpty()
 }
 
 @Composable
@@ -166,8 +159,7 @@ internal fun ChatComposerBar(
     onDraftChange: (ChatComposerDraft) -> Unit,
     busy: Boolean,
     activeTaskRequestId: String?,
-    showQuickPrompts: Boolean,
-    slashSkills: List<SlashSkillItem>,
+    questions: List<String>,
     modelChoices: List<ChatModelChoice>,
     defaultProviderId: String,
     defaultModel: String,
@@ -201,21 +193,8 @@ internal fun ChatComposerBar(
         }
     }
 
-    var manualSlashMenuOpen by remember { mutableStateOf(false) }
     var toolsMenuOpen by remember { mutableStateOf(false) }
     var modelMenuOpen by remember { mutableStateOf(false) }
-
-    val leadingSlashQuery = remember(draft.text) { matchLeadingSlashQuery(draft.text) }
-    val enabledSkills = remember(slashSkills, leadingSlashQuery, manualSlashMenuOpen) {
-        filterEnabledSlashSkills(
-            skills = slashSkills,
-            query = if (manualSlashMenuOpen && leadingSlashQuery == null) null else leadingSlashQuery
-        )
-    }
-    val hasEnabledSlashSkills = remember(slashSkills) {
-        filterEnabledSlashSkills(slashSkills).isNotEmpty()
-    }
-    val showSlashMenu = (manualSlashMenuOpen || leadingSlashQuery != null) && enabledSkills.isNotEmpty()
 
     val effectiveProviderId = draft.overrideProviderId ?: defaultProviderId
     val effectiveModel = draft.overrideModel ?: defaultModel
@@ -270,99 +249,13 @@ internal fun ChatComposerBar(
             .testTag("reader_chat_input_bar"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
-        if (showQuickPrompts) {
+        if (questions.isNotEmpty()) {
             ChatQuickPromptsBar(
+                prompts = questions,
                 busy = busy,
                 onSendQuickPrompt = onSendQuickPrompt,
                 imeVisibleOverride = imeVisibleOverride
             )
-        }
-
-        if (showSlashMenu) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("chat_slash_menu"),
-                shape = RoundedCornerShape(18.dp),
-                color = colors.elevated,
-                border = BorderStroke(1.dp, colors.border),
-                tonalElevation = 0.dp,
-                shadowElevation = if (colors.isEditorial) 1.dp else 6.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "/ 技能",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textFaint
-                        )
-                        if (manualSlashMenuOpen) {
-                            BiliTouchIconButton(
-                                onClick = { manualSlashMenuOpen = false },
-                                contentDescription = "关闭技能菜单",
-                                tint = colors.textFaint
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                    enabledSkills.take(6).forEach { skill ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = BiliScriptTouchMin)
-                                .clip(RoundedCornerShape(BiliScriptRadius.sm))
-                                .clickable(role = Role.Button) {
-                                    manualSlashMenuOpen = false
-                                    val cleanedText = if (leadingSlashQuery != null) "" else draft.text
-                                    onDraftChange(draft.copy(text = cleanedText, selectedSlashSkill = skill))
-                                }
-                                .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.related)
-                                .testTag("chat_slash_item_${skill.command}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                        ) {
-                            Text(
-                                text = "/${skill.command}",
-                                style = codeTextStyle(MaterialTheme.typography.labelMedium),
-                                color = colors.accent,
-                                maxLines = 1
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = skill.name,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = colors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (skill.description.isNotBlank()) {
-                                    Text(
-                                        text = skill.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
 
         Surface(
@@ -383,7 +276,6 @@ internal fun ChatComposerBar(
                     ),
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
-                // Inner quote / slash skill / image / text attachment strips
                 if (draft.quote != null) {
                     ChatQuoteCapsule(
                         quote = draft.quote,
@@ -392,51 +284,6 @@ internal fun ChatComposerBar(
                             .padding(horizontal = BiliScriptSpacing.detail)
                             .testTag("reader_chat_quote_banner")
                     )
-                }
-
-                if (draft.selectedSlashSkill != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = BiliScriptSpacing.detail)
-                            .testTag("chat_selected_slash_pill"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = 34.dp)
-                                .clip(RoundedCornerShape(BiliScriptRadius.pill))
-                                .background(colors.accentSoft)
-                                .padding(start = BiliScriptSpacing.item, end = BiliScriptSpacing.detail),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                        ) {
-                            Text(
-                                text = "/${draft.selectedSlashSkill.command}",
-                                style = codeTextStyle(MaterialTheme.typography.labelMedium),
-                                color = colors.accent
-                            )
-                            Text(
-                                text = draft.selectedSlashSkill.name,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            BiliTouchIconButton(
-                                onClick = { onDraftChange(draft.copy(selectedSlashSkill = null)) },
-                                contentDescription = "移除斜杠技能",
-                                tint = colors.textSecondary,
-                                modifier = Modifier.testTag("chat_selected_slash_clear")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
                 }
 
                 if (draft.images.isNotEmpty()) {
@@ -521,15 +368,7 @@ internal fun ChatComposerBar(
                     }
                 }
 
-                // Borderless multiline text editor
-                val placeholderText = when {
-                    draft.selectedSlashSkill != null ->
-                        "输入 /${draft.selectedSlashSkill.command} 的补充要求（可选）"
-                    isVideoContext ->
-                        "聊聊这个视频，/ 调用技能"
-                    else ->
-                        "输入问题，/ 调用技能"
-                }
+                val placeholderText = if (isVideoContext) "问问这个视频" else "输入问题"
                 BasicTextField(
                     value = draft.text,
                     onValueChange = { next -> onDraftChange(draft.copy(text = next)) },
@@ -580,16 +419,14 @@ internal fun ChatComposerBar(
                 ) {
                     // Left circular '+' tools menu anchor
                     Box {
-                        val hasActiveTools = draft.images.isNotEmpty() ||
-                            draft.attachments.isNotEmpty() ||
-                            draft.selectedSlashSkill != null
+                        val hasActiveTools = draft.images.isNotEmpty() || draft.attachments.isNotEmpty()
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
                                 .clip(CircleShape)
                                 .semantics {
-                                    contentDescription = "添加附件与技能"
+                                    contentDescription = "添加附件"
                                     role = Role.Button
                                     if (busy) stateDescription = "处理中"
                                 }
@@ -680,29 +517,6 @@ internal fun ChatComposerBar(
                                     textFileLauncher.launch(arrayOf("text/*", "application/json", "application/xml", "*/*"))
                                 },
                                 modifier = Modifier.testTag("chat_attach_file_button")
-                            )
-                            DropdownMenuItem(
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = if (draft.selectedSlashSkill != null) colors.accent else colors.textSecondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                text = {
-                                    Text(
-                                        text = "调用技能",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textPrimary
-                                    )
-                                },
-                                enabled = hasEnabledSlashSkills && !busy,
-                                onClick = {
-                                    toolsMenuOpen = false
-                                    manualSlashMenuOpen = !manualSlashMenuOpen
-                                },
-                                modifier = Modifier.testTag("chat_slash_button")
                             )
                         }
                     }

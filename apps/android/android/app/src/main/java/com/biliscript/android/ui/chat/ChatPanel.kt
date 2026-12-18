@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,9 +48,7 @@ import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatMessageRecord
-import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
-import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.ui.markdown.isSafeMarkdownUrl
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliConfirmDialog
@@ -73,7 +70,9 @@ internal data class ChatPanelInput(
     val chatStream: StateFlow<ActiveTaskItem?>? = null,
     val draft: ChatComposerDraft = ChatComposerDraft(),
     val onDraftChange: (ChatComposerDraft) -> Unit = {},
-    val slashSkills: List<SlashSkillItem> = emptyList(),
+    val overview: (@Composable () -> Unit)? = null,
+    val overviewQuestions: List<String> = emptyList(),
+    val openAtOverview: Boolean = false,
     val modelChoices: List<ChatModelChoice> = emptyList(),
     val defaultProviderId: String = "",
     val defaultModel: String = "",
@@ -125,7 +124,20 @@ internal fun ChatPanel(
     var attachmentWarning by remember { mutableStateOf<String?>(null) }
     val pendingId = previewId?.let(::assistantMessageId)?.takeUnless { it == displayMessages.lastOrNull()?.id }
     val hasStreamingItem = pendingId != null
-    val follow = rememberChatFollow(listState, displayMessages.firstOrNull()?.id, input.chatStream, input.activeChatTask)
+    val questions = when {
+        busy || hasStreamingItem || input.draft.hasPayload -> emptyList()
+        displayMessages.isEmpty() -> input.overviewQuestions
+        else -> displayMessages.last().takeIf { it.role == "assistant" && !it.stopped }?.questions.orEmpty()
+    }
+    var openedFromOverview by remember(input.openAtOverview) { mutableStateOf(input.openAtOverview) }
+    val readingOverview = input.overview != null && (openedFromOverview || (displayMessages.isEmpty() && !hasStreamingItem))
+    val follow = rememberChatFollow(
+        listState, displayMessages.firstOrNull()?.id, input.chatStream, input.activeChatTask, readingOverview
+    )
+    fun resumeConversation() {
+        openedFromOverview = false
+        follow.resume()
+    }
 
     val openUrlHandler: (String) -> Unit = remember(input.onOpenUrl, context) {
         input.onOpenUrl ?: { url ->
@@ -208,7 +220,7 @@ internal fun ChatPanel(
                 BiliTouchIconButton(
                     onClick = {
                         attachmentWarning = null
-                        follow.resume()
+                        resumeConversation()
                         input.onNewConversation()
                     },
                     contentDescription = "新建对话",
@@ -242,6 +254,9 @@ internal fun ChatPanel(
                 ),
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
             ) {
+                input.overview?.let { overview ->
+                    item(key = "video_overview") { overview() }
+                }
                 if (displayMessages.isEmpty() && !hasStreamingItem) {
                     if (!input.isVideoContext) {
                         item(key = "chat_empty") {
@@ -294,7 +309,7 @@ internal fun ChatPanel(
                                 message = message,
                                 busy = busy,
                                 onEditAndResend = { target, newText ->
-                                    follow.resume()
+                                    resumeConversation()
                                     input.onEditAndResend(target, newText)
                                 },
                                 onPreviewImage = { previewImage = it },
@@ -313,7 +328,7 @@ internal fun ChatPanel(
                                 onOpenUrl = openUrlHandler,
                                 onShowSources = { selectedSources = ChatSourcesSelection(it, preview?.requestId) },
                                 onRegenerate = { target ->
-                                    follow.resume()
+                                    resumeConversation()
                                     input.onRegenerate(target)
                                 },
                                 onQuoteSelection = { quote ->
@@ -390,8 +405,7 @@ internal fun ChatPanel(
             },
             busy = busy,
             activeTaskRequestId = input.activeChatTask?.requestId,
-            showQuickPrompts = input.isVideoContext && displayMessages.isEmpty() && !hasStreamingItem,
-            slashSkills = input.slashSkills,
+            questions = questions,
             modelChoices = input.modelChoices,
             defaultProviderId = input.defaultProviderId,
             defaultModel = input.defaultModel,
@@ -400,12 +414,12 @@ internal fun ChatPanel(
             onThinkingLevelChange = input.onThinkingLevelChange,
             onSend = {
                 attachmentWarning = null
-                follow.resume()
+                resumeConversation()
                 input.onSendMessage()
             },
             onSendQuickPrompt = { prompt ->
                 attachmentWarning = null
-                follow.resume()
+                resumeConversation()
                 input.onSendQuickPrompt(prompt)
             },
             onCancelTask = input.onCancelTask,

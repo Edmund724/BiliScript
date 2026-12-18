@@ -4,7 +4,6 @@ import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
-import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.store.ReaderStore
 import java.util.UUID
@@ -103,9 +102,7 @@ internal class ChatSessionEngine(
         if (!input.hasPayload) return
         val text = input.text.trim()
         val quote = input.quote
-        val skill = input.selectedSlashSkill
         val body = when {
-            skill != null -> expandSlashSkillPrompt(skill, text)
             text.isNotEmpty() -> text
             quote != null -> if (target.key == GENERAL_CHAT_CONTEXT_KEY) "请解析这段引用内容。" else "请结合视频内容解析这段引用内容。"
             else -> attachmentPrompt(target)
@@ -117,11 +114,10 @@ internal class ChatSessionEngine(
             userInput = text.takeIf { it.isNotEmpty() },
             images = input.images,
             attachments = input.attachments,
-            slashSkill = skill?.toMeta(),
             quote = quote
         )
         if (quickPrompt == null) {
-            consume(draft.copy(text = "", quote = null, images = emptyList(), attachments = emptyList(), selectedSlashSkill = null))
+            consume(draft.copy(text = "", quote = null, images = emptyList(), attachments = emptyList()))
         }
         submit(target, draft, messages + user, truncate = false)
     }
@@ -130,17 +126,13 @@ internal class ChatSessionEngine(
         target: ChatTarget,
         draft: ChatComposerDraft,
         message: ChatMessageRecord,
-        newText: String,
-        skills: List<SlashSkillItem>
+        newText: String
     ) {
         val index = messages.indexOfFirst { it.id == message.id }
         if (index < 0) return
         val text = newText.trim()
-        if (text.isEmpty() && message.images.isEmpty() && message.attachments.isEmpty() && message.slashSkill == null) return
-        val skill = message.slashSkill?.let { meta ->
-            skills.firstOrNull { it.id == meta.id || it.command == meta.command }
-        }
-        val body = skill?.let { expandSlashSkillPrompt(it, text) } ?: text.ifEmpty { attachmentPrompt(target) }
+        if (text.isEmpty() && message.images.isEmpty() && message.attachments.isEmpty()) return
+        val body = text.ifEmpty { attachmentPrompt(target) }
         val edited = message.copy(
             content = message.quote?.toPromptPrefix().orEmpty() + body,
             userInput = text.takeIf { it.isNotEmpty() }
