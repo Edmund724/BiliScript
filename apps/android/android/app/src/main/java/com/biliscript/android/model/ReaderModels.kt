@@ -300,7 +300,8 @@ internal data class OverviewAnalysisModel(
     val chapters: List<OverviewChapter> = emptyList(),
     val quotes: List<OverviewQuote> = emptyList(),
     val communitySupplement: List<String> = emptyList(),
-    val rawJson: JSONObject = JSONObject()
+    val rawJson: JSONObject = JSONObject(),
+    val questions: List<String> = emptyList()
 ) {
     companion object {
         fun fromJson(json: JSONObject): OverviewAnalysisModel {
@@ -343,6 +344,7 @@ internal data class OverviewAnalysisModel(
                 chapters = chapters,
                 quotes = quotes,
                 communitySupplement = supplement,
+                questions = json.suggestedQuestions(),
                 rawJson = JSONObject(json.toString())
             )
         }

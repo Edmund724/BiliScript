@@ -62,7 +62,8 @@ internal fun rememberChatFollow(
     listState: LazyListState,
     conversationKey: String?,
     stream: StateFlow<ActiveTaskItem?>?,
-    activeTask: ActiveTaskItem?
+    activeTask: ActiveTaskItem?,
+    readingOverview: Boolean
 ): ChatFollowState {
     val follow = remember(listState, conversationKey) { ChatFollowState() }
     val reducedMotion = rememberBiliReducedMotionEnabled()
@@ -82,7 +83,11 @@ internal fun rememberChatFollow(
         }
     }
 
-    LaunchedEffect(follow, reducedMotion) {
+    LaunchedEffect(follow, reducedMotion, readingOverview) {
+        if (readingOverview) {
+            listState.scrollToItem(0)
+            return@LaunchedEffect
+        }
         var movement: Job? = null
         var index = listState.firstVisibleItemIndex
         var offset = listState.firstVisibleItemScrollOffset

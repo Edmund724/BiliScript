@@ -6,10 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,15 +52,14 @@ import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatSearchSourceItem
-import com.biliscript.android.model.ChatSlashSkillMeta
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.ChatToolStep
 import com.biliscript.android.model.ConversationSummaryModel
+import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ReaderUiEvent
-import com.biliscript.android.model.SlashSkillItem
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.stripMarkdownToPlainText
@@ -73,8 +72,6 @@ import com.biliscript.android.ui.chat.GenerationStream
 import com.biliscript.android.ui.chat.ImageWebpCompressor
 import com.biliscript.android.ui.chat.TextAttachmentLoader
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
-import com.biliscript.android.ui.reader.READER_TAB_OVERVIEW
-import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.reader.SubtitleQuoteDraft
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -123,7 +120,6 @@ class MultimodalChatWorkspaceTest {
             endSec = 18.0,
             sourceLabel = "引用字幕 · 00:12 - 00:18"
         )
-        val slash = ChatSlashSkillMeta(id = "custom:deep", command = "deep", name = "深度拆解")
         val userMsg = ChatMessageRecord(
             id = "u1",
             role = "user",
@@ -131,7 +127,6 @@ class MultimodalChatWorkspaceTest {
             userInput = "请深入解析这段内容",
             images = listOf(image),
             attachments = listOf(textFile),
-            slashSkill = slash,
             quote = quote
         )
         val toolCallAssistant = ChatMessageRecord(
@@ -171,6 +166,7 @@ class MultimodalChatWorkspaceTest {
             role = "assistant",
             content = "## 核心结论\n\n请参考 [官方文档](https://developer.android.com/compose) 与 **01:20**。",
             thinking = "综合检索结果整理结论。",
+            questions = listOf("发布了哪些功能？"),
             stopped = false
         )
         val conv = ChatConversationRecord(
@@ -202,7 +198,6 @@ class MultimodalChatWorkspaceTest {
         val restoredUser = restored.messages[0]
         assertEquals(image.dataUrl, restoredUser.images.single().dataUrl)
         assertEquals(textFile.text, restoredUser.attachments.single().text)
-        assertEquals("deep", restoredUser.slashSkill?.command)
         assertEquals(12.0, restoredUser.quote?.startSec)
 
         // Projection folds tool_calls + tool result into assistantMsg.toolSteps with sources
@@ -210,6 +205,7 @@ class MultimodalChatWorkspaceTest {
         assertEquals(2, displayed.size)
         val displayedAssistant = displayed[1]
         assertEquals("a1", displayedAssistant.id)
+        assertEquals(listOf("发布了哪些功能？"), displayedAssistant.questions)
         assertTrue(displayedAssistant.thinking.orEmpty().contains("先联网核实"))
         assertTrue(displayedAssistant.thinking.orEmpty().contains("综合检索结果"))
         assertEquals(1, displayedAssistant.toolSteps.size)
@@ -533,7 +529,7 @@ class MultimodalChatWorkspaceTest {
     }
 
     @Test
-    fun editResendRegenerateSlashSkillsModelThinkingAndCostGuardWork() {
+    fun editResendRegenerateQuestionsModelThinkingAndCostGuardWork() {
         var editedResult: Pair<String, String>? = null
         var regeneratedId: String? = null
         var costConfirmedCount = 0
@@ -541,24 +537,7 @@ class MultimodalChatWorkspaceTest {
         var costGuardMsg by mutableStateOf<String?>("费用确认：预计消耗 20,000 tokens，是否继续？")
         var draft by mutableStateOf(ChatComposerDraft())
 
-        val skills = listOf(
-            SlashSkillItem(
-                id = "custom:summary",
-                command = "summary",
-                name = "精炼总结",
-                description = "3 条核心要点",
-                template = "请用 3 条总结视频要点",
-                enabled = true
-            ),
-            SlashSkillItem(
-                id = "custom:disabled",
-                command = "disabled",
-                name = "已禁用技能",
-                description = "不应出现",
-                template = "禁用模板",
-                enabled = false
-            )
-        )
+        var asked: String? = null
         val longName = "DeepSeek-Experimental-Long-Context-Preview-v4.1-flash"
         val models = listOf(
             ChatModelChoice("openai", "OpenAI", "gpt-4.1"),
@@ -566,7 +545,7 @@ class MultimodalChatWorkspaceTest {
         )
         val messages = listOf(
             ChatMessageRecord(id = "u-edit", role = "user", content = "原始提问", userInput = "原始提问"),
-            ChatMessageRecord(id = "a-regen", role = "assistant", content = "初始回答内容")
+            ChatMessageRecord(id = "a-regen", role = "assistant", content = "初始回答内容", questions = listOf("如何应用？"))
         )
 
         composeRule.setContent {
@@ -578,7 +557,7 @@ class MultimodalChatWorkspaceTest {
                             activeConversationTitle = "交互控制测试",
                             draft = draft,
                             onDraftChange = { draft = it },
-                            slashSkills = skills,
+                            onSendQuickPrompt = { asked = it },
                             modelChoices = models,
                             defaultProviderId = "openai",
                             defaultModel = "gpt-4.1",
@@ -618,16 +597,11 @@ class MultimodalChatWorkspaceTest {
         composeRule.waitForIdle()
         assertEquals("a-regen", regeneratedId)
 
-        // /slash skill picker filters enabled skills only
-        composeRule.onNodeWithTag("reader_chat_input").performTextInput("/")
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("chat_slash_menu").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_slash_item_summary").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_slash_item_disabled").assertDoesNotExist()
-        composeRule.onNodeWithTag("chat_slash_item_summary").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("chat_selected_slash_pill").assertIsDisplayed()
-        assertEquals("summary", draft.selectedSlashSkill?.command)
+        composeRule.onNodeWithText("如何应用？").performClick()
+        composeRule.runOnIdle { assertEquals("如何应用？", asked) }
+        composeRule.onNodeWithTag("reader_chat_input").performTextInput("/summary")
+        composeRule.onNodeWithText("如何应用？").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals("/summary", draft.text) }
 
         // Unified inline Model & Thinking selector inside composer card
         composeRule.onNodeWithTag("chat_model_selector").performClick()
@@ -647,11 +621,9 @@ class MultimodalChatWorkspaceTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_model_selector").assertTextContains("High")
 
-        // '+' tools button inside composer exposes image, file, and slash skill actions
         composeRule.onNodeWithTag("chat_tools_button").performClick()
         composeRule.onNodeWithTag("chat_attach_image_button").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_attach_file_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_slash_button").assertIsDisplayed()
     }
 
     @Test
@@ -738,6 +710,48 @@ class MultimodalChatWorkspaceTest {
     }
 
     @Test
+    fun overviewStartsAtTopAndQuestionsFollowTheCurrentAnswer() {
+        val overview = OverviewAnalysisModel.fromJson(
+            JSONObject().put("questions", JSONArray().put("这一段为什么重要？"))
+        )
+        var input by mutableStateOf(
+            ChatPanelInput(
+                messages = emptyList(),
+                activeConversationTitle = "视频对话",
+                overview = {
+                    Column {
+                        Text("视频梗概")
+                        Box(Modifier.size(720.dp))
+                        Text("最后一章")
+                    }
+                },
+                overviewQuestions = overview.questions,
+                showHeader = false
+            )
+        )
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                Box(Modifier.size(width = 380.dp, height = 540.dp)) { ChatPanel(input) }
+            }
+        }
+
+        composeRule.onNodeWithText("视频梗概").assertIsDisplayed()
+        composeRule.onNodeWithText("这一段为什么重要？").assertIsDisplayed()
+        composeRule.runOnIdle {
+            input = input.copy(
+                messages = listOf(ChatMessageRecord("u1", "user", "这一段为什么重要？")),
+                activeChatTask = ActiveTaskItem(requestId = "turn-1", kind = "chat")
+            )
+        }
+        composeRule.onNodeWithTag("chat_quick_prompt_0").assertDoesNotExist()
+        composeRule.runOnIdle {
+            val answer = ChatMessageRecord("a1", "assistant", "它解释了成因。", questions = listOf("有哪些例外？"))
+            input = input.copy(messages = input.messages + answer, activeChatTask = null)
+        }
+        composeRule.onNodeWithText("有哪些例外？").assertIsDisplayed()
+    }
+
+    @Test
     fun composerDraftRetainsTextQuoteAttachmentsAndOverridesAcrossTabSwitches() {
         val clipKey = "bilibili|BV1draft|101"
         val snapshot = ReaderSnapshotModel(
@@ -785,7 +799,6 @@ class MultimodalChatWorkspaceTest {
                         onOpenSettings = {},
                         applySystemInsets = false,
                         subtitlesContent = { Text("字幕页", modifier = Modifier.testTag("tab_subtitles_marker")) },
-                        overviewContent = { Text("概览页", modifier = Modifier.testTag("tab_overview_marker")) },
                         chatContent = {
                             val currentDraft = draftsByClip[clipKey] ?: ChatComposerDraft()
                             ChatPanel(
@@ -797,8 +810,7 @@ class MultimodalChatWorkspaceTest {
                                     onDraftChange = { draftsByClip[clipKey] = it }
                                 )
                             )
-                        },
-                        notesContent = { Text("笔记页") }
+                        }
                     )
                 }
             }
@@ -813,11 +825,8 @@ class MultimodalChatWorkspaceTest {
             .assertHeightIsAtLeast(44.dp)
         composeRule.onNodeWithTag("chat_composer_file_txt-draft").assertIsDisplayed()
 
-        // Switch Chat -> Subtitles -> Overview -> Chat
         composeRule.onNodeWithText("字幕").performClick()
         composeRule.onNodeWithTag("tab_subtitles_marker").assertIsDisplayed()
-        composeRule.onNodeWithText("概览").performClick()
-        composeRule.onNodeWithTag("tab_overview_marker").assertIsDisplayed()
         composeRule.onNodeWithText("对话").performClick()
 
         // All draft state is preserved

@@ -3,7 +3,6 @@ package com.biliscript.android.ui.chat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -85,8 +84,6 @@ import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.biliFormFieldColors
-import com.biliscript.android.ui.theme.biliSurfaceBorder
-import com.biliscript.android.ui.theme.biliSurfaceShadow
 import com.biliscript.android.ui.theme.multilineInputRadius
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliTouchIconButton
@@ -186,23 +183,6 @@ internal fun ChatUserMessageView(
                     modifier = Modifier.padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related, Alignment.CenterVertically)
                 ) {
-                    if (message.slashSkill != null) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(BiliScriptRadius.xs))
-                                .background(colors.accentSoft)
-                                .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.detail)
-                                .testTag("chat_msg_slash_pill_${message.id}")
-                        ) {
-                            Text(
-                                text = "/${message.slashSkill.command}",
-                                style = codeTextStyle(MaterialTheme.typography.labelSmall),
-                                color = colors.accent,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
                     if (message.quote != null) {
                         ChatQuoteCapsule(
                             quote = message.quote,
@@ -234,7 +214,7 @@ internal fun ChatUserMessageView(
                             )
                             BiliPrimaryButton(
                                 text = "保存并重发",
-                                enabled = editDraft.isNotBlank() || message.images.isNotEmpty() || message.attachments.isNotEmpty() || message.slashSkill != null,
+                                enabled = editDraft.isNotBlank() || message.images.isNotEmpty() || message.attachments.isNotEmpty(),
                                 busy = busy,
                                 onClick = {
                                     val trimmed = editDraft.trim()
