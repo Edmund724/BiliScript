@@ -28,3 +28,42 @@ python -B -X utf8 eval/ocr/replay.py $run.FullName
 本机留存的 `input/` 含视频包和权重，`baseline/` 含字典及解码元数据。`source/measure.py` 和 `source/bench.mjs` 为独立实验的采集快照。采集使用项目已有的 ONNX Runtime Web、本地 Edge 和带 Playwright 的实验环境。回环服务仅提供列出的资源，每轮输出到新的 `runs/` 子目录。
 
 `pack_weights.py` 仅用于重新生成 `input/det8.onnx` 和 `input/small8.onnx`，需要已有的 NumPy 和 ONNX。源文件为 PP-OCRv6 tiny 检测器和 small 识别器的 ONNX 导出文件，分别命名为 `det.onnx` 和 `small.onnx`。卷积和矩阵乘的权重按输出通道做对称 int8 压缩，图内还原成 float32 后计算。只比较文件体积，不能据此推断运行内存或整数推理速度。
+
+## tiny 自动定位与采样
+
+`experiment.py` 在独立 Edge 页面加载原版 PP-OCRv6 tiny 检测器、识别器和字典。它复用本地实验环境的 `eval/out/ocr/source/measure.py` 提供的回环文件服务。原始记录写入新的 `eval/out/ocr/sampling/<时间戳>/`。采集需要实验环境中的 Python Playwright、Edge、项目已有的 ONNX Runtime Web 和本地样片。评分只用 Python 标准库。
+
+```powershell
+python -B -X utf8 eval/ocr/experiment.py --rounds 3
+python -B -X utf8 eval/ocr/experiment.py --keys P Q R S T --rounds 3
+python -B -X utf8 eval/ocr/experiment.py --keys U V --rounds 3
+$run = Get-ChildItem -Directory eval/out/ocr/sampling | Sort-Object Name -Descending | Select-Object -First 1
+python -B -X utf8 eval/ocr/score_sampling.py $run.FullName
+```
+
+默认每轮轮换四组的执行顺序。所有组使用同一套合句与评分规则。
+
+| 模式 | 定位与采样 |
+|---|---|
+| `full` | 每 250 毫秒对完整画面检测文字，沿用上下居中的候选限制，事后从 12 个时刻推断字幕位置。 |
+| `fixed` | 先用 12 个全图探测点选区，再每 250 毫秒在选区内检测文字。 |
+| `adaptive` | 在选区中心每 125 毫秒检查亮度边缘，只有变化、确认、定期复查或尾帧触发识别。 |
+| `checked` | 在动态采样上保留较短的行。低置信度或画面变化后未读到中文时，补做一次全图检测，仍只认选区内的行。不同时间段各有明显且相距较远的候选区域时，返回不确定。 |
+
+### 定位
+
+每个 30 或 32 秒的窗口单独定位。分散抽样不预设上、下位置。先剔除在相同位置重复至少半数采样点的中文，再按字高、横向中心和行高相近的候选聚类。同一时刻的多行合在一起计算文本种数，避免把多行课件当作多次换句。命中需要至少三种文字、三个采样点，首末跨度至少为窗口的四分之一。两处候选得分接近时保留不确定状态。
+
+检测图宽 640、高 352。局部检测保留全宽，上下各取约 2.5 个典型框高，边界对齐 32 像素。变化检测只看字幕中心附近，减轻其他画面运动的干扰。偏心框混入连续拉丁字母时，使用对称窄框复核。仅在汉字一致、窄框结果更短且置信度达到 0.9 时采用窄框结果。
+
+### 采样与合句
+
+按视频时间戳取帧。亮度平面沿水平、垂直方向计算强边缘。当前掩码和上次识别帧的异或像素数，除以两帧边缘总数与掩码面积 4% 中的较大值。变化达到 0.18 时立即识别，稳定约 250 毫秒后再确认。约一秒无变化时复查。跳过的帧只延长可见区间，不增加投票。
+
+合句优先使用位置、字高稳定的识别结果。相邻长句在框形异常时容许极少数字符差异。相同汉字后缀混入其他字符时，用置信度更高的短候选复核。可能合并只差一两个字的真实对白，需检查逐帧记录。评分输出中的 `originalVote` 保留主样本使用原合句规则的对照。
+
+### 对照数据
+
+主样本沿用 A–H 和 360p 版本。额外输入位于本地 `validation/`，P、Q 为课堂和演讲的第 92–122 秒，U、V 为第 122–152 秒。R 将 P 向左上平移，S 遮住 P 的对白区，T 从中途开始平移。三个变体单独评估，不计入自然视频样本数。R、T 复用 P 的原文与时间轴。
+
+计时从本地视频包读取完成后开始，覆盖实际解码、定位、边缘检查、检测和识别。定位组先解码抽样再解码扫描，额外开销已计入。Python 合句另计。模型初始化、网络、解封装、人工标注和评分不计入浏览器耗时。采样只改变 OCR 调用频率，不能用该耗时推断节省的视频流量。

@@ -66,7 +66,7 @@ def locate(frames, phase):
     return status, best, probe
 
 
-def extract(record, model, step, start, phase):
+def extract(record, model, step, start, phase, *, review=False):
     times = record["times"]
     frames = [
         list(zip(boxes, lines, strict=True))
@@ -92,9 +92,21 @@ def extract(record, model, step, start, phase):
     sample = [b for i in probe for b, _ in select(i)]
     height = median(b["h"] for b in sample)
     center = median(b["x"] + b["w"] / 2 for b in sample)
+    observations = ((i, select(i)) for i in range(start, len(times), step))
+    return status, assemble(
+        times, observations, height, center, step, len(times) / FPS, review=review
+    )
+
+
+def assemble(times, observations, height, center, step, duration, *, review=False):
     groups = []
-    for i in range(start, len(times), step):
-        lines = select(i)
+    ends = []
+    for i, lines in observations:
+        # A skipped frame extends the visible interval without adding an OCR vote.
+        if lines is None:
+            if ends and ends[-1] == i - step:
+                ends[-1] = i
+            continue
         if not lines:
             continue
         text = "\n".join(a["text"] for _, a in lines)
@@ -106,31 +118,43 @@ def extract(record, model, step, start, phase):
         )
         confidence = mean(a["score"] for _, a in lines)
         if groups:
-            last, prev, _, _, previous_stable = groups[-1][-1]
-            same = distance(prev, key) <= 0.25 * max(len(key), len(prev))
+            _, prev, _, _, previous_stable = groups[-1][-1]
+            edits = distance(prev, key)
+            same = edits <= 0.25 * max(len(key), len(prev))
             if not (stable and previous_stable):
                 same = same or key.startswith(prev) or prev.startswith(key)
-            if not same or i - last > 2 * step:
+                if review and i == ends[-1] + step and min(len(prev), len(key)) >= 6:
+                    same = same or edits <= 2
+            if not same or i - ends[-1] > 2 * step:
                 groups.append([])
+                ends.append(i)
         else:
             groups.append([])
+            ends.append(i)
         groups[-1].append((i, key, text, confidence, stable))
+        ends[-1] = i
 
     def boundary(i):
         if i < step:
             return 0
         if i >= len(times):
-            return len(times) / FPS
+            return duration
         return (times[i - step] + times[i]) / 2e6
 
     result = []
-    for group in groups:
+    for group, end in zip(groups, ends, strict=True):
         choices = [g for g in group if g[4]] or group
         votes = Counter(norm(g[2]) for g in choices)
         support = Counter(g[1] for g in group)
         pick = max(choices, key=lambda g: (votes[norm(g[2])], support[g[1]], g[3]))
-        result.append((boundary(group[0][0]), boundary(group[-1][0] + step), pick[2]))
-    return status, result
+        if review:
+            # Repeated overlap with a background label can dominate the raw vote.
+            same_han = [g for g in choices if g[1] == pick[1]]
+            best = max(same_han, key=lambda g: g[3])
+            if best[3] > pick[3] + 0.03 and norm(pick[2]).startswith(norm(best[2])):
+                pick = best
+        result.append((boundary(group[0][0]), boundary(end + step), pick[2]))
+    return result
 
 
 def merge(windows, clips):
@@ -149,14 +173,14 @@ def merge(windows, clips):
     return merged
 
 
-def reference():
+def reference(folder=BASE):
     text = {}
-    for line in (BASE / "truth.tsv").read_text(encoding="utf-8").splitlines():
+    for line in (folder / "truth.tsv").read_text(encoding="utf-8").splitlines():
         k, _, _, s = line.split("\t")
         text.setdefault(k, []).append(s.replace("|", "\n"))
     return {
         k: [(a, b, s) for (a, b), s in zip(spans, text[k], strict=True)]
-        for k, spans in read(BASE / "boundaries.json").items()
+        for k, spans in read(folder / "boundaries.json").items()
     }
 
 
