@@ -1499,13 +1499,7 @@
   }
 
   .chat-thinking-duration-num {
-    inline-size: 4.5ch;
-    justify-content: center;
     font-variant-numeric: tabular-nums;
-  }
-
-  .chat-thinking-duration-num .biliscript-nf-visual {
-    flex: none;
   }
 
   .chat-thinking-duration-num .biliscript-nf-slot[data-nf-kind="digit"] {
