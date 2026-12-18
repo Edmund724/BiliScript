@@ -6,8 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -46,6 +50,7 @@ import com.biliscript.android.model.WatchHistoryItem
 import com.biliscript.android.ui.home.BiliCoverImageLoader
 import com.biliscript.android.ui.me.FavoritesContent
 import com.biliscript.android.ui.me.WatchHistoryContent
+import com.biliscript.android.ui.me.WatchLaterContent
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -878,6 +883,53 @@ class BiliAuthTest {
             .assertHeightIsAtLeast(44.dp)
             .performClick()
         assertEquals("https://www.bilibili.com/video/BV1aA1111111", openedVideo)
+    }
+
+    @Test
+    fun watchLaterReflowsCardsAndKeepsSearchAndPaginationFullWidth() {
+        val first = PersonalLibraryItem("BV1aA1111111", 101L, "第一条", "作者", 72, input = "BV1aA1111111")
+        val second = first.copy(bvid = "BV1bB2222222", aid = 102L, title = "第二条", input = "BV1bB2222222")
+        val third = first.copy(bvid = "BV1cC3333333", aid = 103L, title = "第三条", input = "BV1cC3333333")
+        var width by mutableStateOf(412.dp)
+        var loadedMore = false
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(width, 900.dp))) {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.EDITORIAL) {
+                    WatchLaterContent(
+                        accountState = AuthAccountState.Authenticated(mid = 42L, uname = "测试"),
+                        keyword = "",
+                        pageState = PersonalLibraryPage(listOf(first, second, third), hasMore = true, page = 1),
+                        loading = false,
+                        loadingMore = false,
+                        errorMessage = null,
+                        officialError = null,
+                        onBack = {},
+                        onKeywordChange = {},
+                        onRefresh = {},
+                        onLoadMore = { loadedMore = true },
+                        onOpenVideo = {},
+                        onOpenAuthLogin = {},
+                        onOpenOfficialWeb = {}
+                    )
+                }
+            }
+        }
+        val start = composeRule.onNodeWithTag("watch_later_item_${first.bvid}")
+        val next = composeRule.onNodeWithTag("watch_later_item_${second.bvid}")
+        assertTrue(start.getUnclippedBoundsInRoot().top < next.getUnclippedBoundsInRoot().top)
+        composeRule.runOnIdle { width = 840.dp }
+        val left = start.getUnclippedBoundsInRoot()
+        val right = next.getUnclippedBoundsInRoot()
+        assertEquals(left.top, right.top)
+        assertTrue(right.left > left.right)
+        val search = composeRule.onNodeWithTag("watch_later_search_input").getUnclippedBoundsInRoot()
+        assertTrue(search.width > left.width)
+        val last = composeRule.onNodeWithTag("watch_later_item_${third.bvid}").getUnclippedBoundsInRoot()
+        val more = composeRule.onNodeWithTag("watch_later_load_more")
+        assertTrue(more.getUnclippedBoundsInRoot().top >= last.bottom)
+        assertTrue(more.getUnclippedBoundsInRoot().left > left.right)
+        more.performClick()
+        assertTrue(loadedMore)
     }
 
     @Test
