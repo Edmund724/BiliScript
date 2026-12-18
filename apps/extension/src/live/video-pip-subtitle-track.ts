@@ -962,7 +962,9 @@ export function createVideoPipSubtitleCoordinator(
       if (disposed || resumeEpoch !== commandEpoch || !userOverlayEnabled) {
         return;
       }
-      if (choice.kind === "native-single") {
+      if (choice.kind === "asr-single") {
+        if (selectedPrimaryId === "asr") await ports.applyResumeChoice(choice);
+      } else if (choice.kind === "native-single") {
         const nextTrack =
           snapshot?.nativeTracks.find((track) => track.id === selectedPrimaryId) ??
           snapshot?.nativeTracks[0];

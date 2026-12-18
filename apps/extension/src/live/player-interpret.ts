@@ -1010,6 +1010,7 @@ export type InterpretSubtitleMenuSessionState = "idle" | "connecting" | "connect
 
 export type InterpretSubtitleMenuChoice =
   | { kind: "off" }
+  | { kind: "asr-single" }
   | { kind: "native-single"; trackId: string }
   | { kind: "native-bilingual"; primaryTrackId?: string; secondaryTrackId?: string }
   | { kind: "ai-refine"; refineMode: "manual-refine" | "foreign-refine" }
@@ -1946,6 +1947,9 @@ function syncEnhancedSubtitleHosts(controller: InterpretSessionController | null
     host.setAttribute("aria-pressed", String(isActive));
     host.setAttribute("aria-busy", String(isConnecting));
     host.setAttribute("aria-label", label);
+    if (host.classList.contains("biliscript-subtitle-fallback-host")) {
+      host.querySelector(".bpx-player-ctrl-subtitle-close-switch")?.classList.toggle("bpx-state-active", !isActive && !isConnecting);
+    }
     const resultEl = host.querySelector<HTMLElement>(".bpx-player-ctrl-subtitle-result");
     if (resultEl) {
       if (resultEl.textContent !== "字幕") {
@@ -2340,6 +2344,7 @@ function bindInterpretLifecycleListeners(): void {
           (prevSessionKind === "cc-translate" || prevSessionKind === "asr");
         if (
           interpretController &&
+          !(prevSessionKind === "asr" && lastQuickSubtitleChoice?.kind === "asr-single") &&
           (prevIsActiveSession || prevExternalFollow) &&
           (shouldReloadForLang || shouldReloadForEngine)
         ) {
@@ -2576,8 +2581,8 @@ export async function applyInterpretMenuChoice(
   lastQuickSubtitleChoice = choice;
 
   let applied = false;
-  if (choice.kind === "native-single") {
-    applied = await controller.applyMode({ kind: "native-single", trackId: choice.trackId });
+  if (choice.kind === "native-single" || choice.kind === "asr-single") {
+    applied = await controller.applyMode(choice);
   } else if (choice.kind === "native-bilingual") {
     applied = await controller.applyMode({
       kind: "native-bilingual",
@@ -2696,6 +2701,11 @@ export async function quickTogglePlayerSubtitle(anchor: HTMLElement): Promise<vo
       if (stillPresent) {
         await applyInterpretMenuChoice(lastChoice);
         void syncInterpretSubtitleMenu();
+        return;
+      }
+    } else if (lastChoice.kind === "asr-single") {
+      if (state.clip.selectedSubtitleId === "asr" && state.clip.subtitleBody.length) {
+        await applyInterpretMenuChoice(lastChoice);
         return;
       }
     } else if (lastChoice.kind === "native-bilingual") {

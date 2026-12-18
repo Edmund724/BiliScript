@@ -55,6 +55,7 @@ export interface AcceptSubtitleArgs {
   selectedSubtitleLang: string;
   runId?: number;
   skipHotComments?: boolean;
+  skipSegmentedCache?: boolean;
 }
 
 function resolveSegmentTrackMeta(
@@ -144,6 +145,7 @@ export async function acceptSubtitle({
   selectedSubtitleUrl,
   selectedSubtitleLang,
   runId,
+  skipSegmentedCache = false,
   skipHotComments = false
 }: AcceptSubtitleArgs): Promise<SubtitleBodyItem[]> {
   if (runId !== undefined) {
@@ -187,6 +189,7 @@ export async function acceptSubtitle({
   }
   notifyReaderPresenter({ kind: "subtitle-ready" });
   publishSubtitleStatusPhase("subtitle-ready");
+  if (skipSegmentedCache || state.clip.asrPartial) return reading.body;
   await persistSegmentedTrackIfNeeded(
     reading.segmented,
     strategy,

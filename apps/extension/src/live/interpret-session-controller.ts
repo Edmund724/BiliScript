@@ -33,6 +33,7 @@ import {
 } from "@biliscript/core/subtitle/bilingual-policy";
 import { segmentSubtitles } from "@biliscript/core/subtitle/segmentation";
 import {
+  ASR_SUBTITLE_TRACK_ID,
   canUseNativeBilingualPair,
   createAsrPseudoTrack,
   findManualForeignTrackForAiRefine,
@@ -63,6 +64,7 @@ import {
 } from "@biliscript/core/settings/interpret-subtitle-preferences";
 import type { RunAsrPipelineArgs } from "../asr/pipeline.js";
 import { normalizeAsrVideoMetadata } from "../asr/protocol.js";
+import { incompleteAsrNotice } from "../asr/partial.js";
 import {
   buildChunkPlan,
   estimateChunkIndexAtTime,
@@ -110,6 +112,7 @@ export interface InterpretNativeTrackOption {
 export type InterpretModeIntent =
   | "off"
   | "native-bilingual"
+  | { kind: "asr-single" }
   | { kind: "native-single"; trackId?: string }
   | { kind: "native-bilingual"; primaryTrackId?: string; secondaryTrackId?: string }
   | { kind: "ai-refine"; refineMode: "manual-refine" | "foreign-refine" }
@@ -302,7 +305,7 @@ export function createInterpretSessionController(
   let primaryAsrIdentity: TrackIdentity | null = null;
   let activeSessionKind: "asr" | "native-pair" | "native-single" | "cc-translate" = "asr";
   let activeSessionTargetLang: LiveInterpretTargetLang | "" = "";
-  let requestedMode: "auto" | "native-single" | "native-pair" | "translate" = "auto";
+  let requestedMode: "auto" | "native-single" | "native-pair" | "translate" | "asr-single" = "auto";
   let preferredNativePrimaryId = "";
   let preferredNativeSecondaryId = "";
   let activeAsrLabel = buildAsrSubtitleLabel(undefined);
@@ -657,6 +660,14 @@ export function createInterpretSessionController(
   async function refreshAvailability(): Promise<InterpretAvailability> {
     const currentGeneration = ++availabilityGeneration;
     try {
+      if (requestedMode === "asr-single") {
+        return updateAvailability(
+          state.clip.selectedSubtitleId === ASR_SUBTITLE_TRACK_ID &&
+          state.clip.subtitleFetchState === "ready" && state.clip.subtitleBody.length > 0
+            ? { ok: true }
+            : { ok: false, error: "当前视频还没有可用的转写字幕。" }
+        );
+      }
       if (isZeroTokenNativePairScenario()) {
         return updateAvailability({ ok: true });
       }
@@ -794,7 +805,7 @@ export function createInterpretSessionController(
     const video = boundVideo || getVideoElement();
     if (!video) return;
     const currentTime = video.currentTime;
-    if (activeSessionKind === "native-pair" || activeSessionKind === "native-single") {
+    if (activeSessionKind === "native-pair" || activeSessionKind === "native-single" || requestedMode === "asr-single") {
       syncCurrentSubtitles(currentTime, generation);
       return;
     }
@@ -991,12 +1002,13 @@ export function createInterpretSessionController(
       selectedSubtitleId: "asr",
       selectedSubtitleUrl: "",
       selectedSubtitleLang: activeAsrLabel,
+      skipSegmentedCache: asrStreamInFlight,
       skipHotComments: true
     });
     if (isSessionStale(currentGeneration)) {
       return;
     }
-    if (!primaryCacheKey) {
+    if (!primaryCacheKey || asrStreamInFlight || state.clip.asrPartial || state.clip.isPreview) {
       return;
     }
     if (
@@ -1410,6 +1422,16 @@ export function createInterpretSessionController(
 
       const nativeTracks = currentNativeTracks();
       const refineMode = getAiRefineMode();
+
+      if (requestedMode === "asr-single") {
+        activeSessionKind = "asr";
+        asrTranslationSkipped = true;
+        updateState("connected");
+        bindVideoLifecycle();
+        handleTimeUpdate();
+        overlay?.onTrackSync?.();
+        return true;
+      }
 
       if (requestedMode === "native-single") {
         const selectedNative =
@@ -1830,6 +1852,9 @@ export function createInterpretSessionController(
 
       const asrSignal = acquisitionAbortController?.signal;
       asrStreamInFlight = true;
+      const isCurrentStream = () =>
+        !asrSignal?.aborted && acquisitionAbortController?.signal === asrSignal &&
+        sessionAcquisitionVersion === clipState.acquisitionVersion && stateVal !== "idle";
       const videoMeta = normalizeAsrVideoMetadata({
         title: state.clip.title,
         description: state.clip.description
@@ -1841,19 +1866,15 @@ export function createInterpretSessionController(
         trigger: "on-demand",
         ...(videoMeta !== undefined ? { videoMeta } : {}),
         ...(asrSignal !== undefined ? { signal: asrSignal } : {}),
+        onAttemptOutcome: (outcome) => {
+          if (!isCurrentStream()) return;
+          const partial = incompleteAsrNotice(outcome, primaryCacheKey);
+          clipState.setAsrPartial(partial);
+          if (partial) showNotice(partial.message, 6000);
+        },
         onStreamEvent: async (event) => {
-          if (event.type !== "chunk-result") {
-            return;
-          }
+          if (event.type !== "chunk-result" || !isCurrentStream()) return;
           const { record, items = [], snapshot } = event;
-          if (
-            asrSignal?.aborted ||
-            acquisitionAbortController?.signal !== asrSignal ||
-            sessionAcquisitionVersion !== clipState.acquisitionVersion ||
-            stateVal === "idle"
-          ) {
-            return;
-          }
           const activeGen = generation;
           const chunkIdx = record.index;
           if (
@@ -1977,16 +1998,15 @@ export function createInterpretSessionController(
           }
         }
       })
+        .then(async () => {
+          if (!isCurrentStream()) return;
+          asrStreamInFlight = false;
+          if (rawAsrChunkItems.size) await persistPrimaryIfAsr(generation);
+        })
         .catch((error) => {
-          if (
-            !asrSignal?.aborted &&
-            acquisitionAbortController?.signal === asrSignal &&
-            sessionAcquisitionVersion === clipState.acquisitionVersion &&
-            stateVal !== "idle"
-          ) {
-            showNotice(`字幕生成失败：${readErrorMessage(error) || String(error)}`, 6000);
-            void stopInternal();
-          }
+          if (!isCurrentStream()) return;
+          showNotice(`字幕生成失败：${readErrorMessage(error) || String(error)}`, 6000);
+          void stopInternal();
         })
         .finally(() => {
           if (acquisitionAbortController?.signal === asrSignal) {
@@ -2104,6 +2124,13 @@ export function createInterpretSessionController(
       setAiRefineMode("off");
       await stopInternal();
       return true;
+    }
+
+    if (typeof intent === "object" && intent.kind === "asr-single") {
+      if (stateVal !== "idle") return true;
+      setAiRefineMode("off");
+      requestedMode = intent.kind;
+      return startInternal();
     }
 
     if (typeof intent === "object" && intent.kind === "native-single") {

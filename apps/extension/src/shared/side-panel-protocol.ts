@@ -1,4 +1,5 @@
 import type { PlayerAiActionMode } from "@biliscript/core/settings/defaults";
+import type { AsrPartialNotice } from "@biliscript/reader/state/page-state";
 import type { LiveTextToolRecord } from "@biliscript/core/settings/live-text-tool-history";
 import type {
   ChapterItem,
@@ -140,6 +141,8 @@ export interface SidePanelBridgeSecondarySubtitle {
 }
 
 export interface SidePanelBridgeSubtitlesResult {
+  asrPartial?: AsrPartialNotice;
+  retryAsrError?: string;
   context: SidePanelTabVideoContext;
   subtitleFetchState: SubtitleFetchState;
   subtitles: SubtitleOption[];

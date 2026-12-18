@@ -1061,7 +1061,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
         ? `<button type="button" class="biliscript-reading-mini-btn${!manualAsrAction || isPaidBlocked ? " is-primary" : ""}" data-subtitle-action="asr-setup">${setupLabel}</button>`
         : "";
     const retryAction =
-      isError || (isEmpty && getAsrFailureNotice(state.clip.noSubtitleReason)?.remedy === "retry-later")
+      isError || (isEmpty && !state.clip.asrPartial?.retryId && getAsrFailureNotice(state.clip.noSubtitleReason)?.remedy === "retry-later")
         ? `<button type="button" class="biliscript-reading-mini-btn" data-subtitle-action="retry-fetch">重新抓取</button>`
         : "";
     const actionsHtml = isPaidBlocked

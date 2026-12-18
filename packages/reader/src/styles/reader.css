@@ -1022,6 +1022,18 @@
     overflow: hidden;
   }
 
+  .biliscript-reading-asr-partial {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--bs-gap-related);
+
+    & > span {
+      flex: 1 1 16ch;
+      overflow-wrap: anywhere;
+    }
+  }
+
   .biliscript-reading-subtitle-notice[hidden]:not([data-biliscript-closing="1"]) {
     display: none;
   }

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { createAsrPseudoTrack } from "@biliscript/core/subtitle/selection";
 
 function createBiliControlBarDom(options: { withNativeSubtitle?: boolean; nativeHidden?: boolean } = {}) {
   const container = document.createElement("div");
@@ -140,6 +141,34 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
       rightBar.querySelector('[data-biliscript-extension-node="enhanced-subtitle-host"]')
     ).toBeNull();
     expect(lateNative.getAttribute("data-biliscript-subtitle-enhanced")).toBe("true");
+  });
+
+  it("无原生字幕时，BewlyCat 和 Bilibili Evolved 的字幕快捷键能开关已生成的 ASR 原稿", async () => {
+    vi.useRealTimers();
+    const { state, clipState } = await import("@biliscript/reader/state/page-state");
+    const { container } = createBiliControlBarDom({ withNativeSubtitle: true, nativeHidden: true });
+    const mod = await import("../../apps/extension/src/bilibili/enhanced-subtitle-control.js");
+    state.setSettings({ ...DEFAULT_SETTINGS, enableEnhancedPlayerSubtitles: true });
+    clipState.setBvid("BV1xx411c7mD");
+    clipState.setCid("2003");
+    clipState.setSubtitles([createAsrPseudoTrack("语音转写", "asr-en")]);
+    clipState.setSelectedSubtitleId("asr");
+    clipState.setSubtitleBody([{ from: 0, to: 4, content: "Ready" }]);
+    clipState.setSubtitleFetchState("ready");
+    mod.startEnhancedSubtitleControl();
+
+    const close = document.querySelector<HTMLElement>(".bpx-player-ctrl-subtitle-close-switch");
+    const language = document.querySelector<HTMLElement>(".bpx-player-ctrl-subtitle-language-item");
+    expect(close?.classList.contains("bpx-state-active")).toBe(true);
+    expect(document.querySelector(".bpx-player-ctrl-subtitle-major .bpx-player-ctrl-subtitle-language-item")).toBe(language);
+    language!.click();
+    await vi.waitFor(() => expect(container.textContent).toContain("Ready"));
+    expect(close?.classList.contains("bpx-state-active")).toBe(false);
+    close!.click();
+    await vi.waitFor(() => expect(container.textContent).not.toContain("Ready"));
+    expect(close?.classList.contains("bpx-state-active")).toBe(true);
+    mod.stopEnhancedSubtitleControl();
+    expect(close?.isConnected).toBe(false);
   });
 
   it("播放器控制栏处于加载期空骨架或仅含扩展节点/隐藏原生按钮时，不提前插入补位字幕按钮，待原生按钮就绪后再补位", async () => {

@@ -398,6 +398,79 @@ describe("maybeRunAsrFallback 成功与缓存", () => {
 });
 
 describe("maybeRunAsrFallback 空结果与失败", () => {
+  async function transcribeWithOneGap() {
+    const head = { index: 0, startSec: 0, durationSec: 60, result: { text: "前段字幕" } };
+    const gap = { index: 1, startSec: 60, durationSec: 60 };
+    deps.runAsrPipeline.mockImplementationOnce(async ({ onAttemptOutcome }) => {
+      onAttemptOutcome?.({
+        totalChunks: 2, failedChunks: 1, elapsedMs: 61000, failedKind: "asr-server",
+        retry: { records: [head], chunks: [gap] }
+      });
+      return [{ from: 0, to: 60, content: head.result.text }];
+    });
+    await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+    expect(clipState.asrPartial?.failedChunks).toBe(1);
+    const retryId = clipState.asrPartial!.retryId!;
+    return { retryId, head, gap };
+  }
+
+  it("补片失败保留原稿和重试入口，补齐后完整落盘并拒绝重复请求", async () => {
+    const { retryId, head, gap } = await transcribeWithOneGap();
+    deps.runAsrPipeline.mockRejectedValueOnce(new Error("音频读取中断"));
+    await expect(fallback.loadAsrTrack({ runId: RUN_ID, retryId })).rejects.toThrow("音频读取中断");
+    expect(clipState.subtitleBody).toEqual([{ from: 0, to: 60, content: "前段字幕" }]);
+    expect(clipState.asrPartial?.retryId).toBe(retryId);
+    deps.runAsrPipeline.mockResolvedValueOnce(TRANSCRIBED_BODY);
+    await expect(fallback.loadAsrTrack({ runId: RUN_ID, retryId })).resolves.toBe("done");
+    expect(deps.runAsrPipeline.mock.calls[2][0].retry).toMatchObject({ records: [head], chunks: [gap] });
+    expect(clipState.asrPartial).toBeNull();
+    await expect(loadSubtitleFromCache(asrCacheKey())).resolves.toEqual(TRANSCRIBED_BODY);
+    await expect(fallback.loadAsrTrack({ runId: RUN_ID, retryId })).rejects.toThrow("原转写任务已变更");
+    expect(deps.runAsrPipeline).toHaveBeenCalledTimes(3);
+  });
+
+  it("更换模型或切换视频后不按旧分片发送音频", async () => {
+    const { retryId } = await transcribeWithOneGap();
+    deps.loadProviders.mockResolvedValueOnce([{ ...PROVIDER, model: "another-model" }]);
+    await expect(fallback.loadAsrTrack({ runId: RUN_ID, retryId })).rejects.toThrow("原转写任务已变更");
+    await triggerSubtitleSessionBoundary("clip-switch");
+    expect(clipState.asrPartial).toBeNull();
+    await expect(fallback.loadAsrTrack({ runId: RUN_ID, retryId })).rejects.toThrow("原转写任务已变更");
+    expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
+  });
+
+  it("首片无人声、后续片失败时保留空稿的补片入口，不自动重跑成功片", async () => {
+    const silent = { index: 0, startSec: 0, durationSec: 60, result: { text: "" } };
+    const gap = { index: 1, startSec: 60, durationSec: 60 };
+    deps.runAsrPipeline.mockImplementationOnce(async ({ onAttemptOutcome }) => {
+      onAttemptOutcome?.({
+        totalChunks: 2, failedChunks: 1, elapsedMs: 1000, failedKind: "asr-server",
+        retry: { records: [silent], chunks: [gap] }
+      });
+      return [];
+    });
+    await fallback.loadAsrTrack({ runId: RUN_ID });
+    expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
+    expect(clipState.subtitleFetchState).toBe("empty");
+    expect(clipState.asrPartial?.retryId).toBeTruthy();
+    deps.runAsrPipeline.mockResolvedValueOnce(TRANSCRIBED_BODY);
+    await fallback.loadAsrTrack({ runId: RUN_ID, retryId: clipState.asrPartial!.retryId! });
+    expect(deps.runAsrPipeline.mock.calls[1][0].retry).toMatchObject({ records: [silent], chunks: [gap] });
+    expect(clipState.subtitleFetchState).toBe("ready");
+  });
+
+  it("有字幕但后续分片失败时保留可读原稿，避免下次把残缺结果当成完整缓存", async () => {
+    const partial = [{ from: 0, to: 110, content: "前段字幕" }];
+    deps.runAsrPipeline.mockImplementationOnce(async ({ onAttemptOutcome }) => {
+      onAttemptOutcome?.({ totalChunks: 3, failedChunks: 2, elapsedMs: 61000, failedKind: "asr-server" });
+      return partial;
+    });
+
+    await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+    expect(state.clip.subtitleBody).toEqual(partial);
+    expect(await loadSubtitleFromCache(asrCacheKey())).toBeNull();
+  });
+
   it("纯空结果（failedChunks=0，无人声）：原因 asr-empty、detail 清空、asr-done 广播，不写缓存", async () => {
     clipState.setNoSubtitleDetail("（错误详情：HTTP 401）");
     deps.runAsrPipeline.mockResolvedValue([]);

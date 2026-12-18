@@ -54,6 +54,7 @@ beforeEach(() => {
   clipState.setCid("123456");
   clipState.setVideoDuration(300);
   clipState.setRawSubtitleBody([]);
+  clipState.setAsrPartial(null);
   clipState.setSubtitleBody([]);
   clipState.setAiSubtitleBody([]);
   clipState.setSelectedSubtitleId("");
@@ -738,6 +739,28 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
   });
 
   describe("增量主/副轨合并与热评防重", () => {
+    it("播放器转写的中间结果不作为完整主轨缓存，失败时保留补片入口", async () => {
+      state.patchSettings({ asrLanguage: "zh" });
+      const record = { index: 0, startSec: 0, durationSec: 15, result: { text: "第一片" } };
+      const { startTranslate, cacheStorage, controller } = setupTest({
+        runAsr: async ({ onStreamEvent, onAttemptOutcome }) => {
+          await onStreamEvent?.({
+            type: "chunk-result", record, items: [{ from: 0, to: 15, content: "第一片" }]
+          });
+          onAttemptOutcome?.({
+            totalChunks: 2, failedChunks: 1, elapsedMs: 8000,
+            retry: { records: [record], chunks: [{ index: 1, startSec: 15, durationSec: 60 }] }
+          });
+        }
+      });
+      await startTranslate("zh");
+      await vi.waitFor(() => expect(clipState.asrPartial?.failedChunks).toBe(1));
+      expect(clipState.subtitleBody[0]?.content).toBe("第一片");
+      expect([...cacheStorage.keys()]).not.toContain(clipState.asrPartial?.local?.cacheKey);
+      expect(clipState.asrPartial?.local?.cacheKey).toBeTruthy();
+      controller.dispose();
+    });
+
     it("分片逐片到达时增量合入主/副轨并落盘缓存；新 ASR 主轨持久化时仅失效旧译文一次", async () => {
       let streamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
       const callOrder: string[] = [];

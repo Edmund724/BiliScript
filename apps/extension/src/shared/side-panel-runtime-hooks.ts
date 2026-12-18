@@ -26,6 +26,7 @@ export interface SidePanelBridgeRuntime {
   navigateVideoTab(url: string): Promise<boolean>;
   setAutoAsrSuppressed(suppressed: boolean): Promise<void>;
   fetchSubtitles(options?: {
+    retryAsrId?: string;
     forceRefresh?: boolean;
     manualAsr?: boolean;
     onDemandAsr?: boolean;

@@ -1,7 +1,7 @@
 import { ensureRunActive, isStaleRunError, getErrorMessage, makeStaleRunError } from "@biliscript/core/shared/error-helpers";
 import { logInfo, logWarn } from "@biliscript/core/shared/logging";
-import { state, clipState, registerSubtitleSessionBoundaryHooks } from "@biliscript/reader/state/page-state";
-import type { NoSubtitleReason, SubtitleBodyItem } from "@biliscript/reader/state/page-state";
+import { state, clipState, registerSubtitleSessionBoundaryHooks, triggerSubtitleSessionBoundary } from "@biliscript/reader/state/page-state";
+import type { AsrRetryData, NoSubtitleReason, SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import { buildAsrPreviewClipKey } from "@biliscript/reader/state/transcribing";
 import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "@biliscript/core/settings/asr-failure-notice";
 import { isPlayurlRestrictedError } from "./audio-source.js";
@@ -11,7 +11,8 @@ import {
   createAsrPreviewSessionController,
   createThrottledPreviewNotifier
 } from "./preview-session.js";
-import type { RunAsrPipelineArgs } from "./pipeline.js";
+import type { AsrPipelineOutcome, RunAsrPipelineArgs } from "./pipeline.js";
+import { incompleteAsrNotice } from "./partial.js";
 import { normalizeAsrVideoMetadata, readAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode, AsrVideoMetadata } from "./protocol.js";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "./site-session.js";
@@ -106,6 +107,11 @@ function setNoSubtitleReasonWithDetail(reason: NoSubtitleReason, detail: string)
   clipState.setNoSubtitleDetail(detail);
 }
 
+function recordEmptyAttempt(outcome: AsrPipelineOutcome, cacheKey: string, failure: AsrTrackFailureInfo): void {
+  setNoSubtitleReasonWithDetail(failure.reason, failure.detail);
+  clipState.setAsrPartial(outcome.retry ? incompleteAsrNotice(outcome, cacheKey) : null);
+}
+
 function seedAsrPseudoTrack(sourceLabel: string, trackLan?: string): void {
   clipState.setSubtitles(
     upsertAsrPseudoTrack(state.clip.subtitles || [], {
@@ -146,7 +152,7 @@ export interface CommitNoSubtitleArgs {
 
 export interface AsrSharedTranscribeResult {
   body: SubtitleItem[];
-  outcome: AsrAttemptOutcome;
+  outcome: AsrPipelineOutcome;
 }
 
 export interface CreateAsrFallbackDeps {
@@ -184,6 +190,7 @@ export interface AsrTrackFailureInfo {
 
 export interface LoadAsrTrackOptions {
   runId: number;
+  retryId?: string;
   allowTranscribe?: boolean;
   force?: boolean;
   sourceLabel?: string;
@@ -296,6 +303,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     videoMeta,
     videoKey,
     cacheKey,
+    retry,
     identity,
     sourceLabel,
     configuredLanguage,
@@ -319,6 +327,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     videoMeta?: AsrVideoMetadata;
     videoKey: string;
     cacheKey: string;
+    retry?: AsrRetryData;
     identity: TrackIdentity;
     sourceLabel: string;
     configuredLanguage?: string;
@@ -384,7 +393,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
         const classified = classifyEmptyOutcome(shared.outcome);
         if (recordNoSubtitleReason) {
-          setNoSubtitleReasonWithDetail(classified.reason, classified.detail);
+          recordEmptyAttempt(shared.outcome, cacheKey, classified);
         }
         if (classified.reason !== "asr-empty") {
           onFailure?.(classified);
@@ -398,6 +407,8 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         const result = await finishAsrFallback({
           runId,
           body: sharedBody,
+          outcome: shared.outcome,
+          cacheKey,
           sourceLabel,
           ...(configuredLanguage !== undefined
             ? { configuredLanguage }
@@ -422,9 +433,9 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     const isRunCurrent = (): boolean =>
       !transcribeAbortController.signal.aborted && !isStale() && state.clip.fetchRunId === runId;
 
-    const runAttempt = async (): Promise<{ body: SubtitleItem[]; outcome: AsrAttemptOutcome }> => {
+    const runAttempt = async (): Promise<AsrSharedTranscribeResult> => {
       emptyDiag = "";
-      let outcome: AsrAttemptOutcome = { totalChunks: 0, failedChunks: 0, elapsedMs: 0 };
+      let outcome: AsrPipelineOutcome = { totalChunks: 0, failedChunks: 0, elapsedMs: 0 };
       const previewDetachController = new AbortController();
       const previewNotifier = createThrottledPreviewNotifier(() => {
         notifyReaderPresenter({ kind: "asr-preview-updated" });
@@ -453,6 +464,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           if (snapshot.reason === "processing-switch") {
             return;
           }
+          if (retry) transcribeAbortController.abort();
           previewDetachController.abort();
           clearPreviewImmediately();
         }
@@ -476,6 +488,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           ...(isPreviewHint ? { isPreviewHint: true } : {}),
           site,
           trigger,
+          ...(retry ? { retry } : {}),
           ...(videoMeta !== undefined ? { videoMeta } : {}),
           onProgress,
           onStreamEvent: (event) => {
@@ -495,7 +508,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         const body = Array.isArray(rawBody) ? rawBody : [];
         if (body.length === 0) {
           clearPreviewImmediately();
-        } else if (!isPreviewHint && !transcribeAbortController.signal.aborted) {
+        } else if (!outcome.failedChunks && !outcome.skippedSegments && !isPreviewHint && !transcribeAbortController.signal.aborted) {
           const saveResult = await persistAsrSubtitleToCache({ bvid, cid, site, identity, body });
           if (saveResult && saveResult.ok === false) {
             logWarn("[BILISCRIPT] 语音识别结果已生成，但本地缓存写入失败（已自动清理旧缓存仍失败），仅本次会话有效。");
@@ -533,7 +546,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     let settledWithError = false;
     const transcribePromise = (async () => {
       try {
-        let outcome: AsrAttemptOutcome = { totalChunks: 0, failedChunks: 0, elapsedMs: 0 };
+        let outcome: AsrPipelineOutcome = { totalChunks: 0, failedChunks: 0, elapsedMs: 0 };
         let body: SubtitleItem[] = [];
         for (let attemptNo = 0; attemptNo <= ASR_RUN_RETRIES; attemptNo += 1) {
           if (transcribeAbortController.signal.aborted) {
@@ -544,8 +557,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           outcome = attempt.outcome;
           const failedKind = readAsrFailureSummary(outcome)?.kind;
           const canRetry =
+            !retry &&
+            !outcome.retry &&
+            !outcome.skippedSegments &&
             body.length === 0 &&
-            Number(outcome.failedChunks) > 0 &&
+            outcome.failedChunks > 0 && outcome.failedChunks === outcome.totalChunks &&
             !(failedKind !== undefined && NON_RETRYABLE_FAILURE_KINDS.has(failedKind)) &&
             Number(outcome.elapsedMs) < ASR_RETRY_MAX_ELAPSED_MS &&
             !transcribeAbortController.signal.aborted &&
@@ -601,7 +617,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     signal?.addEventListener("abort", onCallerAbort, { once: true });
 
     let body: SubtitleItem[];
-    let outcome: AsrAttemptOutcome;
+    let outcome: AsrPipelineOutcome;
     try {
       const settled = await awaitSharedPromiseWithAbort(transcribePromise, signal);
       body = settled.body;
@@ -627,7 +643,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       }
       const classified = classifyEmptyOutcome(outcome);
       if (recordNoSubtitleReason) {
-        setNoSubtitleReasonWithDetail(classified.reason, classified.detail);
+        recordEmptyAttempt(outcome, cacheKey, classified);
       }
       if (classified.reason !== "asr-empty") {
         onFailure?.(classified);
@@ -637,7 +653,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     }
 
     if (isStale()) {
-      logInfo("[BILISCRIPT] asr transcribe finished after video switch; result cached, UI deferred", {
+      logInfo("[BILISCRIPT] asr transcribe finished after video switch; UI deferred", {
         bvid,
         cid,
         itemCount: body.length
@@ -649,6 +665,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     const finished = await finishAsrFallback({
       runId,
       body,
+      cacheKey,
       sourceLabel,
       ...(configuredLanguage !== undefined ? { configuredLanguage } : {}),
       outcome
@@ -680,6 +697,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     }
     const cachedCheck = validateSubtitleByDuration(body, state.clip.videoDuration);
     if (cachedCheck.ok) {
+      clipState.setAsrPartial(null);
       const trackLan = resolveAsrTrackLan({ configuredLanguage, items: body });
       seedAsrPseudoTrack(sourceLabel, trackLan);
       await acceptSubtitle({
@@ -813,12 +831,14 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           bvid,
           cid,
           activeProvider,
+          preserveSubtitle = false,
           signal
         }: {
           runId: number;
           bvid: string;
           cid: string;
           activeProvider: AsrProviderMeta;
+          preserveSubtitle?: boolean;
           signal?: AbortSignal;
         }): Promise<"ready" | "skip" | "error"> => {
           if (signal?.aborted) {
@@ -863,6 +883,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
             return "error";
           }
           if (status.phase !== "ready") {
+            if (preserveSubtitle) throw new Error("离线语音模型未就绪，请在设置中下载模型后再重试。");
             setNoSubtitleReasonWithDetail("asr-offline-model-required", "");
             await commitNoSubtitle({ noSubtitleReason: "asr-offline-model-required" });
             return "skip";
@@ -1011,6 +1032,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
 
   async function loadAsrTrack({
     runId,
+    retryId,
     allowTranscribe = true,
     force = false,
     sourceLabel: requestedLabel,
@@ -1021,7 +1043,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     let bvid = "";
     let cid = "";
     let isStale: () => boolean = () => Boolean(signal?.aborted);
-    const shouldCommitNoSubtitle = force || state.clip.subtitleFetchState !== "ready";
+    const shouldCommitNoSubtitle = (force && retryId === undefined) || state.clip.subtitleFetchState !== "ready";
     try {
       const ensureStillActive = (): void => {
         if (signal?.aborted) {
@@ -1060,7 +1082,14 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       const preferredIdentity = target.identity;
       const preferredCacheKey = target.cacheKey || undefined;
 
-      const cachedRecord = force
+      const partial = state.clip.asrPartial;
+      const retry = retryId !== undefined ? partial?.local : undefined;
+      const hasAsr = state.clip.subtitleFetchState === "ready" && state.clip.selectedSubtitleId === ASR_SUBTITLE_TRACK_ID;
+      if (retryId !== undefined && (!retry || partial?.retryId !== retryId || retry.cacheKey !== preferredCacheKey ||
+          (!hasAsr && state.clip.subtitleFetchState !== "empty"))) {
+        throw new Error("原转写任务已变更，请切回原视频、音轨和转写配置后重试。");
+      }
+      const cachedRecord = force || retry
         ? null
         : await findCachedAsrSubtitleTrack({
             bvid,
@@ -1088,7 +1117,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
       }
 
-      if (!force && Array.isArray(fallbackBody) && fallbackBody.length > 0) {
+      if (!force && !retry && Array.isArray(fallbackBody) && fallbackBody.length > 0) {
         const fallbackCheck = validateSubtitleByDuration(fallbackBody, state.clip.videoDuration);
         if (fallbackCheck.ok) {
           const trackLan = resolveAsrTrackLan({ configuredLanguage: language, items: fallbackBody });
@@ -1110,6 +1139,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         !preferredIdentity ||
         !preferredCacheKey
       ) {
+        if (retry) throw new Error("转写配置不可用，请检查原转写平台和密钥后重试。");
         return "skip";
       }
 
@@ -1122,6 +1152,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           bvid,
           cid,
           activeProvider,
+          preserveSubtitle: Boolean(retry),
           ...(signal ? { signal } : {})
         });
         ensureStillActive();
@@ -1130,7 +1161,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
       }
 
-      if (force && Array.isArray(state.clip.subtitleBody) && state.clip.subtitleBody.length > 0) {
+      if (force && !retry && Array.isArray(state.clip.subtitleBody) && state.clip.subtitleBody.length > 0) {
         clipState.setRawSubtitleBody([]);
         clipState.setSubtitleBody([]);
         clipState.setAiSubtitleBody([]);
@@ -1158,12 +1189,13 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         ...(videoMeta !== undefined ? { videoMeta } : {}),
         videoKey,
         cacheKey: preferredCacheKey,
+        ...(retry ? { retry } : {}),
         identity: preferredIdentity,
         sourceLabel: defaultLabel,
         configuredLanguage: language,
         ...(activeProvider.type ? { providerType: activeProvider.type } : {}),
         isStale,
-        statusMessage: "正在使用语音转写生成字幕…",
+        statusMessage: retry ? `正在重试失败的 ${retry.chunks.length} 片…` : "正在使用语音转写生成字幕…",
         recordNoSubtitleReason: shouldCommitNoSubtitle,
         ...(onFailure !== undefined ? { onFailure } : {}),
         ...(signal !== undefined ? { signal } : {})
@@ -1173,6 +1205,10 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       }
       return outcome;
     } catch (error) {
+      if (retryId !== undefined) {
+        if (!isStale() && !isStaleRunError(error)) broadcastSubtitleStatus("asr-failed");
+        throw error;
+      }
       return handleAsrRunError({
         error,
         bvid,
@@ -1233,8 +1269,9 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       }
       const sharedBody = shared.body;
       if (!Array.isArray(sharedBody) || sharedBody.length === 0) {
-        const { reason, detail } = classifyEmptyOutcome(shared.outcome);
-        setNoSubtitleReasonWithDetail(reason, detail);
+        const classified = classifyEmptyOutcome(shared.outcome);
+        const { reason } = classified;
+        recordEmptyAttempt(shared.outcome, activeKey, classified);
         const failure = readAsrFailureSummary(shared.outcome);
         setStatus(buildAsrNoSubtitleMessage("status-line", reason, {
           ...(failure?.status !== undefined ? { status: failure.status } : {}),
@@ -1246,6 +1283,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       await finishAsrFallback({
         runId,
         body: sharedBody,
+        cacheKey: activeKey,
         sourceLabel: active.sourceLabel,
         ...(active.configuredLanguage !== undefined
           ? { configuredLanguage: active.configuredLanguage }
@@ -1279,17 +1317,26 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
   async function finishAsrFallback({
     runId,
     body,
+    cacheKey,
     sourceLabel,
     configuredLanguage,
     outcome
   }: {
     runId: number;
     body: SubtitleItem[];
+    cacheKey: string;
     sourceLabel: string;
     configuredLanguage?: string;
-    outcome?: AsrAttemptOutcome;
+    outcome: AsrPipelineOutcome;
   }): Promise<"done"> {
     ensureRunActive(runId, state.clip.fetchRunId);
+    if (state.clip.asrPartial && state.clip.subtitleFetchState === "ready") {
+      await triggerSubtitleSessionBoundary("source-track-switch");
+      ensureRunActive(runId, state.clip.fetchRunId);
+      clipState.clearSecondarySubtitle();
+    }
+    const partial = incompleteAsrNotice(outcome, cacheKey);
+    clipState.setAsrPartial(partial);
     const trackLan = resolveAsrTrackLan({ configuredLanguage, items: body });
     seedAsrPseudoTrack(sourceLabel, trackLan);
     await acceptSubtitle({
@@ -1298,14 +1345,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       selectedSubtitleUrl: "",
       selectedSubtitleLang: sourceLabel
     });
-    const failedRanges = outcome ? readAsrFailureSummary(outcome)?.failedRanges : undefined;
-    if (failedRanges && failedRanges.length > 0) {
-      const shown = failedRanges.slice(0, 3).join("、");
-      const more = failedRanges.length > 3 ? ` 等 ${failedRanges.length} 段` : "";
-      setStatus(`语音识别完成，已生成 ${body.length} 条字幕（跳过失败区间：${shown}${more}）。`);
-    } else {
-      setStatus(`语音识别完成，已生成 ${body.length} 条字幕。`);
-    }
+    setStatus(partial?.message ?? `语音识别完成，已生成 ${body.length} 条字幕。`);
     broadcastSubtitleStatus("asr-done");
     return "done";
   }

@@ -5,7 +5,9 @@ import {
 } from "./player-control-mount.js";
 import { BILI_HOST_SELECTORS } from "./host-adapter.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { ASR_SUBTITLE_TRACK_ID } from "@biliscript/core/subtitle/selection";
 import { state } from "@biliscript/reader/state/page-state";
+import { subscribeReaderPresenter } from "../reader/event-bus.js";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
@@ -124,6 +126,30 @@ function ensureFallbackHost(controlBar: HTMLElement): HTMLElement {
   return fallback;
 }
 
+function bindAsrShortcutControls(host: HTMLElement, scope: DisposableContext): void {
+  const box = document.createElement("div");
+  box.className = "bpx-player-ctrl-subtitle-box bpx-player-ctrl-subtitle-major";
+  box.hidden = true;
+  const close = document.createElement("div");
+  close.className = "bpx-player-ctrl-subtitle-close-switch";
+  const language = document.createElement("div");
+  language.className = "bpx-player-ctrl-subtitle-language-item";
+  box.append(close, language);
+  const sync = () => {
+    const clip = state.clip;
+    if (clip.subtitleFetchState !== "ready" || clip.selectedSubtitleId !== ASR_SUBTITLE_TRACK_ID || !clip.subtitleBody.length) {
+      box.remove();
+      return;
+    }
+    close.classList.toggle("bpx-state-active", host.getAttribute(ACTIVE_ATTR) !== "true");
+    if (!box.isConnected) host.appendChild(box);
+  };
+  sync();
+  scope.track(subscribeReaderPresenter((event) => {
+    if (event.kind === "subtitle-ready" || event.kind === "reset") sync();
+  }));
+}
+
 function bindHost(host: HTMLElement, isFallback: boolean): SubtitleHostBinding | null {
   const existing = hostBindings.get(host);
   if (existing) {
@@ -134,6 +160,7 @@ function bindHost(host: HTMLElement, isFallback: boolean): SubtitleHostBinding |
   }
 
   const scope = runtimeScope.createChild();
+  if (isFallback) bindAsrShortcutControls(host, scope);
   const originalTitle = host.getAttribute("title");
   const resultEl = host.querySelector<HTMLElement>(`.${SUBTITLE_RESULT_CLASS}`);
   const originalResultText = resultEl?.textContent || "字幕";
@@ -188,8 +215,16 @@ function bindHost(host: HTMLElement, isFallback: boolean): SubtitleHostBinding |
       event.stopPropagation();
       void loadPlayerInterpret()
         .then((mod) => {
-          if (!isRunning || !host.isConnected) {
+          if (!isRunning || !host.isConnected || scope.isDisposed()) {
             return;
+          }
+          if (isFallback && target instanceof HTMLElement) {
+            if (target.classList.contains("bpx-player-ctrl-subtitle-close-switch")) {
+              return mod.applyInterpretMenuChoice({ kind: "off" });
+            }
+            if (target.classList.contains("bpx-player-ctrl-subtitle-language-item")) {
+              return mod.applyInterpretMenuChoice({ kind: "asr-single" });
+            }
           }
           return mod.quickTogglePlayerSubtitle(host);
         })

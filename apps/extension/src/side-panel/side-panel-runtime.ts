@@ -565,6 +565,7 @@ export async function startSidePanelRuntime(
           });
         }
       }
+      if (message.type === "side-panel-bridge-fetch-subtitles" && message.retryAsrId !== undefined) return null;
       const delay = retryDelaysMs[attempt];
       if (delay === undefined || isCancelled() || signal?.aborted) {
         return null;
@@ -592,6 +593,7 @@ export async function startSidePanelRuntime(
       clipState.setSubtitleBody([...result.subtitleBody]);
       clipState.setRawSubtitleBody([...result.rawSubtitleBody]);
       clipState.setAiSubtitleBody([...result.aiSubtitleBody]);
+      clipState.setAsrPartial(result.asrPartial ?? null);
       const secondary = result.secondarySubtitle;
       const target = { id: secondary.id || "", url: secondary.url || "" };
       hadSyncedSecondaryTrack = secondary.state === "ready" && secondary.body.length > 0;
@@ -808,7 +810,7 @@ export async function startSidePanelRuntime(
             : clipState.noSubtitleReason
               ? "empty"
               : "idle";
-      const isAsrFetch = Boolean(opts.manualAsr || opts.onDemandAsr);
+      const isAsrFetch = Boolean(opts.manualAsr || opts.onDemandAsr || opts.retryAsrId);
       const asrRequestId = isAsrFetch
         ? String(opts.requestId || "").trim() || nextBridgeAsrRequestId()
         : undefined;
@@ -862,12 +864,15 @@ export async function startSidePanelRuntime(
       };
       opts.signal?.addEventListener("abort", onExternalAbort, { once: true });
 
-      clipState.setSubtitleFetchState("loading");
-      publishSubtitleStatusPhase("loading");
+      if (opts.retryAsrId === undefined) {
+        clipState.setSubtitleFetchState("loading");
+        publishSubtitleStatusPhase("loading");
+      }
       try {
         const resp = await requestTabWithRetry(
           {
             type: "side-panel-bridge-fetch-subtitles",
+            ...(opts.retryAsrId !== undefined ? { retryAsrId: opts.retryAsrId } : {}),
             ...(opts.forceRefresh ? { forceRefresh: true } : {}),
             ...(opts.manualAsr ? { manualAsr: true } : {}),
             ...(opts.onDemandAsr ? { onDemandAsr: true } : {}),
@@ -884,6 +889,7 @@ export async function startSidePanelRuntime(
           return null;
         }
         if (!resp) {
+          if (opts.retryAsrId !== undefined) return null;
           clipState.setSubtitleFetchState("error");
           publishSubtitleStatusPhase("error");
           notifyReaderPresenter({ kind: "rerender" });
@@ -892,6 +898,11 @@ export async function startSidePanelRuntime(
         if (currentContext?.clipKey && resp.result.context.clipKey !== currentContext.clipKey) {
           restoreFetchStateIfCurrent();
           return null;
+        }
+        if (opts.retryAsrId !== undefined) {
+          if (resp.result.retryAsrError) return resp.result;
+          await triggerSubtitleSessionBoundary("source-track-switch");
+          if (isStaleOrAborted()) return null;
         }
         applySubtitlesResult(resp.result);
         return resp.result;

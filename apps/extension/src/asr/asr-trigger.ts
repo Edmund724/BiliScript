@@ -68,6 +68,7 @@ export interface ConfirmSiliconFlowManualTranscribeOptions {
 
 export interface LoadAsrSubtitleOptions {
   runId?: number;
+  retryId?: string;
   sourceLabel?: string;
   allowTranscribe?: boolean;
   force?: boolean;
@@ -119,6 +120,7 @@ export interface RequestReaderManualAsrDeps extends ConfirmSiliconFlowManualTran
 
 export interface RequestReaderManualAsrOptions {
   runId?: number;
+  retryId?: string;
   sourceLabel?: string;
   isStillActive?: () => boolean;
   onNotConfigured?: () => void;
@@ -131,6 +133,7 @@ type BridgedSubtitlesSnapshot = Awaited<ReturnType<SidePanelBridgeRuntime["fetch
 interface AsrExecutionAdapter {
   loadManualTrack(args: {
     runId: number;
+    retryId?: string;
     sourceLabel: string;
     allowTranscribe: boolean;
     force: boolean;
@@ -218,7 +221,7 @@ function createManualAsrFailureError({
 
 function runBridgedAsrFetch(
   sidePanelBridge: SidePanelBridgeRuntime,
-  options: { manualAsr?: true; onDemandAsr?: true },
+  options: { manualAsr?: true; onDemandAsr?: true; retryAsrId?: string },
   signal?: AbortSignal
 ): Promise<BridgedSubtitlesSnapshot> {
   if (signal?.aborted) {
@@ -311,7 +314,7 @@ function createYoutubeSidePanelAsrAdapter(
 }
 
 const localAsrExecutionAdapter: AsrExecutionAdapter = {
-  async loadManualTrack({ runId, sourceLabel, allowTranscribe, force, signal }) {
+  async loadManualTrack({ runId, retryId, sourceLabel, allowTranscribe, force, signal }) {
     if (signal?.aborted) {
       throw makeStaleRunError();
     }
@@ -337,6 +340,7 @@ const localAsrExecutionAdapter: AsrExecutionAdapter = {
     const failureBox: { current: AsrTrackFailureInfo | null } = { current: null };
     const result = await asrFallback.loadAsrTrack({
       runId,
+      ...(retryId !== undefined ? { retryId } : {}),
       sourceLabel,
       allowTranscribe,
       force,
@@ -503,6 +507,7 @@ export async function confirmSiliconFlowManualTranscribeIfNeeded(
 
 export async function loadAsrSubtitle({
   runId = state.clip.fetchRunId,
+  retryId,
   sourceLabel = "",
   allowTranscribe = true,
   force = false,
@@ -511,9 +516,24 @@ export async function loadAsrSubtitle({
   if (!supportsSiteAsr(state.clip.site)) {
     throw new Error("当前站点不支持语音转写字幕。");
   }
-  const adapter = selectAsrExecutionAdapter(allowTranscribe);
+  if (retryId !== undefined) {
+    ensureRunActive(runId, state.clip.fetchRunId);
+    if (!retryId || retryId !== state.clip.asrPartial?.retryId) {
+      throw new Error("原转写任务已过期，请重新打开字幕面板。");
+    }
+    const bridge = getSidePanelBridgeRuntime();
+    if (bridge && !state.clip.asrPartial.local) {
+      const result = await runBridgedAsrFetch(bridge, { retryAsrId: retryId }, signal);
+      ensureRunActive(runId, state.clip.fetchRunId);
+      if (!result) throw new Error("无法连接视频页，已保留原字幕。请稍后重试。");
+      if (result.retryAsrError) throw new Error(result.retryAsrError);
+      return;
+    }
+  }
+  const adapter = retryId !== undefined ? localAsrExecutionAdapter : selectAsrExecutionAdapter(allowTranscribe);
   await adapter.loadManualTrack({
     runId,
+    ...(retryId !== undefined ? { retryId } : {}),
     sourceLabel,
     allowTranscribe,
     force,
@@ -665,6 +685,7 @@ export async function requestReaderManualAsr(
     const runLoadAsr = options.deps?.loadAsrSubtitle ?? loadAsrSubtitle;
     await runLoadAsr({
       runId: expectedRunId,
+      ...(options.retryId !== undefined ? { retryId: options.retryId } : {}),
       ...(options.sourceLabel !== undefined ? { sourceLabel: options.sourceLabel } : {}),
       allowTranscribe: true
     });

@@ -230,6 +230,7 @@ export type SidePanelBridgeGetContextResponse =
 
 export type SidePanelBridgeFetchSubtitlesMessage = {
   type: "side-panel-bridge-fetch-subtitles";
+  retryAsrId?: string;
   forceRefresh?: boolean;
   manualAsr?: boolean;
   onDemandAsr?: boolean;

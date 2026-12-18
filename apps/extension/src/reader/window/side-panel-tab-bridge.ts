@@ -11,7 +11,8 @@ import {
   type BiliContentKind,
   type SiteId
 } from "@biliscript/reader/shared/site";
-import { runOnDemandAsr } from "../../asr/asr-trigger.js";
+import { loadAsrSubtitle, runOnDemandAsr } from "../../asr/asr-trigger.js";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   buildPlayurlUrlForTarget,
   evaluatePlayurlAccess,
@@ -258,7 +259,13 @@ export function collectSidePanelTabContext(): SidePanelTabVideoContext {
 }
 
 function buildSubtitlesSnapshot(): SidePanelBridgeSubtitlesResult {
+  const partial = clipState.asrPartial;
   return {
+    ...(partial ? { asrPartial: {
+      message: partial.message,
+      failedChunks: partial.failedChunks,
+      ...(partial.retryId ? { retryId: partial.retryId } : {})
+    } } : {}),
     context: collectSidePanelTabContext(),
     subtitleFetchState: clipState.subtitleFetchState,
     subtitles: [...clipState.subtitles],
@@ -337,6 +344,7 @@ export async function handleSidePanelBridgeFetchSubtitles(
 
   if (
     !forceRefresh &&
+    message.retryAsrId === undefined &&
     !manualAsr &&
     !onDemandAsr &&
     clipState.subtitleFetchState === "ready" &&
@@ -360,7 +368,7 @@ export async function handleSidePanelBridgeFetchSubtitles(
     clipSignal.addEventListener("abort", onClipAbort, { once: true });
   }
 
-  const tracksAsrRequest = manualAsr || onDemandAsr;
+  const tracksAsrRequest = manualAsr || onDemandAsr || message.retryAsrId !== undefined;
   const trackingKey =
     tracksAsrRequest || requestId ? requestId || `__anon_asr_${++anonBridgeAsrSeq}` : "";
   if (trackingKey) {
@@ -370,6 +378,14 @@ export async function handleSidePanelBridgeFetchSubtitles(
   try {
     if (requestAbortController.signal.aborted) {
       return { ok: true, result: buildSubtitlesSnapshot() };
+    }
+    if (message.retryAsrId !== undefined) {
+      try {
+        await loadAsrSubtitle({ retryId: message.retryAsrId, signal: requestAbortController.signal });
+        return { ok: true, result: buildSubtitlesSnapshot() };
+      } catch (error) {
+        return { ok: true, result: { ...buildSubtitlesSnapshot(), retryAsrError: getErrorMessage(error) } };
+      }
     }
     await kickSubtitleFetch(
       async (chain) => {
