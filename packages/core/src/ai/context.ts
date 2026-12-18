@@ -1,3 +1,4 @@
+import { ANSWER_QUESTIONS } from "./video-questions.js";
 import { isRecord } from "../shared/record.js";
 import {
   DEFAULT_AI_SYSTEM_PROMPT,
@@ -485,6 +486,7 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
     sections.push(INTERACTIVE_WIDGET_GUIDANCE_PROMPT);
     sections.push(NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT);
     sections.push(STATIC_VIDEO_WORKFLOW_GUIDANCE_PROMPT);
+    if (ctx.suggestQuestions) sections.push(ANSWER_QUESTIONS);
     if (customPreference) {
       sections.push(
         [
@@ -622,15 +624,18 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
     ? `当前播放时刻：${formatClock(playbackCursorSeconds, { hours: "auto" })}`
     : "";
 
+  const question = !isGeneralChat && ctx.displayedOverview
+    ? [ctx.displayedOverview, userPrompt].join("\n\n")
+    : String(userPrompt || "");
   const userMessage: ChatMessage = {
     role: "user",
     content: activeNativeVideo
-      ? [cursorNote, attachedFilesMarkdown, String(userPrompt || "").trim()].filter(Boolean).join("\n\n")
+      ? [cursorNote, attachedFilesMarkdown, question.trim()].filter(Boolean).join("\n\n")
       : formatDynamicTurnUserContent({
           hybridRetrievalMarkdown: hybridRetrieval,
           frameContextNote: String(ctx.frameContextNote || ""),
           ...(attachedFilesMarkdown ? { attachedFilesMarkdown } : {}),
-          userPrompt: String(userPrompt || "")
+          userPrompt: question
         })
   };
   if (images?.length) {

@@ -63,7 +63,8 @@ export type ReaderTask = ReaderTaskId & (
 );
 
 export type ReaderStreamChatEvent =
-  | StreamChatEvent
+  | Exclude<StreamChatEvent, { type: "done" }>
+  | { type: "done"; questions?: string[] }
   | {
       type: "tool-call";
       id?: string;

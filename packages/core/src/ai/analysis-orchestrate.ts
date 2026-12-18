@@ -1,3 +1,4 @@
+import { OVERVIEW_QUESTIONS, normalizeVideoQuestions } from "./video-questions.js";
 import { isRecord } from "../shared/record.js";
 import {
   detectSiteFromUrl,
@@ -800,6 +801,19 @@ interface ExecuteOverviewRunArgs {
   onSummaryDelta?: SummaryDeltaHandler;
 }
 
+function readOverviewResponse(text: string, suggestQuestions: boolean) {
+  if (!suggestQuestions) return { text, questions: [] };
+  try {
+    const parsed = parseLooseJson(text);
+    const questions = normalizeVideoQuestions(isRecord(parsed) ? parsed.questions : undefined);
+    return { text, parsed, questions };
+  } catch {
+    // A broken optional trailing field must not invalidate a complete summary and chapter list.
+    const start = text.search(/,\s*"questions"\s*:/);
+    return { text: start < 0 ? text : text.slice(0, start) + "}", questions: [] };
+  }
+}
+
 async function executeOverviewRun({
   provider,
   ctx,
@@ -819,6 +833,8 @@ async function executeOverviewRun({
   onSummaryDelta
 }: ExecuteOverviewRunArgs): Promise<OverviewAnalysis> {
   const { body, signature } = identity;
+  const suggestQuestions = ctx.suggestQuestions === true;
+  const questionInstruction = suggestQuestions ? OVERVIEW_QUESTIONS : "";
   const guardOverviewCost = async (estimatedCalls: number, estimatedTokens: number): Promise<void> => {
     if (typeof askCostGuard !== "function") {
       return;
@@ -893,7 +909,7 @@ async function executeOverviewRun({
         includeComments: hasCommunityContext
       }),
       sections
-    );
+    ) + questionInstruction;
     const { mode: nativeMode, mediaResolution } = nativeVideoRun.plan;
     await guardOverviewCost(
       1,
@@ -924,7 +940,9 @@ async function executeOverviewRun({
       built.timing.maxTimestampSeconds > 0
         ? built.timing.maxTimestampSeconds
         : Number.MAX_SAFE_INTEGER;
-    const part = validateAnalysis(parseLooseJson(text), maxSeconds, 0);
+    const response = readOverviewResponse(text, suggestQuestions);
+    const part = validateAnalysis(response.parsed ?? parseLooseJson(response.text), maxSeconds, 0);
+    if (response.questions.length) part.questions = response.questions;
     const rawAnalysis: OverviewAnalysis = {
       ...part,
       chapters: sections.chapters ? chapterPlan.graft(part.chapters) : localChapters,
@@ -979,7 +997,7 @@ async function executeOverviewRun({
       sections,
       includeComments: hasCommentsContext,
       includeDanmaku: hasDanmakuContext
-    });
+    }) + questionInstruction;
     await guardOverviewCost(
       1,
       estimateTokensFromChars(provider, built.prompt.length + systemPrompt.length)
@@ -998,11 +1016,13 @@ async function executeOverviewRun({
       ...(onSummaryDelta ? { onSummaryDelta } : {}),
       ...(onProgress !== undefined ? { onNotice: onProgress } : {})
     });
+    const response = readOverviewResponse(text, suggestQuestions);
     const part = validateAnalysis(
-      parseLooseJson(text),
+      response.parsed ?? parseLooseJson(response.text),
       built.timing.maxTimestampSeconds,
       chapterPlan.hasGivenChapters ? 0 : startSeconds
     );
+    if (response.questions.length) part.questions = response.questions;
     const rawAnalysis: OverviewAnalysis = {
       ...part,
       chapters: sections.chapters ? chapterPlan.graft(part.chapters) : localChapters
@@ -1178,7 +1198,7 @@ async function executeOverviewRun({
       });
       const summaryText = await requestStreamedAnalysisText({
         provider,
-        systemPrompt: getStateRelayFinalSummarySystemPrompt(site, hasCommentsContext, hasDanmakuContext),
+        systemPrompt: getStateRelayFinalSummarySystemPrompt(site, hasCommentsContext, hasDanmakuContext) + questionInstruction,
         built: summaryBuilt,
         ...(onSummaryDelta ? { onSummaryDelta } : {}),
         ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
@@ -1188,8 +1208,12 @@ async function executeOverviewRun({
         ...(http !== undefined ? { http } : {}),
         ...(onProgress !== undefined ? { onNotice: onProgress } : {})
       });
-      const parsedSummary = parseRelayFinalSummary(summaryText);
-      const parsedExtra = hasCommunityContext ? validateAnalysis(parseLooseJson(summaryText), endSeconds, 0) : null;
+      const response = readOverviewResponse(summaryText, suggestQuestions);
+      const parsedSummary = parseRelayFinalSummary(response.text);
+      const parsedExtra = hasCommunityContext
+        ? validateAnalysis(response.parsed ?? parseLooseJson(response.text), endSeconds, 0)
+        : null;
+      if (response.questions.length) analysis.questions = response.questions;
       if (parsedExtra?.communitySupplement?.length) {
         analysis.communitySupplement = parsedExtra.communitySupplement;
       }

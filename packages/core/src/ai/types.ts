@@ -242,6 +242,8 @@ export interface AiContext {
   signature?: string;
   compressedSummaryMarkdown?: string;
   staticDirectoryMarkdown?: string;
+  displayedOverview?: string;
+  suggestQuestions?: boolean;
   hybridRetrievalMarkdown?: string;
   frameContextNote?: string;
   l1Index?: L1VideoIndexCacheRecord | null;

@@ -53,6 +53,7 @@ export type ChatSessionUserMessage = Omit<UserChatMessage, "parts"> &
 export type ChatSessionAssistantMessage = Omit<AssistantChatMessage, "parts"> &
   ChatSessionMessageMeta & {
     processElapsedMs?: number;
+    questions?: string[];
   };
 export type ChatSessionToolMessage = ToolChatMessage & ChatSessionMessageMeta;
 

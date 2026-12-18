@@ -19,7 +19,8 @@ import {
   type BiliChatToolsAuthPort,
   type BiliChatToolsHttpPort
 } from "./bili-chat-tools";
-import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
+import { GENERAL_CHAT_CONTEXT_KEY, overviewFamily } from "./history";
+import { createVideoAnswerFilter, formatDisplayedOverview } from "./video-questions";
 
 declare function __aiEvent(json: string): void;
 
@@ -154,6 +155,7 @@ export async function generate(
       const analysis = await runOverviewAnalysis({
         context: {
           ...clip,
+          suggestQuestions: true,
           hotComments: comments?.comments ?? [],
           danmakuDigest: danmaku?.digest ?? null
         },
@@ -210,6 +212,7 @@ export async function generate(
       ...(this.auth ? { auth: this.auth } : {}),
       signal
     });
+    const filterAnswer = isGeneral ? undefined : createVideoAnswerFilter();
     const chatContext: AiContext = isGeneral
       ? {
           isVideoContext: false,
@@ -219,6 +222,8 @@ export async function generate(
         }
       : {
           ...clip,
+          suggestQuestions: true,
+          displayedOverview: formatDisplayedOverview(await this.storage.get("cache", overviewFamily + clipKey)),
           summaryIncludeDanmaku: settings.summaryIncludeDanmaku === true,
           danmakuDigest: chatDanmakuDigest,
           danmakuStatus: chatDanmakuDigest ? "present" : "empty",
@@ -251,7 +256,9 @@ export async function generate(
       ...(search ? { webSearch: search } : {}),
       port: {
         postMessage(message) {
-          const event = chatEvent(message);
+          const raw = chatEvent(message);
+          if (!raw) return;
+          const event = filterAnswer ? filterAnswer(raw) : raw;
           if (!event) return;
           if (event.type === "notice") {
             if (searchNotice) Object.assign(event, { data: searchNotice, code: "LOCAL_NETWORK" });

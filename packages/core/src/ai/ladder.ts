@@ -324,7 +324,7 @@ export async function runLadderChat(
   const rawHistory = Array.isArray(msg.history) ? msg.history : [];
   const userPrompt = msg.prompt || "";
   const promptAndHistoryChars =
-    userPrompt.length +
+    userPrompt.length + (msg.context?.displayedOverview?.length ?? 0) +
     rawHistory.reduce((sum, item) => sum + String(item?.content ?? "").length, 0);
   const guardChatCost = (estimatedCalls: number, estimatedTokens: number, taskLabel: string) =>
     runCostGuard({

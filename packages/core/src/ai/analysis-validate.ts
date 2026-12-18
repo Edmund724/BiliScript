@@ -19,6 +19,7 @@ interface AnalysisFailureRange {
 export type OverviewAnalysisSource = "subtitle" | "native-media";
 
 export interface OverviewAnalysis {
+  questions?: string[];
   summary: string;
   chapters: AnalysisChapter[];
   quotes: AnalysisQuote[];

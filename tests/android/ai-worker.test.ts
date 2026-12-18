@@ -151,10 +151,65 @@ it("安卓对话保留历史和搜索证据，流式传递思考与正文，禁�
   expect(calls.size).toBe(0);
 });
 
+it("按当前视频梗概和段号追问，跨流片段的推荐只出现在终态并能随回答重开", async () => {
+  const questions = ["如何选电池？", "如何减少损耗？", "电池寿命多长？"];
+  const response = chunk({ content: "见第二段。<bs-que" }, null) +
+    chunk({ content: "stions>" + JSON.stringify(questions) }, "stop") + "data: [DONE]\n\n";
+  const { worker, events, requests } = nativeBindings(response);
+  const history = createHistory(worker.storage);
+  await history.begin({ ...task, kind: "overview" }, clip);
+  await history.finish(task.clipKey, "overview", {
+    summary: "测试续航", quotes: [],
+    chapters: [
+      { from: 0, to: 10, title: "测试方法", summary: "方法说明" },
+      { from: 10, to: 20, title: "测试结果", summary: "续航十小时" }
+    ]
+  });
+  const turn = chat();
+  await history.begin(turn, clip);
+  await worker.generate(turn, clip, config);
+  expect(requests).toHaveLength(1);
+  const messages = JSON.parse(requests[0]!).messages;
+  expect(messages.at(-1).content).toContain("测试续航\n第1段 0:00 测试方法 方法说明\n第2段 0:10 测试结果 续航十小时");
+  expect(messages.at(-1).content).toContain("新问题");
+  expect(events).toMatchObject([
+    { event: { type: "token", data: "见第二段。" } },
+    { event: { type: "done", questions } }
+  ]);
+  await history.finish(task.clipKey, "chat", { role: "assistant", content: "见第二段。", questions });
+  const saved = await createHistory(createStoragePort()).loadConversation(task.clipKey, turn.conversationId);
+  expect(saved?.messages.at(-1)).toMatchObject({ content: "见第二段。", questions });
+  expect(saved?.messages.at(-2)?.content).toBe("新问题");
+});
+
+it("推荐数组损坏不影响正文，不重试，通用对话保留同名文本", async () => {
+  const malformed = "内容<bs-questions>[错误]";
+  const { worker, requests, events } = nativeBindings(answer(malformed), answer(malformed));
+  await worker.generate(chat(), clip, config);
+  expect(events.slice(-2)).toMatchObject([
+    { event: { type: "token", data: "内容" } },
+    { event: { type: "done" } }
+  ]);
+  expect(events.at(-1)).not.toHaveProperty("event.questions");
+  await worker.generate({ ...chat(), clipKey: "general" }, { isVideoContext: false }, config);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).not.toContain("bs-questions");
+  expect(events.at(-2)).toMatchObject({ event: { type: "token", data: malformed } });
+});
+
+it("概览推荐字段格式错误时仍保留完整的梗概", async () => {
+  const { worker, requests, events } = nativeBindings(answer('{"summary":"完整梗概","questions":[错误]}'));
+  await worker.generate({ ...task, kind: "overview" }, clip, config);
+  expect(requests).toHaveLength(1);
+  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "完整梗概" } });
+  expect(events.at(-1)).not.toHaveProperty("analysis.questions");
+});
+
 it("概览缓存保留章节和金句时间，重复请求不再提交模型", async () => {
   const content = JSON.stringify({
     summary: "摘要", chapters: [{ timestampSeconds: 1, title: "章节", summary: "内容" }],
-    keyQuotes: [{ timestampSeconds: 10, quote: "金句" }]
+    keyQuotes: [{ timestampSeconds: 10, quote: "金句" }],
+    questions: ["结论是什么？", null, "结论是什么？", "依据是什么？", "如何应用？", "如何复现？"]
   });
   const { worker, requests, events } = nativeBindings(answer(content));
   await worker.generate({ ...task, kind: "overview" }, clip, config);
@@ -163,7 +218,10 @@ it("概览缓存保留章节和金句时间，重复请求不再提交模型", a
   expect(events).toContainEqual({ ...task, type: "overview-delta", text: "摘要" });
   expect(events.at(-1)).toMatchObject({
     type: "overview-ready",
-    analysis: { summary: "摘要", chapters: [{ from: 1 }], quotes: [{ from: 10, content: "金句" }] }
+    analysis: {
+      summary: "摘要", chapters: [{ from: 1 }], quotes: [{ from: 10, content: "金句" }],
+      questions: ["结论是什么？", "依据是什么？", "如何应用？"]
+    }
   });
 });
 
@@ -236,14 +294,16 @@ function relayWindow(timestampSeconds: number) {
 
 it("长视频接力只推送全片摘要文字，缓存命中不重复推送", async () => {
   const summary = chunk({ content: '{"summary":"全片' }, null) +
-    chunk({ content: '摘要"}' }, "stop") + "data: [DONE]\n\n";
+    chunk({ content: '摘要","questions":["为什么？","何时用？","举个例子？"]}' }, "stop") + "data: [DONE]\n\n";
   const { worker, events, requests } = nativeBindings(relayWindow(0), relayWindow(912), summary);
   await worker.generate({ ...task, kind: "overview" }, longClip, config);
   await worker.generate({ ...task, kind: "overview" }, longClip, config);
   expect(requests).toHaveLength(3);
   expect(events.filter(event => event.type === "overview-delta"))
     .toEqual([{ ...task, type: "overview-delta", text: "全片" }, { ...task, type: "overview-delta", text: "摘要" }]);
-  expect(events.at(-1)).toMatchObject({ type: "overview-ready", analysis: { summary: "全片摘要" } });
+  expect(events.at(-1)).toMatchObject({
+    type: "overview-ready", analysis: { summary: "全片摘要", questions: ["为什么？", "何时用？", "举个例子？"] }
+  });
 });
 
 function encodeVarintBytes(value: number): number[] {

@@ -1,4 +1,5 @@
 import { makeAbortedError, isAbortedMarkerError, isAbortNamedError, readErrorMessage } from "../shared/error-helpers.js";
+import { ANSWER_QUESTIONS } from "./video-questions.js";
 import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { isOverflowError } from "./output-budget.js";
 import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
@@ -210,6 +211,8 @@ export type MapReduceContext = Pick<
   | "selectedSubtitleUrl"
   | "subtitleBody"
   | "chapters"
+  | "suggestQuestions"
+  | "displayedOverview"
 >;
 
 interface SummarizeSegmentInput {
@@ -505,8 +508,8 @@ export async function orchestrateMapReduce({
         await chatCompletionImpl({
           provider,
           messages: [
-            { role: "system", content: editorSystemPrompt },
-            { role: "user", content: notePrompt }
+            { role: "system", content: ctx.suggestQuestions ? editorSystemPrompt + "\n\n" + ANSWER_QUESTIONS : editorSystemPrompt },
+            { role: "user", content: [ctx.displayedOverview, notePrompt].filter(Boolean).join("\n\n") }
           ],
           ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
           ...(signal !== undefined ? { signal } : {})
