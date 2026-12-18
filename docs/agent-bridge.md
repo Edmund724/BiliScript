@@ -6,8 +6,22 @@
 
 对于 B 站普通投稿，Agent 可以免登录读取公开字幕。它需要能用 HTTP 工具或脚本请求 `api.bilibili.com`，再从 `aisubtitle.hdslb.com` 下载字幕正文。整个过程不带 Cookie，无需安装扩展、运行 CLI、启动 Bridge 或填写配对码。字幕由你使用的 Agent 处理。
 
+### 在 ChatGPT 中导入插件
+
+1. 下载 [biliscript.zip](../plugins/biliscript.zip?raw=true)，保留压缩包原样。请使用这个插件包，仓库的「Download ZIP」包含整个项目。
+2. 在 ChatGPT 网页端打开「插件」，选择「添加 ZIP 文件」（Add ZIP file），选中下载的文件。若没有上传入口，请检查工作区权限或使用[免安装方式](#无法安装-skill-时怎么办)。
+3. 在对话中选择 BiliScript，试用下方示例。要用 dot 时，先确认它能调用此插件，再检查能否读到带时间戳的字幕正文。
+
+插件只包含公开字幕 Skill，无需连接应用。导入的是独立副本，更新时需重新下载并导入。详见 [ChatGPT 插件导入说明](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt)。
+
+维护者可在仓库根目录运行 `python scripts/build_chatgpt_plugin.py`，从 [SKILL.md](../skills/biliscript/SKILL.md#直接读取-b-站公开字幕) 的公开字幕章节重新生成 `plugins/biliscript.zip`。
+
+### 在本机安装 Skill
+
 1. 在 Agent 的个人技能目录中新建 `biliscript` 文件夹，将 [SKILL.md 原文](https://raw.githubusercontent.com/Edmund724/BiliScript/main/skills/biliscript/SKILL.md) 保存为其中的 `SKILL.md`。以 Codex 为例，完整路径是 `~/.agents/skills/biliscript/SKILL.md`。
 2. 让客户端重新加载技能，直接发送视频链接或编号。若未自动选中技能，在对话中明确指定 `biliscript`。
+
+### 提问示例
 
 ```text
 请用 biliscript 免登录读取 https://www.bilibili.com/video/BV1FyHn6JE86/ 的公开中文字幕。

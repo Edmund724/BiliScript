@@ -30,7 +30,10 @@
 
 ## 只用 Skill 读取 B 站公开字幕
 
-将 [SKILL.md](https://raw.githubusercontent.com/Edmund724/BiliScript/main/skills/biliscript/SKILL.md) 保存到 Agent 个人技能目录下的 `biliscript/SKILL.md`。以 Codex 为例，路径是 `~/.agents/skills/biliscript/SKILL.md`。只要 Agent 能直接访问 B 站接口并下载字幕，就能这样提问，无需登录 B 站、安装扩展或运行 CLI。
+- **ChatGPT 网页端**若有「添加 ZIP 文件」入口，下载 [biliscript.zip](plugins/biliscript.zip?raw=true)，在「插件」中直接[导入压缩包](docs/agent-bridge.md#在-chatgpt-中导入插件)。
+- **支持本地 Skill 的 Agent** 可将 [SKILL.md](https://raw.githubusercontent.com/Edmund724/BiliScript/main/skills/biliscript/SKILL.md) 保存到个人技能目录下的 `biliscript/SKILL.md`。以 Codex 为例，路径是 `~/.agents/skills/biliscript/SKILL.md`。
+
+只要 Agent 能直接访问 B 站接口并下载字幕，就能这样提问，无需登录 B 站、安装扩展或运行 CLI。
 
 > 请用 biliscript 免登录读取 BV1FyHn6JE86 的中文字幕，总结前两分钟并标出时间点。
 
