@@ -453,7 +453,8 @@ async function launchTestAvd(adb, signal) {
   await once(server, "listening");
   const child = spawn(emulator, ["-avd", TEST_AVD, "-no-window", "-gpu", "host",
     "-report-console", `tcp:${server.address().port}`], {
-    detached: true, stdio: "ignore", windowsHide: true
+    // Windows 的 DETACHED_PROCESS 会使 CREATE_NO_WINDOW 失效，导致 QEMU 另开终端。
+    detached: process.platform !== "win32", stdio: "ignore", windowsHide: true
   });
   let launchError;
   child.once("error", error => { launchError = error; });
