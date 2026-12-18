@@ -4,7 +4,6 @@ import {
   DEEPSEEK_API_KEY_URL,
   GROQ_API_KEY_URL,
   GROQ_ASR_PRESET_ID,
-  INTERN_API_KEY_URL,
   MODELSCOPE_API_KEY_URL,
   OPENROUTER_API_KEY_URL,
   OPENROUTER_ASR_PRESET_ID,
@@ -27,7 +26,6 @@ export const AI_PRESET_API_KEY_URLS = {
   modelscope: MODELSCOPE_API_KEY_URL,
   amd: "https://developer.amd.com.cn/radeon/tokenfactory",
   sensenova: "https://platform.sensenova.cn/console/keys",
-  intern: INTERN_API_KEY_URL,
   gemini: "https://aistudio.google.com/apikey"
 } as const;
 

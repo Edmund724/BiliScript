@@ -137,6 +137,21 @@ beforeEach(async () => {
 });
 
 describe("伪轨视频的副列（译文目标语言）", () => {
+  it("主轨转写部分失败时，单语和双语都显示补片入口，补齐后移除", () => {
+    document.body.innerHTML = tabUi.buildSubtitleTabBodyHtml();
+    state.clip.setAsrPartial({ message: "转写不完整。", failedChunks: 2, retryId: "run-1" });
+    render(asrFacts({ bilingual: false }));
+    const retry = document.querySelector<HTMLButtonElement>("[data-subtitle-action='retry-asr']")!;
+    expect(retry.textContent).toBe("重试失败的 2 片");
+    expect(retry.closest("[hidden]")).toBeNull();
+    render(asrFacts());
+    expect(retry.closest("[hidden]")).toBeNull();
+    expect(retryButton()?.textContent).toBe("开始生成译文");
+    state.clip.setAsrPartial(null);
+    render(asrFacts());
+    expect(retry.closest("[hidden]")).not.toBeNull();
+  });
+
   it("副列 = 14 个译文语言行（与浮层同一份词表），选中 = 当前目标语言", () => {
     render(asrFacts());
 

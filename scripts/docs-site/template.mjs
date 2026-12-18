@@ -698,7 +698,7 @@ export function renderLandingBody({ siteUrl, basePath }) {
         <li class="step-item">
           <span class="step-index" aria-hidden="true">2</span>
           <h3 class="step-title">开箱即用，按需填入免费 Key</h3>
-          <p class="step-body">内置 <code>Index-Translate</code> 双语字幕翻译与联网搜索无需任何配置。如需 AI 章节总结、多轮问答或无字幕转写，可在首次安装引导页或面板设置中选用 <a href="https://modelscope.cn/" target="_blank" rel="noopener noreferrer">ModelScope</a>、商汤、AMD、书生·端砚，或浏览器内置离线 SenseVoice（免 Key）、阿里云百炼、Groq（需国外网络）、腾讯云 ASR 等免费方案，亦支持任意 OpenAI / Anthropic / Gemini 接口。</p>
+          <p class="step-body">内置 <code>Index-Translate</code> 双语字幕翻译与联网搜索无需任何配置。如需 AI 章节总结、多轮问答或无字幕转写，可在首次安装引导页或面板设置中选用 <a href="https://modelscope.cn/" target="_blank" rel="noopener noreferrer">ModelScope</a>、商汤、AMD，或浏览器内置离线 SenseVoice（免 Key）、阿里云百炼、Groq（需国外网络）、腾讯云 ASR 等免费方案，亦支持任意 OpenAI / Anthropic / Gemini 接口。</p>
         </li>
 
         <li class="step-item">

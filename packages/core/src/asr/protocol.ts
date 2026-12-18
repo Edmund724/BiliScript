@@ -1,6 +1,7 @@
 import { isRecord } from "../shared/record.js";
 import type { AsrProvider } from "./asr-provider-normalize.js";
 import type { AsrFailureKind } from "./failure-kind.js";
+import { VAD_SAMPLE_RATE } from "./vad-segmenter.js";
 
 export interface AsrVideoMetadata {
   title?: string;
@@ -86,6 +87,55 @@ export interface AsrChunkQueuedMeta {
   startSec: number;
   durationSec: number;
   overlapLeadSec?: number;
+}
+
+export interface AsrRetryChunk extends AsrChunkQueuedMeta {
+  speechRanges?: readonly { startSample: number; endSample: number }[];
+}
+
+export function parseAsrRetryChunks(raw: unknown): AsrRetryChunk[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const chunks: AsrRetryChunk[] = [];
+  let previousIndex = -1;
+  let previousStart = -1;
+  let previousEnd = 0;
+  for (const item of raw) {
+    if (!isRecord(item)) return null;
+    const { index, startSec, durationSec, overlapLeadSec = 0, speechRanges } = item;
+    if (
+      typeof index !== "number" || !Number.isSafeInteger(index) || index <= previousIndex ||
+      typeof startSec !== "number" || startSec < 0 ||
+      typeof durationSec !== "number" || durationSec <= 0 ||
+      typeof overlapLeadSec !== "number" || !Number.isFinite(overlapLeadSec) || overlapLeadSec < 0
+    ) return null;
+    const start = Math.round(startSec * VAD_SAMPLE_RATE);
+    const end = start + Math.round(durationSec * VAD_SAMPLE_RATE);
+    const lead = Math.round(overlapLeadSec * VAD_SAMPLE_RATE);
+    if (!Number.isSafeInteger(end) || start <= previousStart || start + lead >= end || start + lead < previousEnd) return null;
+    const chunk: AsrRetryChunk = { index, startSec, durationSec, overlapLeadSec };
+    if (speechRanges !== undefined) {
+      if (!Array.isArray(speechRanges) || !speechRanges.length) return null;
+      const ranges: { startSample: number; endSample: number }[] = [];
+      let cursor = start;
+      for (const range of speechRanges) {
+        if (!isRecord(range)) return null;
+        const { startSample, endSample } = range;
+        if (
+          typeof startSample !== "number" || !Number.isSafeInteger(startSample) || startSample < cursor ||
+          typeof endSample !== "number" || !Number.isSafeInteger(endSample) || endSample <= startSample || endSample > end
+        ) return null;
+        ranges.push({ startSample, endSample });
+        cursor = endSample;
+      }
+      if (ranges[0]?.startSample !== start || cursor !== end) return null;
+      chunk.speechRanges = ranges;
+    }
+    chunks.push(chunk);
+    previousIndex = index;
+    previousStart = start;
+    previousEnd = end;
+  }
+  return chunks;
 }
 
 export interface AsrChunkRecord {
@@ -327,6 +377,7 @@ export interface AsrDoneMessage extends AsrFailureFields {
   totalChunks: number;
   skippedSegments: number;
   failedChunks: number;
+  retryChunks?: AsrRetryChunk[];
 }
 export type AsrErrorMessage = {
   type: typeof ASR_MSG_ERROR;
@@ -392,14 +443,17 @@ export function parseAsrPortMessage(raw: unknown): AsrPortMessage | null {
         result: parseAsrChunkResult(raw.result)
       };
     }
-    case ASR_MSG_DONE:
+    case ASR_MSG_DONE: {
+      const retryChunks = raw.skippedSegments === 0 ? parseAsrRetryChunks(raw.retryChunks) : null;
       return {
         type: ASR_MSG_DONE,
         totalChunks: Number(raw.totalChunks) || 0,
         skippedSegments: Number(raw.skippedSegments) || 0,
         failedChunks: Number(raw.failedChunks) || 0,
+        ...(retryChunks && retryChunks.length === raw.failedChunks ? { retryChunks } : {}),
         ...projectAsrFailureSummary(readAsrFailureSummary(raw))
       };
+    }
     case ASR_MSG_ERROR:
       return {
         type: ASR_MSG_ERROR,

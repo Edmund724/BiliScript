@@ -502,6 +502,30 @@ describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () =
     expect(isAutoAsrOnOpenSuppressed()).toBe(false);
   });
 
+  it("侧栏过期补片请求保留当前稿，视频页不向侧栏传输分片数据", async () => {
+    createFakeVideo(120);
+    const { clipState } = await import("@biliscript/reader/state/page-state");
+    const { handleSidePanelBridgeFetchSubtitles } = await import(
+      "../../apps/extension/src/reader/window/side-panel-tab-bridge.js"
+    );
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1xx411c7mD");
+    clipState.setCid("123");
+    clipState.setSubtitleFetchState("ready");
+    clipState.setSelectedSubtitleId("asr");
+    clipState.setSubtitleBody([{ from: 0, to: 5, content: "保留原稿" }]);
+    const notice = { message: "转写不完整", failedChunks: 1, retryId: "current" };
+    clipState.setAsrPartial({
+      ...notice, local: { cacheKey: "key", records: [], chunks: [{ index: 1, startSec: 60, durationSec: 60 }] }
+    });
+    const response = await handleSidePanelBridgeFetchSubtitles({
+      type: "side-panel-bridge-fetch-subtitles", retryAsrId: "expired"
+    });
+    expect(response.result.retryAsrError).toContain("已过期");
+    expect(response.result.asrPartial).toEqual(notice);
+    expect(response.result.subtitleBody).toEqual([{ from: 0, to: 5, content: "保留原稿" }]);
+  });
+
   it("handleSidePanelBridgeFetchSubtitles 收到 onDemandAsr 时调用 runOnDemandAsr 且不强制 manualAsr 重跑 refreshClip", async () => {
     createFakeVideo(120);
     const { clipState } = await import("@biliscript/reader/state/page-state");

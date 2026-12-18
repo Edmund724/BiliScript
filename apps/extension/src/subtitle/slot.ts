@@ -62,6 +62,7 @@ export function clearSecondary(): void {
 }
 
 export function clearAllForVideoSwitch(options?: ClearAllOptions): void {
+  clipState.setAsrPartial(null);
   defaultSlotController.clearAllForVideoSwitch(options);
 }
 

@@ -689,6 +689,39 @@ describe("pipeline 空结果与诊断", () => {
 });
 
 describe("pipeline onAttemptOutcome（整轮重试判定用失败面）", () => {
+  it("补片返回数量相同但时间边界不匹配时拒绝合并", async () => {
+    const gap = { index: 1, startSec: 60, durationSec: 60 };
+    await expect(pipeline.runAsrPipeline({
+      bvid: "BV1test", cid: "101",
+      chunkHost: async () => ({
+        results: [{ ...gap, startSec: 0, result: { text: "错位" } }],
+        totalChunks: 1, skippedSegments: 0, failedChunks: 0
+      }),
+      retry: { records: [], chunks: [gap] }
+    })).rejects.toThrow("音频分片与原转写不匹配");
+  });
+
+  it("补片只请求失败的区间，按原序号合并首尾，再次失败只留下未补齐的片", async () => {
+    const first = { index: 0, startSec: 0, durationSec: 60, result: { text: "开头" } };
+    const last = { index: 3, startSec: 180, durationSec: 60, result: { text: "结尾" } };
+    const missing = { index: 1, startSec: 60, durationSec: 60 };
+    const failed = { index: 2, startSec: 120, durationSec: 60 };
+    const host = vi.fn<OffscreenChunkHost>(async () => ({
+      results: [{ ...missing, result: { text: "中段" } }],
+      totalChunks: 2, skippedSegments: 0, failedChunks: 1, retryChunks: [failed]
+    }));
+    const onAttemptOutcome = vi.fn();
+    const body = await pipeline.runAsrPipeline({
+      bvid: "BV1test", cid: "101", chunkHost: host, onAttemptOutcome,
+      retry: { records: [first, last], chunks: [missing, failed] }
+    });
+    expect(host.mock.calls[0][0].retryChunks).toEqual([missing, failed]);
+    expect(body.map(item => item.content)).toEqual(["开头", "中段", "结尾"]);
+    expect(onAttemptOutcome.mock.calls[0][0].retry).toMatchObject({
+      chunks: [failed], records: [first, { index: 1 }, last]
+    });
+  });
+
   it("空结果：回调携带 totalChunks/failedChunks/elapsedMs", async () => {
     const onAttemptOutcome = vi.fn();
     const host = vi.fn<OffscreenChunkHost>(async () => ({

@@ -1,5 +1,6 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
 import { DEFAULT_SETTINGS, type DetachedWindowMode, type Settings } from "@biliscript/core/settings/defaults";
+import type { AsrChunkRecord, AsrRetryChunk } from "@biliscript/core/asr/protocol";
 import { logWarnAlways } from "@biliscript/core/shared/logging";
 import { detectActiveSite, type BiliContentKind, type SiteId, type YoutubeBroadcastPhase } from "../shared/site.js";
 import type {
@@ -45,6 +46,21 @@ export interface SecondarySubtitle {
 
 export function emptySecondarySubtitle(): SecondarySubtitle {
   return { id: "", url: "", body: [], state: "idle" };
+}
+
+export interface AsrRetryData {
+  records: AsrChunkRecord[];
+  chunks: AsrRetryChunk[];
+}
+
+export interface AsrPartialNotice {
+  message: string;
+  failedChunks: number;
+  retryId?: string;
+}
+
+export interface AsrPartialResult extends AsrPartialNotice {
+  local?: AsrRetryData & { cacheKey: string };
 }
 
 export interface ReaderAsrPreviewChunkMeta {
@@ -226,6 +242,7 @@ type ClipBusinessState = {
   subtitleBody: SubtitleBodyItem[];
   aiSubtitleBody: SubtitleBodyItem[];
   asrPreviewSession: ReaderAsrPreviewSession | null;
+  asrPartial: AsrPartialResult | null;
   subtitleFetchState: SubtitleFetchState;
   noSubtitleReason: NoSubtitleReason;
   noSubtitleDetail: string;
@@ -282,6 +299,7 @@ type ClipSetters = {
   setSubtitleBody(value: SubtitleBodyItem[]): void;
   setAiSubtitleBody(value: SubtitleBodyItem[]): void;
   setAsrPreviewSession(value: ReaderAsrPreviewSession | null): void;
+  setAsrPartial(value: AsrPartialResult | null): void;
   setSubtitleFetchState(value: SubtitleFetchState): void;
   setNoSubtitleReason(value: NoSubtitleReason): void;
   setNoSubtitleDetail(value: string): void;
@@ -352,6 +370,7 @@ const localClipTarget = {
   subtitleBody: [] as SubtitleBodyItem[],
   aiSubtitleBody: emptySubtitleBody(),
   asrPreviewSession: INITIAL_ASR_PREVIEW_SESSION,
+  asrPartial: null as AsrPartialResult | null,
   subtitleFetchState: "idle" as SubtitleFetchState,
   noSubtitleReason: null as NoSubtitleReason,
   noSubtitleDetail: "",
@@ -370,6 +389,7 @@ const localClipTarget = {
   advanceSubtitleVersions(scope: "both" | "processing" = "both") {
     if (scope === "both") {
       this.acquisitionVersion += 1;
+      this.asrPartial = null;
     }
     this.processingVersion += 1;
     return {

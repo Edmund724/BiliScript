@@ -21,6 +21,7 @@ import {
   type AsrVideoMetadata
 } from "@biliscript/core/asr/protocol";
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
+import type { AsrRetryData } from "@biliscript/reader/state/page-state";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
@@ -75,6 +76,11 @@ export async function resolveSiteAsrAudioStreamSource(
   });
 }
 
+export interface AsrPipelineOutcome extends AsrAttemptOutcome {
+  skippedSegments?: number;
+  retry?: AsrRetryData;
+}
+
 export interface RunAsrPipelineArgs {
   bvid: string;
   cid: string;
@@ -93,7 +99,8 @@ export interface RunAsrPipelineArgs {
   chunkHost?: OffscreenChunkHost;
   sourceTransport?: JsonTransport;
   onEmptyDiagnostic?: (diagText: string) => void;
-  onAttemptOutcome?: (outcome: AsrAttemptOutcome) => void;
+  retry?: AsrRetryData;
+  onAttemptOutcome?: (outcome: AsrPipelineOutcome) => void;
   signal?: AbortSignal | null;
 }
 
@@ -115,6 +122,7 @@ export async function runAsrPipeline({
   chunkHost,
   sourceTransport,
   onEmptyDiagnostic,
+  retry,
   onAttemptOutcome,
   signal
 }: RunAsrPipelineArgs): Promise<RichSubtitleItem[]> {
@@ -177,6 +185,7 @@ export async function runAsrPipeline({
     hostResult = await host({
       sourceMode: "stream",
       streamSource: effectiveStreamSource,
+      ...(retry ? { retryChunks: retry.chunks } : {}),
       ...(trigger !== undefined ? { trigger } : {}),
       ...(videoMeta !== undefined ? { videoMeta } : {}),
       ...(onProgress !== undefined ? { onProgress } : {}),
@@ -226,6 +235,7 @@ export async function runAsrPipeline({
     hostResult = await host({
       sourceMode: "url",
       audioUrl: source.url ?? "",
+      ...(retry ? { retryChunks: retry.chunks } : {}),
       backupUrls: source.backupUrls || [],
       ...(trigger !== undefined ? { trigger } : {}),
       ...(videoMeta !== undefined ? { videoMeta } : {}),
@@ -234,7 +244,22 @@ export async function runAsrPipeline({
       ...(signal !== undefined ? { signal } : {})
     });
   }
-  const { results, totalChunks, skippedSegments, failedChunks } = hostResult;
+  const { totalChunks, skippedSegments, failedChunks, retryChunks } = hostResult;
+  const results = retry
+    ? [...retry.records, ...hostResult.results].sort((a, b) => a.index - b.index)
+    : hostResult.results;
+  if (retry) {
+    const returned = [...hostResult.results, ...(retryChunks ?? [])].sort((a, b) => a.index - b.index);
+    const matches = retry.chunks.every((chunk, i) => {
+      const part = returned[i];
+      return part?.index === chunk.index && part.startSec === chunk.startSec && part.durationSec === chunk.durationSec &&
+        (part.overlapLeadSec ?? 0) === (chunk.overlapLeadSec ?? 0);
+    });
+    if (skippedSegments || !matches || totalChunks !== retry.chunks.length || returned.length !== totalChunks ||
+        hostResult.results.length + failedChunks !== totalChunks) {
+      throw new Error("音频分片与原转写不匹配，已保留原字幕。请检查音轨后重试。");
+    }
+  }
 
   const merged =
     progressiveMerger && canReuseProgressiveSnapshot(streamedByIndex, results)
@@ -272,8 +297,13 @@ export async function runAsrPipeline({
   }
   if (typeof onAttemptOutcome === "function") {
     onAttemptOutcome({
-      totalChunks: Number(totalChunks) > 0 ? Number(totalChunks) : results.length,
+      totalChunks: Number(totalChunks) > 0 ? Number(totalChunks) + (retry?.records.length ?? 0) : results.length,
       failedChunks: Number(failedChunks) || 0,
+      skippedSegments,
+      ...(retryChunks?.length && !skippedSegments && retryChunks.length === failedChunks &&
+        hostResult.results.length + failedChunks === totalChunks
+        ? { retry: { records: results, chunks: retryChunks } }
+        : {}),
       elapsedMs: Date.now() - startedAt,
       ...projectAsrFailureSummary(readAsrFailureSummary(hostResult))
     });

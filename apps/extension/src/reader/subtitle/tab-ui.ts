@@ -34,6 +34,7 @@ import {
   shouldMarkAiSubtitleTracks
 } from "@biliscript/core/subtitle/labels";
 import {
+  ASR_SUBTITLE_TRACK_ID,
   buildYoutubeSingleLangTlangTracks,
   isLoadableNativeTrack,
   resolveSubtitleTrackOrigin,
@@ -96,6 +97,8 @@ import { showSubtitleNotice } from "./notice.js";
 
 ensureBilingualSubtitleStyles();
 
+const ASR_PARTIAL_ID = "biliscript-reading-asr-partial";
+
 export function buildSubtitleTabBodyHtml(): string {
   return `
             <div class="biliscript-reading-sub-toolbar">
@@ -118,6 +121,13 @@ export function buildSubtitleTabBodyHtml(): string {
             </div>
 
             <p id="${ids.readingSubtitleNotice}" class="biliscript-reading-subtitle-notice" role="alert" hidden><span class="biliscript-reading-subtitle-notice-text"></span></p>
+
+            <aside id="${ASR_PARTIAL_ID}" class="biliscript-reading-subtitle-notice" role="status" hidden>
+              <div class="biliscript-reading-asr-partial">
+                <span></span>
+                <button type="button" class="biliscript-reading-mini-btn" data-subtitle-action="retry-asr" hidden></button>
+              </div>
+            </aside>
 
             <aside id="${READING_ASR_BILLING_WARNING_ID}" class="biliscript-asr-billing-warning biliscript-reading-asr-billing-warning" role="note" hidden></aside>
 
@@ -232,6 +242,21 @@ export function renderReadingSubtitleTrackPicker(
     return;
   }
   const facts = selectFacts();
+  const notice = activeById(ASR_PARTIAL_ID);
+  if (notice) {
+    const partial = facts.selectedTrackId === ASR_SUBTITLE_TRACK_ID || state.clip.subtitleFetchState === "empty"
+      ? state.clip.asrPartial : null;
+    notice.hidden = !partial;
+    const message = notice.querySelector("span");
+    if (message) message.textContent = partial?.message ?? "";
+    const button = notice.querySelector("button");
+    if (button) {
+      const busy = button.getAttribute("aria-busy") === "true";
+      button.hidden = !partial?.retryId;
+      button.disabled = busy || facts.loading || facts.switchInFlight !== null || facts.transcribing;
+      button.textContent = busy ? "正在重试…" : `重试失败的 ${partial?.failedChunks ?? 0} 片`;
+    }
+  }
   const tracks = facts.tracks;
   const segmented = tracks.length > 0;
   const transcribing = facts.transcribing;
@@ -1096,6 +1121,27 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
 
   let subtitleCopyInFlight = false;
   let subtitleExportInFlight = false;
+  activeById(ASR_PARTIAL_ID)?.querySelector("button")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    const retryId = state.clip.asrPartial?.retryId;
+    if (!isHtmlButton(button) || button.disabled || !retryId) return;
+    const runId = state.clip.fetchRunId;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    button.textContent = "正在重试…";
+    try {
+      await requestReaderManualAsr({
+        runId,
+        retryId,
+        isStillActive: () => state.clip.fetchRunId === runId,
+        onError: showSubtitleNotice
+      });
+    } finally {
+      button.removeAttribute("aria-busy");
+      if (toolbar) toolbar.render();
+      else renderReadingSubtitleTrackPicker();
+    }
+  });
   activeById(ids.readingRegenerateSubtitleBtn, "button")?.addEventListener("click", () => {
     if (isReaderTranscribing()) return;
     const btn = activeById(ids.readingRegenerateSubtitleBtn, "button");

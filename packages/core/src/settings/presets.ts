@@ -33,7 +33,6 @@ export const SILICONFLOW_SENSEVOICE_MODEL_NOTE =
   "FunAudioLLM/SenseVoiceSmall（免费 · VAD 辅助时间戳）：免费模型，自动通过前端 VAD 切片生成句级时间轴。" as const;
 export const SILICONFLOW_API_KEY_URL = "https://cloud.siliconflow.cn/me/account/ak" as const;
 export const MODELSCOPE_API_KEY_URL = "https://modelscope.cn/my/settings/token" as const;
-export const INTERN_API_KEY_URL = "https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=0" as const;
 export const DEEPSEEK_API_KEY_URL = "https://platform.deepseek.com/api_keys" as const;
 export const DEEPSEEK_ASR_PRESET_ID = "deepseek-asr" as const;
 export const DEEPSEEK_ASR_BASE_URL = "https://api.deepseek.com/v1" as const;
@@ -270,7 +269,6 @@ export const PRESETS: readonly AiProviderPreset[] = [
   { id: "modelscope",    name: "ModelScope（免费）",       baseUrl: "https://api-inference.modelscope.cn/v1", requiresKey: true, catalogProvider: "modelscope", protocolBaseUrls: { anthropic: "https://api-inference.modelscope.cn" } },
   { id: "sensenova",     name: "SenseNova 商汤（免费）",   baseUrl: "https://token.sensenova.cn/v1", requiresKey: true, catalogProvider: "sensenova", protocolBaseUrls: { anthropic: "https://token.sensenova.cn" } },
   { id: "amd",           name: "AMD Radeon Cloud（免费）", baseUrl: "https://developer.amd.com.cn/radeon/api/v1", requiresKey: true, catalogProvider: "amd", protocolBaseUrls: { anthropic: "https://developer.amd.com.cn/radeon/api" } },
-  { id: "intern",        name: "Intern 书生·端砚（免费）", baseUrl: "https://discovery-api.intern-ai.org.cn/v1", requiresKey: true, protocolBaseUrls: { anthropic: "https://discovery-api.intern-ai.org.cn" } },
   { id: "deepseek",      name: "DeepSeek",                 baseUrl: "https://api.deepseek.com/v1", requiresKey: true, catalogProvider: "deepseek", protocol: "anthropic", protocolBaseUrls: { anthropic: "https://api.deepseek.com/anthropic" } },
   { id: "opencodego",    name: "Opencode Go",              baseUrl: "https://opencode.ai/zen/go/v1", requiresKey: true, catalogProvider: "opencode-go", protocolBaseUrls: { anthropic: "https://opencode.ai/zen/go" } },
   { id: "gemini",        name: "Gemini",                   baseUrl: "https://generativelanguage.googleapis.com", requiresKey: true, catalogProvider: "google", protocol: "gemini", protocolBaseUrls: { openai: "https://generativelanguage.googleapis.com/v1beta/openai" } },
@@ -285,7 +283,7 @@ export const PRESETS: readonly AiProviderPreset[] = [
   { id: "custom",        name: "自定义",                   baseUrl: "", requiresKey: true }
 ];
 
-export const NO_CATALOG_PRESETS = ["intern", "ollama", "custom"] as const;
+export const NO_CATALOG_PRESETS = ["ollama", "custom"] as const;
 
 export type SearchProviderAccess = "keyless" | "free-quota" | "paid";
 

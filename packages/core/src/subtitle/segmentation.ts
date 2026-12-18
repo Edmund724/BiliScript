@@ -1072,13 +1072,35 @@ interface SoftSplitCandidate {
   pauseWord: boolean;
 }
 
+function measureSentenceTail(
+  events: readonly AtomicSubtitleEvent[],
+  start: number,
+  measure: (text: string) => number,
+  minimum: number,
+  pauseTimeoutMs: number
+): number {
+  let size = 0;
+  for (let i = start; i < events.length && size < minimum; i += 1) {
+    const event = events[i];
+    if (!event?.text) continue;
+    if (event.isNonSpeech || isNonSpeechSegment(event.text)) break;
+    const prev = events[i - 1];
+    if (i > start && prev && event.startMs - prev.endMs > pauseTimeoutMs) break;
+    size += measure(event.text);
+    if (SENTENCE_END_RE.test(event.text)) break;
+  }
+  return size;
+}
+
 function pickSoftSplitIndex(
   buffer: readonly BrandedAtomicSubtitleEvent[],
-  nextEv: BrandedAtomicSubtitleEvent,
+  events: readonly AtomicSubtitleEvent[],
+  nextIndex: number,
   options: {
     isCjk: boolean;
     maxWords: number;
     maxCjkChars: number;
+    pauseTimeoutMs: number;
   }
 ): number {
   const n = buffer.length;
@@ -1086,14 +1108,11 @@ function pickSoftSplitIndex(
     return n;
   }
 
+  const measure = options.isCjk ? countCompactChars : countWesternWords;
   const prefixMetrics: number[] = new Array(n + 1).fill(0);
   for (let i = 0; i < n; i += 1) {
     const ev = buffer[i];
-    const unit = ev
-      ? options.isCjk
-        ? countCompactChars(ev.text)
-        : countWesternWords(ev.text)
-      : 0;
+    const unit = ev ? measure(ev.text) : 0;
     prefixMetrics[i + 1] = (prefixMetrics[i] ?? 0) + unit;
   }
 
@@ -1103,28 +1122,35 @@ function pickSoftSplitIndex(
     : Math.min(DEFAULT_MIN_PAUSE_WORDS, Math.max(1, Math.floor(options.maxWords * 0.5)));
   const lookbackSpan = options.isCjk ? SOFT_LOOKBACK_CJK_CHARS : SOFT_LOOKBACK_WORDS;
   const windowFloor = Math.max(minFloor, totalMetric - lookbackSpan);
+  const tail = measureSentenceTail(events, nextIndex, measure, minFloor, options.pauseTimeoutMs);
+  const windowCeiling = totalMetric + tail - minFloor;
 
   const safeInWindow: SoftSplitCandidate[] = [];
   let firstWindowSplitLen = n;
 
   for (let k = 1; k <= n; k += 1) {
-    if ((prefixMetrics[k] ?? 0) < windowFloor && k < n) {
+    const prefix = prefixMetrics[k] ?? 0;
+    if (prefix < windowFloor && k < n) {
       continue;
     }
     if (k < firstWindowSplitLen) {
       firstWindowSplitLen = k;
     }
     const leftEv = buffer[k - 1];
-    const rightEv = k < n ? buffer[k] : nextEv;
+    const rightEv = k < n ? buffer[k] : events[nextIndex];
     if (!leftEv || !rightEv) {
       continue;
     }
     if (isDanglingTailText(leftEv.text, options.isCjk)) {
       continue;
     }
+    const clausePunct = CLAUSE_END_RE.test(leftEv.text);
+    if (prefix > windowCeiling && safeInWindow.length > 0 && !clausePunct) {
+      continue;
+    }
     safeInWindow.push({
       splitLen: k,
-      clausePunct: CLAUSE_END_RE.test(leftEv.text),
+      clausePunct,
       gapMs: Math.max(0, rightEv.startMs - leftEv.endMs),
       pauseWord: isPauseWord(rightEv.text, options.isCjk)
     });
@@ -1336,7 +1362,9 @@ function mergeSubtitlesByRuleInternal(
         durationMs > maxDurationMs ||
         (usePause && (reachedLimit || nextMetricExceedsLimit || wouldExceedCharLimit))
       ) {
-        flushBuffer(pickSoftSplitIndex(buffer.events, ev, { isCjk, maxWords, maxCjkChars }));
+        flushBuffer(pickSoftSplitIndex(buffer.events, events, eventIdx, {
+          isCjk, maxWords, maxCjkChars, pauseTimeoutMs
+        }));
       }
     } else if (checkpointCollector && boundaryRawIdx > 0) {
       checkpointCollector.checkpoints.push({

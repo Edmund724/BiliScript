@@ -53,14 +53,14 @@ function expectedOfficialHttpsOriginsFromPresets(): string[] {
 }
 
 describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
-  it("实时同步 core/presets.ts 的官方 HTTPS 预设与附加子域权限并与既有 13 域合并为 30 个常驻域", () => {
+  it("合并 Chromium 常驻域与官方 HTTPS 预设及其附加子域权限", () => {
     const derived = deriveFirefoxManifest(chromiumManifest, {
       presets: PRESETS,
       asrPresets: ASR_PROVIDER_PRESETS,
     });
 
     const expectedPresetOrigins = expectedOfficialHttpsOriginsFromPresets();
-    expect(expectedPresetOrigins).toHaveLength(20);
+    expect(expectedPresetOrigins).toHaveLength(19);
     for (const origin of expectedPresetOrigins) {
       expect(derived.host_permissions).toContain(origin);
     }
@@ -71,8 +71,8 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(derived.host_permissions).toContain("https://asr.cloud.tencent.com/*");
     expect(derived.host_permissions).toContain("https://*.oss-cn-beijing.aliyuncs.com/*");
     expect(derived.host_permissions).toContain("https://*.oss-cn-wulanchabu.aliyuncs.com/*");
-    expect(derived.host_permissions).toHaveLength(30);
-    expect(new Set(derived.host_permissions).size).toBe(30);
+    expect(derived.host_permissions).toHaveLength(29);
+    expect(new Set(derived.host_permissions).size).toBe(29);
     expect(new Set(derived.host_permissions)).toEqual(
       new Set(
         [...chromiumManifest.host_permissions, ...expectedPresetOrigins].filter(
@@ -81,6 +81,7 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
       )
     );
     expect(derived.host_permissions).not.toContain(LIVE_MATCH_PATTERN);
+    expect(derived.host_permissions).not.toContain("https://discovery-api.intern-ai.org.cn/*");
     expect(derived.host_permissions).not.toContain("ws://127.0.0.1/*");
     expect(
       derived.host_permissions.some(
