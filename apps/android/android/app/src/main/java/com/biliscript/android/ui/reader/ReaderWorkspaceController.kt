@@ -1147,93 +1147,60 @@ internal class ReaderWorkspaceController(
                 }
                 if (chat.requestId == event.requestId) chat.preview.replace(null)
             }
-            is ReaderUiEvent.Cancelled -> {
-                val cancelledTask = activeTasks.firstOrNull { it.requestId == event.requestId }
-                activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
-                val isOverviewCancelled = cancelledTask?.kind == "overview" ||
-                    event.requestId == latestOverviewRequestId ||
-                    event.requestId.startsWith("overview-")
-                when {
-                    isOverviewCancelled -> {
-                        overviewPreview.replace(null)
-                    }
-                    cancelledTask?.kind == "chat" || event.requestId == chat.requestId || event.requestId.startsWith("chat-") -> {
-                        if (!chat.matchesTerminal(event.requestId)) return
-                        chat.complete()
-                        val convId = cancelledTask?.conversationId ?: session.conversationId
-                        if (convId.isNotBlank()) {
-                            publishState()
-                            reloadConversation(clipKey, convId)
-                        }
-                        if (chat.requestId == event.requestId) chat.preview.replace(null)
-                    }
-                    cancelledTask?.kind == "translation" || event.requestId == latestTranslationRequestId || event.requestId.startsWith("translation-") -> {
-                        if (latestTranslationRequestId == null || event.requestId == latestTranslationRequestId) {
-                            secondarySubtitles = currentMatchedSnapshot()?.secondaryBody.orEmpty()
-                        }
-                    }
-                    else -> {
-                        if (latestAsrRequestId == null || event.requestId == latestAsrRequestId) {
-                            asrProgress = ""
-                            asrFraction = null
-                            asrPreview = null
-                            if (pendingOverviewAfterAsr?.clipKey == clipKey) {
-                                pendingOverviewAfterAsr = null
-                            }
-                        }
-                    }
+            is ReaderUiEvent.Cancelled, is ReaderUiEvent.Failed -> {
+                val requestId = event.requestId
+                val task = activeTasks.firstOrNull { it.requestId == requestId }
+                activeTasks = activeTasks.filterNot { it.requestId == requestId }
+                val failure = event as? ReaderUiEvent.Failed
+
+                fun matches(kind: String, latestId: String?) =
+                    task?.kind == kind || requestId == latestId || requestId.startsWith("$kind-")
+
+                fun finishAsr() {
+                    if (latestAsrRequestId != null && requestId != latestAsrRequestId) return
+                    asrProgress = ""
+                    asrFraction = null
+                    asrPreview = null
+                    if (failure != null) asrError = failure.error
+                    if (pendingOverviewAfterAsr?.clipKey != clipKey) return
+                    pendingOverviewAfterAsr = null
+                    if (failure != null) overviewError = "语音转写失败，无法生成视频总结：${failure.error}"
                 }
-            }
-            is ReaderUiEvent.Failed -> {
-                val failedTask = activeTasks.firstOrNull { it.requestId == event.requestId }
-                activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
-                val isOverviewFailure = failedTask?.kind == "overview" ||
-                    event.requestId == latestOverviewRequestId ||
-                    event.requestId.startsWith("overview-")
-                val isAsrFailure = failedTask?.kind == "asr" ||
-                    event.requestId == latestAsrRequestId ||
-                    event.requestId.startsWith("asr-")
-                val isTranslationFailure = failedTask?.kind == "translation" ||
-                    event.requestId == latestTranslationRequestId ||
-                    event.requestId.startsWith("translation-")
+
                 when {
-                    isOverviewFailure -> {
+                    matches("overview", latestOverviewRequestId) -> {
                         overviewPreview.replace(null)
-                        if (event.isCostGuardError) {
-                            overviewCostGuardMessage = event.error
+                        if (failure?.isCostGuardError == true) {
+                            overviewCostGuardMessage = failure.error
                             overviewError = null
-                        } else {
-                            overviewError = event.error
+                        } else if (failure != null) {
+                            overviewError = failure.error
                         }
                     }
-                    failedTask?.kind == "chat" || event.requestId == chat.requestId || event.requestId.startsWith("chat-") -> {
-                        if (chat.matchesTerminal(event.requestId)) {
-                            if (!chat.isLoaded(session.conversationId)) startNewConversation()
-                            chat.fail(event.error, event.isCostGuardError)
-                        }
-                    }
-                    isAsrFailure -> {
-                        // Ignore stale ASR failures whose requestId does not match the latest ASR run.
-                        if (latestAsrRequestId == null || event.requestId == latestAsrRequestId) {
-                            asrProgress = ""
-                            asrFraction = null
-                            asrPreview = null
-                            asrError = event.error
-                            if (pendingOverviewAfterAsr?.clipKey == clipKey) {
-                                pendingOverviewAfterAsr = null
-                                overviewError = "语音转写失败，无法生成视频总结：${event.error}"
+                    matches("chat", chat.requestId) -> {
+                        if (failure == null) {
+                            if (!chat.matchesTerminal(requestId)) return
+                            chat.complete()
+                            val convId = task?.conversationId ?: session.conversationId
+                            if (convId.isNotBlank()) {
+                                publishState()
+                                reloadConversation(clipKey, convId)
                             }
+                            if (chat.requestId == requestId) chat.preview.replace(null)
+                        } else if (chat.matchesTerminal(requestId)) {
+                            if (!chat.isLoaded(session.conversationId)) startNewConversation()
+                            chat.fail(failure.error, failure.isCostGuardError)
                         }
                     }
-                    isTranslationFailure -> {
-                        if (latestTranslationRequestId == null || event.requestId == latestTranslationRequestId) {
-                            translationError = event.error
+                    failure != null && matches("asr", latestAsrRequestId) -> finishAsr()
+                    matches("translation", latestTranslationRequestId) -> {
+                        if (latestTranslationRequestId == null || requestId == latestTranslationRequestId) {
+                            if (failure != null) translationError = failure.error
                             secondarySubtitles = currentMatchedSnapshot()?.secondaryBody.orEmpty()
                         }
                     }
-                    else -> {
-                        playerError = event.error
-                    }
+                    failure == null -> finishAsr()
+                    else -> playerError = failure.error
                 }
             }
         }

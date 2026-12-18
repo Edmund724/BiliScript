@@ -434,6 +434,34 @@ function findTarget(adb, requestedSerial) {
   return { serial, transport };
 }
 
+function startTestAvdProcess(emulator, reportPort) {
+  const windows = process.platform === "win32";
+  const child = spawn(emulator, ["-avd", TEST_AVD, "-no-window", "-gpu", "host",
+    "-report-console", `tcp:${reportPort}`], {
+    detached: !windows, stdio: "ignore", windowsHide: true
+  });
+  let launchError;
+  child.once("error", error => { launchError = error; });
+  child.unref();
+  const running = () => child.exitCode === null && !child.signalCode;
+  return {
+    assertRunning() {
+      if (launchError || !running()) {
+        throw new Error(`启动 ${TEST_AVD} 失败（${launchError?.message ?? child.signalCode ?? child.exitCode}），请检查模拟器日志。`);
+      }
+    },
+    stop() {
+      if (!child.pid || !running()) return;
+      if (!windows) {
+        child.kill();
+        return;
+      }
+      const stopped = runSdkTool("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"]);
+      if (stopped.status !== 0) process.stderr.write(`[android-test] 请检查启动进程 ${child.pid} 是否已退出。\n`);
+    }
+  };
+}
+
 async function launchTestAvd(adb, signal) {
   const emulator = resolveSdkTool("emulator", "emulator", process.env, process.platform, existsSync);
   const list = checkedOutput(runSdkTool(emulator, ["-list-avds"]), "查询本机 AVD");
@@ -451,35 +479,20 @@ async function launchTestAvd(adb, signal) {
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  const child = spawn(emulator, ["-avd", TEST_AVD, "-no-window", "-gpu", "host",
-    "-report-console", `tcp:${server.address().port}`], {
-    // Windows 的 DETACHED_PROCESS 会使 CREATE_NO_WINDOW 失效，导致 QEMU 另开终端。
-    detached: process.platform !== "win32", stdio: "ignore", windowsHide: true
-  });
-  let launchError;
-  child.once("error", error => { launchError = error; });
-  child.unref();
-  const deadline = Date.now() + BOOT_TIMEOUT_MS;
+  let avd;
   try {
+    avd = startTestAvdProcess(emulator, server.address().port);
+    const deadline = Date.now() + BOOT_TIMEOUT_MS;
     while (Date.now() < deadline) {
       await delay(1500, undefined, { signal });
-      if (launchError || child.exitCode !== null || child.signalCode) {
-        throw new Error(`启动 ${TEST_AVD} 失败（${launchError?.message ?? child.signalCode ?? child.exitCode}），请检查模拟器日志。`);
-      }
+      avd.assertRunning();
       if (!serial) continue;
       const target = findTarget(adb, null);
       if (target?.serial === serial) return target;
     }
     throw new Error(`等待 ${TEST_AVD} 上线超时，请检查模拟器和 adb 连接。`);
   } catch (error) {
-    if (child.pid && child.exitCode === null && !child.signalCode) {
-      if (process.platform === "win32") {
-        const stopped = runSdkTool("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"]);
-        if (stopped.status !== 0) process.stderr.write(`[android-test] 请检查启动进程 ${child.pid} 是否已退出。\n`);
-      } else {
-        child.kill();
-      }
-    }
+    avd?.stop();
     throw error;
   } finally {
     server.close();
