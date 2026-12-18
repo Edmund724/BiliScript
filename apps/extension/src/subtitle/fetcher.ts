@@ -66,8 +66,11 @@ import {
 import {
   clearSubtitleCacheByKey,
   findCachedAsrSubtitleTrack,
-  flushSubtitleCache
+  flushSubtitleCache,
+  getSubtitlePageCacheRecord,
+  type SubtitlePageRecord
 } from "./cache.js";
+import { cachedOcrTrack, loadOcrTrack, supportsOcrTracks } from "../ocr/tracks.js";
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
 import { buildSubtitleCandidates } from "@biliscript/core/subtitle/signature";
@@ -319,11 +322,13 @@ async function resolveRetainedAsrTrack({
   runId,
   sameClip,
   prevAsrTrack,
+  cachedPage,
   accessBlocker
 }: {
   runId: number;
   sameClip: boolean;
   prevAsrTrack: SubtitleTrack | null;
+  cachedPage: SubtitlePageRecord | null | undefined;
   accessBlocker: BiliSubtitleAccessBlocker | null;
 }): Promise<SubtitleTrack | null> {
   if (accessBlocker) {
@@ -342,7 +347,8 @@ async function resolveRetainedAsrTrack({
   }
   const cachedAsr = await findCachedAsrSubtitleTrack({
     bvid: state.clip.bvid,
-    cid: state.clip.cid
+    cid: state.clip.cid,
+    ...(cachedPage !== undefined ? { cachedPage } : {})
   });
   ensureRunActive(runId, state.clip.fetchRunId);
   if (!cachedAsr) {
@@ -398,7 +404,7 @@ async function loadRetainedAsrTrack({
   track,
   forceRefresh,
   fallbackBody,
-  hasNativeTracks,
+  hasOtherTracks,
   manualAsr = false,
   signal
 }: {
@@ -406,7 +412,7 @@ async function loadRetainedAsrTrack({
   track: SubtitleTrack;
   forceRefresh: boolean;
   fallbackBody: SubtitleBodyItem[] | null;
-  hasNativeTracks: boolean;
+  hasOtherTracks: boolean;
   manualAsr?: boolean;
   signal?: AbortSignal;
 }): Promise<boolean> {
@@ -429,7 +435,7 @@ async function loadRetainedAsrTrack({
   if (result === "done") {
     return true;
   }
-  if (hasNativeTracks) {
+  if (hasOtherTracks) {
     return false;
   }
   await finishNoSubtitle(runId, null, manualAsr, signal);
@@ -683,27 +689,28 @@ export async function refreshClip(options?: {
         ? isSameVideoRef(prevRef, currentRef)
         : Boolean(prevBvid && prevCid && prevBvid === state.clip.bvid && prevCid === state.clip.cid);
     const nativeTracks = normalizeSubtitleTracks(subtitleBundle.tracks);
+    const cachedPage = !accessBlocker && supportsOcrTracks()
+      ? await getSubtitlePageCacheRecord(clipState.bvid, clipState.cid).catch((error) => {
+          logWarn("[BILISCRIPT] 读取本机字幕缓存失败", error);
+          return null;
+        })
+      : undefined;
+    ensureRunActive(runId, state.clip.fetchRunId);
+    const ocrTrack = cachedOcrTrack(cachedPage ?? null);
     const retainedAsrTrack = getSiteCapabilities(activeSite).supportsAsr
       ? await resolveRetainedAsrTrack({
           runId,
           sameClip,
           prevAsrTrack,
+          cachedPage,
           accessBlocker
         })
       : null;
     if (signal?.aborted) {
       throw makeStaleRunError();
     }
-    const mergedTracks: SubtitleTrack[] =
-      nativeTracks.length > 0
-        ? retainedAsrTrack
-          ? [...nativeTracks, retainedAsrTrack]
-          : nativeTracks
-        : retainedAsrTrack
-          ? [retainedAsrTrack]
-          : [];
-
-    clipState.setSubtitles(mergedTracks);
+    const primaryTracks = ocrTrack ? [...nativeTracks, ocrTrack] : nativeTracks;
+    clipState.setSubtitles(retainedAsrTrack ? [...primaryTracks, retainedAsrTrack] : primaryTracks);
     applyClipChapters(subtitleBundle.chapters);
     if (isReaderViewOpen()) {
       notifyReaderPresenter({ kind: "rerender" });
@@ -728,7 +735,7 @@ export async function refreshClip(options?: {
       );
     }
 
-    const preferred = await selectSubtitleTrack(runId, accessBlocker, manualAsr, signal);
+    let preferred = await selectSubtitleTrack(runId, accessBlocker, manualAsr, signal, cachedPage?.preferredTrackId);
     if (!preferred) {
       return;
     }
@@ -739,36 +746,16 @@ export async function refreshClip(options?: {
         track: preferred,
         forceRefresh,
         fallbackBody: !forceRefresh && sameClip ? prevAsrBody : null,
-        hasNativeTracks: nativeTracks.length > 0,
+        hasOtherTracks: primaryTracks.length > 0,
         manualAsr,
         ...(signal ? { signal } : {})
       });
-      if (!asrLoaded && nativeTracks.length > 0) {
-        clipState.setSubtitles(nativeTracks);
-        const nativePreferred = pickPreferredSubtitle(nativeTracks, {
-          previousUrl: state.clip.selectedSubtitleUrl,
-          previousLang: state.clip.selectedSubtitleLang
-        });
-        if (!nativePreferred) {
-          await finishNoSubtitle(runId, accessBlocker, manualAsr, signal);
-          return;
-        }
-        const nativeCandidates = buildSubtitleCandidates(nativeTracks, nativePreferred);
-        const selected = await loadNativeCandidatesWithRetry({
-          candidates: nativeCandidates,
-          preferred: nativePreferred,
-          runId,
-          forceRefresh
-        });
-        ensureRunActive(runId, state.clip.fetchRunId);
-        if (selected) {
-          logInfo("[BILISCRIPT] selected subtitle track", {
-            id: selected.id,
-            lan: selected.lan,
-            lanDoc: selected.lanDoc
-          });
-        }
-      }
+      if (asrLoaded || !primaryTracks[0]) return;
+      clipState.setSubtitles(primaryTracks);
+      preferred = primaryTracks[0];
+    }
+    if (preferred.origin === "ocr") {
+      await loadOcrTrack(preferred, runId);
       return;
     }
 
@@ -781,6 +768,10 @@ export async function refreshClip(options?: {
       preferred,
       runId,
       forceRefresh
+    }).catch(async (error: unknown) => {
+      if (!ocrTrack || signal?.aborted || isStaleRunError(error)) throw error;
+      await loadOcrTrack(ocrTrack, runId);
+      return ocrTrack;
     });
     ensureRunActive(runId, state.clip.fetchRunId);
     if (selected) {
@@ -1025,14 +1016,15 @@ async function selectSubtitleTrack(
   runId: number,
   accessBlocker: BiliSubtitleAccessBlocker | null = null,
   manualAsr = false,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  preferredTrackId?: string
 ): Promise<SubtitleTrack | null> {
   if (state.clip.subtitles.length === 0) {
     await finishNoSubtitle(runId, accessBlocker, manualAsr, signal);
     return null;
   }
 
-  const preferred = pickPreferredSubtitle(state.clip.subtitles, {
+  const preferred = pickPreferredSubtitle(state.clip.subtitles, preferredTrackId ? { previousId: preferredTrackId } : {
     previousId: state.clip.selectedSubtitleId,
     previousUrl: state.clip.selectedSubtitleUrl,
     previousLang: state.clip.selectedSubtitleLang
@@ -1148,9 +1140,9 @@ async function retryWithFreshBundle({
     500
   );
   ensureRunActive(runId, state.clip.fetchRunId);
-  const existingAsr = (state.clip.subtitles || []).find((track) => isAsrSubtitleTrack(track));
+  const localTracks = state.clip.subtitles.filter((track) => isAsrSubtitleTrack(track) || track.origin === "ocr");
   const freshNative = normalizeSubtitleTracks(bundle.tracks);
-  clipState.setSubtitles(existingAsr ? [...freshNative, existingAsr] : freshNative);
+  clipState.setSubtitles([...freshNative, ...localTracks]);
   applyClipChapters(bundle.chapters);
   const retryPreferred = pickPreferredSubtitle(freshNative, {
     previousId: preferred.id,

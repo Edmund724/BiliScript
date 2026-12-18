@@ -32,7 +32,7 @@ export type NoSubtitleReason =
   | "asr-unknown"
   | "asr-empty";
 
-export type SubtitleTrackOrigin = "bilibili" | "youtube" | "asr";
+export type SubtitleTrackOrigin = "bilibili" | "youtube" | "asr" | "ocr";
 
 export interface SubtitleTrack {
   id: string;
@@ -62,6 +62,7 @@ export interface SubtitleBodyItem {
   to: number;
   content: string;
   words?: SubtitleWord[];
+  ocrUncertain?: boolean;
 }
 
 export type ChapterSource = "native" | "description";

@@ -100,6 +100,9 @@ function buildReadingSubtextHtml(item: ReadingSubtitleItem): string {
 export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHours: boolean) {
   const subtextHtml = buildReadingSubtextHtml(item);
   const mainHtml = escapeHtml(item.content);
+  const uncertainty = item.ocrUncertain
+    ? `<span class="biliscript-ocr-uncertain" data-ocr-at="${item.from}" title="这句画面字幕可能有误，点击核对原画面">存疑</span>`
+    : "";
   const textBodyHtml =
     subtextHtml && state.settings.bilingualDisplayOrder === "translation-first"
       ? `${subtextHtml}${mainHtml}`
@@ -114,7 +117,7 @@ export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHour
     >
       <span class="biliscript-reading-time">${escapeHtml(
         formatClock(item.from, { hours: withHours ? "always" : "never" })
-      )}</span>
+      )}${uncertainty}</span>
       <span class="${SUBTITLE_TEXT_CLASS}">${textBodyHtml}</span>
     </button>
   `;

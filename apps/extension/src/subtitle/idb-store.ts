@@ -9,7 +9,7 @@ import {
 import type { SettledLiveTextToolRecord } from "../live/live-text-tool-records.js";
 import { normalizeSiteId } from "@biliscript/reader/shared/site";
 import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "@biliscript/core/shared/video-ref";
-import { isAsrVariantSourceKey } from "@biliscript/core/subtitle/source-key";
+import { isAsrVariantSourceKey, OCR_SOURCE_KEY_PREFIX, OCR_TRACK_ID_PREFIX } from "@biliscript/core/subtitle/source-key";
 import {
   AI_ARTIFACTS_IDB_STORE,
   AI_ARTIFACTS_INDEX_BVID,
@@ -225,6 +225,7 @@ function normalizePageHeader(raw: unknown): SubtitlePageHeaderRecord | null {
     id,
     bvid,
     cid,
+    ...(typeof raw.preferredTrackId === "string" && raw.preferredTrackId ? { preferredTrackId: raw.preferredTrackId } : {}),
     trackIndex,
     estimatedBytes: Math.max(0, Number(raw.estimatedBytes) || 0),
     createdAt: Number(raw.createdAt) || 0,
@@ -235,8 +236,32 @@ function normalizePageHeader(raw: unknown): SubtitlePageHeaderRecord | null {
   return header;
 }
 
+function replacedOcrRows(header: SubtitlePageHeaderRecord, row: SubtitleTrackRow): string[] {
+  if (row.tier !== "raw" || row.data.kind !== "ocr") return [];
+  if (header.preferredTrackId?.startsWith(OCR_TRACK_ID_PREFIX)) {
+    header.preferredTrackId = OCR_TRACK_ID_PREFIX + row.key.slice(OCR_SOURCE_KEY_PREFIX.length);
+  }
+  const raw = buildSubtitleTrackId(header.id, "raw", OCR_SOURCE_KEY_PREFIX);
+  const segmented = buildSubtitleTrackId(header.id, "segmented", OCR_SOURCE_KEY_PREFIX);
+  const translated = buildSubtitleTrackId(header.id, "translated", OCR_SOURCE_KEY_PREFIX);
+  const keepSegmented = buildSubtitleTrackId(header.id, "segmented", row.key + ":");
+  const keepTranslated = buildSubtitleTrackId(header.id, "translated", row.key + "->");
+  return Object.keys(header.trackIndex).filter((id) =>
+    (id.startsWith(raw) && id !== row.trackId) ||
+    (id.startsWith(segmented) && !id.startsWith(keepSegmented)) ||
+    (id.startsWith(translated) && !id.startsWith(keepTranslated))
+  );
+}
+
+function hasStaleOcrSource(header: SubtitlePageHeaderRecord, row: SubtitleTrackRow): boolean {
+  if (row.tier === "raw") return false;
+  const source = row.tier === "translated" ? row.data.sourceTrackKey : row.data.trackKey;
+  return source.startsWith(OCR_SOURCE_KEY_PREFIX) &&
+    !(buildSubtitleTrackId(header.id, "raw", source) in header.trackIndex);
+}
+
 function isSubtitleTrackStorageKind(value: unknown): value is SubtitleTrackStorageKind {
-  return value === "manual-cc" || value === "bili-ai" || value === "youtube-auto" || value === "asr";
+  return value === "manual-cc" || value === "bili-ai" || value === "youtube-auto" || value === "asr" || value === "ocr";
 }
 
 function isRawSubtitleTrackRecord(value: unknown): value is RawSubtitleTrackRecord {
@@ -364,6 +389,7 @@ function assemblePageRecord(header: SubtitlePageHeaderRecord, tracks: readonly S
     id: header.id,
     bvid: header.bvid,
     cid: header.cid,
+    ...(header.preferredTrackId ? { preferredTrackId: header.preferredTrackId } : {}),
     rawTracks,
     segmentedTracks,
     translatedTracks,
@@ -1718,6 +1744,11 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               return { changed: true, estimatedBytes: estBytes, needsEviction: false };
             }
 
+            if (hasStaleOcrSource(header, nextTrack)) {
+              return { changed: false, estimatedBytes: prevPageBytes, needsEviction: false };
+            }
+            const staleTrackIds = replacedOcrRows(header, nextTrack);
+            for (const id of staleTrackIds) delete header.trackIndex[id];
             nextTrack.estimatedBytes = estimateRecordBytes(nextTrack);
             header.trackIndex[trackId] = nextTrack.estimatedBytes;
             header.updatedAt = ts;
@@ -1731,6 +1762,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               { subtitleBytes: header.estimatedBytes - prevPageBytes, pageCount: existed ? 0 : 1 },
               ts
             );
+            for (const id of staleTrackIds) tracksStore.delete(id);
             tracksStore.put(nextTrack);
             pagesStore.put(header);
             metaStore.put(nextLedger);
@@ -1867,6 +1899,27 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           );
           return assemblePageRecord(header, tracks);
         });
+      }),
+
+    rememberTrack: (bvid, cid, trackId) =>
+      enqueue(async () => {
+        const pageId = buildSubtitlePageId(bvid, cid);
+        if (!pageId || !trackId) return;
+        const ts = now();
+        await withTx([SUBTITLE_IDB_STORE, STORE_META_IDB_STORE], "readwrite", async (tx) => {
+          const pages = tx.objectStore(SUBTITLE_IDB_STORE);
+          const header = normalizePageHeader(await idbReq(pages.get(pageId)));
+          if (!header || header.preferredTrackId === trackId) return;
+          const prevBytes = header.estimatedBytes;
+          header.preferredTrackId = trackId;
+          header.lastUsed = ts;
+          header.estimatedBytes = estimatePageHeaderBytes(header);
+          if (header.estimatedBytes > currentMaxBytes) return;
+          const meta = tx.objectStore(STORE_META_IDB_STORE);
+          const ledger = await readLedgerInTx(meta, ts);
+          pages.put(header);
+          meta.put(applyLedgerDelta(ledger, { subtitleBytes: header.estimatedBytes - prevBytes }, ts));
+        }, true);
       }),
 
     listPageHeaders: () =>

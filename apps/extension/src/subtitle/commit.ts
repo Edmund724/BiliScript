@@ -94,11 +94,18 @@ function deriveSegmentedTrack(
   const opts = { strategy, ...trackMeta };
   const segmented = shouldSegmentTrack({ ...opts, items: rawBody });
   const derived = segmentSubtitles(rawBody, opts);
-  const sorted = sortSubtitleBodyByFrom(derived);
-  return {
-    segmented,
-    body: Array.isArray(sorted) ? sorted : []
-  };
+  const body: SubtitleBodyItem[] = sortSubtitleBodyByFrom(derived) ?? [];
+  if (trackMeta.origin === "ocr") {
+    const uncertain = rawBody.filter((line) => line.ocrUncertain);
+    let index = 0;
+    for (const line of body) {
+      while (index < uncertain.length && (uncertain[index]?.to ?? 0) <= line.from) index++;
+      const match = uncertain[index];
+      if (!match) break;
+      if (match.from < line.to) line.ocrUncertain = true;
+    }
+  }
+  return { segmented, body };
 }
 
 async function persistSegmentedTrackIfNeeded(

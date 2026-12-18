@@ -1,4 +1,5 @@
 import type { DanmakuDigest, SubtitleBodyItem, SubtitleWord } from "@biliscript/core/shared/video-dto";
+import type { SubtitleTrackKind } from "@biliscript/core/subtitle/track-selection-core";
 import { DANMAKU_DIGEST_CACHE_PREFIX } from "@biliscript/core/shared/danmaku-digest";
 import type { ChatToolCall, ConversationSummaryAnchor, ThinkingBlock } from "@biliscript/core/ai/types";
 
@@ -178,7 +179,7 @@ export function parseAiArtifactKey(
   return { family, bvid: rawBvid, cid: rawCid };
 }
 
-export type SubtitleTrackStorageKind = "manual-cc" | "bili-ai" | "youtube-auto" | "asr";
+export type SubtitleTrackStorageKind = SubtitleTrackKind;
 export type SubtitleTrackTier = "raw" | "segmented" | "translated";
 
 export interface RawSubtitleTrackRecord {
@@ -236,6 +237,7 @@ export type SubtitleTrackRow =
   | TranslatedSubtitleTrackRow;
 
 export interface SubtitlePageHeaderRecord {
+  preferredTrackId?: string;
   id: string;
   bvid: string;
   cid: string;
@@ -247,6 +249,7 @@ export interface SubtitlePageHeaderRecord {
 }
 
 export interface SubtitlePageRecord {
+  preferredTrackId?: string;
   id: string;
   bvid: string;
   cid: string;
@@ -672,6 +675,7 @@ export interface SubtitleIdbStoreOptions {
 export interface SubtitleIdbStore {
   readonly viaBackground?: true;
   getPageRecord(bvid: string, cid: string, site?: SiteId): Promise<SubtitlePageRecord | null>;
+  rememberTrack(bvid: string, cid: string, trackId: string): Promise<void>;
   listPageHeaders(): Promise<SubtitlePageHeaderRecord[]>;
   listPageRecords(): Promise<SubtitlePageRecord[]>;
   getRawTrack(bvid: string, cid: string, trackKey: string, site?: SiteId): Promise<SubtitleBodyItem[] | null>;
@@ -831,6 +835,7 @@ export function sanitizeMonolingualItems(items: readonly unknown[]): SubtitleBod
       to: Number.isFinite(to) ? to : 0,
       content
     };
+    if (raw.ocrUncertain === true) item.ocrUncertain = true;
     if (Array.isArray(raw.words) && raw.words.length > 0) {
       const words: SubtitleWord[] = [];
       for (const rw of raw.words) {

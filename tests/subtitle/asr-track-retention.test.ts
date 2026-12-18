@@ -11,6 +11,8 @@ import {
   ASR_MSG_DONE
 } from "../../apps/extension/src/asr/protocol.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { buildSubtitleSourceKey } from "@biliscript/core/subtitle/source-key";
+import { buildSubtitleSignature } from "@biliscript/core/subtitle/signature";
 import type { AsrProviderListEntry } from "../../apps/extension/src/asr/asr-setup.js";
 
 interface StubMetaConfig {
@@ -384,6 +386,52 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
     expect(state.clip.subtitles).toEqual([]);
     expect(state.clip.subtitleFetchState).toBe("empty");
     expect(state.clip.noSubtitleReason).toBe("upower-exclusive");
+  });
+});
+
+describe("B 站画面字幕", () => {
+  it("保留手选轨，重扫同长度错字后更新概览签名并清理原译文，清除分P缓存后恢复站点轨", async () => {
+    const { saveOcrTrack } = await import("../../apps/extension/src/ocr/tracks.js");
+    const { clipState } = coreState;
+    const clip = { bvid: "BV1test000000", cid: "101" };
+    const native = [toRawTrack(NATIVE_ZH_OLD)];
+    queueBundleTracks(native, native, native);
+    bodyResponses.set(NATIVE_ZH_OLD.subtitleUrl, { ok: true, body: NATIVE_BODY });
+    await cache.persistAsrSubtitleToCache({
+      ...clip,
+      identity: { kind: "asr", providerId: "p1", model: "whisper-1", lang: "zh" },
+      body: ASR_BODY
+    });
+    await fetcher.refreshClip();
+    const body = [{ from: 280, to: 290, content: "生白快乐", ocrUncertain: true }];
+    await saveOcrTrack({ ...clip, body, select: true, remember: true });
+    fetcher.resetClipState();
+    await fetcher.refreshClip();
+    expect(clipState.subtitles.map((track) => track.origin)).toEqual(["bilibili", "ocr", "asr"]);
+    expect(clipState.subtitleBody).toEqual(body);
+    const subtitleId = clipState.selectedSubtitleId;
+    const before = buildSubtitleSignature({ subtitleId, body });
+    await cache.saveTranslatedSubtitleTrack({
+      ...clip,
+      sourceTrackKey: buildSubtitleSourceKey(subtitleId, "", "zh"),
+      targetLang: "en",
+      translationSig: "en",
+      items: [{ from: 280, to: 290, content: "Old translation" }]
+    });
+    const original = await cache.getSubtitlePageCacheRecord(clip.bvid, clip.cid);
+    expect(Object.keys(original?.translatedTracks ?? {})).toHaveLength(1);
+    const corrected = [{ from: 280, to: 290, content: "生日快乐" }];
+    await saveOcrTrack({ ...clip, body: corrected, select: true, remember: true });
+    expect(buildSubtitleSignature({ subtitleId: clipState.selectedSubtitleId, body: clipState.rawSubtitleBody })).not.toBe(before);
+    const page = await cache.getSubtitlePageCacheRecord(clip.bvid, clip.cid);
+    expect(page?.translatedTracks).toEqual({});
+    expect(clipState.subtitleBody).toEqual(corrected);
+    await cache.clearVideoCache(clip.bvid, clip.cid);
+    fetcher.resetClipState();
+    await fetcher.refreshClip();
+    expect(clipState.subtitleBody).toEqual(NATIVE_BODY);
+    expect(clipState.subtitles.map((track) => track.origin)).toEqual(["bilibili"]);
+    expect(asrDecodeCount).toBe(0);
   });
 });
 

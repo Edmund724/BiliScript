@@ -52,6 +52,7 @@ export function normalizeSubtitleItems(items: unknown): SubtitleBodyItem[] {
       from,
       to,
       content: item.content,
+      ...(item.ocrUncertain === true ? { ocrUncertain: true } : {}),
       ...(words && words.length > 0 ? { words } : {})
     });
   }

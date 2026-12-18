@@ -27,6 +27,8 @@ export type TrackIdentity =
   | { kind: "track-translated"; sourceKey: unknown; targetLang: unknown };
 
 const ASR_VARIANT_ROOT = "asr";
+export const OCR_TRACK_ID_PREFIX = "ocr-";
+export const OCR_SOURCE_KEY_PREFIX = trackIdComponent(OCR_TRACK_ID_PREFIX);
 export const ASR_SOURCE_KEY_PREFIX = `id_${ASR_VARIANT_ROOT}:`;
 export const ASR_AUDIO_TRACK_SUFFIX_PREFIX = ":track~" as const;
 
