@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -34,13 +35,16 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -51,7 +55,9 @@ import com.biliscript.android.libraryIntent
 import com.biliscript.android.model.PersonalFolderItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.home.VideoCoverThumbnail
+import com.biliscript.android.ui.navigation.LocalOpenInReader
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
+import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
 import com.biliscript.android.ui.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -294,7 +300,29 @@ internal fun MeLibrarySearchField(
 }
 
 @Composable
+internal fun Modifier.libraryVideoActions(input: String, onClick: () -> Unit): Modifier {
+    val openInReader = LocalOpenInReader.current
+    var showMenu by remember(input) { mutableStateOf(false) }
+    if (showMenu && openInReader != null) {
+        BiliConfirmDialog(
+            title = "打开视频",
+            message = "仅本次使用应用内阅读器，保留默认打开方式。",
+            confirmLabel = "在 BiliScript 内打开",
+            onConfirm = { showMenu = false; openInReader(input) },
+            onDismiss = { showMenu = false }
+        )
+    }
+    return combinedClickable(
+        role = Role.Button,
+        onClick = onClick,
+        onLongClickLabel = "在 BiliScript 内打开",
+        onLongClick = if (openInReader != null) ({ showMenu = true }) else null
+    )
+}
+
+@Composable
 internal fun MeLibraryVideoCardRow(
+    input: String,
     title: String,
     author: String,
     durationSec: Int,
@@ -307,8 +335,7 @@ internal fun MeLibraryVideoCardRow(
 ) {
     val colors = BiliScriptTheme.colors
     BiliSurfaceCard(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().libraryVideoActions(input, onClick),
         contentPadding = PaddingValues(0.dp)
     ) {
         Row(

@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.biliscript.android.VideoOpening
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.openPlayer
 import com.biliscript.android.playbackUri
@@ -125,17 +126,11 @@ internal fun snapshotMatchesTarget(
     if (targetClipKey.isNotBlank()) return snapshot.clipKey == targetClipKey
     if (targetInput.isBlank()) return true
     val normalized = targetInput.trim()
-    if (snapshot.clip.url == normalized || snapshot.clip.bvid.equals(normalized, ignoreCase = true)) {
-        return true
-    }
-    if (snapshot.clip.aid > 0L && normalized.equals("av${snapshot.clip.aid}", ignoreCase = true)) {
-        return true
-    }
-    if (snapshot.clip.bvid.isNotBlank() && normalized.contains(snapshot.clip.bvid, ignoreCase = true)) {
-        val pageMatch = Regex("""[?&]p=(\d+)""").find(normalized)?.groupValues?.get(1)?.toIntOrNull()
-        if (pageMatch == null || pageMatch == snapshot.clip.pageIndex) return true
-    }
-    return false
+    if (snapshot.clip.url == normalized) return true
+    val page = Regex("""[?&]p=(\d+)""").find(normalized)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+    if (page != snapshot.clip.pageIndex) return false
+    return (snapshot.clip.aid > 0L && normalized.equals("av${snapshot.clip.aid}", ignoreCase = true)) ||
+        (snapshot.clip.bvid.isNotBlank() && normalized.contains(snapshot.clip.bvid, ignoreCase = true))
 }
 
 @Composable
@@ -392,6 +387,7 @@ internal fun ReaderWorkspaceScreen(
             val clip = currentSnapshot.clip
             SubtitlePanel(
                 clip = clip,
+                videoOpening = store.videoOpening.collectAsState().value ?: VideoOpening(),
                 cues = uiState.effectiveSubtitles,
                 secondaryCues = uiState.effectiveSecondary,
                 subtitleLoading = uiState.subtitleLoading,

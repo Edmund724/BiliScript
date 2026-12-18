@@ -368,6 +368,7 @@ internal fun SettingsScreen(
                     onUpdateSettings = ::updateSettingsPatch
                 )
                 SettingsSection.OVERVIEW_CHAT -> OverviewChatSettingsPanel(
+                    store = store,
                     settings = settings,
                     onUpdateSettings = store::updateSettings
                 )

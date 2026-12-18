@@ -4,12 +4,16 @@ import android.content.Context
 import com.biliscript.android.LocalNetworkFailure
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.UiBootstrapPrefs
+import com.biliscript.android.VideoOpenMode
+import com.biliscript.android.VideoOpening
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
 import com.biliscript.android.auth.parsePersonalFolders
 import com.biliscript.android.auth.parsePersonalLibraryPage
 import com.biliscript.android.auth.parseWatchHistoryPage
 import com.biliscript.android.export.ArtifactExporter
+import com.biliscript.android.model.VideoClip
+import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.ui.home.BiliCoverImageLoader
 import com.biliscript.android.model.AboutInfoModel
 import com.biliscript.android.model.ActiveTaskItem
@@ -75,7 +79,10 @@ internal class ReaderStore(
     private val _settingsLoaded = MutableStateFlow(false)
     private val _snapshot: MutableStateFlow<ReaderSnapshotModel?>
     private val _history = MutableStateFlow<List<HistoryItem>>(emptyList())
+    @Volatile private var historyKeyword = ""
     private val _homeBookshelfView = MutableStateFlow(bootstrapPrefs.readHomeBookshelfView())
+    private val _videoOpening = MutableStateFlow(bootstrapPrefs.readVideoOpening())
+    val videoOpening = _videoOpening.asStateFlow()
     private val _cacheBytes = MutableStateFlow(0L)
     private val _uiEvents = MutableSharedFlow<ReaderUiEvent>(extraBufferCapacity = 64)
 
@@ -157,6 +164,13 @@ internal class ReaderStore(
         _snapshot.update { host.state.value?.snapshotModel }
     }
 
+    fun setVideoOpening(value: VideoOpening) {
+        bootstrapPrefs.writeVideoOpening(value)
+        _videoOpening.value = value
+    }
+
+    suspend fun readForShare(input: String): Result<VideoClip> = safeCall { host.readForShare(input) }
+
     suspend fun openVideo(input: String): Result<ReaderSnapshotModel> = safeCall {
         val opened = host.open(input).snapshotModel ?: error("无法解析视频快照，请重试。")
         syncSnapshot()
@@ -168,10 +182,11 @@ internal class ReaderStore(
         JSONArray("[$raw]").getString(0)
     }
 
-    suspend fun refreshHistory(keyword: String = ""): Result<List<HistoryItem>> = safeCall {
+    suspend fun refreshHistory(keyword: String = historyKeyword): Result<List<HistoryItem>> = safeCall {
+        historyKeyword = keyword
         val raw = host.dispatch("listHistory", JSONArray().put(keyword))
         val items = HistoryItem.listFromJson(raw)
-        _history.value = items
+        if (historyKeyword == keyword) _history.value = items
         items
     }
 
@@ -500,9 +515,15 @@ internal class ReaderStore(
         val raw = host.dispatch("getSettings", JSONArray())
         val parsed = MobileSettings.fromJson(JSONObject(raw))
         if (refreshProviders) {
-            listProviders(ProviderFamily.AI).onSuccess { _aiProviders.value = it }
+            val providers = listProviders(ProviderFamily.AI)
+            if (_videoOpening.value == null) providers.getOrThrow()
+            providers.onSuccess { _aiProviders.value = it }
         }
         _settings.value = parsed
+        if (_videoOpening.value == null) {
+            val configured = isAiProviderConfigured(_aiProviders.value, parsed)
+            setVideoOpening(if (configured) VideoOpening(VideoOpenMode.READER) else VideoOpening())
+        }
         _settingsLoaded.value = true
         syncBootstrapFromSettings(parsed)
         return parsed

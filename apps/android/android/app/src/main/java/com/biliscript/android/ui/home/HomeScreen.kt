@@ -87,9 +87,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
+import com.biliscript.android.ui.navigation.LocalOpenInReader
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -168,6 +170,10 @@ internal fun CompanionTabScreen(
             return
         }
         if (openingSource != null) return
+        if (store.videoOpening.value?.mode != VideoOpenMode.READER) {
+            onOpenVideo(trimmed, "")
+            return
+        }
         openingSource = source
         errorMessage = null
         scope.launch {
@@ -192,6 +198,7 @@ internal fun CompanionTabScreen(
             openingSource = null
             pasted.onSuccess { value ->
                 videoInput = value
+                if (store.videoOpening.value?.mode != VideoOpenMode.READER) openVideo(value, OpeningSource.CLIPBOARD)
             }.onFailure { error ->
                 errorMessage = error.message?.takeIf { it.isNotBlank() }
                     ?: "剪贴板中未找到 B 站视频，请复制视频链接或编号后重试。"
@@ -458,6 +465,7 @@ internal fun CompanionTabContent(
     }
 
     pendingDeleteItem?.let { target ->
+        val openInReader = LocalOpenInReader.current
         AlertDialog(
             onDismissRequest = { pendingDeleteItem = null },
             containerColor = colors.card,
@@ -465,13 +473,13 @@ internal fun CompanionTabContent(
             textContentColor = colors.textSecondary,
             title = {
                 Text(
-                    text = "移除伴读记录",
+                    text = if (openInReader == null) "移除伴读记录" else "伴读记录",
                     style = MaterialTheme.typography.titleMedium
                 )
             },
             text = {
                 Text(
-                    text = "将从最近伴读移除「${target.title.ifBlank { target.input }}」，已保存的笔记草稿与对话记录不会受影响。",
+                    text = "移除「${target.title.ifBlank { target.input }}」的伴读记录会保留笔记和对话。",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
@@ -491,6 +499,12 @@ internal fun CompanionTabContent(
                 }
             },
             dismissButton = {
+                if (openInReader != null) {
+                    TextButton(onClick = {
+                        pendingDeleteItem = null
+                        openInReader(target.input)
+                    }) { Text("在 BiliScript 内打开") }
+                }
                 TextButton(
                     onClick = { pendingDeleteItem = null },
                     modifier = Modifier.testTag("home_history_delete_cancel")

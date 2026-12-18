@@ -44,7 +44,7 @@ import com.biliscript.android.model.VideoClip
 import com.biliscript.android.ui.reader.NotesPanel
 import com.biliscript.android.ui.reader.OverviewPanel
 import com.biliscript.android.ui.reader.isAiConfigMissingError
-import com.biliscript.android.ui.reader.isAiProviderConfigured
+import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_SKELETON
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import org.junit.Assert.assertEquals

@@ -5,6 +5,28 @@ import kotlinx.serialization.Serializable
 import org.json.JSONArray
 import org.json.JSONObject
 
+private const val SILICONFLOW_TRANSLATE_PROVIDER_ID = "siliconflow-translate"
+
+internal fun isAiProviderConfigured(
+    providers: List<ProviderItem>,
+    settings: MobileSettings
+): Boolean {
+    val selectedId = settings.defaultModel.trim()
+    if (selectedId.isEmpty()) return false
+    val provider = providers.firstOrNull { item ->
+        item.enabled &&
+            item.id == selectedId &&
+            item.id != SILICONFLOW_TRANSLATE_PROVIDER_ID
+    } ?: return false
+    if (provider.requiresKey && !provider.hasSavedKey) return false
+    val resolvedModel = settings.defaultAiModel.trim().ifBlank {
+        provider.model?.trim().orEmpty().ifBlank {
+            provider.models.firstOrNull()?.trim().orEmpty()
+        }
+    }
+    return resolvedModel.isNotEmpty()
+}
+
 internal enum class ReaderThemeMode(val wireValue: String) {
     SYSTEM("system"),
     LIGHT("light"),

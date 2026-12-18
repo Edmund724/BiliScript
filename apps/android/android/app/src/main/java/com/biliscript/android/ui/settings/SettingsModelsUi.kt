@@ -44,7 +44,7 @@ internal enum class SettingsSection(
     OVERVIEW_CHAT(
         wireKey = "overview_chat",
         title = "视频总结",
-        subtitle = "自动总结 · 热评 · 弹幕",
+        subtitle = "视频打开方式 · 外部 AI · 自动总结",
         category = SettingsCategory.CONTENT
     ),
     SUBTITLE(

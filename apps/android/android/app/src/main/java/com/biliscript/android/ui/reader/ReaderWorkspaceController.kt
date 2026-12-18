@@ -15,6 +15,7 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoPageItem
+import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.chat.ChatModelChoice
@@ -283,6 +284,7 @@ internal class ReaderWorkspaceController(
             }
             session.copy(
                 activeTab = if (route.initialTab.isNotBlank()) normalizeReaderTab(route.initialTab) else session.activeTab,
+                skipAutoOverview = route.skipAutoOverview,
                 conversationId = nextConvId,
                 isNewConversation = nextIsNew
             )
@@ -1350,7 +1352,7 @@ internal class ReaderWorkspaceController(
         val overview = effectiveOverview(current)
 
         // Auto-generate structured chapter overview once per clipKey when enabled & AI provider is ready.
-        if (settings.autoGenerateOverview &&
+        if (!session.skipAutoOverview && settings.autoGenerateOverview &&
             aiProviderConfigured == true &&
             overview == null &&
             activeTasks.none { it.kind == "overview" || it.kind == "asr" } &&

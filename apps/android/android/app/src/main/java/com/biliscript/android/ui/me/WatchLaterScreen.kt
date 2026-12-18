@@ -316,6 +316,7 @@ internal fun WatchLaterContent(
                                     key = { it.bvid }
                                 ) { item ->
                                     MeLibraryVideoCardRow(
+                                        input = item.input,
                                         title = item.title,
                                         author = item.author,
                                         durationSec = item.durationSec,

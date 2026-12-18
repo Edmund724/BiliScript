@@ -348,6 +348,7 @@ internal fun FavoritesContent(
                                     key = { it.bvid }
                                 ) { item ->
                                     MeLibraryVideoCardRow(
+                                        input = item.input,
                                         title = item.title,
                                         author = item.author,
                                         durationSec = item.durationSec,
@@ -434,7 +435,7 @@ private fun FolderPreviewCard(
                             .then(
                                 if (video == null) Modifier else Modifier
                                     .testTag("favorites_preview_${folder.id}_${video.bvid}")
-                                    .clickable(role = Role.Button) { onOpenVideo(video.input) }
+                                    .libraryVideoActions(video.input) { onOpenVideo(video.input) }
                             ),
                         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {

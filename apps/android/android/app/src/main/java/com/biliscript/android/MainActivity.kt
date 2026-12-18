@@ -174,7 +174,8 @@ open class MainActivity : ComponentActivity() {
                     clipKey = resolved.clipKey,
                     initialTab = resolved.activeTab,
                     conversationId = if (resolved.isNewConversation) "" else resolved.conversationId,
-                    isNewConversation = resolved.isNewConversation
+                    isNewConversation = resolved.isNewConversation,
+                    skipAutoOverview = resolved.skipAutoOverview
                 )
             }
         }

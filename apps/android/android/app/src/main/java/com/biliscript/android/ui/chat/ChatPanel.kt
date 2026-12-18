@@ -52,6 +52,7 @@ import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.ui.markdown.isSafeMarkdownUrl
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -91,6 +92,7 @@ internal data class ChatPanelInput(
     val onDismissCostGuard: () -> Unit = {},
     val onCancelTask: (String) -> Unit = {},
     val onOpenConversationHistory: () -> Unit = {},
+    val onConfigureAi: (() -> Unit)? = null,
     val onNewConversation: () -> Unit = {},
     val onJumpToTime: (Double) -> Unit = {},
     val onOpenUrl: ((String) -> Unit)? = null,
@@ -279,11 +281,15 @@ internal fun ChatPanel(
                                         textAlign = TextAlign.Center
                                     )
                                     Text(
-                                        text = "可直接提问，或粘贴 B 站视频链接、查询收藏与观看历史",
+                                        text = if (input.onConfigureAi != null) "配置 API Key 后即可在应用内对话。"
+                                            else "可直接提问，或粘贴 B 站视频链接、查询收藏与观看历史",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = colors.textSecondary,
                                         textAlign = TextAlign.Center
                                     )
+                                    input.onConfigureAi?.let {
+                                        BiliSecondaryButton(text = "设置 AI 服务", onClick = it)
+                                    }
                                 }
                             }
                         }

@@ -35,9 +35,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ActiveTaskItem
-import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
-import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.richmedia.RichMediaBlockCard
 import com.biliscript.android.ui.richmedia.RichMediaSegment
@@ -54,28 +52,6 @@ import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.flow.StateFlow
-
-private const val SILICONFLOW_TRANSLATE_PROVIDER_ID = "siliconflow-translate"
-
-internal fun isAiProviderConfigured(
-    providers: List<ProviderItem>,
-    settings: MobileSettings
-): Boolean {
-    val selectedId = settings.defaultModel.trim()
-    if (selectedId.isEmpty()) return false
-    val provider = providers.firstOrNull { item ->
-        item.enabled &&
-            item.id == selectedId &&
-            item.id != SILICONFLOW_TRANSLATE_PROVIDER_ID
-    } ?: return false
-    if (provider.requiresKey && !provider.hasSavedKey) return false
-    val resolvedModel = settings.defaultAiModel.trim().ifBlank {
-        provider.model?.trim().orEmpty().ifBlank {
-            provider.models.firstOrNull()?.trim().orEmpty()
-        }
-    }
-    return resolvedModel.isNotEmpty()
-}
 
 internal fun isAiConfigMissingError(error: String?): Boolean {
     val msg = error?.trim().orEmpty()

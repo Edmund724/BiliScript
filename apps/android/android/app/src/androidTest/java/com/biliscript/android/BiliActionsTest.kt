@@ -56,6 +56,12 @@ class BiliActionsTest {
 
     @Test
     fun ignoresUnrelatedOrIncompleteIntents() {
+        val nested = Intent(Intent.ACTION_VIEW).putExtra(Intent.EXTRA_TEXT, "av42")
+        assertNull(sharedVideo(send("").putExtra(Intent.EXTRA_INTENT, nested)))
+        assertNull(sharedVideo(send("").putExtra(Intent.EXTRA_TEXT, nested)))
+        assertEquals("av42", sharedVideo(send("av42")
+            .putExtra(Intent.EXTRA_INTENT, nested)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)))
         assertNull(sharedVideo(send("https://b23.tv.example.org/av42")))
         assertNull(sharedVideo(send("https://example.org/video/BV1mAam6tEL8")))
         assertNull(sharedVideo(send("av42").setType("text/html")))

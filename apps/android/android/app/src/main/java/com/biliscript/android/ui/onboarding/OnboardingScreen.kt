@@ -26,8 +26,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
+import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.reader.isAiProviderConfigured
 import com.biliscript.android.ui.settings.PRESET_ROUTE_PREFIX
 import com.biliscript.android.ui.settings.SettingsSection
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -101,14 +101,14 @@ internal fun OnboardingScreen(
                 text = if (configured) {
                     "粘贴 B 站链接，或在 B 站分享视频时选择 BiliScript。"
                 } else {
-                    "视频总结和提问需要 AI 平台的密钥（API Key）。可以从电脑端扩展迁移，也可以手动填写。跳过后仍可阅读已有字幕。"
+                    "默认将字幕和提示词分享给你选择的 AI App，无需 API Key。要在 BiliScript 内总结和提问，可从电脑迁移或手动填写密钥。"
                 },
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.textSecondary
             )
             if (settings.autoGenerateOverview) {
                 Text(
-                    text = "配置后，打开视频会自动将字幕发给所选平台生成总结，可能产生费用。",
+                    text = "配置后，在应用内打开视频会自动将字幕发给所选平台生成总结，可能产生费用。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )
@@ -144,7 +144,7 @@ internal fun OnboardingScreen(
                     )
                 }
                 BiliSecondaryButton(
-                    text = "跳过",
+                    text = "暂不配置",
                     onClick = ::finishOnboarding,
                     busy = completing,
                     modifier = Modifier.align(Alignment.CenterHorizontally).testTag("onboarding_skip_button")

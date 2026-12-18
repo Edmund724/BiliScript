@@ -1,7 +1,24 @@
 package com.biliscript.android
 
+import android.content.ComponentName
 import android.content.Context
 import org.json.JSONObject
+
+internal enum class VideoOpenMode(val label: String) {
+    READER("应用内打开"), COPY("复制字幕和提示词"), SHARE("转发到 AI App")
+}
+
+internal enum class VideoDelivery(val label: String) {
+    SEND("直接分享"), PASTE("复制并打开")
+}
+
+internal data class VideoTarget(val component: ComponentName, val certificate: String)
+
+internal data class VideoOpening(
+    val mode: VideoOpenMode = VideoOpenMode.SHARE,
+    val delivery: VideoDelivery = VideoDelivery.SEND,
+    val target: VideoTarget? = null
+)
 
 internal data class UiBootstrapState(
     val readerTheme: String = "system",
@@ -19,6 +36,27 @@ internal class UiBootstrapPrefs(context: Context) {
     )
 
     fun readHomeBookshelfView(): Boolean = prefs.getBoolean(KEY_HOME_BOOKSHELF_VIEW, true)
+
+    fun readVideoOpening(): VideoOpening? {
+        val mode = prefs.getString("videoOpenMode", null) ?: return null
+        val delivery = prefs.getString("videoDelivery", null)
+        val component = prefs.getString("videoTarget", null)?.let(ComponentName::unflattenFromString)
+        val certificate = prefs.getString("videoTargetCertificate", null)
+        return VideoOpening(
+            mode = VideoOpenMode.entries.firstOrNull { it.name == mode } ?: VideoOpenMode.SHARE,
+            delivery = VideoDelivery.entries.firstOrNull { it.name == delivery } ?: VideoDelivery.SEND,
+            target = if (component != null && certificate != null) VideoTarget(component, certificate) else null
+        )
+    }
+
+    fun writeVideoOpening(value: VideoOpening) {
+        prefs.edit()
+            .putString("videoOpenMode", value.mode.name)
+            .putString("videoDelivery", value.delivery.name)
+            .putString("videoTarget", value.target?.component?.flattenToString())
+            .putString("videoTargetCertificate", value.target?.certificate)
+            .apply()
+    }
 
     fun writeHomeBookshelfView(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_HOME_BOOKSHELF_VIEW, enabled).apply()

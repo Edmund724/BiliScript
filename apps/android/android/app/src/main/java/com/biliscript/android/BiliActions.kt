@@ -1,11 +1,14 @@
 package com.biliscript.android
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.util.Log
+import androidx.core.content.IntentSanitizer
 import org.json.JSONObject
 import kotlin.math.roundToLong
 
@@ -17,6 +20,15 @@ private val sharedId = Regex(
     """(?<![A-Za-z0-9./@=_-])(BV[A-Za-z0-9]{10}|[aA][vV][1-9]\d*)(?![A-Za-z0-9])(?:\?p=([1-9]\d*))?"""
 )
 
+private val videoShareInput = IntentSanitizer.Builder()
+    .allowComponent(ComponentName("com.biliscript.android", ShareActivity::class.java.name))
+    .allowAction(Intent.ACTION_SEND)
+    .allowAction(Intent.ACTION_PROCESS_TEXT)
+    .allowType("text/plain")
+    .allowExtra(Intent.EXTRA_TEXT, CharSequence::class.java)
+    .allowExtra(Intent.EXTRA_PROCESS_TEXT, CharSequence::class.java)
+    .build()
+
 internal fun sharedVideo(intent: Intent): String? {
     if (intent.type != "text/plain") return null
     val extra = when (intent.action) {
@@ -24,7 +36,13 @@ internal fun sharedVideo(intent: Intent): String? {
         Intent.ACTION_PROCESS_TEXT -> Intent.EXTRA_PROCESS_TEXT
         else -> return null
     }
-    val text = intent.getCharSequenceExtra(extra)?.toString() ?: return null
+    // Only extract the video reference. Nothing from the sender controls the outgoing Intent.
+    val text = try {
+        videoShareInput.sanitizeByFiltering(intent).getCharSequenceExtra(extra)?.toString()
+    } catch (_: RuntimeException) {
+        Log.w("VideoShare", "Rejected malformed shared text")
+        null
+    } ?: return null
     sharedLink.find(text)?.let { return "https://" + it.groupValues[1].trimEnd('.') }
     val match = sharedId.find(text) ?: return null
     val (id, page) = match.destructured

@@ -74,7 +74,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
+import com.biliscript.android.ui.settings.SettingsSection
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliInputField
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -108,6 +110,7 @@ internal fun UnifiedChatTab(
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val uiState by controller.state.collectAsState()
+    val providers by store.aiProviders.collectAsState()
     val workspace by controller.videoWorkspace.collectAsState()
     val session = workspace?.state?.collectAsState()?.value?.session
 
@@ -414,6 +417,9 @@ internal fun UnifiedChatTab(
                     ChatPanel(
                         input = ChatPanelInput(
                             messages = uiState.messages,
+                            onConfigureAi = if (isAiProviderConfigured(providers, uiState.settings)) null else {
+                                { onOpenSettings(SettingsSection.AI_PROVIDERS.wireKey) }
+                            },
                             conversationReady = uiState.conversationReady,
                             activeConversationTitle = uiState.activeConversationTitle,
                             activeChatTask = uiState.activeChatTask,

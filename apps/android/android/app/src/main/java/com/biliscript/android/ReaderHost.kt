@@ -3,6 +3,7 @@ package com.biliscript.android
 import android.content.Context
 import com.biliscript.android.auth.registerAuthCommands
 import com.biliscript.android.model.ReaderSnapshotModel
+import com.biliscript.android.model.VideoClip
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -231,6 +232,15 @@ internal class ReaderHost(
     suspend fun publish(event: ReaderEvent) {
         require(event.type != "snapshot") { "只有打开视频时才能切换阅读器快照，请调用 open。" }
         updates.emit(event)
+    }
+
+    suspend fun readForShare(input: String): VideoClip = runtimeAccess.withLock {
+        check(!closed) { "阅读器已关闭，请重新打开应用。" }
+        val result = JSONObject(evaluate(
+            "biliscriptCore.reader.readForShare(${JSONObject.quote(input)}).then(JSON.stringify)",
+            "无法读取字幕，请检查视频链接、访问权限和网络连接。"
+        ))
+        VideoClip.fromJson(result.getString("clipKey"), result.getJSONObject("clip"))
     }
 
     suspend fun open(input: String): ReaderEvent = navigation.withLock {

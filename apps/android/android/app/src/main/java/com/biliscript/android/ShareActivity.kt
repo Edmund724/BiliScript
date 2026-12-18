@@ -47,6 +47,8 @@ import com.biliscript.android.ui.navigation.mainSettingsIntent
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
 import com.biliscript.android.ui.reader.NotesPanel
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
+import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
+import com.biliscript.android.ui.share.VideoHandoff
 import com.biliscript.android.ui.reader.ReaderSessionState
 import com.biliscript.android.ui.reader.ReaderWorkspaceController
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
@@ -75,6 +77,7 @@ import kotlinx.coroutines.launch
 class ShareActivity : ComponentActivity() {
     private val activeSession = MutableStateFlow<ReaderSessionState?>(null)
     private val launchTarget = MutableStateFlow<Pair<Long, ReaderSessionState?>>(0L to null)
+    private var pendingOpen by mutableStateOf(false)
     private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
     private var requestedNotifications = false
     private var visible = false
@@ -116,6 +119,8 @@ class ShareActivity : ComponentActivity() {
         }
         activeSession.value = initialSession
         launchTarget.value = 0L to initialSession
+        pendingOpen = savedInstanceState == null && initialSession != null &&
+            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
 
         setContent {
             val store = remember(app.reader) { app.store }
@@ -123,6 +128,7 @@ class ShareActivity : ComponentActivity() {
             val snapshot by store.snapshot.collectAsState()
             val session by activeSession.collectAsState()
             val incomingLaunch by launchTarget.collectAsState()
+            val opening by store.videoOpening.collectAsState()
             var sheetDetent by rememberSaveable { mutableStateOf(CompanionSheetDetent.Half) }
             val navigator = rememberInSheetNavigator()
             val watchOwner = remember { Any() }
@@ -142,7 +148,11 @@ class ShareActivity : ComponentActivity() {
             }
 
             LaunchedEffect(store) {
-                store.refreshSettings()
+                store.refreshSettings().onFailure {
+                    if (store.videoOpening.value == null && pendingOpen) {
+                        launchTarget.value.second?.let(::openSubtitles)
+                    }
+                }
                 launch(Dispatchers.IO) {
                     app.authManager.initialize()
                 }
@@ -162,6 +172,40 @@ class ShareActivity : ComponentActivity() {
             ) {
                 SyncSystemBars(isDark = BiliScriptTheme.isDark)
                 BiliRiskDialog(app.authManager.requests)
+                val requested = incomingLaunch.second
+                if (pendingOpen && requested != null) {
+                    val current = opening ?: return@BiliScriptTheme
+                    val generation = incomingLaunch.first
+                    val preference = remember(generation) { current }
+                    if (preference != current) {
+                        LaunchedEffect(generation) { openSubtitles(requested) }
+                        return@BiliScriptTheme
+                    } else if (preference.mode == VideoOpenMode.READER) {
+                        LaunchedEffect(generation) { pendingOpen = false }
+                    } else {
+                        key(generation) {
+                            VideoHandoff(
+                                store = store,
+                                input = requested.input,
+                                opening = preference,
+                                isCurrent = {
+                                    pendingOpen && launchTarget.value.first == generation &&
+                                        store.videoOpening.value == preference && !isFinishing
+                                },
+                                onRead = { video ->
+                                    if (video == null) openSubtitles(requested)
+                                    else openSubtitles(requested.copy(input = video.url, clipKey = video.clipKey))
+                                },
+                                onCancel = ::dismissOverlay,
+                                onDelivered = { video ->
+                                    activeSession.value = requested.copy(input = video.url, clipKey = video.clipKey)
+                                    finish()
+                                }
+                            )
+                        }
+                        return@BiliScriptTheme
+                    }
+                }
                 CompositionLocalProvider(
                     LocalRequestNotificationPermission provides ::requestNotificationPermissionIfNeeded,
                     LocalReaderSessionObserver provides { updated ->
@@ -359,7 +403,10 @@ class ShareActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        activeSession.value?.takeIf { it.hasTarget() }?.writeToBundle(outState)
+        activeSession.value?.takeIf { it.hasTarget() }?.let {
+            if (pendingOpen) it.copy(activeTab = READER_TAB_SUBTITLES, skipAutoOverview = true).writeToBundle(outState)
+            else it.writeToBundle(outState)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -369,15 +416,23 @@ class ShareActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val resumed = QuickCompanion.resumeSession(intent)
-        if (resumed != null && !QuickCompanion.isLookup(this.intent) && activeSession.value != null) return
+        val previousLookup = QuickCompanion.isLookup(this.intent)
         setIntent(intent)
+        val resumed = QuickCompanion.resumeSession(intent)
+        if (resumed != null && !previousLookup && activeSession.value != null &&
+            (application as ReaderApplication).store.videoOpening.value?.mode == VideoOpenMode.READER
+        ) return
         launchSession(resumed ?: sharedVideo(intent)?.let(::chatSession))
     }
 
     private fun chatSession(input: String) = ReaderSessionState(input = input, activeTab = READER_TAB_CHAT)
 
-    private fun launchSession(nextSession: ReaderSessionState?) {
+    private fun openSubtitles(session: ReaderSessionState) {
+        launchSession(session.copy(activeTab = READER_TAB_SUBTITLES, skipAutoOverview = true), false)
+    }
+
+    private fun launchSession(nextSession: ReaderSessionState?, usePreference: Boolean = true) {
+        pendingOpen = usePreference && nextSession != null
         activeSession.value = nextSession
         launchTarget.value = (launchTarget.value.first + 1L) to nextSession
     }

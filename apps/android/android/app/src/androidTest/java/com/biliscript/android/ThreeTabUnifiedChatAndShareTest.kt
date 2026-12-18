@@ -1,5 +1,9 @@
 package com.biliscript.android
 
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PatternMatcher
@@ -58,12 +62,15 @@ import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.share.CompanionSheetDetent
 import com.biliscript.android.ui.share.DraggableCompanionSheet
+import com.biliscript.android.ui.share.SummaryDelivery
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -71,6 +78,7 @@ import org.junit.runner.RunWith
 import java.net.Proxy
 import java.security.KeyStore
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class ThreeTabUnifiedChatAndShareTest {
@@ -84,12 +92,12 @@ class ThreeTabUnifiedChatAndShareTest {
         block: (ReaderStore, ReaderHost) -> Unit
     ) {
         val database = "three-tab-test-${UUID.randomUUID()}.db"
-        val prefs = UiBootstrapPrefs(context)
-        context.applicationContext
-            .getSharedPreferences(UiBootstrapPrefs.PREFS_NAME, android.content.Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .commit()
+        val isolated = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int) =
+                context.getSharedPreferences(database, mode)
+        }
+        val prefs = UiBootstrapPrefs(isolated)
         val host = if (httpClient != null) {
             ReaderHost(context, NativeStorage(context, database), NativeHttp(httpClient))
         } else {
@@ -102,6 +110,7 @@ class ThreeTabUnifiedChatAndShareTest {
             runCatching { composeRule.waitForIdle() }
             store.close()
             runBlocking { host.close() }
+            context.deleteSharedPreferences(database)
             context.deleteDatabase(database)
             KeyStore.getInstance("AndroidKeyStore").apply {
                 load(null)
@@ -519,6 +528,109 @@ class ThreeTabUnifiedChatAndShareTest {
         assertEquals(1, dismissed)
     }
 
+    private fun interceptChooser(action: () -> Unit): Intent {
+        val chooser = AtomicReference<Intent>()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != Intent.ACTION_CHOOSER) return null
+                chooser.set(intent)
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        try {
+            action()
+            composeRule.waitUntil(15_000) { chooser.get() != null }
+            return requireNotNull(chooser.get().getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+    }
+
+    @Test
+    fun newInstallSharesOnlyOriginalCaptionsWithoutChangingActiveVideo() {
+        val server = PublicVideoServer()
+        withIsolatedStore(server.client) { store, _ ->
+            val active = runBlocking {
+                store.refreshSettings().getOrThrow()
+                store.openVideo("https://b23.tv/second").getOrThrow()
+            }
+            assertEquals(VideoOpenMode.SHARE, store.videoOpening.value?.mode)
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            val outgoing = interceptChooser {
+                composeRule.onNodeWithTag("home_video_input").performTextInput("av42")
+                composeRule.onNodeWithTag("home_open_button").performClick()
+            }
+            assertEquals(Intent.ACTION_SEND, outgoing.action)
+            assertEquals("text/plain", outgoing.type)
+            assertNull(outgoing.component)
+            assertNull(outgoing.data)
+            assertEquals(0, outgoing.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val text = requireNotNull(outgoing.getStringExtra(Intent.EXTRA_TEXT))
+            assertTrue(text.contains("视频标题：公开演示"))
+            assertTrue(text.contains("UP 主：作者"))
+            assertTrue(text.contains("https://www.bilibili.com/video/BV1mAam6tEL8"))
+            assertTrue(text.contains("[00:00] 公开字幕\n\n请根据以上视频字幕"))
+            assertFalse(text.contains("Public captions"))
+            assertFalse(text.contains("private="))
+            assertEquals(active.clipKey, store.snapshot.value?.clipKey)
+            assertEquals(0, server.unexpectedReads.get())
+            assertEquals(0, server.translationReads.get())
+        }
+    }
+
+    @Test
+    fun missingCaptionsFallBackToCurrentPartWithoutReusingPreviousVideo() {
+        val server = PublicVideoServer()
+        withIsolatedStore(server.client) { store, _ ->
+            runBlocking {
+                store.refreshSettings().getOrThrow()
+                store.openVideo("av42").getOrThrow()
+            }
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            composeRule.onNodeWithTag("home_video_input").performTextInput("https://b23.tv/second")
+            composeRule.onNodeWithTag("home_open_button").performClick()
+            composeRule.waitUntil(15_000) {
+                composeRule.onAllNodesWithTag("reader_subtitles_panel").fetchSemanticsNodes().isNotEmpty()
+            }
+            val clip = requireNotNull(store.snapshot.value).clip
+            assertEquals(2, clip.pageIndex)
+            assertTrue(clip.subtitleBody.isEmpty())
+            composeRule.onNodeWithTag("subtitle_share_summary").assertDoesNotExist()
+            assertEquals(0, server.unexpectedReads.get())
+        }
+    }
+
+    @Test
+    fun longSummaryRequiresConfirmationAndSharesTheEntireFileReadOnly() {
+        val content = "完整原文".repeat(30_000) + "最后一句"
+        val clip = VideoClip("long", subtitleBody = listOf(SubtitleCue(3601.0, 3602.0, content)))
+        composeRule.setContent {
+            BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                SummaryDelivery(clip, VideoOpening(), isCurrent = { true }, onCancel = {}, onDelivered = {})
+            }
+        }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("分享 TXT 文件").fetchSemanticsNodes().isNotEmpty() }
+        val outgoing = interceptChooser { composeRule.onNodeWithText("分享 TXT 文件").performClick() }
+        val uri = requireNotNull(outgoing.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java))
+        assertEquals("${context.packageName}.fileprovider", uri.authority)
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, outgoing.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        assertEquals(0, outgoing.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        assertNull(outgoing.getStringExtra(Intent.EXTRA_TEXT))
+        val text = requireNotNull(context.contentResolver.openInputStream(uri)).bufferedReader().use { it.readText() }
+        assertTrue(text.contains("[01:00:01] $content\n\n请根据以上视频字幕"))
+        assertEquals(1, context.contentResolver.delete(uri, null, null))
+    }
+
     @Test
     fun companionOpensVideoChatWithSubtitlesAndSharedHistoryDrawer() {
         val video = "BV1mAam6tEL8"
@@ -535,6 +647,7 @@ class ThreeTabUnifiedChatAndShareTest {
         }.build()
 
         withIsolatedStore(httpClient = client) { store, _ ->
+            store.setVideoOpening(VideoOpening(VideoOpenMode.READER))
             // Seed a general conversation in storage so global drawer lists mixed history
             runBlocking {
                 val generalConv = JSONObject()

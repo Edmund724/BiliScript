@@ -27,7 +27,8 @@ internal data class ReaderSessionState(
     val clipKey: String = "",
     val activeTab: String = READER_TAB_CHAT,
     val conversationId: String = "",
-    val isNewConversation: Boolean = false
+    val isNewConversation: Boolean = false,
+    val skipAutoOverview: Boolean = false
 ) {
     fun hasTarget(): Boolean = input.isNotBlank() || clipKey.isNotBlank()
 
@@ -36,7 +37,8 @@ internal data class ReaderSessionState(
         clipKey = clipKey,
         initialTab = normalizeReaderTab(activeTab),
         conversationId = conversationId,
-        isNewConversation = isNewConversation
+        isNewConversation = isNewConversation,
+        skipAutoOverview = skipAutoOverview
     )
 
     fun resolveWithActiveTask(activeTask: Pair<String, String?>?): ReaderSessionState {
@@ -59,6 +61,7 @@ internal data class ReaderSessionState(
         outState.putString(prefix + KEY_ACTIVE_TAB, normalizeReaderTab(activeTab))
         outState.putString(prefix + KEY_CONVERSATION_ID, conversationId)
         outState.putBoolean(prefix + KEY_IS_NEW_CONVERSATION, isNewConversation)
+        outState.putBoolean(prefix + KEY_SKIP_AUTO, skipAutoOverview)
     }
 
     companion object {
@@ -68,6 +71,7 @@ internal data class ReaderSessionState(
         private const val KEY_ACTIVE_TAB = "active_tab"
         private const val KEY_CONVERSATION_ID = "conversation_id"
         private const val KEY_IS_NEW_CONVERSATION = "is_new_conversation"
+        private const val KEY_SKIP_AUTO = "skip_auto_overview"
 
         fun fromRoute(route: ReaderRoute): ReaderSessionState {
             val trimmedConvId = route.conversationId.trim()
@@ -76,7 +80,8 @@ internal data class ReaderSessionState(
                 clipKey = route.clipKey.trim(),
                 activeTab = normalizeReaderTab(route.initialTab),
                 conversationId = if (route.isNewConversation) "" else trimmedConvId,
-                isNewConversation = route.isNewConversation && trimmedConvId.isEmpty()
+                isNewConversation = route.isNewConversation && trimmedConvId.isEmpty(),
+                skipAutoOverview = route.skipAutoOverview
             )
         }
 
@@ -96,7 +101,8 @@ internal data class ReaderSessionState(
                 clipKey = clipKey,
                 activeTab = activeTab,
                 conversationId = conversationId,
-                isNewConversation = isNewConversation
+                isNewConversation = isNewConversation,
+                skipAutoOverview = bundle.getBoolean(prefix + KEY_SKIP_AUTO)
             )
         }
 
@@ -107,7 +113,8 @@ internal data class ReaderSessionState(
                     it.clipKey,
                     normalizeReaderTab(it.activeTab),
                     it.conversationId,
-                    it.isNewConversation.toString()
+                    it.isNewConversation.toString(),
+                    it.skipAutoOverview.toString()
                 )
             },
             restore = { values ->
@@ -118,7 +125,8 @@ internal data class ReaderSessionState(
                     clipKey = values.getOrElse(1) { "" },
                     activeTab = normalizeReaderTab(values.getOrNull(2)),
                     conversationId = convId,
-                    isNewConversation = isNew
+                    isNewConversation = isNew,
+                    skipAutoOverview = values.getOrNull(5).toBoolean()
                 )
             }
         )

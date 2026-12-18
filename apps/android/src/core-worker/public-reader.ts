@@ -260,7 +260,7 @@ export function createPublicReader(
     }
   }
 
-  async function open(input: string) {
+  async function readVideo(input: string) {
     const parsed = await resolveInput(http, input.trim());
     if (!parsed.ok) throw new Error("无法识别视频，请检查 B 站链接或视频编号。");
     const { target } = parsed;
@@ -318,9 +318,9 @@ export function createPublicReader(
       subtitleFetchState: bundle ? "empty" : "error",
       noSubtitleReason: tracks?.length === 0 ? resolveBiliSubtitleAccessBlocker(meta, bundle) : null
     };
-    active = { clipKey, unit, tracks, transport };
+    const source = { clipKey, unit, tracks, transport };
     if (tracks?.length) {
-      const loaded = await readTrack(active).catch(() => null);
+      const loaded = await readTrack(source).catch(() => null);
       clip.subtitleFetchState = loaded ? "ready" : "error";
       if (loaded) {
         clip.subtitleBody = segmentForReading(loaded.body, { kind: "native", track: loaded.track });
@@ -328,7 +328,7 @@ export function createPublicReader(
         clip.selectedSubtitleLang = loaded.track.lan;
       }
     } else {
-      const cached = await readAsr(storage, active);
+      const cached = await readAsr(storage, source);
       if (cached) {
         const readingBody = segmentForReading(cached.body, {
           kind: "asr",
@@ -338,6 +338,20 @@ export function createPublicReader(
         Object.assign(clip, asrFields(readingBody, cached.language));
       }
     }
+    return { source, clip, emptyTracks };
+  }
+
+  async function readForShare(input: string) {
+    const { source: { clipKey }, clip } = await readVideo(input);
+    await history.record(clipKey, clip);
+    return { clipKey, clip };
+  }
+
+  async function open(input: string) {
+    const { source, clip, emptyTracks } = await readVideo(input);
+    const { unit, clipKey } = source;
+    const { meta, storageBvid } = unit;
+    active = source;
     const pages = meta.pages.map(({ page, part, epId }) => ({
       title: part || `第${page}集`,
       input: unit.contentKind === "ugc"
@@ -399,5 +413,5 @@ export function createPublicReader(
     return translations.prepare(clipKey, selected, body, language, effectiveTarget);
   }
 
-  return { history, open, loadSubtitles, prepareTranslation, finishTranslation: translations.finish };
+  return { history, open, readForShare, loadSubtitles, prepareTranslation, finishTranslation: translations.finish };
 }

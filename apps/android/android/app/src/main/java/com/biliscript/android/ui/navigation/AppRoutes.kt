@@ -37,7 +37,8 @@ internal data class ReaderRoute(
     val clipKey: String = "",
     val initialTab: String = "chat",
     val conversationId: String = "",
-    val isNewConversation: Boolean = false
+    val isNewConversation: Boolean = false,
+    val skipAutoOverview: Boolean = false
 )
 
 @Serializable
@@ -77,7 +78,8 @@ internal data class MainLaunchRequest(
     val initialTab: String = "chat",
     val conversationId: String = "",
     val isNewConversation: Boolean = false,
-    val settingsGroup: String = ""
+    val settingsGroup: String = "",
+    val skipAutoOverview: Boolean = false
 )
 
 internal fun taskKindToInitialTab(kind: String?): String = when (kind) {

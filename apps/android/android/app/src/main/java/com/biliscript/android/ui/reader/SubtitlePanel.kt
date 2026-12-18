@@ -90,6 +90,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.biliscript.android.VideoOpenMode
+import com.biliscript.android.VideoOpening
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.ui.chat.ChatFloatingMenu
 import com.biliscript.android.export.QuoteCardLine
@@ -105,6 +107,7 @@ import com.biliscript.android.model.VideoClip
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.settings.SettingsOption
 import com.biliscript.android.ui.settings.TARGET_LANG_OPTIONS
+import com.biliscript.android.ui.share.SummaryDelivery
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliInputField
@@ -274,6 +277,7 @@ internal fun SubtitlePanel(
     onRequestFullSheet: () -> Unit,
     modifier: Modifier = Modifier,
     secondaryLang: String? = null,
+    videoOpening: VideoOpening = VideoOpening(),
     bilingualEnabled: Boolean = false,
     bilingualDisplayOrder: String = "original-first",
     targetLanguage: String = "zh",
@@ -343,6 +347,16 @@ internal fun SubtitlePanel(
     var showTrackPicker by remember { mutableStateOf(false) }
     var showTargetLangPicker by remember { mutableStateOf(false) }
     var showOptionsMenu by remember { mutableStateOf(false) }
+    var deliver by remember(clip.clipKey, cues) { mutableStateOf<VideoOpening?>(null) }
+    deliver?.let { requested ->
+        SummaryDelivery(
+            clip = clip.copy(subtitleBody = cues),
+            opening = requested,
+            isCurrent = { deliver == requested },
+            onCancel = { deliver = null },
+            onDelivered = { deliver = null }
+        )
+    }
     var showExportDialog by remember { mutableStateOf(false) }
     var quoteCardSpec by remember { mutableStateOf<QuoteCardSpec?>(null) }
     var quoteCardStartSec by remember { mutableStateOf<Double?>(null) }
@@ -795,6 +809,24 @@ internal fun SubtitlePanel(
                             preferEndAligned = true,
                             cornerRadius = if (colors.isEditorial) 14.dp else 18.dp
                         ) {
+                            if (cues.isNotEmpty() && !subtitleLoading && activeAsrTask == null) {
+                                DropdownMenuItem(
+                                    text = { Text("复制字幕和提示词", color = colors.textPrimary) },
+                                    onClick = {
+                                        showOptionsMenu = false
+                                        deliver = VideoOpening(VideoOpenMode.COPY)
+                                    },
+                                    modifier = Modifier.testTag("subtitle_copy_summary")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("分享到 AI App", color = colors.textPrimary) },
+                                    onClick = {
+                                        showOptionsMenu = false
+                                        deliver = videoOpening.copy(mode = VideoOpenMode.SHARE)
+                                    },
+                                    modifier = Modifier.testTag("subtitle_share_summary")
+                                )
+                            }
                             if (clip.subtitleTracks.size > 1) {
                                 val activeTrackLabel = clip.subtitleTracks
                                     .firstOrNull { it.id == clip.selectedSubtitleId }

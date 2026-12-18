@@ -576,6 +576,7 @@ internal fun AppearanceSettingsPanel(
 
 @Composable
 internal fun OverviewChatSettingsPanel(
+    store: ReaderStore,
     settings: MobileSettings,
     onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
     modifier: Modifier = Modifier
@@ -588,10 +589,11 @@ internal fun OverviewChatSettingsPanel(
             .testTag("settings_panel_overview_chat"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
     ) {
-        SettingsGroupCard(title = "视频总结") {
+        VideoOpeningSettings(store)
+        SettingsGroupCard(title = "应用内总结") {
             SettingsToggleRow(
                 title = "打开视频时自动总结",
-                subtitle = "字幕就绪后生成摘要和章节，会消耗所选平台的额度。",
+                subtitle = "在应用内打开时生成摘要和章节，会消耗所选平台的额度。",
                 checked = settings.autoGenerateOverview,
                 onCheckedChange = { checked ->
                     scope.launch { onUpdateSettings(JSONObject().put("autoGenerateOverview", checked)) }

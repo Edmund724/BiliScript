@@ -338,6 +338,7 @@ internal fun WatchHistoryContent(
                                     key = { it.id }
                                 ) { item ->
                                     MeLibraryVideoCardRow(
+                                        input = item.input,
                                         title = item.title,
                                         author = item.author,
                                         durationSec = item.durationSec,
