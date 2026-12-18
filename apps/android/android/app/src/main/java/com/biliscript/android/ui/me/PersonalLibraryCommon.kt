@@ -7,17 +7,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -60,6 +64,7 @@ import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
 import com.biliscript.android.ui.theme.BiliInputField
+import com.biliscript.android.ui.theme.BiliLazyVerticalGrid
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -165,19 +170,20 @@ internal fun MeSubpageScaffold(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MeLibraryPullToRefreshBox(
+internal fun MeLibraryGrid(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     topOverlayPadding: Dp,
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit
+    gridState: LazyGridState,
+    listTestTag: String,
+    content: LazyGridScope.() -> Unit
 ) {
     val state = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
         state = state,
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         indicator = {
             PullToRefreshDefaults.Indicator(
                 state = state,
@@ -186,9 +192,25 @@ internal fun MeLibraryPullToRefreshBox(
                     .align(Alignment.TopCenter)
                     .padding(top = topOverlayPadding)
             )
-        },
-        content = content
-    )
+        }
+    ) {
+        BiliLazyVerticalGrid(
+            minCellWidth = 320.dp,
+            state = gridState,
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .imePadding()
+                .testTag(listTestTag),
+            contentPadding = PaddingValues(
+                start = BiliScriptTheme.pageGutter,
+                top = topOverlayPadding + BiliScriptSpacing.group,
+                end = BiliScriptTheme.pageGutter,
+                bottom = BiliScriptSpacing.group
+            ),
+            content = content
+        )
+    }
 }
 
 @Composable

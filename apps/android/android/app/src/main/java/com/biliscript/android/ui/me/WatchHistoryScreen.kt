@@ -1,14 +1,11 @@
 package com.biliscript.android.ui.me
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,9 +24,9 @@ import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.WatchHistoryCursor
 import com.biliscript.android.model.WatchHistoryItem
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.fullWidthItem
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -214,11 +211,9 @@ internal fun WatchHistoryContent(
 ) {
     val authenticated = accountState is AuthAccountState.Authenticated
     val filteredItems = remember(items, keyword) { filterWatchHistoryItems(items, keyword) }
-    val listState = rememberLazyListState()
-    val isScrolled by remember(authenticated, listState) {
-        derivedStateOf {
-            authenticated && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
-        }
+    val gridState = rememberLazyGridState()
+    val isScrolled by remember(authenticated, gridState) {
+        derivedStateOf { authenticated && gridState.canScrollBackward }
     }
 
     MeSubpageScaffold(
@@ -274,96 +269,81 @@ internal fun WatchHistoryContent(
             }
 
             is AuthAccountState.Authenticated -> {
-                MeLibraryPullToRefreshBox(
+                MeLibraryGrid(
                     isRefreshing = loading && items.isNotEmpty(),
                     onRefresh = onRefresh,
                     topOverlayPadding = topOverlayPadding,
-                    modifier = Modifier.fillMaxSize()
+                    gridState = gridState,
+                    listTestTag = "watch_history_list"
                 ) {
-                    BiliLazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .navigationBarsPadding()
-                            .imePadding()
-                            .testTag("watch_history_list"),
-                        contentPadding = PaddingValues(
-                            start = BiliScriptTheme.pageGutter,
-                            top = topOverlayPadding + BiliScriptSpacing.group,
-                            end = BiliScriptTheme.pageGutter,
-                            bottom = BiliScriptSpacing.group
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-                    ) {
-                        item(key = "search") {
-                            MeLibrarySearchField(
-                                value = keyword,
-                                onValueChange = onKeywordChange,
-                                placeholder = "搜索已加载的历史记录",
-                                clearContentDescription = "清空历史搜索",
-                                inputTestTag = "watch_history_search_input",
-                                clearTestTag = "watch_history_search_clear"
+                    fullWidthItem(key = "search") {
+                        MeLibrarySearchField(
+                            value = keyword,
+                            onValueChange = onKeywordChange,
+                            placeholder = "搜索已加载的历史记录",
+                            clearContentDescription = "清空历史搜索",
+                            inputTestTag = "watch_history_search_input",
+                            clearTestTag = "watch_history_search_clear"
+                        )
+                    }
+
+                    if (!errorMessage.isNullOrBlank()) {
+                        fullWidthItem(key = "error") {
+                            MeLibraryErrorBanner(
+                                message = errorMessage,
+                                onRetry = onRefresh,
+                                errorTestTag = "watch_history_error"
                             )
                         }
+                    }
 
-                        if (!errorMessage.isNullOrBlank()) {
-                            item(key = "error") {
-                                MeLibraryErrorBanner(
-                                    message = errorMessage,
-                                    onRetry = onRefresh,
-                                    errorTestTag = "watch_history_error"
+                    when {
+                        loading && items.isEmpty() -> {
+                            fullWidthItem(key = "loading") {
+                                MeLibraryLoadingIndicator()
+                            }
+                        }
+
+                        filteredItems.isEmpty() && errorMessage.isNullOrBlank() -> {
+                            fullWidthItem(key = "empty") {
+                                MeLibraryEmptyCard(
+                                    message = if (keyword.isNotBlank()) "未找到匹配的历史记录" else "暂无观看历史",
+                                    modifier = Modifier.testTag("watch_history_empty")
                                 )
                             }
                         }
 
-                        when {
-                            loading && items.isEmpty() -> {
-                                item(key = "loading") {
-                                    MeLibraryLoadingIndicator()
-                                }
-                            }
-
-                            filteredItems.isEmpty() && errorMessage.isNullOrBlank() -> {
-                                item(key = "empty") {
-                                    MeLibraryEmptyCard(
-                                        message = if (keyword.isNotBlank()) "未找到匹配的历史记录" else "暂无观看历史",
-                                        modifier = Modifier.testTag("watch_history_empty")
-                                    )
-                                }
-                            }
-
-                            else -> {
-                                items(
-                                    items = filteredItems,
-                                    key = { it.id }
-                                ) { item ->
-                                    MeLibraryVideoCardRow(
-                                        input = item.input,
-                                        title = item.title,
-                                        author = item.author,
-                                        durationSec = item.durationSec,
-                                        coverUrl = item.coverUrl,
-                                        progressSec = item.progressSec,
-                                        partTitle = item.partTitle?.takeUnless { it == item.title },
-                                        subtitleMeta = remember(item.viewAtSec) { formatViewedAt(item.viewAtSec) },
-                                        onClick = { onOpenVideo(item.input) },
-                                        modifier = Modifier.testTag("watch_history_item_${item.id}")
-                                    )
-                                }
-                            }
-                        }
-
-                        if (items.isNotEmpty() && hasMore) {
-                            item(key = "load_more") {
-                                MeLibraryLoadMoreFooter(
-                                    statusLabel = "已加载 ${items.size} 条",
-                                    hasMore = true,
-                                    loadingMore = loadingMore,
-                                    onLoadMore = onLoadMore,
-                                    indicatorTestTag = "watch_history_page_indicator",
-                                    loadMoreTestTag = "watch_history_load_more"
+                        else -> {
+                            items(
+                                items = filteredItems,
+                                key = { it.id }
+                            ) { item ->
+                                MeLibraryVideoCardRow(
+                                    input = item.input,
+                                    title = item.title,
+                                    author = item.author,
+                                    durationSec = item.durationSec,
+                                    coverUrl = item.coverUrl,
+                                    progressSec = item.progressSec,
+                                    partTitle = item.partTitle?.takeUnless { it == item.title },
+                                    subtitleMeta = remember(item.viewAtSec) { formatViewedAt(item.viewAtSec) },
+                                    onClick = { onOpenVideo(item.input) },
+                                    modifier = Modifier.testTag("watch_history_item_${item.id}")
                                 )
                             }
+                        }
+                    }
+
+                    if (items.isNotEmpty() && hasMore) {
+                        fullWidthItem(key = "load_more") {
+                            MeLibraryLoadMoreFooter(
+                                statusLabel = "已加载 ${items.size} 条",
+                                hasMore = true,
+                                loadingMore = loadingMore,
+                                onLoadMore = onLoadMore,
+                                indicatorTestTag = "watch_history_page_indicator",
+                                loadMoreTestTag = "watch_history_load_more"
+                            )
                         }
                     }
                 }
