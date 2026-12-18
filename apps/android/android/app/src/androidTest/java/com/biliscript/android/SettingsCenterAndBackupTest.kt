@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -43,8 +44,10 @@ import com.biliscript.android.model.ProviderTestResult
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.navigation.ProviderEditorRoute
 import com.biliscript.android.ui.navigation.SettingsRoute
 import com.biliscript.android.ui.settings.ProviderEditorDraft
+import com.biliscript.android.ui.settings.ProviderEditorScreen
 import com.biliscript.android.ui.settings.ProviderEditorScreenContent
 import com.biliscript.android.ui.settings.SettingsScreen
 import com.biliscript.android.ui.settings.TransferSettingsPanel
@@ -116,8 +119,82 @@ class SettingsCenterAndBackupTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("transfer_code").fetchSemanticsNodes().isNotEmpty()
         }
-        return composeRule.onNodeWithTag("transfer_code").fetchSemanticsNode()
+        return transferCode()
+    }
+
+    private fun transferCode(): String =
+        composeRule.onNodeWithTag("transfer_code").fetchSemanticsNode()
             .config[SemanticsProperties.Text].single().text
+
+    @Test
+    fun transferCodeSurvivesResizeAndRecreationUntilLeavingSection() {
+        withIsolatedEnvironment { _, _, store ->
+            var width by mutableStateOf(360.dp)
+            val restoration = StateRestorationTester(composeRule)
+            restoration.setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(width, 800.dp))) {
+                    BiliScriptTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, fontSizeScale = 100) {
+                        SettingsScreen(SettingsRoute("transfer"), store, {}, { _, _ -> }, {})
+                    }
+                }
+            }
+            val code = startTransfer()
+            width = 720.dp
+            composeRule.onNodeWithTag("settings_master_pane").assertIsDisplayed()
+            assertTrue(code == transferCode())
+            restoration.emulateSavedInstanceStateRestore()
+            assertTrue(code == transferCode())
+            composeRule.onNodeWithTag("settings_entry_ai").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_entry_transfer").performScrollTo().performClick()
+            composeRule.onNodeWithTag("transfer_code").assertDoesNotExist()
+            composeRule.onNodeWithText("接收 API Key").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun settingsDetailKeepsScrollWhenSwitchingBetweenOneAndTwoPanes() {
+        withIsolatedEnvironment { _, _, store ->
+            var width by mutableStateOf(360.dp)
+            composeRule.setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(width, 400.dp))) {
+                    BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, fontSizeScale = 100) {
+                        SettingsScreen(SettingsRoute("storage"), store, {}, { _, _ -> }, {})
+                    }
+                }
+            }
+            fun detailOffset() = composeRule.onNodeWithTag("settings_detail_pane").fetchSemanticsNode()
+                .config[SemanticsProperties.VerticalScrollAxisRange].value()
+            composeRule.onNodeWithTag("settings_import_button").performScrollTo()
+            assertTrue(detailOffset() > 0f)
+            width = 720.dp
+            composeRule.onNodeWithTag("settings_master_pane").assertIsDisplayed()
+            assertTrue(detailOffset() > 0f)
+            width = 360.dp
+            composeRule.onNodeWithTag("settings_master_pane").assertDoesNotExist()
+            assertTrue(detailOffset() > 0f)
+        }
+    }
+
+    @Test
+    fun providerDraftSurvivesRecreationAndStillRequiresDiscardConfirmation() {
+        withIsolatedEnvironment { _, _, store ->
+            val restoration = StateRestorationTester(composeRule)
+            restoration.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, fontSizeScale = 100) {
+                    ProviderEditorScreen(ProviderEditorRoute(ProviderFamily.AI.wireValue), store, {})
+                }
+            }
+            fun nameField() = composeRule.onNodeWithTag("provider_field_name").also {
+                composeRule.waitUntil(5_000) {
+                    composeRule.onAllNodesWithTag("provider_field_name").fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            nameField().performScrollTo().performTextInput("未保存的平台")
+            restoration.emulateSavedInstanceStateRestore()
+            nameField().performScrollTo().assertTextContains("未保存的平台")
+            composeRule.onNodeWithTag("provider_editor_back").performClick()
+            composeRule.onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
+        }
     }
 
     @Test
