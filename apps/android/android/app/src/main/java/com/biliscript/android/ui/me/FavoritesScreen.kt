@@ -11,11 +11,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -48,7 +47,6 @@ import com.biliscript.android.model.PersonalLibraryItem
 import com.biliscript.android.model.PersonalLibraryPage
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.home.VideoCoverThumbnail
-import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -57,6 +55,7 @@ import com.biliscript.android.ui.theme.BiliSegmentOption
 import com.biliscript.android.ui.theme.BiliSegmentedControl
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.android.ui.theme.fullWidthItem
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -204,13 +203,13 @@ internal fun FavoritesContent(
     }
     val goBack: () -> Unit = { if (directory) onBack() else selectedKey = null }
     BackHandler(enabled = !directory, onBack = goBack)
-    val directoryState = key(mid, selectedTab) { rememberLazyListState() }
-    val listState = when {
-        !hasContent -> rememberLazyListState()
+    val directoryState = key(mid, selectedTab) { rememberLazyGridState() }
+    val gridState = when {
+        !hasContent -> rememberLazyGridState()
         activeFolder == null -> directoryState
-        else -> key(activeFolder.key) { rememberLazyListState() }
+        else -> key(activeFolder.key) { rememberLazyGridState() }
     }
-    val isScrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
+    val isScrolled by remember(gridState) { derivedStateOf { gridState.canScrollBackward } }
 
     MeSubpageScaffold(
         title = activeFolder?.title ?: "我的收藏",
@@ -265,117 +264,102 @@ internal fun FavoritesContent(
             }
 
             is AuthAccountState.Authenticated -> {
-                MeLibraryPullToRefreshBox(
+                MeLibraryGrid(
                     isRefreshing = loading && hasContent,
                     onRefresh = onRefresh,
                     topOverlayPadding = topOverlayPadding,
-                    modifier = Modifier.fillMaxSize()
+                    gridState = gridState,
+                    listTestTag = "favorites_list"
                 ) {
-                    BiliLazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .navigationBarsPadding()
-                            .imePadding()
-                            .testTag("favorites_list"),
-                        contentPadding = PaddingValues(
-                            start = BiliScriptTheme.pageGutter,
-                            top = topOverlayPadding + BiliScriptSpacing.group,
-                            end = BiliScriptTheme.pageGutter,
-                            bottom = BiliScriptSpacing.group
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-                    ) {
-                        if (directory) {
-                            item(key = "segment") {
-                                BiliSegmentedControl(
-                                    options = FavoritesTab.entries.map { BiliSegmentOption(it, it.label) },
-                                    selected = selectedTab,
-                                    onSelect = { selectedTab = it },
-                                    modifier = Modifier.testTag("favorites_tabs")
-                                )
-                            }
-                        }
-                        item(key = "search") {
-                            MeLibrarySearchField(
-                                value = keyword,
-                                onValueChange = { if (directory) directoryQuery = it else videoQuery = it },
-                                placeholder = if (directory) "搜索${selectedTab.label}名称" else "搜索当前${selectedTab.label}内的视频",
-                                clearContentDescription = "清空收藏搜索",
-                                inputTestTag = "favorites_search_input",
-                                clearTestTag = "favorites_search_clear"
+                    if (directory) {
+                        fullWidthItem(key = "segment") {
+                            BiliSegmentedControl(
+                                options = FavoritesTab.entries.map { BiliSegmentOption(it, it.label) },
+                                selected = selectedTab,
+                                onSelect = { selectedTab = it },
+                                modifier = Modifier.testTag("favorites_tabs")
                             )
                         }
+                    }
+                    fullWidthItem(key = "search") {
+                        MeLibrarySearchField(
+                            value = keyword,
+                            onValueChange = { if (directory) directoryQuery = it else videoQuery = it },
+                            placeholder = if (directory) "搜索${selectedTab.label}名称" else "搜索当前${selectedTab.label}内的视频",
+                            clearContentDescription = "清空收藏搜索",
+                            inputTestTag = "favorites_search_input",
+                            clearTestTag = "favorites_search_clear"
+                        )
+                    }
 
-                        if (!errorMessage.isNullOrBlank()) {
-                            item(key = "error") {
-                                MeLibraryErrorBanner(message = errorMessage, onRetry = onRefresh, errorTestTag = "favorites_error")
-                            }
+                    if (!errorMessage.isNullOrBlank()) {
+                        fullWidthItem(key = "error") {
+                            MeLibraryErrorBanner(message = errorMessage, onRetry = onRefresh, errorTestTag = "favorites_error")
                         }
-                        when {
-                            loading && !hasContent -> item(key = "loading") { MeLibraryLoadingIndicator() }
-                            !hasContent && errorMessage.isNullOrBlank() -> item(key = "empty") {
-                                val target = if (directory) selectedTab.label else "视频"
-                                MeLibraryEmptyCard(
-                                    message = if (keyword.isNotBlank()) "未找到匹配的$target" else "暂无$target",
-                                    modifier = Modifier.testTag("favorites_empty")
-                                )
-                            }
-                            directory -> items(visibleFolders, key = { it.key }) { folder ->
-                                LaunchedEffect(mid, folder.key, directoryRevision, foldersLoading) {
-                                    if (foldersLoading) return@LaunchedEffect
-                                    if (folder.count == 0 || folder.key in previews) return@LaunchedEffect
-                                    snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.key == folder.key } }
-                                        .first { it }
-                                    previewPermit.withPermit {
-                                        if (folder.key in previews) return@withPermit
-                                        // 取消已开始的 QuickJS 求值会销毁共享引擎。
-                                        withContext(NonCancellable) {
-                                            previews[folder.key] = loadPreview(folder).getOrDefault(emptyList())
-                                        }
+                    }
+                    when {
+                        loading && !hasContent -> fullWidthItem(key = "loading") { MeLibraryLoadingIndicator() }
+                        !hasContent && errorMessage.isNullOrBlank() -> fullWidthItem(key = "empty") {
+                            val target = if (directory) selectedTab.label else "视频"
+                            MeLibraryEmptyCard(
+                                message = if (keyword.isNotBlank()) "未找到匹配的$target" else "暂无$target",
+                                modifier = Modifier.testTag("favorites_empty")
+                            )
+                        }
+                        directory -> items(visibleFolders, key = { it.key }) { folder ->
+                            LaunchedEffect(mid, folder.key, directoryRevision, foldersLoading) {
+                                if (foldersLoading) return@LaunchedEffect
+                                if (folder.count == 0 || folder.key in previews) return@LaunchedEffect
+                                snapshotFlow { gridState.layoutInfo.visibleItemsInfo.any { it.key == folder.key } }
+                                    .first { it }
+                                previewPermit.withPermit {
+                                    if (folder.key in previews) return@withPermit
+                                    // 取消已开始的 QuickJS 求值会销毁共享引擎。
+                                    withContext(NonCancellable) {
+                                        previews[folder.key] = loadPreview(folder).getOrDefault(emptyList())
                                     }
                                 }
-                                FolderPreviewCard(
-                                    folder = folder,
-                                    videos = previews[folder.key],
-                                    onSelect = { selectedKey = folder.key },
-                                    onOpenVideo = onOpenVideo
-                                )
                             }
-                            else -> {
-                                items(
-                                    items = pageState.items,
-                                    key = { it.bvid }
-                                ) { item ->
-                                    MeLibraryVideoCardRow(
-                                        input = item.input,
-                                        title = item.title,
-                                        author = item.author,
-                                        durationSec = item.durationSec,
-                                        coverUrl = item.coverUrl,
-                                        onClick = { onOpenVideo(item.input) },
-                                        modifier = Modifier.testTag("favorites_item_${item.bvid}")
-                                    )
-                                }
+                            FolderPreviewCard(
+                                folder = folder,
+                                videos = previews[folder.key],
+                                onSelect = { selectedKey = folder.key },
+                                onOpenVideo = onOpenVideo
+                            )
+                        }
+                        else -> {
+                            items(
+                                items = pageState.items,
+                                key = { it.bvid }
+                            ) { item ->
+                                MeLibraryVideoCardRow(
+                                    input = item.input,
+                                    title = item.title,
+                                    author = item.author,
+                                    durationSec = item.durationSec,
+                                    coverUrl = item.coverUrl,
+                                    onClick = { onOpenVideo(item.input) },
+                                    modifier = Modifier.testTag("favorites_item_${item.bvid}")
+                                )
                             }
                         }
+                    }
 
-                        if (!directory && pageState.items.isNotEmpty() && (pageState.hasMore || pageState.page > 1)) {
-                            item(key = "load_more") {
-                                val countLabel = if ((pageState.totalCount ?: 0) > 0) {
-                                    "已加载 ${pageState.items.size} / ${pageState.totalCount} · 第 ${pageState.page} 页"
-                                } else {
-                                    "已加载 ${pageState.items.size} · 第 ${pageState.page} 页"
-                                }
-                                MeLibraryLoadMoreFooter(
-                                    statusLabel = countLabel,
-                                    hasMore = pageState.hasMore,
-                                    loadingMore = loadingMore,
-                                    onLoadMore = { if (!videoLoading) targetPage = pageState.page + 1 },
-                                    indicatorTestTag = "favorites_page_indicator",
-                                    loadMoreTestTag = "favorites_load_more"
-                                )
+                    if (!directory && pageState.items.isNotEmpty() && (pageState.hasMore || pageState.page > 1)) {
+                        fullWidthItem(key = "load_more") {
+                            val countLabel = if ((pageState.totalCount ?: 0) > 0) {
+                                "已加载 ${pageState.items.size} / ${pageState.totalCount} · 第 ${pageState.page} 页"
+                            } else {
+                                "已加载 ${pageState.items.size} · 第 ${pageState.page} 页"
                             }
+                            MeLibraryLoadMoreFooter(
+                                statusLabel = countLabel,
+                                hasMore = pageState.hasMore,
+                                loadingMore = loadingMore,
+                                onLoadMore = { if (!videoLoading) targetPage = pageState.page + 1 },
+                                indicatorTestTag = "favorites_page_indicator",
+                                loadMoreTestTag = "favorites_load_more"
+                            )
                         }
                     }
                 }

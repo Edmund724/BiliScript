@@ -31,7 +31,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -92,8 +93,7 @@ import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalOpenInReader
-import com.biliscript.android.ui.theme.BiliLazyColumn
-import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.android.ui.theme.BiliLazyVerticalGrid
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
@@ -105,6 +105,8 @@ import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
+import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.android.ui.theme.fullWidthItem
 import com.biliscript.android.ui.theme.inputRadius
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
@@ -286,20 +288,36 @@ internal fun CompanionTabContent(
                 .imePadding()
                 .testTag("companion_tab_screen")
         ) {
-            val isWide = maxWidth >= 600.dp
-            if (isWide) {
-                val leftPaneWidth = ((maxWidth - BiliScriptSpacing.gutter * 2 - BiliScriptSpacing.group) * 0.44f)
-                    .coerceIn(260.dp, 380.dp)
-                Column(modifier = Modifier.fillMaxSize()) {
-                    HomeTitleHeader()
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = BiliScriptSpacing.gutter)
-                            .testTag("home_wide_layout"),
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
-                    ) {
+            val availableWidth = maxWidth
+            val isWide = availableWidth >= 600.dp
+            val gutter = if (isWide) 0.dp else BiliScriptTheme.pageGutter
+            val input: @Composable () -> Unit = {
+                HomeOmniBar(
+                    videoInput = videoInput,
+                    onVideoInputChange = onVideoInputChange,
+                    openingSource = openingSource,
+                    errorMessage = errorMessage,
+                    onSubmitInput = onSubmitInput,
+                    onPasteClipboard = onPasteClipboard
+                )
+            }
+            val openItem: (HistoryItem) -> Unit = { item ->
+                keyboard?.hide()
+                onOpenHistoryItem(item)
+            }
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (isWide) HomeTitleHeader()
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = if (isWide) BiliScriptSpacing.gutter else 0.dp)
+                        .testTag(if (isWide) "home_wide_layout" else "home_compact_layout"),
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
+                ) {
+                    if (isWide) {
+                        val leftPaneWidth = ((availableWidth - BiliScriptSpacing.gutter * 2 - BiliScriptSpacing.group) * 0.44f)
+                            .coerceIn(260.dp, 380.dp)
                         Column(
                             modifier = Modifier
                                 .width(leftPaneWidth)
@@ -308,115 +326,42 @@ internal fun CompanionTabContent(
                                 .padding(
                                     top = BiliScriptSpacing.related,
                                     bottom = bottomOverlayPadding + BiliScriptSpacing.section
-                                ),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
+                                )
                         ) {
-                            HomeOmniBar(
-                                videoInput = videoInput,
-                                onVideoInputChange = onVideoInputChange,
-                                openingSource = openingSource,
-                                errorMessage = errorMessage,
-                                onSubmitInput = onSubmitInput,
-                                onPasteClipboard = onPasteClipboard
-                            )
-                        }
-
-                        BiliLazyColumn(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .testTag("home_history_list"),
-                            contentPadding = PaddingValues(
-                                top = BiliScriptSpacing.detail,
-                                bottom = bottomOverlayPadding + BiliScriptSpacing.section
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-                        ) {
-                            if (showSectionHeader) {
-                                item(key = "history_header") {
-                                    HomeHistorySectionBar(
-                                        searchExpanded = showSearchBar,
-                                        onOpenSearch = { searchExpanded = true },
-                                        onCloseSearch = ::closeSearch,
-                                        isBookshelfView = isBookshelfView,
-                                        onToggleBookshelfView = { onToggleBookshelfView(!isBookshelfView) },
-                                        keyword = historyKeyword,
-                                        onKeywordChange = onHistoryKeywordChange
-                                    )
-                                }
-                            }
-
-                            if (history.isEmpty()) {
-                                item(key = "history_empty") {
-                                    HomeEmptyState(hasKeyword = historyKeyword.isNotBlank())
-                                }
-                            } else if (isBookshelfView) {
-                                items(
-                                    items = history.chunked(2),
-                                    key = { row -> row.joinToString("|") { it.clipKey } }
-                                ) { rowItems ->
-                                    BookshelfGridRow(
-                                        rowItems = rowItems,
-                                        onOpen = { item ->
-                                            keyboard?.hide()
-                                            onOpenHistoryItem(item)
-                                        },
-                                        onRequestDelete = { pendingDeleteItem = it }
-                                    )
-                                }
-                            } else {
-                                item(key = "history_grouped_list") {
-                                    GroupedHistoryListCard(
-                                        items = history,
-                                        onOpen = { item ->
-                                            keyboard?.hide()
-                                            onOpenHistoryItem(item)
-                                        },
-                                        onRequestDelete = { pendingDeleteItem = it }
-                                    )
-                                }
-                            }
+                            input()
                         }
                     }
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("home_compact_layout")
-                ) {
-                    BiliLazyColumn(
+
+                    BiliLazyVerticalGrid(
+                        minCellWidth = 140.dp,
+                        state = rememberLazyGridState(),
                         modifier = Modifier
-                            .fillMaxSize()
+                            .weight(1f)
+                            .fillMaxHeight()
                             .testTag("home_history_list"),
                         contentPadding = PaddingValues(
-                            start = BiliScriptTheme.pageGutter,
-                            end = BiliScriptTheme.pageGutter,
+                            start = gutter,
+                            end = gutter,
+                            top = if (isWide) BiliScriptSpacing.detail else 0.dp,
                             bottom = bottomOverlayPadding + BiliScriptSpacing.section
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
+                        )
                     ) {
-                        item(key = "home_header_and_omni") {
-                            Column(
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                HomeTitleHeader()
-                                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
-                                HomeOmniBar(
-                                    videoInput = videoInput,
-                                    onVideoInputChange = onVideoInputChange,
-                                    openingSource = openingSource,
-                                    errorMessage = errorMessage,
-                                    onSubmitInput = onSubmitInput,
-                                    onPasteClipboard = onPasteClipboard
-                                )
+                        if (!isWide) {
+                            fullWidthItem(key = "home_header_and_omni") {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    HomeTitleHeader()
+                                    Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+                                    input()
+                                }
                             }
                         }
 
                         if (showSectionHeader) {
-                            item(key = "history_header") {
+                            fullWidthItem(key = "history_header") {
                                 HomeHistorySectionBar(
-                                    modifier = Modifier.padding(top = BiliScriptSpacing.section - BiliScriptSpacing.item),
+                                    modifier = Modifier.padding(
+                                        top = if (isWide) 0.dp else BiliScriptSpacing.section - BiliScriptSpacing.item
+                                    ),
                                     searchExpanded = showSearchBar,
                                     onOpenSearch = { searchExpanded = true },
                                     onCloseSearch = ::closeSearch,
@@ -429,31 +374,22 @@ internal fun CompanionTabContent(
                         }
 
                         if (history.isEmpty()) {
-                            item(key = "history_empty") {
+                            fullWidthItem(key = "history_empty") {
                                 HomeEmptyState(hasKeyword = historyKeyword.isNotBlank())
                             }
                         } else if (isBookshelfView) {
-                            items(
-                                items = history.chunked(2),
-                                key = { row -> row.joinToString("|") { it.clipKey } }
-                            ) { rowItems ->
-                                BookshelfGridRow(
-                                    rowItems = rowItems,
-                                    onOpen = { item ->
-                                        keyboard?.hide()
-                                        onOpenHistoryItem(item)
-                                    },
-                                    onRequestDelete = { pendingDeleteItem = it }
+                            items(history, key = { it.clipKey }) { item ->
+                                BookshelfItemCell(
+                                    item = item,
+                                    onOpen = { openItem(item) },
+                                    onLongPress = { pendingDeleteItem = item }
                                 )
                             }
                         } else {
-                            item(key = "history_grouped_list") {
+                            fullWidthItem(key = "history_grouped_list") {
                                 GroupedHistoryListCard(
                                     items = history,
-                                    onOpen = { item ->
-                                        keyboard?.hide()
-                                        onOpenHistoryItem(item)
-                                    },
+                                    onOpen = openItem,
                                     onRequestDelete = { pendingDeleteItem = it }
                                 )
                             }
@@ -938,41 +874,16 @@ private fun HomeEmptyState(hasKeyword: Boolean) {
     }
 }
 
-@Composable
-private fun BookshelfGridRow(
-    rowItems: List<HistoryItem>,
-    onOpen: (HistoryItem) -> Unit,
-    onRequestDelete: (HistoryItem) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-    ) {
-        rowItems.forEach { item ->
-            BookshelfItemCell(
-                item = item,
-                onOpen = { onOpen(item) },
-                onLongPress = { onRequestDelete(item) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-        if (rowItems.size == 1) {
-            Spacer(modifier = Modifier.weight(1f))
-        }
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BookshelfItemCell(
     item: HistoryItem,
     onOpen: () -> Unit,
-    onLongPress: () -> Unit,
-    modifier: Modifier = Modifier
+    onLongPress: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     Column(
-        modifier = modifier
+        modifier = Modifier
             .clip(RoundedCornerShape(topStart = BiliScriptRadius.lg, topEnd = BiliScriptRadius.lg))
             .semantics {
                 customActions = listOf(

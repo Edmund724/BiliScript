@@ -14,6 +14,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyLayoutScrollScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyLayoutScrollScope as LazyGridScrollScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +49,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -101,6 +108,29 @@ internal fun BiliLazyColumn(
 }
 
 @Composable
+internal fun BiliLazyVerticalGrid(
+    minCellWidth: Dp,
+    state: LazyGridState,
+    modifier: Modifier,
+    contentPadding: PaddingValues,
+    content: LazyGridScope.() -> Unit
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minCellWidth),
+        modifier = modifier.biliScrollbar(state),
+        state = state,
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item),
+        content = content
+    )
+}
+
+internal fun LazyGridScope.fullWidthItem(key: String, content: @Composable () -> Unit) {
+    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+}
+
+@Composable
 internal fun Modifier.biliVerticalScroll(
     state: ScrollState = rememberScrollState(),
     compact: Boolean = false
@@ -133,7 +163,11 @@ private fun ScrollableState.thumb(track: Float, minimum: Float, compact: Boolean
 private suspend fun ScrollableState.dragThumb(positions: Channel<Float>) {
     val indicator = scrollIndicatorState ?: return
     scroll(MutatePriority.UserInput) {
-        val lazy = if (this@dragThumb is LazyListState) LazyLayoutScrollScope(this@dragThumb, this) else null
+        val lazy = when (val state = this@dragThumb) {
+            is LazyListState -> LazyLayoutScrollScope(state, this)
+            is LazyGridState -> LazyGridScrollScope(state, this)
+            else -> null
+        }
         for (fraction in positions) {
             val range = (indicator.contentSize - indicator.viewportSize).coerceAtLeast(0)
             // 懒列表按已测条目估算总高度，两端须按真实边界定位。

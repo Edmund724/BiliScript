@@ -22,9 +22,11 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.VideoPageItem
+import com.biliscript.android.ui.home.CompanionTabContent
 import com.biliscript.android.ui.markdown.CodeBlockView
 import com.biliscript.android.ui.markdown.MarkdownView
 import com.biliscript.android.ui.reader.MultiPagePickerDialog
@@ -69,6 +71,43 @@ class ScrollbarTest {
         }
         composeRule.onNodeWithTag("reader_multip_item_100").assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(null, selected) }
+    }
+
+    @Test
+    fun bookshelfMouseDragReachesIncompleteLastRowAndReturnsToSearch() {
+        val history = List(101) { HistoryItem(clipKey = it.toString(), title = "视频 $it") }
+        composeRule.setContent {
+            BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                CompanionTabContent(
+                    videoInput = "",
+                    onVideoInputChange = {},
+                    openingSource = null,
+                    errorMessage = null,
+                    onSubmitInput = {},
+                    onPasteClipboard = {},
+                    history = history,
+                    historyKeyword = "",
+                    onHistoryKeywordChange = {},
+                    onOpenHistoryItem = {},
+                    onDeleteHistory = {}
+                )
+            }
+        }
+        val list = composeRule.onNodeWithTag("home_history_list")
+        list.performMouseInput {
+            moveTo(Offset(right - 2.dp.toPx(), 10.dp.toPx()))
+            press()
+            moveTo(Offset(right - 2.dp.toPx(), bottom - 4.dp.toPx()))
+            release()
+        }
+        composeRule.onNodeWithTag("home_history_item_100").assertIsDisplayed()
+        list.performMouseInput {
+            moveTo(Offset(right - 2.dp.toPx(), bottom - 10.dp.toPx()))
+            press()
+            moveTo(Offset(right - 2.dp.toPx(), 4.dp.toPx()))
+            release()
+        }
+        composeRule.onNodeWithTag("home_history_search_toggle").assertIsDisplayed()
     }
 
     @Test
