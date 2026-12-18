@@ -43,8 +43,7 @@ internal data class ReaderRoute(
 
 @Serializable
 internal data class SettingsRoute(
-    val initialGroup: String = "",
-    val fromOnboarding: Boolean = false
+    val initialGroup: String = ""
 )
 
 @Serializable

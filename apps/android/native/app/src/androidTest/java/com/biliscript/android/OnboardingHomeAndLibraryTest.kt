@@ -20,7 +20,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -46,7 +45,6 @@ import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -64,6 +62,7 @@ class OnboardingHomeAndLibraryTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     private fun withIsolatedStore(
+        http: NativeHttp = NativeHttp(),
         createAuthManager: (BiliCredentialStore) -> BiliAuthManager = { BiliAuthManager(context, it) },
         block: (ReaderStore, UiBootstrapPrefs) -> Unit
     ) {
@@ -74,7 +73,7 @@ class OnboardingHomeAndLibraryTest {
             .edit()
             .clear()
             .commit()
-        val host = ReaderHost(context, NativeStorage(context, database))
+        val host = ReaderHost(context, NativeStorage(context, database), http)
         val store = ReaderStore(context, host, prefs, createAuthManager(BiliCredentialStore(host.storage)))
         try {
             block(store, prefs)
@@ -87,76 +86,6 @@ class OnboardingHomeAndLibraryTest {
                 load(null)
                 if (containsAlias(database)) deleteEntry(database)
             }
-        }
-    }
-
-    @Test
-    fun onboardingSavesRecommendedProviderAndCompletes() {
-        withIsolatedStore { store, prefs ->
-            composeRule.setContent {
-                val settings by store.settings.collectAsState()
-                BiliScriptTheme(
-                    mode = settings.readerTheme,
-                    palette = settings.readerPalette,
-                    fontSizeScale = settings.readerFontSizeScale
-                ) {
-                    AppNavHost(
-                        store = store,
-                        initialOnboarded = false,
-                        launchRequest = null,
-                        onLaunchRequestConsumed = {}
-                    )
-                }
-            }
-
-            composeRule.waitUntil(5_000) {
-                composeRule.onAllNodesWithText("推荐使用 DeepSeek", substring = true).fetchSemanticsNodes().isNotEmpty()
-            }
-            composeRule.onNodeWithTag("onboarding_open_ai_button").performScrollTo().performClick()
-            composeRule.waitUntil(5_000) {
-                composeRule.onAllNodesWithTag("provider_field_api_key").fetchSemanticsNodes().isNotEmpty()
-            }
-            composeRule.onNodeWithTag("provider_field_api_key").performScrollTo().performTextInput(UUID.randomUUID().toString())
-            composeRule.onNodeWithTag("provider_save_button").performClick()
-            composeRule.waitUntil(5_000) {
-                composeRule.onAllNodesWithTag("onboarding_finish_button").fetchSemanticsNodes().isNotEmpty()
-            }
-            composeRule.onNodeWithTag("onboarding_finish_button").performClick()
-            composeRule.waitUntil(10_000) {
-                store.settingsLoaded.value &&
-                    store.settings.value.onboarded &&
-                    composeRule.onAllNodesWithTag("home_screen").fetchSemanticsNodes().isNotEmpty()
-            }
-            composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
-
-            assertTrue(prefs.read().onboarded)
-            runBlocking {
-                val persisted = store.refreshSettings().getOrThrow()
-                assertTrue(persisted.onboarded)
-                assertEquals("deepseek", persisted.defaultModel)
-            }
-        }
-    }
-
-    @Test
-    fun onboardingCanReturnFromTransferWithoutCompleting() {
-        withIsolatedStore { store, prefs ->
-            composeRule.setContent {
-                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
-                    AppNavHost(
-                        store = store,
-                        initialOnboarded = false,
-                        launchRequest = null,
-                        onLaunchRequestConsumed = {}
-                    )
-                }
-            }
-
-            composeRule.onNodeWithTag("onboarding_open_transfer_button").performScrollTo().performClick()
-            composeRule.onNodeWithTag("settings_panel_transfer").assertIsDisplayed()
-            Espresso.pressBack()
-            composeRule.onNodeWithTag("onboarding_screen").assertIsDisplayed()
-            assertFalse(prefs.read().onboarded)
         }
     }
 
@@ -213,8 +142,8 @@ class OnboardingHomeAndLibraryTest {
     }
 
     @Test
-    fun onboardingSkipCompletesAndNavigatesToHome() {
-        withIsolatedStore { store, prefs ->
+    fun onboardingOpensHomeAndReadsAnonymousSubtitlesWithoutSetup() {
+        withIsolatedStore(http = NativeHttp(PublicVideoServer().client)) { store, prefs ->
             composeRule.setContent {
                 val settings by store.settings.collectAsState()
                 BiliScriptTheme(
@@ -230,7 +159,7 @@ class OnboardingHomeAndLibraryTest {
                 }
             }
 
-            composeRule.onNodeWithTag("onboarding_skip_button")
+            composeRule.onNodeWithText("开始使用")
                 .assertIsDisplayed()
                 .assertHeightIsAtLeast(44.dp)
                 .performClick()
@@ -242,6 +171,12 @@ class OnboardingHomeAndLibraryTest {
             }
             composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
             assertTrue(prefs.read().onboarded)
+            runBlocking {
+                assertTrue(store.refreshSettings().getOrThrow().onboarded)
+                assertEquals(VideoOpenMode.SHARE, store.videoOpening.value?.mode)
+                val video = store.readForShare("av46").getOrThrow()
+                assertEquals("匿名字幕", video.subtitleBody.single().content)
+            }
         }
     }
 

@@ -424,7 +424,7 @@ internal fun SettingsScreen(
                 derivedStateOf { activeScrollState.value > 0 }
             }
 
-            val backToOverview = !isWide && activeSection != null && !route.fromOnboarding
+            val backToOverview = !isWide && activeSection != null
             BackHandler(enabled = backToOverview) {
                 activeSectionWire = null
             }

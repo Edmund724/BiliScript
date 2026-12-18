@@ -54,7 +54,6 @@ import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.share.VideoHandoff
 import com.biliscript.android.ui.theme.avoidWindowFold
 import kotlinx.coroutines.launch
-import com.biliscript.android.ui.settings.PRESET_ROUTE_PREFIX
 import com.biliscript.android.ui.settings.ProviderEditorScreen
 import com.biliscript.android.ui.settings.SettingsScreen
 import kotlinx.coroutines.sync.Mutex
@@ -280,15 +279,6 @@ internal fun AppNavHost(
                     navController.navigate(HomeRoute) {
                         popUpTo<OnboardingRoute> { inclusive = true }
                         launchSingleTop = true
-                    }
-                },
-                onOpenSettings = { group ->
-                    if (group.startsWith(PRESET_ROUTE_PREFIX)) {
-                        navController.navigate(ProviderEditorRoute(family = "ai", providerId = group))
-                    } else {
-                        navController.navigate(SettingsRoute(initialGroup = group, fromOnboarding = true)) {
-                            launchSingleTop = true
-                        }
                     }
                 }
             )
