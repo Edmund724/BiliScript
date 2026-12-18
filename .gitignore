@@ -26,6 +26,10 @@ __pycache__/
 .agents/skills/*
 !.agents/skills/release
 !.agents/skills/android-testing
+!.agents/skills/adaptive
+!.agents/skills/edge-to-edge
+!.agents/skills/android-intent-security
+!.agents/skills/LICENSE.txt
 /.codex-attachments/
 .env
 .scratch/
