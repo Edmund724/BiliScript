@@ -1,0 +1,140 @@
+package com.biliscript.android
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
+import androidx.core.content.FileProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.model.ReaderPalette
+import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.navigation.AppNavHost
+import com.biliscript.android.ui.navigation.MainLaunchRequest
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.security.KeyStore
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class ChatRecreationTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val database = "recreate-${UUID.randomUUID()}.db"
+    private lateinit var host: ReaderHost
+    private lateinit var store: ReaderStore
+
+    @Before
+    fun createStore() {
+        val isolated = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int) = context.getSharedPreferences(database, mode)
+        }
+        host = ReaderHost(context, NativeStorage(context, database), NativeHttp(PublicVideoServer().client))
+        store = ReaderStore(context, host, UiBootstrapPrefs(isolated))
+        runBlocking { store.refreshSettings().getOrThrow() }
+    }
+
+    @After
+    fun closeStore() {
+        compose.activityRule.scenario.close()
+        store.close()
+        runBlocking { host.close() }
+        context.deleteSharedPreferences(database)
+        context.deleteDatabase(database)
+        KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            deleteEntry(database)
+        }
+    }
+
+    private fun display(request: MainLaunchRequest? = null) {
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = request, onLaunchRequestConsumed = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun attachDocument() {
+        val directory = File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = File(directory, "$database.txt").apply { writeText("未发送的文件内容") }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val picker = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != Intent.ACTION_OPEN_DOCUMENT) return null
+                return Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(uri))
+            }
+        }
+        instrumentation.addMonitor(picker)
+        try {
+            compose.onNodeWithTag("chat_tools_button").performClick()
+            compose.onNodeWithTag("chat_attach_file_button").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("chat_composer_files").fetchSemanticsNodes().isNotEmpty()
+            }
+        } finally {
+            instrumentation.removeMonitor(picker)
+            file.delete()
+        }
+    }
+
+    @Test
+    fun generalDraftAndAttachmentSurviveRecreation() {
+        display()
+        compose.onNodeWithTag("main_tab_chat").performClick()
+        attachDocument()
+        compose.onNodeWithTag("reader_chat_input").performTextInput("草稿")
+        compose.activityRule.scenario.recreate()
+        display()
+        compose.onNodeWithTag("reader_chat_input").assertTextContains("草稿")
+        compose.onNodeWithText("$database.txt").assertExists()
+    }
+
+    @Test
+    fun videoDraftAndSubtitleQuerySurviveRecreationAndClearing() {
+        val snapshot = runBlocking { store.openVideo("av42").getOrThrow() }
+        val video = MainLaunchRequest(
+            requestId = 1L,
+            input = snapshot.clip.url,
+            clipKey = snapshot.clipKey,
+            skipAutoOverview = true
+        )
+        display(video)
+        compose.onNodeWithTag("reader_chat_input").performTextInput("视频草稿")
+        compose.onNodeWithText("字幕").performClick()
+        compose.onNodeWithTag("reader_subtitle_search").performTextInput("公开")
+        compose.activityRule.scenario.recreate()
+        display(video)
+        compose.onNodeWithTag("reader_chat_input").assertTextContains("视频草稿").performTextClearance()
+        compose.onNodeWithText("字幕").performClick()
+        compose.onNodeWithTag("reader_subtitle_search").assertTextContains("公开")
+        compose.activityRule.scenario.recreate()
+        display(video)
+        compose.onNodeWithTag("reader_chat_input").assertTextContains("")
+    }
+}
