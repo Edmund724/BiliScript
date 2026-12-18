@@ -10,7 +10,7 @@ DESCRIPTION = "用户提供 BV 号、av 号或 B 站普通投稿链接，要求�
 MANIFEST = {
     "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
     "name": "biliscript",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "按 BV 号、av 号或视频链接读取 B 站公开字幕，提供带时间戳的摘要和问答。",
     "author": {"name": "Edmund724"},
     "repository": "https://github.com/Edmund724/BiliScript",
@@ -20,7 +20,7 @@ MANIFEST = {
             "interface": {
                 "displayName": "BiliScript",
                 "shortDescription": "免登录读取 B 站公开字幕",
-                "longDescription": "用 BV 号、av 号或视频链接提取公开字幕，按时间点总结和问答。支持指定分 P 和字幕语言。需要客户端能访问 B 站接口和字幕文件。",
+                "longDescription": "用 BV 号、av 号或视频链接提取公开字幕，按时间点总结和问答。支持指定分 P 和字幕语言。读取结果取决于当前环境能否访问 B 站接口和字幕文件。访问受限时可上传字幕文件继续。",
                 "developerName": "Edmund724",
                 "category": "Education & Research",
                 "logo": f"./{ICON}",
