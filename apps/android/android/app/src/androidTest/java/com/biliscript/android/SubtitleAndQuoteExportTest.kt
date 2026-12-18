@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -29,7 +28,6 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpSize
@@ -43,8 +41,6 @@ import com.biliscript.android.export.QuoteCardRenderer
 import com.biliscript.android.export.QuoteCardSpec
 import com.biliscript.android.export.SubtitleExportFormat
 import com.biliscript.android.export.SubtitleExporter
-import com.biliscript.android.model.ActiveTaskItem
-import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.ReaderPalette
@@ -60,7 +56,6 @@ import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
-import com.biliscript.android.ui.reader.READER_TAB_NOTES
 import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
@@ -78,7 +73,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.Call
 import okhttp3.EventListener
-import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -664,14 +658,7 @@ class SubtitleAndQuoteExportTest {
             runBlocking {
                 host.configureAi()
                 host.configureAsr()
-                host.dispatch(
-                    "saveSettings",
-                    JSONArray().put(
-                        JSONObject()
-                            .put("asrAutoFallback", "manual")
-                            .put("autoGenerateOverview", false)
-                    )
-                )
+                store.updateSettings(JSONObject().put("autoGenerateOverview", true)).getOrThrow()
                 store.refreshSettings().getOrThrow()
                 val opened = store.openVideo("BV1mAam6tEL8").getOrThrow()
                 assertEquals(clipKey, opened.clipKey)
@@ -685,7 +672,7 @@ class SubtitleAndQuoteExportTest {
                             route = ReaderRoute(
                                 input = "BV1mAam6tEL8",
                                 clipKey = clipKey,
-                                initialTab = READER_TAB_SUBTITLES
+                                initialTab = READER_TAB_CHAT
                             ),
                             store = store,
                             onBack = {},
@@ -710,10 +697,9 @@ class SubtitleAndQuoteExportTest {
                     }
                 }
                 thread.start()
-                val deadline = System.currentTimeMillis() + 10_000L
-                while (!done.get() && System.currentTimeMillis() < deadline) {
-                    composeRule.mainClock.advanceTimeBy(50L)
-                    Thread.sleep(20L)
+                composeRule.waitUntil(10_000L) {
+                    composeRule.mainClock.advanceTimeByFrame()
+                    done.get()
                 }
                 thread.join(2_000L)
                 publishError.get()?.let { throw it }
@@ -721,13 +707,21 @@ class SubtitleAndQuoteExportTest {
                 composeRule.mainClock.advanceTimeBy(100L)
             }
 
-            // Start real ASR from production ReaderWorkspaceScreen -> SubtitlePanel
+            composeRule.waitUntil(10_000L) {
+                runCatching {
+                    composeRule.onNodeWithTag("reader_overview_generate").assertIsDisplayed()
+                    true
+                }.getOrDefault(false)
+            }
+            assertEquals(0, uploadAttempt.get())
+            composeRule.onNodeWithText("字幕").performClick()
             composeRule.waitUntil(10_000L) {
                 runCatching {
                     composeRule.onNodeWithTag("subtitle_asr_start_button").assertIsDisplayed()
                     true
                 }.getOrDefault(false)
             }
+            assertEquals(0, uploadAttempt.get())
             // Indeterminate LinearProgressIndicator runs an infinite animation until first fraction arrives;
             // pause autoAdvance across the click and pump frames while publishing so SharedFlow drains cleanly.
             composeRule.mainClock.autoAdvance = false
@@ -839,8 +833,7 @@ class SubtitleAndQuoteExportTest {
             composeRule.onNodeWithTag("subtitle_asr_error_banner").assertDoesNotExist()
             composeRule.onNodeWithText("旧请求延迟失败").assertDoesNotExist()
 
-            // Overview tab still preserves overviewError isolated from ASR retry
-            composeRule.onNodeWithText("概览").performClick()
+            composeRule.onNodeWithText("对话").performClick()
             composeRule.waitUntil(5_000L) {
                 runCatching {
                     composeRule.onNodeWithTag("reader_overview_error").assertIsDisplayed()
@@ -867,7 +860,6 @@ class SubtitleAndQuoteExportTest {
         var savedHighlights by mutableStateOf<List<HighlightItem>>(emptyList())
         var handedOffQuote by mutableStateOf<SubtitleQuoteDraft?>(null)
         var activeTab by mutableStateOf(READER_TAB_SUBTITLES)
-        var chatFocusNonce by mutableIntStateOf(0)
 
         val snapshot = ReaderSnapshotModel(
             clipKey = clip.clipKey,
@@ -897,7 +889,6 @@ class SubtitleAndQuoteExportTest {
                             onOpenNotes = {},
                             onOpenSettings = {},
                             applySystemInsets = false,
-                            chatFocusNonce = chatFocusNonce,
                             subtitlesContent = {
                                 SubtitlePanel(
                                     clip = clip,
@@ -918,13 +909,11 @@ class SubtitleAndQuoteExportTest {
                                     onSaveHighlights = { savedHighlights = it },
                                     onQuoteToChat = { draft ->
                                         handedOffQuote = draft
-                                        chatFocusNonce += 1
                                         activeTab = READER_TAB_CHAT
                                     },
                                     onCopyText = { copiedPayloads += it }
                                 )
                             },
-                            overviewContent = {},
                             chatContent = {
                                 ChatPanel(
                                     input = ChatPanelInput(
@@ -940,18 +929,16 @@ class SubtitleAndQuoteExportTest {
                                         }
                                     )
                                 )
-                            },
-                            notesContent = {}
+                            }
                         )
                     }
                 }
             }
         }
 
-        // Switch right pane to Notes first so we verify Quote handoff switches right pane back to Chat
-        composeRule.onNodeWithText("笔记").performClick()
-        composeRule.waitForIdle()
-        assertEquals(READER_TAB_NOTES, activeTab)
+        composeRule.onNodeWithTag("reader_subtitles_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_chat_messages").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_chat_quote_banner").assertDoesNotExist()
 
         // Left timestamp pill >= 44dp x 44dp jumps directly without opening selection capsule
         composeRule.onNodeWithTag("subtitle_cue_timestamp_1")
@@ -1015,6 +1002,7 @@ class SubtitleAndQuoteExportTest {
         // Quote to AI hands off SubtitleQuoteDraft and reveals quote banner in right-pane Chat
         composeRule.onNodeWithTag("subtitle_action_ask_ai").performClick()
         composeRule.waitForIdle()
+        assertEquals(READER_TAB_CHAT, activeTab)
         assertNotNull(handedOffQuote)
         assertEquals(12.25, handedOffQuote!!.startSec, 0.001)
         assertEquals(132.4, handedOffQuote!!.endSec, 0.001)
