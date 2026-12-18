@@ -1353,10 +1353,10 @@ export function initCustomSelect(
   });
 
   dropdown.addEventListener("click", (e) => {
-    if (trigger.disabled) return;
     const option = isElementNode(e.target) ? e.target.closest<HTMLElement>(".custom-select-option") : null;
     if (!option) return;
     e.stopPropagation();
+    if (trigger.disabled) return;
     chooseOption(option);
   });
 }

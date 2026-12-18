@@ -190,6 +190,9 @@ function startNativeSecondaryLoad(target: SecondaryTarget, forceRefresh: boolean
       logWarn("[BILISCRIPT] failed to load secondary subtitle", failure);
     } finally {
       inFlightLoads.delete(token);
+      if (!isSecondarySubtitleLoadInFlight()) {
+        notifyReaderPresenter({ kind: "rerender" });
+      }
     }
     return { error };
   })();

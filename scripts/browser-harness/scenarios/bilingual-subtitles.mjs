@@ -27,6 +27,7 @@ const FIXTURE_URL_RE = /walkthrough-fixture\/([A-Za-z0-9-]+)\.json/;
 const SAMPLE = { bvid: "BV1mAam6tEL8", url: "https://www.bilibili.com/video/BV1mAam6tEL8/" };
 const SINGLE = { bvid: "BV1FyHn6JE86", url: "https://www.bilibili.com/video/BV1FyHn6JE86/" };
 const SECONDARY_TARGET_LANG = "ja";
+const EXPLAIN_BASE_URL = "https://api.bilibili.com/walkthrough-fixture/v1";
 const VIEWPORT = DEFAULT_VIEWPORT;
 const headed = process.argv.includes("--headed");
 const fixtureOnly = process.argv.includes("--fixture-only");
@@ -40,8 +41,8 @@ const SCENARIOS = [
   { id: "S6", slug: "06-bilingual-off-single-track", title: "关闭双语：列表回单轨；副轨槽不被清（再打开不闪加载）" },
   { id: "S7", slug: "07-bilingual-reopened", title: "再打开双语：不重新抓副轨、不闪「译文加载中…」" },
   { id: "S7b", slug: "07b-picker-scroll", title: "弹层滚动：两列各自滚；选完副语言两处滚动位置都不动" },
-  { id: "S8", slug: "08-video-change-single-track", title: "换视频：全局偏好保留、新视频缺该语言轨时静默退回单轨 + 开关禁用" },
-  { id: "S9", slug: "09-explain-quote-main-only", title: "解释卡：引用句只含主行（readMainLineText）" },
+  { id: "S8", slug: "08-video-change-single-track", title: "换到单轨视频：保留副轨偏好，提供异语种翻译选项" },
+  { id: "S9", slug: "09-explain-bilingual-quote", title: "选中译文：解释卡显示选区，追问保留双语上下文" },
   { id: "S10", slug: "10-collision-and-recover", title: "主副同轨：页脚说明行不顶掉语言列表（点错改得回来）；自动装载不把主轨抓成副轨" }
 ];
 
@@ -129,7 +130,8 @@ const JS = {
       dropdownRect: rect(dropdown),
       dropdownStyle: dropdown ? { position: getComputedStyle(dropdown).position, maxWidth: getComputedStyle(dropdown).maxWidth, display: getComputedStyle(dropdown).display, boxSizing: getComputedStyle(dropdown).boxSizing } : null,
       subDropdownDisplay: subDropdown ? getComputedStyle(subDropdown).display : null,
-      subDropdownHiddenAttr: subDropdown ? subDropdown.getAttribute('hidden') : null,
+      subDropdownInline: subDropdown?.dataset.inline === 'true' && !subDropdown.hidden,
+      subDisabled: subSel?.disabled,
       scrollArea: scrollArea ? { rect: rect(scrollArea), scrollHeight: scrollArea.scrollHeight, clientHeight: scrollArea.clientHeight, overflowing: scrollArea.scrollHeight > scrollArea.clientHeight + 1, scrollTop: scrollArea.scrollTop, isMainCol: !!(mainColEl && scrollArea === mainColEl) } : null,
       scrollRegions: (() => {
         const info = (el) => {
@@ -226,6 +228,7 @@ const JS = {
       subtextSample: subInfo.slice(0, 6),
       itemHeights,
       textHeights,
+      detailGap: first ? parseFloat(getComputedStyle(first).getPropertyValue('--bs-gap-detail')) : null,
       hasAnySubtext: !!first && !!sub(first)
     };
   })()`,
@@ -551,6 +554,9 @@ function fixturePatchExpression() {
       g.fetch = async (input, init) => {
         const st = g.__biliHarness;
         const url = typeof input === 'string' ? input : ((input && input.url) || String(input));
+        if (url === '${EXPLAIN_BASE_URL}/chat/completions') {
+          return Response.json({ choices: [{ message: { role: 'assistant', content: '双语字幕选区解释。' }, finish_reason: 'stop' }] });
+        }
         if (/x\\/player\\/(?:wbi\\/)?v2/.test(url)) {
           const bvid = (url.match(/bvid=([A-Za-z0-9]+)/) || [])[1] || '';
           st.hits.push({ url, kind: 'bundle', bvid, t: Date.now() });
@@ -798,6 +804,60 @@ function checkSubColumnHittable(id, picker) {
   );
 }
 
+async function checkNoteBadge(id, screenshotName) {
+  const item = `document.querySelector('#biliscript-reading-subtitle .biliscript-reading-item')`;
+  const badge = `${item}.querySelector('[data-subtitle-action="remove-highlight"]')`;
+  const before = await pageCdp.evaluate(`(() => {
+    const row = ${item};
+    const range = document.createRange();
+    range.selectNodeContents(row.querySelector('.biliscript-reading-text').firstChild);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    return row.offsetHeight;
+  })()`);
+  const highlight = `document.querySelector('#biliscript-reading-explain-pop:not([hidden]) [data-selection-action="highlight"]')`;
+  await waitFor("划词工具栏可见", () => pageCdp.evaluate(`!!${highlight}?.offsetWidth`));
+  await mustClick(pageCdp, `${id}.highlight-hittable`, "高亮存笔记", highlight);
+  await waitFor("笔记标识出现", () => pageCdp.evaluate(`!!${badge}?.offsetWidth`));
+  const metrics = await pageCdp.evaluate(`(async () => {
+    const row = ${item};
+    const note = ${badge};
+    await Promise.all(note.getAnimations().map(a => a.finished));
+    const time = row.querySelector('.biliscript-reading-time');
+    const text = row.querySelector('.biliscript-reading-text');
+    const measure = () => {
+      const b = note.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      const t = time.getBoundingClientRect();
+      const line = text.getBoundingClientRect();
+      const separate = el => {
+        const a = el.getBoundingClientRect();
+        return b.bottom <= a.top || b.top >= a.bottom || b.right <= a.left || b.left >= a.right;
+      };
+      const fits = b.left >= r.left && b.right <= r.right && b.top >= r.top && b.bottom <= r.bottom && separate(time) && separate(text);
+      const centerX = rect => rect.left + rect.width / 2;
+      const centerY = rect => rect.top + rect.height / 2;
+      const offset = row.querySelector('.biliscript-reading-subtext')
+        ? Math.abs(centerX(b) - centerX(t))
+        : Math.max(Math.abs(centerY(b) - centerY(line)), Math.abs(centerY(t) - centerY(line)));
+      return { fits, offset, height: row.offsetHeight };
+    };
+    const normal = measure();
+    const original = time.textContent;
+    time.textContent = '1:23:45';
+    const longClock = measure();
+    time.textContent = original;
+    return { normal, longClock };
+  })()`);
+  const { normal, longClock } = metrics;
+  check(`${id}.note-badge-fits`, normal.fits && longClock.fits && normal.height === before && longClock.height === before, { before, ...metrics });
+  check(`${id}.note-badge-aligned`, normal.offset <= 0.5 && longClock.offset <= 0.5, metrics);
+  await shot(screenshotName, "高亮存笔记后，标识与时间和正文互不遮挡");
+  await mustClick(pageCdp, `${id}.remove-note-hittable`, "取消笔记高亮", badge);
+  await waitFor("取消笔记高亮", () => pageCdp.evaluate(`!${badge} && !${item}.classList.contains('is-note-highlighted')`));
+}
+
 async function main() {
   evidence.meta.dist = DEFAULT_DIST;
   const fixtureOk = selfCheckFixture();
@@ -916,7 +976,8 @@ async function main() {
   }
   evidence.phase1.workerNetLog = swNetLog.slice(0, 120);
 
-  log("PHASE 2：重新导航 + fixture 补丁（只换两个网络应答，其余走真实渲染路径）");
+  log("PHASE 2：使用原始断句，核对字幕样本和搜索期望");
+  await worker.evaluate(`chrome.storage.sync.set({ subtitleSegmentationStrategy: "off" })`);
   await pageCdp.send("Page.navigate", { url: SAMPLE.url });
   await waitFor("PHASE 2：扩展按钮注入", async () => pageCdp.evaluate(`!!document.getElementById('biliscript-script-button')`), { timeoutMs: 30000, intervalMs: 300 });
   fixturePatchEnabled = true;
@@ -927,7 +988,7 @@ async function main() {
   await waitFor("fixture 字幕上屏", async () => pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length > 0`), { timeoutMs: 45000, intervalMs: 400 });
   await pausePageMedia();
   evidence.matrix.usesFixture = true;
-  evidence.matrix.note = "S1–S10 的读数全部建立在 fixture 的两个网络应答上（真实扩展代码 + 真实渲染路径）";
+  evidence.matrix.note = "保留样本原始断句，替换轨道、字幕正文及 S9 的解释接口响应。";
   evidence.matrix.tracksReady = await pageCdp.evaluate(`(() => {
     const main = document.getElementById('biliscript-reading-subtitle-select');
     return { main: main ? [...main.options].map(o => o.value).filter(Boolean).length : 0, items: document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length };
@@ -948,6 +1009,7 @@ async function main() {
       checkEquals("S1.item-count", s1.listBilingualOff.itemCount, 197);
       checkEquals("S1.first-item-seconds-unchanged", s1.listBilingualOff.firstItemSeconds, "0.18");
       checkEquals("S1.first-item-index-unchanged", s1.listBilingualOff.firstItemIndex, "0");
+      await checkNoteBadge("S1", "01a-single-note");
       s1.searchMainOnlyOff = await assertSearch("S1", "off-zh", "中文第1段");
       s1.searchBothOff = await assertSearch("S1", "off-zh", "AI");
       s1.searchSecondaryOnlyOff = await assertSearch("S1", "off-zh", "hallucination");
@@ -1030,8 +1092,8 @@ async function main() {
         }));
         check(
           "S2.sub-dropdown-display-block",
-          s2.cssProbe.computedDisplay?.[0]?.value === "block" && s2.pickerBilingualOn.subDropdownHiddenAttr !== null,
-          { computedDisplay: s2.cssProbe.computedDisplay, hiddenAttr: s2.pickerBilingualOn.subDropdownHiddenAttr, rules: s2.cssProbe.ruleSheets }
+          s2.cssProbe.computedDisplay?.[0]?.value === "block" && s2.pickerBilingualOn.subDropdownInline,
+          { computedDisplay: s2.cssProbe.computedDisplay, inline: s2.pickerBilingualOn.subDropdownInline, rules: s2.cssProbe.ruleSheets }
         );
       } catch (error) {
         s2.cssProbe = { error: error.message };
@@ -1041,11 +1103,14 @@ async function main() {
       s2.listBilingualOn = await pageCdp.evaluate(JS.list);
       checkEquals("S2.subtext-node-count", s2.listBilingualOn.subtextNodeCount, 197);
       checkEquals("S2.subtext-all-ready", s2.listBilingualOn.subtextStates.ready ?? 0, 197);
-      check("S2.dual-row-metrics", s2.listBilingualOn.itemHeights?.[0] === 63 && s2.listBilingualOn.textHeights?.[0] === 43, {
-        itemHeight: s2.listBilingualOn.itemHeights?.[0],
-        textHeight: s2.listBilingualOn.textHeights?.[0]
-      });
       const sub0 = s2.listBilingualOn.subtextSample?.[0];
+      const single = evidence.scenarios.S1.listBilingualOff;
+      const itemGrowth = s2.listBilingualOn.itemHeights[0] - single.itemHeights[0];
+      const textGrowth = s2.listBilingualOn.textHeights[0] - single.textHeights[0];
+      const expectedGrowth = s2.listBilingualOn.detailGap + 18;
+      check("S2.dual-row-metrics", sub0?.h === 18 && itemGrowth === expectedGrowth && textGrowth === expectedGrowth, {
+        itemGrowth, textGrowth, expectedGrowth, subHeight: sub0?.h
+      });
       check("S2.subtext-style-wraps-not-truncates", sub0?.fontSize === "12px" && sub0?.lineHeight === "18px" && sub0?.whiteSpace === "normal" && (sub0?.textOverflow === "clip" || !sub0?.textOverflow), sub0);
       s2.mergedGroups = await pageCdp.evaluate(JS.mergedGroups);
       checkEquals("S2.merged-adjacent-pairs", s2.mergedGroups.duplicateSubtextPairCountRendered, 9);
@@ -1057,6 +1122,7 @@ async function main() {
       await closePicker();
       s2.listScreenshotState = await pageCdp.evaluate(JS.list);
       await shot("03-bilingual-on-dual-list", "双语开：字幕列表两行渲染（主行 + 译行）");
+      await checkNoteBadge("S2", "03a-bilingual-note");
       s2.swHitsAfterSwitchOn = await swHits();
       record("S2", { title: scenarioTitle("S2"), ...s2, note: "双语开：双行渲染 + 合并段 + 双轨搜索" });
       log(`S2 完成：副行=${s2.listBilingualOn.subtextNodeCount}（ready=${s2.listBilingualOn.subtextStates.ready || 0}），合并相邻对=${s2.mergedGroups.duplicateSubtextPairCountRendered}`);
@@ -1147,6 +1213,11 @@ async function main() {
       await pageCdp.evaluate(JS.clearSearch);
       await sleep(200);
       await shot("05-secondary-switch-loading", "换副轨（日本語）在飞：副列禁用 + 每行副行占位「译文加载中…」");
+      await clickOptionRow(pageCdp, "S4.disabled-option-hittable", "加载中的副列 Español", "sub", `r.dataset.value.endsWith('-es.json')`);
+      const locked = await pageCdp.evaluate(JS.picker);
+      check("S4.disabled-click-keeps-main-picker-open", locked.dropdownHidden === false && locked.trigger?.ariaBusy === "false" && locked.subDisabled, {
+        dropdownHidden: locked.dropdownHidden, trigger: locked.trigger, subDisabled: locked.subDisabled
+      });
       s4.gateLogInFlight = await swGateLog();
       s4.gateReleased = await releaseGate(`${SAMPLE.bvid}-${SECONDARY_TARGET_LANG}`);
       check("S4.gate-released", (s4.gateReleased?.released ?? 0) >= 1, s4.gateReleased);
@@ -1336,81 +1407,79 @@ async function main() {
       await closePicker();
       await clearHits();
       await pageCdp.evaluate(`(() => { history.pushState({}, '', ${JSON.stringify(SINGLE.url)}); return location.href; })()`);
-      await sleep(500);
       s8.urlAfterPushState = await pageCdp.evaluate(`location.href`);
+      const singleTrackReady = () => pageCdp.evaluate(`(() => {
+        const item = document.querySelector('#biliscript-reading-subtitle .biliscript-reading-item');
+        const view = document.getElementById('biliscript-reading-view');
+        const trigger = ${SEL.pickerTrigger};
+        if (!item?.textContent.includes('单轨中文第1段') || !trigger || trigger.disabled || trigger.getAttribute('aria-busy') !== 'false') return false;
+        if (view.getAnimations().some(a => a.playState === 'running')) return false;
+        const rect = trigger.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && trigger.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      })()`);
       let navOk = false;
       try {
-        await waitFor("换视频后重抓（单轨）", async () =>
-          pageCdp.evaluate(`(() => {
-            const list = document.getElementById('biliscript-reading-subtitle');
-            const trigger = document.querySelector('.biliscript-reading-track-picker .custom-select-trigger');
-            const notBusy = trigger ? trigger.getAttribute('aria-busy') !== 'true' : false;
-            const hasSingle = /单轨中文第1段/.test(list ? list.textContent : '');
-            return notBusy && hasSingle;
-          })()`), { timeoutMs: 6000, intervalMs: 300 });
+        await waitFor("换视频后单轨字幕和选轨按钮可用", singleTrackReady, { timeoutMs: 6000, intervalMs: 300 });
         navOk = true;
       } catch {
         navOk = false;
       }
       if (!navOk) {
-        log("SPA 换视频未在 6s 内重抓到单轨 fixture ⇒ 回退为整页导航（已记录）");
+        log("SPA 换视频后单轨阅读器未就绪，整页导航到单轨视频");
         await pageCdp.send("Page.navigate", { url: SINGLE.url });
         await installFixturePatch();
         await enterReadingMode("s8-full-navigation");
+        await pausePageMedia();
+        await waitFor("单轨视频字幕和选轨按钮可用", singleTrackReady, { timeoutMs: 45000, intervalMs: 400 });
       }
-      await waitFor("单轨视频字幕上屏", async () => pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length > 0`), { timeoutMs: 45000, intervalMs: 400 });
-      await pausePageMedia();
-      await sleep(800);
       s8.navMode = navOk ? "spa-pushState" : "full-navigation";
       s8.listSingleTrackVideo = await pageCdp.evaluate(JS.list);
       checkEquals("S8.single-track-items", s8.listSingleTrackVideo.itemCount, 120);
       checkEquals("S8.single-track-no-secondary-lines", s8.listSingleTrackVideo.subtextNodeCount, 0);
       s8.storageSingleTrackVideo = await storageProbe();
-      check("S8.pref-survives-video-change", s8.storageSingleTrackVideo?.sync?.bilingualSubtitles === true && typeof s8.storageSingleTrackVideo?.sync?.secondarySubtitleLang === "string", {
+      check("S8.pref-survives-video-change", s8.storageSingleTrackVideo?.sync?.bilingualSubtitles === true && s8.storageSingleTrackVideo?.sync?.secondarySubtitleLang === "ai-ja", {
         bilingual: s8.storageSingleTrackVideo?.sync?.bilingualSubtitles,
         lang: s8.storageSingleTrackVideo?.sync?.secondarySubtitleLang
       });
       await openPicker();
       s8.pickerSingleTrackVideo = await pageCdp.evaluate(JS.picker);
-      check("S8.switch-disabled-on-single-track", s8.pickerSingleTrackVideo.switch?.disabled === true && s8.pickerSingleTrackVideo.switch?.ariaChecked === "true", s8.pickerSingleTrackVideo.switch);
-      check("S8.single-track-hint-visible", s8.pickerSingleTrackVideo.hint?.hidden === false && s8.pickerSingleTrackVideo.hint?.text?.includes("只有一条字幕轨"), s8.pickerSingleTrackVideo.hint);
-      await shot("09-video-change-single-track", "换视频后（单轨视频）：开关禁用 + 列表静默退回单轨");
+      const { switch: toggle, hint, cols, mainOptions, subOptions } = s8.pickerSingleTrackVideo;
+      const translation = cols.find((col) => col.col === "sub");
+      check("S8.switch-enabled-on-single-track", toggle?.disabled === false && toggle.ariaChecked === "true" && toggle.rect.w > 0 && toggle.rect.h > 0, toggle);
+      check("S8.single-track-translation-options",
+        mainOptions?.length === 1 && mainOptions[0].lang === "ai-zh" && hint?.hidden === true &&
+        translation?.head === "译文" && translation.visibleRows > 0 &&
+        subOptions.some((o) => o.selected && o.value === "en") && subOptions.every((o) => o.value !== "zh"),
+        { translation, targets: subOptions.map((o) => o.value), selected: subOptions.find((o) => o.selected) });
+      await shot("09-video-change-single-track", "单轨视频可选择译文语言，排除中文源语言");
       await closePicker();
       s8.swHits = await swHits();
-      record("S8", { title: scenarioTitle("S8"), ...s8, note: "换视频：全局偏好保留、新视频缺轨时静默单轨 + 开关禁用" });
+      record("S8", { title: scenarioTitle("S8"), ...s8, note: "换视频保留副轨偏好，单轨可选译文语言" });
       log(`S8 完成：navMode=${s8.navMode}，开关禁用=${s8.pickerSingleTrackVideo.switch?.disabled}，副行节点=${s8.listSingleTrackVideo.subtextNodeCount}`);
     }
 
     {
       const s9 = {};
+      await worker.evaluate(`chrome.storage.sync.set({
+        autoGenerateOverview: false, webSearchEnabled: false,
+        aiProviders: [{
+          id: "bilingual", presetId: "custom", name: "字幕解释测试", protocol: "openai",
+          baseUrl: "${EXPLAIN_BASE_URL}", models: ["fixture"], requiresKey: false, enabled: true
+        }],
+        defaultModel: "bilingual", defaultAiModel: "bilingual::fixture"
+      })`);
       await pageCdp.send("Page.navigate", { url: SAMPLE.url });
       await enterReadingMode("s9");
       await installFixturePatch();
       await waitFor("回样本视频字幕上屏", async () => pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length > 0`), { timeoutMs: 45000, intervalMs: 300 });
       await pausePageMedia();
       s9.storageAfterReturn = await storageProbe();
-      try {
-        await waitSubtextState("ready", 15000);
-        s9.dualReadyWithoutUserAction = true;
-      } catch (error) {
-        s9.subtextWaitError = error.message;
-        s9.dualReadyWithoutUserAction = false;
-        await openPicker();
-        s9.switchStateAtS9 = await pageCdp.evaluate(`(() => { const s = document.querySelector('.biliscript-bilingual-switch'); return s ? { disabled: s.disabled, ariaChecked: s.getAttribute('aria-checked') } : null; })()`);
-        await toggleBilingual("S9.toggle-hittable");
-        try {
-          await waitSubtextState("ready", 15000);
-          s9.dualReadyAfterManualToggle = true;
-        } catch (error2) {
-          s9.dualReadyAfterManualToggle = false;
-          s9.subtextWaitErrorAfterToggle = error2.message;
-        }
-      }
-      check("S9.dual-state-ready", s9.dualReadyWithoutUserAction === true || s9.dualReadyAfterManualToggle === true, {
-        dualReadyWithoutUserAction: s9.dualReadyWithoutUserAction,
-        dualReadyAfterManualToggle: s9.dualReadyAfterManualToggle
-      });
+      await waitSubtextState("ready", 15000);
       s9.preState = await pageCdp.evaluate(JS.list);
+      checkEquals("S9.dual-state-ready", s9.preState.subtextStates.ready, META.zhSegments);
+      const restored = await pageCdp.evaluate(JS.picker);
+      check("S9.autoload-reenables-secondary", restored.subDisabled === false &&
+        restored.subOptions.some((o) => o.selected && o.lang === "ai-ja"), { disabled: restored.subDisabled, selected: restored.subOptions.find((o) => o.selected) });
       const selectSubLine = () => pageCdp.evaluate(`(() => {
         const sub = document.querySelector('#biliscript-reading-subtitle .biliscript-reading-item .biliscript-reading-subtext[data-state="ready"]');
         if (!sub) return { error: 'no-ready-subtext' };
@@ -1440,9 +1509,9 @@ async function main() {
       await shot("10-explain-pop", "在副行文字上选中：选区「解释」浮层出现");
       s9.selectionBeforeClick = await selectSubLine();
       await sleep(400);
-      s9.cardOpen = await mustClick(pageCdp, "S9.explain-pop-button-hittable", "解释浮层按钮", `document.querySelector('#biliscript-reading-explain-pop button')`);
+      s9.cardOpen = await mustClick(pageCdp, "S9.explain-pop-button-hittable", "AI 解释", `document.querySelector('#biliscript-reading-explain-pop [data-selection-action="explain"]')`);
       try {
-        await waitFor("解释卡片打开", async () => pageCdp.evaluate(`(() => { const c = document.getElementById('biliscript-reading-explain-card'); return !!c && !c.hidden; })()`), { timeoutMs: 10000, intervalMs: 250 });
+        await waitFor("解释卡片返回结果", () => pageCdp.evaluate(`!!document.querySelector('#biliscript-reading-explain-card:not([hidden]) [data-explain-phase="ready"]')`), { timeoutMs: 10000 });
         check("S9.explain-card-opens", true, null);
       } catch (error) {
         s9.cardWaitError = error.message;
@@ -1458,7 +1527,8 @@ async function main() {
           askChat: !!card?.querySelector('[data-explain-card-action="ask-chat"]')
         };
       })()`);
-      await shot("11-explain-card", "解释卡片（无 AI key 时的诚实失败态）");
+      check("S9.explain-selected-text", s9.card.quote === s9.selectionBeforeClick.selectedText && s9.card.stateText?.includes("双语字幕选区解释。"), s9.card);
+      await shot("11-explain-card", "解释卡显示选中的译文和测试接口返回的解释");
       s9.askChat = await mustClick(pageCdp, "S9.ask-chat-hittable", "去对话追问", `document.querySelector('[data-explain-card-action="ask-chat"]')`);
       await sleep(1200);
       s9.intentCard = await pageCdp.evaluate(`(() => {
@@ -1473,14 +1543,14 @@ async function main() {
       const selectedFragment = s9.selectionBeforeClick?.selectedText ?? s9.selection?.selectedText ?? "";
       const mainLine = s9.selectionBeforeClick?.mainLine ?? s9.selection?.mainLine ?? "";
       const subText = s9.selectionBeforeClick?.subText ?? s9.selection?.subText ?? "";
-      const expectedQuote = selectedFragment ? `「${selectedFragment}」｜${mainLine}` : `「${mainLine}」`;
+      const expectedQuote = `「${selectedFragment}」｜${mainLine}（${subText}）`;
       check(
-        "S9.intent-quote-is-main-line-only",
-        !!mainLine && mainLine !== subText && s9.intentCard?.quote === expectedQuote,
+        "S9.intent-quote-includes-bilingual-context",
+        !!mainLine && !!subText && mainLine !== subText && !s9.intentCard.hidden && s9.intentCard.quote === expectedQuote,
         { quote: s9.intentCard?.quote, expectedQuote, mainLine, subText }
       );
       await shot("12-explain-intent-quote", "「去对话追问」的引用卡：content = card.line（解释卡引用句）");
-      record("S9", { title: scenarioTitle("S9"), ...s9, note: "解释卡引用句只含主行" });
+      record("S9", { title: scenarioTitle("S9"), ...s9, note: "追问保留译文选区和完整双语上下文" });
       log(`S9 完成：引用卡=${JSON.stringify(s9.intentCard?.quote)}`);
     }
 
