@@ -381,6 +381,78 @@ describe("验收 3：设置项归一与按轨道类型智能挂载（commit.ts�
   });
 });
 
+describe("语音转写长句切分保留完整的句尾短语", () => {
+  function timedWords(tokens: string[], punctuation: string, gapBeforeLastMs: number) {
+    return tokens.map((text, i) => ({
+      begin_time: i * 300,
+      end_time: (i + 1) * 300 - (i === tokens.length - 2 ? gapBeforeLastMs : 0),
+      text,
+      punctuation: i === tokens.length - 1 ? punctuation : ""
+    }));
+  }
+
+  it.each([
+    {
+      lang: "zh",
+      separator: "",
+      gap: 120,
+      words: "顺便 把 说明书 上 密密麻麻 的 文字 翻译 成 这样 图文并茂 甚至 能 动 起来 的 教程",
+      punctuation: "。",
+      expected: [
+        { from: 200, to: 203.3, content: "顺便把说明书上密密麻麻的文字翻译成这样图文并茂" },
+        { from: 203.3, to: 205.1, content: "甚至能动起来的教程。" }
+      ]
+    },
+    {
+      lang: "en",
+      separator: " ",
+      gap: 0,
+      words: "We can turn all these instructions into a clear illustrated guide with an animated video tutorial",
+      punctuation: ".",
+      expected: [
+        { from: 200, to: 203.3, content: "We can turn all these instructions into a clear illustrated guide" },
+        { from: 203.3, to: 204.8, content: "with an animated video tutorial." }
+      ]
+    }
+  ])("百炼 $lang 长句按词轴切分，末词不单独成行", ({ lang, separator, gap, words, punctuation, expected }) => {
+    const tokens = words.split(" ");
+    const end = tokens.length * 300;
+    const sentence = {
+      begin_time: 0,
+      end_time: end,
+      text: tokens.join(separator) + punctuation,
+      words: timedWords(tokens, punctuation, gap)
+    };
+    const result = normalizeDashScopeTranscriptPayload({ transcripts: [{ sentences: [sentence] }] });
+    const items = synthesizeChunk({ startSec: 200, durationSec: end / 1000, result });
+    expect(segmentSubtitles(items, { strategy: "auto", origin: "asr", trackLan: lang })).toEqual(expected);
+  });
+
+  it("句尾较短但有明确的从句标点时仍优先在逗号处断开", () => {
+    const content = "We can turn all these instructions into a clear illustrated guide today, using one simple tool.";
+    const lines = segmentSubtitles([{ from: 0, to: 6, content }], { origin: "asr", trackLan: "en" });
+    expect(lines.map((line) => line.content)).toEqual([
+      "We can turn all these instructions into a clear illustrated guide today,",
+      "using one simple tool."
+    ]);
+  });
+
+  it("没有词时间戳时也不把句尾单独拆开，下一句的独立短答保留原轴", () => {
+    const content = "顺便把说明书上密密麻麻的文字翻译成这样图文并茂甚至能动起来的教程。";
+    const answer = { from: 206, to: 206.5, content: "好。" };
+    const lines = segmentSubtitles([{ from: 200, to: 206, content }, answer], {
+      strategy: "rule",
+      trackLan: "zh"
+    });
+    expect(lines.map((line) => line.content)).toEqual([
+      "顺便把说明书上密密麻麻的文字翻译成这样图文并茂",
+      "甚至能动起来的教程。",
+      "好。"
+    ]);
+    expect(lines.at(-1)).toEqual(answer);
+  });
+});
+
 describe("Issue #223：词级标点回填、换气静音校准、停顿词收紧与软窗口防悬空硬切", () => {
   it("阿里云百炼独立词标点端到端保真，按真实句界断行且不粘连后句首主语 I", () => {
     const payload = {
@@ -609,8 +681,8 @@ describe("Issue #223：词级标点回填、换气静音校准、停顿词收紧
     expect(danglingTails).toEqual([]);
   });
 
-  it("分段算法版本号升级至 seg-v2 以隔离旧分段缓存", () => {
-    expect(SEGMENTATION_ALGORITHM_VERSION).toBe("seg-v2");
+  it("分段缓存签名区分算法版本与断句策略", () => {
+    expect(SEGMENTATION_ALGORITHM_VERSION).toBe("seg-v3");
     const sigAuto = buildSegmentationSignature({ strategy: "auto", lang: "en" });
     const sigRule = buildSegmentationSignature({ strategy: "rule", lang: "en" });
     const sigOff = buildSegmentationSignature({ strategy: "off", lang: "en" });
