@@ -435,6 +435,43 @@ class OnboardingHomeAndLibraryTest {
     }
 
     @Test
+    fun bookshelfReflowsAcrossWindowSizesAndKeepsVideoTargets() {
+        val first = HistoryItem(clipKey = "a", title = "第一条", input = "BV1aA1111111")
+        val second = HistoryItem(clipKey = "b", title = "第二条", input = "BV1bB2222222")
+        val third = HistoryItem(clipKey = "c", title = "第三条", input = "BV1cC3333333")
+        var width by mutableStateOf(412.dp)
+        var opened: HistoryItem? = null
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(width, 900.dp))) {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    CompanionTabContent(
+                        videoInput = "",
+                        onVideoInputChange = {},
+                        openingSource = null,
+                        errorMessage = null,
+                        onSubmitInput = {},
+                        onPasteClipboard = {},
+                        history = listOf(first, second, third),
+                        historyKeyword = "",
+                        onHistoryKeywordChange = {},
+                        onOpenHistoryItem = { opened = it },
+                        onDeleteHistory = {}
+                    )
+                }
+            }
+        }
+        val start = composeRule.onNodeWithTag("home_history_item_a")
+        val end = composeRule.onNodeWithTag("home_history_item_c")
+        assertTrue(start.getUnclippedBoundsInRoot().top < end.getUnclippedBoundsInRoot().top)
+        composeRule.runOnIdle { width = 1200.dp }
+        assertEquals(start.getUnclippedBoundsInRoot().top, end.getUnclippedBoundsInRoot().top)
+        end.performClick()
+        assertEquals(third, opened)
+        composeRule.runOnIdle { width = 412.dp }
+        assertTrue(start.getUnclippedBoundsInRoot().top < end.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
     fun homeSwitchesToTwoColumnLayoutAtWideWidth() {
         val sampleItem = HistoryItem(
             input = "https://www.bilibili.com/video/BV1aA1111111",
