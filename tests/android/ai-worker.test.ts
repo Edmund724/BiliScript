@@ -157,15 +157,14 @@ it("按当前视频梗概和段号追问，跨流片段的推荐只出现在终�
     chunk({ content: "stions>" + JSON.stringify(questions) }, "stop") + "data: [DONE]\n\n";
   const { worker, events, requests } = nativeBindings(response);
   const history = createHistory(worker.storage);
-  await history.begin({ ...task, kind: "overview" }, clip);
-  await history.finish(task.clipKey, "overview", {
+  const displayedOverview = {
     summary: "测试续航", quotes: [],
     chapters: [
       { from: 0, to: 10, title: "测试方法", summary: "方法说明" },
       { from: 10, to: 20, title: "测试结果", summary: "续航十小时" }
     ]
-  });
-  const turn = chat();
+  };
+  const turn = { ...chat(), displayedOverview };
   await history.begin(turn, clip);
   await worker.generate(turn, clip, config);
   expect(requests).toHaveLength(1);
@@ -182,6 +181,30 @@ it("按当前视频梗概和段号追问，跨流片段的推荐只出现在终�
   expect(saved?.messages.at(-2)?.content).toBe("新问题");
 });
 
+it("正文中的标记示例和末尾小于号完整保留", async () => {
+  const example = '示例 `<bs-questions>["示例问题？"]`，后文中还会用到';
+  const { worker, events } = nativeBindings(answer(example + "<"));
+  await worker.generate(chat(), clip, config);
+  expect(events.slice(-3)).toMatchObject([
+    { event: { type: "token", data: example } },
+    { event: { type: "token", data: "<" } },
+    { event: { type: "done" } }
+  ]);
+  expect(events.at(-1)).not.toHaveProperty("event.questions");
+});
+
+it("流式输出的代码示例不覆盖末尾真正的推荐", async () => {
+  const response = chunk({ content: '示例：<bs-questions>["示例问题？"]' }, null) +
+    chunk({ content: '。正文继续。<bs-questions>["实际问题？","如何验证？","还有哪些情况？"]' }, "stop") + "data: [DONE]\n\n";
+  const { worker, events } = nativeBindings(response);
+  await worker.generate(chat(), clip, config);
+  expect(events).toMatchObject([
+    { event: { type: "token", data: "示例：" } },
+    { event: { type: "token", data: '<bs-questions>["示例问题？"]。正文继续。' } },
+    { event: { type: "done", questions: ["实际问题？", "如何验证？", "还有哪些情况？"] } }
+  ]);
+});
+
 it("推荐数组损坏不影响正文，不重试，通用对话保留同名文本", async () => {
   const malformed = "内容<bs-questions>[错误]";
   const { worker, requests, events } = nativeBindings(answer(malformed), answer(malformed));
@@ -195,6 +218,23 @@ it("推荐数组损坏不影响正文，不重试，通用对话保留同名文�
   expect(requests).toHaveLength(2);
   expect(requests[1]).not.toContain("bs-questions");
   expect(events.at(-2)).toMatchObject({ event: { type: "token", data: malformed } });
+});
+
+it("视频简介已有十章时仍为每一段补齐正文", async () => {
+  const chapters = Array.from({ length: 10 }, (_, index) => ({
+    title: "章节" + index,
+    timestampSeconds: index,
+    summary: "正文" + index
+  }));
+  const description = chapters.map(item => "0:0" + item.timestampSeconds + " " + item.title).join("\n");
+  const { worker, events, requests } = nativeBindings(answer(JSON.stringify({ summary: "梗概", chapters })));
+  await worker.generate({ ...task, kind: "overview" }, { ...clip, description }, config);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toContain("为每章补写 summary");
+  expect(events.at(-1)).toMatchObject({
+    type: "overview-ready",
+    analysis: { chapters: chapters.map(({ title, summary }) => ({ title, summary })) }
+  });
 });
 
 it("概览推荐字段格式错误时仍保留完整的梗概", async () => {

@@ -10,7 +10,7 @@ import type { ChapterSource, ChapterSourceKind, OutlineChapter } from "../shared
 
 const MAX_OUTLINE_CHAPTERS_WITH_SUMMARIES = 9;
 
-export type ChapterPlanContext = Pick<AiContext, "title" | "author" | "videoDescription" | "videoDuration">;
+export type ChapterPlanContext = Pick<AiContext, "title" | "author" | "videoDescription" | "videoDuration" | "summarizeAllChapters">;
 
 export interface ChapterPlanPromptVars {
   title: string | undefined;
@@ -52,7 +52,8 @@ export function resolveChapterPlan({
   const givenChapters = chapterSource.chapters.filter((chapter) => chapter.seconds <= endSeconds);
   const hasGivenChapters = givenChapters.length > 0;
   const titlesOnly =
-    chapterSource.kind === "outline" && givenChapters.length > MAX_OUTLINE_CHAPTERS_WITH_SUMMARIES;
+    !ctx.summarizeAllChapters && chapterSource.kind === "outline" &&
+    givenChapters.length > MAX_OUTLINE_CHAPTERS_WITH_SUMMARIES;
   const systemPrompt = !hasGivenChapters
     ? ANALYSIS_SYSTEM_PROMPT
     : titlesOnly

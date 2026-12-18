@@ -19,7 +19,7 @@ import {
   type BiliChatToolsAuthPort,
   type BiliChatToolsHttpPort
 } from "./bili-chat-tools";
-import { GENERAL_CHAT_CONTEXT_KEY, overviewFamily } from "./history";
+import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { createVideoAnswerFilter, formatDisplayedOverview } from "./video-questions";
 
 declare function __aiEvent(json: string): void;
@@ -156,6 +156,7 @@ export async function generate(
         context: {
           ...clip,
           suggestQuestions: true,
+          summarizeAllChapters: true,
           hotComments: comments?.comments ?? [],
           danmakuDigest: danmaku?.digest ?? null
         },
@@ -212,7 +213,9 @@ export async function generate(
       ...(this.auth ? { auth: this.auth } : {}),
       signal
     });
-    const filterAnswer = isGeneral ? undefined : createVideoAnswerFilter();
+    const sendEvent = (event: ReaderStreamChatEvent) =>
+      emit({ clipKey, requestId, type: "chat", conversationId, event });
+    const sendAnswer = isGeneral ? sendEvent : createVideoAnswerFilter(sendEvent);
     const chatContext: AiContext = isGeneral
       ? {
           isVideoContext: false,
@@ -223,7 +226,7 @@ export async function generate(
       : {
           ...clip,
           suggestQuestions: true,
-          displayedOverview: formatDisplayedOverview(await this.storage.get("cache", overviewFamily + clipKey)),
+          displayedOverview: formatDisplayedOverview(task.displayedOverview),
           summaryIncludeDanmaku: settings.summaryIncludeDanmaku === true,
           danmakuDigest: chatDanmakuDigest,
           danmakuStatus: chatDanmakuDigest ? "present" : "empty",
@@ -256,16 +259,14 @@ export async function generate(
       ...(search ? { webSearch: search } : {}),
       port: {
         postMessage(message) {
-          const raw = chatEvent(message);
-          if (!raw) return;
-          const event = filterAnswer ? filterAnswer(raw) : raw;
+          const event = chatEvent(message);
           if (!event) return;
           if (event.type === "notice") {
             if (searchNotice) Object.assign(event, { data: searchNotice, code: "LOCAL_NETWORK" });
             else event.data = redact(event.data);
             searchNotice = undefined;
           }
-          emit({ clipKey, requestId, type: "chat", conversationId, event });
+          sendAnswer(event);
         }
       }
     }, {
