@@ -49,6 +49,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -330,6 +332,7 @@ internal fun DraggableCompanionSheet(
                         .align(Alignment.TopCenter)
                         .then(if (inlineHandle) Modifier.width(CompanionInlineHandleWidth) else Modifier.fillMaxWidth())
                         .heightIn(min = BiliScriptTouchMin)
+                        .pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW))
                         .pointerInput(viewportHeightPx, halfOffsetPx, dismissThresholdPx) {
                             val tracker = VelocityTracker()
                             var trackedY = 0f

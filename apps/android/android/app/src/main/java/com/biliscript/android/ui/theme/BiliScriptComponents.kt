@@ -92,6 +92,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
@@ -354,8 +356,9 @@ internal fun BiliFloatingNavCircleButton(
         BiliFloatingNavShadow.ELEVATED -> Modifier.biliCircleShadow(elevated = true)
     }
 
-    Box(
-        contentAlignment = Alignment.Center,
+    IconControl(
+        label = contentDescription,
+        interactive = interactive,
         modifier = modifier
             .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
             .semantics(mergeDescendants = true) {
@@ -1056,8 +1059,9 @@ internal fun BiliTouchIconButton(
     }
     val shape = RoundedCornerShape(BiliScriptRadius.sm)
 
-    Box(
-        contentAlignment = Alignment.Center,
+    IconControl(
+        label = contentDescription,
+        interactive = interactive,
         modifier = modifier
             .sizeIn(minWidth = BiliScriptTouchMin, minHeight = BiliScriptTouchMin)
             .clip(shape)
@@ -1218,6 +1222,7 @@ internal fun BiliSlider(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = BiliScriptTouchMin)
+            .pointerHoverIcon(if (enabled) PointerIcon(android.view.PointerIcon.TYPE_GRAB) else PointerIcon.Default)
             .semantics(mergeDescendants = true) {
                 if (!enabled) disabled()
                 progressBarRangeInfo = ProgressBarRangeInfo(
