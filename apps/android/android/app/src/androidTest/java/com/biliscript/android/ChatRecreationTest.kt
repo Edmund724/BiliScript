@@ -8,7 +8,7 @@ import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -136,6 +136,7 @@ class ChatRecreationTest {
         compose.onNodeWithTag("reader_subtitle_search").assertTextContains("公开")
         compose.activityRule.scenario.recreate()
         display(video)
-        compose.onNodeWithTag("reader_chat_input").assertTextEquals("")
+        val field = compose.onNodeWithTag("reader_chat_input").fetchSemanticsNode()
+        org.junit.Assert.assertEquals("", field.config[SemanticsProperties.EditableText].text)
     }
 }

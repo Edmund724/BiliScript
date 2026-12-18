@@ -275,9 +275,10 @@ internal fun WatchHistoryContent(
                     topOverlayPadding = topOverlayPadding,
                     gridState = gridState,
                     listTestTag = "watch_history_list"
-                ) {
+                ) { searchModifier ->
                     fullWidthItem(key = "search") {
                         MeLibrarySearchField(
+                            modifier = searchModifier,
                             value = keyword,
                             onValueChange = onKeywordChange,
                             placeholder = "搜索已加载的历史记录",

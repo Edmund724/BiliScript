@@ -7,7 +7,13 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.Menu
 import androidx.activity.ComponentActivity
+import com.biliscript.android.ui.navigation.KeyboardShortcuts
+import com.biliscript.android.ui.navigation.LocalKeyboardShortcuts
+import com.biliscript.android.ui.navigation.handleKeyboardShortcuts
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -55,6 +61,7 @@ import com.biliscript.android.ui.reader.ReaderSessionState
 import com.biliscript.android.ui.reader.ReaderWorkspaceController
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.android.ui.reader.applyResponsiveOrientation
+import com.biliscript.android.ui.theme.avoidWindowFold
 import com.biliscript.android.ui.reader.snapshotMatchesTarget
 import com.biliscript.android.ui.share.CompanionSheetDetent
 import com.biliscript.android.ui.share.DraggableCompanionSheet
@@ -77,6 +84,16 @@ import kotlinx.coroutines.launch
  * or opening full settings/login in MainActivity removes this auxiliary task cleanly.
  */
 class ShareActivity : ComponentActivity() {
+    private val shortcuts = KeyboardShortcuts()
+
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean =
+        shortcuts.handle(event) || super.onKeyShortcut(keyCode, event)
+
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>?, menu: Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        shortcuts.addTo(data)
+    }
+
     private val activeSession = MutableStateFlow<ReaderSessionState?>(null)
     private val launchTarget = MutableStateFlow<Pair<Long, ReaderSessionState?>>(0L to null)
     private var pendingOpen by mutableStateOf(false)
@@ -209,6 +226,7 @@ class ShareActivity : ComponentActivity() {
                     }
                 }
                 CompositionLocalProvider(
+                    LocalKeyboardShortcuts provides shortcuts,
                     LocalRequestNotificationPermission provides ::requestNotificationPermissionIfNeeded,
                     LocalReaderSessionObserver provides { updated ->
                         if (updated.hasTarget()) {
@@ -220,7 +238,7 @@ class ShareActivity : ComponentActivity() {
                         detent = sheetDetent,
                         onDetentChange = { sheetDetent = it },
                         onDismiss = ::dismissOverlay,
-                        modifier = Modifier.testTag("share_reader_host"),
+                        modifier = Modifier.handleKeyboardShortcuts().avoidWindowFold().testTag("share_reader_host"),
                         inlineHandle = session?.hasTarget() == true &&
                             navigator.current == InSheetRoute.ReaderRoot
                     ) { requestFullSheet, requestDismiss ->

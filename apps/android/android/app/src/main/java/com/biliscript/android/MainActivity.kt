@@ -7,7 +7,12 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.Menu
 import androidx.activity.ComponentActivity
+import com.biliscript.android.ui.navigation.KeyboardShortcuts
+import com.biliscript.android.ui.navigation.LocalKeyboardShortcuts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
@@ -114,6 +119,16 @@ internal fun BiliRiskDialog(requests: BiliRequests) {
 }
 
 open class MainActivity : ComponentActivity() {
+    private val shortcuts = KeyboardShortcuts()
+
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean =
+        shortcuts.handle(event) || super.onKeyShortcut(keyCode, event)
+
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>?, menu: Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        shortcuts.addTo(data)
+    }
+
     private val nextLaunchId = AtomicLong(0L)
     private val pendingLaunchRequest = MutableStateFlow<MainLaunchRequest?>(null)
     private val activeReaderState = MutableStateFlow(ActiveReaderObserverState())
@@ -204,6 +219,7 @@ open class MainActivity : ComponentActivity() {
                 SyncSystemBars(isDark = BiliScriptTheme.isDark)
                 BiliRiskDialog(app.authManager.requests)
                 CompositionLocalProvider(
+                    LocalKeyboardShortcuts provides shortcuts,
                     LocalRequestNotificationPermission provides ::requestNotificationPermissionIfNeeded,
                     LocalReaderSessionObserver provides { session ->
                         lastSavedSession = session.takeIf { it.hasTarget() }

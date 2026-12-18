@@ -4,6 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.view.KeyEvent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.biliscript.android.ui.navigation.CtrlShortcut
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -64,6 +68,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -306,6 +312,8 @@ internal fun SubtitlePanel(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val searchFocus = remember { FocusRequester() }
+    CtrlShortcut(KeyEvent.KEYCODE_F, "搜索字幕") { searchFocus.requestFocus() }
 
     val effectiveTargetLang = remember(clip.selectedSubtitleLang, targetLanguage) {
         resolveEffectiveTargetLanguage(clip.selectedSubtitleLang, targetLanguage)
@@ -339,9 +347,12 @@ internal fun SubtitlePanel(
         )
     }
 
-    var selectedIndices by remember(clip.clipKey, clip.selectedSubtitleId) { mutableStateOf<Set<Int>>(emptySet()) }
-    var selectionAnchor by remember(clip.clipKey, clip.selectedSubtitleId) { mutableStateOf<Int?>(null) }
-    var multiSelectMode by remember(clip.clipKey, clip.selectedSubtitleId) { mutableStateOf(false) }
+    var selectedIndices by rememberSaveable(
+        clip.clipKey, clip.selectedSubtitleId,
+        stateSaver = Saver<Set<Int>, IntArray>(save = { it.toIntArray() }, restore = { it.toSet() })
+    ) { mutableStateOf(emptySet()) }
+    var selectionAnchor by rememberSaveable(clip.clipKey, clip.selectedSubtitleId) { mutableStateOf<Int?>(null) }
+    var multiSelectMode by rememberSaveable(clip.clipKey, clip.selectedSubtitleId) { mutableStateOf(false) }
     var actionNotice by remember(clip.clipKey) { mutableStateOf<String?>(null) }
 
     var showTrackPicker by remember { mutableStateOf(false) }
@@ -393,16 +404,16 @@ internal fun SubtitlePanel(
             }
         }
     }
-    var activeMatchCursor by remember(trimmedQuery) { mutableIntStateOf(0) }
+    var activeMatchCursor by rememberSaveable(clip.clipKey, clip.selectedSubtitleId, trimmedQuery) { mutableIntStateOf(0) }
     val safeMatchCursor = if (matchIndices.isEmpty()) 0 else activeMatchCursor.coerceIn(0, matchIndices.lastIndex)
     val activeMatchCueIndex = matchIndices.getOrNull(safeMatchCursor)
 
+    var located by rememberSaveable(clip.clipKey, clip.selectedSubtitleId, trimmedQuery) { mutableStateOf(false) }
     LaunchedEffect(trimmedQuery, matchIndices) {
-        activeMatchCursor = 0
-        val firstTarget = matchIndices.firstOrNull()
-        if (trimmedQuery.isNotEmpty() && firstTarget != null) {
-            listState.animateScrollToItem(firstTarget)
-        }
+        if (located || trimmedQuery.isEmpty()) return@LaunchedEffect
+        val firstTarget = matchIndices.firstOrNull() ?: return@LaunchedEffect
+        listState.animateScrollToItem(firstTarget)
+        located = true
     }
 
     fun copyAndNotify(label: String, text: String, notice: String) {
@@ -546,6 +557,18 @@ internal fun SubtitlePanel(
                     tone = statusTone,
                     modifier = Modifier.weight(1f)
                 )
+                if (trimmedQuery.isNotEmpty()) {
+                    Text(
+                        text = if (matchIndices.isEmpty()) "0/0" else "${safeMatchCursor + 1}/${matchIndices.size}",
+                        style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
+                        color = if (matchIndices.isEmpty()) colors.textFaint else colors.tintedAccentText,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .testTag("subtitle_search_match_count")
+                    )
+                }
+
                 if (activeAsrTask != null) {
                     Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
                     BiliDangerButton(
@@ -668,7 +691,7 @@ internal fun SubtitlePanel(
                     onValueChange = onSearchQueryChange,
                     placeholder = "搜索字幕",
                     inputTestTag = "reader_subtitle_search",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRequester(searchFocus),
                     minHeight = 42.dp,
                     onFocusChanged = { focused ->
                         if (focused) onRequestFullSheet()
@@ -699,18 +722,6 @@ internal fun SubtitlePanel(
                         null
                     }
                 )
-
-                if (searchQuery.isNotEmpty()) {
-                    Text(
-                        text = if (matchIndices.isEmpty()) "0/0" else "${safeMatchCursor + 1}/${matchIndices.size}",
-                        style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
-                        color = if (matchIndices.isEmpty()) colors.textFaint else colors.tintedAccentText,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .testTag("subtitle_search_match_count")
-                    )
-                }
 
                 if (trimmedQuery.isNotEmpty()) {
                     BiliTouchIconButton(

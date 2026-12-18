@@ -1,5 +1,8 @@
 package com.biliscript.android.ui.home
 
+import android.view.KeyEvent
+import com.biliscript.android.ui.navigation.CtrlShortcut
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -267,8 +270,19 @@ internal fun CompanionTabContent(
 
     val showSearchBar = searchExpanded || historyKeyword.isNotBlank()
     val showSectionHeader = history.isNotEmpty() || showSearchBar
+    var requestSearchFocus by remember { mutableStateOf(false) }
+    val historyState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    if (showSectionHeader) {
+        CtrlShortcut(KeyEvent.KEYCODE_F, "搜索最近伴读") {
+            searchExpanded = true
+            requestSearchFocus = true
+            scope.launch { historyState.scrollToItem(0) }
+        }
+    }
 
     fun closeSearch() {
+        requestSearchFocus = false
         keyboard?.hide()
         searchExpanded = false
         if (historyKeyword.isNotEmpty()) onHistoryKeywordChange("")
@@ -334,7 +348,7 @@ internal fun CompanionTabContent(
 
                     BiliLazyVerticalGrid(
                         minCellWidth = 140.dp,
-                        state = rememberLazyGridState(),
+                        state = historyState,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -363,7 +377,12 @@ internal fun CompanionTabContent(
                                         top = if (isWide) 0.dp else BiliScriptSpacing.section - BiliScriptSpacing.item
                                     ),
                                     searchExpanded = showSearchBar,
-                                    onOpenSearch = { searchExpanded = true },
+                                    onOpenSearch = {
+                                        requestSearchFocus = true
+                                        searchExpanded = true
+                                    },
+                                    requestSearchFocus = requestSearchFocus,
+                                    onFocusRequested = { requestSearchFocus = false },
                                     onCloseSearch = ::closeSearch,
                                     isBookshelfView = isBookshelfView,
                                     onToggleBookshelfView = { onToggleBookshelfView(!isBookshelfView) },
@@ -692,6 +711,8 @@ private fun HomeOmniBar(
 private fun HomeHistorySectionBar(
     searchExpanded: Boolean,
     onOpenSearch: () -> Unit,
+    requestSearchFocus: Boolean,
+    onFocusRequested: () -> Unit,
     onCloseSearch: () -> Unit,
     isBookshelfView: Boolean,
     onToggleBookshelfView: () -> Unit,
@@ -701,7 +722,6 @@ private fun HomeHistorySectionBar(
 ) {
     val colors = BiliScriptTheme.colors
     val focusRequester = remember { FocusRequester() }
-    var focusOnOpen by remember { mutableStateOf(false) }
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -729,10 +749,7 @@ private fun HomeHistorySectionBar(
                         maxLines = 1
                     )
                     BiliTouchIconButton(
-                        onClick = {
-                            focusOnOpen = true
-                            onOpenSearch()
-                        },
+                        onClick = onOpenSearch,
                         contentDescription = "搜索最近伴读",
                         tint = colors.textSecondary,
                         modifier = Modifier.testTag("home_history_search_toggle")
@@ -747,10 +764,10 @@ private fun HomeHistorySectionBar(
                 exit = shrinkHorizontally(tween(160), shrinkTowards = Alignment.End) + fadeOut(tween(120))
             ) {
                 HistorySearchField(keyword, onKeywordChange, onCloseSearch, focusRequester)
-                LaunchedEffect(searchExpanded) {
-                    if (searchExpanded && focusOnOpen) {
+                LaunchedEffect(searchExpanded, requestSearchFocus) {
+                    if (searchExpanded && requestSearchFocus) {
                         focusRequester.requestFocus()
-                        focusOnOpen = false
+                        onFocusRequested()
                     }
                 }
             }

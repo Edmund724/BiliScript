@@ -2,6 +2,9 @@ package com.biliscript.android.ui.navigation
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import android.view.KeyEvent
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -102,6 +105,9 @@ internal fun MainTabShell(
     val density = LocalDensity.current
     val imeVisible = imeVisibleOverride ?: (WindowInsets.ime.getBottom(density) > 0)
     val tabSaveableStateHolder = rememberSaveableStateHolder()
+    MainTab.entries.forEachIndexed { index, tab ->
+        CtrlShortcut(KeyEvent.KEYCODE_1 + index, tab.label) { onSelectTab(tab) }
+    }
 
     BackHandler(enabled = selectedTab != MainTab.COMPANION) {
         onSelectTab(MainTab.COMPANION)
@@ -333,6 +339,7 @@ private fun FloatingBottomNavItem(
     Column(
         modifier = modifier
             .heightIn(min = BiliScriptTouchMin + 6.dp)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clip(CircleShape)
             .semantics { this.selected = selected }
             .clickable(
@@ -416,6 +423,7 @@ private fun MainTabNavItem(
     Column(
         modifier = modifier
             .heightIn(min = BiliScriptTouchMin + 8.dp)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clip(RoundedCornerShape(BiliScriptRadius.md))
             .semantics { this.selected = selected }
             .clickable(role = Role.Tab, onClick = onClick)

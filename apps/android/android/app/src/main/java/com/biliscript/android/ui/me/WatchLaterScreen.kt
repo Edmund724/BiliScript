@@ -253,9 +253,10 @@ internal fun WatchLaterContent(
                     topOverlayPadding = topOverlayPadding,
                     gridState = gridState,
                     listTestTag = "watch_later_list"
-                ) {
+                ) { searchModifier ->
                     fullWidthItem(key = "search") {
                         MeLibrarySearchField(
+                            modifier = searchModifier,
                             value = keyword,
                             onValueChange = onKeywordChange,
                             placeholder = "搜索稍后再看",

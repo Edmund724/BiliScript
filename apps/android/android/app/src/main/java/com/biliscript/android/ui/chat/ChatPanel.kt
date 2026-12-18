@@ -1,5 +1,8 @@
 package com.biliscript.android.ui.chat
 
+import android.view.KeyEvent
+import com.biliscript.android.ui.navigation.CtrlShortcut
+
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.fadeIn
@@ -142,6 +145,21 @@ internal fun ChatPanel(
         follow.resume()
     }
 
+    fun newConversation() {
+        attachmentWarning = null
+        resumeConversation()
+        input.onNewConversation()
+    }
+
+    fun send() {
+        attachmentWarning = null
+        resumeConversation()
+        input.onSendMessage()
+    }
+
+    CtrlShortcut(KeyEvent.KEYCODE_N, "新建对话", ::newConversation)
+    if (!busy && input.draft.hasPayload) CtrlShortcut(KeyEvent.KEYCODE_ENTER, "发送提问", ::send)
+
     val openUrlHandler: (String) -> Unit = remember(input.onOpenUrl, context) {
         input.onOpenUrl ?: { url ->
             val trimmed = url.trim()
@@ -221,11 +239,7 @@ internal fun ChatPanel(
                     )
                 }
                 BiliTouchIconButton(
-                    onClick = {
-                        attachmentWarning = null
-                        resumeConversation()
-                        input.onNewConversation()
-                    },
+                    onClick = ::newConversation,
                     contentDescription = "新建对话",
                     tint = colors.textSecondary,
                     modifier = Modifier.testTag("reader_chat_new_button")
@@ -419,11 +433,7 @@ internal fun ChatPanel(
             defaultThinkingLevel = input.defaultThinkingLevel,
             chatThinkingLevel = input.chatThinkingLevel,
             onThinkingLevelChange = input.onThinkingLevelChange,
-            onSend = {
-                attachmentWarning = null
-                resumeConversation()
-                input.onSendMessage()
-            },
+            onSend = ::send,
             onSendQuickPrompt = { prompt ->
                 attachmentWarning = null
                 resumeConversation()

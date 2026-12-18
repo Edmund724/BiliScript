@@ -1,5 +1,8 @@
 package com.biliscript.android.ui.reader
 
+import android.view.KeyEvent
+import com.biliscript.android.ui.navigation.CtrlShortcut
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -132,6 +135,7 @@ internal fun NotesPanel(
     var exporting by remember { mutableStateOf(false) }
 
     val latestFlush by rememberUpdatedState(onFlushDraft)
+    if (!saving) CtrlShortcut(KeyEvent.KEYCODE_S, "保存笔记", onSaveNow)
     DisposableEffect(Unit) {
         onDispose {
             latestFlush?.invoke()

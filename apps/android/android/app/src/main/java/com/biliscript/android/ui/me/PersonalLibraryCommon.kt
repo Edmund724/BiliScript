@@ -45,6 +45,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.view.KeyEvent
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.biliscript.android.ui.navigation.CtrlShortcut
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -140,6 +146,7 @@ internal fun MeSubpageScaffold(
     refreshTestTag: String? = null,
     content: @Composable (topOverlayPadding: Dp) -> Unit
 ) {
+    if (onRefresh != null && !refreshing) CtrlShortcut(KeyEvent.KEYCODE_R, refreshContentDescription, onRefresh)
     BiliSubpageScaffold(
         title = title,
         isScrolled = isScrolled,
@@ -176,9 +183,17 @@ internal fun MeLibraryGrid(
     topOverlayPadding: Dp,
     gridState: LazyGridState,
     listTestTag: String,
-    content: LazyGridScope.() -> Unit
+    content: LazyGridScope.(Modifier) -> Unit
 ) {
     val state = rememberPullToRefreshState()
+    val focus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    CtrlShortcut(KeyEvent.KEYCODE_F, "搜索片单") {
+        scope.launch {
+            gridState.scrollToItem(0)
+            focus.requestFocus()
+        }
+    }
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
@@ -208,7 +223,7 @@ internal fun MeLibraryGrid(
                 end = BiliScriptTheme.pageGutter,
                 bottom = BiliScriptSpacing.group
             ),
-            content = content
+            content = { content(Modifier.focusRequester(focus)) }
         )
     }
 }

@@ -276,6 +276,7 @@ internal fun BiliScriptTheme(
 
     CompositionLocalProvider(
         LocalMouseConnected provides rememberMouseConnected(),
+        LocalWindowFold provides rememberWindowFold(),
         LocalPageGutter provides BiliScriptSpacing.gutterFor(LocalConfiguration.current.screenWidthDp.dp),
         LocalBiliScriptColors provides colors,
         LocalBiliScriptPalette provides palette,

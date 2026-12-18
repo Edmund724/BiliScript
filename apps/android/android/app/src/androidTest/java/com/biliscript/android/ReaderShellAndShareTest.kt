@@ -3,6 +3,8 @@ package com.biliscript.android
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
@@ -34,10 +39,15 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -90,6 +100,8 @@ import com.biliscript.android.ui.share.InSheetSubpageScaffold
 import com.biliscript.android.ui.share.rememberInSheetNavigator
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.LocalWindowFold
+import com.biliscript.android.ui.theme.WindowFold
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -428,14 +440,95 @@ class ReaderShellAndShareTest {
         assertTrue("Expected splitFraction > 0.55 after right drag, got $latestFraction", latestFraction > 0.55f)
         assertTrue("Expected splitFraction <= $WIDE_SPLIT_MAX, got $latestFraction", latestFraction <= WIDE_SPLIT_MAX)
 
-        // Drag far left to test lower clamp >= 0.30
         composeRule.onNodeWithTag("reader_pane_divider").performTouchInput {
             down(center)
             moveBy(Offset(-1200f, 0f))
             up()
         }
         composeRule.waitForIdle()
-        assertEquals(WIDE_SPLIT_MIN, latestFraction, 0.01f)
+        assertTrue(latestFraction >= WIDE_SPLIT_MIN)
+        composeRule.onNodeWithTag("reader_subtitle_search").assertWidthIsAtLeast(44.dp)
+        composeRule.onNodeWithTag("subtitle_options_menu_button").assertWidthIsAtLeast(44.dp)
+        val narrow = latestFraction
+        composeRule.onNodeWithTag("reader_pane_divider")
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+            .performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.runOnIdle { assertTrue(latestFraction > narrow) }
+    }
+
+    @Test
+    fun offCenterFoldSeparatesReaderPanesAfterNavigationInset() {
+        val snapshot = sampleSnapshot()
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 800.dp))) {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.EDITORIAL) {
+                    val bounds = with(LocalDensity.current) {
+                        IntRect(390.dp.roundToPx(), 0, 410.dp.roundToPx(), 800.dp.roundToPx())
+                    }
+                    CompositionLocalProvider(LocalWindowFold provides WindowFold(bounds, vertical = true)) {
+                        ReaderWorkspaceContent(
+                            snapshot = snapshot, loadingVideo = false, loadError = null, playerError = null,
+                            activeTab = READER_TAB_CHAT, onSelectTab = {}, onRetryLoad = {}, onBack = {},
+                            onOpenMultiPagePicker = {}, onJumpToBilibili = {}, onOpenNotes = {},
+                            onOpenSettings = {}, applySystemInsets = false,
+                            modifier = Modifier.padding(start = 80.dp),
+                            subtitlesContent = { Text("字幕") }, chatContent = { Text("对话") }
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.onNodeWithTag("reader_pane_divider").assertDoesNotExist()
+        val left = composeRule.onNodeWithTag("reader_wide_left_pane").getUnclippedBoundsInRoot()
+        val right = composeRule.onNodeWithTag("reader_wide_right_pane").getUnclippedBoundsInRoot()
+        assertEquals(310f, left.width.value, 2f)
+        assertEquals(490f, right.width.value, 2f)
+    }
+
+    @Test
+    fun resizingKeepsSubtitleSelectionAndCurrentMatchAndBackLeavesDualPane() {
+        val snapshot = sampleSnapshot()
+        val cues = snapshot.clip.subtitleBody + SubtitleCue(from = 79.0, to = 81.0, content = "架构总结")
+        var width by mutableStateOf(390.dp)
+        var tab by mutableStateOf(READER_TAB_SUBTITLES)
+        var search by mutableStateOf("")
+        var exited = false
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        composeRule.setContent {
+            back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            BackHandler { exited = true }
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(width, 850.dp))) {
+                BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                    ReaderWorkspaceContent(
+                        snapshot = snapshot, loadingVideo = false, loadError = null, playerError = null,
+                        activeTab = tab, onSelectTab = { tab = it }, onRetryLoad = {}, onBack = {},
+                        onOpenMultiPagePicker = {}, onJumpToBilibili = {}, onOpenNotes = {},
+                        onOpenSettings = {}, applySystemInsets = false,
+                        subtitlesContent = {
+                            SubtitlePanel(
+                                clip = snapshot.clip, cues = cues, secondaryCues = emptyList(),
+                                subtitleLoading = false, activeAsrTask = null, asrProgress = "",
+                                searchQuery = search, onSearchQueryChange = { search = it }, onSelectTrack = {},
+                                onCancelTask = {}, onJumpToBilibili = {}, onOpenAuthLogin = {}, onRequestFullSheet = {}
+                            )
+                        },
+                        chatContent = { Text("对话内容") }
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("reader_subtitle_search").performTextInput("架构")
+        composeRule.onNodeWithTag("subtitle_search_next").performClick()
+        composeRule.onNodeWithText("2/2").assertIsDisplayed()
+        composeRule.onNodeWithTag("subtitle_cue_body_1").performClick()
+        composeRule.onNodeWithTag("subtitle_selection_capsule").assertIsDisplayed()
+        composeRule.runOnIdle { width = 600.dp }
+        composeRule.onNodeWithTag("reader_wide_layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("subtitle_selection_capsule").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_subtitle_search").assertWidthIsAtLeast(44.dp)
+        composeRule.onNodeWithText("2/2").assertIsDisplayed()
+        composeRule.runOnIdle { back.onBackPressed() }
+        composeRule.runOnIdle { assertTrue(exited) }
     }
 
     @Test

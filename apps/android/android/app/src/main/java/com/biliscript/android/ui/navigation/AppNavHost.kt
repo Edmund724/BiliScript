@@ -51,6 +51,7 @@ import com.biliscript.android.ui.onboarding.OnboardingScreen
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.share.VideoHandoff
+import com.biliscript.android.ui.theme.avoidWindowFold
 import kotlinx.coroutines.launch
 import com.biliscript.android.ui.settings.PRESET_ROUTE_PREFIX
 import com.biliscript.android.ui.settings.ProviderEditorScreen
@@ -411,7 +412,7 @@ internal fun AppNavHost(
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            modifier = modifier,
+            modifier = modifier.handleKeyboardShortcuts().avoidWindowFold(spanVertical = chatVisible && workspace != null),
             enterTransition = { enterTransition },
             exitTransition = { exitTransition },
             popEnterTransition = { popEnterTransition },

@@ -270,7 +270,7 @@ internal fun FavoritesContent(
                     topOverlayPadding = topOverlayPadding,
                     gridState = gridState,
                     listTestTag = "favorites_list"
-                ) {
+                ) { searchModifier ->
                     if (directory) {
                         fullWidthItem(key = "segment") {
                             BiliSegmentedControl(
@@ -283,6 +283,7 @@ internal fun FavoritesContent(
                     }
                     fullWidthItem(key = "search") {
                         MeLibrarySearchField(
+                            modifier = searchModifier,
                             value = keyword,
                             onValueChange = { if (directory) directoryQuery = it else videoQuery = it },
                             placeholder = if (directory) "搜索${selectedTab.label}名称" else "搜索当前${selectedTab.label}内的视频",
