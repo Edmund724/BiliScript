@@ -346,8 +346,6 @@ export function resolveBilingualPlan(input: BilingualPlanInput): BilingualPlan {
   const tracks = input.tracks || [];
   const loadableNative = tracks.filter(isLoadableNativeTrack);
   const hasAsr = hasAsrPseudoTrack(tracks);
-  const hasLoadableTracks = loadableNative.length > 0 || hasAsr;
-  const canNativePair = canUseNativeBilingualPair(tracks, input.site);
   const aiRefineActive = input.aiRefineActive === true;
   const videoKey = buildBilingualVideoKey(input.site, input.bvid, input.cid);
   const mainTrack = resolveMainTrack(
@@ -356,6 +354,9 @@ export function resolveBilingualPlan(input: BilingualPlanInput): BilingualPlan {
     input.selectedSubtitleUrl,
     input.mainTrack
   );
+  const mainTrackIsOcr = classifySubtitleTrack(mainTrack) === "ocr";
+  const hasLoadableTracks = loadableNative.length > 0 || hasAsr || mainTrackIsOcr;
+  const canNativePair = !mainTrackIsOcr && canUseNativeBilingualPair(tracks, input.site);
   const mainTrackIsAsr = isSelectedMainTrackAsr(
     tracks,
     input.selectedSubtitleId,
@@ -410,6 +411,7 @@ export function resolveBilingualPlan(input: BilingualPlanInput): BilingualPlan {
       : null;
 
   const isTranslationScenario =
+    mainTrackIsOcr ||
     (input.site === "youtube" && hasLoadableTracks) ||
     (aiRefineActive && hasLoadableTracks) ||
     (hasAsr && (loadableNative.length === 0 || !canNativePair || mainTrackIsAsr)) ||

@@ -17,6 +17,7 @@ import {
   type LoadedNativeSubtitle
 } from "../subtitle/body.js";
 import { buildSubtitleSourceKey, subtitleSourceKey } from "../subtitle/source-key.js";
+import type { SubtitleTrackKind } from "../subtitle/track-selection-core.js";
 import { parseBiliStorageId, type BiliStorageId } from "../shared/brand.js";
 import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
 import {
@@ -40,7 +41,7 @@ import type { OverviewAnalysis } from "./analysis-validate.js";
 import { buildAiContextRef } from "./conversation.js";
 import type { AiContext } from "./types.js";
 
-export type ContextResolverTrackStorageKind = "manual-cc" | "bili-ai" | "youtube-auto" | "asr";
+export type ContextResolverTrackStorageKind = SubtitleTrackKind;
 
 export interface ContextResolverRawTrackRecord {
   trackKey: string;

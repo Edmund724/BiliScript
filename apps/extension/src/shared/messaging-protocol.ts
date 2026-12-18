@@ -659,6 +659,7 @@ export type WireChatImageRecord = Omit<ChatImageRecord, "blob" | "data"> & {
 
 export type SubtitleCacheRequestPayloadMap = {
   "get-page": { bvid: string; cid: string };
+  "remember-track": { bvid: string; cid: string; trackId: string };
   "list-page-headers": Record<never, never>;
   "list-pages": Record<never, never>;
   "get-raw": { bvid: string; cid: string; trackKey: string };
@@ -784,6 +785,7 @@ export type SubtitleCacheMessage = {
 
 export type SubtitleCacheResponsePayloadMap = {
   "get-page": { page: SubtitlePageRecord | null };
+  "remember-track": Record<never, never>;
   "list-page-headers": { headers: SubtitlePageHeaderRecord[] };
   "list-pages": { pages: SubtitlePageRecord[] };
   "get-raw": { items: SubtitleBodyItem[] | null };

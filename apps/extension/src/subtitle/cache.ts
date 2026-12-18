@@ -1075,12 +1075,14 @@ export async function findCachedAsrSubtitleTrack({
   cid,
   preferredCacheKey,
   site,
+  cachedPage,
   audioTrackId
 }: {
   bvid: string;
   cid: string;
   preferredCacheKey?: string;
   site?: SiteId;
+  cachedPage?: SubtitlePageRecord | null;
   audioTrackId?: string;
 }): Promise<CachedAsrSubtitleTrack | null> {
   const resolved = resolveVideoStorageIdentity(bvid, cid, site);
@@ -1106,7 +1108,7 @@ export async function findCachedAsrSubtitleTrack({
   }
 
   try {
-    const page = await getSubtitlePageCacheRecord(cleanBvid, cleanCid);
+    const page = cachedPage === undefined ? await getSubtitlePageCacheRecord(cleanBvid, cleanCid) : cachedPage;
     const rawTracks = page?.rawTracks;
     if (rawTracks) {
       let best: RawSubtitleTrackRecord | null = null;

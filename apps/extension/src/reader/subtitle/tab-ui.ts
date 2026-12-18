@@ -85,6 +85,8 @@ import {
 } from "./secondary-track.js";
 import { beginReaderAsrSetupFlow } from "../setup-resume.js";
 import { requestReaderManualAsr } from "../../asr/asr-trigger.js";
+import { renderOcrControls, renderOcrTask } from "../../ocr/controls.js";
+import { loadOcrTrack, rememberSelectedTrack } from "../../ocr/tracks.js";
 import { playTrackSwitchAnimation } from "./track-switch-animation.js";
 import {
   READING_ASR_BILLING_WARNING_ID,
@@ -98,6 +100,7 @@ import { showSubtitleNotice } from "./notice.js";
 ensureBilingualSubtitleStyles();
 
 const ASR_PARTIAL_ID = "biliscript-reading-asr-partial";
+const OCR_TASK_ID = "biliscript-reading-ocr-task";
 
 export function buildSubtitleTabBodyHtml(): string {
   return `
@@ -139,6 +142,7 @@ export function buildSubtitleTabBodyHtml(): string {
               </div>
             </aside>
 
+            <div id="${OCR_TASK_ID}" hidden></div>
             <section class="biliscript-reading-main">
               <div id="${ids.readingSubtitleList}" class="biliscript-reading-subtitle"></div>
             </section>
@@ -172,10 +176,11 @@ function buildSubtitleTrackOptionHtml(
   const bareLabel = resolveSubtitleTrackLabel(track);
   const text = formatSubtitleTrackOptionLabel(track, marked);
   const origin = resolveSubtitleTrackOrigin(track);
+  const value = origin === "ocr" ? track.id : track.subtitleUrl || "";
   const compactTriggerLabel = origin === "asr" ? ASR_SUBTITLE_TRIGGER_LABEL : bareLabel;
   const triggerAttr = text !== compactTriggerLabel ? ` data-trigger-label="${escapeHtml(compactTriggerLabel)}"` : "";
   const groupAttr = groupLabel ? ` data-group="${escapeHtml(groupLabel)}"` : "";
-  return `<option value="${escapeHtml(track.subtitleUrl || "")}" data-lang="${escapeHtml(
+  return `<option value="${escapeHtml(value)}" data-lang="${escapeHtml(
     track.lan || ""
   )}" data-label="${escapeHtml(bareLabel)}" data-id="${escapeHtml(track.id || "")}" data-origin="${escapeHtml(origin)}"${triggerAttr}${groupAttr} dir="auto">${escapeHtml(text)}</option>`;
 }
@@ -242,6 +247,8 @@ export function renderReadingSubtitleTrackPicker(
     return;
   }
   const facts = selectFacts();
+  const task = activeById(OCR_TASK_ID);
+  if (task) renderOcrTask(task);
   const notice = activeById(ASR_PARTIAL_ID);
   if (notice) {
     const partial = facts.selectedTrackId === ASR_SUBTITLE_TRACK_ID || state.clip.subtitleFetchState === "empty"
@@ -363,14 +370,14 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
     const option = select.options[select.selectedIndex];
     const rawOrigin = option?.dataset.origin;
     const optionOrigin: SubtitleTrackOrigin | undefined =
-      rawOrigin === "asr" || rawOrigin === "bilibili" || rawOrigin === "youtube"
+      rawOrigin === "asr" || rawOrigin === "ocr" || rawOrigin === "bilibili" || rawOrigin === "youtube"
         ? rawOrigin
         : undefined;
     const optionLang = option?.dataset.label || option?.dataset.lang;
     const target = resolveTrackTarget(
       {
         ...(option?.dataset.id !== undefined ? { id: option.dataset.id } : {}),
-        url: select.value,
+        url: optionOrigin === "ocr" ? "" : select.value,
         ...(option?.dataset.lang !== undefined ? { lan: option.dataset.lang } : {}),
         ...(option?.dataset.label !== undefined ? { lanDoc: option.dataset.label } : {}),
         ...(optionLang !== undefined ? { lang: optionLang } : {}),
@@ -378,7 +385,7 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
       },
       state.clip.subtitles
     );
-    if (target.origin !== "asr" && !target.url) {
+    if (target.origin !== "asr" && target.origin !== "ocr" && !target.url) {
       logWarn("[BILISCRIPT] subtitle track is not switchable (no url)", {
         id: target.id
       });
@@ -393,7 +400,12 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
     let switched = false;
     void (async () => {
       try {
-        if (target.origin === "asr") {
+        if (target.origin === "ocr") {
+          const track = state.clip.subtitles.find((item) => item.origin === "ocr" && item.id === target.id);
+          if (!track) return;
+          await loadOcrTrack(track, expectedRunId);
+          switched = true;
+        } else if (target.origin === "asr") {
           const outcome = await requestReaderManualAsr({
             runId: expectedRunId,
             sourceLabel: target.lang,
@@ -423,6 +435,7 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
           }
           switched = true;
         }
+        if (switched) await rememberSelectedTrack(expectedRunId);
       } catch (error) {
         onNotice?.(`字幕切换失败：${getErrorMessage(error)}`);
         logWarn("[BILISCRIPT] failed to switch subtitle track", error);
@@ -502,6 +515,7 @@ interface BilingualCardNodes {
   secondarySelect: HTMLSelectElement;
   empty: HTMLElement;
   footerNote: HTMLElement;
+  ocrMenu: HTMLElement;
   toggle: HTMLButtonElement;
   shortsOverlayRow: HTMLElement;
   shortsOverlayToggle: HTMLButtonElement;
@@ -749,7 +763,11 @@ function buildBilingualCard(mainSelect: HTMLSelectElement, pickerWrapper: HTMLEl
   badge.id = SUBTITLE_BILINGUAL_BADGE_ID;
   badge.textContent = SUBTITLE_BILINGUAL_BADGE_TEXT;
 
-  root.append(main, footer, shortsOverlayRow);
+  const ocrMenu = doc.createElement("div");
+  ocrMenu.id = "biliscript-reading-ocr-menu";
+  ocrMenu.className = "biliscript-ocr-controls";
+  ocrMenu.hidden = true;
+  root.append(main, ocrMenu, footer, shortsOverlayRow);
   initCustomSelect(secondarySelect, "custom-select-wrapper biliscript-bilingual-secondary-picker", {
     onChange: handleSecondaryTrackPickerChange,
     inline: true
@@ -769,6 +787,7 @@ function buildBilingualCard(mainSelect: HTMLSelectElement, pickerWrapper: HTMLEl
     secondarySelect,
     empty,
     footerNote,
+    ocrMenu,
     toggle,
     shortsOverlayRow,
     shortsOverlayToggle,
@@ -810,6 +829,8 @@ function projectBilingualPicker(facts: SubtitleToolbarFacts, context?: SubtitleT
 
   nodes.pickerWrapper.dataset.bilingual = dual ? "true" : "false";
   nodes.mainHead.hidden = !dual;
+  nodes.ocrMenu.hidden = tracks.length === 0;
+  if (!nodes.ocrMenu.hidden) renderOcrControls(nodes.ocrMenu);
   nodes.hint.hidden = dual || tracks.length === 0 || !picker.switchDisabled;
   nodes.subCol.hidden = !dual;
   nodes.subHead.textContent = picker.heading;
@@ -1332,6 +1353,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
 
   let retryFetchInFlight = false;
   subtitleList.addEventListener("click", (event) => {
+    if (isElementNode(event.target) && event.target.closest(".biliscript-ocr-uncertain, .biliscript-ocr-controls")) return;
     const actionNode = isElementNode(event.target) ? event.target.closest("[data-subtitle-action]") : null;
     if (isHtmlElement(actionNode)) {
       const action = actionNode.dataset.subtitleAction;
@@ -1350,10 +1372,14 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
           button.disabled = true;
           button.setAttribute("aria-busy", "true");
         }
+        const runId = state.clip.fetchRunId;
         void requestReaderManualAsr({
+          runId,
           onError: (message) => {
             showSubtitleNotice(message);
           }
+        }).then(async (outcome) => {
+          if (outcome === "started") await rememberSelectedTrack(runId);
         }).finally(() => {
           if (button && button.isConnected) {
             button.disabled = false;

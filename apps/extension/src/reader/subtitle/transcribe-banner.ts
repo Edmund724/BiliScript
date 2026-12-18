@@ -13,6 +13,8 @@ import { canOfferManualAsrReason, getAsrFailureNotice, requiresAsrSetup } from "
 import { VAD_TIMESTAMP_HINT_LABEL } from "@biliscript/core/settings/presets";
 import type { Settings } from "@biliscript/core/settings/defaults";
 import { getSettings } from "../../core/runtime.js";
+import { renderOcrControls } from "../../ocr/controls.js";
+import { canReadOcr } from "../../ocr/task.js";
 import {
   getActiveAsrPreviewSession,
   getRenderableSubtitleItems,
@@ -1085,6 +1087,13 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
     subtitleList.innerHTML = `<div class="biliscript-reading-empty"><div class="biliscript-reading-placeholder-title">${escapeHtml(
       emptyTitle
     )}</div>${copyHtml}${detailHtml}${actionsWrap}</div>`;
+    if (isEmpty && canReadOcr()) {
+      const controls = subtitleList.ownerDocument.createElement("div");
+      controls.id = "biliscript-reading-ocr-empty";
+      controls.className = "biliscript-ocr-controls";
+      subtitleList.firstElementChild?.append(controls);
+      renderOcrControls(controls);
+    }
     subtitleList.scrollTop = 0;
     syncSubtitleScrollExitLiteState(subtitleList, 0);
     syncScrollTopRecedeState(subtitleList);

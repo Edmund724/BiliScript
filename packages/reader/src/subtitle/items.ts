@@ -6,12 +6,14 @@ export interface ReadingSubtitleItem {
   from: number;
   to: number;
   content: string;
+  ocrUncertain?: boolean;
 }
 
 interface SubtitleBodyItemLike {
   from?: unknown;
   to?: unknown;
   content?: unknown;
+  ocrUncertain?: unknown;
 }
 
 const readingSubtitleItemsCache = new WeakMap<object, ReadingSubtitleItem[]>();
@@ -41,7 +43,8 @@ function buildReadingSubtitleItems(body: readonly SubtitleBodyItemLike[]): Readi
       index,
       from: Number(item?.from || 0) || 0,
       to: Number(item?.to || 0) || 0,
-      content: String(item?.content || "").trim()
+      content: String(item?.content || "").trim(),
+      ...(item?.ocrUncertain === true ? { ocrUncertain: true } : {})
     }))
     .filter((item) => item.content);
 }
