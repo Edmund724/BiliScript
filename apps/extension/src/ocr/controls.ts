@@ -1,14 +1,18 @@
 import { formatClock } from "@biliscript/core/shared/clock-text";
+import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { activeById } from "@biliscript/reader/shared/active-host";
 import { state } from "@biliscript/reader/state/page-state";
 import { isReadingSubtitleBodyVisible } from "@biliscript/reader/state/tab-state";
+import { isReaderTranscribing } from "@biliscript/reader/state/transcribing";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { closeAllCustomSelects } from "@biliscript/reader/ui/custom-select";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { jumpReadingTarget } from "../reader/sync.js";
 import { showSubtitleNotice } from "../reader/subtitle/notice.js";
+import { parseSrt } from "../subtitle/srt.js";
 import { mountOcrModelPanel } from "./model-panel.js";
-import { answerOcr, canReadOcr, cancelOcr, ocrState, startOcr, watchOcr } from "./task.js";
+import { editLocalSubtitle } from "./subtitle-editor.js";
+import { answerOcr, clearOcrNotice, canReadOcr, cancelOcr, ocrState, startOcr, watchOcr } from "./task.js";
 import type { OcrChoice, OcrRegion, OcrTarget } from "./protocol.js";
 
 let modelPanel: ReturnType<typeof mountOcrModelPanel> | undefined;
@@ -46,21 +50,70 @@ function launch(target: OcrTarget = "detect") {
   void requestScan(target).catch(() => showSubtitleNotice("画面识别未能启动，请刷新视频页后重试。"));
 }
 
-export function reviewOcrLine(marker: Element) {
-  const at = Number(marker.getAttribute("data-ocr-at"));
-  const end = Number(marker.getAttribute("data-ocr-end"));
-  const line = state.clip.rawSubtitleBody.find(item => item.ocrUncertain && item.to > at && item.from < end);
-  if (line && !ocrState().active) launch({ from: line.from, to: line.to });
+export function reviewLocalLine(marker: HTMLElement) {
+  if (ocrState().active || isReaderTranscribing()) {
+    showSubtitleNotice("字幕识别中，请等待完成或取消后再编辑。");
+    return;
+  }
+  editLocalSubtitle(marker, launch);
+}
+
+function pickSrt(doc: Document) {
+  const { bvid, cid, fetchRunId, selectedSubtitleId } = state.clip;
+  const current = () => state.clip.bvid === bvid && state.clip.cid === cid && state.clip.fetchRunId === fetchRunId &&
+    state.clip.selectedSubtitleId === selectedSubtitleId && canReadOcr() && !ocrState().active && !isReaderTranscribing();
+  const input = doc.createElement("input");
+  input.type = "file";
+  input.accept = ".srt";
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file || !current()) return;
+    if (!/\.srt$/i.test(file.name) || file.size > 5 * 1024 * 1024) {
+      showSubtitleNotice("请选择不超过 5 MB 的 .srt 字幕文件。");
+      return;
+    }
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      if (!current()) return;
+      const body = parseSrt(text);
+      const check = validateSubtitleByDuration(body, state.clip.videoDuration);
+      if (check.reason === "too-long") {
+        showSubtitleNotice("SRT 时间轴超出当前视频时长，请核对分 P 和字幕文件。");
+        return;
+      }
+      const replace = state.clip.subtitles.some(track => track.origin === "srt");
+      const confirmed = await confirmDialog({
+        title: replace ? "替换本地 SRT 字幕？" : "导入本地 SRT 字幕？",
+        message: "共 " + body.length + " 条字幕。" + (replace ? "当前分 P 的旧 SRT 和校对内容将被覆盖。" : "") +
+          "字幕保存在本机缓存。自动概览、翻译等功能可能按现有设置将文字发送给 AI 服务。",
+        confirmText: replace ? "替换" : "导入"
+      });
+      if (!confirmed) return;
+      const { saveLocalTrack } = await import("./tracks.js");
+      if (!current()) return;
+      await saveLocalTrack({ origin: "srt", bvid, cid, body, select: true, remember: true });
+      clearOcrNotice();
+    } catch (error) {
+      if (current()) showSubtitleNotice(error instanceof Error && error.message.startsWith("SRT ")
+        ? error.message : "SRT 导入失败，请检查文件是否为 UTF-8 编码及本机存储空间。");
+    }
+  };
+  closeAllCustomSelects();
+  input.click();
 }
 
 export function renderOcrControls(container: HTMLElement) {
   container.replaceChildren();
   const { phase, active } = ocrState();
-  container.hidden = !canReadOcr() || (container.id === "biliscript-reading-ocr-empty" && phase.kind !== "idle");
+  const empty = container.id === "biliscript-reading-ocr-empty";
+  container.hidden = !canReadOcr() || (empty && active);
   if (container.hidden) return;
-  const exists = state.clip.subtitles.some(track => track.origin === "ocr");
-  const control = button(container, exists ? "重新识别画面字幕" : "识别画面字幕", () => launch());
-  control.disabled = active;
+  if (!empty || phase.kind === "idle") {
+    const exists = state.clip.subtitles.some(track => track.origin === "ocr");
+    const control = button(container, exists ? "重新识别画面字幕" : "识别画面字幕", () => launch());
+    control.disabled = active;
+  }
+  button(container, "导入 SRT", () => pickSrt(container.ownerDocument)).disabled = active || isReaderTranscribing();
 }
 
 function showChoice(host: HTMLElement, choice: OcrChoice) {

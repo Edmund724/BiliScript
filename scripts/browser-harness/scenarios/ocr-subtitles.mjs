@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { REPO_ROOT, attachPage, createWorkerSession, screenshot, waitFor, withBrowser, writeEvidence } from "../harness.mjs";
 
@@ -9,6 +9,7 @@ const evidence = { checks: [], errors: [], stages: [], video: "BV1mAam6tEL8" };
 const task = "#biliscript-reading-ocr-task";
 const list = "#biliscript-reading-subtitle";
 const emptySite = process.argv.includes("--empty");
+const importSrt = process.argv.includes("--srt");
 const missingModel = process.argv.includes("--missing");
 const profile = process.argv.includes("--profile");
 const download = process.argv.includes("--download");
@@ -108,6 +109,52 @@ async function click(cdp, selector, label = "") {
   }
 }
 
+async function verifySrt(cdp, hasTracks) {
+  const file = path.join(out, "sample.srt");
+  await mkdir(out, { recursive: true });
+  await writeFile(file, "1\n00:00:31,000 --> 00:00:34,000\n今天我们一起来揭秘天价卡牌天价卡牌\n\n2\n00:00:34,000 --> 00:00:36,000\n今天我们一起来揭秘天价卡牌");
+  await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true });
+  let input;
+  cdp.on("Page.fileChooserOpened", event => { input = event.backendNodeId; });
+  if (hasTracks) await click(cdp, ".biliscript-reading-track-picker .custom-select-trigger");
+  await click(cdp, hasTracks ? "#biliscript-reading-ocr-menu button" : "#biliscript-reading-ocr-empty button", "导入 SRT");
+  const backendNodeId = await waitFor("文件选择框", () => input);
+  await cdp.send("DOM.setFileInputFiles", { files: [file], backendNodeId });
+  await click(cdp, ".confirm-dialog-confirm", "导入");
+  const row = list + " [data-subtitle-index='0']";
+  const edit = row + " [data-edit-subtitle]";
+  const hoverRow = async () => {
+    const point = await waitFor("导入字幕", () => cdp.evaluate(`(() => {
+      const el = document.querySelector("${row}");
+      if (!el?.querySelector("[data-edit-subtitle]")) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width/2, y: r.top + r.height/2 };
+    })()`));
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+  };
+  await hoverRow();
+  await click(cdp, edit);
+  await waitFor("定位视频并聚焦编辑框", () => cdp.evaluate('document.activeElement.matches(".biliscript-subtitle-editor textarea") && [...document.querySelectorAll("video")].some(v=>Math.abs(v.currentTime-31)<1)'));
+  await screenshot(cdp, path.join(out, "editor.png"));
+  const key = { key:"a", code:"KeyA", windowsVirtualKeyCode:65, modifiers:2 };
+  await cdp.send("Input.dispatchKeyEvent", { type:"rawKeyDown", ...key });
+  await cdp.send("Input.dispatchKeyEvent", { type:"keyUp", ...key });
+  await cdp.send("Input.insertText", { text:"今天我们一起来揭秘" });
+  await click(cdp, ".biliscript-subtitle-editor .confirm-dialog-confirm");
+  const lines = () => cdp.evaluate(`[...document.querySelectorAll("${list} .biliscript-reading-text")].map(el => el.textContent).join("|")`);
+  const expected = "今天我们一起来揭秘|今天我们一起来揭秘天价卡牌";
+  check("改字保留相邻句", await waitFor("保存字幕", async () => await lines() === expected));
+  await hoverRow();
+  await click(cdp, edit);
+  await click(cdp, ".biliscript-subtitle-editor button", "删除");
+  await click(cdp, ".biliscript-subtitle-editor .confirm-dialog-confirm");
+  const remaining = "今天我们一起来揭秘天价卡牌";
+  check("只移除指定句", await waitFor("删除重复句", async () => await lines() === remaining));
+  const before = await cdp.evaluate("performance.timeOrigin");
+  await cdp.send("Page.reload", { ignoreCache: true });
+  check("重载恢复校对结果", await waitFor("恢复本地 SRT", async () => await cdp.evaluate("performance.timeOrigin !== " + before) && await lines() === remaining));
+}
+
 async function frameChoice(cdp, index) {
   await click(cdp, task + " button", "换一帧");
   const box = await waitFor("框选预览", () => cdp.evaluate(`(() => {
@@ -178,10 +225,10 @@ async function run(ctx) {
     await worker.evaluate(`(async()=>{
       const tabs = await chrome.tabs.query({url:chrome.runtime.getURL("onboarding.html")});
       await chrome.tabs.remove(tabs.map(t=>t.id));
-      await chrome.storage.sync.set({${download ? "" : "ocrEnabled:true,"} asrAutoFallback:"manual",autoGenerateOverview:false,subtitleSegmentationStrategy:"off"});
+      await chrome.storage.sync.set({${download || importSrt ? "" : "ocrEnabled:true,"} asrAutoFallback:"manual",autoGenerateOverview:false,subtitleSegmentationStrategy:"off"});
       return true;
     })()`);
-    if (!missingModel && !download) await seedModel(worker);
+    if (!missingModel && !download && !importSrt) await seedModel(worker);
     if (download) await cdp.send("Emulation.setFocusEmulationEnabled",{enabled:true});
     await cdp.send("Page.bringToFront");
     await cdp.send("Page.navigate", { url: "https://www.bilibili.com/video/" + evidence.video + "/" });
@@ -193,6 +240,12 @@ async function run(ctx) {
     }, {timeoutMs: 40000});
     console.log("初次状态", first);
     if (emptySite) check("无站点字幕时按需启动", !first.lines);
+    if (importSrt) {
+      await verifySrt(cdp, first.lines > 0);
+      check("无需启动识别", !(await status()).stage);
+      check("扩展无异常", evidence.errors.length === 0);
+      return;
+    }
     if (first.lines) {
       check("站点字幕优先", !first.stage);
       await click(cdp, ".biliscript-reading-track-picker .custom-select-trigger");
@@ -303,6 +356,9 @@ async function run(ctx) {
       })()`));
       console.log("核对字幕",range);
       await click(cdp, marker);
+      await waitFor("打开字幕编辑框", () => cdp.evaluate('!!document.querySelector(".biliscript-subtitle-editor textarea")'));
+      check("直接编辑无需定位", !(await status()).stage);
+      await click(cdp, ".biliscript-subtitle-editor button", "框选识别");
       const review = await waitFor("核对单句画面", async () => {
         const s = await status();
         return s.choices && s;
