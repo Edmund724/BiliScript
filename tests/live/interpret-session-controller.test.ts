@@ -761,7 +761,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       controller.dispose();
     });
 
-    it("分片逐片到达时增量合入主/副轨并落盘缓存；新 ASR 主轨持久化时仅失效旧译文一次", async () => {
+    it("后续分片修订前片时同步更新主副轨，新 ASR 主轨仅清理一次旧译文缓存", async ({ onTestFinished }) => {
       let streamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
       const callOrder: string[] = [];
       const saveCache = vi.fn(async () => {
@@ -779,6 +779,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
           streamCb = args.onStreamEvent;
         })
       });
+      onTestFinished(() => controller.dispose());
 
       await startTranslate("zh", "bilingual");
       expect(runAsr).toHaveBeenCalled();
@@ -805,11 +806,25 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       });
       expect(callOrder).toEqual(["saveCache", "clearTranslatedCache", "saveCache"]);
 
+      const revised = { from: 0, to: 10, content: "Chunk 0 revised" };
+      const next = { from: 60, to: 70, content: "Chunk 1 ASR" };
       await streamCb!({
         type: "chunk-result",
         record: { index: 1, startSec: 60, durationSec: 60, result: { text: "Chunk 1 ASR" } },
-        items: [{ from: 60, to: 70, content: "Chunk 1 ASR" }]
+        items: [next],
+        snapshot: {
+          mergedItems: [revised, next],
+          islands: [],
+          completedChunkIndices: [0, 1],
+          updatedChunkIndices: [0, 1],
+          chunkItems: new Map([[0, [revised]], [1, [next]]])
+        }
       });
+      expect(controller.getActivePrimaryItems?.()).toEqual([revised, next]);
+      expect(controller.getActiveSecondaryItems?.()).toEqual([
+        { ...revised, content: "译: Chunk 0 revised" },
+        { ...next, content: "译: Chunk 1 ASR" }
+      ]);
       expect(clearTranslatedCache).toHaveBeenCalledTimes(1);
     });
 
