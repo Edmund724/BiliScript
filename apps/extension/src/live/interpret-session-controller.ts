@@ -62,7 +62,7 @@ import {
   type InterpretSubtitleDisplayMode,
   type LiveInterpretTargetLang
 } from "@biliscript/core/settings/interpret-subtitle-preferences";
-import type { RunAsrPipelineArgs } from "../asr/pipeline.js";
+import type { AsrChunkStreamEvent, RunAsrPipelineArgs } from "../asr/pipeline.js";
 import { normalizeAsrVideoMetadata } from "../asr/protocol.js";
 import { incompleteAsrNotice } from "../asr/partial.js";
 import {
@@ -583,22 +583,16 @@ export function createInterpretSessionController(
     await flushSubtitleCache(snapBvid && snapCid ? { bvid: snapBvid, cid: snapCid } : undefined);
   }
 
-  function collectSegmentedAsrItems(): SubtitleBodyItem[] {
-    if (segmentedAsrChunkItems.size === 0) {
-      return [];
-    }
-    const combined: SubtitleBodyItem[] = [];
-    const orderedChunks = Array.from(segmentedAsrChunkItems.entries()).sort(([a], [b]) => a - b);
-    for (const [, chunkList] of orderedChunks) {
-      combined.push(...chunkList);
-    }
-    const sorted = sortSubtitleBodyByFrom(combined);
-    return Array.isArray(sorted) ? sorted : [];
+  function collectAsrItems(chunks: ReadonlyMap<number, SubtitleBodyItem[]>): SubtitleBodyItem[] {
+    const combined = Array.from(chunks)
+      .sort(([a], [b]) => a - b)
+      .flatMap(([, items]) => items);
+    return sortSubtitleBodyByFrom(combined) ?? [];
   }
 
   function getActivePrimaryItems(): readonly SubtitleBodyItem[] {
     if (activeSessionKind === "asr" && segmentedAsrChunkItems.size > 0) {
-      return collectSegmentedAsrItems();
+      return collectAsrItems(segmentedAsrChunkItems);
     }
     if (activeTrackSession) {
       const items = activeTrackSession.getPrimaryItems();
@@ -950,7 +944,7 @@ export function createInterpretSessionController(
     const nextLan = resolveAsrTrackLan({
       configuredLanguage: activeAsrConfiguredLang,
       trackLan: activeAsrTrackLan,
-      items: collectRawAsrItems()
+      items: collectAsrItems(rawAsrChunkItems)
     });
     if (nextLan === activeAsrTrackLan) {
       return false;
@@ -998,24 +992,67 @@ export function createInterpretSessionController(
     return Array.isArray(sorted) ? sorted : [];
   }
 
-  function collectRawAsrItems(): SubtitleBodyItem[] {
-    if (rawAsrChunkItems.size === 0) {
-      return [];
+  async function applyAsrChunkResult(event: Extract<AsrChunkStreamEvent, { type: "chunk-result" }>): Promise<void> {
+    const { record, items = [], snapshot } = event;
+    const activeGen = generation;
+    const { index, startSec, durationSec } = record;
+    if (Number.isFinite(startSec) && startSec >= 0 && Number.isFinite(durationSec) && durationSec > 0) {
+      chunkTimeRanges.set(index, { startSec, endSec: startSec + durationSec });
     }
-    const combined: SubtitleBodyItem[] = [];
-    const orderedChunks = Array.from(rawAsrChunkItems.entries()).sort(([a], [b]) => a - b);
-    for (const [, chunkList] of orderedChunks) {
-      combined.push(...chunkList);
+
+    const changedIndices = snapshot
+      ? Array.from(new Set([index, ...snapshot.updatedChunkIndices])).sort((a, b) => a - b)
+      : [index];
+    for (const idx of changedIndices) {
+      rawAsrChunkItems.set(idx, snapshot?.chunkItems.get(idx) ?? (idx === index ? items : []));
     }
-    const sorted = sortSubtitleBodyByFrom(combined);
-    return Array.isArray(sorted) ? sorted : [];
+    convergeAsrTrackLan();
+    if (!asrTranslationSkipped && isSameLangFamily(activeAsrTrackLan, activeSessionTargetLang)) {
+      enterAsrSameLanguageShortCircuit();
+    }
+
+    const session = asrTranslationSkipped || asrUpgradeInFlight ? null : activeTrackSession;
+    for (const idx of changedIndices) {
+      const segmented = segmentAsrItemsForSession(rawAsrChunkItems.get(idx) ?? []);
+      segmentedAsrChunkItems.set(idx, segmented);
+      isAsrDoneChunk.add(idx);
+      if (idx !== index) session?.invalidateChunk(idx);
+      session?.setPrimaryChunk(idx, segmented);
+    }
+    session?.setSourceTrackLan(activeAsrTrackLan);
+
+    if (asrTranslationSkipped || asrUpgradeInFlight) {
+      await persistPrimaryIfAsr(activeGen);
+      overlay?.onTrackSync?.();
+      const video = boundVideo || getVideoElement();
+      if (video) syncCurrentSubtitles(video.currentTime, activeGen);
+      return;
+    }
+
+    if (!snapshot) overlay?.onTrackSync?.();
+    for (const idx of changedIndices) {
+      scheduler?.upsertChunk({ index: idx, ...resolveChunkRange(idx) }, { resetStatus: true });
+    }
+    if (snapshot) overlay?.onTrackSync?.();
+
+    const running: Promise<void>[] = [];
+    for (const idx of changedIndices) {
+      if (scheduler?.getChunkStatus(idx) !== "running") continue;
+      const task = activeChunkPromises.get(idx);
+      if (task) running.push(task);
+    }
+    if (running.length > 0) {
+      await Promise.all(running);
+    } else if (changedIndices.length > 1) {
+      await session?.persistCurrent();
+    }
   }
 
   async function persistPrimaryIfAsr(currentGeneration: number): Promise<void> {
     if (activeSessionKind !== "asr" || isSessionStale(currentGeneration)) {
       return;
     }
-    const rawPrimary = collectRawAsrItems();
+    const rawPrimary = collectAsrItems(rawAsrChunkItems);
     const persistItems =
       rawPrimary.length > 0
         ? rawPrimary
@@ -1905,130 +1942,9 @@ export function createInterpretSessionController(
           clipState.setAsrPartial(partial);
           if (partial) showNotice(partial.message, 6000);
         },
-        onStreamEvent: async (event) => {
+        onStreamEvent: (event) => {
           if (event.type !== "chunk-result" || !isCurrentStream()) return;
-          const { record, items = [], snapshot } = event;
-          const activeGen = generation;
-          const chunkIdx = record.index;
-          if (
-            Number.isFinite(record.startSec) &&
-            record.startSec >= 0 &&
-            Number.isFinite(record.durationSec) &&
-            record.durationSec > 0
-          ) {
-            chunkTimeRanges.set(chunkIdx, {
-              startSec: record.startSec,
-              endSec: record.startSec + record.durationSec
-            });
-          }
-
-          if (!snapshot) {
-            rawAsrChunkItems.set(chunkIdx, items);
-            convergeAsrTrackLan();
-            if (!asrTranslationSkipped && isSameLangFamily(activeAsrTrackLan, activeSessionTargetLang)) {
-              enterAsrSameLanguageShortCircuit();
-            }
-            const segmentedItems = segmentAsrItemsForSession(items);
-            segmentedAsrChunkItems.set(chunkIdx, segmentedItems);
-            isAsrDoneChunk.add(chunkIdx);
-
-            if (asrTranslationSkipped || asrUpgradeInFlight) {
-              await persistPrimaryIfAsr(activeGen);
-              overlay?.onTrackSync?.();
-              const video = boundVideo || getVideoElement();
-              if (video) {
-                syncCurrentSubtitles(video.currentTime, activeGen);
-              }
-              return;
-            }
-
-            const currentSession = activeTrackSession;
-            currentSession?.setPrimaryChunk(chunkIdx, segmentedItems);
-            currentSession?.setSourceTrackLan(activeAsrTrackLan);
-            overlay?.onTrackSync?.();
-
-            const range = resolveChunkRange(chunkIdx);
-            scheduler?.upsertChunk(
-              {
-                index: chunkIdx,
-                startSec: range.startSec,
-                endSec: range.endSec
-              },
-              { resetStatus: true }
-            );
-            const activePromise = activeChunkPromises.get(chunkIdx);
-            if (scheduler?.getChunkStatus(chunkIdx) === "running" && activePromise) {
-              await activePromise;
-            }
-            return;
-          }
-
-          const changedIndices = Array.from(
-            new Set<number>([chunkIdx, ...snapshot.updatedChunkIndices])
-          ).sort((a, b) => a - b);
-          for (const idx of changedIndices) {
-            const rawNextItems = snapshot.chunkItems.get(idx) ?? (idx === chunkIdx ? items : []);
-            rawAsrChunkItems.set(idx, rawNextItems);
-          }
-          convergeAsrTrackLan();
-          if (!asrTranslationSkipped && isSameLangFamily(activeAsrTrackLan, activeSessionTargetLang)) {
-            enterAsrSameLanguageShortCircuit();
-          }
-
-          let hasUnwindowedUpdate = false;
-          const currentSession = asrTranslationSkipped || asrUpgradeInFlight ? null : activeTrackSession;
-          for (const idx of changedIndices) {
-            const rawNextItems = rawAsrChunkItems.get(idx) ?? [];
-            const segmentedNextItems = segmentAsrItemsForSession(rawNextItems);
-            segmentedAsrChunkItems.set(idx, segmentedNextItems);
-            isAsrDoneChunk.add(idx);
-            if (currentSession) {
-              if (idx !== chunkIdx) {
-                currentSession.invalidateChunk(idx);
-                hasUnwindowedUpdate = true;
-              }
-              currentSession.setPrimaryChunk(idx, segmentedNextItems);
-            }
-          }
-          currentSession?.setSourceTrackLan(activeAsrTrackLan);
-
-          if (asrTranslationSkipped || asrUpgradeInFlight) {
-            await persistPrimaryIfAsr(activeGen);
-            overlay?.onTrackSync?.();
-            const video = boundVideo || getVideoElement();
-            if (video) {
-              syncCurrentSubtitles(video.currentTime, activeGen);
-            }
-            return;
-          }
-
-          for (const idx of changedIndices) {
-            const range = resolveChunkRange(idx);
-            scheduler?.upsertChunk(
-              {
-                index: idx,
-                startSec: range.startSec,
-                endSec: range.endSec
-              },
-              { resetStatus: true }
-            );
-          }
-
-          overlay?.onTrackSync?.();
-
-          const runningPromises: Promise<void>[] = [];
-          for (const idx of changedIndices) {
-            if (scheduler?.getChunkStatus(idx) !== "running") continue;
-            const promise = activeChunkPromises.get(idx);
-            if (promise) {
-              runningPromises.push(promise);
-            }
-          }
-          if (runningPromises.length > 0) {
-            await Promise.all(runningPromises);
-          } else if (hasUnwindowedUpdate) {
-            await currentSession?.persistCurrent();
-          }
+          return applyAsrChunkResult(event);
         }
       })
         .then(async () => {
