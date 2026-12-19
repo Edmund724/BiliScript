@@ -80,6 +80,9 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
         source: "player"
       }
     ] as never);
+    clipState.setSelectedSubtitleId("cc-zh");
+    clipState.setSelectedSubtitleUrl("https://sub.test/zh.json");
+    clipState.setSubtitleBody([{ from: 0, to: 4, content: "原生字幕" }]);
     clipState.setSubtitleFetchState("ready");
 
     const { nativeSubtitle, rightBar } = createBiliControlBarDom({ withNativeSubtitle: true });
@@ -141,6 +144,41 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
       rightBar.querySelector('[data-biliscript-extension-node="enhanced-subtitle-host"]')
     ).toBeNull();
     expect(lateNative.getAttribute("data-biliscript-subtitle-enhanced")).toBe("true");
+  });
+
+  it("底栏重开同语种字幕时，后台尚未响应也能显示当前播放位置的转写原稿", async () => {
+    vi.useRealTimers();
+    const { state, clipState } = await import("@biliscript/reader/state/page-state");
+    const { video, rightBar, container } = createBiliControlBarDom({ withNativeSubtitle: false });
+    const mod = await import("../../apps/extension/src/bilibili/enhanced-subtitle-control.js");
+    state.setSettings({ ...DEFAULT_SETTINGS, enableEnhancedPlayerSubtitles: true });
+    clipState.setBvid("BV1xx411c7mD");
+    clipState.setCid("2004");
+    clipState.setSubtitles([createAsrPseudoTrack("语音转写", "asr-zh")]);
+    clipState.setSelectedSubtitleId("asr");
+    clipState.setSubtitleBody([
+      { from: 0, to: 4, content: "开场白。" },
+      { from: 20, to: 24, content: "当前这句已经转写完成。" }
+    ]);
+    clipState.setSubtitleFetchState("ready");
+    mod.startEnhancedSubtitleControl();
+    const button = rightBar.querySelector<HTMLElement>('[data-biliscript-extension-node="enhanced-subtitle-host"]');
+    const { applyInterpretMenuChoice } = await import("../../apps/extension/src/live/player-interpret.js");
+    const messages = vi.spyOn(chrome.runtime, "sendMessage").mockImplementation((_message, respond) => {
+      respond?.({ ok: true, provider: { id: "test" } });
+    });
+    await applyInterpretMenuChoice({ kind: "translation", targetLang: "zh" });
+    expect(container.textContent).toContain("开场白。");
+    await applyInterpretMenuChoice({ kind: "off" });
+    expect(container.textContent).not.toContain("开场白。");
+
+    video.currentTime = 22;
+    messages.mockImplementation(() => undefined);
+    button!.click();
+    await vi.dynamicImportSettled();
+    const line = container.querySelector<HTMLElement>(".biliscript-interpret-subtitle-original");
+    expect(line?.textContent).toBe("当前这句已经转写完成。");
+    expect(line?.closest("[hidden]")).toBeNull();
   });
 
   it("无原生字幕时，BewlyCat 和 Bilibili Evolved 的字幕快捷键能开关已生成的 ASR 原稿", async () => {

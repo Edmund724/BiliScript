@@ -665,13 +665,20 @@ export function createInterpretSessionController(
     return false;
   }
 
+  function hasReadyAsrTrack(): boolean {
+    return (
+      state.clip.selectedSubtitleId === ASR_SUBTITLE_TRACK_ID &&
+      state.clip.subtitleFetchState === "ready" &&
+      state.clip.subtitleBody.length > 0
+    );
+  }
+
   async function refreshAvailability(startingSession?: number): Promise<InterpretAvailability> {
     const currentGeneration = ++availabilityGeneration;
     try {
       if (requestedMode === "asr-single") {
         return updateAvailability(
-          state.clip.selectedSubtitleId === ASR_SUBTITLE_TRACK_ID &&
-          state.clip.subtitleFetchState === "ready" && state.clip.subtitleBody.length > 0
+          hasReadyAsrTrack()
             ? { ok: true }
             : { ok: false, error: "当前视频还没有可用的转写字幕。" }
         );
@@ -2231,19 +2238,22 @@ export function createInterpretSessionController(
       return startInternal();
     }
 
-    requestedMode = "translate";
     const sourceTrackChanged =
       Boolean(intent.sourceTrackId) && intent.sourceTrackId !== preferredNativePrimaryId;
     if (intent.sourceTrackId) {
       preferredNativePrimaryId = intent.sourceTrackId;
     }
-    const hasSubtitleSource = Boolean(selectedOcrTrack()) || currentNativeTracks().length > 0;
-    const resolvedLang = hasSubtitleSource
+    const hasNativeOrOcrTrack = Boolean(selectedOcrTrack()) || currentNativeTracks().length > 0;
+    const resolvedLang = hasNativeOrOcrTrack
       ? normalizeLiveInterpretTargetLang(
           resolveTargetLang(resolveCurrentSourceLan(), intent.targetLang),
           intent.targetLang
         )
       : normalizeLiveInterpretTargetLang(intent.targetLang);
+    requestedMode =
+      !hasNativeOrOcrTrack && hasReadyAsrTrack() && isSameLangFamily(resolveCurrentSourceLan(), resolvedLang)
+        ? "asr-single"
+        : "translate";
     const prevLang = resolveConfiguredTargetLang();
     const langChanged =
       resolvedLang !== prevLang ||
