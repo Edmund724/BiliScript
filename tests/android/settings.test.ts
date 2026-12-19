@@ -476,10 +476,15 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
   await source.settings.saveProviders("asr", [voice]);
   await source.settings.saveProviders("search", [searchB, search]);
   await source.settings.saveSettings({
+    onboarded: true,
+    aiThinkingLevel: "high",
+    chatThinkingLevel: "low",
+    asrSiliconFlowPaidConfirmed: true,
     readerTheme: "dark",
     readerPalette: "editorial",
     readerFontSizeScale: 115,
     defaultSubtitleExportFormat: "vtt",
+    downloadFormat: "txt-bilingual",
     videoCacheMaxMb: 500,
     chatHistoryMaxCount: 100
   });
@@ -495,20 +500,24 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
     app: "biliscript",
     schemaVersion: 1,
     includesSecrets: false,
+    settings: { downloadFormat: "vtt", aiThinkingLevel: "high" },
     providers: {
+      ai: [{ apiKey: "" }],
+      asr: [{ apiKey: "" }],
+      search: [{ apiKey: "" }, { apiKey: "" }],
       searchOrder: ["web-b", "web-a"],
       subtitleTranslateSiliconFlowKey: ""
     }
   });
-  for (const kind of ["ai", "asr", "search"] as const) {
-    for (const row of parsed.providers[kind]) {
-      expect(row.apiKey).toBe("");
-    }
-  }
+  expect(parsed.settings).not.toHaveProperty("defaultSubtitleExportFormat");
+  expect(parsed.settings).not.toHaveProperty("onboarded");
+  expect(parsed.settings).not.toHaveProperty("chatThinkingLevel");
+  expect(parsed.settings).not.toHaveProperty("asrSiliconFlowPaidConfirmed");
 
   const target = worker();
   await target.settings.importSettings(exported);
   expect(await target.settings.getSettings()).toMatchObject({
+    aiThinkingLevel: "high",
     readerTheme: "dark",
     readerPalette: "editorial",
     readerFontSizeScale: 115,

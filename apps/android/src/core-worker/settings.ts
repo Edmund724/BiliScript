@@ -118,15 +118,15 @@ async function read(storage: StoragePort): Promise<Config> {
   };
 }
 
-const fields = {
-  onboarded: validators.booleanField(false),
+type SettingValidators = { [K in keyof StoredSettings]: (raw: unknown) => NonNullable<StoredSettings[K]> };
+
+const backupFields = {
   readerTheme: normalizeAndroidTheme,
   readerPalette: normalizeAndroidPalette,
   readerFontSizeScale: validators.normalizeReaderFontSizeScale,
   defaultModel: validators.normalizeDefaultModel,
   defaultAiModel: validators.normalizeDefaultAiModel,
   aiThinkingLevel: validators.normalizeAiThinkingLevel,
-  chatThinkingLevel: validators.normalizeAiThinkingLevel,
   autoGenerateOverview: validators.booleanField(true),
   summaryIncludeComments: validators.booleanField(),
   summaryIncludeDanmaku: validators.booleanField(),
@@ -136,13 +136,21 @@ const fields = {
   readerBilingualTargetLang: validators.normalizeReaderBilingualTargetLang,
   activeAsrProviderId: validators.normalizeDefaultModel,
   asrLanguage: normalizeAsrLanguage,
-  defaultSubtitleExportFormat: normalizeSubtitleExportFormat,
   webSearchEnabled: validators.normalizeWebSearchEnabled,
   allowPaidSearchProviders: validators.normalizeAllowPaidSearchProviders,
   activeSearchProviderId: validators.normalizeDefaultModel,
   videoCacheMaxMb: validators.normalizeVideoCacheMaxMb,
   chatHistoryMaxCount: validators.normalizeChatHistoryMaxCount
-} satisfies { [K in keyof StoredSettings]: (raw: unknown) => NonNullable<StoredSettings[K]> };
+} satisfies Pick<SettingValidators, keyof AndroidSettings & keyof KnownSettings>;
+
+const backupKeys = Object.keys(backupFields) as (keyof typeof backupFields)[];
+
+const fields = {
+  ...backupFields,
+  onboarded: validators.booleanField(false),
+  chatThinkingLevel: validators.normalizeAiThinkingLevel,
+  defaultSubtitleExportFormat: normalizeSubtitleExportFormat
+} satisfies SettingValidators;
 
 function settingsPatch(raw: Record<string, unknown>): StoredSettings {
   const patch: StoredSettings = Object.fromEntries(
@@ -316,35 +324,15 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       const config = await read(storage);
       reconcile(config);
       const current = resolveSettings(config);
-      const exportedSettings: Partial<KnownSettings> = {
-        downloadFormat: current.defaultSubtitleExportFormat,
-        readerTheme: current.readerTheme,
-        readerPalette: current.readerPalette,
-        readerFontSizeScale: current.readerFontSizeScale,
-        defaultModel: current.defaultModel,
-        defaultAiModel: current.defaultAiModel,
-        aiThinkingLevel: current.aiThinkingLevel,
-        autoGenerateOverview: current.autoGenerateOverview,
-        summaryIncludeComments: current.summaryIncludeComments,
-        summaryIncludeDanmaku: current.summaryIncludeDanmaku,
-        enableCostGuard: current.enableCostGuard,
-        subtitleTranslateProviderId: current.subtitleTranslateProviderId,
-        subtitleTranslateModel: current.subtitleTranslateModel,
-        readerBilingualTargetLang: current.readerBilingualTargetLang,
-        activeAsrProviderId: current.activeAsrProviderId,
-        asrLanguage: current.asrLanguage,
-        webSearchEnabled: current.webSearchEnabled,
-        allowPaidSearchProviders: current.allowPaidSearchProviders,
-        activeSearchProviderId: current.activeSearchProviderId,
-        videoCacheMaxMb: current.videoCacheMaxMb,
-        chatHistoryMaxCount: current.chatHistoryMaxCount
-      };
       const backup = redactConfigBackup({
         app: CONFIG_BACKUP_APP,
         schemaVersion: CONFIG_BACKUP_SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
         includesSecrets: false,
-        settings: exportedSettings,
+        settings: {
+          downloadFormat: current.defaultSubtitleExportFormat,
+          ...Object.fromEntries(backupKeys.map(key => [key, current[key]]))
+        },
         providers: {
           ai: config.ai.map(item => ({ ...item, apiKey: "" })),
           asr: config.asr.map(item => ({ ...item, apiKey: "" })),
