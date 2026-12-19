@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,16 +44,16 @@ import com.biliscript.android.ui.richmedia.RichMediaSegment
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.richmedia.splitRichMediaSegments
 import com.biliscript.android.ui.theme.BiliConfirmDialog
-import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSectionHeader
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
+import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.flow.StateFlow
+
+private const val GENERATING_SUMMARY = "正在生成总结…"
 
 internal fun isAiConfigMissingError(error: String?): Boolean {
     val msg = error?.trim().orEmpty()
@@ -119,23 +121,34 @@ internal fun OverviewPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
-                BiliStatusDot(
-                    label = if (isChainingAsr) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    trackColor = colors.accentSoft,
+                    color = colors.accent
+                )
+                Text(
+                    text = if (isChainingAsr) {
                         asrProgress.ifBlank { "正在转写视频…" }
                     } else {
-                        preview?.progress?.takeIf { it.isNotBlank() } ?: "正在生成总结…"
+                        preview?.progress.orEmpty().ifBlank { GENERATING_SUMMARY }
+                            .replaceFirst("正在生成概览…", GENERATING_SUMMARY)
                     },
-                    tone = BiliStatusTone.ACCENT,
+                    style = tabularNumberStyle(MaterialTheme.typography.bodyMedium),
+                    color = colors.textSecondary,
                     modifier = Modifier.weight(1f)
                 )
-                BiliDangerButton(
-                    text = "停止",
+                BiliTouchIconButton(
+                    contentDescription = if (isChainingAsr) "停止转写并取消总结" else "停止生成总结",
+                    tint = colors.textSecondary,
                     onClick = {
                         if (isChainingAsr) onCancelAsrChain()
                         else activeOverviewTask?.let { onCancelTask(it.requestId) }
                     },
                     modifier = Modifier.testTag("reader_overview_cancel")
-                )
+                ) {
+                    Icon(Icons.Outlined.StopCircle, contentDescription = null, modifier = Modifier.size(26.dp))
+                }
             }
             OverviewText(preview?.partialText.orEmpty(), "stream", streaming = true)
             return@Column

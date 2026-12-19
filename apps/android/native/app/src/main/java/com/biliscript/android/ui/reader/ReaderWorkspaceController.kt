@@ -1085,7 +1085,7 @@ internal class ReaderWorkspaceController(
         latestOverviewForceRefresh = forceRefresh
         val requestId = "overview-${UUID.randomUUID()}"
         latestOverviewRequestId = requestId
-        val task = ActiveTaskItem(requestId = requestId, kind = "overview", progress = "正在生成视频总结…")
+        val task = ActiveTaskItem(requestId = requestId, kind = "overview")
         overviewPreview.replace(task)
         activeTasks = activeTasks.filterNot { it.kind == "overview" } + task
         publishState()
