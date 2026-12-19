@@ -606,7 +606,7 @@ internal fun ProviderEditorScreenContent(
                                                 )
                                             ) {
                                                 if (family != ProviderFamily.SEARCH && preset.id != "custom") {
-                                                    ProviderLogo(preset.id, compact = true)
+                                                    ProviderLogo(preset.id)
                                                 }
                                                 Text(
                                                     text = if (preset.id == "custom") "自定义 HTTPS" else preset.name,

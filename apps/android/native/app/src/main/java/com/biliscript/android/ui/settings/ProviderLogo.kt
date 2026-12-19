@@ -1,9 +1,7 @@
 package com.biliscript.android.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.Icon
@@ -12,14 +10,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
-import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptTheme
 
-internal val ProviderLogoSize = 36.dp
-private val ProviderMarkSize = 24.dp
+internal val ProviderLogoSize = 32.dp
+private val ProviderMarkSize = 26.dp
 
 @Composable
-internal fun ProviderLogo(presetId: String, compact: Boolean = false) {
+internal fun ProviderLogo(presetId: String) {
     val logo = when (presetId) {
         "modelscope" -> R.drawable.provider_modelscope
         "sensenova" -> R.drawable.provider_sensenova
@@ -45,13 +42,9 @@ internal fun ProviderLogo(presetId: String, compact: Boolean = false) {
         else -> null
     }
     val colors = BiliScriptTheme.colors
-    val modifier = if (compact) {
-        Modifier.size(20.dp)
-    } else {
-        Modifier.size(ProviderLogoSize)
-            .background(colors.surface2, RoundedCornerShape(BiliScriptRadius.sm))
-            .padding((ProviderLogoSize - ProviderMarkSize) / 2)
-    }
+    val modifier = Modifier
+        .size(ProviderLogoSize)
+        .padding((ProviderLogoSize - ProviderMarkSize) / 2)
     if (logo == null) {
         Icon(Icons.Outlined.Language, contentDescription = null, modifier = modifier, tint = colors.textSecondary)
     } else {
