@@ -103,12 +103,13 @@ import com.biliscript.android.export.SubtitleExportFormat
 import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AsrPreviewSnapshot
+import com.biliscript.android.model.Choice
+import com.biliscript.android.model.TranslationLanguageView
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
 import com.biliscript.android.ui.settings.SettingsOption
-import com.biliscript.android.ui.settings.TARGET_LANG_OPTIONS
 import com.biliscript.android.ui.share.SummaryDelivery
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.theme.BiliLazyColumn
@@ -133,36 +134,8 @@ import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.floor
-
-internal fun subtitleLangFamily(raw: String?): String {
-    val trimmed = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
-    if (trimmed.isEmpty()) return ""
-    val stripped = trimmed.removePrefix("ai-")
-    return stripped.substringBefore('-').substringBefore('_')
-}
-
-internal fun resolveEffectiveTargetLanguage(
-    sourceLang: String?,
-    preferredTarget: String
-): String {
-    val sourceFamily = subtitleLangFamily(sourceLang)
-    val preferred = preferredTarget.trim().lowercase(Locale.ROOT)
-    val preferredFamily = subtitleLangFamily(preferred)
-    if (preferred.isNotEmpty() && (sourceFamily.isEmpty() || preferredFamily != sourceFamily)) {
-        return preferred
-    }
-    return if (sourceFamily == "zh") "en" else "zh"
-}
-
-internal fun targetLanguageLabel(code: String): String {
-    val normalized = code.trim().lowercase(Locale.ROOT)
-    return TARGET_LANG_OPTIONS.firstOrNull { it.value == normalized }?.label
-        ?: TARGET_LANG_OPTIONS.firstOrNull { it.value == subtitleLangFamily(normalized) }?.label
-        ?: code.ifBlank { "中文" }
-}
 
 private const val HIGHLIGHT_WINDOW_SECONDS = 1.5
 
@@ -281,8 +254,9 @@ internal fun SubtitlePanel(
     secondaryLang: String? = null,
     videoOpening: VideoOpening = VideoOpening(),
     showTranslatedSubtitles: Boolean = false,
-    targetLanguage: String = "zh",
+    languageView: TranslationLanguageView? = null,
     defaultExportFormat: String = "srt",
+    exportFormats: List<Choice> = emptyList(),
     includeDateInFilename: Boolean = true,
     asrEligible: Boolean = false,
     asrSetup: AsrSetup? = null,
@@ -312,9 +286,8 @@ internal fun SubtitlePanel(
     val searchFocus = remember { FocusRequester() }
     CtrlShortcut(KeyEvent.KEYCODE_F, "搜索字幕") { searchFocus.requestFocus() }
 
-    val effectiveTargetLang = remember(clip.selectedSubtitleLang, targetLanguage) {
-        resolveEffectiveTargetLanguage(clip.selectedSubtitleLang, targetLanguage)
-    }
+    val effectiveTargetLang = languageView?.effectiveTarget
+    val targetLabel = languageView?.options?.firstOrNull { it.value == effectiveTargetLang }?.label
     val translatedCount = remember(secondaryCues) { secondaryCues.count { it.content.isNotBlank() } }
     val showingTranslation = showTranslatedSubtitles && activeTranslationTask == null && translatedCount > 0
     val previewCues = remember(cues, activeAsrTask, asrPreview) {
@@ -415,11 +388,11 @@ internal fun SubtitlePanel(
         )
     }
 
-    if (showTargetLangPicker) {
+    if (showTargetLangPicker && languageView != null) {
         SingleChoicePickerDialog(
             title = "字幕翻译目标语言",
-            options = TARGET_LANG_OPTIONS,
-            selected = effectiveTargetLang,
+            options = languageView.options.map { SettingsOption(it.value, it.label) },
+            selected = languageView.effectiveTarget,
             onSelect = { lang ->
                 showTargetLangPicker = false
                 onSelectTargetLanguage(lang)
@@ -435,6 +408,7 @@ internal fun SubtitlePanel(
             cues = currentCues,
             language = currentLanguage,
             defaultFormat = SubtitleExportFormat.fromWire(defaultExportFormat),
+            formats = exportFormats,
             includeDateInFilename = includeDateInFilename,
             onDismiss = { showExportDialog = false },
             onExportMessage = { msg -> actionNotice = msg }
@@ -737,7 +711,7 @@ internal fun SubtitlePanel(
                             showingTranslation -> "显示原文"
                             else -> "翻译字幕"
                         },
-                        enabled = busyTranslating || (cues.isNotEmpty() && !toolbarLocked),
+                        enabled = busyTranslating || (languageView != null && cues.isNotEmpty() && !toolbarLocked),
                         busy = busyTranslating,
                         active = translationActive,
                         tint = if (translationActive) colors.tintedAccentText else colors.textSecondary,
@@ -825,12 +799,12 @@ internal fun SubtitlePanel(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "译至 ${targetLanguageLabel(effectiveTargetLang)}",
+                                        text = targetLabel?.let { "译至 $it" } ?: "字幕翻译目标语言",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = colors.textPrimary
                                     )
                                 },
-                                enabled = cues.isNotEmpty() && !busyTranslating,
+                                enabled = languageView != null && cues.isNotEmpty() && !busyTranslating,
                                 onClick = {
                                     showOptionsMenu = false
                                     showTargetLangPicker = true
@@ -1473,6 +1447,7 @@ private fun SubtitleExportDialog(
     cues: List<SubtitleCue>,
     language: String?,
     defaultFormat: SubtitleExportFormat,
+    formats: List<Choice>,
     includeDateInFilename: Boolean,
     onDismiss: () -> Unit,
     onExportMessage: (String) -> Unit
@@ -1535,11 +1510,7 @@ private fun SubtitleExportDialog(
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
             ) {
                 BiliSegmentedControl(
-                    options = listOf(
-                        BiliSegmentOption(SubtitleExportFormat.SRT, "SRT"),
-                        BiliSegmentOption(SubtitleExportFormat.VTT, "VTT"),
-                        BiliSegmentOption(SubtitleExportFormat.TXT, "TXT")
-                    ),
+                    options = formats.map { BiliSegmentOption(SubtitleExportFormat.fromWire(it.value), it.label) },
                     selected = selectedFormat,
                     onSelect = { selectedFormat = it },
                     enabled = !busy,

@@ -1,11 +1,13 @@
-import type { ThinkingView } from "@biliscript/core/ai/thinking-picker";
+import type { chatThinkingViewOf, ThinkingView } from "@biliscript/core/ai/thinking-picker";
 import type { ResolveThinkingInput } from "@biliscript/core/ai/thinking-profiles";
+import type { SETTINGS_OPTIONS } from "@biliscript/core/settings/options";
+import type { translationLanguageView } from "@biliscript/core/subtitle/selection";
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
 import type { ReaderHost, ReaderProvider, ReaderProviderKind } from "./core-worker/host-contracts";
 
 export type AndroidThemeMode = "system" | "light" | "dark";
 export type AndroidReaderPalette = "flyme" | "editorial";
-export type AndroidSubtitleExportFormat = "srt" | "vtt" | "txt";
+export type AndroidSubtitleExportFormat = (typeof SETTINGS_OPTIONS.subtitleExportFormats)[number]["value"];
 
 export interface AndroidSlashSkill {
   id: string;
@@ -17,7 +19,6 @@ export interface AndroidSlashSkill {
 }
 
 export interface AndroidExtraSettings {
-  chatThinkingLevel?: KnownSettings["aiThinkingLevel"];
   onboarded: boolean;
   defaultSubtitleExportFormat: AndroidSubtitleExportFormat;
 }
@@ -48,7 +49,11 @@ export type AndroidSettingsCommands = Omit<
   "getSettings" | "saveSettings"
 > & {
   getSettings(): Promise<AndroidSettings>;
-  getThinkingView(input: Omit<ResolveThinkingInput, "stream">): Promise<ThinkingView>;
+  getSettingsOptions(): Promise<typeof SETTINGS_OPTIONS>;
+  getTranslationLanguageView(source: string | null, preferred: string): Promise<ReturnType<typeof translationLanguageView>>;
+  getThinkingView(input: Omit<ResolveThinkingInput, "stream"> & {
+    chatThinkingLevel?: KnownSettings["chatThinkingLevel"];
+  }): Promise<ThinkingView | ReturnType<typeof chatThinkingViewOf>>;
   saveSettings(changes: AndroidSettingsPatch): Promise<void>;
   listPresets(kind: ReaderProviderKind): Promise<ReaderProvider[]>;
   importSettings(jsonText: string): Promise<void>;

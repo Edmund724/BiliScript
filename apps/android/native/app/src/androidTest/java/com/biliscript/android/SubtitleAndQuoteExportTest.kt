@@ -47,6 +47,8 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.SubtitleCue
+import com.biliscript.android.model.Choice
+import com.biliscript.android.model.TranslationLanguageView
 import com.biliscript.android.model.SubtitleTrack
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.store.ReaderStore
@@ -428,6 +430,8 @@ class SubtitleAndQuoteExportTest {
                         onOpenAuthLogin = {},
                         onRequestFullSheet = {},
                         secondaryLang = "en",
+                        languageView = TranslationLanguageView(listOf(Choice("en", "English")), "en"),
+                        exportFormats = listOf(Choice("srt", "SRT"), Choice("vtt", "VTT")),
                         showTranslatedSubtitles = showTranslation,
                         onToggleTranslation = { showTranslation = !showTranslation }
                     )

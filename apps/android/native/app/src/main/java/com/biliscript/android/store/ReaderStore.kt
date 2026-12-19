@@ -36,6 +36,8 @@ import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.ReleaseCheckResultModel
 import com.biliscript.android.model.ThinkingView
+import com.biliscript.android.model.SettingsOptions
+import com.biliscript.android.model.TranslationLanguageView
 import com.biliscript.android.model.readerJson
 import com.biliscript.android.model.TransferPreview
 import com.biliscript.android.model.WatchHistoryCursor
@@ -151,18 +153,30 @@ internal class ReaderStore(
         }
     }
 
-    suspend fun getThinkingView(provider: ProviderItem, model: String, level: String): Result<ThinkingView> = safeCall {
+    suspend fun getTranslationLanguageView(source: String?, preferred: String): Result<TranslationLanguageView> = safeCall {
+        val args = JSONArray().put(source ?: JSONObject.NULL).put(preferred)
+        readerJson.decodeFromString<TranslationLanguageView>(host.dispatch("getTranslationLanguageView", args))
+    }
+
+    suspend fun getThinkingView(
+        provider: ProviderItem,
+        model: String,
+        level: String,
+        chat: Boolean,
+        chatThinkingLevel: String?
+    ): Result<ThinkingView> = safeCall {
         val input = JSONObject()
             .put("presetId", provider.presetId)
             .put("baseUrl", provider.baseUrl)
             .put("model", model)
             .put("level", level)
+        if (chat) input.put("chatThinkingLevel", chatThinkingLevel ?: JSONObject.NULL)
         readerJson.decodeFromString<ThinkingView>(host.dispatch("getThinkingView", JSONArray().put(input)))
     }
 
     fun saveChatThinkingLevel(level: String, onFailure: () -> Unit) {
         enqueueEdit {
-            updateSettings(JSONObject().put("chatThinkingLevel", level)).onFailure {
+            updateSettings(JSONObject().put("chatThinkingLevel", if (level == "inherit") JSONObject.NULL else level)).onFailure {
                 withContext(Dispatchers.Main) { onFailure() }
             }
         }
@@ -514,7 +528,10 @@ internal class ReaderStore(
 
     private suspend fun fetchSettingsLocked(refreshProviders: Boolean = !_settingsLoaded.value): MobileSettings {
         val raw = host.dispatch("getSettings", JSONArray())
-        val parsed = MobileSettings.fromJson(JSONObject(raw))
+        val options = if (_settingsLoaded.value) _settings.value.options else {
+            readerJson.decodeFromString<SettingsOptions>(host.dispatch("getSettingsOptions", JSONArray()))
+        }
+        val parsed = MobileSettings.fromJson(JSONObject(raw), options)
         if (refreshProviders) {
             val providers = listProviders(ProviderFamily.AI)
             if (_videoOpening.value == null) providers.getOrThrow()

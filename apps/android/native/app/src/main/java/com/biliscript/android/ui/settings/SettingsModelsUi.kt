@@ -149,62 +149,6 @@ internal data class TencentCredentialFields(
     val appId: String = ""
 )
 
-internal const val SILICONFLOW_TRANSLATE_PROVIDER_ID: String = "siliconflow-translate"
-internal const val INDEX_TRANSLATE_PROVIDER_ID: String = "bilibili-index-translate"
-internal const val INDEX_TRANSLATE_DEFAULT_MODEL: String = "Index-Translate-35B-A3B"
-
-internal val TARGET_LANG_OPTIONS: List<SettingsOption<String>> = listOf(
-    SettingsOption("zh", "中文"),
-    SettingsOption("en", "English"),
-    SettingsOption("ja", "日语"),
-    SettingsOption("ko", "韩语"),
-    SettingsOption("de", "德语"),
-    SettingsOption("fr", "法语"),
-    SettingsOption("es", "西班牙语"),
-    SettingsOption("ru", "俄语"),
-    SettingsOption("it", "意大利语"),
-    SettingsOption("pt", "葡萄牙语"),
-    SettingsOption("tr", "土耳其语"),
-    SettingsOption("el", "希腊语"),
-    SettingsOption("id", "印尼语"),
-    SettingsOption("ms", "马来语")
-)
-
-internal val ASR_LANGUAGE_OPTIONS: List<SettingsOption<String>> = listOf(
-    SettingsOption("auto", "自动"),
-    SettingsOption("zh", "中文"),
-    SettingsOption("en", "English")
-)
-
-internal val SUBTITLE_EXPORT_FORMAT_OPTIONS: List<SettingsOption<String>> = listOf(
-    SettingsOption("srt", "SRT"),
-    SettingsOption("vtt", "VTT"),
-    SettingsOption("txt", "TXT")
-)
-
-internal val VIDEO_CACHE_MB_OPTIONS: List<Int> = listOf(50, 150, 300, 500, 1024)
-
-internal val CHAT_HISTORY_MAX_OPTIONS: List<Int> = listOf(0, 20, 50, 100, 200)
-
-internal val AI_PROTOCOL_OPTIONS: List<SettingsOption<String>> = listOf(
-    SettingsOption("openai", "OpenAI 兼容"),
-    SettingsOption("anthropic", "Anthropic"),
-    SettingsOption("gemini", "Gemini")
-)
-
-internal val ASR_TYPE_OPTIONS: List<SettingsOption<String>> = listOf(
-    SettingsOption("openai-transcriptions", "OpenAI Transcriptions"),
-    SettingsOption("dashscope-paraformer", "阿里云百炼 Paraformer"),
-    SettingsOption("tencent-asr", "腾讯云 ASR"),
-    SettingsOption("deepseek-asr", "DeepSeek ASR")
-)
-
-internal val SEARCH_TYPE_OPTIONS: List<SettingsOption<String>> = listOf(
-    SettingsOption("tavily", "Tavily"),
-    SettingsOption("exa", "Exa"),
-    SettingsOption("firecrawl", "Firecrawl")
-)
-
 internal fun formatByteCount(bytes: Long): String {
     val safe = bytes.coerceAtLeast(0L)
     return when {

@@ -536,7 +536,7 @@ class MultimodalChatWorkspaceTest {
         val longName = "DeepSeek-Experimental-Long-Context-Preview-v4.1-flash"
         val models = listOf(
             ChatModelChoice(ProviderItem("openai", "OpenAI", "https://api.openai.com/v1"), "gpt-4.1"),
-            ChatModelChoice(ProviderItem("ms", "ModelScope", "https://example.org"), "deepseek-ai/$longName")
+            ChatModelChoice(ProviderItem("ms", "ModelScope", "https://example.org", modelLabels = mapOf("deepseek-ai/$longName" to longName)), "deepseek-ai/$longName")
         )
         val messages = listOf(
             ChatMessageRecord(id = "u-edit", role = "user", content = "原始提问", userInput = "原始提问"),
@@ -554,7 +554,7 @@ class MultimodalChatWorkspaceTest {
                             onSendQuickPrompt = { asked = it },
                             modelPicker = ChatModelPicker(
                                 models, models.first { it.providerId == (draft.overrideProviderId ?: "openai") },
-                                ThinkingView("Default", listOf(ThinkingEntry("high", "On", false, true)), null),
+                                ThinkingView("默认", listOf(ThinkingEntry("high", "开启", false, true)), null),
                                 overridesThinking = false
                             ),
                             onThinkingLevelChange = { thinkingLevel = it },
@@ -822,7 +822,7 @@ class MultimodalChatWorkspaceTest {
                                     },
                                     draft = currentDraft,
                                     modelPicker = ChatModelPicker(
-                                        emptyList(), null, ThinkingView("Medium", emptyList(), null), overridesThinking = true
+                                        emptyList(), null, ThinkingView("中", emptyList(), null), overridesThinking = true
                                     ),
                                     onDraftChange = { draftsByClip[clipKey] = it }
                                 )
@@ -856,6 +856,6 @@ class MultimodalChatWorkspaceTest {
             .assertWidthIsAtLeast(44.dp)
             .assertHeightIsAtLeast(44.dp)
         composeRule.onNodeWithTag("chat_composer_file_txt-draft").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_model_selector").assertTextContains("Medium")
+        composeRule.onNodeWithTag("chat_model_selector").assertTextContains("中")
     }
 }

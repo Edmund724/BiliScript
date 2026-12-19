@@ -1,7 +1,10 @@
 import {
   INDEX_TRANSLATE_PROVIDER_ID, SILICONFLOW_TRANSLATE_PROVIDER_ID, resolveSubtitleTranslateProviderConfig
 } from "@biliscript/core/ai/subtitle-translate-config";
-import { thinkingViewOf } from "@biliscript/core/ai/thinking-picker";
+import { SETTINGS_OPTIONS } from "@biliscript/core/settings/options";
+import { normalizeChatThinkingLevel } from "@biliscript/core/settings/thinking-levels";
+import { translationLanguageView } from "@biliscript/core/subtitle/selection";
+import { chatThinkingViewOf, thinkingViewOf } from "@biliscript/core/ai/thinking-picker";
 import { normalizeAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
@@ -30,7 +33,7 @@ import type {
 import type { GenerationConfig } from "./ai";
 import { createTransferCommands } from "./credential-transfer";
 import { listModels, testProvider } from "./provider-probes";
-import { defaultAiPresetId, families, family, keyFor, keys, listPresets, normalize, publicRows, type Family, type Providers } from "./providers";
+import { resolveDefaultModel, resolveGenerationModel, families, family, keyFor, keys, listPresets, normalize, publicRows, type Family, type Providers } from "./providers";
 import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
 
 const MAX_CUSTOM_SLASH_SKILLS = 30;
@@ -60,12 +63,8 @@ function normalizeAndroidPalette(value: unknown): AndroidReaderPalette {
 }
 
 function normalizeSubtitleExportFormat(value: unknown): AndroidSubtitleExportFormat {
-  if (value === "vtt" || value === "txt" || value === "srt") return value;
-  if (typeof value === "string") {
-    if (value.startsWith("vtt")) return "vtt";
-    if (value.startsWith("txt")) return "txt";
-  }
-  return "srt";
+  const format = validators.normalizeDownloadFormat(value).split("-")[0];
+  return SETTINGS_OPTIONS.subtitleExportFormats.find(option => option.value === format)?.value ?? "srt";
 }
 
 function normalizeSlashCommand(raw: unknown): string {
@@ -118,7 +117,7 @@ async function read(storage: StoragePort): Promise<Config> {
   };
 }
 
-type SettingValidators = { [K in keyof StoredSettings]: (raw: unknown) => NonNullable<StoredSettings[K]> };
+type SettingValidators = { [K in keyof StoredSettings]: (raw: unknown) => Exclude<StoredSettings[K], undefined> };
 
 const backupFields = {
   readerTheme: normalizeAndroidTheme,
@@ -127,6 +126,7 @@ const backupFields = {
   defaultModel: validators.normalizeDefaultModel,
   defaultAiModel: validators.normalizeDefaultAiModel,
   aiThinkingLevel: validators.normalizeAiThinkingLevel,
+  chatThinkingLevel: normalizeChatThinkingLevel,
   autoGenerateOverview: validators.booleanField(true),
   summaryIncludeComments: validators.booleanField(),
   summaryIncludeDanmaku: validators.booleanField(),
@@ -148,7 +148,6 @@ const backupKeys = Object.keys(backupFields) as (keyof typeof backupFields)[];
 const fields = {
   ...backupFields,
   onboarded: validators.booleanField(false),
-  chatThinkingLevel: validators.normalizeAiThinkingLevel,
   defaultSubtitleExportFormat: normalizeSubtitleExportFormat
 } satisfies SettingValidators;
 
@@ -173,7 +172,7 @@ function resolveSettings(config: Config): AndroidSettings {
     onboarded: stored.onboarded === true,
     readerTheme: normalizeAndroidTheme(stored.readerTheme),
     readerPalette: normalizeAndroidPalette(stored.readerPalette),
-    defaultSubtitleExportFormat: normalizeSubtitleExportFormat(stored.defaultSubtitleExportFormat),
+    defaultSubtitleExportFormat: normalizeSubtitleExportFormat(stored.defaultSubtitleExportFormat ?? stored.downloadFormat),
     asrSiliconFlowPaidConfirmed: stored.asrSiliconFlowPaidConfirmed === true,
     asrAutoFallback: "manual",
     overviewAiQuotes: false
@@ -228,12 +227,7 @@ function importBackup(text: string, config: Config): { cacheBudgetUpdated: boole
 }
 
 function reconcile({ settings, ai, asr, search }: Config) {
-  const active = ai.filter(item => item.enabled && item.id !== SILICONFLOW_TRANSLATE_PROVIDER_ID);
-  const selected = active.find(item => item.id === settings.defaultModel)
-    ?? active.find(item => item.presetId === defaultAiPresetId)
-    ?? active[0];
-  settings.defaultModel = selected?.id ?? "";
-  settings.defaultAiModel = resolveCatalogModel(selected, settings.defaultAiModel);
+  Object.assign(settings, resolveDefaultModel(ai, settings));
   const activeAsr = resolveActiveAsrProviderId(asr.filter(item => item.enabled), settings.activeAsrProviderId);
   if (activeAsr !== settings.activeAsrProviderId) {
     settings.activeAsrProviderId = activeAsr;
@@ -264,8 +258,16 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
     async getSettings() {
       return resolveSettings(await read(storage));
     },
+    async getSettingsOptions() {
+      return SETTINGS_OPTIONS;
+    },
+    async getTranslationLanguageView(source, preferred) {
+      return translationLanguageView(source, preferred);
+    },
     async getThinkingView(input) {
-      return thinkingViewOf({ ...input, stream: true });
+      return input.chatThinkingLevel === undefined
+        ? thinkingViewOf({ ...input, stream: true })
+        : chatThinkingViewOf({ ...input, stream: true, chatThinkingLevel: input.chatThinkingLevel });
     },
     async saveSettings(changes) {
       const config = await read(storage);
@@ -353,13 +355,7 @@ export async function generationConfig(
   const config = await read(this.storage);
   const { ai, search } = config;
   const settings = resolveSettings(config);
-  const selected = task.kind === "chat" ? task.providerId : "";
-  const id = selected || settings.defaultModel;
-  const provider = ai.find(item => item.enabled && item.id === id && item.id !== SILICONFLOW_TRANSLATE_PROVIDER_ID);
-  if (!provider) throw new Error("请在设置中添加并启用 AI 平台。");
-  if (provider.requiresKey && !provider.apiKey) throw new Error("请在设置中填写 AI 平台密钥。");
-  const preferred = (task.kind === "chat" && task.model) || (settings.defaultModel === id && settings.defaultAiModel);
-  const model = resolveCatalogModel(provider, preferred);
+  const { provider, model } = resolveGenerationModel(ai, settings, task);
   if (!model) throw new Error("请在设置中为 AI 平台选择模型。");
   const searchProviders = search.flatMap(item => {
     const row = normalizeSearchProvider(item);

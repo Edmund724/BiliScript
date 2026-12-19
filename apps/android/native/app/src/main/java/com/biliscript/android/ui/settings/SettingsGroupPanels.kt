@@ -56,8 +56,7 @@ import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ThinkingView
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.displayModelName
-import com.biliscript.android.ui.thinkingLabel
+import com.biliscript.android.ui.modelLabel
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -97,7 +96,7 @@ internal fun AiProvidersSettingsPanel(
 ) {
     val scope = rememberCoroutineScope()
     val enabledChatProviders = remember(aiProviders) {
-        aiProviders.filter { it.enabled && it.id != SILICONFLOW_TRANSLATE_PROVIDER_ID }
+        aiProviders.filter { it.defaultAvailable }
     }
     val modelOptions = remember(enabledChatProviders) {
         buildList {
@@ -108,7 +107,7 @@ internal fun AiProvidersSettingsPanel(
                         SettingsOption(
                             value = "${provider.id}::$modelId",
                             label = displayName,
-                            description = displayModelName(modelId),
+                            description = provider.modelLabel(modelId),
                             leadingIcon = { ProviderLogo(provider.presetId) }
                         )
                     )
@@ -145,12 +144,9 @@ internal fun AiProvidersSettingsPanel(
         SettingsGroupCard(title = "默认模型与用量") {
             val activeDisplay = when {
                 selectedComposite.isNotBlank() -> {
-                    val providerName = enabledChatProviders
-                        .firstOrNull { it.id == settings.defaultModel }
-                        ?.name
-                        ?.ifBlank { settings.defaultModel }
-                        ?: settings.defaultModel
-                    "$providerName·${displayModelName(settings.defaultAiModel)}"
+                    val provider = enabledChatProviders.firstOrNull { it.id == settings.defaultModel }
+                    val providerName = provider?.name?.ifBlank { settings.defaultModel } ?: settings.defaultModel
+                    "$providerName·${provider?.modelLabel(settings.defaultAiModel) ?: settings.defaultAiModel}"
                 }
                 enabledChatProviders.isEmpty() -> "请先启用 AI 平台"
                 else -> "未选择模型"
@@ -177,8 +173,8 @@ internal fun AiProvidersSettingsPanel(
                 SettingsPickerRow(
                     title = "思考强度",
                     subtitle = thinking.hint,
-                    options = thinking.entries.map { SettingsOption(it.level, thinkingLabel(it.label)) },
-                    selected = thinking.entries.firstOrNull { it.effective }?.level ?: thinkingLabel(thinking.label),
+                    options = thinking.entries.map { SettingsOption(it.level, it.label) },
+                    selected = thinking.entries.firstOrNull { it.effective }?.level ?: thinking.label,
                     enabled = thinking.entries.isNotEmpty(),
                     onSelect = { level ->
                         if (thinking.entries.any { it.level == level && it.writesPreference }) {
@@ -320,7 +316,7 @@ internal fun VoiceSearchSettingsPanel(
                         )
                         Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                         BiliSegmentedControl(
-                            options = ASR_LANGUAGE_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
+                            options = settings.options.asrLanguages.map { BiliSegmentOption(it.value, it.label) },
                             selected = settings.asrLanguage,
                             onSelect = { lang ->
                                 onUpdateSettings(JSONObject().put("asrLanguage", lang))
@@ -601,16 +597,16 @@ internal fun SubtitleSettingsPanel(
     val colors = BiliScriptTheme.colors
     val scope = rememberCoroutineScope()
     val enabledTranslateAiProviders = remember(aiProviders) {
-        aiProviders.filter { it.enabled }
+        aiProviders.filter { it.translationAvailable }
     }
-    val translateProviderOptions = remember(enabledTranslateAiProviders) {
+    val translateProviderOptions = remember(enabledTranslateAiProviders, settings.options) {
         buildList {
             add(
                 SettingsOption(
-                    value = INDEX_TRANSLATE_PROVIDER_ID,
-                    label = "Index-Translate（免 Key）",
-                    description = INDEX_TRANSLATE_DEFAULT_MODEL,
-                    leadingIcon = { ProviderLogo(INDEX_TRANSLATE_PROVIDER_ID) }
+                    value = settings.options.indexTranslateProviderId,
+                    label = settings.options.indexTranslateLabel,
+                    description = settings.options.indexTranslateDefaultModel,
+                    leadingIcon = { ProviderLogo(settings.options.indexTranslateProviderId) }
                 )
             )
             enabledTranslateAiProviders.forEach { provider ->
@@ -618,18 +614,18 @@ internal fun SubtitleSettingsPanel(
                     SettingsOption(
                         value = provider.id,
                         label = provider.name.ifBlank { provider.id },
-                        description = provider.models.firstOrNull()?.let(::displayModelName),
+                        description = provider.models.firstOrNull()?.let { provider.modelLabel(it) },
                         leadingIcon = { ProviderLogo(provider.presetId) }
                     )
                 )
             }
         }
     }
-    val translateProviderId = settings.subtitleTranslateProviderId.ifBlank { INDEX_TRANSLATE_PROVIDER_ID }
+    val translateProviderId = settings.subtitleTranslateProviderId.ifBlank { settings.options.indexTranslateProviderId }
     val selectedTranslateProvider = remember(settings.subtitleTranslateProviderId, enabledTranslateAiProviders) {
         enabledTranslateAiProviders.firstOrNull { it.id == settings.subtitleTranslateProviderId }
     }
-    val isBuiltinTranslate = translateProviderId == INDEX_TRANSLATE_PROVIDER_ID
+    val isBuiltinTranslate = translateProviderId == settings.options.indexTranslateProviderId
 
     Column(
         modifier = modifier
@@ -652,11 +648,11 @@ internal fun SubtitleSettingsPanel(
                     ?.label ?: "请重新选择平台",
                 onSelect = { providerId ->
                     scope.launch {
-                        if (providerId == INDEX_TRANSLATE_PROVIDER_ID) {
+                        if (providerId == settings.options.indexTranslateProviderId) {
                             onUpdateSettings(
                                 JSONObject()
-                                    .put("subtitleTranslateProviderId", INDEX_TRANSLATE_PROVIDER_ID)
-                                    .put("subtitleTranslateModel", INDEX_TRANSLATE_DEFAULT_MODEL)
+                                    .put("subtitleTranslateProviderId", settings.options.indexTranslateProviderId)
+                                    .put("subtitleTranslateModel", settings.options.indexTranslateDefaultModel)
                             )
                         } else {
                             val target = enabledTranslateAiProviders.firstOrNull { it.id == providerId }
@@ -694,7 +690,7 @@ internal fun SubtitleSettingsPanel(
                         maxLines = 1
                     )
                     Text(
-                        text = displayModelName(settings.subtitleTranslateModel.ifBlank { INDEX_TRANSLATE_DEFAULT_MODEL }),
+                        text = settings.subtitleTranslateModel.ifBlank { settings.options.indexTranslateDefaultModel },
                         style = codeTextStyle(MaterialTheme.typography.bodySmall),
                         color = colors.textSecondary,
                         maxLines = 1,
@@ -706,12 +702,15 @@ internal fun SubtitleSettingsPanel(
                     )
                 }
             } else {
-                val translateModels = selectedTranslateProvider?.models.orEmpty()
+                val translateModels = selectedTranslateProvider?.let { provider ->
+                    provider.models.map { SettingsOption(it, provider.modelLabel(it)) }
+                }.orEmpty()
                 SettingsPickerRow(
                     title = "翻译模型",
-                    options = translateModels.map { SettingsOption(it, displayModelName(it)) },
+                    options = translateModels,
                     selected = settings.subtitleTranslateModel,
-                    valueBelowTitle = displayModelName(settings.subtitleTranslateModel).ifBlank { "未选择模型" },
+                    valueBelowTitle = translateModels.firstOrNull { it.value == settings.subtitleTranslateModel }?.label
+                        ?: "未选择模型",
                     enabled = translateModels.isNotEmpty(),
                     onSelect = { modelId ->
                         scope.launch { onUpdateSettings(JSONObject().put("subtitleTranslateModel", modelId)) }
@@ -728,7 +727,7 @@ internal fun SubtitleSettingsPanel(
 
             SettingsPickerRow(
                 title = "默认翻译语言",
-                options = TARGET_LANG_OPTIONS,
+                options = settings.options.targetLanguages.map { SettingsOption(it.value, it.label) },
                 selected = settings.readerBilingualTargetLang,
                 onSelect = { lang ->
                     scope.launch { onUpdateSettings(JSONObject().put("readerBilingualTargetLang", lang)) }
@@ -745,7 +744,7 @@ internal fun SubtitleSettingsPanel(
             )
             Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             BiliSegmentedControl(
-                options = SUBTITLE_EXPORT_FORMAT_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
+                options = settings.options.subtitleExportFormats.map { BiliSegmentOption(it.value, it.label) },
                 selected = settings.defaultSubtitleExportFormat,
                 onSelect = { format ->
                     scope.launch { onUpdateSettings(JSONObject().put("defaultSubtitleExportFormat", format)) }
@@ -797,7 +796,7 @@ internal fun StorageAccountSettingsPanel(
             )
             Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             SettingsChoiceChips(
-                options = VIDEO_CACHE_MB_OPTIONS.map { mb -> SettingsOption(mb, formatCacheLimitMb(mb)) },
+                options = settings.options.videoCacheMb.map { mb -> SettingsOption(mb, formatCacheLimitMb(mb)) },
                 selected = settings.videoCacheMaxMb,
                 onSelect = { mb ->
                     onUpdateSettings(JSONObject().put("videoCacheMaxMb", mb))
@@ -815,7 +814,7 @@ internal fun StorageAccountSettingsPanel(
             )
             Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             SettingsChoiceChips(
-                options = CHAT_HISTORY_MAX_OPTIONS.map { count ->
+                options = settings.options.chatHistoryMaxCount.map { count ->
                     SettingsOption(count, if (count == 0) "不限" else "$count 条")
                 },
                 selected = settings.chatHistoryMaxCount,

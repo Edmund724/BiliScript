@@ -36,8 +36,8 @@ internal fun ProviderLogo(presetId: String) {
         "openrouter", "openrouter-asr" -> R.drawable.provider_openrouter
         "openai" -> R.drawable.provider_openai
         "anthropic" -> R.drawable.provider_anthropic
-        SILICONFLOW_TRANSLATE_PROVIDER_ID, "siliconflow-sensevoice" -> R.drawable.provider_siliconcloud
-        INDEX_TRANSLATE_PROVIDER_ID -> R.drawable.provider_bilibiliindex
+        "siliconflow-translate", "siliconflow-sensevoice" -> R.drawable.provider_siliconcloud
+        "bilibili-index-translate" -> R.drawable.provider_bilibiliindex
         "bailian-paraformer" -> R.drawable.provider_bailian
         "tencent-asr" -> R.drawable.provider_tencentcloud
         "groq-whisper" -> R.drawable.provider_groq

@@ -160,9 +160,14 @@ class ReaderWorkspaceControllerTest {
                 store.settingsLoaded.first { it }
             }
 
+            val languages = withTimeout(10_000L) {
+                controller.state.first { it.languageView != null }.languageView!!
+            }
+            assertEquals("en", languages.effectiveTarget)
+            assertFalse(languages.options.any { it.value == "zh" })
             controller.selectTargetLanguage("ja")
             withTimeout(10_000L) {
-                controller.state.first { it.settings.readerBilingualTargetLang == "ja" }
+                controller.state.first { it.settings.readerBilingualTargetLang == "ja" && it.languageView?.effectiveTarget == "ja" }
             }
             assertFalse(controller.state.value.showTranslatedSubtitles)
             assertEquals(0, server.translationReads.get())

@@ -102,7 +102,6 @@ import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.ThinkingEntry
 import com.biliscript.android.model.ThinkingView
-import com.biliscript.android.ui.thinkingLabel
 import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -186,6 +185,7 @@ private fun ThinkingOptions(thinking: ThinkingView, onSelect: (ThinkingEntry) ->
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 thinking.entries.forEach { option ->
+                    val selected = if (thinking.inheritsGlobal) option.level == "inherit" else option.effective
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -193,15 +193,15 @@ private fun ThinkingOptions(thinking: ThinkingView, onSelect: (ThinkingEntry) ->
                             .widthIn(min = 40.dp)
                             .heightIn(min = 32.dp)
                             .clip(RoundedCornerShape(BiliScriptRadius.pill))
-                            .background(if (option.effective) colors.card else Color.Transparent)
-                            .selectable(option.effective, role = Role.RadioButton) { onSelect(option) }
+                            .background(if (selected) colors.card else Color.Transparent)
+                            .selectable(selected, role = Role.RadioButton) { onSelect(option) }
                             .padding(horizontal = BiliScriptSpacing.detail)
                             .testTag("chat_thinking_option_${option.level}")
                     ) {
                         Text(
-                            text = thinkingLabel(option.label),
-                            style = BiliScriptTheme.typography.compactOption(option.effective),
-                            color = if (option.effective) colors.accent else colors.textSecondary
+                            text = option.label,
+                            style = BiliScriptTheme.typography.compactOption(selected),
+                            color = if (selected) colors.accent else colors.textSecondary
                         )
                     }
                 }
