@@ -262,6 +262,7 @@ internal fun OverviewPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                 modifier = Modifier
+                    .align(Alignment.End)
                     .heightIn(min = BiliScriptTouchMin)
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onForceRefresh)

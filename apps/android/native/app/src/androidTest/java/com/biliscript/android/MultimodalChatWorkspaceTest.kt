@@ -21,8 +21,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -35,6 +37,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -70,6 +73,7 @@ import com.biliscript.android.ui.chat.ChatPanelInput
 import com.biliscript.android.ui.chat.GenerationStream
 import com.biliscript.android.ui.chat.ImageWebpCompressor
 import com.biliscript.android.ui.chat.TextAttachmentLoader
+import com.biliscript.android.ui.reader.OverviewPanel
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.reader.SubtitleQuoteDraft
@@ -709,18 +713,19 @@ class MultimodalChatWorkspaceTest {
     @Test
     fun overviewStartsAtTopAndQuestionsFollowTheCurrentAnswer() {
         val overview = OverviewAnalysisModel.fromJson(
-            JSONObject().put("questions", JSONArray().put("这一段为什么重要？"))
+            JSONObject().put("summary", "视频梗概\n" + "详细内容\n".repeat(32) + "最后一章")
+                .put("questions", JSONArray().put("这一段为什么重要？"))
         )
         var input by mutableStateOf(
             ChatPanelInput(
                 messages = emptyList(),
                 overview = {
-                    Column {
-                        Text("视频梗概")
-                        Box(Modifier.size(720.dp))
-                        Text("最后一章")
-                    }
+                    OverviewPanel(
+                        overview = overview, activeOverviewTask = null, errorMessage = null,
+                        onGenerateOverview = {}, onCancelTask = {}, onJumpToBilibili = {}
+                    )
                 },
+                imeVisibleOverride = false,
                 overviewQuestions = overview.questions,
             )
         )
@@ -730,8 +735,14 @@ class MultimodalChatWorkspaceTest {
             }
         }
 
-        composeRule.onNodeWithText("视频梗概").assertIsDisplayed()
+        composeRule.onNodeWithText("视频梗概", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("这一段为什么重要？").assertIsNotDisplayed()
+        composeRule.onNodeWithTag("reader_chat_messages").performScrollToNode(hasTestTag("chat_quick_prompt_0"))
         composeRule.onNodeWithText("这一段为什么重要？").assertIsDisplayed()
+        val refresh = composeRule.onNodeWithTag("reader_overview_refresh").getUnclippedBoundsInRoot()
+        val panel = composeRule.onNodeWithTag("reader_overview_panel").getUnclippedBoundsInRoot()
+        assertEquals(panel.right.value, refresh.right.value, 1f)
+        assertTrue(refresh.bottom <= composeRule.onNodeWithTag("chat_quick_prompt_0").getUnclippedBoundsInRoot().top)
         composeRule.runOnIdle {
             input = input.copy(
                 messages = listOf(ChatMessageRecord("u1", "user", "这一段为什么重要？")),

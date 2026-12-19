@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -34,13 +35,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.export.pinVideoTarget
@@ -57,7 +59,6 @@ import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
-import com.biliscript.android.ui.chat.ChatQuickPromptsBar
 import com.biliscript.android.ui.me.MeTabContent
 import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
@@ -351,50 +352,52 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     @Test
-    fun quickPromptsSwitchBetweenHorizontalRowAndThreeStackedRowsWithSendOnTap() {
+    fun keyboardShowsTwoCompleteQuestionsAndSwipesToTheThird() {
+        val questions = listOf(
+            "结构强度设计问题具体是哪个环节设计不到位？",
+            "工程塑料踏板在国内外车企中普及到什么程度了？",
+            "这13套专项测试和241项参数到底测出了什么？"
+        )
         var imeVisible by mutableStateOf(true)
         var sentPrompt: String? = null
-
         composeRule.setContent {
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
-                ChatQuickPromptsBar(
-                    prompts = listOf("为什么？", "有何例外？", "如何应用？"),
-                    busy = false,
-                    onSendQuickPrompt = { sentPrompt = it },
-                    imeVisibleOverride = imeVisible
+                ChatPanel(
+                    input = ChatPanelInput(
+                        messages = emptyList(),
+                        overview = {},
+                        overviewQuestions = questions,
+                        onSendQuickPrompt = { sentPrompt = it },
+                        imeVisibleOverride = imeVisible
+                    ),
+                    modifier = Modifier.size(width = 320.dp, height = 480.dp)
                 )
             }
         }
 
-        composeRule.onNodeWithTag("chat_quick_prompts_row").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_quick_prompts_column").assertDoesNotExist()
-        composeRule.onNodeWithTag("chat_quick_prompt_0").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_quick_prompt_1").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_quick_prompt_2").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_quick_prompt_3").assertDoesNotExist()
+        val row = composeRule.onNodeWithTag("chat_quick_prompts_row")
+        val viewport = row.getUnclippedBoundsInRoot()
+        fun assertComplete(index: Int) {
+            val chip = composeRule.onNodeWithTag("chat_quick_prompt_$index")
+            val bounds = chip.getUnclippedBoundsInRoot()
+            assertTrue(bounds.left >= viewport.left && bounds.right <= viewport.right)
+            val layouts = mutableListOf<TextLayoutResult>()
+            chip.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertFalse(layouts.single().hasVisualOverflow)
+        }
+        assertComplete(0)
+        assertComplete(1)
+        composeRule.onNodeWithTag("chat_quick_prompt_2").assertIsNotDisplayed()
+        row.performTouchInput { swipeLeft() }
+        assertComplete(2)
+        composeRule.onNodeWithTag("chat_quick_prompt_2").performClick()
+        assertEquals(questions[2], sentPrompt)
 
-        val lastChip = composeRule.onNodeWithTag("chat_quick_prompt_2")
-        val row = lastChip.getUnclippedBoundsInRoot()
-        val available = composeRule.onNodeWithTag("chat_quick_prompts_row").getUnclippedBoundsInRoot()
-        val first = composeRule.onNodeWithTag("chat_quick_prompt_0").getUnclippedBoundsInRoot()
-        assertTrue(row.right <= available.right && first.left >= available.left)
-        assertTrue(kotlin.math.abs((row.width - first.width).value) < 1f)
-        composeRule.mainClock.autoAdvance = false
-        imeVisible = false
-        composeRule.mainClock.advanceTimeBy(128L)
-        val moving = lastChip.getUnclippedBoundsInRoot()
-        composeRule.mainClock.autoAdvance = true
-        composeRule.waitForIdle()
-        val column = lastChip.getUnclippedBoundsInRoot()
-        assertTrue(moving != row && moving != column)
-        assertTrue(column.left < row.left && column.top > row.top)
+        composeRule.runOnIdle { imeVisible = false }
+        row.assertDoesNotExist()
         composeRule.onNodeWithTag("chat_quick_prompts_column").assertIsDisplayed()
-        val stack = composeRule.onNodeWithTag("chat_quick_prompts_column").getUnclippedBoundsInRoot()
-        assertEquals(132f, (stack.bottom - stack.top).value, 1f)
-        composeRule.onNodeWithTag("chat_quick_prompts_row").assertDoesNotExist()
-
         composeRule.onNodeWithTag("chat_quick_prompt_0").performClick()
-        assertEquals("为什么？", sentPrompt)
+        assertEquals(questions[0], sentPrompt)
     }
 
     @Test

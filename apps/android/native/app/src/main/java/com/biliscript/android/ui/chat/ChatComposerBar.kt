@@ -159,7 +159,6 @@ internal fun ChatComposerBar(
     onDraftChange: (ChatComposerDraft) -> Unit,
     busy: Boolean,
     activeTaskRequestId: String?,
-    questions: List<String>,
     modelChoices: List<ChatModelChoice>,
     defaultProviderId: String,
     defaultModel: String,
@@ -167,7 +166,6 @@ internal fun ChatComposerBar(
     chatThinkingLevel: String?,
     onThinkingLevelChange: (String) -> Unit,
     onSend: () -> Unit,
-    onSendQuickPrompt: (String) -> Unit,
     onCancelTask: (String) -> Unit,
     onAttachmentError: (String) -> Unit,
     onPreviewImage: (ChatImageAttachment) -> Unit,
@@ -175,7 +173,6 @@ internal fun ChatComposerBar(
     onRequestFullSheet: () -> Unit,
     modifier: Modifier = Modifier,
     autoFocus: Boolean = false,
-    imeVisibleOverride: Boolean? = null,
     isVideoContext: Boolean = true
 ) {
     val colors = BiliScriptTheme.colors
@@ -249,15 +246,6 @@ internal fun ChatComposerBar(
             .testTag("reader_chat_input_bar"),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
-        if (questions.isNotEmpty()) {
-            ChatQuickPromptsBar(
-                prompts = questions,
-                busy = busy,
-                onSendQuickPrompt = onSendQuickPrompt,
-                imeVisibleOverride = imeVisibleOverride
-            )
-        }
-
         Surface(
             modifier = Modifier
                 .fillMaxWidth()

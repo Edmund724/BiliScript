@@ -11,9 +11,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -40,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -97,6 +101,7 @@ internal data class ChatPanelInput(
     val imeVisibleOverride: Boolean? = null
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatPanel(
     input: ChatPanelInput,
@@ -126,6 +131,8 @@ internal fun ChatPanel(
         displayMessages.isEmpty() -> input.overviewQuestions
         else -> displayMessages.last().takeIf { it.role == "assistant" && !it.stopped }?.questions.orEmpty()
     }
+    val showKeyboardQuestions = questions.isNotEmpty() &&
+        (input.imeVisibleOverride ?: (WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0))
     var openedFromOverview by rememberSaveable(input.openAtOverview) { mutableStateOf(input.openAtOverview) }
     val readingOverview = input.overview != null && (openedFromOverview || (displayMessages.isEmpty() && !hasStreamingItem))
     val follow = rememberChatFollow(
@@ -146,6 +153,12 @@ internal fun ChatPanel(
         attachmentWarning = null
         resumeConversation()
         input.onSendMessage()
+    }
+
+    fun sendQuestion(question: String) {
+        attachmentWarning = null
+        resumeConversation()
+        input.onSendQuickPrompt(question)
     }
 
     CtrlShortcut(KeyEvent.KEYCODE_N, "新建对话", ::newConversation)
@@ -304,6 +317,11 @@ internal fun ChatPanel(
                         }
                     }
                 }
+                if (questions.isNotEmpty() && !showKeyboardQuestions) {
+                    item(key = "chat_questions") {
+                        ChatQuickPromptsColumn(questions, ::sendQuestion)
+                    }
+                }
             }
 
             androidx.compose.animation.AnimatedVisibility(
@@ -360,6 +378,13 @@ internal fun ChatPanel(
             }
         }
 
+        if (showKeyboardQuestions) {
+            ChatQuickPromptsRow(
+                questions, ::sendQuestion,
+                modifier = Modifier.padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
+            )
+        }
+
         ChatComposerBar(
             draft = input.draft,
             onDraftChange = { next ->
@@ -368,7 +393,6 @@ internal fun ChatPanel(
             },
             busy = busy || !input.conversationReady,
             activeTaskRequestId = input.activeChatTask?.requestId,
-            questions = questions,
             modelChoices = input.modelChoices,
             defaultProviderId = input.defaultProviderId,
             defaultModel = input.defaultModel,
@@ -376,18 +400,12 @@ internal fun ChatPanel(
             chatThinkingLevel = input.chatThinkingLevel,
             onThinkingLevelChange = input.onThinkingLevelChange,
             onSend = ::send,
-            onSendQuickPrompt = { prompt ->
-                attachmentWarning = null
-                resumeConversation()
-                input.onSendQuickPrompt(prompt)
-            },
             onCancelTask = input.onCancelTask,
             onAttachmentError = { msg -> attachmentWarning = msg },
             onPreviewImage = { previewImage = it },
             onPreviewTextAttachment = { previewTextAttachment = it },
             onRequestFullSheet = input.onRequestFullSheet,
             autoFocus = input.autoFocusInput,
-            imeVisibleOverride = input.imeVisibleOverride,
             isVideoContext = input.isVideoContext
         )
     }

@@ -1,6 +1,6 @@
 import { MAX_INITIAL_QUICK_PROMPTS } from "../settings/current-default-prompts.js";
 
-const GUIDANCE = `以观众口吻写 ${MAX_INITIAL_QUICK_PROMPTS} 个可以直接发出的中文追问，每个不超过 24 字，用问号结尾。紧扣视频中的具体观点、例子或步骤，角度各不相同，避免重复已解答的问题。`;
+const GUIDANCE = `以观众口吻写 ${MAX_INITIAL_QUICK_PROMPTS} 个可以直接发出的中文追问，每个不超过 16 字（含末尾问号）。紧扣视频中的具体观点、例子或步骤，角度各不相同，避免重复已解答的问题。`;
 
 export const OVERVIEW_QUESTIONS = `\n\n根据梗概和分段，${GUIDANCE}将这些问题放在 JSON 顶层最后一个字段 "questions" 中，值为字符串数组。`;
 export const QUESTIONS_MARKER = "<bs-questions>";
