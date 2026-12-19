@@ -1,5 +1,6 @@
 package com.biliscript.android
 
+import android.content.ComponentName
 import android.content.Intent
 import androidx.core.content.IntentCompat
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,8 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -34,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -44,6 +48,8 @@ import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.export.CONFIG_BACKUP_MAX_BYTES
 import com.biliscript.android.export.CONFIG_BACKUP_MIME_TYPE
 import com.biliscript.android.export.ConfigBackupExporter
+import com.biliscript.android.export.TargetApp
+import com.biliscript.android.export.videoTargets
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderInput
 import com.biliscript.android.model.ProviderItem
@@ -59,11 +65,13 @@ import com.biliscript.android.ui.settings.ProviderEditorScreenContent
 import com.biliscript.android.ui.settings.SettingsScreen
 import com.biliscript.android.ui.settings.TransferReceiver
 import com.biliscript.android.ui.settings.TransferSettingsPanel
+import com.biliscript.android.ui.settings.VideoOpeningSettings
 import com.biliscript.android.ui.settings.buildDraftFromExisting
 import com.biliscript.android.ui.settings.decodeTencentCredentialsJson
 import com.biliscript.android.ui.settings.encodeTencentCredentialsJson
 import com.biliscript.android.ui.settings.formatProviderFailureMessage
 import com.biliscript.android.ui.settings.validateHttpsBaseUrl
+import com.biliscript.android.ui.settings.videoTargetOptions
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -382,6 +390,46 @@ class SettingsCenterAndBackupTest {
             val modelBounds = value.assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(title.getUnclippedBoundsInRoot().bottom <= modelBounds.top)
             assertTrue(modelBounds.bottom <= hint.getUnclippedBoundsInRoot().top)
+        }
+    }
+
+    @Test
+    fun videoTargetsKeepAskFirstAndPrioritizeAssistantsByPackageOrShareLabel() {
+        val mail = TargetApp(ComponentName("example.mail", "Send"), "Mail")
+        val yuanbao = TargetApp(ComponentName("com.tencent.hunyuan.app.chat", "Share"), "发送给元宝")
+        val notes = TargetApp(ComponentName("example.notes", "Save"), "笔记")
+        val xiaoai = TargetApp(ComponentName("example.system", "Share"), "问小爱")
+        val deepSeek = TargetApp(ComponentName("example.assistant", "Share"), "DeepSeek")
+        val options = videoTargetOptions(listOf(deepSeek, mail, yuanbao, notes, xiaoai))
+        assertEquals(
+            listOf(null, deepSeek.component, yuanbao.component, xiaoai.component, mail.component, notes.component),
+            options.map { it.value }
+        )
+    }
+
+    @Test
+    fun videoTargetShowsAppIconAndConfirmsWithoutPackageNameBeforeSaving() {
+        withIsolatedEnvironment { _, _, store ->
+            val app = context.videoTargets(VideoDelivery.PASTE, "com.android.settings").first()
+            store.setVideoOpening(VideoOpening(delivery = VideoDelivery.PASTE))
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    VideoOpeningSettings(store)
+                }
+            }
+            composeRule.onNodeWithTag("settings_video_target").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("video_target_icon", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(app.label))
+            composeRule.onNodeWithText(app.component.packageName, substring = true).assertDoesNotExist()
+            composeRule.onNodeWithText(app.label).performClick()
+            composeRule.onNodeWithText("手动粘贴", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText(app.component.packageName, substring = true).assertDoesNotExist()
+            assertNull(store.videoOpening.value?.target)
+            composeRule.onNodeWithText("确认使用").performClick()
+            assertEquals(app.component, store.videoOpening.value?.target?.component)
         }
     }
 

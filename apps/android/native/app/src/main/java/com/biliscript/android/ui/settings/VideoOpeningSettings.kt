@@ -2,6 +2,12 @@ package com.biliscript.android.ui.settings
 
 import android.content.ComponentName
 import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -10,7 +16,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import com.biliscript.android.VideoDelivery
 import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.export.TargetApp
@@ -18,8 +31,58 @@ import com.biliscript.android.export.pinVideoTarget
 import com.biliscript.android.export.videoTargets
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.theme.BiliConfirmDialog
+import com.biliscript.android.ui.theme.BiliScriptTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private val aiPackages = setOf(
+    "com.tencent.hunyuan.app.chat", "com.miui.voiceassist", "com.deepseek.chat",
+    "com.larus.nova", "com.aliyun.tongyi", "com.openai.chatgpt",
+    "com.google.android.apps.bard", "com.anthropic.claude"
+)
+
+private val aiLabels = setOf(
+    "问小爱", "超级小爱", "小爱同学", "元宝", "腾讯元宝", "豆包", "千问", "通义千问",
+    "deepseek", "kimi", "chatgpt", "gemini", "claude", "copilot", "grok", "perplexity"
+)
+
+internal fun videoTargetOptions(apps: List<TargetApp>): List<SettingsOption<ComponentName?>> {
+    val (assistants, others) = apps.partition {
+        it.component.packageName in aiPackages || it.label.trim().lowercase() in aiLabels
+    }
+    return buildList {
+        add(SettingsOption(null, "每次询问") { VideoTargetIcon(null) })
+        for (app in assistants + others) {
+            add(SettingsOption(app.component, app.label) { VideoTargetIcon(app.component) })
+        }
+    }
+}
+
+@Composable
+private fun VideoTargetIcon(component: ComponentName?) {
+    val size = 32.dp
+    val modifier = Modifier.size(size)
+    val tint = BiliScriptTheme.colors.textSecondary
+    if (component == null) {
+        Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, modifier = modifier, tint = tint)
+        return
+    }
+    val packageManager = LocalContext.current.packageManager
+    val pixels = with(LocalDensity.current) { size.roundToPx() }
+    val icon by produceState<ImageBitmap?>(null, component, pixels) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                packageManager.getActivityIcon(component).toBitmap(pixels, pixels).asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    val bitmap = icon
+    if (bitmap == null) {
+        Icon(Icons.Outlined.Apps, contentDescription = null, modifier = modifier, tint = tint)
+    } else {
+        Image(bitmap, contentDescription = null, modifier = modifier.testTag("video_target_icon"))
+    }
+}
 
 @Composable
 internal fun rememberVideoTargets(delivery: VideoDelivery): List<TargetApp> {
@@ -62,8 +125,7 @@ internal fun VideoOpeningSettings(store: ReaderStore) {
         val component = opening.target?.component
         SettingsPickerRow(
             title = "目标应用",
-            options = listOf(SettingsOption<ComponentName?>(null, "每次询问")) +
-                apps.map { SettingsOption<ComponentName?>(it.component, it.label, it.component.packageName) },
+            options = remember(apps) { videoTargetOptions(apps) },
             selected = component,
             valueBelowTitle = component?.let { chosen ->
                 apps.firstOrNull { it.component == chosen }?.label ?: "应用不可用，请重新选择"
@@ -75,10 +137,13 @@ internal fun VideoOpeningSettings(store: ReaderStore) {
             testTag = "settings_video_target"
         )
         pending?.let { app ->
-            val action = if (opening.delivery == VideoDelivery.SEND) "将字幕和提示词发给" else "复制字幕和提示词并打开"
+            val action = when (opening.delivery) {
+                VideoDelivery.SEND -> "会自动把字幕和总结要求发给 ${app.label}。"
+                VideoDelivery.PASTE -> "会自动复制字幕和总结要求，再打开 ${app.label}。请手动粘贴并发送。"
+            }
             BiliConfirmDialog(
-                title = "使用${app.label}？",
-                message = "打开视频时会自动$action${app.label}（${app.component.packageName}）。其他应用分享或传入视频链接也会触发此操作。",
+                title = "以后都用 ${app.label} 总结视频？",
+                message = "打开视频或从其他应用分享视频链接时，$action",
                 confirmLabel = "确认使用",
                 onConfirm = {
                     val target = context.pinVideoTarget(app.component)

@@ -3,6 +3,7 @@ package com.biliscript.android.ui.settings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderFamily
@@ -137,7 +138,8 @@ internal fun deriveSettingsSectionStatuses(
 internal data class SettingsOption<T>(
     val value: T,
     val label: String,
-    val description: String? = null
+    val description: String? = null,
+    val leadingIcon: (@Composable () -> Unit)? = null
 )
 
 @Immutable

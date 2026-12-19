@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -64,7 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliMenuIconSize
 import com.biliscript.android.ui.theme.BiliMenuTextIndent
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -479,14 +480,12 @@ internal fun <T> SettingsOptionPickerDialog(
             )
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .biliVerticalScroll(compact = true),
+            BiliLazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                compact = true,
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
-                options.forEach { option ->
+                items(options) { option ->
                     val isSelected = option.value == selected
                     Row(
                         modifier = Modifier
@@ -503,6 +502,7 @@ internal fun <T> SettingsOptionPickerDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                     ) {
+                        option.leadingIcon?.invoke()
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = option.label,
