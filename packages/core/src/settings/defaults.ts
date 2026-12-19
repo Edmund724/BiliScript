@@ -126,7 +126,6 @@ export interface KnownSettings {
   enableExtraPlaybackRates: boolean;
   enableWatchLaterRemoveButton: boolean;
   enableEnhancedPlayerSubtitles: boolean;
-  reduceBiliPageMargins: boolean;
   noteExportTemplate: string;
   obsidianVaultName: string;
   obsidianFolder: string;
@@ -228,7 +227,6 @@ export const DEFAULT_SETTINGS: Settings = {
   enableExtraPlaybackRates: false,
   enableWatchLaterRemoveButton: false,
   enableEnhancedPlayerSubtitles: true,
-  reduceBiliPageMargins: false,
   noteExportTemplate: "",
   obsidianVaultName: "",
   obsidianFolder: "",

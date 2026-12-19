@@ -158,7 +158,6 @@ export function collectElements(host: HTMLElement) {
     enableExtraPlaybackRates: byIdIn<HTMLInputElement>(dom.enableExtraPlaybackRates),
     enableWatchLaterRemoveButton: byIdIn<HTMLInputElement>(dom.enableWatchLaterRemoveButton),
     enableEnhancedPlayerSubtitles: byIdIn<HTMLInputElement>(dom.enableEnhancedPlayerSubtitles),
-    reduceBiliPageMargins: byIdIn<HTMLInputElement>(dom.reduceBiliPageMargins),
     includeDateInFilename: byIdIn<HTMLInputElement>(dom.includeDateInFilename),
     autoGenerateOverview: byIdIn<HTMLInputElement>(dom.autoGenerateOverview),
     overviewAiSummary: byIdIn<HTMLInputElement>(dom.overviewAiSummary),

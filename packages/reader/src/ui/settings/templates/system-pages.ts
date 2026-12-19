@@ -170,7 +170,6 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             <div class="biliscript-setting-chips">
               ${settingChip(ids.enableExtraPlaybackRates, "倍速面板", "extra-playback-rates")}
               ${settingChip(ids.enableEnhancedPlayerSubtitles, "字幕与翻译", "enhanced-player-subtitles")}
-              ${settingChip(ids.reduceBiliPageMargins, "减少 B 站页面留白", "reduce-bili-page-margins")}
             </div>
           </div>
         </div>

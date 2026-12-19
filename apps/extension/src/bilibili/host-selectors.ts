@@ -74,7 +74,7 @@ export const BILI_HOST_SELECTORS = freeze({
     ".video-toolbar-content",
     ...OGV_TOOLBAR_HOSTS
   ] as const),
-  topHeaderBars: freeze([".bili-header__bar", ".bili-header", "#biliMainHeader"] as const),
+  topHeaderBars: freeze(["body.fixed-navbar .custom-navbar", ".bili-header__bar", ".bili-header", "#biliMainHeader"] as const),
   rightColumnAnchors: freeze([
     ".right-container-inner",
     ".right-container",

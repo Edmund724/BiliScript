@@ -1802,6 +1802,10 @@ body[data-biliscript-detached="1"] {
   color: var(--biliscript-reader-text, var(--biliscript-primitive-color-gray-950));
 }
 
+html[data-biliscript-bili-wide-dock="1"] #bewly-widescreen-root {
+  max-width: var(--biliscript-bili-wide-area-width);
+}
+
 html[data-biliscript-bili-wide-dock="1"]:not(
   :fullscreen,
   :has(:fullscreen),
@@ -1886,7 +1890,7 @@ html[data-biliscript-bili-wide-dock="1"]:not(
     }
 
     & #danmukuBox {
-      margin-top: calc(var(--biliscript-bili-wide-video-height) + 74px) !important;
+      margin-top: calc(var(--biliscript-bili-wide-video-height) + 74px);
     }
 
     & #oldfanfollowEntry {

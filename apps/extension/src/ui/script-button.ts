@@ -55,7 +55,6 @@ import {
   watchExternalThemeChanges
 } from "../shared/host-theme.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { setBiliPageMarginStyles } from "../shared/style-injector.js";
 
 const SCRIPT_BUTTON_ID = "biliscript-script-button";
 
@@ -148,14 +147,6 @@ function isSupportedActiveSitePage(): boolean {
 
 let videoPageReaderButtonPrefReady = false;
 let showVideoPageReaderButton = DEFAULT_SETTINGS.showVideoPageReaderButton;
-let pageMarginsApplied: boolean | undefined;
-
-function applyPageMargins(enabled: boolean): void {
-  if (pageMarginsApplied === enabled || !getSiteCapabilities(detectActiveSite()).supportsPageMarginReduction) return;
-  pageMarginsApplied = enabled;
-  state.patchSettings({ reduceBiliPageMargins: enabled });
-  setBiliPageMarginStyles(enabled);
-}
 
 function shouldMountVideoPageReaderButton(): boolean {
   return videoPageReaderButtonPrefReady && showVideoPageReaderButton;
@@ -170,10 +161,8 @@ function applyVideoPageReaderButtonPreference(enabled: boolean): void {
 
 async function hydrateVideoPagePreferences(): Promise<void> {
   let enabled = DEFAULT_SETTINGS.showVideoPageReaderButton;
-  let margins = DEFAULT_SETTINGS.reduceBiliPageMargins;
   try {
-    const data = await chrome.storage?.sync?.get?.(["showVideoPageReaderButton", "reduceBiliPageMargins"]);
-    margins = data?.reduceBiliPageMargins === true;
+    const data = await chrome.storage?.sync?.get?.(["showVideoPageReaderButton"]);
     if (data && Object.prototype.hasOwnProperty.call(data, "showVideoPageReaderButton")) {
       enabled = normalizeShowVideoPageReaderButton(data.showVideoPageReaderButton);
     }
@@ -183,7 +172,6 @@ async function hydrateVideoPagePreferences(): Promise<void> {
   if (disposeIfContextInvalidated()) {
     return;
   }
-  if (pageMarginsApplied === undefined) applyPageMargins(margins);
   if (!videoPageReaderButtonPrefReady) {
     applyVideoPageReaderButtonPreference(enabled);
     return;
@@ -197,7 +185,6 @@ function watchVideoPagePreferences(): () => void {
       if (disposeIfContextInvalidated()) {
         return;
       }
-      if (changes.reduceBiliPageMargins) applyPageMargins(changes.reduceBiliPageMargins.newValue === true);
       const change = changes.showVideoPageReaderButton;
       if (!change) {
         return;
@@ -208,7 +195,7 @@ function watchVideoPagePreferences(): () => void {
           : normalizeShowVideoPageReaderButton(change.newValue);
       applyVideoPageReaderButtonPreference(enabled);
     },
-    { sync: ["showVideoPageReaderButton", "reduceBiliPageMargins"] }
+    { sync: ["showVideoPageReaderButton"] }
   );
 }
 

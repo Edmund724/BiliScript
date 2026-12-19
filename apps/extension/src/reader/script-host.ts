@@ -127,7 +127,7 @@ let youtubeFlexyObserver: MutationObserver | null = null;
 let observedBiliPlayer: Element | null = null;
 let biliPlayerObserver: MutationObserver | null = null;
 let lastBiliWideState = false;
-let miniPlayerTranslate = "";
+let miniPlayerShift: { panelLeft: number; offset: number; translate: string } | null = null;
 let layoutRafId = 0;
 let scrollIdleTimer = 0;
 let lastSnapshot: { mode: ScriptDockMode; values: string[] } | null = null;
@@ -155,15 +155,15 @@ function isBiliWidescreenMode(): boolean {
   if (isYoutubeSite()) {
     return false;
   }
-  return isBiliPlayerElementWide(getBiliPlayerElement());
+  return document.body.classList.contains("bewly-widescreen-active") || isBiliPlayerElementWide(getBiliPlayerElement());
 }
 
 function clearBiliMiniOffset(): void {
   const player = observedBiliPlayer;
-  if (miniPlayerTranslate && player instanceof HTMLElement && player.style.translate === miniPlayerTranslate) {
+  if (miniPlayerShift && player instanceof HTMLElement && player.style.translate === miniPlayerShift.translate) {
     player.style.removeProperty("translate");
   }
-  miniPlayerTranslate = "";
+  miniPlayerShift = null;
 }
 
 function syncBiliMiniOffset(left: number, top: number, mode: ScriptDockMode): void {
@@ -173,16 +173,18 @@ function syncBiliMiniOffset(left: number, top: number, mode: ScriptDockMode): vo
     return;
   }
   const nativeLeft = player.offsetLeft;
-  const overlap = nativeLeft + player.offsetWidth - Math.round(left);
-  if (nativeLeft <= 0 || overlap <= 0 || player.offsetTop + player.offsetHeight <= top) {
+  const panelLeft = Math.round(left);
+  const overlap = nativeLeft + player.offsetWidth - panelLeft;
+  const retained = miniPlayerShift?.panelLeft === panelLeft ? miniPlayerShift.offset : 0;
+  const offset = Math.min(nativeLeft, Math.max(retained, overlap > 0 ? overlap + PLAYER_GAP : 0));
+  if (offset <= 0 || player.offsetTop + player.offsetHeight <= top) {
     clearBiliMiniOffset();
     return;
   }
-  if (player.style.translate && player.style.translate !== miniPlayerTranslate) return;
-  miniPlayerTranslate = `${-Math.min(nativeLeft, overlap + PLAYER_GAP)}px`;
-  if (player.style.translate !== miniPlayerTranslate) {
-    player.style.translate = miniPlayerTranslate;
-  }
+  if (player.style.translate && player.style.translate !== miniPlayerShift?.translate) return;
+  const translate = `-${offset}px`;
+  miniPlayerShift = { panelLeft, offset, translate };
+  if (player.style.translate !== translate) player.style.translate = translate;
 }
 
 function clearBiliWideDockLayout(
