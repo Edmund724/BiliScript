@@ -23,6 +23,10 @@ export interface ReaderProvider {
   enabled?: boolean;
   requiresKey?: boolean;
   hasSavedKey?: boolean;
+  chatAvailable?: boolean;
+  defaultAvailable?: boolean;
+  translationAvailable?: boolean;
+  modelLabels?: Record<string, string>;
   supportsTimestamps?: boolean;
   language?: string;
   tencentAppId?: string;

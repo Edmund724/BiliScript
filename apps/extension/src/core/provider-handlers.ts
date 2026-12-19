@@ -15,7 +15,7 @@ import {
   type AsrProvider
 } from "@biliscript/core/asr/asr-provider-normalize";
 import { decodeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
-import { resolveCatalogModel } from "@biliscript/core/shared/selected-provider";
+import { buildModelChoices, isEnabledAiProvider, resolveModelChoice } from "@biliscript/core/shared/selected-provider";
 import type {
   AsrProviderListEntry,
   GetAsrRuntimeConfigResponse,
@@ -278,30 +278,26 @@ export function createAiResolvedProviderHandler({
           message && typeof message === "object" && "providerId" in message ? message.providerId : undefined;
         const requestedId = String(rawRequestedId || "").trim();
         const providers = (await loadProviders()) || [];
-        const enabled = providers.filter(
-          (item) =>
-            Boolean(item)
-            && typeof item === "object"
-            && item.enabled !== false
-            && String(item.id || "").trim() !== ""
-        );
         let provider: ProviderListEntry | null = null;
         let isFallback = false;
         let model = "";
         if (requestedId) {
-          provider = enabled.find((item) => String(item.id) === requestedId) || null;
+          provider = providers.find(item => isEnabledAiProvider(item) && item.id === requestedId) ?? null;
           if (!provider) {
             throw new Error(SELECTED_PROVIDER_NOT_FOUND_MESSAGE);
           }
         } else {
           const settings = await getMergedSettings();
           const preferredId = String(settings?.defaultModel || "").trim();
-          provider = enabled.find((item) => String(item.id) === preferredId) || enabled[0] || null;
+          const selected = resolveModelChoice(buildModelChoices(providers, "settings"), {
+            providerId: preferredId, model: settings?.defaultAiModel
+          });
+          provider = selected?.provider ?? providers.find(isEnabledAiProvider) ?? null;
           if (!provider) {
             throw new Error(NO_ACTIVE_PROVIDER_MESSAGE);
           }
           isFallback = preferredId !== "" && String(provider.id) !== preferredId;
-          model = resolveCatalogModel(provider, isFallback ? "" : settings?.defaultAiModel);
+          model = selected?.model ?? "";
         }
         const providerId = String(provider.id);
         const keys = (await loadKeys()) || {};

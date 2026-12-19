@@ -13,8 +13,11 @@ import {
   SILICONFLOW_API_KEY_URL,
   effectivePresetBaseUrl, normalizeBaseUrl, type AiProviderPreset
 } from "@biliscript/core/settings/presets";
-import { normalizeProviderModels } from "@biliscript/core/shared/selected-provider";
-import type { ReaderProvider, ReaderProviderInput, ReaderProviderKind } from "./host-contracts";
+import {
+  buildModelChoices, displayModelName, isEnabledAiProvider, modelAvailability, normalizeProviderModels,
+  resolveCatalogModel, resolveModelChoice
+} from "@biliscript/core/shared/selected-provider";
+import type { ReaderProvider, ReaderProviderInput, ReaderProviderKind, ReaderTask } from "./host-contracts";
 
 export const families = ["ai", "asr", "search"] as const;
 export type Family = typeof families[number];
@@ -124,7 +127,6 @@ export function normalize(kind: Family, input: ReaderProviderInput, saved: Provi
   if (kind === "ai") {
     const protocol = input.protocol ?? preset?.protocol;
     const models = normalizeProviderModels(input);
-    if (input.model && !models.includes(input.model)) models.unshift(clean(input.model));
     return { ...common, models, protocol: isAiProtocol(protocol) ? protocol : "openai", requiresKey, apiKey };
   }
   if (kind === "search") {
@@ -160,7 +162,34 @@ export function keyFor(provider: Provider, providers: Providers) {
 export function publicRows(kind: Family, providers: Providers) {
   const rows = providers[kind].map(item => {
     const { apiKey, ...row } = item;
-    return { ...row, hasSavedKey: Boolean(keyFor(item, providers)) };
+    const hasSavedKey = Boolean(keyFor(item, providers));
+    const models = normalizeProviderModels(row);
+    const modelLabels = Object.fromEntries((row.model ? [row.model, ...models] : models)
+      .filter(model => model.includes("/"))
+      .map(model => [model, displayModelName(model)]));
+    if (kind !== "ai") return { ...row, hasSavedKey, modelLabels };
+    const provider = { ...row, hasSavedKey, models, modelLabels };
+    return { ...provider, ...modelAvailability(provider, models) };
   });
   return kind === "ai" ? rows.sort(defaultAiFirst) : rows;
+}
+
+type ModelSettings = { defaultModel?: string; defaultAiModel?: string };
+
+export function resolveDefaultModel(ai: Provider[], settings: ModelSettings) {
+  const groups = buildModelChoices([...ai].sort(defaultAiFirst), "settings");
+  const selected = resolveModelChoice(groups, { providerId: settings.defaultModel, model: settings.defaultAiModel });
+  return { defaultModel: selected?.providerId ?? "", defaultAiModel: selected?.model ?? "" };
+}
+
+export function resolveGenerationModel(
+  ai: Provider[], settings: ModelSettings, task: Extract<ReaderTask, { kind: "chat" | "overview" }>
+) {
+  const chat = task.kind === "chat" ? task : undefined;
+  const id = chat?.providerId || settings.defaultModel;
+  const provider = ai.find(item => item.id === id && isEnabledAiProvider(item));
+  if (!provider) throw new Error("请在设置中添加并启用 AI 平台。");
+  if (provider.requiresKey && !provider.apiKey) throw new Error("请在设置中填写 AI 平台密钥。");
+  const preferred = chat?.model || (settings.defaultModel === id ? settings.defaultAiModel : undefined);
+  return { provider, model: resolveCatalogModel(provider, preferred) };
 }

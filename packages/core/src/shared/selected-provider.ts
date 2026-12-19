@@ -1,3 +1,9 @@
+import {
+  CHROME_TRANSLATOR_PROVIDER_ID,
+  INDEX_TRANSLATE_PROVIDER_ID,
+  SILICONFLOW_TRANSLATE_PROVIDER_ID
+} from "./translation-provider-ids.js";
+
 export const SELECTED_PROVIDER_KEY = "biliscript_ai_selected_provider";
 
 export const MODEL_OPTION_SEPARATOR = String.fromCharCode(1);
@@ -48,7 +54,7 @@ export function normalizeProviderModels(
       seen.add(id);
       result.push(id);
     }
-    return result;
+    if (result.length) return result;
   }
   const legacy = String(provider?.model || "").trim();
   return legacy ? [legacy] : [];
@@ -58,7 +64,10 @@ export function resolveCatalogModel(
   provider: { models?: unknown; model?: unknown } | null | undefined,
   preferredModel?: unknown
 ): string {
-  const models = normalizeProviderModels(provider);
+  return preferredCatalogModel(normalizeProviderModels(provider), preferredModel);
+}
+
+function preferredCatalogModel(models: readonly string[], preferredModel: unknown): string {
   if (!models.length) {
     return "";
   }
@@ -67,4 +76,75 @@ export function resolveCatalogModel(
     return preferred;
   }
   return models[0] ?? "";
+}
+
+interface ModelProvider {
+  id?: string;
+  presetId?: string;
+  name?: string;
+  model?: unknown;
+  models?: unknown;
+  enabled?: boolean;
+  requiresKey?: boolean;
+  hasSavedKey?: boolean;
+}
+
+export interface ModelChoiceGroup<T> {
+  provider: T;
+  providerId: string;
+  label: string;
+  models: string[];
+}
+
+const TRANSLATION_ONLY = new Set([
+  INDEX_TRANSLATE_PROVIDER_ID, CHROME_TRANSLATOR_PROVIDER_ID, SILICONFLOW_TRANSLATE_PROVIDER_ID
+]);
+
+export function isEnabledAiProvider(provider: ModelProvider): boolean {
+  const id = provider?.id?.trim();
+  return Boolean(id && provider.enabled !== false && !TRANSLATION_ONLY.has(id)
+    && !TRANSLATION_ONLY.has(provider.presetId ?? ""));
+}
+
+export function hasChatCredential(provider: ModelProvider): boolean {
+  return provider.requiresKey === false || provider.hasSavedKey !== false;
+}
+
+export function modelAvailability(provider: ModelProvider, models: readonly string[]) {
+  const translationAvailable = Boolean(provider.id?.trim() && provider.enabled !== false && models.length);
+  const defaultAvailable = translationAvailable && isEnabledAiProvider(provider);
+  return {
+    translationAvailable,
+    defaultAvailable,
+    chatAvailable: defaultAvailable && hasChatCredential(provider)
+  };
+}
+
+export function buildModelChoices<T extends ModelProvider>(
+  providers: readonly T[],
+  purpose: "chat" | "settings"
+): ModelChoiceGroup<T>[] {
+  const groups: ModelChoiceGroup<T>[] = [];
+  for (const provider of providers) {
+    const providerId = provider?.id?.trim();
+    if (!providerId) continue;
+    const models = normalizeProviderModels(provider);
+    const available = modelAvailability(provider, models);
+    if (!(purpose === "chat" ? available.chatAvailable : available.defaultAvailable)) continue;
+    const label = provider.name?.trim() || String(provider.model || "").trim() || (purpose === "chat" ? "" : "自定义");
+    groups.push({ provider, providerId, models, label });
+  }
+  return groups;
+}
+
+export function resolveModelChoice<T>(
+  groups: readonly ModelChoiceGroup<T>[],
+  preference: { providerId?: unknown; model?: unknown }
+) {
+  const preferredId = String(preference.providerId || "").trim();
+  const group = groups.find(item => item.providerId === preferredId) ?? groups[0];
+  if (!group) return null;
+  const { provider, providerId, models } = group;
+  const model = preferredCatalogModel(models, preferredId === providerId ? preference.model : "");
+  return { provider, providerId, model };
 }

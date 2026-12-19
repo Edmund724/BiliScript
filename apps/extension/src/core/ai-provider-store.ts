@@ -1,6 +1,7 @@
 import { createProviderStore, type ProviderStore } from "./provider-store.js";
 import { AI_PROVIDER_MODELS_LOCAL_KEY } from "@biliscript/core/settings/defaults";
 import { normalizeBaseUrl } from "@biliscript/core/settings/presets";
+import { normalizeProviderModels } from "@biliscript/core/shared/selected-provider";
 import { AI_PROTOCOLS, type AiProtocol } from "@biliscript/core/ai/protocol-vocab";
 import type { AiProvider as AiProviderWire } from "@biliscript/core/ai/types";
 
@@ -35,32 +36,17 @@ function serializedSyncItemBytes(providers: readonly AiProvider[]): number {
   );
 }
 
-function normalizeModelsField(raw: unknown): string[] {
-  const list = Array.isArray(raw) ? raw : [];
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const entry of list) {
-    const id = String(entry ?? "").trim();
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    result.push(id);
-  }
-  return result;
-}
-
 export function normalizeAiProvider(item: unknown): AiProvider | null {
   if (!item || typeof item !== "object") return null;
   const raw = item as Partial<AiProvider>;
   const id = String(raw.id || "").trim();
   if (!id) return null;
-  const legacyModel = String(raw.model ?? "").trim();
-  const models = normalizeModelsField(raw.models);
   const normalized: AiProvider = {
     id,
     presetId: String(raw.presetId || "custom").trim(),
     name: String(raw.name || "自定义").trim() || "自定义",
     baseUrl: normalizeBaseUrl(raw.baseUrl),
-    models: models.length ? models : legacyModel ? [legacyModel] : [],
+    models: normalizeProviderModels(raw),
     requiresKey: raw.requiresKey !== false,
     enabled: raw.enabled !== false
   };
@@ -83,7 +69,7 @@ export function normalizeLocalModelsMap(raw: unknown): AiProviderModelsLocalMap 
   for (const [providerId, value] of Object.entries(raw)) {
     const id = String(providerId || "").trim();
     if (!id) continue;
-    const models = normalizeModelsField(value);
+    const models = normalizeProviderModels({ models: value });
     if (models.length > 0) {
       out[id] = models;
     }

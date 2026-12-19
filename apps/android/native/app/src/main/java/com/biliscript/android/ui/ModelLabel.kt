@@ -1,6 +1,5 @@
 package com.biliscript.android.ui
 
-internal fun displayModelName(model: String): String {
-    val id = model.trim()
-    return id.substringAfterLast('/').ifBlank { id }
-}
+import com.biliscript.android.model.ProviderItem
+
+internal fun ProviderItem.modelLabel(model: String): String = modelLabels[model] ?: model

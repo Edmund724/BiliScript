@@ -1,6 +1,11 @@
 import { MISSING_PROVIDER_KEY_MESSAGE } from "../settings/overview-setup-error.js";
 import { resolveCatalogModel } from "../shared/selected-provider.js";
 import {
+  CHROME_TRANSLATOR_PROVIDER_ID,
+  INDEX_TRANSLATE_PROVIDER_ID,
+  SILICONFLOW_TRANSLATE_PROVIDER_ID
+} from "../shared/translation-provider-ids.js";
+import {
   INDEX_TRANSLATE_DEFAULT_MODEL,
   INDEX_TRANSLATE_MODELS,
   isIndexTranslateModelId,
@@ -14,6 +19,9 @@ import { isAiProtocol, type AiProtocol } from "./protocol-vocab.js";
 import type { ProviderListEntry } from "./types.js";
 
 export {
+  CHROME_TRANSLATOR_PROVIDER_ID,
+  INDEX_TRANSLATE_PROVIDER_ID,
+  SILICONFLOW_TRANSLATE_PROVIDER_ID,
   INDEX_TRANSLATE_DEFAULT_MODEL,
   INDEX_TRANSLATE_MODELS,
   isIndexTranslateModelId,
@@ -34,14 +42,12 @@ export interface SubtitleTranslateProviderResolution {
   isFallback: boolean;
 }
 
-export const INDEX_TRANSLATE_PROVIDER_ID = "bilibili-index-translate";
 export const INDEX_TRANSLATE_PROVIDER_NAME = "Bilibili Index-Translate";
 export const INDEX_TRANSLATE_BASE_URL = "https://index-translate.bilibili.com/v1";
 export const INDEX_TRANSLATE_HOST = "index-translate.bilibili.com";
 export const INDEX_TRANSLATE_MODEL: IndexTranslateModelId = INDEX_TRANSLATE_DEFAULT_MODEL;
 export const INDEX_TRANSLATE_USER_AGENT = "Index-Translate-Client/1.0";
 
-export const CHROME_TRANSLATOR_PROVIDER_ID = "chrome-builtin-translator";
 export const CHROME_TRANSLATOR_PROVIDER_NAME = "Chrome 内置翻译";
 export const CHROME_TRANSLATOR_DEFAULT_MODEL = "chrome-builtin-translator";
 
@@ -98,7 +104,6 @@ export function createChromeTranslatorResolution(): SubtitleTranslateProviderRes
   };
 }
 
-export const SILICONFLOW_TRANSLATE_PROVIDER_ID = "siliconflow-translate";
 export const SILICONFLOW_TRANSLATE_PROVIDER_NAME = "SiliconFlow 硅基流动";
 export const SILICONFLOW_TRANSLATE_BASE_URL = "https://api.siliconflow.cn/v1";
 export const SILICONFLOW_TRANSLATE_HOST = "api.siliconflow.cn";
