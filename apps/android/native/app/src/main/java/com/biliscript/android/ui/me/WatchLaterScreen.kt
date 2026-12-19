@@ -206,29 +206,16 @@ internal fun WatchLaterContent(
         refreshTestTag = "watch_later_refresh_button"
     ) { topOverlayPadding ->
         when (accountState) {
-            AuthAccountState.Anonymous -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .navigationBarsPadding()
-                        .padding(
-                            start = BiliScriptTheme.pageGutter,
-                            top = topOverlayPadding + BiliScriptSpacing.group,
-                            end = BiliScriptTheme.pageGutter,
-                            bottom = BiliScriptSpacing.group
-                        )
-                ) {
-                    MeLoginRequiredCard(
-                        title = "登录后查看 B 站稍后再看",
-                        officialButtonLabel = "在官方网页浏览稍后再看",
-                        onOpenAuthLogin = onOpenAuthLogin,
-                        onOpenOfficialWeb = onOpenOfficialWeb,
-                        officialError = officialError,
-                        loginButtonTestTag = "watch_later_login_button",
-                        officialButtonTestTag = "watch_later_official_web_button"
-                    )
-                }
-            }
+            AuthAccountState.Anonymous -> MeLoginRequiredContent(
+                topOverlayPadding = topOverlayPadding,
+                title = "登录后查看 B 站稍后再看",
+                officialButtonLabel = "在官方网页浏览稍后再看",
+                onOpenAuthLogin = onOpenAuthLogin,
+                onOpenOfficialWeb = onOpenOfficialWeb,
+                officialError = officialError,
+                loginButtonTestTag = "watch_later_login_button",
+                officialButtonTestTag = "watch_later_official_web_button"
+            )
 
             AuthAccountState.Refreshing -> {
                 Column(
@@ -252,9 +239,8 @@ internal fun WatchLaterContent(
                     onRefresh = onRefresh,
                     topOverlayPadding = topOverlayPadding,
                     gridState = gridState,
-                    listTestTag = "watch_later_list"
-                ) { searchModifier ->
-                    fullWidthItem(key = "search") {
+                    listTestTag = "watch_later_list",
+                    header = { searchModifier ->
                         MeLibrarySearchField(
                             modifier = searchModifier,
                             value = keyword,
@@ -264,8 +250,16 @@ internal fun WatchLaterContent(
                             inputTestTag = "watch_later_search_input",
                             clearTestTag = "watch_later_search_clear"
                         )
-                    }
-
+                    },
+                    emptyContent = if (pageState.items.isEmpty() && !loading && errorMessage.isNullOrBlank()) {
+                        {
+                            MeLibraryEmptyCard(
+                                message = if (keyword.isNotBlank()) "未找到匹配视频" else "稍后再看暂无视频",
+                                modifier = Modifier.testTag("watch_later_empty")
+                            )
+                        }
+                    } else null
+                ) {
                     if (!errorMessage.isNullOrBlank()) {
                         fullWidthItem(key = "error") {
                             MeLibraryErrorBanner(
@@ -280,15 +274,6 @@ internal fun WatchLaterContent(
                         loading && pageState.items.isEmpty() -> {
                             fullWidthItem(key = "loading") {
                                 MeLibraryLoadingIndicator()
-                            }
-                        }
-
-                        pageState.items.isEmpty() && errorMessage.isNullOrBlank() -> {
-                            fullWidthItem(key = "empty") {
-                                MeLibraryEmptyCard(
-                                    message = if (keyword.isNotBlank()) "未找到匹配视频" else "稍后再看暂无视频",
-                                    modifier = Modifier.testTag("watch_later_empty")
-                                )
                             }
                         }
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,8 +18,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +51,7 @@ import android.view.KeyEvent
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.Layout
 import com.biliscript.android.ui.navigation.CtrlShortcut
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
@@ -57,6 +61,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.libraryEntry
 import com.biliscript.android.RESULT_BILI_RISK
@@ -81,6 +86,8 @@ import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSubpageScaffold
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.biliVerticalScroll
+import com.biliscript.android.ui.theme.fullWidthItem
 import com.biliscript.android.ui.theme.tabularNumberStyle
 
 internal fun folderQueryIdentifier(folder: PersonalFolderItem): String = when (folder.kind) {
@@ -182,7 +189,9 @@ internal fun MeLibraryGrid(
     topOverlayPadding: Dp,
     gridState: LazyGridState,
     listTestTag: String,
-    content: LazyGridScope.(Modifier) -> Unit
+    header: @Composable (Modifier) -> Unit,
+    emptyContent: (@Composable () -> Unit)?,
+    content: LazyGridScope.() -> Unit
 ) {
     val state = rememberPullToRefreshState()
     val focus = remember { FocusRequester() }
@@ -208,37 +217,82 @@ internal fun MeLibraryGrid(
             )
         }
     ) {
-        BiliLazyVerticalGrid(
-            minCellWidth = 320.dp,
-            state = gridState,
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .testTag(listTestTag),
-            contentPadding = PaddingValues(
-                start = BiliScriptTheme.pageGutter,
-                top = topOverlayPadding + BiliScriptSpacing.group,
-                end = BiliScriptTheme.pageGutter,
-                bottom = LocalBottomOverlayPadding.current + BiliScriptSpacing.group
-            ),
-            content = { content(Modifier.focusRequester(focus)) }
-        )
+        BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+            val topPadding = topOverlayPadding + BiliScriptSpacing.group
+            val bottomPadding = LocalBottomOverlayPadding.current + BiliScriptSpacing.group
+            val contentHeight = (maxHeight - topPadding - bottomPadding).coerceAtLeast(0.dp)
+            BiliLazyVerticalGrid(
+                minCellWidth = 320.dp,
+                state = gridState,
+                modifier = Modifier.fillMaxSize().testTag(listTestTag),
+                contentPadding = PaddingValues(
+                    start = BiliScriptTheme.pageGutter,
+                    top = topPadding,
+                    end = BiliScriptTheme.pageGutter,
+                    bottom = bottomPadding
+                )
+            ) {
+                fullWidthItem(key = "header") {
+                    MeLibraryGridHeader(contentHeight, emptyContent) {
+                        header(Modifier.focusRequester(focus))
+                    }
+                }
+                if (emptyContent == null) content()
+            }
+        }
     }
 }
 
 @Composable
-internal fun MeLoginRequiredCard(
+private fun MeLibraryGridHeader(
+    contentHeight: Dp,
+    emptyContent: (@Composable () -> Unit)?,
+    header: @Composable () -> Unit
+) {
+    Layout(
+        modifier = Modifier.heightIn(min = if (emptyContent != null) contentHeight else 0.dp),
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)) { header() }
+            if (emptyContent != null) Box { emptyContent() }
+        }
+    ) { measurables, constraints ->
+        val looseHeight = constraints.copy(minHeight = 0)
+        val controls = measurables.first().measure(looseHeight)
+        val empty = measurables.getOrNull(1)?.measure(looseHeight)
+        val bodyHeight = empty?.let { it.height + 2 * BiliScriptSpacing.item.roundToPx() } ?: 0
+        val height = constraints.constrainHeight(controls.height + bodyHeight)
+        layout(constraints.maxWidth, height) {
+            controls.placeRelative(0, 0)
+            empty?.placeRelative(0, controls.height + (height - controls.height - empty.height) / 2)
+        }
+    }
+}
+
+@Composable
+internal fun MeLoginRequiredContent(
+    topOverlayPadding: Dp,
     title: String,
     officialButtonLabel: String,
     onOpenAuthLogin: () -> Unit,
     onOpenOfficialWeb: () -> Unit,
-    modifier: Modifier = Modifier,
     officialError: String? = null,
     loginButtonTestTag: String = "me_login_required_button",
     officialButtonTestTag: String = "me_official_web_button"
 ) {
     val colors = BiliScriptTheme.colors
-    BiliSurfaceCard(modifier = modifier.fillMaxWidth()) {
+    BiliSurfaceCard(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .biliVerticalScroll()
+            .padding(
+                start = BiliScriptTheme.pageGutter,
+                top = topOverlayPadding + BiliScriptSpacing.group,
+                end = BiliScriptTheme.pageGutter,
+                bottom = BiliScriptSpacing.group
+            )
+            .wrapContentHeight()
+    ) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,

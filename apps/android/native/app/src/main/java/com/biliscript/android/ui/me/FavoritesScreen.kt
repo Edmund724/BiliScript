@@ -223,29 +223,16 @@ internal fun FavoritesContent(
         refreshTestTag = "favorites_refresh_button"
     ) { topOverlayPadding ->
         when (accountState) {
-            AuthAccountState.Anonymous -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .navigationBarsPadding()
-                        .padding(
-                            start = BiliScriptTheme.pageGutter,
-                            top = topOverlayPadding + BiliScriptSpacing.group,
-                            end = BiliScriptTheme.pageGutter,
-                            bottom = BiliScriptSpacing.group
-                        )
-                ) {
-                    MeLoginRequiredCard(
-                        title = "登录后浏览收藏夹与订阅合集",
-                        officialButtonLabel = "在官方网页浏览收藏",
-                        onOpenAuthLogin = onOpenAuthLogin,
-                        onOpenOfficialWeb = onOpenOfficialWeb,
-                        officialError = officialError,
-                        loginButtonTestTag = "favorites_login_button",
-                        officialButtonTestTag = "favorites_official_web_button"
-                    )
-                }
-            }
+            AuthAccountState.Anonymous -> MeLoginRequiredContent(
+                topOverlayPadding = topOverlayPadding,
+                title = "登录后浏览收藏夹与订阅合集",
+                officialButtonLabel = "在官方网页浏览收藏",
+                onOpenAuthLogin = onOpenAuthLogin,
+                onOpenOfficialWeb = onOpenOfficialWeb,
+                officialError = officialError,
+                loginButtonTestTag = "favorites_login_button",
+                officialButtonTestTag = "favorites_official_web_button"
+            )
 
             AuthAccountState.Refreshing -> {
                 Column(
@@ -269,10 +256,9 @@ internal fun FavoritesContent(
                     onRefresh = onRefresh,
                     topOverlayPadding = topOverlayPadding,
                     gridState = gridState,
-                    listTestTag = "favorites_list"
-                ) { searchModifier ->
-                    if (directory) {
-                        fullWidthItem(key = "segment") {
+                    listTestTag = "favorites_list",
+                    header = { searchModifier ->
+                        if (directory) {
                             BiliSegmentedControl(
                                 options = FavoritesTab.entries.map { BiliSegmentOption(it, it.label) },
                                 selected = selectedTab,
@@ -280,8 +266,6 @@ internal fun FavoritesContent(
                                 modifier = Modifier.testTag("favorites_tabs")
                             )
                         }
-                    }
-                    fullWidthItem(key = "search") {
                         MeLibrarySearchField(
                             modifier = searchModifier,
                             value = keyword,
@@ -291,8 +275,17 @@ internal fun FavoritesContent(
                             inputTestTag = "favorites_search_input",
                             clearTestTag = "favorites_search_clear"
                         )
-                    }
-
+                    },
+                    emptyContent = if (!hasContent && !loading && errorMessage.isNullOrBlank()) {
+                        {
+                            val target = if (directory) selectedTab.label else "视频"
+                            MeLibraryEmptyCard(
+                                message = if (keyword.isNotBlank()) "未找到匹配的$target" else "暂无$target",
+                                modifier = Modifier.testTag("favorites_empty")
+                            )
+                        }
+                    } else null
+                ) {
                     if (!errorMessage.isNullOrBlank()) {
                         fullWidthItem(key = "error") {
                             MeLibraryErrorBanner(message = errorMessage, onRetry = onRefresh, errorTestTag = "favorites_error")
@@ -300,13 +293,6 @@ internal fun FavoritesContent(
                     }
                     when {
                         loading && !hasContent -> fullWidthItem(key = "loading") { MeLibraryLoadingIndicator() }
-                        !hasContent && errorMessage.isNullOrBlank() -> fullWidthItem(key = "empty") {
-                            val target = if (directory) selectedTab.label else "视频"
-                            MeLibraryEmptyCard(
-                                message = if (keyword.isNotBlank()) "未找到匹配的$target" else "暂无$target",
-                                modifier = Modifier.testTag("favorites_empty")
-                            )
-                        }
                         directory -> items(visibleFolders, key = { it.key }) { folder ->
                             LaunchedEffect(mid, folder.key, directoryRevision, foldersLoading) {
                                 if (foldersLoading) return@LaunchedEffect

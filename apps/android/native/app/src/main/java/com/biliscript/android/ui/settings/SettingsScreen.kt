@@ -314,6 +314,7 @@ internal fun SettingsScreen(
     val detailPane: @Composable (SettingsSection, Modifier, Dp) -> Unit = { section, paneModifier, topOverlayPadding ->
         val scrollState = detailScrollStates.getValue(section)
         val scanning = section == SettingsSection.TRANSFER && transfer.scanning
+        val transferStart = section == SettingsSection.TRANSFER && transfer.step is TransferStep.Idle
         Column(
             modifier = paneModifier
                 .fillMaxHeight()
@@ -325,7 +326,8 @@ internal fun SettingsScreen(
                     top = topOverlayPadding + BiliScriptSpacing.group,
                     bottom = BiliScriptSpacing.group
                 )
-                .testTag("settings_detail_pane")
+                .testTag("settings_detail_pane"),
+            verticalArrangement = if (transferStart) Arrangement.Center else Arrangement.Top
         ) {
             when (section) {
                 SettingsSection.AI_PROVIDERS -> AiProvidersSettingsPanel(

@@ -71,7 +71,10 @@ internal fun ChatHistorySubpage(
             top = topOverlayPadding + BiliScriptSpacing.group,
             bottom = LocalBottomOverlayPadding.current + BiliScriptSpacing.group
         ),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+        verticalArrangement = Arrangement.spacedBy(
+            BiliScriptSpacing.related,
+            if (!loading && conversations.isEmpty()) Alignment.CenterVertically else Alignment.Top
+        )
     ) {
         item(key = "history_new_action") {
             BiliPrimaryButton(
@@ -107,7 +110,7 @@ internal fun ChatHistorySubpage(
             }
         } else if (conversations.isEmpty()) {
             item(key = "history_empty") {
-                BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                BiliSurfaceCard(modifier = Modifier.fillMaxWidth().testTag("reader_history_empty")) {
                     Text(
                         text = "当前视频暂无历史对话。",
                         style = MaterialTheme.typography.bodyMedium,
