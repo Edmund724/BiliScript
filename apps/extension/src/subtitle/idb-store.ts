@@ -9,7 +9,7 @@ import {
 import type { SettledLiveTextToolRecord } from "../live/live-text-tool-records.js";
 import { normalizeSiteId } from "@biliscript/reader/shared/site";
 import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "@biliscript/core/shared/video-ref";
-import { isAsrVariantSourceKey, OCR_SOURCE_KEY_PREFIX, OCR_TRACK_ID_PREFIX } from "@biliscript/core/subtitle/source-key";
+import { isAsrVariantSourceKey, isLocalSubtitleOrigin, localSourcePrefix, localTrackPrefix } from "@biliscript/core/subtitle/source-key";
 import {
   AI_ARTIFACTS_IDB_STORE,
   AI_ARTIFACTS_INDEX_BVID,
@@ -236,14 +236,16 @@ function normalizePageHeader(raw: unknown): SubtitlePageHeaderRecord | null {
   return header;
 }
 
-function replacedOcrRows(header: SubtitlePageHeaderRecord, row: SubtitleTrackRow): string[] {
-  if (row.tier !== "raw" || row.data.kind !== "ocr") return [];
-  if (header.preferredTrackId?.startsWith(OCR_TRACK_ID_PREFIX)) {
-    header.preferredTrackId = OCR_TRACK_ID_PREFIX + row.key.slice(OCR_SOURCE_KEY_PREFIX.length);
+function replacedLocalRows(header: SubtitlePageHeaderRecord, row: SubtitleTrackRow): string[] {
+  if (row.tier !== "raw" || !isLocalSubtitleOrigin(row.data.kind)) return [];
+  const trackPrefix = localTrackPrefix(row.data.kind);
+  const sourcePrefix = localSourcePrefix(row.data.kind);
+  if (header.preferredTrackId?.startsWith(trackPrefix)) {
+    header.preferredTrackId = trackPrefix + row.key.slice(sourcePrefix.length);
   }
-  const raw = buildSubtitleTrackId(header.id, "raw", OCR_SOURCE_KEY_PREFIX);
-  const segmented = buildSubtitleTrackId(header.id, "segmented", OCR_SOURCE_KEY_PREFIX);
-  const translated = buildSubtitleTrackId(header.id, "translated", OCR_SOURCE_KEY_PREFIX);
+  const raw = buildSubtitleTrackId(header.id, "raw", sourcePrefix);
+  const segmented = buildSubtitleTrackId(header.id, "segmented", sourcePrefix);
+  const translated = buildSubtitleTrackId(header.id, "translated", sourcePrefix);
   const keepSegmented = buildSubtitleTrackId(header.id, "segmented", row.key + ":");
   const keepTranslated = buildSubtitleTrackId(header.id, "translated", row.key + "->");
   return Object.keys(header.trackIndex).filter((id) =>
@@ -253,15 +255,15 @@ function replacedOcrRows(header: SubtitlePageHeaderRecord, row: SubtitleTrackRow
   );
 }
 
-function hasStaleOcrSource(header: SubtitlePageHeaderRecord, row: SubtitleTrackRow): boolean {
+function hasStaleLocalSource(header: SubtitlePageHeaderRecord, row: SubtitleTrackRow): boolean {
   if (row.tier === "raw") return false;
   const source = row.tier === "translated" ? row.data.sourceTrackKey : row.data.trackKey;
-  return source.startsWith(OCR_SOURCE_KEY_PREFIX) &&
+  return (source.startsWith(localSourcePrefix("ocr")) || source.startsWith(localSourcePrefix("srt"))) &&
     !(buildSubtitleTrackId(header.id, "raw", source) in header.trackIndex);
 }
 
 function isSubtitleTrackStorageKind(value: unknown): value is SubtitleTrackStorageKind {
-  return value === "manual-cc" || value === "bili-ai" || value === "youtube-auto" || value === "asr" || value === "ocr";
+  return value === "manual-cc" || value === "bili-ai" || value === "youtube-auto" || value === "asr" || isLocalSubtitleOrigin(value);
 }
 
 function isRawSubtitleTrackRecord(value: unknown): value is RawSubtitleTrackRecord {
@@ -1744,10 +1746,10 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               return { changed: true, estimatedBytes: estBytes, needsEviction: false };
             }
 
-            if (hasStaleOcrSource(header, nextTrack)) {
+            if (hasStaleLocalSource(header, nextTrack)) {
               return { changed: false, estimatedBytes: prevPageBytes, needsEviction: false };
             }
-            const staleTrackIds = replacedOcrRows(header, nextTrack);
+            const staleTrackIds = replacedLocalRows(header, nextTrack);
             for (const id of staleTrackIds) delete header.trackIndex[id];
             nextTrack.estimatedBytes = estimateRecordBytes(nextTrack);
             header.trackIndex[trackId] = nextTrack.estimatedBytes;

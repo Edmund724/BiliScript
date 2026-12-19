@@ -1,3 +1,4 @@
+import { isLocalSubtitleOrigin } from "./source-key.js";
 import type { SubtitleTrack } from "../shared/video-dto.js";
 import type {
   LIVE_INTERPRET_TARGET_LANG_OPTIONS,
@@ -354,9 +355,9 @@ export function resolveBilingualPlan(input: BilingualPlanInput): BilingualPlan {
     input.selectedSubtitleUrl,
     input.mainTrack
   );
-  const mainTrackIsOcr = classifySubtitleTrack(mainTrack) === "ocr";
-  const hasLoadableTracks = loadableNative.length > 0 || hasAsr || mainTrackIsOcr;
-  const canNativePair = !mainTrackIsOcr && canUseNativeBilingualPair(tracks, input.site);
+  const mainTrackIsLocal = isLocalSubtitleOrigin(classifySubtitleTrack(mainTrack));
+  const hasLoadableTracks = loadableNative.length > 0 || hasAsr || mainTrackIsLocal;
+  const canNativePair = !mainTrackIsLocal && canUseNativeBilingualPair(tracks, input.site);
   const mainTrackIsAsr = isSelectedMainTrackAsr(
     tracks,
     input.selectedSubtitleId,
@@ -411,7 +412,7 @@ export function resolveBilingualPlan(input: BilingualPlanInput): BilingualPlan {
       : null;
 
   const isTranslationScenario =
-    mainTrackIsOcr ||
+    mainTrackIsLocal ||
     (input.site === "youtube" && hasLoadableTracks) ||
     (aiRefineActive && hasLoadableTracks) ||
     (hasAsr && (loadableNative.length === 0 || !canNativePair || mainTrackIsAsr)) ||

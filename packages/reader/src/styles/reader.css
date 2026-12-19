@@ -1060,12 +1060,69 @@
     padding-inline: 0;
   }
 
-  .biliscript-ocr-uncertain {
-    display: block;
-    font-size: var(--biliscript-font-size-sm);
-    color: var(--biliscript-reader-accent);
-    text-decoration: underline dotted;
+  .biliscript-ocr-controls:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--bs-gap-related);
+  }
+
+  .biliscript-subtitle-actions {
+    display: grid;
+    justify-items: start;
+  }
+
+  .biliscript-subtitle-actions .biliscript-reading-time {
+    border: 0;
     cursor: pointer;
+  }
+
+  .biliscript-subtitle-actions [data-edit-subtitle],
+  .biliscript-subtitle-editor .biliscript-ocr-row button {
+    padding: 0 var(--biliscript-space-sm);
+    border: 0;
+    background: transparent;
+    color: var(--biliscript-reader-accent);
+    font-family: inherit;
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.6;
+    cursor: pointer;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .biliscript-reading-item:not(:hover, :focus-within) [data-edit-subtitle]:not(.biliscript-ocr-uncertain) {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+
+  .biliscript-subtitle-editor .biliscript-ocr-row button:first-child {
+    margin-inline-end: auto;
+    padding-inline-start: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .biliscript-subtitle-editor textarea {
+    display: block;
+    width: 100%;
+    resize: vertical;
+    margin-block: var(--biliscript-space-sm);
+    padding: var(--biliscript-space-md);
+    border-radius: var(--biliscript-radius-sm);
+    corner-shape: var(--biliscript-corner-shape);
+    border: 1px solid var(--biliscript-reader-border);
+    background: var(--biliscript-reader-card);
+    color: var(--biliscript-reader-text);
+    font: inherit;
+    user-select: text;
+  }
+
+  .biliscript-subtitle-editor textarea:disabled {
+    text-decoration: line-through;
+    color: var(--biliscript-reader-muted);
+  }
+
+  .biliscript-subtitle-editor [role="alert"] {
+    color: var(--biliscript-reader-danger);
   }
 
   .biliscript-reading-mini-btn {

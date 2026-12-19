@@ -1,5 +1,6 @@
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { formatClock } from "@biliscript/core/shared/clock-text";
+import { isLocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
 import { clipState, state } from "../state/page-state.js";
 import { isReaderTranscribing } from "../state/transcribing.js";
 import {
@@ -100,26 +101,34 @@ function buildReadingSubtextHtml(item: ReadingSubtitleItem): string {
 export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHours: boolean) {
   const subtextHtml = buildReadingSubtextHtml(item);
   const mainHtml = escapeHtml(item.content);
-  const uncertainty = item.ocrUncertain
-    ? `<span class="biliscript-ocr-uncertain" data-ocr-at="${item.from}" data-ocr-end="${item.to}" title="这句画面字幕可能有误，点击核对原画面">存疑</span>`
+  const editable = !isReaderTranscribing() && clipState.subtitles.some(track =>
+    track.id === clipState.selectedSubtitleId && isLocalSubtitleOrigin(track.origin));
+  const time = escapeHtml(formatClock(item.from, { hours: withHours ? "always" : "never" }));
+  const row = editable ? "div" : "button";
+  const marker = item.ocrUncertain
+    ? `class="biliscript-ocr-uncertain" data-ocr-at="${item.from}" data-ocr-end="${item.to}"`
     : "";
+  const stamp = editable
+    ? `<span class="biliscript-subtitle-actions">
+        <button type="button" class="biliscript-reading-time" aria-label="跳转到 ${time}">${time}</button>
+        <button type="button" ${marker} data-edit-subtitle aria-label="编辑 ${time} 的字幕">${item.ocrUncertain ? "存疑" : "编辑"}</button>
+      </span>`
+    : `<span class="biliscript-reading-time">${time}</span>`;
   const textBodyHtml =
     subtextHtml && state.settings.bilingualDisplayOrder === "translation-first"
       ? `${subtextHtml}${mainHtml}`
       : `${mainHtml}${subtextHtml}`;
   return `
-    <button
-      type="button"
+    <${row}
+      ${editable ? "" : 'type="button"'}
       class="${SUBTITLE_ITEM_CLASS}"
       data-index="${item.index}"
       data-subtitle-index="${item.index}"
       data-seconds="${item.from}"
     >
-      <span class="biliscript-reading-time">${escapeHtml(
-        formatClock(item.from, { hours: withHours ? "always" : "never" })
-      )}${uncertainty}</span>
+      ${stamp}
       <span class="${SUBTITLE_TEXT_CLASS}">${textBodyHtml}</span>
-    </button>
+    </${row}>
   `;
 }
 

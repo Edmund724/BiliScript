@@ -389,9 +389,71 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
   });
 });
 
-describe("B 站画面字幕", () => {
+describe("B 站本地字幕", () => {
+  it("存疑句可直接改字并去掉句内重复，保留其他时间段，刷新后仍有效", async () => {
+    const { saveLocalTrack } = await import("../../apps/extension/src/ocr/tracks.js");
+    const { reviewLocalLine } = await import("../../apps/extension/src/ocr/controls.js");
+    const { buildReadingSubtitleItemHtml } = await import("@biliscript/reader/views/batched-render");
+    const { clipState } = coreState;
+    queueBundleTracks([toRawTrack(NATIVE_ZH_OLD)]);
+    bodyResponses.set(NATIVE_ZH_OLD.subtitleUrl, { ok: true, body: NATIVE_BODY });
+    await fetcher.refreshClip();
+    const repeated = { from: 31, to: 34, content: "天价卡牌天价卡牌", ocrUncertain: true };
+    const next = { from: 34, to: 36, content: "天价卡牌" };
+    const last = { from: 280, to: 290, content: "下期再见" };
+    await saveLocalTrack({
+      origin: "ocr", bvid: clipState.bvid, cid: clipState.cid,
+      body: [repeated, next, last], select: true, remember: true
+    });
+    document.body.innerHTML = '<div id="biliscript-reading-view" class="open"></div>';
+    const view = document.querySelector<HTMLElement>("#biliscript-reading-view")!;
+    view.innerHTML = buildReadingSubtitleItemHtml({ ...repeated, index: 0 }, false);
+    reviewLocalLine(view.querySelector<HTMLElement>(".biliscript-ocr-uncertain")!);
+    const input = view.querySelector("textarea")!;
+    expect(input.value).toBe(repeated.content);
+    input.value = "今天我们一起来揭秘天价卡牌";
+    view.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!.click();
+    await vi.waitFor(() => expect(clipState.rawSubtitleBody[0]?.content).toBe(input.value));
+    const expected = [{ from: 31, to: 34, content: input.value }, next, last];
+    expect(clipState.rawSubtitleBody).toEqual(expected);
+    fetcher.resetClipState();
+    await fetcher.refreshClip();
+    expect(clipState.rawSubtitleBody).toEqual(expected);
+    view.remove();
+  });
+
+  it("拒绝时间倒置和缺少段间空行的 SRT，避免把第二段当成字幕正文", async () => {
+    const { parseSrt } = await import("../../apps/extension/src/subtitle/srt.js");
+    const cue = "1\n00:00:31,000 --> 00:00:34,000\n今天我们";
+    expect(() => parseSrt(cue.replace("34,000", "30,000"))).toThrow("结束时间");
+    expect(() => parseSrt(cue + "\n2\n00:00:34,000 --> 00:00:36,000\n一起来揭秘")).toThrow("段间空行");
+  });
+
+  it("导入短 SRT、更新后重载及切回画面字幕，保留原时间轴和多行正文", async () => {
+    const { saveLocalTrack, loadLocalTrack } = await import("../../apps/extension/src/ocr/tracks.js");
+    const { parseSrt } = await import("../../apps/extension/src/subtitle/srt.js");
+    const { buildSrt } = await import("@biliscript/reader/notes/render");
+    const { clipState } = coreState;
+    queueBundleTracks([toRawTrack(NATIVE_ZH_OLD)]);
+    bodyResponses.set(NATIVE_ZH_OLD.subtitleUrl, { ok: true, body: NATIVE_BODY });
+    await fetcher.refreshClip();
+    const clip = { bvid: clipState.bvid, cid: clipState.cid, select: true, remember: true };
+    await saveLocalTrack({ ...clip, origin: "ocr", body: NATIVE_BODY });
+    const srt = "1\n00:00:32,001 --> 00:00:34,250\n今天我们\n一起来揭秘\n\n2\n00:00:34,250 --> 00:00:36,000\n天价卡牌";
+    await saveLocalTrack({ ...clip, origin: "srt", body: parseSrt(srt.replace("卡牌", "卡排")) });
+    await saveLocalTrack({ ...clip, origin: "srt", body: parseSrt("\uFEFF" + srt.replaceAll("\n", "\r\n")) });
+    fetcher.resetClipState();
+    await fetcher.refreshClip();
+    expect(clipState.selectedSubtitleLang).toBe("本地 SRT");
+    expect(buildSrt(clipState.subtitleBody)).toBe(srt);
+    expect(clipState.subtitles.map(track => track.origin)).toEqual(["bilibili", "ocr", "srt"]);
+    await loadLocalTrack(clipState.subtitles[1]!, clipState.fetchRunId);
+    expect(clipState.rawSubtitleBody).toEqual(NATIVE_BODY);
+    expect(asrDecodeCount).toBe(0);
+  });
+
   it("保留手选轨，重扫同长度错字后更新概览签名并清理原译文，清除分P缓存后恢复站点轨", async () => {
-    const { saveOcrTrack } = await import("../../apps/extension/src/ocr/tracks.js");
+    const { saveLocalTrack } = await import("../../apps/extension/src/ocr/tracks.js");
     const { clipState } = coreState;
     const clip = { bvid: "BV1test000000", cid: "101" };
     const native = [toRawTrack(NATIVE_ZH_OLD)];
@@ -404,7 +466,7 @@ describe("B 站画面字幕", () => {
     });
     await fetcher.refreshClip();
     const body = [{ from: 280, to: 290, content: "生白快乐", ocrUncertain: true }];
-    await saveOcrTrack({ ...clip, body, select: true, remember: true });
+    await saveLocalTrack({ origin: "ocr", ...clip, body, select: true, remember: true });
     fetcher.resetClipState();
     await fetcher.refreshClip();
     expect(clipState.subtitles.map((track) => track.origin)).toEqual(["bilibili", "ocr", "asr"]);
@@ -421,7 +483,7 @@ describe("B 站画面字幕", () => {
     const original = await cache.getSubtitlePageCacheRecord(clip.bvid, clip.cid);
     expect(Object.keys(original?.translatedTracks ?? {})).toHaveLength(1);
     const corrected = [{ from: 280, to: 290, content: "生日快乐" }];
-    await saveOcrTrack({ ...clip, body: corrected, select: true, remember: true });
+    await saveLocalTrack({ origin: "ocr", ...clip, body: corrected, select: true, remember: true });
     expect(buildSubtitleSignature({ subtitleId: clipState.selectedSubtitleId, body: clipState.rawSubtitleBody })).not.toBe(before);
     const page = await cache.getSubtitlePageCacheRecord(clip.bvid, clip.cid);
     expect(page?.translatedTracks).toEqual({});

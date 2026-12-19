@@ -1,11 +1,11 @@
-import { normalizeSubtitleUrlForCache, OCR_TRACK_ID_PREFIX } from "./source-key.js";
+import { normalizeSubtitleUrlForCache, isLocalSubtitleOrigin, localTrackPrefix, type LocalSubtitleOrigin } from "./source-key.js";
 import type { SubtitleTrack, SubtitleTrackOrigin } from "../shared/video-dto.js";
 import type { SiteId } from "../shared/site.js";
 import { isYoutubeAutoTranslateTrackId } from "./youtube-tlang.js";
 
 export const ASR_SUBTITLE_TRACK_ID = "asr";
 
-export type SubtitleTrackKind = "manual-cc" | "bili-ai" | "youtube-auto" | "asr" | "ocr";
+export type SubtitleTrackKind = "manual-cc" | "bili-ai" | "youtube-auto" | "asr" | LocalSubtitleOrigin;
 
 export interface SubtitleTrackOriginLike {
   id?: unknown;
@@ -21,7 +21,7 @@ export function resolveSubtitleTrackOrigin(
   track: SubtitleTrackOriginLike | null | undefined
 ): SubtitleTrackOrigin {
   const explicit = String(track?.origin ?? "").trim().toLowerCase();
-  if (explicit === "asr" || explicit === "ocr" || explicit === "bilibili" || explicit === "youtube") {
+  if (explicit === "asr" || isLocalSubtitleOrigin(explicit) || explicit === "bilibili" || explicit === "youtube") {
     return explicit;
   }
   const site = String(track?.site ?? "").trim().toLowerCase();
@@ -36,8 +36,9 @@ export function resolveSubtitleTrackOrigin(
     return "youtube";
   }
   const id = String(track?.id ?? "").trim();
-  if (source === "ocr" || id.startsWith(OCR_TRACK_ID_PREFIX)) {
-    return "ocr";
+  if (isLocalSubtitleOrigin(source)) return source;
+  for (const origin of ["ocr", "srt"] as const) {
+    if (id.startsWith(localTrackPrefix(origin))) return origin;
   }
   const lan = String(track?.lan ?? "").trim().toLowerCase();
   if (id === ASR_SUBTITLE_TRACK_ID || lan === "asr" || lan.startsWith("asr-")) {
@@ -63,7 +64,7 @@ export function classifySubtitleTrack(
   track: SubtitleTrackOriginLike | null | undefined
 ): SubtitleTrackKind {
   const origin = resolveSubtitleTrackOrigin(track);
-  if (origin === "asr" || origin === "ocr") return origin;
+  if (origin === "asr" || isLocalSubtitleOrigin(origin)) return origin;
   const kind = String(track?.kind ?? "").trim().toLowerCase();
   const source = String(track?.source ?? "").trim().toLowerCase();
   const id = String(track?.id ?? "").trim().toLowerCase();

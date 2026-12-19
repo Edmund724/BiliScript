@@ -32,7 +32,7 @@ export type NoSubtitleReason =
   | "asr-unknown"
   | "asr-empty";
 
-export type SubtitleTrackOrigin = "bilibili" | "youtube" | "asr" | "ocr";
+export type SubtitleTrackOrigin = "bilibili" | "youtube" | "asr" | "ocr" | "srt";
 
 export interface SubtitleTrack {
   id: string;

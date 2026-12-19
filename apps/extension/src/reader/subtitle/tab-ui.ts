@@ -85,8 +85,9 @@ import {
 } from "./secondary-track.js";
 import { beginReaderAsrSetupFlow } from "../setup-resume.js";
 import { requestReaderManualAsr } from "../../asr/asr-trigger.js";
-import { renderOcrControls, renderOcrTask, reviewOcrLine } from "../../ocr/controls.js";
-import { loadOcrTrack, rememberSelectedTrack } from "../../ocr/tracks.js";
+import { renderOcrControls, renderOcrTask, reviewLocalLine } from "../../ocr/controls.js";
+import { isLocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
+import { loadLocalTrack, rememberSelectedTrack } from "../../ocr/tracks.js";
 import { playTrackSwitchAnimation } from "./track-switch-animation.js";
 import {
   READING_ASR_BILLING_WARNING_ID,
@@ -176,7 +177,7 @@ function buildSubtitleTrackOptionHtml(
   const bareLabel = resolveSubtitleTrackLabel(track);
   const text = formatSubtitleTrackOptionLabel(track, marked);
   const origin = resolveSubtitleTrackOrigin(track);
-  const value = origin === "ocr" ? track.id : track.subtitleUrl || "";
+  const value = isLocalSubtitleOrigin(origin) ? track.id : track.subtitleUrl || "";
   const compactTriggerLabel = origin === "asr" ? ASR_SUBTITLE_TRIGGER_LABEL : bareLabel;
   const triggerAttr = text !== compactTriggerLabel ? ` data-trigger-label="${escapeHtml(compactTriggerLabel)}"` : "";
   const groupAttr = groupLabel ? ` data-group="${escapeHtml(groupLabel)}"` : "";
@@ -370,14 +371,14 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
     const option = select.options[select.selectedIndex];
     const rawOrigin = option?.dataset.origin;
     const optionOrigin: SubtitleTrackOrigin | undefined =
-      rawOrigin === "asr" || rawOrigin === "ocr" || rawOrigin === "bilibili" || rawOrigin === "youtube"
+      rawOrigin === "asr" || isLocalSubtitleOrigin(rawOrigin) || rawOrigin === "bilibili" || rawOrigin === "youtube"
         ? rawOrigin
         : undefined;
     const optionLang = option?.dataset.label || option?.dataset.lang;
     const target = resolveTrackTarget(
       {
         ...(option?.dataset.id !== undefined ? { id: option.dataset.id } : {}),
-        url: optionOrigin === "ocr" ? "" : select.value,
+        url: isLocalSubtitleOrigin(optionOrigin) ? "" : select.value,
         ...(option?.dataset.lang !== undefined ? { lan: option.dataset.lang } : {}),
         ...(option?.dataset.label !== undefined ? { lanDoc: option.dataset.label } : {}),
         ...(optionLang !== undefined ? { lang: optionLang } : {}),
@@ -385,7 +386,7 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
       },
       state.clip.subtitles
     );
-    if (target.origin !== "asr" && target.origin !== "ocr" && !target.url) {
+    if (target.origin !== "asr" && !isLocalSubtitleOrigin(target.origin) && !target.url) {
       logWarn("[BILISCRIPT] subtitle track is not switchable (no url)", {
         id: target.id
       });
@@ -400,10 +401,10 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
     let switched = false;
     void (async () => {
       try {
-        if (target.origin === "ocr") {
-          const track = state.clip.subtitles.find((item) => item.origin === "ocr" && item.id === target.id);
+        if (isLocalSubtitleOrigin(target.origin)) {
+          const track = state.clip.subtitles.find((item) => item.origin === target.origin && item.id === target.id);
           if (!track) return;
-          await loadOcrTrack(track, expectedRunId);
+          await loadLocalTrack(track, expectedRunId);
           switched = true;
         } else if (target.origin === "asr") {
           const outcome = await requestReaderManualAsr({
@@ -1354,8 +1355,8 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
   let retryFetchInFlight = false;
   subtitleList.addEventListener("click", (event) => {
     if (isElementNode(event.target)) {
-      const marker = event.target.closest(".biliscript-ocr-uncertain");
-      if (marker) return reviewOcrLine(marker);
+      const marker = event.target.closest<HTMLElement>("[data-edit-subtitle]");
+      if (marker) return reviewLocalLine(marker);
       if (event.target.closest(".biliscript-ocr-controls")) return;
     }
     const actionNode = isElementNode(event.target) ? event.target.closest("[data-subtitle-action]") : null;

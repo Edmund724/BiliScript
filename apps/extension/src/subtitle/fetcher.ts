@@ -70,7 +70,8 @@ import {
   getSubtitlePageCacheRecord,
   type SubtitlePageRecord
 } from "./cache.js";
-import { cachedOcrTrack, loadOcrTrack, supportsOcrTracks } from "../ocr/tracks.js";
+import { isLocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
+import { cachedLocalTracks, loadLocalTrack, supportsLocalTracks } from "../ocr/tracks.js";
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
 import { buildSubtitleCandidates } from "@biliscript/core/subtitle/signature";
@@ -689,14 +690,14 @@ export async function refreshClip(options?: {
         ? isSameVideoRef(prevRef, currentRef)
         : Boolean(prevBvid && prevCid && prevBvid === state.clip.bvid && prevCid === state.clip.cid);
     const nativeTracks = normalizeSubtitleTracks(subtitleBundle.tracks);
-    const cachedPage = !accessBlocker && supportsOcrTracks()
+    const cachedPage = !accessBlocker && supportsLocalTracks()
       ? await getSubtitlePageCacheRecord(clipState.bvid, clipState.cid).catch((error) => {
           logWarn("[BILISCRIPT] 读取本机字幕缓存失败", error);
           return null;
         })
       : undefined;
     ensureRunActive(runId, state.clip.fetchRunId);
-    const ocrTrack = cachedOcrTrack(cachedPage ?? null);
+    const localTracks = cachedLocalTracks(cachedPage ?? null);
     const retainedAsrTrack = getSiteCapabilities(activeSite).supportsAsr
       ? await resolveRetainedAsrTrack({
           runId,
@@ -709,7 +710,7 @@ export async function refreshClip(options?: {
     if (signal?.aborted) {
       throw makeStaleRunError();
     }
-    const primaryTracks = ocrTrack ? [...nativeTracks, ocrTrack] : nativeTracks;
+    const primaryTracks = [...nativeTracks, ...localTracks];
     clipState.setSubtitles(retainedAsrTrack ? [...primaryTracks, retainedAsrTrack] : primaryTracks);
     applyClipChapters(subtitleBundle.chapters);
     if (isReaderViewOpen()) {
@@ -754,8 +755,8 @@ export async function refreshClip(options?: {
       clipState.setSubtitles(primaryTracks);
       preferred = primaryTracks[0];
     }
-    if (preferred.origin === "ocr") {
-      await loadOcrTrack(preferred, runId);
+    if (isLocalSubtitleOrigin(preferred.origin)) {
+      await loadLocalTrack(preferred, runId);
       return;
     }
 
@@ -769,9 +770,10 @@ export async function refreshClip(options?: {
       runId,
       forceRefresh
     }).catch(async (error: unknown) => {
-      if (!ocrTrack || signal?.aborted || isStaleRunError(error)) throw error;
-      await loadOcrTrack(ocrTrack, runId);
-      return ocrTrack;
+      const fallback = localTracks[0];
+      if (!fallback || signal?.aborted || isStaleRunError(error)) throw error;
+      await loadLocalTrack(fallback, runId);
+      return fallback;
     });
     ensureRunActive(runId, state.clip.fetchRunId);
     if (selected) {
@@ -1140,7 +1142,7 @@ async function retryWithFreshBundle({
     500
   );
   ensureRunActive(runId, state.clip.fetchRunId);
-  const localTracks = state.clip.subtitles.filter((track) => isAsrSubtitleTrack(track) || track.origin === "ocr");
+  const localTracks = state.clip.subtitles.filter((track) => isAsrSubtitleTrack(track) || isLocalSubtitleOrigin(track.origin));
   const freshNative = normalizeSubtitleTracks(bundle.tracks);
   clipState.setSubtitles([...freshNative, ...localTracks]);
   applyClipChapters(bundle.chapters);

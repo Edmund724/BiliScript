@@ -49,7 +49,8 @@ export function decodeWebHtmlEntities(input: string): string {
 
 export function formatTimestamp(seconds: unknown, forSrt = false): string {
   const safe = Number(seconds) || 0;
-  const msTotal = Math.max(0, Math.floor(safe * 1000));
+  const millis = safe * 1000;
+  const msTotal = Math.max(0, Math.floor(millis + Math.abs(millis) * Number.EPSILON));
   const hour = Math.floor(msTotal / 3600000);
   const minute = Math.floor((msTotal % 3600000) / 60000);
   const second = Math.floor((msTotal % 60000) / 1000);

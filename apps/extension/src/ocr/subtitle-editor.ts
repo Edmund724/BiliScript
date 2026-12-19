@@ -1,0 +1,139 @@
+import { formatClock } from "@biliscript/core/shared/clock-text";
+import { isLocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
+import { clipState } from "@biliscript/reader/state/page-state";
+import { mountPanelModalShell } from "@biliscript/reader/ui/focus-scope";
+import { jumpReadingTarget } from "../reader/sync.js";
+import { contentEventBus } from "../shared/content-event-bus.js";
+import { clearOcrNotice, ocrState } from "./task.js";
+
+export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: number; to: number }) => void) {
+  const { bvid, cid, fetchRunId, rawSubtitleBody: raw, selectedSubtitleId } = clipState;
+  const origin = clipState.subtitles.find(track => track.id === selectedSubtitleId)?.origin;
+  const index = Number(trigger.closest<HTMLElement>("[data-subtitle-index]")?.dataset.subtitleIndex);
+  const item = clipState.subtitleBody[index];
+  if (!item || !isLocalSubtitleOrigin(origin)) return;
+  const lines = origin === "srt" ? raw.slice(index, index + 1) : raw.filter(line => line.to > item.from && line.from < item.to);
+  const focus = lines.find(line => line.ocrUncertain) ?? lines[0];
+  if (!focus) return;
+  const current = () => clipState.fetchRunId === fetchRunId && clipState.rawSubtitleBody === raw &&
+    clipState.selectedSubtitleId === selectedSubtitleId && !ocrState().active;
+  let saving = false;
+  const close = () => {
+    unsubscribe();
+    shell.dispose();
+  };
+  const cancel = () => { if (!saving) close(); };
+  const shell = mountPanelModalShell({
+    hostClassName: "confirm-dialog-host",
+    dialogSelector: ".confirm-dialog",
+    trigger,
+    returnFocus: trigger,
+    closeOnSettingsHidden: false,
+    onRequestDismiss: cancel,
+    onForceDismiss: close,
+    html: `
+      <div class="confirm-dialog-mask"></div>
+      <section class="confirm-dialog biliscript-subtitle-editor" role="dialog" aria-modal="true" aria-label="编辑字幕" tabindex="-1">
+        <h2 class="confirm-dialog-title">编辑字幕</h2>
+        <div class="confirm-dialog-message"></div>
+        <footer class="confirm-dialog-foot">
+          <button type="button" class="confirm-dialog-cancel">取消</button>
+          <button type="button" class="confirm-dialog-confirm">保存</button>
+        </footer>
+      </section>`
+  });
+  const unsubscribe = contentEventBus.on("clip:switch-start", close);
+  const { host } = shell;
+  const doc = host.ownerDocument;
+  const fields = host.querySelector<HTMLElement>(".confirm-dialog-message");
+  const save = host.querySelector<HTMLButtonElement>(".confirm-dialog-confirm");
+  const mask = host.querySelector<HTMLElement>(".confirm-dialog-mask");
+  const dismiss = host.querySelector<HTMLButtonElement>(".confirm-dialog-cancel");
+  if (!fields || !save || !mask || !dismiss) return close();
+  mask.onclick = cancel;
+  dismiss.onclick = cancel;
+  const inputs = new Map<typeof focus, HTMLTextAreaElement>();
+  for (const line of lines) {
+    const row = doc.createElement("div");
+    row.className = "biliscript-ocr-row";
+    const time = doc.createElement("button");
+    time.type = "button";
+    time.textContent = formatClock(line.from) + " – " + formatClock(line.to);
+    time.title = "跳转到这句字幕";
+    time.onclick = () => { if (current()) void jumpReadingTarget(line.from); };
+    row.append(time);
+    const input = doc.createElement("textarea");
+    input.rows = 3;
+    input.value = line.content;
+    input.setAttribute("aria-label", time.textContent + " 字幕");
+    inputs.set(line, input);
+    if (line.ocrUncertain) {
+      const review = doc.createElement("button");
+      review.type = "button";
+      review.textContent = "框选识别";
+      review.onclick = () => {
+        if (saving || !current()) return;
+        close();
+        rescan({ from: line.from, to: line.to });
+      };
+      row.append(review);
+    }
+    if (raw.length > 1) {
+      const remove = doc.createElement("button");
+      remove.type = "button";
+      remove.textContent = "删除";
+      remove.onclick = () => {
+        input.disabled = !input.disabled;
+        remove.textContent = input.disabled ? "恢复" : "删除";
+      };
+      row.append(remove);
+    }
+    fields.append(row, input);
+  }
+  const error = doc.createElement("div");
+  error.setAttribute("role", "alert");
+  fields.append(error);
+  save.onclick = async () => {
+    if (saving) return;
+    if (!current()) {
+      error.textContent = "字幕轨已变化，请关闭后重新编辑。";
+      return;
+    }
+    const body = raw.flatMap(line => {
+      const input = inputs.get(line);
+      if (!input) return [line];
+      if (input.disabled) return [];
+      const content = input.value.trim();
+      if (content === line.content && !(line === focus && line.ocrUncertain)) return [line];
+      return [{ from: line.from, to: line.to, content }];
+    });
+    if (!body.length || body.some(line => !line.content)) {
+      error.textContent = "请至少保留一条字幕，正文不能为空。";
+      return;
+    }
+    if (body.length === raw.length && body.every((line, i) => line === raw[i])) return close();
+    saving = true;
+    save.setAttribute("aria-busy", "true");
+    fields.inert = true;
+    try {
+      const { saveLocalTrack } = await import("./tracks.js");
+      await saveLocalTrack({ bvid, cid, origin, body, select: true, remember: true });
+      clearOcrNotice();
+      close();
+    } catch {
+      saving = false;
+      fields.inert = false;
+      save.removeAttribute("aria-busy");
+      error.textContent = "字幕保存失败，请检查本机存储空间后重试。";
+    }
+  };
+  host.onkeydown = event => {
+    if (event.key === "Enter" && !event.isComposing && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      save.click();
+    }
+    event.stopPropagation();
+  };
+  void jumpReadingTarget(focus.from);
+  inputs.get(focus)?.focus();
+}

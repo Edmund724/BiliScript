@@ -11,11 +11,14 @@ pnpm build
 node eval/ocr/frames.mjs
 pnpm harness:scenario ocr-subtitles
 pnpm harness:scenario ocr-subtitles -- --review
+pnpm harness:scenario ocr-subtitles -- --srt --empty
 pnpm harness:scenario ocr-subtitles -- --empty
 pnpm harness:scenario ocr-subtitles -- --empty --missing
 pnpm harness:scenario ocr-subtitles -- --download
 pnpm harness:scenario ocr-subtitles -- --profile
 ```
+
+`--srt` 在不预置模型的情况下用文件选择框导入两句本地字幕，验证跳转、改字、相邻句和刷新恢复。配合 `--empty` 可验证无站点字幕页的导入入口。
 
 扩展场景在独立的无头 Edge 中使用公开投稿 `BV1mAam6tEL8`。默认从字幕菜单手动识别。`--empty` 仅替换站点字幕列表响应，验证关闭自动语音转写后仍可按需识别。两者使用 `input/det.onnx`、`tiny.onnx`、`tiny.yml` 预置本机模型，校验、读流、解码、推理、取消、重试和缓存由扩展执行。遇到位置存疑时，脚本根据该视频的对白位置换帧框选。计时和视频字节数从重试开始，包含演示框选，不含首次取消前的开销。`--missing` 不预置模型，检查缺模型提示和本机存储，不点击授权或下载。
 
@@ -23,7 +26,7 @@ pnpm harness:scenario ocr-subtitles -- --profile
 
 `--profile` 采集离屏页的 CPU 采样分布，汇总在 `evidence.json` 的 `cpu` 字段。比较耗时应使用未开启采样的默认场景。每轮先核对站点、视频和框选区间，再逐项对照 `lines` 中的文字与起点。状态轮询间隔约 300 毫秒，框选等待时间从对应区间起点的进度提示到首次出现框选界面。进度卡片截图保存在同目录的 `progress.png`。
 
-`--review` 使用课堂视频第 278.31 秒处的存疑句。重载后重新框选该处没有对白的画面，检查空选区允许重选、确认无对白后仅移除这一句。视频版本或返回清晰度改变可能导致此处的识别结果不同。
+`--review` 使用课堂视频第 278.31 秒处的存疑句。重载后点「存疑」，检查直接打开编辑框且未启动识别，再点「框选识别」重新框选该处没有对白的画面，检查空选区允许重选、确认无对白后仅移除这一句。视频版本或返回清晰度改变可能导致此处的识别结果不同。
 
 取帧和扩展结果分别写入 `frames/<运行时间>/report.json` 和 `extension/<运行时间>/evidence.json`。以下命令回算最近一次完整对照和整片识别。扩展评测使用 B、E、G、P、U 的人工标注，覆盖第 0–30 秒和 32–152 秒。规范化文字一致、起点偏差不超过 250 毫秒才配对，每行只用一次。该指标仅评估已标注部分，不等同于离线回放的时间交并比。
 

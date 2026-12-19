@@ -91,6 +91,7 @@ function deriveSegmentedTrack(
   strategy: SubtitleSegmentationStrategy,
   trackMeta: ReturnType<typeof resolveSegmentTrackMeta>
 ): { segmented: boolean; body: SubtitleBodyItem[] } {
+  if (trackMeta.origin === "srt") return { segmented: false, body: rawBody };
   const opts = { strategy, ...trackMeta };
   const segmented = shouldSegmentTrack({ ...opts, items: rawBody });
   const derived = segmentSubtitles(rawBody, opts);

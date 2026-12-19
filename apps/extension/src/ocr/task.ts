@@ -46,6 +46,10 @@ export function ocrState() {
   return { phase, active: Boolean(active), preview: active?.preview };
 }
 
+export function clearOcrNotice() {
+  if (!active && phase.kind !== "idle") update({ kind: "idle" });
+}
+
 export function canReadOcr() {
   const clip = state.clip;
   return supportsOcr(clip.site) && clip.contentKind === "ugc" && Boolean(clip.bvid && clip.cid) &&
@@ -181,10 +185,10 @@ async function run(job: Job, manual: boolean, target: OcrTarget): Promise<OcrOut
       return "skip";
     }
     update({ kind: "saving" });
-    const { saveOcrTrack } = await import("./tracks.js");
+    const { saveLocalTrack } = await import("./tracks.js");
     signal.throwIfAborted();
     const select = selectedSubtitleId === state.clip.selectedSubtitleId;
-    await saveOcrTrack({ bvid, cid, body, select, remember: manual && select });
+    await saveLocalTrack({ origin: "ocr", bvid, cid, body, select, remember: manual && select });
     end = { kind: "idle" };
     return "done";
   } catch {

@@ -1029,7 +1029,7 @@ export type InterpretSubtitleMenuChoice =
 export interface InterpretSubtitleMenuPreferences {
   targetLang: string;
   displayMode: string;
-  ocrTrackId?: string;
+  localTrackLabel?: string;
   sessionKind?: InterpretSessionKind;
   translationSkipped?: boolean;
   sourceLan?: string;
@@ -1699,14 +1699,14 @@ async function renderMenu(): Promise<void> {
       }
       secondaryCol.appendChild(secondaryList);
     }
-    if (prefs.ocrTrackId || !nativeTracks.length) {
+    if (prefs.localTrackLabel || !nativeTracks.length) {
       const originalItem = document.createElement("div");
       originalItem.className = "biliscript-interpret-menu-item is-selected is-static";
       originalItem.setAttribute("aria-current", "true");
       const originalLabel = document.createElement("span");
       originalLabel.className = "biliscript-interpret-menu-item-label";
-      originalLabel.textContent = prefs.ocrTrackId ? "画面字幕" : "原文";
-      if (showAiBadges && !prefs.ocrTrackId) {
+      originalLabel.textContent = prefs.localTrackLabel || "原文";
+      if (showAiBadges && !prefs.localTrackLabel) {
         originalItem.append(originalLabel, buildAiBadge());
       } else {
         originalItem.append(originalLabel);
@@ -2615,8 +2615,8 @@ function buildPlayerInterpretMenuDeps(): InterpretSubtitleMenuDeps {
       const snapshot = ensureInterpretController().getSnapshot();
       return {
         targetLang: String(settings.liveInterpretTargetLang || "zh"),
-        displayMode: snapshot.ocrTrackId ? snapshot.displayMode : String(settings.liveInterpretDisplayMode || "auto"),
-        ...(snapshot.ocrTrackId ? { ocrTrackId: snapshot.ocrTrackId } : {}),
+        displayMode: snapshot.localTrackLabel ? snapshot.displayMode : String(settings.liveInterpretDisplayMode || "auto"),
+        ...(snapshot.localTrackLabel ? { localTrackLabel: snapshot.localTrackLabel } : {}),
         sessionKind: snapshot.sessionKind,
         translationSkipped: snapshot.translationSkipped === true,
         sourceLan: snapshot.sourceLan,
@@ -2696,7 +2696,7 @@ export async function quickTogglePlayerSubtitle(anchor: HTMLElement): Promise<vo
     return;
   }
   const lastChoice = lastQuickSubtitleChoice;
-  if (snapshot.ocrTrackId) {
+  if (snapshot.localTrackLabel) {
     if (!lastChoice || (lastChoice.kind !== "translation" && lastChoice.kind !== "bilingual")) {
       await openPlayerInterpretMenu(anchor);
       return;

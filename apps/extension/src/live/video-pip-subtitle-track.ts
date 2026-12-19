@@ -861,7 +861,7 @@ export function createVideoPipSubtitleCoordinator(
         : settings?.liveInterpretTargetLang
     );
     const resolvedDisplayMode = normalizeInterpretDisplayMode(
-      controllerActive || snapshot?.ocrTrackId
+      controllerActive || snapshot?.localTrackLabel
         ? (snapshot?.displayMode ?? settings?.liveInterpretDisplayMode)
         : settings?.liveInterpretDisplayMode
     );
@@ -962,7 +962,7 @@ export function createVideoPipSubtitleCoordinator(
       if (disposed || resumeEpoch !== commandEpoch || !userOverlayEnabled) {
         return;
       }
-      if (snapshot?.ocrTrackId) {
+      if (snapshot?.localTrackLabel) {
         if (choice.kind === "asr-single" || choice.kind === "native-single") return;
         await ports.applyResumeChoice({
           kind: snapshot.displayMode === "bilingual" ? "bilingual" : "translation",
