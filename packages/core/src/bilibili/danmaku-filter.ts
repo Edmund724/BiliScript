@@ -333,6 +333,7 @@ function isLowSignalDanmaku(content: string): boolean {
 interface DanmakuCluster extends DanmakuDigestItem {
   isUp: boolean;
   likes: number;
+  maxSingleLikes: number;
   startMs: number;
 }
 
@@ -387,14 +388,17 @@ export function filterDanmakuElems(
     const existing = latest.get(key);
     if (existing && elem.progress - existing.startMs <= MERGE_WINDOW_MS) {
       existing.count += 1;
-      if (elem.likes > existing.likes) {
+      existing.likes += elem.likes;
+      if (elem.likes > existing.maxSingleLikes) {
         existing.content = content;
         existing.timeSec = timeSec;
-        existing.likes = elem.likes;
+        existing.maxSingleLikes = elem.likes;
       }
       continue;
     }
-    const cluster = { startMs: elem.progress, timeSec, content, count: 1, likes: elem.likes, isUp };
+    const cluster = {
+      startMs: elem.progress, timeSec, content, count: 1, likes: elem.likes, maxSingleLikes: elem.likes, isUp
+    };
     latest.set(key, cluster);
     (isUp ? up : featured).push(cluster);
   }

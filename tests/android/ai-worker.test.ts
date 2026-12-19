@@ -408,7 +408,7 @@ it("隔离运行上下文生成首轮含弹幕对话时，经宿主内存回调�
 
   const saved = await sharedHistory.loadConversation(task.clipKey, initial.conversationId);
   expect(saved?.danmakuDigest?.featuredItems).toEqual([
-    { timeSec: 12, content: "高赞弹幕勘误：单位是秒", count: 2, likes: 10, isUp: false }
+    { timeSec: 12, content: "高赞弹幕勘误：单位是秒", count: 2, likes: 19, isUp: false }
   ]);
   expect([...rows.keys()].filter((key) => key.startsWith("androidPendingChatDanmaku:"))).toEqual([]);
   expect(requestUrls.filter((u) => u.includes("dm/web/seg.so"))).toHaveLength(1);

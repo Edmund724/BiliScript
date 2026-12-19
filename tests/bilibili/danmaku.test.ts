@@ -159,12 +159,26 @@ describe("B 站弹幕分片规划、Protobuf 解码与 CRC32 匹配", () => {
 });
 
 describe("B 站弹幕双配额筛选、水词过滤与相似聚合", () => {
-  it("同赞时优先补足时间覆盖，重复次数和累计赞数均不影响排名", () => {
+  it("按组内总赞入选，原文和时间取单条最高赞", () => {
+    const base = { mode: 1, midHash: "11111111", content: "这里需要换算" };
+    const digest = filterDanmakuElems([
+      { ...base, progress: 1000, likes: 5 },
+      { ...base, progress: 2000, likes: 4 },
+      { ...base, progress: 3000, likes: 7, content: "这里需要换算！" },
+      { ...base, progress: 4000, likes: 12, content: "另一条补充" }
+    ], { maxFeaturedItems: 1 });
+    expect(digest.featuredItems).toEqual([
+      { timeSec: 3, content: "这里需要换算！", count: 3, likes: 16, isUp: false }
+    ]);
+    expect(formatCommunityDanmakuForPrompt(digest)).toContain("这里需要换算！（16 赞）");
+  });
+
+  it("总赞相同时优先补足时间覆盖，重复次数不影响排名", () => {
     const base = { mode: 1, midHash: "11111111", likes: 8 };
     const digest = filterDanmakuElems([
       { ...base, progress: 1000, content: "第一处勘误", likes: 10 },
-      { ...base, progress: 2000, content: "集中在开头的梗" },
-      { ...base, progress: 3000, content: "集中在开头的梗！" },
+      { ...base, progress: 2000, content: "集中在开头的梗", likes: 4 },
+      { ...base, progress: 3000, content: "集中在开头的梗！", likes: 4 },
       { ...base, progress: 120000, content: "后段补充" },
       { ...base, progress: 600000, content: "更远但赞更少", likes: 7 }
     ], { maxFeaturedItems: 2 });
@@ -227,7 +241,7 @@ describe("B 站弹幕双配额筛选、水词过滤与相似聚合", () => {
     expect(merged).toBeDefined();
     expect(merged?.count).toBe(3);
     expect(merged?.timeSec).toBe(30);
-    expect(merged?.likes).toBe(18);
+    expect(merged?.likes).toBe(34);
     expect(merged?.content).toBe("这里应该用哈希表优化！！！");
 
     expect(digest.featuredItems.some(item => noiseSamples.includes(item.content))).toBe(false);
