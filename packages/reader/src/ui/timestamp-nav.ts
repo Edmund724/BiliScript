@@ -114,7 +114,12 @@ function ensureTooltipHostListeners(host: HTMLElement): void {
     return;
   }
   boundTooltipHosts.add(host);
-  host.addEventListener("scroll", () => hideTimestampTooltip(host, true), { passive: true, capture: true });
+  host.addEventListener("scroll", (event) => {
+    if (event.target === host && tooltipHostStates.get(host)?.activeAnchor?.matches(":hover")) {
+      return;
+    }
+    hideTimestampTooltip(host, true);
+  }, { passive: true, capture: true });
   host.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") {
       return;

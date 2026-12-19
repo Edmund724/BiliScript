@@ -62,6 +62,7 @@ function makeMemoryStorage() {
 }
 
 interface HarnessOptions {
+  clip?: CreateChatTabDomainDeps["clip"];
   fetchOutcome?: () => ContextFetchOutcome;
   hasSelectableModels?: () => boolean;
   providerId?: () => string;
@@ -142,7 +143,7 @@ function makeHarness(options: HarnessOptions = {}) {
     onContextNotice,
     renderHistoryList,
     storage,
-    clip: () => ({}),
+    clip: options.clip ?? (() => ({})),
     settings: options.settings ?? (() => ({})),
     ...(options.getNoteExportTarget !== undefined ? { getNoteExportTarget: options.getNoteExportTarget } : {}),
     fetchContext,
@@ -206,6 +207,68 @@ afterEach(() => {
 });
 
 describe("createChatTabDomain 任务级接口行为", () => {
+  it("同一回复中对话字幕缺失的时间戳能跳转，悬停预览字幕页对应的原文", async () => {
+    const clip = {
+      site: "bilibili" as const,
+      bvid: "BV1alpha00001",
+      cid: "102",
+      subtitleBody: [{ from: 70, to: 80, content: "字幕页可见的原文" }]
+    };
+    const { domain, messages, view } = makeHarness({ clip: () => clip });
+    await domain.loadContextState({ silent: true });
+    applyConversationIdentity({ history: [{ role: "assistant", content: "开场 [00:08]，重点 [01:15]" }] });
+    domain.renderInitialState();
+    const buttons = messages.querySelectorAll<HTMLButtonElement>(".chat-timestamp-link");
+    buttons[0]!.dispatchEvent(new window.Event("mouseenter"));
+    expect(messages.querySelector(".chat-timestamp-tooltip-text")?.textContent).toBe("核心字幕句");
+    messages.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    buttons[1]!.dispatchEvent(new window.Event("mouseenter"));
+    expect(messages.querySelector("[data-chat-timestamp-tooltip]")).toBeNull();
+    buttons[1]!.dispatchEvent(new window.Event("mouseleave"));
+
+    clip.cid = "101";
+    buttons[1]!.click();
+    expect(view.seekReadingTarget).toHaveBeenCalledWith(75);
+    buttons[1]!.dispatchEvent(new window.Event("mouseenter"));
+    expect(messages.querySelector(".chat-timestamp-tooltip-text")?.textContent).toBe("字幕页可见的原文");
+  });
+
+  it.each([
+    { state: "尚未加载", initial: makeSnapshot({ subtitleBody: [], subtitleFetchState: "loading" }) },
+    { state: "部分加载", initial: makeSnapshot() }
+  ])("恢复对话时字幕$state，悬停可读取同一分 P 后续补齐的字幕", async ({ initial }) => {
+    let snapshot = initial;
+    const { domain, messages } = makeHarness({
+      fetchOutcome: () => ({ kind: "payload", tabUrl: snapshot.url || "", payload: snapshot })
+    });
+    await domain.loadContextState({ silent: true });
+    applyConversationIdentity({
+      meta: { pinnedContext: true, contextKey: chatSessionState.currentContextKey, resolvedContext: snapshot },
+      history: [{ role: "assistant", content: "开场 [00:08]，重点 [01:15]" }]
+    });
+    domain.renderInitialState();
+    const buttons = messages.querySelectorAll<HTMLButtonElement>(".chat-timestamp-link");
+    expect(buttons).toHaveLength(2);
+
+    const ending = { from: 70, to: 80, content: "补齐的字幕" };
+    snapshot = makeSnapshot({ cid: "102", subtitleBody: [ending], signature: "other-part" });
+    await domain.loadContextState({ silent: true, preserveInput: true });
+    buttons[1]!.dispatchEvent(new window.Event("mouseenter"));
+    expect(messages.querySelector("[data-chat-timestamp-tooltip]")).toBeNull();
+    buttons[1]!.dispatchEvent(new window.Event("mouseleave"));
+
+    snapshot = makeSnapshot({
+      subtitleBody: [{ from: 5, to: 12, content: "核心字幕句" }, ending],
+      signature: "complete"
+    });
+    await domain.loadContextState({ silent: true, preserveInput: true });
+    buttons[0]!.dispatchEvent(new window.Event("mouseenter"));
+    expect(messages.querySelector(".chat-timestamp-tooltip-text")?.textContent).toBe("核心字幕句");
+    messages.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    buttons[1]!.dispatchEvent(new window.Event("mouseenter"));
+    expect(messages.querySelector(".chat-timestamp-tooltip-text")?.textContent).toBe("补齐的字幕");
+  });
+
   it("startNewConversation：重启时视图重置与流式态退出各仅执行一次，并清空草稿与图片", async () => {
     let snapshot = makeSnapshot();
     const h = makeHarness({

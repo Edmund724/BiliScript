@@ -14,6 +14,8 @@ import {
 } from "@biliscript/reader/ui/timestamp-nav";
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "@biliscript/reader/ui/confirm-dialog";
 import type { CaptureCurrentVideoFrame, ImagePart } from "@biliscript/core/ai/types";
+import { buildContextKey } from "@biliscript/core/ai/conversation";
+import { getRenderableSubtitleItems } from "@biliscript/core/settings/reader-transcribing";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { ChatMessageQuote } from "@biliscript/reader/chat/message-quote";
 import type { SiteId } from "@biliscript/reader/shared/site";
@@ -513,10 +515,20 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
       notice: (message, autoHideMs) => deps.ui.messagesNotice.show(message, autoHideMs),
       seek: (seconds: number) => deps.view.seekReadingTarget(seconds),
       getSubtitlePreview: (seconds: number) => {
-        const body =
-          chatSessionState.contextData?.subtitleBody ??
-          chatSessionState.currentConversationMeta?.resolvedContext?.subtitleBody;
-        return findSubtitlePreviewAtTime(body, seconds);
+        const { contextData, currentConversationMeta, liveContextKey, liveContextData } = chatSessionState;
+        const live = targetContextKey && targetContextKey === liveContextKey ? liveContextData : null;
+        const clip = live && deps.clip();
+        const bodies = new Set([
+          contextData?.subtitleBody,
+          currentConversationMeta?.resolvedContext?.subtitleBody,
+          clip && buildContextKey(clip) === targetContextKey ? getRenderableSubtitleItems({ clip }) : undefined,
+          live?.subtitleBody
+        ]);
+        for (const body of bodies) {
+          const preview = findSubtitlePreviewAtTime(body, seconds);
+          if (preview) return preview;
+        }
+        return null;
       },
       getDanmakuPreview: (seconds: number) => findDanmakuPreviewAtTime(resolveDanmakuDigest(), seconds),
       tooltipContainer: deps.messages

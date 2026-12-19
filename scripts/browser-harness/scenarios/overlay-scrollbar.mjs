@@ -15,6 +15,7 @@ const { outputFiles } = await build({
     resolveDir: REPO_ROOT,
     contents: `
       export { bindReaderScrollbars } from "@biliscript/reader/views/scroll-areas";
+      export { linkifyAssistantTimestamps, findSubtitlePreviewAtTime } from "@biliscript/reader/ui/timestamp-nav";
       export { createScrollFollowController } from "./apps/extension/src/reader/chat/scroll-follow.ts";
     `
   },
@@ -235,6 +236,30 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await run("chat.replaceChildren()");
     await until("清空轮次", "nav.hidden");
     check("切换会话清除历史预览", await run("!nav.textContent"));
+    const stamp = await run(`
+      chat.innerHTML = reply('<p style="padding:130px 0 500px">重点见 [01:15]</p>');
+      const subtitles = [{ from: 70, to: 80, content: "滚动后的字幕" }];
+      ScrollUI.linkifyAssistantTimestamps(chat.querySelector(".markdown-body"), {
+        tooltipContainer: chat,
+        getSubtitlePreview: seconds => ScrollUI.findSubtitlePreviewAtTime(subtitles, seconds)
+      });
+      const timestamp = chat.querySelector(".chat-timestamp-link");
+      const preview = () => chat.querySelector(".chat-timestamp-tooltip-text")?.textContent;
+      const nextPaint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))));
+      nextPaint().then(() => {
+        const rect = timestamp.getBoundingClientRect();
+        const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+        return { x, y, hit: rect.width > 0 && rect.height > 0 && document.elementFromPoint(x, y) === timestamp };
+      })
+    `);
+    check("时间戳中心可悬停", stamp.hit, stamp);
+    await pointer("mouseMoved", stamp.x, stamp.y);
+    await until("时间戳显示字幕", 'preview() === "滚动后的字幕"');
+    const scroll = pixels => run(`chat.scrollBy({ top: ${pixels}, behavior: "instant" }); nextPaint()`);
+    await scroll(4);
+    check("滚动后指针仍在时间戳上时保留字幕", await run('chat.scrollTop === 4 && timestamp.matches(":hover") && preview() === "滚动后的字幕"'));
+    await scroll(180);
+    await until("时间戳滚出视口后关闭字幕", '!timestamp.matches(":hover") && !preview()');
     await run("dispose(); follow.destroy()");
     check("卸载恢复原生滚动", await run("!root.querySelector('.chat-turns, [data-biliscript-scrollarea], [data-biliscript-rail]')"));
   } finally {
