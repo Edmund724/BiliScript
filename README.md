@@ -68,7 +68,7 @@
 
 ### 2. 安装 Android 客户端（可选）
 
-从 [Releases](https://github.com/Edmund724/BiliScript/releases) 下载 `BiliScript-v<version>-Android.apk`，支持 Android 10 及以上、`arm64-v8a` 设备。允许安装未知来源应用后覆盖安装，同一签名的后续版本可直接升级。
+从 [Releases](https://github.com/Edmund724/BiliScript/releases) 下载 `BiliScript-v<version>-Android.apk`，支持 Android 10 及以上、`arm64-v8a` 设备。允许安装未知来源应用后安装，同一签名的后续版本可直接覆盖升级。
 
 首次打开无需登录即可读取并分享 B 站公开字幕；使用 AI 总结、对话或语音转写时，在设置中添加平台，或从 Android「设置 → 凭据迁移」生成 12 位一次性接收码，在桌面扩展的「设置 → 凭据迁移」中输入接收码、核对指纹并生成加密二维码，再用 Android 扫码逐项确认导入。
 
