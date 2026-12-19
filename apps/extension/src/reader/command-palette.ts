@@ -8,8 +8,6 @@ import {
 } from "@biliscript/reader/shared/active-host";
 import { getRuntimeCapabilities, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import { isElementNode, resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
-import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
-import { sendRuntimeMessage } from "../shared/messaging.js";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   formatShortcutTokens,
@@ -24,10 +22,6 @@ import {
   copyCurrentVideoNote,
   dispatchNoteExport
 } from "../notes/export-actions.js";
-import {
-  normalizeThinkingLevel,
-  type ThinkingLevelValue
-} from "@biliscript/core/ai/thinking-levels";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { activateScriptTab } from "./script-tab-activation.js";
 import { requestUiCommand } from "./event-bus.js";
@@ -40,9 +34,8 @@ import {
 } from "@biliscript/reader/ui/trigger-motion";
 import { ensureReaderShell } from "./lazy-shell.js";
 import { ensureReaderDomain } from "./lazy-reader.js";
-import { ensureReaderChatTab, isReaderChatTabLoaded } from "./chat/lazy-tab.js";
+import { ensureReaderChatTab, type ChatThinkingControls } from "./chat/lazy-tab.js";
 
-const THINKING_LEVEL_LOCAL_KEY = "biliscript_ai_thinking_level";
 const COMMAND_PALETTE_ID = "biliscript-command-palette";
 const MAX_SUBTITLE_MATCHES = 8;
 
@@ -56,19 +49,6 @@ export interface CommandPaletteItem {
   badge?: string;
   run: () => void | Promise<void | string>;
 }
-
-const THINKING_CHOICES: ReadonlyArray<{
-  level: ThinkingLevelValue;
-  label: string;
-  keywords: string;
-}> = [
-  { level: "default", label: "默认（由平台决定）", keywords: "default thinking auto 思考 强度 默认" },
-  { level: "off", label: "关闭思考", keywords: "off none disable thinking 思考 关闭" },
-  { level: "low", label: "低强度思考", keywords: "low thinking 思考 强度 低" },
-  { level: "medium", label: "中强度思考", keywords: "medium thinking 思考 强度 中" },
-  { level: "high", label: "高强度思考", keywords: "high thinking 思考 强度 高" },
-  { level: "max", label: "最高强度思考", keywords: "max xhigh ultra thinking 思考 强度 最高" }
-];
 
 function shortcutKbdProp(
   bindings: ShortcutBindings,
@@ -157,57 +137,23 @@ export function scoreFuzzyMatch(query: string, ...fields: Array<string | undefin
   return totalScore;
 }
 
-let thinkingLevelRequestSeq = 0;
-let thinkingLevelInFlight = 0;
-let committedThinkingLevel: ThinkingLevelValue | null = null;
-let committedThinkingSeq = 0;
-
-async function applyThinkingLevel(level: ThinkingLevelValue): Promise<string> {
-  if (thinkingLevelInFlight === 0) {
-    committedThinkingLevel = normalizeThinkingLevel(state.settings?.aiThinkingLevel);
-  }
-  thinkingLevelInFlight += 1;
-  const normalized = normalizeThinkingLevel(level);
-  const reqId = ++thinkingLevelRequestSeq;
-  state.patchSettings({ aiThinkingLevel: normalized });
-  let errorMessage = "";
-  try {
-    const resp = await sendRuntimeMessage({
-      type: "save-settings",
-      settings: { aiThinkingLevel: normalized }
-    });
-    if (!resp?.ok) {
-      errorMessage = resp?.error || "保存失败";
+function thinkingCommands(controls: ChatThinkingControls | undefined): CommandPaletteItem[] {
+  if (!controls) return [];
+  const view = controls.getThinkingView();
+  if (!view) return [];
+  return view.entries.map((choice) => ({
+    id: `thinking-${choice.level}`,
+    group: "聊天思考强度",
+    title: `切换聊天思考强度：${choice.label}`,
+    keywords: `thinking ${choice.level} ${choice.label}强度`,
+    ...(choice.effective ? { badge: "生效中" } : choice.level === "inherit" && view.inheritsGlobal ? { badge: "当前" } : {}),
+    run: async () => {
+      const entry = controls.getThinkingView()?.entries.find(item => item.level === choice.level);
+      if (!entry) return "当前模型已变更，请重新选择聊天思考强度。";
+      const error = entry.writesPreference ? await controls.setThinkingLevel(entry.level) : undefined;
+      return error ?? `聊天思考强度已设为「${entry.label}」`;
     }
-  } catch (error) {
-    errorMessage = getErrorMessage(error, "保存失败");
-  } finally {
-    thinkingLevelInFlight = Math.max(0, thinkingLevelInFlight - 1);
-  }
-  if (errorMessage) {
-    if (thinkingLevelRequestSeq === reqId) {
-      state.patchSettings({
-        aiThinkingLevel: committedThinkingLevel ?? normalizeThinkingLevel(state.settings?.aiThinkingLevel)
-      });
-    }
-    return `切换思考强度失败：${errorMessage}`;
-  }
-  if (reqId > committedThinkingSeq) {
-    committedThinkingSeq = reqId;
-    committedThinkingLevel = normalized;
-  }
-  if (thinkingLevelRequestSeq !== reqId) {
-    return "";
-  }
-  if (typeof chrome !== "undefined" && chrome?.storage?.local) {
-    await chrome.storage.local.set({ [THINKING_LEVEL_LOCAL_KEY]: normalized }).catch(() => {});
-  }
-  if (isReaderChatTabLoaded()) {
-    const chatStateMod = await import("@biliscript/reader/chat/chat-state").catch(() => null);
-    chatStateMod?.setAiThinkingLevel(normalized);
-  }
-  const choice = THINKING_CHOICES.find((c) => c.level === normalized);
-  return `思考强度已切换为：${choice?.label ?? normalized}`;
+  }));
 }
 
 async function jumpToSubtitleTime(seconds: number): Promise<void> {
@@ -218,7 +164,6 @@ async function jumpToSubtitleTime(seconds: number): Promise<void> {
 function buildStaticCommands(): CommandPaletteItem[] {
   const shortcuts = resolveShortcuts(state.settings);
   const capabilities = getRuntimeCapabilities();
-  const currentThinking = normalizeThinkingLevel(state.settings?.aiThinkingLevel);
   const currentTheme = state.reader.readingTheme === "dark" ? "dark" : "light";
 
   const commands: CommandPaletteItem[] = [
@@ -379,15 +324,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
         requestUiCommand("open-settings", { target: "note-export" });
       }
     },
-    ...THINKING_CHOICES.map((choice): CommandPaletteItem => ({
-      id: `thinking-${choice.level}`,
-      group: "思考强度",
-      title: `切换思考强度：${choice.label}`,
-      keywords: choice.keywords,
-      ...(currentThinking === choice.level ? { badge: "当前" } : {}),
-      kbd: [choice.level],
-      run: () => applyThinkingLevel(choice.level)
-    })),
+    ...thinkingCommands(runtime?.thinking),
     {
       id: "open-settings",
       group: "界面与设置",
@@ -568,6 +505,7 @@ export function resolveCommandPaletteItems(query: string): CommandPaletteItem[] 
 }
 
 interface PaletteRuntime {
+  thinking?: ChatThinkingControls;
   dialog: HTMLDialogElement;
   input: HTMLInputElement;
   list: HTMLElement;
@@ -929,6 +867,19 @@ function ensurePaletteHostWatch(): void {
   });
 }
 
+let paletteGeneration = 0;
+
+async function loadThinkingCommands(rt: PaletteRuntime, generation: number): Promise<void> {
+  const chat = await ensureReaderChatTab();
+  const controls = await chat.getChatThinkingControls();
+  if (generation !== paletteGeneration || runtime !== rt || !isDialogOpen(rt.dialog)) return;
+  rt.thinking = controls;
+  const active = rt.items[rt.activeIndex]?.id;
+  rt.items = resolveCommandPaletteItems(rt.input.value);
+  rt.activeIndex = rt.items.length ? Math.max(0, rt.items.findIndex(item => item.id === active)) : -1;
+  renderList(rt);
+}
+
 export function openCommandPalette(): void {
   if (!isReaderViewOpen()) {
     return;
@@ -941,6 +892,8 @@ export function openCommandPalette(): void {
   }
   showPaletteStatus(rt, "");
   rt.input.value = "";
+  delete rt.thinking;
+  void loadThinkingCommands(rt, ++paletteGeneration).catch(() => {});
   rt.items = resolveCommandPaletteItems("");
   rt.activeIndex = rt.items.length > 0 ? 0 : -1;
   renderList(rt);

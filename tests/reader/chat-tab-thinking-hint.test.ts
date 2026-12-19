@@ -29,7 +29,7 @@ vi.mock("../../apps/extension/src/bilibili/bg-transport.js", () => ({
 
 const HINT_LOW_FALLBACK = "当前模型不支持关闭思考，已使用最低档位";
 
-const HINT_CLAMP_HIGH_TO_MEDIUM = "当前模型不支持思考强度 high，已使用 medium";
+const HINT_CLAMP_HIGH_TO_MEDIUM = "当前模型不支持「高」，已使用「中」";
 
 const GLM_BASE_URL = "https://open.bigmodel.cn/api/paas/v4";
 const DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1";
@@ -65,6 +65,10 @@ function stubChromeByType(): void {
   chromeStub.runtime.sendMessage = callbackStyleSendMessage({
     "ai-providers-list": () => ({ ok: true, providers: providersPayload }),
     "get-settings": () => ({ ok: true, settings: settingsPayload }),
+    "save-settings": (message: unknown) => {
+      settingsPayload = { ...settingsPayload, ...(message as { settings: Record<string, unknown> }).settings };
+      return { ok: true };
+    },
     "subtitle-cache": () => ({ handled: false })
   });
   chromeStub.runtime.connect = vi.fn(() => ({
@@ -83,7 +87,6 @@ let ids: typeof import("@biliscript/reader/shared/dom-ids").ids;
 let lazyChat: typeof import("../../apps/extension/src/reader/chat/lazy-tab.js");
 let statusBus: typeof import("@biliscript/core/shared/subtitle-status-bus");
 let modelOptionValue: typeof import("../../apps/extension/src/reader/chat/model-panel.js").buildModelOptionValue;
-let THINKING_LEVEL_KEY: typeof import("../../apps/extension/src/reader/chat/model-panel.js").THINKING_LEVEL_KEY;
 let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
 
 async function loadShell() {
@@ -93,7 +96,6 @@ async function loadShell() {
   statusBus = await import("@biliscript/core/shared/subtitle-status-bus");
   const modelPanelMod = await import("../../apps/extension/src/reader/chat/model-panel.js");
   modelOptionValue = modelPanelMod.buildModelOptionValue;
-  THINKING_LEVEL_KEY = modelPanelMod.THINKING_LEVEL_KEY;
   chatSessionState = (await import("@biliscript/reader/chat/chat-state")).chatSessionState;
   const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
   lazyChat = await import("../../apps/extension/src/reader/chat/lazy-tab.js");
@@ -224,44 +226,44 @@ describe("口径 ③/⑤ 统一：偏好 ≠ 实发档 → 一级行/chip/勾都
       );
     }
 
-    expect(renderedThinkingLevels()).toEqual(["default", "off", "low", "medium", "xhigh"]);
+    expect(renderedThinkingLevels()).toEqual(["inherit", "default", "off", "low", "medium", "xhigh"]);
     expect(effectiveThinkingLevels()).toEqual(["medium"]);
-    expect(chipLevelText()).toBe("Medium");
-    expect(levelRowValueText()).toBe("Medium");
+    expect(chipLevelText()).toBe("中");
+    expect(levelRowValueText()).toBe("中");
     expect(getHint().textContent).toBe(HINT_CLAMP_HIGH_TO_MEDIUM);
     snap("1 qwen/qwen3.8-max（偏好 high → 实发 medium）");
 
     clickThinking("medium");
     expect(chatSessionState.aiThinkingLevel).toBe("medium");
-    expect(chipLevelText()).toBe("Medium");
+    expect(chipLevelText()).toBe("中");
     expect(getHint().hidden).toBe(true);
     snap("2 qwen/qwen3.8-max（点勾住的 medium → 偏好落盘 medium）");
 
     clickThinking("off");
     expect(chatSessionState.aiThinkingLevel).toBe("off");
-    expect(chipLevelText()).toBe("Off");
+    expect(chipLevelText()).toBe("关闭");
     expect(effectiveThinkingLevels()).toEqual(["off"]);
     expect(getHint().hidden).toBe(true);
     snap("3 qwen/qwen3.8-max（偏好落盘 off）");
 
     selectModel("p2", "glm-5.2");
-    expect(renderedThinkingLevels()).toEqual(["default", "high", "max"]);
+    expect(renderedThinkingLevels()).toEqual(["inherit", "default", "high", "max"]);
     expect(effectiveThinkingLevels()).toEqual(["high"]);
-    expect(chipLevelText()).toBe("High");
-    expect(levelRowValueText()).toBe("High");
+    expect(chipLevelText()).toBe("高");
+    expect(levelRowValueText()).toBe("高");
     expect(getHint().textContent).toBe(HINT_LOW_FALLBACK);
     snap("4 sensenova/glm-5.2（偏好 off → 实发 high）");
 
     selectModel("p1", "qwen3.8-max");
     expect(chatSessionState.aiThinkingLevel).toBe("off");
-    expect(chipLevelText()).toBe("Off");
+    expect(chipLevelText()).toBe("关闭");
     expect(getHint().hidden).toBe(true);
     snap("5 qwen/qwen3.8-max（偏好仍 off，未被 ④ 迁移）");
 
     selectModel("p2", "glm-5.2");
     clickThinking("high");
     expect(chatSessionState.aiThinkingLevel).toBe("high");
-    expect(chipLevelText()).toBe("High");
+    expect(chipLevelText()).toBe("高");
     expect(effectiveThinkingLevels()).toEqual(["high"]);
     expect(getHint().hidden).toBe(true);
     snap("6 sensenova/glm-5.2（点勾住的 high → 偏好落盘 high，提示收起）");
@@ -288,6 +290,25 @@ describe("口径 ③/⑤ 统一：偏好 ≠ 实发档 → 一级行/chip/勾都
 });
 
 describe("内联思考强度滑块端到端走查", () => {
+  it("命令面板按聊天模型提供选项，仅更新聊天偏好，可恢复跟随全局", async () => {
+    providersPayload = [provider({ id: "p1", model: "deepseek-v4-pro", baseUrl: DEEPSEEK_BASE_URL, presetId: "deepseek" })];
+    settingsPayload = { aiThinkingLevel: "low" };
+    await activateChatTab();
+    const { transitionReaderShell } = await import("@biliscript/reader/state/page-state");
+    const palette = await import("../../apps/extension/src/reader/command-palette.js");
+    transitionReaderShell("open");
+    palette.openCommandPalette();
+    await vi.waitFor(() => expect(palette.resolveCommandPaletteItems("高强度").some(item => item.id === "thinking-high")).toBe(true));
+    expect(palette.resolveCommandPaletteItems("思考").some(item => item.id === "thinking-medium")).toBe(false);
+    await palette.resolveCommandPaletteItems("高强度").find(item => item.id === "thinking-high")!.run();
+    expect(settingsPayload).toEqual({ aiThinkingLevel: "low", chatThinkingLevel: "high" });
+    expect(chipLevelText()).toBe("高");
+    await palette.resolveCommandPaletteItems("跟随全局").find(item => item.id === "thinking-inherit")!.run();
+    expect(settingsPayload).toEqual({ aiThinkingLevel: "low", chatThinkingLevel: null });
+    expect(chipLevelText()).toBe("轻度");
+    palette.closeCommandPalette({ immediate: true });
+  });
+
   it("开面板 → 选档落盘 → 换模型保持打开并按新模型重算思考区", async () => {
     providersPayload = [
       provider({ id: "p1", model: "deepseek-v4-pro", baseUrl: DEEPSEEK_BASE_URL, presetId: "deepseek" }),
@@ -338,7 +359,8 @@ describe("内联思考强度滑块端到端走查", () => {
     storageSet.mockClear();
     clickThinking("max");
     expect(chatSessionState.aiThinkingLevel).toBe("max");
-    expect(storageSet).toHaveBeenCalledWith({ [THINKING_LEVEL_KEY]: "max" });
+    expect(storageSet).not.toHaveBeenCalled();
+    expect(settingsPayload).toEqual({ chatThinkingLevel: "max" });
     expect(chipLevel.textContent).toBe("Max");
     expect((document.getElementById(ids.readingChatThinkingRowValue) as HTMLElement).textContent).toBe("Max");
     expect(panel.hidden).toBe(false);
@@ -354,11 +376,11 @@ describe("内联思考强度滑块端到端走查", () => {
     expect(chatSessionState.selectedModelValue).toBe(modelOptionValue("p2", "qwen3.8-max"));
     expect(document.activeElement).toBe(nextModelOption);
     expect(list.querySelector(".chat-model-option.is-selected")).toBe(nextModelOption);
-    expect(chipLevel.textContent).toBe("Xhigh");
-    expect((document.getElementById(ids.readingChatThinkingRowValue) as HTMLElement).textContent).toBe("Xhigh");
+    expect(chipLevel.textContent).toBe("极高");
+    expect((document.getElementById(ids.readingChatThinkingRowValue) as HTMLElement).textContent).toBe("极高");
     expect(effectiveThinkingLevels()).toEqual(["xhigh"]);
     expect(hint.hidden).toBe(false);
-    expect(hint.textContent).toBe("当前模型不支持思考强度 max，已使用 xhigh");
+    expect(hint.textContent).toBe("当前模型不支持「Max」，已使用「极高」");
     snap("3 换模型（保持打开并 clamp 到 xhigh）");
 
     expect(steps).toHaveLength(4);
@@ -398,8 +420,8 @@ describe("D1=A2 本仓补声明端到端走查（glm-5.2 的 Off 由平台形状
       );
     }
 
-    expect(renderedThinkingLevels()).toEqual(["default", "off", "high", "max"]);
-    expect(renderedThinkingLabels()).toEqual(["Default", "Off", "High", "Max"]);
+    expect(renderedThinkingLevels()).toEqual(["inherit", "default", "off", "high", "max"]);
+    expect(renderedThinkingLabels()).toEqual(["跟随全局", "默认", "关闭", "高", "Max"]);
     expect(effectiveThinkingLevels()).toEqual(["off"]);
     expect(getHint().hidden).toBe(true);
     snap("1 zhipu/glm-5.2（目录内·原生）");
@@ -411,10 +433,10 @@ describe("D1=A2 本仓补声明端到端走查（glm-5.2 的 Off 由平台形状
     clickThinking("off");
     expect(effectiveThinkingLevels()).toEqual(["off"]);
     expect(chatSessionState.aiThinkingLevel).toBe("off");
-    expect(chipLevel.textContent).toBe("Off");
+    expect(chipLevel.textContent).toBe("关闭");
 
     selectModel("p2", "glm-5.2");
-    expect(renderedThinkingLevels()).toEqual(["default", "off", "high", "max"]);
+    expect(renderedThinkingLevels()).toEqual(["inherit", "default", "off", "high", "max"]);
     expect(getHint().hidden).toBe(true);
     snap("2 qwen/glm-5.2（托管·借词）");
 
@@ -425,18 +447,18 @@ describe("D1=A2 本仓补声明端到端走查（glm-5.2 的 Off 由平台形状
     ];
     for (const [index, [providerId, label, model]] of unregistered.entries()) {
       selectModel(providerId, model);
-      expect(renderedThinkingLevels(), label).toEqual(["default", "high", "max"]);
+      expect(renderedThinkingLevels(), label).toEqual(["inherit", "default", "high", "max"]);
       expect(effectiveThinkingLevels(), label).toEqual(["high"]);
-      expect(chipLevel.textContent, label).toBe("High");
+      expect(chipLevel.textContent, label).toBe("高");
       expect(getHint().hidden, label).toBe(false);
       expect(getHint().textContent, label).toBe(HINT_LOW_FALLBACK);
       snap(`${3 + index} ${label}（平台形状未登记）`);
     }
 
     selectModel("p6", "glm-5.2-air");
-    expect(renderedThinkingLevels()).toEqual(["default", "off", "low", "high"]);
+    expect(renderedThinkingLevels()).toEqual(["inherit", "default", "off", "low", "high"]);
     expect(getHint().hidden).toBe(true);
-    expect(chipLevel.textContent).toBe("Off");
+    expect(chipLevel.textContent).toBe("关闭");
     snap("6 zhipu/glm-5.2-air（目录外兜底）");
 
     expect(steps).toHaveLength(6);
@@ -489,30 +511,30 @@ describe("default（不干预）档端到端走查：出厂默认与零档行", 
     }
 
     expect(chatSessionState.aiThinkingLevel).toBe("default");
-    expect(renderedThinkingLevels()).toEqual(["default", "off", "low", "high", "max"]);
+    expect(renderedThinkingLevels()).toEqual(["inherit", "default", "off", "low", "high", "max"]);
     expect(effectiveThinkingLevels()).toEqual(["default"]);
-    expect(chipLevel.textContent).toBe("Default");
-    expect(thinkingRowValue.textContent).toBe("Default");
+    expect(chipLevel.textContent).toBe("默认");
+    expect(thinkingRowValue.textContent).toBe("默认");
     expect(getHint().hidden).toBe(true);
     snap("1 deepseek/deepseek-v4-pro（出厂默认 = Default）");
 
     clickThinking("off");
     expect(chatSessionState.aiThinkingLevel).toBe("off");
     expect(effectiveThinkingLevels()).toEqual(["off"]);
-    expect(chipLevel.textContent).toBe("Off");
+    expect(chipLevel.textContent).toBe("关闭");
     snap("2 点 Off（显式关思考）");
 
     clickThinking("default");
     expect(chatSessionState.aiThinkingLevel).toBe("default");
     expect(effectiveThinkingLevels()).toEqual(["default"]);
-    expect(chipLevel.textContent).toBe("Default");
+    expect(chipLevel.textContent).toBe("默认");
     snap("3 点回 Default（不干预）");
 
     selectModel("p2", ZERO_TIER_MODEL);
-    expect(renderedThinkingLevels()).toEqual(["default"]);
+    expect(renderedThinkingLevels()).toEqual(["inherit", "default"]);
     expect(effectiveThinkingLevels()).toEqual(["default"]);
     expect(thinkingRow().hidden).toBe(false);
-    expect(chipLevel.textContent).toBe("Default");
+    expect(chipLevel.textContent).toBe("默认");
     expect(getHint().hidden).toBe(true);
     snap(`4 openrouter/${ZERO_TIER_MODEL}（零档行，偏好 default）`);
 
@@ -520,10 +542,10 @@ describe("default（不干预）档端到端走查：出厂默认与零档行", 
     clickThinking("high");
     expect(chatSessionState.aiThinkingLevel).toBe("high");
     selectModel("p2", ZERO_TIER_MODEL);
-    expect(chipLevel.textContent).toBe("Default");
+    expect(chipLevel.textContent).toBe("默认");
     expect(effectiveThinkingLevels()).toEqual(["default"]);
     expect(getHint().hidden).toBe(false);
-    expect(getHint().textContent).toBe("当前模型不支持思考强度 high，已使用 default");
+    expect(getHint().textContent).toBe("当前模型不支持「高」，已使用「默认」");
     snap(`5 openrouter/${ZERO_TIER_MODEL}（零档行，偏好 high）`);
 
     const artifactDir = join(process.cwd(), ".scratch", "tickets", "thinking-default-level", "artifacts");
@@ -535,8 +557,8 @@ describe("default（不干预）档端到端走查：出厂默认与零档行", 
         "# 用例：出厂默认（无 aiThinkingLevel 落盘）→ 点 Off → 点回 Default；再切到零档行模型（budget-only 的 openrouter 行）",
         "# 判据：一级行/chip 写实发档（default 时写 Default）；列表的勾 = 实发档（口径 ⑤，2026-10-05 裁定 B：",
         "#       零档行 + 强度档偏好时勾落在 Default）；",
-        "#       零档行只剩 Default 一项且一级行照旧显示（用户裁定「破例 = 能主动选」）；",
-        "#       零档行 + 强度档偏好 → 实发 default + 提示「当前模型不支持思考强度 high，已使用 default」",
+        "#       零档行保留跟随全局和默认且一级行照旧显示（用户裁定「破例 = 能主动选」）；",
+        "#       零档行 + 强度档偏好 → 实发 default + 提示「当前模型不支持「高」，已使用「默认」」",
         "# 每行 = 一步；同命令重跑逐字节一致",
         ...steps,
         ""

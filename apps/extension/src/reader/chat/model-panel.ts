@@ -1,5 +1,10 @@
 import { normalizeAiThinkingLevel } from "@biliscript/core/settings/validators";
-import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import {
+  normalizeChatThinkingLevel,
+  resolveChatThinkingLevel,
+  type ThinkingLevelValue
+} from "@biliscript/core/settings/thinking-levels";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import type { ThinkingLevelInput } from "@biliscript/core/ai/thinking-levels";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
@@ -30,6 +35,10 @@ import { setSplitLabel } from "@biliscript/reader/ui/split-label";
 import {
   SELECTED_PROVIDER_KEY,
   MODEL_OPTION_SEPARATOR,
+  buildModelChoices,
+  hasChatCredential,
+  isEnabledAiProvider,
+  resolveModelChoice,
   buildModelOptionValue,
   displayModelName,
   formatProviderModelLabel,
@@ -46,12 +55,11 @@ import {
 } from "@biliscript/reader/chat/chat-state";
 import {
   thinkingLevelValueLabel,
-  thinkingViewOf,
+  chatThinkingViewOf,
   type ThinkingPickerEntry,
   type ThinkingView
 } from "@biliscript/reader/chat/thinking-picker";
 
-export const THINKING_LEVEL_KEY = "biliscript_ai_thinking_level";
 export { SELECTED_PROVIDER_KEY, MODEL_OPTION_SEPARATOR, buildModelOptionValue, parseModelOptionValue };
 
 export type ChatSetupTarget = {
@@ -102,14 +110,6 @@ function measureTextWidth(text: string, style?: CSSStyleDeclaration | null): num
   return ctx.measureText(text).width;
 }
 
-function formatProviderLabel(provider: { name?: string; model?: unknown }): string {
-  const name = String(provider.name || "").trim();
-  if (name) {
-    return name;
-  }
-  return String(provider.model || "").trim();
-}
-
 interface ProviderGroup {
   provider: ChatSessionProvider;
   providerId: string;
@@ -153,7 +153,8 @@ export interface CreateReaderChatModelPanelDeps {
 export interface ReaderChatModelPanel {
   applyPreferenceChanges: (changes: Record<string, chrome.storage.StorageChange>) => void;
   reload: (opts?: { preferredProviderId?: string }) => Promise<void>;
-  setThinkingLevel: (level: ThinkingLevelInput) => Promise<void>;
+  getThinkingView: () => ThinkingView | null;
+  setThinkingLevel: (level: ThinkingLevelInput) => Promise<string | undefined>;
   setWebSearchEnabled: (enabled: boolean) => Promise<void>;
   getSelectedValue: () => string;
   isFollowingDefault: () => boolean;
@@ -191,6 +192,12 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   let lastCatalogKey: string | null = null;
 
   let chipLevelLabel: string | null = null;
+  let globalLevel: ThinkingLevelValue = chatSessionState.aiThinkingLevel;
+  let chatLevel: ThinkingLevelValue | null = null;
+  let savedChatLevel: ThinkingLevelValue | null = null;
+  let writeSequence = 0;
+  let pendingWrites = 0;
+  let committedSequence = 0;
   let committedView: ThinkingView | null = null;
   let renderedStructureKey = "";
   let currentTierEntries: ThinkingPickerEntry[] = [];
@@ -205,18 +212,11 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   let widthRafHandle: MigratingFrameHandle | null = null;
 
   function getProviderGroups(): ProviderGroup[] {
-    return chatSessionState.providers
-      .map((provider) => ({
-        provider,
-        providerId: String(provider.id || ""),
-        label: formatProviderLabel(provider),
-        models: normalizeProviderModels(provider)
-      }))
-      .filter((group) => group.models.length > 0);
+    return buildModelChoices(chatSessionState.providers, "chat");
   }
 
   function hasSelectableModels(): boolean {
-    return chatSessionState.providers.some((provider) => normalizeProviderModels(provider).length > 0);
+    return getProviderGroups().length > 0;
   }
 
   function resolveMissingModelProviderId(): string {
@@ -236,10 +236,9 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
 
   function resolveSetupTarget(): ChatSetupTarget {
     if (chatSessionState.providers.length > 0 && !hasSelectableModels()) {
-      return {
-        errorClass: "no-model",
-        providerId: resolveMissingModelProviderId()
-      };
+      const providerId = resolveMissingModelProviderId();
+      const provider = chatSessionState.providers.find(item => item.id === providerId);
+      return { errorClass: provider && !hasChatCredential(provider) ? "missing-key" : "no-model", providerId };
     }
     return { errorClass: "no-provider", providerId: "" };
   }
@@ -277,17 +276,12 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     );
   }
 
-  function resolveDefaultOptionValue(groups: ProviderGroup[], optionValues?: Set<string>): string {
-    const firstGroup = groups[0];
-    const firstModel = firstGroup?.models[0];
-    if (!firstGroup || firstModel === undefined) return "";
-    const values = optionValues ?? buildOptionValues(groups);
-    const dp = String(chatSessionState.aiPrefs.defaultModel || "").trim();
-    const dm = String(chatSessionState.aiPrefs.defaultAiModel || "").trim();
-    const matched =
-      resolveOptionValue(dp && dm ? buildModelOptionValue(dp, dm) : "", groups, values) ||
-      resolveOptionValue(dp, groups, values);
-    return matched || buildModelOptionValue(firstGroup.providerId, firstModel);
+  function resolveDefaultOptionValue(groups: ProviderGroup[]): string {
+    const selected = resolveModelChoice(groups, {
+      providerId: chatSessionState.aiPrefs.defaultModel,
+      model: chatSessionState.aiPrefs.defaultAiModel
+    });
+    return selected ? buildModelOptionValue(selected.providerId, selected.model) : "";
   }
 
   function syncCatalogFromState({
@@ -319,7 +313,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     }
 
     const optionValues = buildOptionValues(groups);
-    const defaultOptionValue = resolveDefaultOptionValue(groups, optionValues);
+    const defaultOptionValue = resolveDefaultOptionValue(groups);
     const trimmedPreferred = String(preferredProviderId || "").trim();
     let resolvedStored = resolveOptionValue(storedSelectedProviderId, groups, optionValues);
     if (normalizeStoredDefault && !legacyDefaultNormalized && !trimmedPreferred) {
@@ -422,7 +416,8 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     const groups = syncCatalogFromState();
     chip.disabled = false;
     if (!groups.length) {
-      chipModel.textContent = chatSessionState.providers.length > 0 ? "未配置模型" : "未配置平台";
+      const { errorClass } = resolveSetupTarget();
+      chipModel.textContent = errorClass === "missing-key" ? "未配置密钥" : errorClass === "no-model" ? "未配置模型" : "未配置平台";
       chipLevel.textContent = "";
       updateChipWidth();
       return;
@@ -468,11 +463,12 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   function refreshThinkingUi(): void {
     const selected = parseModelOptionValue(selectedValue);
     const provider = chatSessionState.providers.find((item) => item.id === selected.providerId);
-    const view = thinkingViewOf({
+    const view = chatThinkingViewOf({
       presetId: String(provider?.presetId || ""),
       baseUrl: String(provider?.baseUrl || ""),
       model: selected.model || String(provider?.model || ""),
-      level: chatSessionState.aiThinkingLevel,
+      level: globalLevel,
+      chatThinkingLevel: chatLevel,
       stream: true
     });
     renderThinkingPicker(view);
@@ -516,7 +512,8 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     panel.style.width = `${measureModelPanelWidth()}px`;
     panelList.hidden = false;
     if (!groups.length) {
-      const emptyLabel = chatSessionState.providers.length > 0 ? "当前平台未配置可用模型" : "未配置平台";
+      const { errorClass } = resolveSetupTarget();
+      const emptyLabel = errorClass === "missing-key" ? "当前平台未配置密钥" : errorClass === "no-model" ? "当前平台未配置可用模型" : "未配置平台";
       const emptyHtml =
         `<div class="chat-model-empty"><span>${emptyLabel}</span>` +
         '<button type="button" class="chat-model-empty-settings">前往设置</button></div>';
@@ -629,13 +626,36 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     }
   }
 
-  async function setThinkingLevel(level: ThinkingLevelInput): Promise<void> {
-    setAiThinkingLevel(normalizeAiThinkingLevel(level));
+  function updateChatLevel(level: ThinkingLevelValue | null): void {
+    chatLevel = level;
+    setAiThinkingLevel(resolveChatThinkingLevel(globalLevel, chatLevel));
     refreshThinkingUi();
-    if (storage) {
-      await storage.set({ [THINKING_LEVEL_KEY]: chatSessionState.aiThinkingLevel }).catch(() => {});
+  }
+
+  async function setThinkingLevel(level: ThinkingLevelInput): Promise<string | undefined> {
+    const next = normalizeChatThinkingLevel(level);
+    const seq = ++writeSequence;
+    pendingWrites += 1;
+    updateChatLevel(next);
+    try {
+      const response = await sendRuntimeMessage({ type: "save-settings", settings: { chatThinkingLevel: next } });
+      if (!response.ok) throw new Error(response.error);
+      if (seq > committedSequence) {
+        committedSequence = seq;
+        savedChatLevel = next;
+      }
+    } catch (error) {
+      if (seq !== writeSequence) return;
+      updateChatLevel(savedChatLevel);
+      const message = `聊天思考强度保存失败，${getErrorMessage(error, "请重新选择。")}`;
+      if (thinkingHint) {
+        thinkingHint.textContent = message;
+        thinkingHint.hidden = false;
+      }
+      return message;
+    } finally {
+      pendingWrites -= 1;
     }
-    await sendRuntimeMessage({ type: "save-settings", settings: { aiThinkingLevel: chatSessionState.aiThinkingLevel } }).catch(() => null);
   }
 
   function spinWebSearchPill(enabled: boolean): void {
@@ -684,12 +704,13 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         webSearchEnabled: chatSessionState.webSearchEnabled
       });
     }
-    if (changes.aiThinkingLevel) {
-      const level = normalizeSettingField("aiThinkingLevel", changes.aiThinkingLevel.newValue);
-      if (level !== chatSessionState.aiThinkingLevel) {
-        setAiThinkingLevel(level);
-        refreshThinkingUi();
+    if (changes.aiThinkingLevel || changes.chatThinkingLevel) {
+      if (changes.aiThinkingLevel) globalLevel = normalizeAiThinkingLevel(changes.aiThinkingLevel.newValue);
+      if (changes.chatThinkingLevel && !pendingWrites) {
+        savedChatLevel = normalizeChatThinkingLevel(changes.chatThinkingLevel.newValue);
+        chatLevel = savedChatLevel;
       }
+      updateChatLevel(chatLevel);
     }
     if (changes.webSearchEnabled) {
       setWebSearchEnabledState(normalizeSettingField("webSearchEnabled", changes.webSearchEnabled.newValue));
@@ -702,7 +723,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       return {};
     }
     try {
-      return (await storage.get([SELECTED_PROVIDER_KEY, THINKING_LEVEL_KEY])) || {};
+      return (await storage.get([SELECTED_PROVIDER_KEY])) || {};
     } catch {
       return {};
     }
@@ -719,9 +740,14 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     storedSelectedProviderId = String(storedPrefs[SELECTED_PROVIDER_KEY] || "").trim();
     const providers = providersResp?.ok && Array.isArray(providersResp.providers) ? providersResp.providers : [];
     const settings = settingsResp?.ok ? settingsResp.settings : null;
+    globalLevel = normalizeAiThinkingLevel(settings?.aiThinkingLevel);
+    if (!pendingWrites) {
+      savedChatLevel = normalizeChatThinkingLevel(settings?.chatThinkingLevel);
+      chatLevel = savedChatLevel;
+    }
     applyProviderPrefs({
       providers: providers
-        .filter((p) => p.enabled)
+        .filter(isEnabledAiProvider)
         .map((p) => ({
           id: String(p.id || ""),
           ...(typeof p.name === "string" ? { name: p.name } : {}),
@@ -730,6 +756,8 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
           models: normalizeProviderModels(p),
           ...(typeof p.baseUrl === "string" ? { baseUrl: p.baseUrl } : {}),
           ...(typeof p.presetId === "string" ? { presetId: p.presetId } : {}),
+          ...(p.hasSavedKey !== undefined ? { hasSavedKey: p.hasSavedKey } : {}),
+          ...(p.requiresKey !== undefined ? { requiresKey: p.requiresKey } : {}),
           ...(p.enabled !== undefined ? { enabled: p.enabled } : {})
         })),
       aiPrefs: {
@@ -737,9 +765,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         defaultModel: String(settings?.defaultModel || "").trim(),
         defaultAiModel: String(settings?.defaultAiModel || "").trim()
       },
-      aiThinkingLevel: normalizeAiThinkingLevel(
-        settings?.aiThinkingLevel ?? storedPrefs[THINKING_LEVEL_KEY] ?? DEFAULT_SETTINGS.aiThinkingLevel
-      ),
+      aiThinkingLevel: resolveChatThinkingLevel(globalLevel, chatLevel),
       webSearchEnabled: settings?.webSearchEnabled !== false
     });
     explicitlyCleared = false;
@@ -763,8 +789,9 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       currentActiveIndex = -1;
       thinkingToggle.innerHTML = "";
     } else {
+      const inheritEntry = entries.find((entry) => entry.level === "inherit");
       const defaultEntry = entries.find((entry) => entry.level === "default") ?? null;
-      const tierEntries: ThinkingPickerEntry[] = entries.filter((entry) => entry.level !== "default");
+      const tierEntries: ThinkingPickerEntry[] = entries.filter((entry) => entry.level !== "default" && entry.level !== "inherit");
       const structureKey = entries.map((entry) => `${entry.level}:${entry.label}`).join("|");
       currentTierEntries = tierEntries;
       currentActiveIndex = tierEntries.findIndex((entry) => entry.effective);
@@ -773,11 +800,17 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         renderedStructureKey = structureKey;
         const parts: string[] = [];
 
+        if (inheritEntry) {
+          parts.push(
+            `<button type="button" class="chat-thinking-btn chat-thinking-inherit" data-level="inherit">` +
+              `<span class="chat-thinking-btn-label">${escapeHtml(inheritEntry.label)}</span></button>`
+          );
+        }
         if (defaultEntry) {
           parts.push(
             `<button type="button" class="chat-thinking-btn chat-thinking-reset"` +
               ` data-level="${escapeHtml(defaultEntry.level)}"` +
-              ` title="恢复默认（Default）" aria-label="恢复默认（Default）">` +
+              ` title="默认（由平台决定）" aria-label="默认（由平台决定）">` +
               `<span class="chat-thinking-btn-label" hidden>${escapeHtml(defaultEntry.label)}</span>` +
               renderUiIcon("reset") +
               `</button>`
@@ -844,6 +877,9 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         btn.dataset.effective = entry.effective ? "true" : "false";
         btn.dataset.writes = entry.writesPreference ? "true" : "false";
         btn.setAttribute("aria-current", entry.effective ? "true" : "false");
+        if (entry.level === "inherit") {
+          btn.setAttribute("aria-pressed", String(view.inheritsGlobal === true));
+        }
         if (btn.classList.contains("chat-thinking-reset")) {
           btn.disabled = !entry.writesPreference;
           btn.setAttribute("aria-disabled", entry.writesPreference ? "false" : "true");
@@ -1182,6 +1218,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   return {
     reload,
     applyPreferenceChanges,
+    getThinkingView: () => selectedValue ? committedView : null,
     setThinkingLevel,
     setWebSearchEnabled,
     getSelectedValue,

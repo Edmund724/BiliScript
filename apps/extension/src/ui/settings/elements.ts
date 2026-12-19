@@ -251,6 +251,8 @@ export function collectElements(host: HTMLElement) {
     slashSkillsEmpty: byIdIn<HTMLElement>(dom.slashSkillsEmpty),
     addSlashSkillBtn: byIdIn<HTMLButtonElement>(dom.addSlashSkillBtn),
     aiDefaultModel: byIdIn<HTMLSelectElement>(dom.aiDefaultModel),
+    aiThinkingLevel: byIdIn<HTMLSelectElement>(dom.aiThinkingLevel),
+    aiThinkingHint: byIdIn<HTMLElement>(dom.aiThinkingHint),
     enableCostGuard: byIdIn<HTMLInputElement>(dom.enableCostGuard),
     resetBtn: byIdIn<HTMLButtonElement>(dom.resetBtn),
     status: byIdIn<HTMLElement>(dom.status)

@@ -31,6 +31,8 @@ export interface ChatSessionProvider {
   baseUrl?: string;
   presetId?: string;
   enabled?: boolean;
+  requiresKey?: boolean;
+  hasSavedKey?: boolean;
 }
 
 export interface CurrentConversationMeta {

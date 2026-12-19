@@ -14,7 +14,6 @@ let createReaderChatModelPanel: typeof import("../../apps/extension/src/reader/c
 let buildModelOptionValue: typeof import("../../apps/extension/src/reader/chat/model-panel.js").buildModelOptionValue;
 let parseModelOptionValue: typeof import("../../apps/extension/src/reader/chat/model-panel.js").parseModelOptionValue;
 let SELECTED_PROVIDER_KEY: typeof import("../../apps/extension/src/reader/chat/model-panel.js").SELECTED_PROVIDER_KEY;
-let THINKING_LEVEL_KEY: typeof import("../../apps/extension/src/reader/chat/model-panel.js").THINKING_LEVEL_KEY;
 let chatSessionState: typeof import("@biliscript/reader/chat/chat-state").chatSessionState;
 let chatSessionStateForTests: typeof import("@biliscript/reader/chat/chat-state").chatSessionStateForTests;
 let thinkingPickerEntries: typeof import("@biliscript/reader/chat/thinking-picker").thinkingPickerEntries;
@@ -28,7 +27,6 @@ beforeEach(async () => {
   buildModelOptionValue = panelMod.buildModelOptionValue;
   parseModelOptionValue = panelMod.parseModelOptionValue;
   SELECTED_PROVIDER_KEY = panelMod.SELECTED_PROVIDER_KEY;
-  THINKING_LEVEL_KEY = panelMod.THINKING_LEVEL_KEY;
   const stateMod = await import("@biliscript/reader/chat/chat-state");
   chatSessionState = stateMod.chatSessionState;
   chatSessionStateForTests = stateMod.chatSessionStateForTests;
@@ -205,7 +203,7 @@ describe("reload 与持久化状态水合", () => {
 
     expect(sendRuntimeMessageMock).toHaveBeenCalledWith({ type: "ai-providers-list" });
     expect(sendRuntimeMessageMock).toHaveBeenCalledWith({ type: "get-settings" });
-    expect(storage.get).toHaveBeenCalledWith([SELECTED_PROVIDER_KEY, THINKING_LEVEL_KEY]);
+    expect(storage.get).toHaveBeenCalledWith([SELECTED_PROVIDER_KEY]);
     expect(chatSessionState.providers.map((p) => p.id)).toEqual(["p1", "p3"]);
     expect(chatSessionState.aiPrefs).toEqual({
       aiSystemPrompt: "系统提示",
@@ -217,7 +215,7 @@ describe("reload 与持久化状态水合", () => {
     expect(chatSessionState.selectedModelValue).toBe(buildModelOptionValue("p3", "模型三"));
     expect(chip.dataset.selectedValue).toBe(buildModelOptionValue("p3", "模型三"));
     expect(chipModel.textContent).toBe("模型三·模型三");
-    expect(chipLevel.textContent).toBe("Low");
+    expect(chipLevel.textContent).toBe("轻度");
   });
 
   it("get-settings 失败不阻断：aiPrefs 与 aiThinkingLevel 走默认兜底", async () => {
@@ -235,25 +233,32 @@ describe("reload 与持久化状态水合", () => {
     expect(chatSessionState.aiThinkingLevel).toBe("default");
   });
 
-  it("aiThinkingLevel 兜底读 chrome.storage（settings 缺省时）", async () => {
-    const storage = makeStorageFake({ [THINKING_LEVEL_KEY]: "high" });
-    mockRuntimeReplies({ providers: { providers: [{ id: "p1", enabled: true }] } });
+  it("旧本地缓存不影响全局偏好，聊天跟随全局且能显式选择平台默认", async () => {
+    const storage = makeStorageFake({ biliscript_ai_thinking_level: "off" });
+    mockRuntimeReplies({
+      providers: { providers: [{ id: "p1", enabled: true, model: "deepseek-v4-pro", presetId: "deepseek" }] },
+      settings: async () => ({ ok: true, settings: { aiThinkingLevel: "high" } })
+    });
     const { modelPanel } = makeHarness({ seedProviders: false, storage });
-
     await modelPanel.reload();
-
+    expect(modelPanel.getThinkingView()?.inheritsGlobal).toBe(true);
     expect(chatSessionState.aiThinkingLevel).toBe("high");
+    await modelPanel.setThinkingLevel("default");
+    modelPanel.applyPreferenceChanges({ aiThinkingLevel: { newValue: "low" } });
+    expect(chatSessionState.aiThinkingLevel).toBe("default");
+    await modelPanel.setThinkingLevel("inherit");
+    expect(chatSessionState.aiThinkingLevel).toBe("low");
+    expect(sendRuntimeMessageMock).toHaveBeenLastCalledWith({ type: "save-settings", settings: { chatThinkingLevel: null } });
   });
 
-  it.each(["off", "low", "high"] as const)("旧存储值 %s 原样读回，不被迁移或改写", async (legacy) => {
-    const storage = makeStorageFake({ [THINKING_LEVEL_KEY]: legacy });
-    mockRuntimeReplies({ providers: { providers: [{ id: "p1", enabled: true }] } });
-    const { modelPanel } = makeHarness({ seedProviders: false, storage });
-
+  it("缺少密钥时引导用户设置密钥", async () => {
+    mockRuntimeReplies({
+      providers: { providers: [{ id: "p1", enabled: true, model: "deepseek-v4-pro", requiresKey: true, hasSavedKey: false }] }
+    });
+    const { modelPanel } = makeHarness({ seedProviders: false });
     await modelPanel.reload();
-
-    expect(chatSessionState.aiThinkingLevel).toBe(legacy);
-    expect(storage.data.get(THINKING_LEVEL_KEY)).toBe(legacy);
+    expect(modelPanel.resolveSetupTarget()).toEqual({ errorClass: "missing-key", providerId: "p1" });
+    expect(modelPanel.hasSelectableModels()).toBe(false);
   });
 
   it.each(["minimal", "medium", "xhigh", "max"] as const)("settings 档位 %s 原样读回", async (level) => {
@@ -337,27 +342,23 @@ describe("reload 与持久化状态水合", () => {
 });
 
 describe("setThinkingLevel 与 webSearchPill 联网开关", () => {
-  it("setThinkingLevel 归一化非法值并同步状态、storage、save-settings 与 chip", async () => {
-    const { chipLevel, storage, modelPanel } = makeHarness();
-
-    await modelPanel.setThinkingLevel("high");
-    expect(chatSessionState.aiThinkingLevel).toBe("high");
-    expect(storage.set).toHaveBeenCalledWith({ [THINKING_LEVEL_KEY]: "high" });
-    expect(sendRuntimeMessageMock).toHaveBeenCalledWith({
-      type: "save-settings",
-      settings: { aiThinkingLevel: "high" }
+  it("保存失败时回退已保存的聊天偏好，后续全局变更不覆盖它", async () => {
+    mockRuntimeReplies({
+      settings: async () => ({ ok: true, settings: { aiThinkingLevel: "high", chatThinkingLevel: "low" } })
     });
-    expect(chipLevel.textContent).toBe("High");
-
-    await modelPanel.setThinkingLevel("ultra");
-    expect(chatSessionState.aiThinkingLevel).toBe("default");
-
-    await modelPanel.setThinkingLevel("none");
-    expect(chatSessionState.aiThinkingLevel).toBe("default");
+    const { modelPanel } = makeHarness();
+    await modelPanel.reload();
+    sendRuntimeMessageMock.mockResolvedValueOnce({ ok: false, error: "同步存储配额已满" });
+    expect(await modelPanel.setThinkingLevel("max")).toContain("同步存储配额已满");
+    expect(chatSessionState.aiThinkingLevel).toBe("low");
+    sendRuntimeMessageMock.mockRejectedValueOnce(new Error("后台通道已断开"));
+    expect(await modelPanel.setThinkingLevel("inherit")).toContain("后台通道已断开");
+    modelPanel.applyPreferenceChanges({ aiThinkingLevel: { newValue: "medium" } });
+    expect(chatSessionState.aiThinkingLevel).toBe("low");
   });
 
   it.each(["default", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const)(
-    "8 档可选值 %s 状态/storage/save-settings 三处同值",
+    "聊天选项 %s 仅写入聊天偏好",
     async (level) => {
       sendRuntimeMessageMock.mockClear();
       const { storage, modelPanel } = makeHarness();
@@ -365,10 +366,10 @@ describe("setThinkingLevel 与 webSearchPill 联网开关", () => {
       await modelPanel.setThinkingLevel(level);
 
       expect(chatSessionState.aiThinkingLevel).toBe(level);
-      expect(storage.data.get(THINKING_LEVEL_KEY)).toBe(level);
+      expect(storage.set).not.toHaveBeenCalled();
       expect(sendRuntimeMessageMock).toHaveBeenCalledWith({
         type: "save-settings",
-        settings: { aiThinkingLevel: level }
+        settings: { chatThinkingLevel: level }
       });
     }
   );
@@ -416,7 +417,7 @@ describe("renderChip", () => {
     modelPanel.renderChip();
 
     expect(chipModel.textContent).toBe("平台一·m1a");
-    expect(chipLevel.textContent).toBe("Off");
+    expect(chipLevel.textContent).toBe("关闭");
     expect(chip.disabled).toBe(false);
   });
 
@@ -436,16 +437,16 @@ describe("renderChip", () => {
     modelPanel.renderChip();
 
     expect(chipModel.textContent).toBe("平台一·m1a");
-    expect(chipLevel.textContent).toBe("High");
+    expect(chipLevel.textContent).toBe("高");
   });
 
   it.each([
-    ["off", "Off"],
-    ["minimal", "Minimal"],
-    ["low", "Low"],
-    ["medium", "Medium"],
-    ["high", "High"],
-    ["xhigh", "Xhigh"],
+    ["off", "关闭"],
+    ["minimal", "极低"],
+    ["low", "轻度"],
+    ["medium", "中"],
+    ["high", "高"],
+    ["xhigh", "极高"],
     ["max", "Max"]
   ] as const)("7 档标签表：%s → %s", (level, label) => {
     chatSessionStateForTests.aiThinkingLevel = level;
@@ -460,7 +461,7 @@ describe("renderChip", () => {
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "On",
+        label: "开启",
         entries: thinkingPickerEntries({
           availableLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
           switchOnly: true,
@@ -470,8 +471,8 @@ describe("renderChip", () => {
       })
     );
 
-    expect(renderedLabels(thinkingToggle)).toEqual(["Default", "Off", "On"]);
-    expect(chipLevel.textContent).toBe("On");
+    expect(renderedLabels(thinkingToggle)).toEqual(["默认", "关闭", "开启"]);
+    expect(chipLevel.textContent).toBe("开启");
   });
 
   it("无可用平台时 chip 仍可打开空态，模型名回落占位、档位清空", () => {
@@ -800,7 +801,7 @@ describe("chip 宽度度量、面板宽度与 resize rAF 合帧", () => {
     chatSessionStateForTests.providers = [{ id: "p1", name: "", models: ["MODEL"], enabled: true }];
     const hugH = makeHarness({ seedProviders: false });
     hugH.modelPanel.renderChip();
-    expect(hugH.chip.style.width).toBe("108px");
+    expect(hugH.chip.style.width).toBe("100px");
 
     chatSessionStateForTests.providers = [];
     const emptyH = makeHarness({ seedProviders: false });
@@ -827,7 +828,7 @@ describe("chip 宽度度量、面板宽度与 resize rAF 合帧", () => {
     expect(panel.style.width).toBe("253px");
 
     chip.getBoundingClientRect = () => ({ width: 300 } as DOMRect);
-    modelPanel.renderThinkingPicker(view({ label: "High", entries: [] }));
+    modelPanel.renderThinkingPicker(view({ label: "高", entries: [] }));
     expect(panel.style.width).toBe("253px");
 
     modelPanel.renderPanel();
@@ -893,13 +894,13 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "High",
+        label: "高",
         entries: thinkingPickerEntries({ ...FOUR_LEVELS, availableLevels: [...FOUR_LEVELS.availableLevels] })
       })
     );
 
     expect(renderedLevels(thinkingToggle)).toEqual(["default", "off", "low", "high", "max"]);
-    expect(renderedLabels(thinkingToggle)).toEqual(["Default", "Off", "Low", "High", "Max"]);
+    expect(renderedLabels(thinkingToggle)).toEqual(["默认", "关闭", "轻度", "高", "Max"]);
     buttons(thinkingToggle).forEach((btn) => {
       const effective = btn.dataset.level === "high";
       expect(btn.classList.contains("is-active"), btn.dataset.level).toBe(effective);
@@ -913,14 +914,14 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
     expect(track?.classList.contains("is-sparkle")).toBe(true);
     expect(track?.classList.contains("is-max")).toBe(false);
     expect(thumb?.hidden).toBe(false);
-    expect(thinkingRowValue.textContent).toBe("High");
+    expect(thinkingRowValue.textContent).toBe("高");
     expect(thinkingRow.hidden).toBe(false);
   });
 
   it("点非选中项：pickLevel(该档)，面板保持打开（hidePanel 不调用）", () => {
     const { thinkingToggle, hidePanel, pickLevel, modelPanel } = makeHarness();
     modelPanel.renderThinkingPicker(
-      view({ label: "High", entries: thinkingPickerEntries({ ...FOUR_LEVELS, availableLevels: [...FOUR_LEVELS.availableLevels] }) })
+      view({ label: "高", entries: thinkingPickerEntries({ ...FOUR_LEVELS, availableLevels: [...FOUR_LEVELS.availableLevels] }) })
     );
 
     click(buttons(thinkingToggle)[2]);
@@ -932,7 +933,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
   it("点已经是自己偏好的那一项：不重写偏好（pickLevel 不调用），面板保持打开", () => {
     const { thinkingToggle, hidePanel, pickLevel, modelPanel } = makeHarness();
     modelPanel.renderThinkingPicker(
-      view({ label: "High", entries: thinkingPickerEntries({ ...FOUR_LEVELS, availableLevels: [...FOUR_LEVELS.availableLevels] }) })
+      view({ label: "高", entries: thinkingPickerEntries({ ...FOUR_LEVELS, availableLevels: [...FOUR_LEVELS.availableLevels] }) })
     );
 
     click(buttons(thinkingToggle)[3]);
@@ -945,7 +946,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
     const { thinkingToggle, hidePanel, pickLevel, modelPanel } = makeHarness();
     modelPanel.renderThinkingPicker(
       view({
-        label: "High",
+        label: "高",
         entries: thinkingPickerEntries({ availableLevels: ["high", "max"], switchOnly: false, requestedLevel: "off", effectiveLevel: "high" })
       })
     );
@@ -963,7 +964,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "Default",
+        label: "默认",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "default", effectiveLevel: "default" })
       })
     );
@@ -973,17 +974,17 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "On",
+        label: "开启",
         entries: thinkingPickerEntries({ availableLevels: ["high"], switchOnly: false, requestedLevel: "high", effectiveLevel: "high" })
       })
     );
     expect(thinkingToggle.querySelector(".chat-thinking-single")).not.toBe(null);
     expect(thinkingToggle.querySelector(".chat-thinking-track")).toBe(null);
-    expect(renderedLabels(thinkingToggle)).toEqual(["Default", "On"]);
+    expect(renderedLabels(thinkingToggle)).toEqual(["默认", "开启"]);
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "Default",
+        label: "默认",
         entries: thinkingPickerEntries({ availableLevels: [], switchOnly: false, requestedLevel: "default", effectiveLevel: "default" })
       })
     );
@@ -998,7 +999,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "On",
+        label: "开启",
         entries: thinkingPickerEntries({ availableLevels: ["off", "high"], switchOnly: true, requestedLevel: "high", effectiveLevel: "high" })
       })
     );
@@ -1022,7 +1023,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
     const { thinkingToggle, pickLevel, modelPanel } = makeHarness();
     modelPanel.renderThinkingPicker(
       view({
-        label: "Default",
+        label: "默认",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "default", effectiveLevel: "default" })
       })
     );
@@ -1030,7 +1031,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
     const reset = thinkingToggle.querySelector<HTMLButtonElement>(".chat-thinking-reset")!;
     expect(reset.disabled).toBe(true);
     expect(reset.getAttribute("aria-disabled")).toBe("true");
-    expect(thinkingToggle.querySelector(".chat-thinking-track")?.getAttribute("aria-valuetext")).toBe("Default");
+    expect(thinkingToggle.querySelector(".chat-thinking-track")?.getAttribute("aria-valuetext")).toBe("默认");
     thinkingToggle.querySelectorAll<HTMLButtonElement>(".chat-thinking-tick").forEach((tick) => {
       expect(tick.tabIndex).toBe(-1);
       expect(tick.getAttribute("aria-hidden")).toBe("true");
@@ -1040,7 +1041,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "High",
+        label: "高",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "high", effectiveLevel: "high" })
       })
     );
@@ -1051,7 +1052,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
     const { thinkingToggle, thinkingRowValue, pickLevel, modelPanel } = makeHarness();
     modelPanel.renderThinkingPicker(
       view({
-        label: "Off",
+        label: "关闭",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "off", effectiveLevel: "off" })
       })
     );
@@ -1063,7 +1064,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
     track.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 0, button: 0, pointerId: 1 }));
     expect(track.hasPointerCapture(1)).toBe(true);
     track.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 200, pointerId: 1 }));
-    expect(thinkingRowValue.textContent).toBe("High");
+    expect(thinkingRowValue.textContent).toBe("高");
     track.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 200, pointerId: 1 }));
     expect(pickLevel).toHaveBeenLastCalledWith("high");
 
@@ -1085,7 +1086,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
     const { thinkingToggle, thinkingRowValue, pickLevel, modelPanel } = makeHarness();
     modelPanel.renderThinkingPicker(
       view({
-        label: "Off",
+        label: "关闭",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "off", effectiveLevel: "off" })
       })
     );
@@ -1097,11 +1098,11 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
 
     track.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 0, button: 0, pointerId: 1 }));
     track.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 200, pointerId: 1 }));
-    expect(thinkingRowValue.textContent).toBe("High");
+    expect(thinkingRowValue.textContent).toBe("高");
     track.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, clientX: 200, pointerId: 1 }));
 
     expect(pickLevel).not.toHaveBeenCalled();
-    expect(thinkingRowValue.textContent).toBe("Off");
+    expect(thinkingRowValue.textContent).toBe("关闭");
     expect(thumb.style.left).toBe("0%");
     expect(fill.style.width).toBe("0px");
     expect(track.classList.contains("is-dragging")).toBe(false);
@@ -1110,7 +1111,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
   it("空条目：一个按钮都不渲染", () => {
     const { thinkingToggle, modelPanel } = makeHarness();
 
-    modelPanel.renderThinkingPicker(view({ label: "Off", entries: [] }));
+    modelPanel.renderThinkingPicker(view({ label: "关闭", entries: [] }));
 
     expect(buttons(thinkingToggle)).toEqual([]);
   });
@@ -1119,7 +1120,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
     const { thinkingToggle, thinkingRowValue, pickLevel, modelPanel } = makeHarness();
     modelPanel.renderThinkingPicker(
       view({
-        label: "Off",
+        label: "关闭",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "off", effectiveLevel: "off" })
       })
     );
@@ -1134,7 +1135,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
       track.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 0, button: 0, pointerId: 1 }));
       track.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 100, pointerId: 1 }));
       track.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 100, pointerId: 1 }));
-      expect(thinkingRowValue.textContent).toBe("Low");
+      expect(thinkingRowValue.textContent).toBe("轻度");
       expect(pickLevel).toHaveBeenCalledWith("low");
     }
 
@@ -1174,7 +1175,7 @@ describe("renderThinkingPicker 的底部提示行", () => {
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "High",
+        label: "高",
         entries: thinkingPickerEntries({ availableLevels: ["high", "max"], switchOnly: false, requestedLevel: "off", effectiveLevel: "high" }),
         hint: "当前模型不支持关闭思考，已使用最低档位"
       })
@@ -1184,18 +1185,18 @@ describe("renderThinkingPicker 的底部提示行", () => {
     expect(thinkingHint?.hidden).toBe(false);
     expect(thinkingHint?.textContent).toBe("当前模型不支持关闭思考，已使用最低档位");
     expect(renderedLevels(thinkingToggle)).toEqual(["default", "high", "max"]);
-    expect(thinkingRowValue.textContent).toBe("High");
-    expect(chipLevel.textContent).toBe("High");
+    expect(thinkingRowValue.textContent).toBe("高");
+    expect(chipLevel.textContent).toBe("高");
   });
 
   it("hint = null：隐藏并清空上一次的文案", () => {
     const { thinkingHint, modelPanel } = makeHarness();
     const entries = thinkingPickerEntries({ availableLevels: ["off", "low", "high"], switchOnly: false, requestedLevel: "off", effectiveLevel: "off" });
 
-    modelPanel.renderThinkingPicker(view({ label: "Off", entries, hint: HINT_UNAVAILABLE }));
+    modelPanel.renderThinkingPicker(view({ label: "关闭", entries, hint: HINT_UNAVAILABLE }));
     expect(thinkingHint?.hidden).toBe(false);
 
-    modelPanel.renderThinkingPicker(view({ label: "Off", entries }));
+    modelPanel.renderThinkingPicker(view({ label: "关闭", entries }));
 
     expect(thinkingHint?.hidden).toBe(true);
     expect(thinkingHint?.textContent).toBe("");
@@ -1208,7 +1209,7 @@ describe("renderThinkingPicker 的底部提示行", () => {
     expect(() =>
       modelPanel.renderThinkingPicker(
         view({
-          label: "Medium",
+          label: "中",
           entries: thinkingPickerEntries({ availableLevels: ["off", "medium"], switchOnly: false, requestedLevel: "medium", effectiveLevel: "medium" }),
           hint: HINT_UNAVAILABLE
         })
@@ -1216,8 +1217,8 @@ describe("renderThinkingPicker 的底部提示行", () => {
     ).not.toThrow();
 
     expect(renderedLevels(thinkingToggle)).toEqual(["default", "off", "medium"]);
-    expect(thinkingRowValue.textContent).toBe("Medium");
-    expect(chipLevel.textContent).toBe("Medium");
+    expect(thinkingRowValue.textContent).toBe("中");
+    expect(chipLevel.textContent).toBe("中");
   });
 });
 
