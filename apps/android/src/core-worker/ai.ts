@@ -178,6 +178,7 @@ export async function generate(
           clipKey, requestId, type: "overview-delta", text, ...(reset ? { reset } : {})
         })
       });
+      if (danmaku?.digest) onDanmakuDigest?.(JSON.stringify(danmaku.digest));
       emit({ clipKey, requestId, type: "overview-ready", analysis });
       return;
     }

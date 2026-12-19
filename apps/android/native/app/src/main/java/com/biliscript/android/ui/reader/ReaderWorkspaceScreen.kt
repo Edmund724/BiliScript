@@ -427,6 +427,9 @@ internal fun ReaderWorkspaceScreen(
                             onCancelAsrChain = activeController::cancelAsrChainForOverview,
                             onOpenAiSettings = { onOpenSettings("ai") }
                         )
+                        uiState.danmakuDigest?.let { digest ->
+                            DanmakuOriginals(digest, onJumpToBilibili = jumpToBilibili)
+                        }
                     },
                     overviewQuestions = if (uiState.activeOverviewTask == null) uiState.effectiveOverview?.questions.orEmpty() else emptyList(),
                     openAtOverview = uiState.openAtOverview || uiState.overviewCostGuardMessage != null,

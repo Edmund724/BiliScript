@@ -185,7 +185,12 @@ internal class ReaderGenerations(
                 )
                 if (result != null) {
                     if (task.kind == "chat") current.updateSnapshot(task.key, "conversationId", task.conversationId)
-                    else current.updateSnapshot(task.key, "overview", result)
+                    else current.updateSnapshot(task.key) { snapshot ->
+                        snapshot.put("overview", result)
+                        task.input.optJSONObject("danmakuDigest")?.let { digest ->
+                            snapshot.editClip().put("danmakuDigest", digest).put("danmakuStatus", "present")
+                        }
+                    }
                 }
             } catch (_: Exception) {
                 terminal = task.failed("无法保存生成结果，请检查设备存储空间后重试。")

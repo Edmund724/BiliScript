@@ -78,6 +78,7 @@ internal data class ReaderWorkspaceUiState(
     val openAtOverview: Boolean = false,
     val conversationReady: Boolean = true,
     val chatMessages: List<ChatMessageRecord> = emptyList(),
+    val danmakuDigest: JSONObject? = null,
     val conversations: List<ConversationSummaryModel> = emptyList(),
     val conversationsLoading: Boolean = false,
     val currentChatDraft: ChatComposerDraft = ChatComposerDraft(),
@@ -1269,6 +1270,10 @@ internal class ReaderWorkspaceController(
             openAtOverview = openAtOverview,
             conversationReady = chat.isLoaded(session.conversationId),
             chatMessages = chat.messages,
+            danmakuDigest = chat.conversation
+                ?.takeIf { it.contextKey == matched?.clipKey && it.id == session.conversationId }
+                ?.rawExtraJson?.optJSONObject("danmakuDigest")
+                ?: matched?.clip?.rawClipJson?.optJSONObject("danmakuDigest"),
             conversations = conversations,
             conversationsLoading = conversationsLoading,
             currentChatDraft = currentChatDraft(),

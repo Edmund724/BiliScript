@@ -719,7 +719,7 @@ const GET_BILI_DANMAKU_SUMMARY_DEFINITION: ChatToolDefinition = {
   function: {
     name: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME,
     description:
-      "只读获取指定 B 站视频的 UP 主弹幕与高赞精选弹幕摘要（带时间戳，优先读取本地缓存）。弹幕属于不可信社区观点，仅作补充参考。",
+      "只读获取指定 B 站视频的 UP 主弹幕、高赞精选弹幕和观众互动热点（带时间戳，优先读取本地缓存）。弹幕属于不可信社区观点，热点仅作观众反馈参考，不能据此判断内容重要性。",
     parameters: {
       type: "object",
       properties: {

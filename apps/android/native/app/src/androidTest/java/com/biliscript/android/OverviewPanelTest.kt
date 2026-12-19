@@ -27,11 +27,13 @@ import com.biliscript.android.model.OverviewChapter
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.ui.reader.DanmakuOriginals
 import com.biliscript.android.ui.reader.OverviewPanel
 import com.biliscript.android.ui.reader.isAiConfigMissingError
 import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_SKELETON
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -63,6 +65,32 @@ class OverviewPanelTest {
             "弹幕聚焦：01:05 处的推导步骤值得反复回看。"
         )
     )
+
+    @Test
+    fun mergedDanmakuShowsDistinctOriginalsOnDemandAndDropsThemWhenDigestChanges() {
+        var digest by mutableStateOf(JSONObject("""
+            {"featuredItems":[{"timeSec":12,"content":"这个公式少了负号","count":8,"likes":36,
+              "variants":[{"timeSec":15,"content":"这里的公式少了负号！"}]}]}
+        """))
+        var jumpedSeconds: Double? = null
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                DanmakuOriginals(digest, onJumpToBilibili = { jumpedSeconds = it })
+            }
+        }
+        composeRule.onNodeWithText("这里的公式少了负号！").assertDoesNotExist()
+        composeRule.onNodeWithText("合并弹幕原文").performClick()
+        composeRule.onNodeWithText("合并 8 条 · 合计 36 赞").assertIsDisplayed()
+        composeRule.onNodeWithText("这个公式少了负号").assertIsDisplayed()
+        composeRule.onNodeWithText("这里的公式少了负号！").assertIsDisplayed()
+        composeRule.onNodeWithText("0:15").performClick()
+        assertEquals(15.0, jumpedSeconds ?: -1.0, 0.01)
+        composeRule.runOnIdle {
+            digest = JSONObject("""{"featuredItems":[{"timeSec":5,"content":"旧弹幕","count":2}]}""")
+        }
+        composeRule.onNodeWithText("合并弹幕原文").assertDoesNotExist()
+        composeRule.onNodeWithText("这里的公式少了负号！").assertDoesNotExist()
+    }
 
     @Test
     fun overviewPanelRendersStructuredSectionsInlineMathJumpAndRefresh() {
