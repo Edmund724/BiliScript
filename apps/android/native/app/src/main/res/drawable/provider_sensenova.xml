@@ -1,21 +1,14 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FF000000"
-        android:fillType="evenOdd"
+    <path android:fillColor="#06FDB7"
         android:pathData="M 23 8.333 h -7.333 v 7.334 H 23 V 8.333 z" />
-    <path android:fillColor="#FF000000"
-        android:fillType="evenOdd"
-        android:fillAlpha="0.33"
+    <path android:fillColor="#5B2AD8"
         android:pathData="M 1 1 v 14.667 h 7.333 V 8.333 h 7.334 V 1 H 1 z" />
-    <path android:fillColor="#FF000000"
-        android:fillType="evenOdd"
+    <path android:fillColor="#06FDB7"
         android:pathData="M 14.038 4.333 h .17 l 1.459 1.456 v .17 l -1.63 -1.626 z M 13.224 4.333 h .17 l 2.273 2.268 v .17 l -2.443 -2.438 z M 12.41 4.333 h .17 l 3.087 3.08 v .17 l -3.257 -3.25 z M 11.596 4.333 h .17 l 3.9 3.892 v .108 h -.06 l -4.01 -4 z M 10.782 4.333 h .17 l 4.01 4 h -.17 l -4.01 -4 z M 9.968 4.333 h .17 l 4.009 4 h -.17 l -4.01 -4 z M 9.154 4.333 h .17 l 4.009 4 h -.17 l -4.01 -4 z M 8.34 4.333 h .17 l 4.01 4 h -.17 l -4.01 -4 z M 7.521 4.333 h .17 l 4.01 4 h -.17 l -4.01 -4 z M 6.707 4.333 h .17 l 4.01 4 h -.17 l -4.01 -4 z M 5.892 4.333 h .17 l 4.009 4 h -.17 l -4.01 -4 z M 5.077 4.333 h .17 l 4.01 4 h -.17 l -4.01 -4 z M 4.333 4.403 v -.07 h .1 l 4.01 4 h -.11 v .06 l -4 -3.99 z M 4.333 5.215 v -.17 l 4 3.991 v .17 l -4 -3.99 z M 4.333 6.027 v -.17 l 4 3.991 v .17 l -4 -3.99 z M 4.333 6.84 v -.17 l 4 3.99 v .17 l -4 -3.99 z M 4.333 7.652 v -.17 l 4 3.99 v .17 l -4 -3.99 z M 4.333 8.464 v -.17 l 4 3.99 v .17 l -4 -3.99 z M 4.333 9.276 v -.17 l 4 3.991 v .17 l -4 -3.991 z M 4.333 10.088 v -.17 l 4 3.991 v .17 l -4 -3.991 z M 4.333 10.9 v -.17 l 4 3.991 v .17 l -4 -3.991 z M 4.333 11.712 v -.17 l 4 3.991 v .134 h -.036 l -3.964 -3.955 z M 4.333 12.526 v -.17 l 3.318 3.31 h -.17 l -3.148 -3.14 z M 4.333 13.34 v -.169 l 2.502 2.496 h -.17 L 4.333 13.34 z M 4.333 14.152 v -.169 l 1.688 1.684 h -.17 l -1.518 -1.514 z M 4.333 14.965 v -.17 l .874 .872 h -.17 l -.704 -.702 z M 15.667 5.146 l -.815 -.813 h .17 l .645 .644 v .169 z" />
-    <path android:fillColor="#FF000000"
-        android:fillType="evenOdd"
-        android:fillAlpha="0.33"
+    <path android:fillColor="#5B2AD8"
         android:pathData="M 23 15.667 h -7.333 V 23 H 23 v -7.333 z" />
-    <path android:fillColor="#FF000000"
-        android:fillType="evenOdd"
+    <path android:fillColor="#06FDB7"
         android:pathData="M 15.667 15.667 H 8.333 V 23 h 7.334 v -7.333 z" />
 </vector>

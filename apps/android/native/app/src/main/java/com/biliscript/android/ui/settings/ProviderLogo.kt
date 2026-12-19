@@ -1,5 +1,7 @@
 package com.biliscript.android.ui.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -7,6 +9,7 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
@@ -45,9 +48,18 @@ internal fun ProviderLogo(presetId: String) {
     val modifier = Modifier
         .size(ProviderLogoSize)
         .padding((ProviderLogoSize - ProviderMarkSize) / 2)
-    if (logo == null) {
-        Icon(Icons.Outlined.Language, contentDescription = null, modifier = modifier, tint = colors.textSecondary)
-    } else {
-        Icon(painterResource(logo), contentDescription = null, modifier = modifier, tint = colors.textPrimary)
+    when (logo) {
+        null -> Icon(Icons.Outlined.Language, contentDescription = null, modifier = modifier, tint = colors.textSecondary)
+        R.drawable.provider_kimi -> Box(modifier) {
+            Icon(painterResource(logo), null, Modifier.fillMaxSize(), tint = colors.textPrimary)
+            Icon(painterResource(R.drawable.provider_kimi_dot), null, Modifier.fillMaxSize(), tint = Color.Unspecified)
+        }
+        R.drawable.provider_opencode,
+        R.drawable.provider_xiaomimimo,
+        R.drawable.provider_groq,
+        R.drawable.provider_bilibiliindex,
+        R.drawable.provider_openai,
+        R.drawable.provider_anthropic -> Icon(painterResource(logo), null, modifier, tint = colors.textPrimary)
+        else -> Icon(painterResource(logo), null, modifier, tint = Color.Unspecified)
     }
 }
