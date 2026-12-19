@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.StateFlow
 @Immutable
 internal data class ChatPanelInput(
     val messages: List<ChatMessageRecord>,
+    val attachmentLoader: TextAttachmentLoader? = null,
     val videoTitle: String = "",
     val activeChatTask: ActiveTaskItem? = null,
     val chatStream: StateFlow<ActiveTaskItem?>? = null,
@@ -382,6 +383,7 @@ internal fun ChatPanel(
         }
 
         ChatComposerBar(
+            attachmentLoader = input.attachmentLoader,
             draft = input.draft,
             onDraftChange = { next ->
                 attachmentWarning = null

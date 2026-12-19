@@ -119,16 +119,7 @@ export async function restoreCustomSlashSkillAtIndex(
   if (existing.some((item) => item.id === skill.id || item.command === skill.command)) {
     return { ok: false, error: `/${skill.command} 已存在，无法撤销删除` };
   }
-  const validated = validateCustomSlashSkillDraft(
-    {
-      id: skill.id,
-      command: skill.command,
-      name: skill.name,
-      description: skill.description,
-      template: skill.template
-    },
-    existing
-  );
+  const validated = validateCustomSlashSkillDraft(skill, existing);
   if (!validated.ok) {
     return validated;
   }

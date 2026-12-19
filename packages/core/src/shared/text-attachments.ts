@@ -22,7 +22,7 @@ export interface PersistedTextAttachmentRef {
 export type PersistedTextAttachmentEntry = TextAttachmentPart | PersistedTextAttachmentRef;
 
 const EXT_MIME =
-  "md,markdown,mdx=t/markdown;json,jsonc=a/json;jsonl=a/x-ndjson;yaml,yml=t/yaml;toml=a/toml;csv=t/csv;tsv=t/tab-separated-values;xml=a/xml;html,htm=t/html;css=t/css;js,mjs,cjs=t/javascript;jsx=t/jsx;ts,mts,cts=t/typescript;tsx=t/tsx;py=t/x-python;go=t/x-go;rs=t/x-rust;java=t/x-java-source;sh=t/x-shellscript;sql=a/sql;diff,patch=t/x-diff;vtt=t/vtt;svg=image/svg+xml";
+  "md,markdown,mdx=t/markdown;json,jsonc=a/json;jsonl=a/x-ndjson;yaml,yml=t/yaml;toml=a/toml;csv=t/csv;tsv=t/tab-separated-values;xml=a/xml;html,htm=t/html;css=t/css;js,mjs,cjs=t/javascript;jsx=t/jsx;ts,mts,cts=t/typescript;tsx=t/tsx;py=t/x-python;go=t/x-go;rs=t/x-rust;java=t/x-java-source;kt,kts=t/x-kotlin;sh=t/x-shellscript;sql=a/sql;diff,patch=t/x-diff;vtt=t/vtt;svg=image/svg+xml";
 
 const XML_ESC: Record<string, string> = { "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" };
 const hasStr = (v: unknown): v is string => typeof v === "string" && Boolean(v.trim());

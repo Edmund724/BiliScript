@@ -9,15 +9,6 @@ export type AndroidThemeMode = "system" | "light" | "dark";
 export type AndroidReaderPalette = "flyme" | "editorial";
 export type AndroidSubtitleExportFormat = (typeof SETTINGS_OPTIONS.subtitleExportFormats)[number]["value"];
 
-export interface AndroidSlashSkill {
-  id: string;
-  command: string;
-  name: string;
-  description: string;
-  template: string;
-  enabled: boolean;
-}
-
 export interface AndroidExtraSettings {
   onboarded: boolean;
   defaultSubtitleExportFormat: AndroidSubtitleExportFormat;

@@ -355,6 +355,7 @@ internal fun UnifiedChatTab(
 
                     ChatPanel(
                         input = ChatPanelInput(
+                            attachmentLoader = rememberTextAttachmentLoader(store, uiState.settings.options.textAttachments),
                             messages = uiState.messages,
                             onConfigureAi = if (isAiProviderConfigured(providers, uiState.settings)) null else {
                                 { onOpenSettings(SettingsSection.AI_PROVIDERS.wireKey) }

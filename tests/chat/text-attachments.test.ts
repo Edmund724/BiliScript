@@ -132,6 +132,9 @@ describe("纯文本附件解析与校验护栏", () => {
     expect(parsed.content).toBe("const x = '你好';\n");
     expect(parsed.byteLength).toBe(bomBytes.byteLength);
 
+    const kotlin = await readTextAttachmentFile(new File(["abc\r\n"], "demo.kts"));
+    expect(kotlin).toMatchObject({ mime: "text/x-kotlin", content: "abc\n", byteLength: 5 });
+
     const makefile = new File(["build:\n\tpnpm build\n"], "Makefile", { type: "" });
     const parsedMakefile = await readTextAttachmentFile(makefile);
     expect(parsedMakefile.mime).toBe("text/plain");

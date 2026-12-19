@@ -14,6 +14,7 @@ import com.biliscript.android.VideoOpening
 import com.biliscript.android.VideoTarget
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
+import com.biliscript.android.ui.widgets.formatPlayerClock
 import java.security.MessageDigest
 
 private const val SUMMARY_PROMPT = """请根据以上视频字幕，用中文总结视频内容。
@@ -39,7 +40,7 @@ internal fun summaryText(clip: VideoClip, cues: List<SubtitleCue>): String {
         appendLine("字幕：")
         for (cue in cues) {
             if (cue.content.isBlank()) continue
-            val time = SubtitleExporter.formatTxtClock(cue.from, hours).padStart(if (hours) 8 else 5, '0')
+            val time = formatPlayerClock(cue.from, hours).padStart(if (hours) 8 else 5, '0')
             appendLine("[$time] ${cue.content.trim()}")
         }
         appendLine()

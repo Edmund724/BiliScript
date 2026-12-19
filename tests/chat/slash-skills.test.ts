@@ -51,6 +51,19 @@ function createMemoryStorage(): {
 }
 
 describe("视频专用 /slash 技能核心、模板复用与本地存储", () => {
+  it("兼容旧备份并在编辑后保留禁用状态，禁用指令不参与匹配或历史重发", async () => {
+    const { area, data } = createMemoryStorage();
+    data[CUSTOM_SLASH_SKILLS_STORAGE_KEY] = [{ trigger: "/Recap", prompt: "复盘", enabled: false }];
+    const skills = await loadCustomSlashSkills(area);
+    expect(skills).toMatchObject([{ command: "recap", template: "复盘", enabled: false }]);
+    await upsertCustomSlashSkill({ id: skills[0]!.id, command: "recap", template: "更新" }, area);
+    const updated = await loadCustomSlashSkills(area);
+    expect(updated).toMatchObject([{ template: "更新", enabled: false }]);
+    expect(listAllSlashSkills(updated)).toEqual(BUILTIN_SLASH_SKILLS);
+    const stale = { ...skills[0]!, source: "custom" as const };
+    expect(expandSlashSkillTurn(stale, "", { customSkills: updated }).outgoingPrompt).toBe("/recap");
+  });
+
   it("内置技能严格限定为 7 个视频高频技能，不含脱片闲聊指令", () => {
     expect(BUILTIN_SLASH_SKILLS.map((s) => s.command)).toEqual([
       "note",
@@ -61,7 +74,6 @@ describe("视频专用 /slash 技能核心、模板复用与本地存储", () =>
       "clips",
       "generative_ui"
     ]);
-    expect(BUILTIN_SLASH_SKILLS.some((s) => s.command === "free")).toBe(false);
   });
 
   it.each([

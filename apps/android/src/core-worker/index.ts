@@ -1,4 +1,6 @@
 import "./wintercg";
+import { buildSubtitleExport } from "@biliscript/core/subtitle/export";
+import { decodeUtf8TextAttachment, TextAttachmentRejectError } from "@biliscript/core/shared/text-attachment-reader";
 import { abortGeneration, generate } from "./ai";
 import { loadCommunity } from "./ai-tools";
 import { translate } from "./translation";
@@ -14,6 +16,7 @@ import { createSettings, generationConfig } from "./settings";
 import { createPublicReader, resolvePlayback, saveAsr, type PlaybackLookup } from "./public-reader";
 import { createStoragePort } from "./storage";
 
+declare function __winterUnbase64(data: string): Uint8Array;
 declare function __asrBeginSave(): boolean;
 
 let http: ReturnType<typeof createHttpPort> | undefined;
@@ -26,6 +29,15 @@ let reader: ReturnType<typeof createPublicReader> | undefined;
 const biliscriptCore = {
   GENERAL_CHAT_CONTEXT_KEY,
   parseBiliTargetInput,
+  buildSubtitleExport,
+  readTextAttachment(name: string, mime: string, base64: string, existingCount: number) {
+    try {
+      return decodeUtf8TextAttachment(name, mime, __winterUnbase64(base64), existingCount);
+    } catch (error) {
+      if (error instanceof TextAttachmentRejectError) return { error: error.message };
+      throw error;
+    }
+  },
   translate,
   generate,
   generationConfig,

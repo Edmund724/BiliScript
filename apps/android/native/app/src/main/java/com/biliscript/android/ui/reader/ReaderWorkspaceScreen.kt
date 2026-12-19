@@ -98,6 +98,8 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.openPlayer
 import com.biliscript.android.playbackUri
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.export.SubtitleExporter
+import com.biliscript.android.ui.chat.rememberTextAttachmentLoader
 import com.biliscript.android.ui.chat.UnifiedChatTopBar
 import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.chat.ChatPanel
@@ -356,6 +358,9 @@ internal fun ReaderWorkspaceScreen(
             val currentSnapshot = matchedSnapshot ?: return@ReaderWorkspaceContent
             val clip = currentSnapshot.clip
             SubtitlePanel(
+                exporter = remember(store, settings.includeDateInFilename, settings.includeTimestampInBody) {
+                    SubtitleExporter(store.host, settings.includeDateInFilename, settings.includeTimestampInBody)
+                },
                 clip = clip,
                 videoOpening = store.videoOpening.collectAsState().value ?: VideoOpening(),
                 cues = uiState.effectiveSubtitles,
@@ -398,6 +403,7 @@ internal fun ReaderWorkspaceScreen(
             ChatPanel(
                 modifier = Modifier.padding(bottom = LocalBottomOverlayPadding.current),
                 input = ChatPanelInput(
+                    attachmentLoader = rememberTextAttachmentLoader(store, settings.options.textAttachments),
                     overview = {
                         OverviewPanel(
                             overview = uiState.effectiveOverview,

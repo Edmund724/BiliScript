@@ -485,6 +485,8 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
     readerFontSizeScale: 115,
     defaultSubtitleExportFormat: "vtt",
     downloadFormat: "txt-bilingual",
+    includeTimestampInBody: false,
+    includeDateInFilename: false,
     videoCacheMaxMb: 500,
     chatHistoryMaxCount: 100
   });
@@ -522,6 +524,8 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
     readerPalette: "editorial",
     readerFontSizeScale: 115,
     defaultSubtitleExportFormat: "vtt",
+    includeDateInFilename: false,
+    includeTimestampInBody: false,
     videoCacheMaxMb: 500,
     chatHistoryMaxCount: 100
   });

@@ -16,7 +16,12 @@ internal data class Choice(val value: String, val label: String)
 
 @Immutable
 @Serializable
+internal data class TextAttachmentLimits(val maxCount: Int, val maxBytes: Int)
+
+@Immutable
+@Serializable
 internal data class SettingsOptions(
+    val textAttachments: TextAttachmentLimits? = null,
     val targetLanguages: List<Choice> = emptyList(),
     val asrLanguages: List<Choice> = emptyList(),
     val subtitleExportFormats: List<Choice> = emptyList(),
@@ -103,6 +108,8 @@ internal data class MobileSettings(
     val activeAsrProviderId: String = "",
     val asrLanguage: String = "auto",
     val asrSiliconFlowPaidConfirmed: Boolean = false,
+    val includeDateInFilename: Boolean = true,
+    val includeTimestampInBody: Boolean = true,
     val defaultSubtitleExportFormat: String = "srt",
     // Storage & Search
     val webSearchEnabled: Boolean = true,
@@ -141,6 +148,8 @@ internal data class MobileSettings(
         putIfChanged("activeAsrProviderId", activeAsrProviderId, previous?.activeAsrProviderId)
         putIfChanged("asrLanguage", asrLanguage, previous?.asrLanguage)
         putIfChanged("asrSiliconFlowPaidConfirmed", asrSiliconFlowPaidConfirmed, previous?.asrSiliconFlowPaidConfirmed)
+        putIfChanged("includeDateInFilename", includeDateInFilename, previous?.includeDateInFilename)
+        putIfChanged("includeTimestampInBody", includeTimestampInBody, previous?.includeTimestampInBody)
         putIfChanged("defaultSubtitleExportFormat", defaultSubtitleExportFormat, previous?.defaultSubtitleExportFormat)
         putIfChanged("webSearchEnabled", webSearchEnabled, previous?.webSearchEnabled)
         putIfChanged("allowPaidSearchProviders", allowPaidSearchProviders, previous?.allowPaidSearchProviders)
@@ -198,6 +207,8 @@ internal data class MobileSettings(
                     "asrSiliconFlowPaidConfirmed",
                     defaults.asrSiliconFlowPaidConfirmed
                 ),
+                includeDateInFilename = json.optBooleanOrDefault("includeDateInFilename", defaults.includeDateInFilename),
+                includeTimestampInBody = json.optBooleanOrDefault("includeTimestampInBody", defaults.includeTimestampInBody),
                 defaultSubtitleExportFormat = json.optStringOrDefault("defaultSubtitleExportFormat", defaults.defaultSubtitleExportFormat),
                 webSearchEnabled = json.optBooleanOrDefault("webSearchEnabled", defaults.webSearchEnabled),
                 allowPaidSearchProviders = json.optBooleanOrDefault(

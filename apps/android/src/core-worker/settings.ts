@@ -1,3 +1,4 @@
+import { normalizeCustomSlashSkills, type CustomSlashSkill } from "@biliscript/core/ai/slash-skills";
 import {
   INDEX_TRANSLATE_PROVIDER_ID, SILICONFLOW_TRANSLATE_PROVIDER_ID, resolveSubtitleTranslateProviderConfig
 } from "@biliscript/core/ai/subtitle-translate-config";
@@ -26,7 +27,6 @@ import type {
   AndroidReaderPalette,
   AndroidSettings,
   AndroidSettingsCommands,
-  AndroidSlashSkill,
   AndroidSubtitleExportFormat,
   AndroidThemeMode
 } from "../settings-contract";
@@ -36,21 +36,11 @@ import { listModels, testProvider } from "./provider-probes";
 import { resolveDefaultModel, resolveGenerationModel, families, family, keyFor, keys, listPresets, normalize, publicRows, type Family, type Providers } from "./providers";
 import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
 
-const MAX_CUSTOM_SLASH_SKILLS = 30;
-const MAX_SLASH_COMMAND_LENGTH = 32;
-const MAX_SLASH_NAME_LENGTH = 32;
-const MAX_SLASH_DESCRIPTION_LENGTH = 80;
-const MAX_SLASH_TEMPLATE_LENGTH = 4000;
-const BUILTIN_SLASH_COMMANDS = new Set([
-  "note", "fact-check", "code", "critique", "quiz", "clips", "generative_ui"
-]);
-const VALID_SLASH_COMMAND_RE = /^[\p{L}\p{N}_-]+$/u;
-
 type StoredSettings = Partial<AndroidSettings>;
 
 type Config = Providers & {
   settings: StoredSettings;
-  slashSkills: AndroidSlashSkill[];
+  slashSkills: CustomSlashSkill[];
 };
 
 function normalizeAndroidTheme(value: unknown): AndroidThemeMode {
@@ -67,50 +57,11 @@ function normalizeSubtitleExportFormat(value: unknown): AndroidSubtitleExportFor
   return SETTINGS_OPTIONS.subtitleExportFormats.find(option => option.value === format)?.value ?? "srt";
 }
 
-function normalizeSlashCommand(raw: unknown): string {
-  const cleaned = typeof raw === "string"
-    ? raw.trim().replace(/^\/+/, "").toLowerCase()
-    : "";
-  if (!cleaned || cleaned.length > MAX_SLASH_COMMAND_LENGTH) return "";
-  return VALID_SLASH_COMMAND_RE.test(cleaned) ? cleaned : "";
-}
-
-export function normalizeSlashSkills(raw: unknown): AndroidSlashSkill[] {
-  if (!Array.isArray(raw)) return [];
-  const seenCommands = new Set<string>();
-  const seenIds = new Set<string>();
-  const out: AndroidSlashSkill[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    const obj = item as Record<string, unknown>;
-    const command = normalizeSlashCommand(obj.command ?? obj.trigger);
-    if (!command || BUILTIN_SLASH_COMMANDS.has(command) || seenCommands.has(command)) continue;
-    const rawTemplate = obj.template ?? obj.prompt;
-    const template = typeof rawTemplate === "string"
-      ? rawTemplate.replace(/\r\n?/g, "\n").trim().slice(0, MAX_SLASH_TEMPLATE_LENGTH)
-      : "";
-    if (!template) continue;
-    const rawId = typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `custom:${command}`;
-    const id = seenIds.has(rawId) ? `${rawId}_${out.length + 1}` : rawId;
-    const rawName = typeof obj.name === "string" ? obj.name.trim().slice(0, MAX_SLASH_NAME_LENGTH) : "";
-    const name = rawName || `/${command}`;
-    const description = typeof obj.description === "string"
-      ? obj.description.replace(/\s+/g, " ").trim().slice(0, MAX_SLASH_DESCRIPTION_LENGTH)
-      : "";
-    const enabled = obj.enabled !== false;
-    seenCommands.add(command);
-    seenIds.add(id);
-    out.push({ id, command, name, description, template, enabled });
-    if (out.length >= MAX_CUSTOM_SLASH_SKILLS) break;
-  }
-  return out;
-}
-
 async function read(storage: StoragePort): Promise<Config> {
   const stored = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as Partial<Config> | undefined;
   return {
     settings: stored?.settings && typeof stored.settings === "object" ? { ...stored.settings } : {},
-    slashSkills: normalizeSlashSkills(stored?.slashSkills),
+    slashSkills: normalizeCustomSlashSkills(stored?.slashSkills),
     ai: Array.isArray(stored?.ai) ? [...stored.ai] : [],
     asr: Array.isArray(stored?.asr) ? [...stored.asr] : [],
     search: Array.isArray(stored?.search) ? [...stored.search] : []
@@ -120,6 +71,8 @@ async function read(storage: StoragePort): Promise<Config> {
 type SettingValidators = { [K in keyof StoredSettings]: (raw: unknown) => Exclude<StoredSettings[K], undefined> };
 
 const backupFields = {
+  includeDateInFilename: validators.booleanField(DEFAULT_SETTINGS.includeDateInFilename),
+  includeTimestampInBody: validators.booleanField(DEFAULT_SETTINGS.includeTimestampInBody),
   readerTheme: normalizeAndroidTheme,
   readerPalette: normalizeAndroidPalette,
   readerFontSizeScale: validators.normalizeReaderFontSizeScale,
@@ -193,14 +146,14 @@ function importBackup(text: string, config: Config): { cacheBudgetUpdated: boole
     normalizeAsrProvider: codec("asr"),
     normalizeSearchProvider: codec("search"),
     normalizeLiveProvider: () => null,
-    normalizeSlashSkills
+    normalizeSlashSkills: normalizeCustomSlashSkills
   });
   if (!result.ok) throw new Error(result.error);
   const { settings, providers, includesSecrets, slashSkills } = result.backup;
   const imported = settings as StoredSettings;
   Object.assign(config.settings, imported);
   if (slashSkills !== undefined) {
-    config.slashSkills = mergeSlashSkillsByCommand(config.slashSkills, slashSkills, normalizeSlashSkills);
+    config.slashSkills = mergeSlashSkillsByCommand(config.slashSkills, slashSkills, normalizeCustomSlashSkills);
   }
   if (providers?.asr?.length || settings.activeAsrProviderId !== undefined) {
     config.settings.asrSiliconFlowPaidConfirmed = false;
@@ -342,7 +295,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
           searchOrder: config.search.map(item => item.id),
           subtitleTranslateSiliconFlowKey: ""
         },
-        slashSkills: normalizeSlashSkills(config.slashSkills)
+        slashSkills: normalizeCustomSlashSkills(config.slashSkills)
       });
       return serializeConfigBackup(backup);
     }

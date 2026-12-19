@@ -213,6 +213,7 @@ private fun ThinkingOptions(thinking: ThinkingView, onSelect: (ThinkingEntry) ->
 
 @Composable
 internal fun ChatComposerBar(
+    attachmentLoader: TextAttachmentLoader?,
     draft: ChatComposerDraft,
     onDraftChange: (ChatComposerDraft) -> Unit,
     busy: Boolean,
@@ -271,7 +272,7 @@ internal fun ChatComposerBar(
     ) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
-            val result = TextAttachmentLoader.loadFromUris(context, uris, draft.attachments)
+            val result = attachmentLoader?.loadFromUris(context, uris, draft.attachments) ?: return@launch
             if (result.added.isNotEmpty()) {
                 onDraftChange(draft.copy(attachments = draft.attachments + result.added))
             }
@@ -536,8 +537,8 @@ internal fun ChatComposerBar(
                                 },
                                 text = {
                                     Text(
-                                        text = if (draft.attachments.isNotEmpty()) {
-                                            "添加文件 (${draft.attachments.size}/${TextAttachmentLoader.TEXT_ATTACHMENT_MAX_COUNT})"
+                                        text = if (attachmentLoader != null && draft.attachments.isNotEmpty()) {
+                                            "添加文件 (${draft.attachments.size}/${attachmentLoader.maxCount})"
                                         } else {
                                             "添加文件"
                                         },
@@ -545,7 +546,7 @@ internal fun ChatComposerBar(
                                         color = colors.textPrimary
                                     )
                                 },
-                                enabled = draft.attachments.size < TextAttachmentLoader.TEXT_ATTACHMENT_MAX_COUNT && !busy,
+                                enabled = attachmentLoader != null && draft.attachments.size < attachmentLoader.maxCount && !busy,
                                 onClick = {
                                     toolsMenuOpen = false
                                     textFileLauncher.launch(arrayOf("text/*", "application/json", "application/xml", "*/*"))

@@ -1,12 +1,9 @@
 import type { DownloadFormat, KnownSettings } from "@biliscript/core/settings/defaults";
 import { normalizeDownloadFormat } from "@biliscript/core/settings/validators";
-import { decodeVideoStorageBvid } from "@biliscript/core/shared/site";
-import { sanitizeFileName } from "@biliscript/core/shared/string-utils";
-import { formatLocalDate } from "@biliscript/core/shared/utils";
+import { buildSubtitleExport } from "@biliscript/core/subtitle/export";
 import { findTrackByRef } from "@biliscript/core/subtitle/selection";
 import { extractYoutubeTlangFromUrl } from "@biliscript/core/subtitle/youtube-tlang";
 import type { ClipState, SubtitleBodyItem } from "../state/page-state.js";
-import { buildSrt, buildTxt, buildVtt } from "../notes/render.js";
 import { createReadySecondaryLineResolver, type ReadySecondarySubtitle } from "./alignment.js";
 
 type ExportClip = Pick<ClipState, "subtitles" | "selectedSubtitleLang" | "subtitleBody" | "site" | "title" | "bvid" | "uploadDate">;
@@ -37,33 +34,25 @@ export function buildSubtitleDownload(
   format: DownloadFormat
 ) {
   const bilingual = format.endsWith("-bilingual");
-  const extension = format.split("-")[0];
+  const extension = format.startsWith("txt") ? "txt" : format.startsWith("vtt") ? "vtt" : "srt";
   const mainLang = clip.selectedSubtitleLang || "subtitle";
-  let lang = mainLang;
-  let text: string;
-  if (format === "vtt-secondary") {
-    if (!secondary) return { notice: SECONDARY_ONLY_MISSING_NOTICE };
-    text = buildVtt(secondary.body);
-    lang = resolveSecondaryLangSuffix(clip, secondary);
-  } else {
-    const secondaryFor = bilingual && secondary ? createReadySecondaryLineResolver(secondary) : undefined;
-    text = extension === "txt"
-      ? buildTxt(clip.subtitleBody, settings, secondaryFor)
-      : (extension === "vtt" ? buildVtt : buildSrt)(timeline, secondaryFor, settings);
-    if (bilingual && secondary) {
-      const suffix = sanitizeFileName(resolveSecondaryLangSuffix(clip, secondary)) || "secondary";
-      lang = `${sanitizeFileName(mainLang) || "subtitle"}+${suffix}`;
-    }
-  }
-  if (!text) return {};
-  const fallbackName = clip.site === "youtube" ? "youtube-subtitle" : "bilibili-subtitle";
-  const safeTitle = sanitizeFileName(clip.title || decodeVideoStorageBvid(clip.bvid) || fallbackName);
-  const dateRaw = settings.includeDateInFilename ? clip.uploadDate || formatLocalDate() : "";
-  const datePrefix = dateRaw ? `${sanitizeFileName(dateRaw)}-` : "";
-  const fileName = `${datePrefix}${safeTitle}.${sanitizeFileName(lang) || "subtitle"}.${extension}`;
+  const secondaryOnly = format === "vtt-secondary";
+  if (secondaryOnly && !secondary) return { notice: SECONDARY_ONLY_MISSING_NOTICE };
+  const secondaryLang = secondary && resolveSecondaryLangSuffix(clip, secondary);
+  const language = secondaryOnly && secondaryLang ? secondaryLang
+    : bilingual && secondaryLang ? `${mainLang}+${secondaryLang}` : mainLang;
+  const body = secondaryOnly && secondary ? secondary.body : extension === "txt" ? clip.subtitleBody : timeline;
+  const payload = buildSubtitleExport({
+    site: clip.site, title: clip.title, bvid: clip.bvid, uploadDate: clip.uploadDate,
+    language, extension, body,
+    includeDateInFilename: settings.includeDateInFilename,
+    includeTimestampInBody: settings.includeTimestampInBody,
+    bilingualDisplayOrder: settings.bilingualDisplayOrder
+  }, bilingual && secondary ? createReadySecondaryLineResolver(secondary) : undefined);
+  if (!payload) return {};
   const fallback = bilingual && !secondary;
   return {
-    file: { fileName, format: fallback ? normalizeDownloadFormat(extension) : format, text },
+    file: { ...payload, format: fallback ? normalizeDownloadFormat(extension) : format },
     notice: fallback ? BILINGUAL_FALLBACK_NOTICE : ""
   };
 }

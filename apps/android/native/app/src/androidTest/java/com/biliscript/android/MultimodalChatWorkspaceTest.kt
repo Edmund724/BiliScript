@@ -54,6 +54,8 @@ import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatSearchSourceItem
+import com.biliscript.android.model.readerJson
+import com.biliscript.android.model.SettingsOptions
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.ChatToolStep
 import com.biliscript.android.model.ConversationSummaryModel
@@ -82,6 +84,7 @@ import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
 import com.biliscript.android.ui.reader.SubtitleQuoteDraft
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -270,32 +273,33 @@ class MultimodalChatWorkspaceTest {
     }
 
     @Test
-    fun textAttachmentLoaderValidatesExtensionBomAndSizeLimit() {
-        val bomBytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +
-            "第一行\r\n第二行".toByteArray(Charsets.UTF_8)
-        val ok = TextAttachmentLoader.validateAndBuildTextAttachment("script.srt", bomBytes)
-        assertTrue(ok.isSuccess)
-        val item = ok.getOrThrow()
+    fun textAttachmentLoaderValidatesEncodingMimeAndLimits() = runBlocking {
+        val host = (context.applicationContext as ReaderApplication).reader
+        val limits = readerJson.decodeFromString<SettingsOptions>(
+            host.dispatch("getSettingsOptions", JSONArray())
+        ).textAttachments!!
+        val loader = TextAttachmentLoader(host, limits)
+        val bomBytes = "\uFEFF第一行\r\n第二行".toByteArray()
+        val item = loader.validateAndBuildTextAttachment("script.srt", bomBytes)
         assertEquals("script.srt", item.name)
         assertEquals("第一行\n第二行", item.text)
+        assertEquals(bomBytes.size.toLong(), item.sizeBytes)
 
-        val badExt = TextAttachmentLoader.validateAndBuildTextAttachment("archive.zip", "hello".toByteArray())
-        assertTrue(badExt.isFailure)
+        val kotlin = loader.validateAndBuildTextAttachment("script.kts", "println(1)".toByteArray())
+        assertEquals("text/x-kotlin", kotlin.mime)
+        val plain = loader.validateAndBuildTextAttachment("README", "hello".toByteArray())
+        assertEquals("hello", plain.text)
 
-        val binaryData = byteArrayOf(0x41, 0x00, 0x42)
-        val binaryRejected = TextAttachmentLoader.validateAndBuildTextAttachment("notes.txt", binaryData)
-        assertTrue(binaryRejected.isFailure)
+        suspend fun rejection(name: String, bytes: ByteArray, count: Int = 0) =
+            runCatching { loader.validateAndBuildTextAttachment(name, bytes, existingCount = count) }
+                .exceptionOrNull()?.message.orEmpty()
 
-        val oversized = ByteArray(TextAttachmentLoader.TEXT_ATTACHMENT_MAX_BYTES + 10) { 'a'.code.toByte() }
-        val tooBig = TextAttachmentLoader.validateAndBuildTextAttachment("huge.md", oversized)
-        assertTrue(tooBig.isFailure)
-
-        val tooMany = TextAttachmentLoader.validateAndBuildTextAttachment(
-            "fifth.json",
-            "{}".toByteArray(),
-            existingCount = TextAttachmentLoader.TEXT_ATTACHMENT_MAX_COUNT
-        )
-        assertTrue(tooMany.isFailure)
+        assertTrue(rejection("archive.zip", "hello".toByteArray()).contains("二进制"))
+        assertTrue(rejection("notes.txt", byteArrayOf(0x41, 0, 0x42)).contains("二进制"))
+        assertTrue(rejection("notes.txt", byteArrayOf(0xC3.toByte(), 0x28)).contains("UTF-8"))
+        assertTrue(rejection("notes.txt", "%PDF-1.4".toByteArray()).contains("PDF"))
+        assertTrue(rejection("huge.md", ByteArray(limits.maxBytes + 1)).contains("超过"))
+        assertTrue(rejection("fifth.json", "{}".toByteArray(), limits.maxCount).contains("最多"))
     }
 
     @Test

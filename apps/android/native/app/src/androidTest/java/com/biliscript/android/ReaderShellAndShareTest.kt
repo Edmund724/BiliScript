@@ -1,5 +1,6 @@
 package com.biliscript.android
 
+import com.biliscript.android.export.SubtitleExporter
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
@@ -127,6 +128,9 @@ class ReaderShellAndShareTest {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
+    private val exporter by lazy {
+        SubtitleExporter((context.applicationContext as ReaderApplication).reader, includeDateInFilename = true, includeTimestampInBody = true)
+    }
 
     private fun sampleSnapshot(multiPage: Boolean = true): ReaderSnapshotModel {
         val pages = if (multiPage) {
@@ -369,6 +373,7 @@ class ReaderShellAndShareTest {
                         },
                         subtitlesContent = {
                             SubtitlePanel(
+                                exporter = exporter,
                                 clip = snapshot.clip,
                                 cues = snapshot.clip.subtitleBody,
                                 secondaryCues = emptyList(),
@@ -508,6 +513,7 @@ class ReaderShellAndShareTest {
                         applySystemInsets = false,
                         subtitlesContent = {
                             SubtitlePanel(
+                                exporter = exporter,
                                 clip = snapshot.clip, cues = cues, secondaryCues = emptyList(),
                                 subtitleLoading = false, activeAsrTask = null, asrProgress = "",
                                 searchQuery = search, onSearchQueryChange = { search = it }, onSelectTrack = {},
@@ -635,6 +641,7 @@ class ReaderShellAndShareTest {
                             shareFocusChatMode = true,
                             subtitlesContent = {
                                 SubtitlePanel(
+                                    exporter = exporter,
                                     clip = snapshot.clip,
                                     cues = snapshot.clip.subtitleBody,
                                     secondaryCues = emptyList(),
@@ -843,6 +850,7 @@ class ReaderShellAndShareTest {
         composeRule.setContent {
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
                 SubtitlePanel(
+                    exporter = exporter,
                     clip = activeClip,
                     cues = activeCues,
                     secondaryCues = emptyList(),

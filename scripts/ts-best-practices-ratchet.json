@@ -69,14 +69,8 @@
     "otherAs": 1,
     "nonNull": 2
   },
-  "packages/reader/src/chat/slash-skills.ts": {
-    "otherAs": 1
-  },
   "apps/extension/src/chat/tab-domain.ts": {
     "otherAs": 1
-  },
-  "packages/reader/src/chat/text-attachment-reader.ts": {
-    "nonNull": 1
   },
   "apps/extension/src/core/ai-provider-store.ts": {
     "otherAs": 1

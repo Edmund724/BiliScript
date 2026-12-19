@@ -101,6 +101,8 @@ import com.biliscript.android.export.QuoteCardRenderer
 import com.biliscript.android.export.QuoteCardSpec
 import com.biliscript.android.export.SubtitleExportFormat
 import com.biliscript.android.export.SubtitleExporter
+import com.biliscript.android.export.SubtitleExportPayload
+import kotlinx.coroutines.CancellationException
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.Choice
@@ -237,6 +239,7 @@ internal fun applyNextSelectionStep(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SubtitlePanel(
+    exporter: SubtitleExporter,
     clip: VideoClip,
     cues: List<SubtitleCue>,
     secondaryCues: List<SubtitleCue>,
@@ -404,12 +407,12 @@ internal fun SubtitlePanel(
 
     if (showExportDialog && currentCues.isNotEmpty()) {
         SubtitleExportDialog(
+            exporter = exporter,
             clip = clip,
             cues = currentCues,
             language = currentLanguage,
             defaultFormat = SubtitleExportFormat.fromWire(defaultExportFormat),
             formats = exportFormats,
-            includeDateInFilename = includeDateInFilename,
             onDismiss = { showExportDialog = false },
             onExportMessage = { msg -> actionNotice = msg }
         )
@@ -1443,12 +1446,12 @@ private fun SingleChoicePickerDialog(
 
 @Composable
 private fun SubtitleExportDialog(
+    exporter: SubtitleExporter,
     clip: VideoClip,
     cues: List<SubtitleCue>,
     language: String?,
     defaultFormat: SubtitleExportFormat,
     formats: List<Choice>,
-    includeDateInFilename: Boolean,
     onDismiss: () -> Unit,
     onExportMessage: (String) -> Unit
 ) {
@@ -1459,14 +1462,19 @@ private fun SubtitleExportDialog(
     var busy by remember { mutableStateOf(false) }
     var dialogNotice by remember { mutableStateOf<String?>(null) }
 
-    val payload = remember(clip, cues, language, selectedFormat, includeDateInFilename) {
-        SubtitleExporter.buildExportPayload(
-            clip = clip,
-            cues = cues,
-            format = selectedFormat,
-            language = language,
-            includeDateInFilename = includeDateInFilename
-        )
+    var payload by remember(exporter, clip, cues, language, selectedFormat) {
+        mutableStateOf<SubtitleExportPayload?>(null)
+    }
+    LaunchedEffect(exporter, clip, cues, language, selectedFormat) {
+        dialogNotice = null
+        try {
+            payload = exporter.buildExportPayload(clip, cues, selectedFormat, language)
+            if (payload == null) dialogNotice = "当前字幕没有可导出的正文，请选择其他轨道。"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            dialogNotice = error.message ?: "生成字幕文件失败，请重新选择格式。"
+        }
     }
 
     val safLauncher = rememberLauncherForActivityResult(ArtifactExporter.CreateDocumentWithMimeContract) { uri ->
@@ -1518,9 +1526,9 @@ private fun SubtitleExportDialog(
                     modifier = Modifier.testTag("subtitle_export_format_segment")
                 )
 
-                if (payload != null) {
+                payload?.let { file ->
                     Text(
-                        text = payload.fileName,
+                        text = file.fileName,
                         style = tabularMonospaceStyle(MaterialTheme.typography.bodySmall),
                         color = colors.textSecondary,
                         maxLines = 2,

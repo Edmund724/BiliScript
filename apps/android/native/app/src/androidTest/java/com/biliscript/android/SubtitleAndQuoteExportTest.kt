@@ -102,6 +102,9 @@ class SubtitleAndQuoteExportTest {
     val composeRule = createComposeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val exporter by lazy {
+        SubtitleExporter((context.applicationContext as ReaderApplication).reader, includeDateInFilename = true, includeTimestampInBody = true)
+    }
 
     private fun sampleClip(
         pageIndex: Int = 2,
@@ -135,7 +138,7 @@ class SubtitleAndQuoteExportTest {
     )
 
     @Test
-    fun subtitleExporterFormatsSrtVttTxtAndUsesExportedLanguage() {
+    fun subtitleExporterFormatsSrtVttTxtAndUsesExportedLanguage() = runBlocking {
         val clip = sampleClip()
         val main = listOf(
             SubtitleCue(from = 1.234, to = 5.678, content = "第一句字幕"),
@@ -149,25 +152,31 @@ class SubtitleAndQuoteExportTest {
         assertEquals(
             "1\n00:00:01,234 --> 00:00:05,678\n第一句字幕\n\n" +
                 "2\n01:01:01,500 --> 01:01:05,000\n跨越一小时的字幕",
-            SubtitleExporter.buildSrt(main)
+            exporter.buildExportPayload(clip, main, SubtitleExportFormat.SRT)!!.text
         )
         assertEquals(
             "WEBVTT\n\n00:00:01.234 --> 00:00:05.678\nFirst subtitle line\n\n" +
                 "01:01:01.500 --> 01:01:05.000\nSubtitle past one hour",
-            SubtitleExporter.buildVtt(secondary)
+            exporter.buildExportPayload(clip, secondary, SubtitleExportFormat.VTT)!!.text
         )
         assertEquals(
             "0:00:01 第一句字幕\n1:01:01 跨越一小时的字幕",
-            SubtitleExporter.buildTxt(main)
+            exporter.buildExportPayload(clip, main, SubtitleExportFormat.TXT)!!.text
         )
 
-        val payload = SubtitleExporter.buildExportPayload(
+        val plain = SubtitleExporter(
+            (context.applicationContext as ReaderApplication).reader,
+            includeDateInFilename = false,
+            includeTimestampInBody = false
+        ).buildExportPayload(clip, main, SubtitleExportFormat.TXT)!!
+        assertEquals("深入浅出：Compose _ 字幕阅读.zh-CN.txt", plain.fileName)
+        assertEquals("第一句字幕\n跨越一小时的字幕", plain.text)
+
+        val payload = exporter.buildExportPayload(
             clip = clip,
             cues = secondary,
             format = SubtitleExportFormat.SRT,
-            language = "en",
-            includeDateInFilename = true,
-            timeZone = TimeZone.getTimeZone("UTC")
+            language = "en"
         )!!
         assertEquals("2026-03-18-深入浅出：Compose _ 字幕阅读.en.srt", payload.fileName)
         assertTrue(payload.text.contains("First subtitle line"))
@@ -177,12 +186,10 @@ class SubtitleAndQuoteExportTest {
         val longTitle = "超长视频标题测试用于验证字幕导出文件名截断边界".repeat(7)
         assertTrue(longTitle.length >= 150)
         val longTitleClip = clip.copy(title = longTitle)
-        val longSrtPayload = SubtitleExporter.buildExportPayload(
+        val longSrtPayload = exporter.buildExportPayload(
             clip = longTitleClip,
             cues = main,
-            format = SubtitleExportFormat.SRT,
-            includeDateInFilename = true,
-            timeZone = TimeZone.getTimeZone("UTC")
+            format = SubtitleExportFormat.SRT
         )!!
         assertTrue("Filename length must be <= 120, got ${longSrtPayload.fileName.length}", longSrtPayload.fileName.length <= 120)
         assertTrue("Filename UTF-8 bytes must be <= 240", longSrtPayload.fileName.toByteArray(Charsets.UTF_8).size <= 240)
@@ -247,12 +254,9 @@ class SubtitleAndQuoteExportTest {
                 content = "第 $idx 条长字幕正文，用于测试大体积字幕导出不会触发 Binder 截断或内存异常。"
             )
         }
-        val payload = SubtitleExporter.buildExportPayload(
-            clip = clip,
-            cues = largeMain,
-            format = SubtitleExportFormat.SRT,
-            includeDateInFilename = true
-        )!!
+        val payload = runBlocking {
+            exporter.buildExportPayload(clip, largeMain, SubtitleExportFormat.SRT)!!
+        }
         assertTrue("Expected > 100k chars, got ${payload.text.length}", payload.text.length > 100_000)
 
         val now = 2_000_000_000_000L
@@ -416,6 +420,7 @@ class SubtitleAndQuoteExportTest {
             BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL, fontSizeScale = scale) {
                 Box(modifier = Modifier.size(width = 400.dp, height = 720.dp)) {
                     SubtitlePanel(
+                        exporter = exporter,
                         clip = clip,
                         cues = main,
                         secondaryCues = secondary,
@@ -472,9 +477,15 @@ class SubtitleAndQuoteExportTest {
         composeRule.onNodeWithTag("subtitle_export_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("subtitle_export_dialog").assertIsDisplayed()
+        composeRule.waitUntil(5_000) {
+            runCatching { composeRule.onNodeWithTag("subtitle_export_filename").fetchSemanticsNode() }.isSuccess
+        }
         composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".en.srt", substring = true)
         composeRule.onNodeWithText("VTT").performClick()
         composeRule.waitForIdle()
+        composeRule.waitUntil(5_000) {
+            runCatching { composeRule.onNodeWithTag("subtitle_export_filename").fetchSemanticsNode() }.isSuccess
+        }
         composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".en.vtt", substring = true)
         composeRule.onNodeWithText("双语对照").assertDoesNotExist()
         composeRule.onNodeWithTag("subtitle_export_share_button").assertIsDisplayed()
@@ -789,6 +800,7 @@ class SubtitleAndQuoteExportTest {
                             applySystemInsets = false,
                             subtitlesContent = {
                                 SubtitlePanel(
+                                    exporter = exporter,
                                     clip = clip,
                                     cues = cues,
                                     secondaryCues = emptyList(),

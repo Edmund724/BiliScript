@@ -2,6 +2,8 @@ package com.biliscript.android
 
 import android.content.ClipboardManager
 import android.content.Context
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -68,6 +70,18 @@ internal fun ReaderHost.registerMobileCommands(
     register("deleteHistory") { args ->
         val key = JSONObject.quote(args.getString(0))
         evaluate("biliscriptCore.reader.history.remove($key).then(() => 'null')", "无法删除本地历史，请稍后重试。")
+    }
+    for ((method, message) in mapOf(
+        "readTextAttachment" to "无法解析文本附件，请检查文件后重试。",
+        "buildSubtitleExport" to "无法生成字幕文件，请重新选择字幕轨道。"
+    )) {
+        register(method) { args ->
+            // 取消正在求值的 QuickJS 会丢失阅读器会话。切换格式时只丢弃过期的结果。
+            val input = args.toString()
+            withContext(NonCancellable) {
+                evaluateInput("JSON.stringify(biliscriptCore.$method(...JSON.parse(__winterInput())))", message, input)
+            }
+        }
     }
     register("previewTransfer") { args ->
         evaluateInput(
