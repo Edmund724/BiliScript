@@ -239,7 +239,7 @@ private fun ReceiverCode(step: TransferStep.Code, onScan: () -> Unit) {
     }
     Text("指纹  ${step.fingerprint}", style = codeTextStyle(MaterialTheme.typography.titleMedium), color = colors.textPrimary)
     Text(
-        "在电脑上输入完整接收码，核对两端指纹一致后生成二维码。",
+        "在电脑上输入 12 位接收码，核对两端指纹一致后生成二维码。",
         style = MaterialTheme.typography.bodyMedium,
         color = colors.textSecondary
     )

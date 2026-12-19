@@ -6,19 +6,17 @@ import com.biliscript.android.TransferTestSender.encrypt
 import com.biliscript.android.TransferTestSender.scanWithPaddedRows
 import com.biliscript.android.transfer.TransferSession
 import com.biliscript.android.transfer.decodeTransferQr
-import com.google.crypto.tink.HybridEncrypt
-import com.google.crypto.tink.KeysetHandle
-import com.google.crypto.tink.hybrid.HpkeParameters
-import com.google.crypto.tink.hybrid.HpkePublicKey
-import com.google.crypto.tink.hybrid.HybridConfig2026
-import com.google.crypto.tink.util.Bytes
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import java.math.BigInteger
+import java.security.SecureRandom
 import java.util.Base64
-import java.util.Random
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -28,6 +26,23 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class TransferSessionTest {
+    @Test
+    fun generatesTwelveCharacterCodeAndDerivedFingerprint() {
+        val receiver = TransferSession()
+        assertTrue(receiver.code.matches(Regex("[A-Z2-7]{12}")))
+        assertTrue(receiver.fingerprint.matches(Regex("[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}")))
+    }
+
+    @Test
+    fun opensQrSealedByExtension() {
+        val receiver = TransferSession(initialCode = "ABCDEFGHJKLM")
+        assertEquals("A658-E242-267F", receiver.fingerprint)
+        assertEquals(
+            """{"provider":"测试"}""",
+            receiver.open("BS2:rxPDQPP_0xvbyK6P3p97xppWnsG_W_iIC3TOfZigyvb-NIks5srDWJZy8HA4kneYsQ")
+        )
+    }
+
     @Test
     fun onlyMatchingUntamperedQrCanBeOpenedOnce() {
         val receiver = TransferSession()
@@ -40,6 +55,7 @@ class TransferSessionTest {
         assertThrows(IllegalArgumentException::class.java) { TransferSession().open(qr) }
         assertThrows(IllegalArgumentException::class.java) { receiver.open(encodeQr(corrupted)) }
         assertThrows(IllegalArgumentException::class.java) { receiver.open("$qr=") }
+        assertThrows(IllegalArgumentException::class.java) { receiver.open("BS1:" + qr.substring(4)) }
         assertEquals(json, receiver.open(scanWithPaddedRows(qr)))
         assertThrows(IllegalStateException::class.java) { receiver.open(qr) }
         assertTrue(receiver.isActive())
@@ -49,7 +65,7 @@ class TransferSessionTest {
 
     @Test
     fun readsFullCapacityQrWithMisleadingFinderPatterns() {
-        val qr = encodeQr(ByteArray(1745).also { Random(2L).nextBytes(it) })
+        val qr = encodeQr(ByteArray(1745).also { SecureRandom().nextBytes(it) })
         assertEquals(qr, scanWithPaddedRows(qr, size = 740))
     }
 
@@ -81,36 +97,33 @@ class TransferSessionTest {
         wall -= 1_000
         assertFalse(receiver.isActive())
     }
-
 }
 
 internal object TransferTestSender {
+    private const val KDF_SALT = "BiliScript:credentials:v2:kdf"
+    private const val KDF_ITERATIONS = 600_000
+    private const val QR_AAD = "BiliScript:credentials:v2:qr"
+    private const val NONCE_BYTES = 12
+    private const val GCM_TAG_BITS = 128
+
     fun scan(code: String, json: String) = scanWithPaddedRows(encodeQr(encrypt(code, json)))
 
     fun encrypt(code: String, json: String): ByteArray {
-        val canonical = code.replace("-", "")
-        val bits = canonical.fold(BigInteger.ZERO) { n, c ->
-            n.shiftLeft(5) + BigInteger.valueOf("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toLong())
+        val spec = PBEKeySpec(code.toCharArray(), KDF_SALT.toByteArray(), KDF_ITERATIONS, 128)
+        val key = try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
         }
-        val bytes = bits.shiftRight(4).toByteArray()
-        val params = HpkeParameters.builder()
-            .setKemId(HpkeParameters.KemId.DHKEM_X25519_HKDF_SHA256)
-            .setKdfId(HpkeParameters.KdfId.HKDF_SHA256)
-            .setAeadId(HpkeParameters.AeadId.AES_128_GCM)
-            .setVariant(HpkeParameters.Variant.NO_PREFIX)
-            .build()
-        val key = HpkePublicKey.create(params, Bytes.copyFrom(bytes.copyOfRange(5, 37)), null)
-        val config = HybridConfig2026.get()
-        val sender = KeysetHandle.newBuilder()
-            .setConfiguration(config)
-            .addEntry(KeysetHandle.importKey(key).withRandomId().makePrimary())
-            .build()
-            .getPrimitive(config, HybridEncrypt::class.java)
-        return sender.encrypt(json.encodeToByteArray(), "BiliScript:credentials:v1:$canonical".encodeToByteArray())
+        val nonce = ByteArray(NONCE_BYTES).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, nonce))
+        cipher.updateAAD(QR_AAD.toByteArray())
+        return nonce + cipher.doFinal(json.encodeToByteArray())
     }
 
     fun encodeQr(ciphertext: ByteArray) =
-        "BS1:" + Base64.getUrlEncoder().withoutPadding().encodeToString(ciphertext)
+        "BS2:" + Base64.getUrlEncoder().withoutPadding().encodeToString(ciphertext)
 
     fun scanWithPaddedRows(qr: String, size: Int = 512): String {
         val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M)

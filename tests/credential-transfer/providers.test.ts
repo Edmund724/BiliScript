@@ -1,5 +1,4 @@
-import { CipherSuite, HkdfSha256, Aes128Gcm, DhkemX25519HkdfSha256 } from "../../apps/extension/node_modules/@hpke/core";
-import { base64ToBytes } from "@biliscript/core/shared/bytes";
+import { createDecipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
 import { asrConfig, createSettings, generationConfig, translationConfig } from "../../apps/android/src/core-worker/settings";
@@ -9,25 +8,17 @@ import { receiverFingerprint } from "../../apps/extension/src/credential-transfe
 import { encryptSelected, listTransferRows } from "../../apps/extension/src/credential-transfer/providers.js";
 
 async function receiver() {
-  const suite = new CipherSuite({
-    kem: new DhkemX25519HkdfSha256(),
-    kdf: new HkdfSha256(),
-    aead: new Aes128Gcm()
-  });
-  const recipientKey = await suite.kem.generateKeyPair();
-  const bytes = new Uint8Array(37);
-  bytes[0] = 1;
-  new DataView(bytes.buffer).setUint32(1, Math.floor(Date.now() / 1000) + 600);
-  bytes.set(new Uint8Array(await suite.kem.serializePublicKey(recipientKey.publicKey)), 5);
-  const bits = Array.from(bytes, value => value.toString(2).padStart(8, "0")).join("").padEnd(300, "0");
-  const code = bits.replace(/.{5}/g, chunk => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[parseInt(chunk, 2)]);
-  const info = new TextEncoder().encode("BiliScript:credentials:v1:" + code);
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const code = Array.from(randomBytes(12), byte => alphabet[byte & 31]).join("");
   return {
     code, fingerprint: await receiverFingerprint(code),
-    async open(qr: string) {
-      const bytes = base64ToBytes(qr.slice(4).replaceAll("-", "+").replaceAll("_", "/"));
-      const plaintext = await suite.open({ recipientKey, info, enc: bytes.subarray(0, 32) }, bytes.subarray(32));
-      return new TextDecoder().decode(plaintext);
+    open(qr: string) {
+      const data = Buffer.from(qr.slice(4), "base64url");
+      const key = pbkdf2Sync(code, "BiliScript:credentials:v2:kdf", 600_000, 16, "sha256");
+      const decipher = createDecipheriv("aes-128-gcm", key, data.subarray(0, 12));
+      decipher.setAAD(Buffer.from("BiliScript:credentials:v2:qr"));
+      decipher.setAuthTag(data.subarray(data.length - 16));
+      return Buffer.concat([decipher.update(data.subarray(12, data.length - 16)), decipher.final()]).toString("utf8");
     }
   };
 }

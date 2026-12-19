@@ -1,47 +1,53 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createDecipheriv, pbkdf2Sync } from "node:crypto";
+import { describe, expect, it } from "vitest";
 import { receiverFingerprint, sealTransfer } from "../../apps/extension/src/credential-transfer/protocol.js";
 
-const code = "AFYNXWEABE" + "A".repeat(50);
-const fingerprint = "4CEB-85AD-627A";
-const expiresAt = Date.UTC(2030, 0, 1);
+const code = "ABCDEFGHJKLM";
+const fingerprint = "A658-E242-267F";
+const QR_PREFIX = "BS2:";
+const KDF_SALT = "BiliScript:credentials:v2:kdf";
+const KDF_ITERATIONS = 600_000;
+const QR_AAD = "BiliScript:credentials:v2:qr";
+
+function open(qr: string, password = code) {
+  const data = Buffer.from(qr.slice(QR_PREFIX.length), "base64url");
+  const key = pbkdf2Sync(password.toUpperCase(), KDF_SALT, KDF_ITERATIONS, 16, "sha256");
+  const decipher = createDecipheriv("aes-128-gcm", key, data.subarray(0, 12));
+  decipher.setAAD(Buffer.from(QR_AAD));
+  decipher.setAuthTag(data.subarray(data.length - 16));
+  return Buffer.concat([decipher.update(data.subarray(12, data.length - 16)), decipher.final()]).toString("utf8");
+}
 
 describe("离线凭据迁移", () => {
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(expiresAt - 60_000);
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("按无分隔符大写接收码计算指纹", async () => {
-    await expect(receiverFingerprint("  afynx- weabe\n" + "a".repeat(50))).resolves.toBe(fingerprint);
+  it("按 12 位 Base32 接收码计算慢 KDF 指纹，忽略分隔符与大小写", async () => {
+    await expect(receiverFingerprint(" abcd-efgh jklm ")).resolves.toBe(fingerprint);
   });
 
   it.each([
     ["长度不足", code.slice(1)],
-    ["版本错误", "B" + code.slice(1)],
+    ["长度超出", code + "A"],
     ["非法字符", code.slice(0, -1) + "0"],
-    ["填充位非零", code.slice(0, -1) + "B"]
+    ["旧版长接收码", "AFYNXWEABE" + "A".repeat(50)]
   ])("拒绝%s的接收码", async (_, invalid) => {
     await expect(receiverFingerprint(invalid)).rejects.toThrow("接收码格式错误");
-  });
-
-  it("确认指纹后，生成二维码时重新检查有效期", async () => {
-    const confirmed = await receiverFingerprint(code);
-    vi.setSystemTime(expiresAt);
-    await expect(sealTransfer(code, confirmed, {})).rejects.toThrow("接收码已过期");
   });
 
   it("拒绝用原指纹向另一接收码发送凭据", async () => {
     await expect(sealTransfer(code.slice(0, -1) + "Q", fingerprint, {})).rejects.toThrow("指纹不一致");
   });
 
-  it("拒绝全零公钥且不透传加密库异常", async () => {
-    const invalid = "AFYNXWEA" + "A".repeat(52);
-    await expect(sealTransfer(invalid, await receiverFingerprint(invalid), {}))
-      .rejects.toThrow(/^凭据加密失败，请在手机上生成新接收码后重试。$/);
+  it("用接收码派生的密钥加密，二维码不含明文且每次随机", async () => {
+    const secret = "test-secret";
+    const first = await sealTransfer(code, fingerprint, { entries: [{ apiKey: secret }] });
+    const second = await sealTransfer(code, fingerprint, { entries: [{ apiKey: secret }] });
+    expect(first).toMatch(/^BS2:[A-Za-z0-9_-]+$/);
+    expect(first).not.toContain(secret);
+    expect(second).not.toBe(first);
+    expect(JSON.parse(open(first))).toEqual({ entries: [{ apiKey: secret }] });
+    expect(() => open(first, code.slice(0, -1) + "Q")).toThrow();
+    const tampered = first.split("");
+    tampered[10] = tampered[10] === "A" ? "B" : "A";
+    expect(() => open(tampered.join(""))).toThrow();
   });
 
   it("序列化失败时不透传凭据内容", async () => {
@@ -50,10 +56,10 @@ describe("离线凭据迁移", () => {
   });
 
   it("按 UTF-8 字节数预检容量，允许刚好满码，超出一字节即拒绝", async () => {
-    const limit = "测".repeat(565);
+    const limit = "测".repeat(571) + "aa";
     const text = await sealTransfer(code, fingerprint, limit);
     expect(text).toHaveLength(2331);
-    expect(text).toMatch(/^BS1:[A-Za-z0-9_-]+$/);
+    expect(text).toMatch(/^BS2:[A-Za-z0-9_-]+$/);
     await expect(sealTransfer(code, fingerprint, limit + "a")).rejects.toThrow("请减少选择");
   });
 });

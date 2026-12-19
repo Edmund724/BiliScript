@@ -226,12 +226,6 @@ importers:
       '@biliscript/reader':
         specifier: workspace:*
         version: link:../../packages/reader
-      '@hpke/core':
-        specifier: ^1.10.1
-        version: 1.10.1
-      '@hpke/dhkem-x25519':
-        specifier: ^1.8.1
-        version: 1.8.1
       mediabunny:
         specifier: 1.66.8
         version: 1.66.8
@@ -512,18 +506,6 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
-
-  '@hpke/common@1.13.0':
-    resolution: {integrity: sha512-PqaJR89RWJQmt/WOGuBLrcrtXtEMbWu91XIbxDjKDTDgKvqvhlxOzQ9BAf9a0Q+yqqbTtQ0pK6KUyVi2WMehbA==}
-    engines: {node: '>=16.0.0'}
-
-  '@hpke/core@1.10.1':
-    resolution: {integrity: sha512-VZOk0rHC4vPsbW/fIRz7Q2IviSl0+9dRhP9yi/PmkKVKjj4vZDs1ufkN47twBFLZmiw37YFtTqBrxKAI7dlOrg==}
-    engines: {node: '>=16.0.0'}
-
-  '@hpke/dhkem-x25519@1.8.1':
-    resolution: {integrity: sha512-bAshBoHmVKJY8MQdl09E8dRsfPUfWwniqCOCAOAN6IlUZzpZFI/QG6hAXqIQpu/XNDPSl0tXYBocq4423whXpg==}
-    engines: {node: '>=16.0.0'}
 
   '@iconify/types@2.0.0':
     resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
@@ -1838,16 +1820,6 @@ snapshots:
     optional: true
 
   '@exodus/bytes@1.15.1': {}
-
-  '@hpke/common@1.13.0': {}
-
-  '@hpke/core@1.10.1':
-    dependencies:
-      '@hpke/common': 1.13.0
-
-  '@hpke/dhkem-x25519@1.8.1':
-    dependencies:
-      '@hpke/common': 1.13.0
 
   '@iconify/types@2.0.0': {}
 

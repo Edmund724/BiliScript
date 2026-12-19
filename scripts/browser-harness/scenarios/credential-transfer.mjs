@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
+import { createHash, pbkdf2Sync, randomBytes, randomUUID } from "node:crypto";
 import path from "node:path";
 import {
   CDP, artifactDir, attachPage, createWorkerSession, launchBrowser, log,
@@ -24,16 +24,12 @@ function check(name, ok) {
 }
 
 function receiver() {
-  const { publicKey } = generateKeyPairSync("x25519");
-  const bytes = Buffer.alloc(37);
-  bytes[0] = 1;
-  bytes.writeUInt32BE(Math.floor(Date.now() / 1000) + 600, 1);
-  Buffer.from(publicKey.export({ format: "jwk" }).x, "base64url").copy(bytes, 5);
-  const bits = Array.from(bytes, byte => byte.toString(2).padStart(8, "0")).join("").padEnd(300, "0");
-  const code = bits.replace(/.{5}/g, part => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[parseInt(part, 2)]);
-  const hash = createHash("sha256").update("BiliScript:credentials:v1:" + code).digest("hex");
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const code = Array.from(randomBytes(12), byte => alphabet[byte & 31]).join("");
+  const key = pbkdf2Sync(code, "BiliScript:credentials:v2:kdf", 600_000, 16, "sha256");
+  const hash = createHash("sha256").update("BiliScript:credentials:v2:fingerprint").update(key).digest("hex");
   return {
-    text: code.toLowerCase().match(/.{5}/g).join("-"),
+    text: code,
     fingerprint: hash.slice(0, 12).toUpperCase().match(/.{4}/g).join("-")
   };
 }

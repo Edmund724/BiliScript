@@ -1,56 +1,40 @@
 import { bytesToBase64, concatBytes } from "@biliscript/core/shared/bytes";
-import { Aes128Gcm, CipherSuite, HkdfSha256 } from "@hpke/core";
-import { DhkemX25519HkdfSha256 } from "@hpke/dhkem-x25519";
 
-const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-const INVALID_CODE = "接收码格式错误，请重新输入手机上显示的接收码。";
-const QR_PREFIX = "BS1:";
+const INVALID_CODE = "接收码格式错误，请重新输入手机上的 12 位接收码。";
+const QR_PREFIX = "BS2:";
 const QR_V40_M_BYTE_CAPACITY = 2331;
-const suite = new CipherSuite({
-  kem: new DhkemX25519HkdfSha256(),
-  kdf: new HkdfSha256(),
-  aead: new Aes128Gcm()
-});
+const KDF_ITERATIONS = 600_000;
+const KEY_BYTES = 16;
+const NONCE_BYTES = 12;
+const GCM_TAG_BYTES = 16;
 const encoder = new TextEncoder();
+const KDF_SALT = encoder.encode("BiliScript:credentials:v2:kdf");
+const QR_AAD = encoder.encode("BiliScript:credentials:v2:qr");
+const FINGERPRINT_LABEL = encoder.encode("BiliScript:credentials:v2:fingerprint");
 
-function checkExpiry(expiresAt: number): void {
-  if (Date.now() >= expiresAt) throw new Error("接收码已过期，请在手机上生成新接收码。");
-}
-
-async function parseReceiver(code: string) {
+async function deriveReceiver(code: string) {
   const compact = code.replace(/[\s-]/g, "");
-  if (!/^[A-Za-z2-7]{60}$/.test(compact)) throw new Error(INVALID_CODE);
+  if (!/^[A-Za-z2-7]{12}$/.test(compact)) throw new Error(INVALID_CODE);
   const canonical = compact.toUpperCase();
-  const bytes = new Uint8Array(37);
-  let buffer = 0;
-  let bits = 0;
-  let offset = 0;
-  for (const char of canonical) {
-    buffer = (buffer << 5) | BASE32.indexOf(char);
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes[offset++] = buffer >>> bits;
-      buffer &= (1 << bits) - 1;
-    }
-  }
-  if (buffer !== 0 || bytes[0] !== 1) throw new Error(INVALID_CODE);
-  const expiresAt = new DataView(bytes.buffer).getUint32(1) * 1000;
-  checkExpiry(expiresAt);
-  const info = encoder.encode("BiliScript:credentials:v1:" + canonical);
   try {
-    const digest = new DataView(await crypto.subtle.digest("SHA-256", info));
-    const fingerprint = [0, 2, 4]
-      .map(i => digest.getUint16(i).toString(16).padStart(4, "0"))
-      .join("-").toUpperCase();
-    return { publicKey: bytes.slice(5), info, fingerprint, expiresAt };
+    const password = await crypto.subtle.importKey("raw", encoder.encode(canonical), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({
+      name: "PBKDF2", salt: KDF_SALT, iterations: KDF_ITERATIONS, hash: "SHA-256"
+    }, password, KEY_BYTES * 8);
+    const keyBytes = new Uint8Array(bits);
+    const fingerprintInput = new Uint8Array(concatBytes(FINGERPRINT_LABEL, keyBytes));
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", fingerprintInput));
+    const hex = Array.from(digest.subarray(0, 6), byte => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
+    const fingerprint = hex.slice(0, 4) + "-" + hex.slice(4, 8) + "-" + hex.slice(8, 12);
+    const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt"]);
+    return { key, fingerprint };
   } catch {
     throw new Error("无法计算接收码指纹，请重新打开扩展页面后重试。");
   }
 }
 
 export async function receiverFingerprint(code: string): Promise<string> {
-  return (await parseReceiver(code)).fingerprint;
+  return (await deriveReceiver(code)).fingerprint;
 }
 
 function encodePayload(payload: unknown) {
@@ -64,24 +48,25 @@ function encodePayload(payload: unknown) {
 }
 
 export async function sealTransfer(code: string, confirmedFingerprint: string, payload: unknown): Promise<string> {
-  const receiver = await parseReceiver(code);
+  const receiver = await deriveReceiver(code);
   if (receiver.fingerprint !== confirmedFingerprint) {
     throw new Error("接收码指纹不一致，请重新核对手机上的指纹。");
   }
   const plaintext = encodePayload(payload);
-  const sealedSize = suite.kem.encSize + plaintext.byteLength + suite.aead.tagSize;
+  const sealedSize = NONCE_BYTES + plaintext.byteLength + GCM_TAG_BYTES;
   if (QR_PREFIX.length + Math.ceil(sealedSize * 4 / 3) > QR_V40_M_BYTE_CAPACITY) {
     throw new Error("所选凭据超过单个二维码的容量，请减少选择后分批迁移。");
   }
   let text: string;
   try {
-    const recipientPublicKey = await suite.kem.deserializePublicKey(receiver.publicKey);
-    const { enc, ct } = await suite.seal({ recipientPublicKey, info: receiver.info }, plaintext);
-    const data = bytesToBase64(concatBytes(new Uint8Array(enc), new Uint8Array(ct)));
+    const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
+    const ciphertext = new Uint8Array(await crypto.subtle.encrypt({
+      name: "AES-GCM", iv: nonce, additionalData: QR_AAD, tagLength: GCM_TAG_BYTES * 8
+    }, receiver.key, plaintext));
+    const data = bytesToBase64(concatBytes(nonce, ciphertext));
     text = QR_PREFIX + data.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
   } catch {
-    throw new Error("凭据加密失败，请在手机上生成新接收码后重试。");
+    throw new Error("凭据加密失败，请重试。");
   }
-  checkExpiry(receiver.expiresAt);
   return text;
 }
