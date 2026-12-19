@@ -249,7 +249,6 @@ internal data class ChatQuoteAttachment(
 
         fun fromSubtitleQuote(draft: SubtitleQuoteDraft): ChatQuoteAttachment = ChatQuoteAttachment(
             text = draft.text,
-            secondaryText = draft.secondaryText.takeIf { it.isNotBlank() },
             startSec = draft.startSec,
             endSec = draft.endSec,
             sourceLabel = "引用字幕 · ${draft.timeRangeLabel}",

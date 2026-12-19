@@ -411,7 +411,10 @@ it("统一配置保存在 local:androidConfig，校验外观、字体缩放、�
       readerTheme: "bilibili",
       readerPalette: "unknown",
       readerFontSizeScale: 40,
-      downloadFormat: "txt-bilingual"
+      downloadFormat: "txt-bilingual",
+      bilingualSubtitles: true,
+      bilingualDisplayOrder: "translation-first",
+      readerBilingualTargetLang: "ja"
     }
   }));
 
@@ -420,6 +423,13 @@ it("统一配置保存在 local:androidConfig，校验外观、字体缩放、�
   expect(normalized.readerPalette).toBe("flyme");
   expect(normalized.readerFontSizeScale).toBe(70);
   expect(normalized.defaultSubtitleExportFormat).toBe("txt");
+  expect(normalized.readerBilingualTargetLang).toBe("ja");
+  expect(normalized).not.toHaveProperty("bilingualSubtitles");
+  expect(normalized).not.toHaveProperty("bilingualDisplayOrder");
+  const exported = JSON.parse(await settings.exportSettings()).settings;
+  expect(exported.readerBilingualTargetLang).toBe("ja");
+  expect(exported).not.toHaveProperty("bilingualSubtitles");
+  expect(exported).not.toHaveProperty("bilingualDisplayOrder");
 });
 
 it("旧技能仅随备份合并和导出，不进入手机设置", async () => {

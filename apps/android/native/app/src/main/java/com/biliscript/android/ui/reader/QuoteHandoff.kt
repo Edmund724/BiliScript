@@ -5,14 +5,12 @@ import androidx.compose.runtime.Immutable
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
-import org.json.JSONObject
 import kotlin.math.floor
 
 @Immutable
 internal data class SubtitleQuoteDraft(
     val clipKey: String,
     val text: String,
-    val secondaryText: String = "",
     val startSec: Double,
     val endSec: Double,
     val cueIndices: List<Int> = emptyList()
@@ -23,34 +21,12 @@ internal data class SubtitleQuoteDraft(
             val end = formatTimestampSeconds(endSec)
             return if (endSec > startSec + 0.5 && end != start) "$start - $end" else start
         }
-
-    fun toPromptPrefix(): String {
-        val lines = buildList {
-            val primaryLines = text.trim().lines().filter { it.isNotBlank() }
-            if (primaryLines.isNotEmpty()) {
-                add("> [$timeRangeLabel] ${primaryLines.first()}")
-                primaryLines.drop(1).forEach { add("> $it") }
-            }
-            val secLines = secondaryText.trim().lines().filter { it.isNotBlank() }
-            secLines.forEach { add("> $it") }
-        }
-        return if (lines.isEmpty()) "" else "${lines.joinToString("\n")}\n\n"
-    }
-
-    fun toChatMessageQuoteJson(): JSONObject = JSONObject()
-        .put("text", text)
-        .put("startSec", startSec)
-        .put("endSec", endSec)
-        .apply {
-            if (secondaryText.isNotBlank()) put("secondaryText", secondaryText)
-        }
 }
 
 internal fun buildSubtitleQuoteDraft(
     clipKey: String,
     selectedIndices: Collection<Int>,
-    cues: List<SubtitleCue>,
-    secondaryLines: List<String>
+    cues: List<SubtitleCue>
 ): SubtitleQuoteDraft? {
     val sorted = selectedIndices
         .asSequence()
@@ -65,15 +41,11 @@ internal fun buildSubtitleQuoteDraft(
         .filter { it.isNotEmpty() }
         .joinToString("\n")
     if (primaryText.isEmpty()) return null
-    val secondaryText = sorted.mapNotNull { secondaryLines.getOrNull(it) }
-        .filter { it.isNotEmpty() }
-        .joinToString("\n")
     val startSec = selectedCues.minOf { it.from }.coerceAtLeast(0.0)
     val endSec = selectedCues.maxOf { maxOf(it.to, it.from) }.coerceAtLeast(startSec)
     return SubtitleQuoteDraft(
         clipKey = clipKey,
         text = primaryText,
-        secondaryText = secondaryText,
         startSec = startSec,
         endSec = endSec,
         cueIndices = sorted

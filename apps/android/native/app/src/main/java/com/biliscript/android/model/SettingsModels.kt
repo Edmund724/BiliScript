@@ -77,8 +77,6 @@ internal data class MobileSettings(
     val readerTheme: ReaderThemeMode = ReaderThemeMode.SYSTEM,
     val readerPalette: ReaderPalette = ReaderPalette.FLYME,
     val readerFontSizeScale: Int = ReaderFontScale.DEFAULT,
-    val bilingualDisplayOrder: String = "original-first",
-    val bilingualSubtitles: Boolean = false,
     // AI & Overview
     val defaultModel: String = "",
     val defaultAiModel: String = "",
@@ -118,8 +116,6 @@ internal data class MobileSettings(
         putIfChanged("readerTheme", readerTheme, previous?.readerTheme) { it.wireValue }
         putIfChanged("readerPalette", readerPalette, previous?.readerPalette) { it.wireValue }
         putIfChanged("readerFontSizeScale", readerFontSizeScale, previous?.readerFontSizeScale)
-        putIfChanged("bilingualDisplayOrder", bilingualDisplayOrder, previous?.bilingualDisplayOrder)
-        putIfChanged("bilingualSubtitles", bilingualSubtitles, previous?.bilingualSubtitles)
         putIfChanged("defaultModel", defaultModel, previous?.defaultModel)
         putIfChanged("defaultAiModel", defaultAiModel, previous?.defaultAiModel)
         putIfChanged("aiThinkingLevel", aiThinkingLevel, previous?.aiThinkingLevel)
@@ -172,12 +168,6 @@ internal data class MobileSettings(
                 readerPalette = ReaderPalette.fromWire(json.optNullableString("readerPalette")),
                 readerFontSizeScale = json.optIntOrDefault("readerFontSizeScale", defaults.readerFontSizeScale)
                     .coerceIn(ReaderFontScale.range),
-                bilingualDisplayOrder = if (json.optNullableString("bilingualDisplayOrder") == "translation-first") {
-                    "translation-first"
-                } else {
-                    "original-first"
-                },
-                bilingualSubtitles = json.optBooleanOrDefault("bilingualSubtitles", defaults.bilingualSubtitles),
                 defaultModel = json.optStringOrDefault("defaultModel", defaults.defaultModel),
                 defaultAiModel = json.optStringOrDefault("defaultAiModel", defaults.defaultAiModel),
                 aiThinkingLevel = json.optNullableString("aiThinkingLevel")

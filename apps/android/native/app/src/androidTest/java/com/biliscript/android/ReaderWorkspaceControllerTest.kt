@@ -145,9 +145,9 @@ class ReaderWorkspaceControllerTest {
     }
 
     @Test
-    fun targetLanguageTranslatesOnlyAfterEnablingBilingual(): Unit = runBlocking {
+    fun targetLanguageTranslatesOnDemandAndReusesCompletedTranslation(): Unit = runBlocking {
         val server = PublicVideoServer()
-        val database = "workspace-ctrl-bilingual-${UUID.randomUUID()}.db"
+        val database = "workspace-ctrl-translation-${UUID.randomUUID()}.db"
         val storage = NativeStorage(context, database)
         val host = ReaderHost(context, storage = storage, http = NativeHttp(server.client))
         val store = ReaderStore(context, host, UiBootstrapPrefs(context))
@@ -168,19 +168,17 @@ class ReaderWorkspaceControllerTest {
                 store.settingsLoaded.first { it }
             }
 
-            // Bilingual is OFF -> changing target language persists setting without translating
             controller.selectTargetLanguage("ja")
             withTimeout(10_000L) {
                 controller.state.first { it.settings.readerBilingualTargetLang == "ja" }
             }
-            assertFalse(controller.state.value.effectiveBilingualEnabled)
+            assertFalse(controller.state.value.showTranslatedSubtitles)
             assertEquals(0, server.translationReads.get())
 
-            // Turning bilingual ON translates into ja
-            controller.toggleBilingual()
+            controller.toggleSubtitleTranslation()
             val translated = withTimeout(15_000L) {
                 controller.state.first {
-                    it.effectiveBilingualEnabled &&
+                    it.showTranslatedSubtitles &&
                         it.activeTranslationTask == null &&
                         it.effectiveSecondary.isNotEmpty()
                 }
@@ -188,9 +186,15 @@ class ReaderWorkspaceControllerTest {
             assertEquals("公開字幕", translated.effectiveSecondary.first().content)
             assertEquals(1, server.translationReads.get())
 
-            controller.toggleBilingual()
+            controller.toggleSubtitleTranslation()
             withTimeout(10_000L) {
-                controller.state.first { !it.effectiveBilingualEnabled && !it.settings.bilingualSubtitles }
+                controller.state.first { !it.showTranslatedSubtitles }
+            }
+            assertEquals(1, server.translationReads.get())
+
+            controller.toggleSubtitleTranslation()
+            withTimeout(10_000L) {
+                controller.state.first { it.showTranslatedSubtitles }
             }
             assertEquals(1, server.translationReads.get())
 
@@ -198,6 +202,7 @@ class ReaderWorkspaceControllerTest {
             val switched = withTimeout(10_000L) {
                 controller.state.first { it.matchedSnapshot?.clip?.selectedSubtitleId == "12" && !it.subtitleLoading }
             }
+            assertFalse(switched.showTranslatedSubtitles)
             assertEquals("Public captions", switched.effectiveSubtitles.single().content)
             assertTrue(switched.effectiveSecondary.isEmpty())
             assertEquals(1, server.translationReads.get())

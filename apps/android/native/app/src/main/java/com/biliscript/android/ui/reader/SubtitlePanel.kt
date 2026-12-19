@@ -90,7 +90,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,7 +97,6 @@ import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.VideoOpening
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.ui.chat.ChatFloatingMenu
-import com.biliscript.android.export.QuoteCardLine
 import com.biliscript.android.export.QuoteCardRenderer
 import com.biliscript.android.export.QuoteCardSpec
 import com.biliscript.android.export.SubtitleExportFormat
@@ -206,7 +204,6 @@ private fun toggleSubtitleHighlights(
     existing: List<HighlightItem>,
     selectedIndices: List<Int>,
     cues: List<SubtitleCue>,
-    secondaryLines: List<String>,
     matchedByIndex: Map<Int, HighlightItem>,
     nowMillis: Long = System.currentTimeMillis()
 ): Pair<List<HighlightItem>, Boolean> {
@@ -220,10 +217,8 @@ private fun toggleSubtitleHighlights(
         sorted.forEachIndexed { offset, idx ->
             if (matchedByIndex[idx] != null) return@forEachIndexed
             val cue = cues[idx]
-            val primary = cue.content.trim()
-            if (primary.isEmpty()) return@forEachIndexed
-            val secondary = secondaryLines.getOrNull(idx).orEmpty()
-            val text = if (secondary.isNotEmpty()) "$primary\n$secondary" else primary
+            val text = cue.content.trim()
+            if (text.isEmpty()) return@forEachIndexed
             add(
                 HighlightItem(
                     id = "sub-${nowMillis}-${idx}-${offset}",
@@ -285,8 +280,7 @@ internal fun SubtitlePanel(
     modifier: Modifier = Modifier,
     secondaryLang: String? = null,
     videoOpening: VideoOpening = VideoOpening(),
-    bilingualEnabled: Boolean = false,
-    bilingualDisplayOrder: String = "original-first",
+    showTranslatedSubtitles: Boolean = false,
     targetLanguage: String = "zh",
     defaultExportFormat: String = "srt",
     includeDateInFilename: Boolean = true,
@@ -301,7 +295,7 @@ internal fun SubtitlePanel(
     activeTranslationTask: ActiveTaskItem? = null,
     translationError: String? = null,
     highlights: List<HighlightItem> = emptyList(),
-    onToggleBilingual: () -> Unit = {},
+    onToggleTranslation: () -> Unit = {},
     onSelectTargetLanguage: (String) -> Unit = {},
     onStartAsr: () -> Unit = {},
     onRetryAsr: () -> Unit = onStartAsr,
@@ -322,34 +316,30 @@ internal fun SubtitlePanel(
         resolveEffectiveTargetLanguage(clip.selectedSubtitleLang, targetLanguage)
     }
     val translatedCount = remember(secondaryCues) { secondaryCues.count { it.content.isNotBlank() } }
-    val hasSecondary = translatedCount > 0
-    val showBilingual = remember(bilingualEnabled, hasSecondary, activeTranslationTask) {
-        (bilingualEnabled || activeTranslationTask != null) && hasSecondary
-    }
+    val showingTranslation = showTranslatedSubtitles && activeTranslationTask == null && translatedCount > 0
     val previewCues = remember(cues, activeAsrTask, asrPreview) {
         if (cues.isEmpty() && activeAsrTask != null) asrPreview?.flattenedCues.orEmpty() else emptyList()
     }
     val isStreamingPreview = cues.isEmpty() && previewCues.isNotEmpty()
-    val displayCues = if (cues.isNotEmpty()) cues else previewCues
-
-    val primaryCueTextStyle = MaterialTheme.typography.bodyMedium
-    val secondaryCueTextStyle = MaterialTheme.typography.bodySmall
+    val currentCues = if (showingTranslation) secondaryCues else cues
+    val displayCues = currentCues.ifEmpty { previewCues }
+    val currentLanguage = if (showingTranslation) secondaryLang ?: effectiveTargetLang else clip.selectedSubtitleLang
 
     var selectedIndices by rememberSaveable(
-        clip.clipKey, clip.selectedSubtitleId,
+        clip.clipKey, clip.selectedSubtitleId, showingTranslation,
         stateSaver = Saver<Set<Int>, IntArray>(save = { it.toIntArray() }, restore = { it.toSet() })
     ) { mutableStateOf(emptySet()) }
-    var selectionAnchor by rememberSaveable(clip.clipKey, clip.selectedSubtitleId) { mutableStateOf<Int?>(null) }
-    var multiSelectMode by rememberSaveable(clip.clipKey, clip.selectedSubtitleId) { mutableStateOf(false) }
+    var selectionAnchor by rememberSaveable(clip.clipKey, clip.selectedSubtitleId, showingTranslation) { mutableStateOf<Int?>(null) }
+    var multiSelectMode by rememberSaveable(clip.clipKey, clip.selectedSubtitleId, showingTranslation) { mutableStateOf(false) }
     var actionNotice by remember(clip.clipKey) { mutableStateOf<String?>(null) }
 
     var showTrackPicker by remember { mutableStateOf(false) }
     var showTargetLangPicker by remember { mutableStateOf(false) }
     var showOptionsMenu by remember { mutableStateOf(false) }
-    var deliver by remember(clip.clipKey, cues) { mutableStateOf<VideoOpening?>(null) }
+    var deliver by remember(clip.clipKey, currentCues) { mutableStateOf<VideoOpening?>(null) }
     deliver?.let { requested ->
         SummaryDelivery(
-            clip = clip.copy(subtitleBody = cues),
+            clip = clip.copy(subtitleBody = currentCues, selectedSubtitleLang = currentLanguage),
             opening = requested,
             isCurrent = { deliver == requested },
             onCancel = { deliver = null },
@@ -361,9 +351,9 @@ internal fun SubtitlePanel(
     var quoteCardStartSec by remember { mutableStateOf<Double?>(null) }
 
     // Prune out-of-bounds selection indices when cues reload.
-    LaunchedEffect(cues.size) {
-        if (selectedIndices.any { it !in cues.indices }) {
-            selectedIndices = selectedIndices.filter { it in cues.indices }.toSet()
+    LaunchedEffect(currentCues.size) {
+        if (selectedIndices.any { it !in currentCues.indices }) {
+            selectedIndices = selectedIndices.filter { it in currentCues.indices }.toSet()
             if (selectedIndices.isEmpty()) {
                 selectionAnchor = null
                 multiSelectMode = false
@@ -372,31 +362,16 @@ internal fun SubtitlePanel(
     }
 
     val trimmedQuery = searchQuery.trim()
-    val secondaryLines = remember(cues, secondaryCues, showBilingual) {
-        if (showBilingual) SubtitleExporter.alignSecondaryLines(cues, secondaryCues) else emptyList()
+    val highlighted = remember(currentCues, highlights) { indexSubtitleHighlights(highlights, currentCues) }
+    val matchIndices = remember(displayCues, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) emptyList()
+        else displayCues.indices.filter { displayCues[it].content.contains(trimmedQuery, ignoreCase = true) }
     }
-    val highlighted = remember(cues, highlights) { indexSubtitleHighlights(highlights, cues) }
-    val matchIndices = remember(displayCues, secondaryLines, trimmedQuery) {
-        if (trimmedQuery.isEmpty()) {
-            emptyList()
-        } else {
-            buildList {
-                displayCues.forEachIndexed { index, cue ->
-                    val secondary = secondaryLines.getOrNull(index).orEmpty()
-                    if (cue.content.contains(trimmedQuery, ignoreCase = true) ||
-                        secondary.contains(trimmedQuery, ignoreCase = true)
-                    ) {
-                        add(index)
-                    }
-                }
-            }
-        }
-    }
-    var activeMatchCursor by rememberSaveable(clip.clipKey, clip.selectedSubtitleId, trimmedQuery) { mutableIntStateOf(0) }
+    var activeMatchCursor by rememberSaveable(clip.clipKey, clip.selectedSubtitleId, showingTranslation, trimmedQuery) { mutableIntStateOf(0) }
     val safeMatchCursor = if (matchIndices.isEmpty()) 0 else activeMatchCursor.coerceIn(0, matchIndices.lastIndex)
     val activeMatchCueIndex = matchIndices.getOrNull(safeMatchCursor)
 
-    var located by rememberSaveable(clip.clipKey, clip.selectedSubtitleId, trimmedQuery) { mutableStateOf(false) }
+    var located by rememberSaveable(clip.clipKey, clip.selectedSubtitleId, showingTranslation, trimmedQuery) { mutableStateOf(false) }
     LaunchedEffect(trimmedQuery, matchIndices) {
         if (located || trimmedQuery.isEmpty()) return@LaunchedEffect
         val firstTarget = matchIndices.firstOrNull() ?: return@LaunchedEffect
@@ -442,7 +417,7 @@ internal fun SubtitlePanel(
 
     if (showTargetLangPicker) {
         SingleChoicePickerDialog(
-            title = "双语翻译目标语言",
+            title = "字幕翻译目标语言",
             options = TARGET_LANG_OPTIONS,
             selected = effectiveTargetLang,
             onSelect = { lang ->
@@ -454,15 +429,12 @@ internal fun SubtitlePanel(
         )
     }
 
-    if (showExportDialog && cues.isNotEmpty()) {
+    if (showExportDialog && currentCues.isNotEmpty()) {
         SubtitleExportDialog(
             clip = clip,
-            cues = cues,
-            secondaryCues = secondaryCues,
-            secondaryLang = secondaryLang ?: effectiveTargetLang,
-            bilingualDisplayOrder = bilingualDisplayOrder,
+            cues = currentCues,
+            language = currentLanguage,
             defaultFormat = SubtitleExportFormat.fromWire(defaultExportFormat),
-            defaultBilingual = showBilingual && hasSecondary,
             includeDateInFilename = includeDateInFilename,
             onDismiss = { showExportDialog = false },
             onExportMessage = { msg -> actionNotice = msg }
@@ -516,9 +488,9 @@ internal fun SubtitlePanel(
                     }
                     busyTranslating -> {
                         val label = if (translatedCount > 0 && cues.isNotEmpty()) {
-                            "双语翻译中 · $translatedCount/${cues.size}"
+                            "字幕翻译中 · $translatedCount/${cues.size}"
                         } else {
-                            activeTranslationTask?.progress?.ifBlank { "正在翻译双语字幕..." } ?: "正在翻译双语字幕..."
+                            activeTranslationTask?.progress?.ifBlank { "正在翻译字幕..." } ?: "正在翻译字幕..."
                         }
                         label to BiliStatusTone.ACCENT
                     }
@@ -529,9 +501,9 @@ internal fun SubtitlePanel(
                     loginRequired -> formatNoSubtitleReason("bili-login-required") to BiliStatusTone.WARN
                     cues.isNotEmpty() -> {
                         val countText = if (trimmedQuery.isNotEmpty()) {
-                            "${matchIndices.size}/${cues.size} 条匹配"
-                        } else if (showBilingual) {
-                            "双语就绪 · ${cues.size} 条"
+                            "${matchIndices.size}/${currentCues.size} 条匹配"
+                        } else if (showingTranslation) {
+                            "译文就绪 · ${currentCues.size} 条"
                         } else {
                             "字幕就绪 · ${cues.size} 条"
                         }
@@ -667,7 +639,6 @@ internal fun SubtitlePanel(
                 }
             }
 
-            // Single-row compact search + icon toolbar (bilingual, export, overflow options)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -752,21 +723,25 @@ internal fun SubtitlePanel(
                         )
                     }
                 } else if (cues.isNotEmpty() || clip.subtitleTracks.isNotEmpty()) {
-                    val bilingualActive = showBilingual || busyTranslating
+                    val translationActive = showingTranslation || busyTranslating
                     BiliTouchIconButton(
                         onClick = {
                             if (busyTranslating) {
                                 activeTranslationTask?.let { onCancelTask(it.requestId) }
                             } else {
-                                onToggleBilingual()
+                                onToggleTranslation()
                             }
                         },
-                        contentDescription = if (busyTranslating) "停止翻译" else "双语字幕",
+                        contentDescription = when {
+                            busyTranslating -> "停止翻译"
+                            showingTranslation -> "显示原文"
+                            else -> "翻译字幕"
+                        },
                         enabled = busyTranslating || (cues.isNotEmpty() && !toolbarLocked),
                         busy = busyTranslating,
-                        active = bilingualActive,
-                        tint = if (bilingualActive) colors.tintedAccentText else colors.textSecondary,
-                        modifier = Modifier.testTag("subtitle_bilingual_toggle")
+                        active = translationActive,
+                        tint = if (translationActive) colors.tintedAccentText else colors.textSecondary,
+                        modifier = Modifier.testTag("subtitle_translation_toggle")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Translate,
@@ -995,15 +970,11 @@ internal fun SubtitlePanel(
                         SubtitleCueRow(
                             index = index,
                             cue = cue,
-                            secondary = secondaryLines.getOrNull(index).orEmpty(),
-                            translationFirst = bilingualDisplayOrder == "translation-first",
                             isStreamingPreview = isStreamingPreview,
                             isHighlighted = index in highlighted,
                             isSelected = !isStreamingPreview && index in selectedIndices,
                             isActiveSearchMatch = activeMatchCueIndex == index,
                             trimmedQuery = trimmedQuery,
-                            primaryCueTextStyle = primaryCueTextStyle,
-                            secondaryCueTextStyle = secondaryCueTextStyle,
                             onJumpToBilibili = onJumpToBilibili,
                             onSelect = {
                                 val (nextSel, nextAnchor, nextMulti) = applyNextSelectionStep(
@@ -1040,8 +1011,7 @@ internal fun SubtitlePanel(
                             existing = highlights,
                             matchedByIndex = highlighted,
                             selectedIndices = sortedSelection,
-                            cues = cues,
-                            secondaryLines = secondaryLines
+                            cues = currentCues
                         )
                         onSaveHighlights(updated)
                         actionNotice = if (added) "已高亮并同步至笔记摘录" else "已取消选中字幕高亮"
@@ -1050,8 +1020,7 @@ internal fun SubtitlePanel(
                         val draft = buildSubtitleQuoteDraft(
                             clipKey = clip.clipKey,
                             selectedIndices = sortedSelection,
-                            cues = cues,
-                            secondaryLines = secondaryLines
+                            cues = currentCues
                         )
                         if (draft != null) {
                             clearSelection()
@@ -1061,16 +1030,14 @@ internal fun SubtitlePanel(
                     onCopySubtitle = {
                         val text = buildSelectedSubtitleCopyText(
                             sortedIndices = sortedSelection,
-                            cues = cues,
-                            secondaryLines = secondaryLines,
-                            bilingualDisplayOrder = bilingualDisplayOrder
+                            cues = currentCues
                         )
                         if (text.isNotBlank()) {
                             copyAndNotify("BiliScript 字幕", text, "已复制 ${sortedSelection.size} 条字幕")
                         }
                     },
                     onCopyTimestampUrl = {
-                        val firstCue = sortedSelection.firstOrNull()?.let { cues.getOrNull(it) }
+                        val firstCue = sortedSelection.firstOrNull()?.let { currentCues.getOrNull(it) }
                         if (firstCue != null) {
                             val url = buildTimestampedBilibiliUrl(clip, firstCue.from)
                             copyAndNotify("BiliScript 时间戳链接", url, "已复制带时间戳 B 站链接")
@@ -1078,13 +1045,11 @@ internal fun SubtitlePanel(
                     },
                     onOpenQuoteCard = {
                         val lines = sortedSelection.mapNotNull { idx ->
-                            val cue = cues.getOrNull(idx) ?: return@mapNotNull null
-                            val sec = secondaryLines.getOrNull(idx).orEmpty()
-                            QuoteCardLine(primary = cue.content.trim(), secondary = sec)
+                            currentCues.getOrNull(idx)?.content?.trim()?.takeIf { it.isNotEmpty() }
                         }
                         if (lines.isNotEmpty()) {
-                            val firstSec = sortedSelection.first().let { cues[it].from }
-                            val lastCue = sortedSelection.last().let { cues[it] }
+                            val firstSec = sortedSelection.first().let { currentCues[it].from }
+                            val lastCue = sortedSelection.last().let { currentCues[it] }
                             val endSec = maxOf(lastCue.to, lastCue.from)
                             val startLabel = formatTimestampSeconds(firstSec)
                             val endLabel = formatTimestampSeconds(endSec)
@@ -1099,7 +1064,6 @@ internal fun SubtitlePanel(
                                 author = clip.author,
                                 timestampLabel = label,
                                 lines = lines,
-                                bilingualDisplayOrder = bilingualDisplayOrder,
                                 palette = palette,
                                 isDark = isDark
                             )
@@ -1124,24 +1088,17 @@ private val subtitleRowShape = RoundedCornerShape(14.dp)
 private fun SubtitleCueRow(
     index: Int,
     cue: SubtitleCue,
-    secondary: String,
-    translationFirst: Boolean,
     isStreamingPreview: Boolean,
     isHighlighted: Boolean,
     isSelected: Boolean,
     isActiveSearchMatch: Boolean,
     trimmedQuery: String,
-    primaryCueTextStyle: TextStyle,
-    secondaryCueTextStyle: TextStyle,
     onJumpToBilibili: (Double) -> Unit,
     onSelect: () -> Unit,
     onLongPress: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val haptic = LocalHapticFeedback.current
-    val secondaryOnTop = secondary.isNotEmpty() && translationFirst
-    val topRaw = if (secondaryOnTop) secondary else cue.content
-    val bottomRaw = if (secondaryOnTop) cue.content else secondary
     val rowBg = when {
         isSelected -> colors.accentSoft
         isActiveSearchMatch -> colors.surface2
@@ -1211,31 +1168,18 @@ private fun SubtitleCueRow(
                     .semantics {
                         this.selected = isSelected
                     }
-                    .testTag("subtitle_cue_body_$index"),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+                    .testTag("subtitle_cue_body_$index")
             ) {
                 Text(
                     text = highlightQueryMatches(
-                        text = topRaw,
+                        text = cue.content,
                         query = trimmedQuery,
                         highlightBg = colors.accentSoft,
                         highlightFg = colors.accent
                     ),
-                    style = primaryCueTextStyle,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = if (isStreamingPreview) colors.textSecondary else colors.textPrimary
                 )
-                if (bottomRaw.isNotBlank()) {
-                    Text(
-                        text = highlightQueryMatches(
-                            text = bottomRaw,
-                            query = trimmedQuery,
-                            highlightBg = colors.accentSoft,
-                            highlightFg = colors.accent
-                        ),
-                        style = secondaryCueTextStyle,
-                        color = colors.textSecondary
-                    )
-                }
             }
         }
     }
@@ -1243,23 +1187,10 @@ private fun SubtitleCueRow(
 
 private fun buildSelectedSubtitleCopyText(
     sortedIndices: List<Int>,
-    cues: List<SubtitleCue>,
-    secondaryLines: List<String>,
-    bilingualDisplayOrder: String
-): String {
-    val translationFirst = bilingualDisplayOrder == "translation-first"
-    return sortedIndices.mapNotNull { idx ->
-        val cue = cues.getOrNull(idx) ?: return@mapNotNull null
-        val primary = cue.content.trim()
-        if (primary.isEmpty()) return@mapNotNull null
-        val secondary = secondaryLines.getOrNull(idx).orEmpty()
-        when {
-            secondary.isEmpty() -> primary
-            translationFirst -> "$secondary\n$primary"
-            else -> "$primary\n$secondary"
-        }
-    }.joinToString("\n")
-}
+    cues: List<SubtitleCue>
+): String = sortedIndices.mapNotNull { index ->
+    cues.getOrNull(index)?.content?.trim()?.takeIf { it.isNotEmpty() }
+}.joinToString("\n")
 
 @Composable
 private fun highlightQueryMatches(
@@ -1540,11 +1471,8 @@ private fun SingleChoicePickerDialog(
 private fun SubtitleExportDialog(
     clip: VideoClip,
     cues: List<SubtitleCue>,
-    secondaryCues: List<SubtitleCue>,
-    secondaryLang: String?,
-    bilingualDisplayOrder: String,
+    language: String?,
     defaultFormat: SubtitleExportFormat,
-    defaultBilingual: Boolean,
     includeDateInFilename: Boolean,
     onDismiss: () -> Unit,
     onExportMessage: (String) -> Unit
@@ -1552,31 +1480,16 @@ private fun SubtitleExportDialog(
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val hasSecondary = remember(secondaryCues) { secondaryCues.any { it.content.isNotBlank() } }
-
     var selectedFormat by remember { mutableStateOf(defaultFormat) }
-    var bilingualMode by remember { mutableStateOf(defaultBilingual && hasSecondary) }
     var busy by remember { mutableStateOf(false) }
     var dialogNotice by remember { mutableStateOf<String?>(null) }
 
-    val payload = remember(
-        clip,
-        cues,
-        secondaryCues,
-        selectedFormat,
-        bilingualMode,
-        bilingualDisplayOrder,
-        secondaryLang,
-        includeDateInFilename
-    ) {
+    val payload = remember(clip, cues, language, selectedFormat, includeDateInFilename) {
         SubtitleExporter.buildExportPayload(
             clip = clip,
             cues = cues,
-            secondaryCues = secondaryCues,
             format = selectedFormat,
-            bilingualRequested = bilingualMode,
-            bilingualDisplayOrder = bilingualDisplayOrder,
-            secondaryLang = secondaryLang,
+            language = language,
             includeDateInFilename = includeDateInFilename
         )
     }
@@ -1633,20 +1546,6 @@ private fun SubtitleExportDialog(
                     backdropColor = colors.elevated,
                     modifier = Modifier.testTag("subtitle_export_format_segment")
                 )
-
-                if (hasSecondary) {
-                    BiliSegmentedControl(
-                        options = listOf(
-                            BiliSegmentOption(false, "单语原文"),
-                            BiliSegmentOption(true, "双语对照")
-                        ),
-                        selected = bilingualMode,
-                        onSelect = { bilingualMode = it },
-                        enabled = !busy,
-                        backdropColor = colors.elevated,
-                        modifier = Modifier.testTag("subtitle_export_mode_segment")
-                    )
-                }
 
                 if (payload != null) {
                     Text(

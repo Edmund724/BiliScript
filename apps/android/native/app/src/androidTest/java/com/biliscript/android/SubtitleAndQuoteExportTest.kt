@@ -36,7 +36,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.export.QUOTE_CARD_EXPORT_WIDTH_PX
-import com.biliscript.android.export.QuoteCardLine
 import com.biliscript.android.export.QuoteCardRenderer
 import com.biliscript.android.export.QuoteCardSpec
 import com.biliscript.android.export.SubtitleExportFormat
@@ -112,7 +111,7 @@ class SubtitleAndQuoteExportTest {
         cid = 202L,
         pageIndex = pageIndex,
         totalPages = 3,
-        title = "深入浅出：Compose / 双语字幕流",
+        title = "深入浅出：Compose / 字幕阅读",
         author = "工程频道",
         url = "https://www.bilibili.com/video/BV1test00001?p=$pageIndex",
         uploadDate = uploadDate,
@@ -127,21 +126,14 @@ class SubtitleAndQuoteExportTest {
     )
 
     private fun sampleCues(): List<SubtitleCue> = listOf(
-        SubtitleCue(from = 0.0, to = 4.5, content = "欢迎回到双语字幕阅读流"),
+        SubtitleCue(from = 0.0, to = 4.5, content = "欢迎回到字幕阅读"),
         SubtitleCue(from = 12.25, to = 17.8, content = "先拆解单手触控热区设计"),
         SubtitleCue(from = 65.5, to = 71.0, content = "再演示关键词高亮与定位"),
-        SubtitleCue(from = 125.0, to = 132.4, content = "最后导出金句卡与双语文件")
-    )
-
-    private fun sampleSecondaryCues(): List<SubtitleCue> = listOf(
-        SubtitleCue(from = 0.0, to = 4.5, content = "Welcome back to the bilingual subtitle stream"),
-        SubtitleCue(from = 12.25, to = 17.8, content = "First break down one-hand touch targets"),
-        SubtitleCue(from = 65.5, to = 71.0, content = "Then demonstrate keyword highlighting and navigation"),
-        SubtitleCue(from = 125.0, to = 132.4, content = "Finally export quote cards and bilingual files")
+        SubtitleCue(from = 125.0, to = 132.4, content = "最后导出金句卡与字幕文件")
     )
 
     @Test
-    fun subtitleExporterFormatsSrtVttTxtMonoAndBilingualOrders() {
+    fun subtitleExporterFormatsSrtVttTxtAndUsesExportedLanguage() {
         val clip = sampleClip()
         val main = listOf(
             SubtitleCue(from = 1.234, to = 5.678, content = "第一句字幕"),
@@ -152,74 +144,32 @@ class SubtitleAndQuoteExportTest {
             SubtitleCue(from = 3661.5, to = 3665.0, content = "Subtitle past one hour")
         )
 
-        val srtOriginalFirst = SubtitleExporter.buildSrt(
-            cues = main,
-            secondaryCues = secondary,
-            bilingual = true,
-            bilingualDisplayOrder = "original-first"
+        assertEquals(
+            "1\n00:00:01,234 --> 00:00:05,678\n第一句字幕\n\n" +
+                "2\n01:01:01,500 --> 01:01:05,000\n跨越一小时的字幕",
+            SubtitleExporter.buildSrt(main)
         )
         assertEquals(
-            "1\n00:00:01,234 --> 00:00:05,678\n第一句字幕\nFirst subtitle line\n\n" +
-                "2\n01:01:01,500 --> 01:01:05,000\n跨越一小时的字幕\nSubtitle past one hour",
-            srtOriginalFirst
-        )
-
-        val srtTranslationFirst = SubtitleExporter.buildSrt(
-            cues = main,
-            secondaryCues = secondary,
-            bilingual = true,
-            bilingualDisplayOrder = "translation-first"
-        )
-        assertTrue(srtTranslationFirst.contains("00:00:01,234 --> 00:00:05,678\nFirst subtitle line\n第一句字幕"))
-
-        val vttBilingual = SubtitleExporter.buildVtt(
-            cues = main,
-            secondaryCues = secondary,
-            bilingual = true,
-            bilingualDisplayOrder = "translation-first"
-        )
-        assertTrue(vttBilingual.startsWith("WEBVTT\n\n"))
-        assertTrue(vttBilingual.contains("00:00:01.234 --> 00:00:05.678\nFirst subtitle line\n第一句字幕"))
-
-        val txtBilingual = SubtitleExporter.buildTxt(
-            cues = main,
-            secondaryCues = secondary,
-            bilingual = true,
-            bilingualDisplayOrder = "original-first",
-            includeTimestampInBody = true
+            "WEBVTT\n\n00:00:01.234 --> 00:00:05.678\nFirst subtitle line\n\n" +
+                "01:01:01.500 --> 01:01:05.000\nSubtitle past one hour",
+            SubtitleExporter.buildVtt(secondary)
         )
         assertEquals(
-            "0:00:01 第一句字幕\n  First subtitle line\n1:01:01 跨越一小时的字幕\n  Subtitle past one hour",
-            txtBilingual
+            "0:00:01 第一句字幕\n1:01:01 跨越一小时的字幕",
+            SubtitleExporter.buildTxt(main)
         )
 
         val payload = SubtitleExporter.buildExportPayload(
             clip = clip,
-            cues = main,
-            secondaryCues = secondary,
+            cues = secondary,
             format = SubtitleExportFormat.SRT,
-            bilingualRequested = true,
-            bilingualDisplayOrder = "original-first",
-            secondaryLang = "en",
+            language = "en",
             includeDateInFilename = true,
             timeZone = TimeZone.getTimeZone("UTC")
-        )
-        assertNotNull(payload)
-        assertEquals("2026-03-18-深入浅出：Compose _ 双语字幕流.zh-CN+en.srt", payload!!.fileName)
-        assertNull(payload.fallbackNotice)
-
-        val monoFallback = SubtitleExporter.buildExportPayload(
-            clip = clip,
-            cues = main,
-            secondaryCues = emptyList(),
-            format = SubtitleExportFormat.VTT,
-            bilingualRequested = true,
-            includeDateInFilename = false
-        )
-        assertNotNull(monoFallback)
-        assertFalse(monoFallback!!.bilingual)
-        assertEquals("深入浅出：Compose _ 双语字幕流.zh-CN.vtt", monoFallback.fileName)
-        assertNotNull(monoFallback.fallbackNotice)
+        )!!
+        assertEquals("2026-03-18-深入浅出：Compose _ 字幕阅读.en.srt", payload.fileName)
+        assertTrue(payload.text.contains("First subtitle line"))
+        assertFalse(payload.text.contains("第一句字幕"))
 
         // 150+ char video title truncates only the stem and never cuts off compound or single extensions
         val longTitle = "超长视频标题测试用于验证字幕导出文件名截断边界".repeat(7)
@@ -228,16 +178,13 @@ class SubtitleAndQuoteExportTest {
         val longSrtPayload = SubtitleExporter.buildExportPayload(
             clip = longTitleClip,
             cues = main,
-            secondaryCues = secondary,
             format = SubtitleExportFormat.SRT,
-            bilingualRequested = true,
-            secondaryLang = "en",
             includeDateInFilename = true,
             timeZone = TimeZone.getTimeZone("UTC")
         )!!
         assertTrue("Filename length must be <= 120, got ${longSrtPayload.fileName.length}", longSrtPayload.fileName.length <= 120)
         assertTrue("Filename UTF-8 bytes must be <= 240", longSrtPayload.fileName.toByteArray(Charsets.UTF_8).size <= 240)
-        assertTrue("Expected .zh-CN+en.srt preserved, got ${longSrtPayload.fileName}", longSrtPayload.fileName.endsWith(".zh-CN+en.srt"))
+        assertTrue("Expected .zh-CN.srt preserved, got ${longSrtPayload.fileName}", longSrtPayload.fileName.endsWith(".zh-CN.srt"))
 
         val rawLongExportName = "$longTitle.srt"
         val sanitizedRawSrt = ArtifactExporter.sanitizeExportFileName(rawLongExportName, fallback = "subtitle.srt")
@@ -289,55 +236,19 @@ class SubtitleAndQuoteExportTest {
     }
 
     @Test
-    fun bilingualExportRetainsSourceOrderAcrossSparseAndOverlappingTracks() {
-        val cues = listOf(
-            SubtitleCue(11.0, 11.5, "同距"),
-            SubtitleCue(1.0, 3.0, "重叠"),
-            SubtitleCue(4.0, 5.0, "跨行"),
-            SubtitleCue(20.0, 21.0, "无匹配"),
-            SubtitleCue(40.0, 40.1, "按索引"),
-            SubtitleCue(30.0, 30.0, "零时长")
-        )
-        val secondary = listOf(
-            SubtitleCue(0.0, 0.0, ""),
-            SubtitleCue(11.5, 11.6, "later"),
-            SubtitleCue(2.0, 2.1, "short"),
-            SubtitleCue(0.25, 8.0, "long"),
-            SubtitleCue(0.0, 0.0, "untimed"),
-            SubtitleCue(10.5, 10.7, "earlier"),
-            SubtitleCue(30.005, 30.006, "instant")
-        )
-
-        assertEquals(
-            "同距\n  later\n重叠\n  short long\n跨行\n  long\n无匹配\n按索引\n  untimed\n零时长\n  instant",
-            SubtitleExporter.buildTxt(cues, secondary, bilingual = true, includeTimestampInBody = false)
-        )
-    }
-
-    @Test
-    fun artifactExporterHandlesLargeBilingualSubtitleViaFileProviderAndCleansExpiredFiles() {
+    fun artifactExporterHandlesLargeSubtitleViaFileProviderAndCleansExpiredFiles() {
         val clip = sampleClip()
-        val largeMain = List(2000) { idx ->
+        val largeMain = List(2500) { idx ->
             SubtitleCue(
                 from = idx * 2.5,
                 to = idx * 2.5 + 2.2,
-                content = "第 $idx 条长字幕正文，用于测试大体积双语字幕导出不会触发 Binder 截断或内存异常。"
-            )
-        }
-        val largeSecondary = List(2000) { idx ->
-            SubtitleCue(
-                from = idx * 2.5,
-                to = idx * 2.5 + 2.2,
-                content = "Line #$idx bilingual translation payload verifying large FileProvider export integrity."
+                content = "第 $idx 条长字幕正文，用于测试大体积字幕导出不会触发 Binder 截断或内存异常。"
             )
         }
         val payload = SubtitleExporter.buildExportPayload(
             clip = clip,
             cues = largeMain,
-            secondaryCues = largeSecondary,
             format = SubtitleExportFormat.SRT,
-            bilingualRequested = true,
-            secondaryLang = "en",
             includeDateInFilename = true
         )!!
         assertTrue("Expected > 100k chars, got ${payload.text.length}", payload.text.length > 100_000)
@@ -441,24 +352,17 @@ class SubtitleAndQuoteExportTest {
             Triple(ReaderPalette.EDITORIAL, true, EditorialDarkColors.canvas.toArgb())
         )
         val lines = listOf(
-            QuoteCardLine(
-                primary = "清晰的模块边界让移动端与桌面端共享一套确定性契约。",
-                secondary = "Clear module boundaries let mobile and desktop share deterministic contracts."
-            ),
-            QuoteCardLine(
-                primary = "单手触控热区与实时预览减少阅读打断。",
-                secondary = "One-hand touch zones and streaming previews minimize reading interruption."
-            )
+            "清晰的模块边界让移动端与桌面端共享一套确定性契约。",
+            "单手触控热区与实时预览减少阅读打断。"
         )
 
         quadrants.forEach { (palette, isDark, expectedCanvasArgb) ->
             val pngBytes = QuoteCardRenderer.renderPngBytes(
                 QuoteCardSpec(
-                    videoTitle = "深入浅出：跨端架构与双语伴读",
+                    videoTitle = "深入浅出：跨端架构与字幕伴读",
                     author = "架构实验室",
                     timestampLabel = "0:12 - 1:11",
                     lines = lines,
-                    bilingualDisplayOrder = if (isDark) "translation-first" else "original-first",
                     palette = palette,
                     isDark = isDark
                 )
@@ -486,7 +390,7 @@ class SubtitleAndQuoteExportTest {
     }
 
     @Test
-    fun subtitlePanelSupportsBilingualOrderFontScalingStickySearchAndNavigation() {
+    fun subtitlePanelSwitchesLanguageAndSearchesAndExportsVisibleTrack() {
         val clip = sampleClip()
         val main = List(40) { idx ->
             when (idx) {
@@ -502,7 +406,7 @@ class SubtitleAndQuoteExportTest {
                 else -> SubtitleCue(from = idx * 3.0, to = idx * 3.0 + 2.5, content = "Regular subtitle line $idx")
             }
         }
-        var order by mutableStateOf("original-first")
+        var showTranslation by mutableStateOf(false)
         var scale by mutableIntStateOf(100)
         var query by mutableStateOf("")
 
@@ -523,27 +427,24 @@ class SubtitleAndQuoteExportTest {
                         onJumpToBilibili = {},
                         onOpenAuthLogin = {},
                         onRequestFullSheet = {},
-                        bilingualEnabled = true,
-                        bilingualDisplayOrder = order
+                        secondaryLang = "en",
+                        showTranslatedSubtitles = showTranslation,
+                        onToggleTranslation = { showTranslation = !showTranslation }
                     )
                 }
             }
         }
 
         composeRule.onNodeWithText("开场介绍核心架构").assertIsDisplayed()
+        composeRule.onNodeWithText("Opening intro to core architecture").assertDoesNotExist()
+        composeRule.onNodeWithTag("subtitle_translation_toggle").performClick()
+        composeRule.runOnUiThread { scale = 125 }
         composeRule.onNodeWithText("Opening intro to core architecture").assertIsDisplayed()
-
-        // Switch to translation-first and scale up font
-        composeRule.runOnUiThread {
-            order = "translation-first"
-            scale = 125
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Opening intro to core architecture").assertIsDisplayed()
+        composeRule.onNodeWithText("开场介绍核心架构").assertDoesNotExist()
 
         // Search keyword appearing at cue 0 and cue 28 -> verify count 1/2 -> next jumps to 2/2 and scrolls cue 28 into view
         composeRule.onNodeWithTag("reader_subtitle_search").performClick()
-        composeRule.onNodeWithTag("reader_subtitle_search").performTextInput("核心架构")
+        composeRule.onNodeWithTag("reader_subtitle_search").performTextInput("core architecture")
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("subtitle_search_match_count")
@@ -567,13 +468,11 @@ class SubtitleAndQuoteExportTest {
         composeRule.onNodeWithTag("subtitle_export_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("subtitle_export_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".zh-CN+en.srt", substring = true)
+        composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".en.srt", substring = true)
         composeRule.onNodeWithText("VTT").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".zh-CN+en.vtt", substring = true)
-        composeRule.onNodeWithText("单语原文").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".zh-CN.vtt", substring = true)
+        composeRule.onNodeWithTag("subtitle_export_filename").assertTextContains(".en.vtt", substring = true)
+        composeRule.onNodeWithText("双语对照").assertDoesNotExist()
         composeRule.onNodeWithTag("subtitle_export_share_button").assertIsDisplayed()
         composeRule.onNodeWithTag("subtitle_export_downloads_button").assertIsDisplayed()
         composeRule.onNodeWithTag("subtitle_export_save_as_button").assertIsDisplayed()
@@ -853,7 +752,6 @@ class SubtitleAndQuoteExportTest {
     fun oneHandTouchSplitMultiSelectCapsuleHighlightCopyQuoteCardAndChatHandoff() {
         val clip = sampleClip(pageIndex = 2)
         val cues = sampleCues()
-        val secondary = sampleSecondaryCues()
         val jumpedTimes = mutableListOf<Double>()
         val copiedPayloads = mutableListOf<String>()
         var savedHighlights by mutableStateOf<List<HighlightItem>>(emptyList())
@@ -862,9 +760,7 @@ class SubtitleAndQuoteExportTest {
 
         val snapshot = ReaderSnapshotModel(
             clipKey = clip.clipKey,
-            clip = clip.copy(subtitleBody = cues),
-            secondaryBody = secondary,
-            secondaryLang = "en"
+            clip = clip.copy(subtitleBody = cues)
         )
 
         composeRule.setContent {
@@ -892,7 +788,7 @@ class SubtitleAndQuoteExportTest {
                                 SubtitlePanel(
                                     clip = clip,
                                     cues = cues,
-                                    secondaryCues = secondary,
+                                    secondaryCues = emptyList(),
                                     subtitleLoading = false,
                                     activeAsrTask = null,
                                     asrProgress = "",
@@ -903,7 +799,6 @@ class SubtitleAndQuoteExportTest {
                                     onJumpToBilibili = { sec -> jumpedTimes += sec },
                                     onOpenAuthLogin = {},
                                     onRequestFullSheet = {},
-                                    bilingualEnabled = true,
                                     highlights = savedHighlights,
                                     onSaveHighlights = { savedHighlights = it },
                                     onQuoteToChat = { draft ->
@@ -977,7 +872,7 @@ class SubtitleAndQuoteExportTest {
         composeRule.onNodeWithTag("subtitle_action_copy_url").performClick()
         composeRule.waitForIdle()
         assertTrue(copiedPayloads[0].contains("先拆解单手触控热区设计"))
-        assertTrue(copiedPayloads[0].contains("最后导出金句卡与双语文件"))
+        assertTrue(copiedPayloads[0].contains("最后导出金句卡与字幕文件"))
         assertEquals(
             "https://www.bilibili.com/video/BV1test00001/?p=2&t=12",
             buildTimestampedBilibiliUrl(clip, cues[1].from)

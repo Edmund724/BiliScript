@@ -1055,14 +1055,15 @@ class ReaderShellAndShareTest {
     }
 
     @Test
-    fun clearingSecondaryBodyInSnapshotImmediatelyDropsRenderedTranslatedCues() {
+    fun changingTranslationTargetInSettingsRestoresOriginalSubtitleTrack() {
         val server = PublicVideoServer()
-        val database = "secondary-clear-${UUID.randomUUID()}.db"
+        val database = "translation-target-${UUID.randomUUID()}.db"
         val prefs = UiBootstrapPrefs(context)
         val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(server.client))
         val store = ReaderStore(context, host, prefs)
         try {
             val opened = runBlocking {
+                store.updateSettings(JSONObject().put("readerBilingualTargetLang", "ja")).getOrThrow()
                 val snap = store.openVideo("BV1mAam6tEL8").getOrThrow()
                 val readyDeferred = async(start = CoroutineStart.UNDISPATCHED) {
                     withTimeout(10_000) { host.events.first { it.type == "translation-ready" } }
@@ -1095,10 +1096,12 @@ class ReaderShellAndShareTest {
                 }
             }
 
-            // Translated secondary cue is rendered alongside original cue
             composeRule.waitUntil(5_000) { store.snapshot.value?.secondaryBody?.isNotEmpty() == true }
             composeRule.onNodeWithText("公开字幕").assertIsDisplayed()
+            composeRule.onNodeWithText("公開字幕").assertDoesNotExist()
+            composeRule.onNodeWithTag("subtitle_translation_toggle").performClick()
             composeRule.onNodeWithText("公開字幕").assertIsDisplayed()
+            composeRule.onNodeWithText("公开字幕").assertDoesNotExist()
 
             runBlocking {
                 store.updateSettings(JSONObject().put("readerBilingualTargetLang", "en")).getOrThrow()

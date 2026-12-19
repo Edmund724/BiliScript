@@ -42,13 +42,7 @@ const BUILTIN_SLASH_COMMANDS = new Set([
 ]);
 const VALID_SLASH_COMMAND_RE = /^[\p{L}\p{N}_-]+$/u;
 
-type StoredSettings = Partial<KnownSettings> & {
-  chatThinkingLevel?: KnownSettings["aiThinkingLevel"];
-  onboarded?: boolean;
-  readerTheme?: AndroidThemeMode;
-  readerPalette?: AndroidReaderPalette;
-  defaultSubtitleExportFormat?: AndroidSubtitleExportFormat;
-};
+type StoredSettings = Partial<AndroidSettings>;
 
 type Config = Providers & {
   settings: StoredSettings;
@@ -128,8 +122,6 @@ const fields = {
   readerTheme: normalizeAndroidTheme,
   readerPalette: normalizeAndroidPalette,
   readerFontSizeScale: validators.normalizeReaderFontSizeScale,
-  bilingualDisplayOrder: validators.normalizeBilingualDisplayOrder,
-  bilingualSubtitles: validators.normalizeBilingualSubtitles,
   defaultModel: validators.normalizeDefaultModel,
   defaultAiModel: validators.normalizeDefaultAiModel,
   aiThinkingLevel: validators.normalizeAiThinkingLevel,
@@ -165,8 +157,9 @@ function settingsPatch(raw: Record<string, unknown>): StoredSettings {
 
 function resolveSettings(config: Config): AndroidSettings {
   const stored = config.settings;
+  const { bilingualDisplayOrder, bilingualSubtitles, ...defaults } = DEFAULT_SETTINGS;
   return {
-    ...DEFAULT_SETTINGS,
+    ...defaults,
     ...settingsPatch(stored),
     onboarded: stored.onboarded === true,
     readerTheme: normalizeAndroidTheme(stored.readerTheme),
@@ -324,8 +317,6 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
         readerTheme: current.readerTheme,
         readerPalette: current.readerPalette,
         readerFontSizeScale: current.readerFontSizeScale,
-        bilingualDisplayOrder: current.bilingualDisplayOrder,
-        bilingualSubtitles: current.bilingualSubtitles,
         defaultModel: current.defaultModel,
         defaultAiModel: current.defaultAiModel,
         aiThinkingLevel: current.aiThinkingLevel,

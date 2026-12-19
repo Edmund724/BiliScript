@@ -65,7 +65,7 @@ internal data class ReaderWorkspaceUiState(
     val effectiveSubtitles: List<SubtitleCue> = emptyList(),
     val effectiveSecondary: List<SubtitleCue> = emptyList(),
     val secondaryLang: String? = null,
-    val effectiveBilingualEnabled: Boolean = false,
+    val showTranslatedSubtitles: Boolean = false,
     val effectiveOverview: OverviewAnalysisModel? = null,
     val activeTasks: List<ActiveTaskItem> = emptyList(),
     val asrProgress: String = "",
@@ -108,7 +108,7 @@ internal data class ReaderWorkspaceUiState(
 
 /**
  * Headless state machine owning reader workspace orchestration across MainActivity and ShareActivity.
- * Keeps clip subscription, stale requestId filtering, bilingual display, ASR->Overview
+ * Keeps clip subscription, stale requestId filtering, subtitle translation, ASR->Overview
  * chaining, chat drafts/streaming, and debounced note persistence out of Compose lifecycles.
  */
 internal class ReaderWorkspaceController(
@@ -141,8 +141,7 @@ internal class ReaderWorkspaceController(
     private var loadedSubtitles: List<SubtitleCue> = emptyList()
     private var secondarySubtitles: List<SubtitleCue> = emptyList()
     private var secondaryLang: String? = null
-    private var bilingualVisibleOverride: Boolean? = null
-    private var lastSyncedBilingualSetting: Boolean? = null
+    private var showTranslatedSubtitles = false
 
     private var liveOverview: OverviewAnalysisModel? = null
     private var activeTasks: List<ActiveTaskItem> = emptyList()
@@ -240,9 +239,6 @@ internal class ReaderWorkspaceController(
         }
         currentMatchedSnapshot()?.let { initialMatched ->
             syncFromMatchedSnapshot(initialMatched, switchedClip = false)
-            if (settingsLoaded) {
-                lastSyncedBilingualSetting = settings.bilingualSubtitles
-            }
         }
         onSessionTargetUpdated(forceOpenCheck = true)
         publishState()
@@ -402,44 +398,28 @@ internal class ReaderWorkspaceController(
         loadSubtitleTrack(clipKey, trackId, manualSelection = true)
     }
 
-    fun toggleBilingual() {
+    fun toggleSubtitleTranslation() {
         val current = currentMatchedSnapshot() ?: return
-        val clip = current.clip
-        val activeTrans = activeTasks.firstOrNull { it.kind == "translation" }
-        if (activeTrans != null) {
-            cancelTask(activeTrans.requestId)
+        if (activeTasks.any { it.kind == "translation" } || effectiveSubtitles(current).isEmpty()) return
+        val target = resolveEffectiveTargetLanguage(
+            current.clip.selectedSubtitleLang,
+            settings.readerBilingualTargetLang
+        )
+        if (subtitleLangFamily(secondaryLang ?: current.secondaryLang) == subtitleLangFamily(target) &&
+            effectiveSecondary(current).any { it.content.isNotBlank() }
+        ) {
+            showTranslatedSubtitles = !showTranslatedSubtitles
+            publishState()
             return
         }
-        val currentSecondary = effectiveSecondary(current)
-        val currentSubtitles = effectiveSubtitles(current)
-        if (currentSecondary.isNotEmpty()) {
-            val nextEnabled = !effectiveBilingualEnabled(current)
-            bilingualVisibleOverride = nextEnabled
-            publishState()
-            scope.launch {
-                store.updateSettings(JSONObject().put("bilingualSubtitles", nextEnabled))
-            }
-        } else if (currentSubtitles.isNotEmpty()) {
-            val target = resolveEffectiveTargetLanguage(
-                clip.selectedSubtitleLang,
-                settings.readerBilingualTargetLang
-            )
-            bilingualVisibleOverride = true
-            publishState()
-            scope.launch {
-                if (!settings.bilingualSubtitles) {
-                    store.updateSettings(JSONObject().put("bilingualSubtitles", true))
-                }
-                startTranslation(target)
-            }
-        }
+        startTranslation(target)
     }
 
     fun selectTargetLanguage(lang: String) {
         val current = currentMatchedSnapshot() ?: return
         val clip = current.clip
         val target = resolveEffectiveTargetLanguage(clip.selectedSubtitleLang, lang)
-        val shouldTranslate = effectiveBilingualEnabled(current)
+        val shouldTranslate = showTranslatedSubtitles
         val langChanged = subtitleLangFamily(secondaryLang ?: current.secondaryLang) !=
             subtitleLangFamily(target)
         val hasSubtitles = effectiveSubtitles(current).isNotEmpty()
@@ -892,12 +872,6 @@ internal class ReaderWorkspaceController(
 
     private fun handleSettingsUpdate(loaded: Boolean, currentSettings: MobileSettings) {
         if (!loaded) return
-        val previousBilingual = lastSyncedBilingualSetting
-        lastSyncedBilingualSetting = currentSettings.bilingualSubtitles
-        if (previousBilingual != null && previousBilingual != currentSettings.bilingualSubtitles) {
-            bilingualVisibleOverride = currentSettings.bilingualSubtitles
-        }
-
         val providers = store.aiProviders.value
         aiProviderConfigured = isAiProviderConfigured(providers, currentSettings)
         aiModelChoices = resolveModelChoices(providers)
@@ -919,11 +893,22 @@ internal class ReaderWorkspaceController(
         subtitleLoadJob?.cancel()
         subtitleLoadJob = scope.launch {
             subtitleLoading = true
-            if (manualSelection) translationError = null
+            if (manualSelection) {
+                translationError = null
+                showTranslatedSubtitles = false
+            }
             publishState()
+            if (manualSelection) {
+                activeTasks.firstOrNull { it.kind == "translation" }?.let { task ->
+                    store.cancelTask(clipKey, task.requestId)
+                }
+            }
             val result = store.loadSubtitles(clipKey, trackId)
             if (currentMatchedSnapshot()?.clipKey != clipKey) return@launch
-            result.onSuccess { raw -> applySubtitleTrack(raw, fallbackBody = emptyList()) }
+            result.onSuccess { raw ->
+                if (manualSelection) showTranslatedSubtitles = false
+                applySubtitleTrack(raw, fallbackBody = emptyList())
+            }
             subtitleLoading = false
             evaluateAutoPolicies()
             publishState()
@@ -1109,7 +1094,7 @@ internal class ReaderWorkspaceController(
                 }
                 secondarySubtitles = event.body
                 secondaryLang = event.language ?: secondaryLang
-                bilingualVisibleOverride = true
+                showTranslatedSubtitles = true
                 translationError = null
                 activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "translation" }
             }
@@ -1256,6 +1241,7 @@ internal class ReaderWorkspaceController(
         val clip = current.clip
         if (activeTasks.any { it.kind == "translation" }) return
         translationError = null
+        showTranslatedSubtitles = false
         val requestId = "translation-${UUID.randomUUID()}"
         latestTranslationRequestId = requestId
         secondarySubtitles = emptyList()
@@ -1275,7 +1261,7 @@ internal class ReaderWorkspaceController(
                     activeTasks = activeTasks.filterNot { it.requestId == requestId }
                     secondarySubtitles = currentMatchedSnapshot()?.secondaryBody.orEmpty()
                     translationError = error.message?.takeIf { it.isNotBlank() }
-                        ?: "无法启动双语字幕翻译，请在设置中检查翻译平台配置。"
+                        ?: "无法启动字幕翻译，请在设置中检查翻译平台配置。"
                     publishState()
                 }
             }
@@ -1318,8 +1304,7 @@ internal class ReaderWorkspaceController(
         loadedSubtitles = emptyList()
         secondarySubtitles = emptyList()
         secondaryLang = null
-        bilingualVisibleOverride = null
-        lastSyncedBilingualSetting = if (settingsLoaded) settings.bilingualSubtitles else null
+        showTranslatedSubtitles = false
 
         liveOverview = null
         activeTasks = emptyList()
@@ -1365,9 +1350,6 @@ internal class ReaderWorkspaceController(
             secondarySubtitles.takeIf { it.isNotEmpty() } ?: matched?.secondaryBody.orEmpty()
         }
 
-    private fun effectiveBilingualEnabled(matched: ReaderSnapshotModel?): Boolean =
-        bilingualVisibleOverride ?: (settings.bilingualSubtitles || effectiveSecondary(matched).isNotEmpty())
-
     private fun effectiveOverview(matched: ReaderSnapshotModel?): OverviewAnalysisModel? =
         liveOverview ?: matched?.overview
 
@@ -1398,7 +1380,7 @@ internal class ReaderWorkspaceController(
             effectiveSubtitles = subtitles,
             effectiveSecondary = secondary,
             secondaryLang = secondaryLang ?: matched?.secondaryLang,
-            effectiveBilingualEnabled = effectiveBilingualEnabled(matched),
+            showTranslatedSubtitles = showTranslatedSubtitles,
             effectiveOverview = effectiveOverview(matched),
             activeTasks = activeTasks,
             asrProgress = asrProgress,

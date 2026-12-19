@@ -20,12 +20,14 @@ export interface AndroidExtraSettings {
   defaultSubtitleExportFormat: AndroidSubtitleExportFormat;
 }
 
-export type AndroidSettings = KnownSettings & AndroidExtraSettings & {
+type AndroidKnownSettings = Omit<KnownSettings, "bilingualDisplayOrder" | "bilingualSubtitles">;
+
+export type AndroidSettings = AndroidKnownSettings & AndroidExtraSettings & {
   readerTheme: AndroidThemeMode;
   readerPalette: AndroidReaderPalette;
 };
 
-export type AndroidSettingsPatch = Partial<KnownSettings & AndroidExtraSettings>;
+export type AndroidSettingsPatch = Partial<AndroidKnownSettings & AndroidExtraSettings>;
 
 export interface TransferEntry {
   index: number;

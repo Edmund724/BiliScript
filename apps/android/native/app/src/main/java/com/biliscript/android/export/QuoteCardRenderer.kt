@@ -23,18 +23,11 @@ import java.util.TimeZone
 internal const val QUOTE_CARD_EXPORT_WIDTH_PX: Int = 1200
 
 @Immutable
-internal data class QuoteCardLine(
-    val primary: String,
-    val secondary: String = ""
-)
-
-@Immutable
 internal data class QuoteCardSpec(
     val videoTitle: String,
     val author: String = "",
     val timestampLabel: String = "",
-    val lines: List<QuoteCardLine>,
-    val bilingualDisplayOrder: String = "original-first",
+    val lines: List<String>,
     val palette: ReaderPalette = ReaderPalette.FLYME,
     val isDark: Boolean = false
 )
@@ -96,7 +89,6 @@ internal object QuoteCardRenderer {
         val scale = width / QUOTE_CARD_EXPORT_WIDTH_PX.toFloat()
         val colors = resolveBiliScriptColors(darkTheme = spec.isDark, palette = spec.palette)
         val isEditorial = colors.isEditorial
-        val translationFirst = spec.bilingualDisplayOrder == "translation-first"
 
         val outerPad = 56f * scale
         val cardRadius = (if (isEditorial) 20f else 36f) * scale
@@ -112,11 +104,11 @@ internal object QuoteCardRenderer {
         val uiTypeface = Typeface.SANS_SERIF
 
         val normalizedLines = spec.lines
-            .map { QuoteCardLine(it.primary.trim(), it.secondary.trim()) }
-            .filter { it.primary.isNotEmpty() || it.secondary.isNotEmpty() }
-            .ifEmpty { listOf(QuoteCardLine(primary = spec.videoTitle.ifBlank { "视频字幕摘录" })) }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { listOf(spec.videoTitle.ifBlank { "视频字幕摘录" }) }
 
-        val totalCharCount = normalizedLines.sumOf { it.primary.length + it.secondary.length }
+        val totalCharCount = normalizedLines.sumOf { it.length }
         val baseQuoteSize = when {
             normalizedLines.size >= 5 || totalCharCount > 240 -> 34f
             normalizedLines.size >= 3 || totalCharCount > 140 -> 38f
@@ -124,15 +116,10 @@ internal object QuoteCardRenderer {
             else -> 46f
         } * scale
 
-        val topLinePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.textPrimary.toArgb()
             textSize = baseQuoteSize
             typeface = quoteTypeface
-        }
-        val bottomLinePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = colors.textSecondary.toArgb()
-            textSize = (baseQuoteSize * 0.78f).coerceAtLeast(24f * scale)
-            typeface = if (isEditorial) Typeface.SERIF else uiTypeface
         }
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.textPrimary.toArgb()
@@ -158,39 +145,11 @@ internal object QuoteCardRenderer {
             letterSpacing = 0.04f
         }
 
-        data class MeasuredQuotePair(
-            val topLayout: StaticLayout,
-            val bottomLayout: StaticLayout?
-        )
-
-        val measuredPairs = normalizedLines.map { line ->
-            val hasBoth = line.primary.isNotEmpty() && line.secondary.isNotEmpty()
-            val topText = when {
-                hasBoth && translationFirst -> line.secondary
-                line.primary.isNotEmpty() -> line.primary
-                else -> line.secondary
-            }
-            val bottomText = when {
-                hasBoth && translationFirst -> line.primary
-                hasBoth -> line.secondary
-                else -> ""
-            }
-            val topLayout = buildStaticLayout(topText, topLinePaint, quoteTextWidth, lineSpacingMult = 1.42f)
-            val bottomLayout = if (bottomText.isNotEmpty()) {
-                buildStaticLayout(bottomText, bottomLinePaint, quoteTextWidth, lineSpacingMult = 1.38f)
-            } else {
-                null
-            }
-            MeasuredQuotePair(topLayout, bottomLayout)
+        val quoteLayouts = normalizedLines.map { line ->
+            buildStaticLayout(line, quotePaint, quoteTextWidth, lineSpacingMult = 1.42f)
         }
-
-        val pairInnerGap = 10f * scale
-        val pairOuterGap = 24f * scale
-        val quoteBlockHeight = measuredPairs.foldIndexed(0f) { index, acc, pair ->
-            val pairHeight = pair.topLayout.height +
-                (pair.bottomLayout?.let { pairInnerGap + it.height } ?: 0f)
-            acc + pairHeight + if (index < measuredPairs.lastIndex) pairOuterGap else 0f
-        }
+        val quoteLineGap = 24f * scale
+        val quoteBlockHeight = quoteLayouts.sumOf { it.height } + quoteLayouts.lastIndex * quoteLineGap
 
         val headerRowHeight = if (spec.timestampLabel.isNotBlank()) 44f * scale else 20f * scale
         val headerToQuoteGap = 26f * scale
@@ -313,24 +272,13 @@ internal object QuoteCardRenderer {
 
         // Draw quote lines.
         val textLeft = contentLeft + accentBarWidth + accentBarGap
-        measuredPairs.forEachIndexed { index, pair ->
+        quoteLayouts.forEachIndexed { index, layout ->
             canvas.save()
             canvas.translate(textLeft, cursorY)
-            pair.topLayout.draw(canvas)
+            layout.draw(canvas)
             canvas.restore()
-            cursorY += pair.topLayout.height
-
-            pair.bottomLayout?.let { bottom ->
-                cursorY += pairInnerGap
-                canvas.save()
-                canvas.translate(textLeft, cursorY)
-                bottom.draw(canvas)
-                canvas.restore()
-                cursorY += bottom.height
-            }
-            if (index < measuredPairs.lastIndex) {
-                cursorY += pairOuterGap
-            }
+            cursorY += layout.height
+            if (index < quoteLayouts.lastIndex) cursorY += quoteLineGap
         }
 
         // Pin footer cleanly to bottom of card while maintaining minimum spacing.

@@ -39,7 +39,7 @@ internal enum class SettingsSection(
     APPEARANCE(
         wireKey = "appearance",
         title = "外观与排版",
-        subtitle = "快捷伴读 · 明暗模式 · 色板 · 字号 · 双语排版",
+        subtitle = "快捷伴读 · 明暗模式 · 色板 · 字号",
         category = SettingsCategory.CONTENT
     ),
     OVERVIEW_CHAT(

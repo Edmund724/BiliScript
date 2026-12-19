@@ -530,13 +530,6 @@ class SettingsCenterAndBackupTest {
             composeRule.waitUntil(5_000) { store.settings.value.readerTheme == ReaderThemeMode.DARK }
             composeRule.onNodeWithText("Editorial").performClick()
             composeRule.waitUntil(5_000) { store.settings.value.readerPalette == ReaderPalette.EDITORIAL }
-            composeRule.onNodeWithTag("settings_bilingual_order_segment").assertDoesNotExist()
-            composeRule.onNodeWithTag("settings_bilingual_subtitles_toggle").performScrollTo().performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.bilingualSubtitles }
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("settings_bilingual_order_segment").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("译文优先").performScrollTo().performClick()
-            composeRule.waitUntil(5_000) { store.settings.value.bilingualDisplayOrder == "translation-first" }
 
             composeRule.onNodeWithTag("settings_entry_overview_chat").performScrollTo().performClick()
             composeRule.onNodeWithTag("settings_panel_overview_chat").assertIsDisplayed()
@@ -587,8 +580,6 @@ class SettingsCenterAndBackupTest {
                 assertTrue(persisted.allowPaidSearchProviders)
                 assertEquals(ReaderThemeMode.DARK, persisted.readerTheme)
                 assertEquals(ReaderPalette.EDITORIAL, persisted.readerPalette)
-                assertTrue(persisted.bilingualSubtitles)
-                assertEquals("translation-first", persisted.bilingualDisplayOrder)
                 assertTrue(persisted.summaryIncludeComments)
                 assertEquals("vtt", persisted.defaultSubtitleExportFormat)
                 assertEquals(50, persisted.chatHistoryMaxCount)
@@ -645,7 +636,7 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithTag("settings_entry_appearance")
                 .performScrollTo()
                 .assertIsDisplayed()
-                .assertTextContains("快捷伴读 · 明暗模式 · 色板 · 字号 · 双语排版")
+                .assertTextContains("快捷伴读 · 明暗模式 · 色板 · 字号")
             composeRule.onNodeWithTag("settings_entry_about")
                 .performScrollTo()
                 .assertIsDisplayed()

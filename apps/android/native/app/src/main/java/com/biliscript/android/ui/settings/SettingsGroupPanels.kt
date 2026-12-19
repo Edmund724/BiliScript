@@ -527,44 +527,6 @@ internal fun AppearanceSettingsPanel(
                 )
             }
         }
-
-        SettingsGroupCard(title = "双语字幕排版") {
-            SettingsToggleRow(
-                title = "默认开启双语字幕",
-                subtitle = "打开视频时同时显示原文和译文",
-                checked = settings.bilingualSubtitles,
-                onCheckedChange = { checked ->
-                    onUpdateSettings(JSONObject().put("bilingualSubtitles", checked))
-                },
-                testTag = "settings_bilingual_subtitles_toggle"
-            )
-            AnimatedVisibility(
-                visible = settings.bilingualSubtitles,
-                enter = expandVertically(animationSpec = tween(200)) + fadeIn(animationSpec = tween(180)),
-                exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsDivider()
-                    Text(
-                        text = "字幕显示顺序",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
-                    )
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-                    BiliSegmentedControl(
-                        options = listOf(
-                            BiliSegmentOption("original-first", "原文优先"),
-                            BiliSegmentOption("translation-first", "译文优先")
-                        ),
-                        selected = settings.bilingualDisplayOrder,
-                        onSelect = { order ->
-                            onUpdateSettings(JSONObject().put("bilingualDisplayOrder", order))
-                        },
-                        modifier = Modifier.testTag("settings_bilingual_order_segment")
-                    )
-                }
-            }
-        }
     }
 }
 

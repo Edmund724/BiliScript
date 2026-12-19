@@ -94,7 +94,7 @@ internal class ReaderTranslations(
     }
 
     suspend fun start(input: JSONObject): String = runtimeAccess.withLock {
-        require(input.optString("kind") == "translation") { "当前版本仅支持双语字幕翻译。" }
+        require(input.optString("kind") == "translation") { "无效的字幕翻译任务。" }
         val key = input.getString("clipKey")
         val id = input.getString("requestId")
         val target = input.opt("targetLanguage")
