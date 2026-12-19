@@ -148,6 +148,7 @@ internal fun AboutSettingsPanel(
                     modifier = Modifier
                         .size(44.dp)
                         .background(Color.White, RoundedCornerShape(BiliScriptRadius.md))
+                        .padding(1.375.dp)
                 )
 
                 Column(

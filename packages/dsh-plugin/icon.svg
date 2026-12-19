@@ -17,7 +17,9 @@
   </defs>
   <g transform="translate(4 4) scale(0.109375)">
     <path fill="#FFFFFF" d="M80 0H176C205 0 218 2 231 11Q238 16 244 24C254 38 256 51 256 80V176C256 205 254 218 245 231Q240 238 232 244C218 254 205 256 176 256H80C51 256 38 254 25 245Q18 240 12 232C2 218 0 205 0 176V80C0 51 2 38 11 25Q16 18 24 12C38 2 51 0 80 0Z"/>
-    <use xlink:href="#biliscript-book" fill="url(#biliscript-left)"/>
-    <use xlink:href="#biliscript-book" fill="url(#biliscript-right)" clip-path="url(#biliscript-fold)"/>
+    <g transform="translate(128 128) scale(0.9375) translate(-128 -128)">
+      <use xlink:href="#biliscript-book" fill="url(#biliscript-left)"/>
+      <use xlink:href="#biliscript-book" fill="url(#biliscript-right)" clip-path="url(#biliscript-fold)"/>
+    </g>
   </g>
 </svg>

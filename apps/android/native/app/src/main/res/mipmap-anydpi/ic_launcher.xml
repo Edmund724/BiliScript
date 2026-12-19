@@ -1,9 +1,9 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@android:color/white" />
     <foreground>
-        <inset android:inset="16.666667%" android:drawable="@drawable/ic_launcher_foreground" />
+        <inset android:inset="18.75%" android:drawable="@drawable/ic_launcher_foreground" />
     </foreground>
     <monochrome>
-        <inset android:inset="16.666667%" android:drawable="@drawable/ic_reader_task" />
+        <inset android:inset="18.75%" android:drawable="@drawable/ic_reader_task" />
     </monochrome>
 </adaptive-icon>
