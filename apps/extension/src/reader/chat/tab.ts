@@ -1249,6 +1249,11 @@ const modelPanel = createReaderChatModelPanel({
   }
 });
 
+export async function getChatThinkingControls() {
+  if (!initialized || sessionClosed) await modelPanel.reload();
+  return { getThinkingView: modelPanel.getThinkingView, setThinkingLevel: modelPanel.setThinkingLevel };
+}
+
 const scrollFollow = createScrollFollowController({
   messages: els.messages,
   scrollBottomBtn: els.scrollBottomBtn,
@@ -1384,7 +1389,7 @@ function activateSessionTriggers(): void {
   }
 
   scope.track(watchStorageKeys(modelPanel.applyPreferenceChanges, {
-    sync: ["aiSystemPrompt", "aiThinkingLevel", "webSearchEnabled"]
+    sync: ["aiSystemPrompt", "aiThinkingLevel", "chatThinkingLevel", "webSearchEnabled"]
   }));
   scope.track(watchStorageKeys(() => {
     void refreshProvidersAfterExternalChange();

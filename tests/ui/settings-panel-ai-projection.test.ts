@@ -90,6 +90,33 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
     expect(host.querySelector("#subtitleTranslateFollowHint")).toBeNull();
   });
 
+  it("全局思考强度随默认模型更新，保存时不改聊天覆盖值", async () => {
+    aiProvidersReply = { ok: true, providers: [
+      { id: "p1", presetId: "deepseek", enabled: true, models: ["deepseek-v4-pro"] },
+      { id: "p2", presetId: "qwen", enabled: true, models: ["qwen3.8-max"] }
+    ] };
+    settingsReply = { defaultModel: "p1", defaultAiModel: "deepseek-v4-pro", aiThinkingLevel: "high", chatThinkingLevel: "off" };
+    const sent: unknown[] = [];
+    saveSettingsHook = msg => {
+      sent.push(msg.settings);
+      return { ok: true };
+    };
+    installBus();
+    const host = await mountPanel();
+    const select = host.querySelector<HTMLSelectElement>("#aiThinkingLevel")!;
+    await waitForFast(() => expect(select.value).toBe("high"));
+    expect(Array.from(select.options, row => row.textContent)).toEqual(["默认", "关闭", "轻度", "高", "Max"]);
+    const model = defaultModelSelect(host);
+    model.value = `p2${String.fromCharCode(1)}qwen3.8-max`;
+    model.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => expect(select.value).toBe("medium"));
+    expect(host.querySelector("#aiThinkingHint")?.textContent).toBe("当前模型不支持「高」，已使用「中」");
+    select.value = "xhigh";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => expect(sent).toContainEqual({ aiThinkingLevel: "xhigh" }));
+    expect(host.querySelector<HTMLElement>("#aiThinkingHint")?.hidden).toBe(true);
+  });
+
   it("两个下拉框各自独立持久化，互不改写对方设置", async () => {
     aiProvidersReply = { ok: true, providers: TWO_PROVIDERS };
     settingsReply = {

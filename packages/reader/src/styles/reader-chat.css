@@ -988,6 +988,18 @@
     cursor: pointer;
   }
 
+  .chat-thinking-inherit {
+    align-self: flex-start;
+    padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
+    border-radius: var(--biliscript-radius-pill);
+    color: var(--biliscript-reader-muted);
+  }
+
+  .chat-thinking-inherit:is(:hover, [aria-pressed="true"]) {
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+  }
+
   .chat-thinking-reset {
     position: absolute;
     top: 4px;

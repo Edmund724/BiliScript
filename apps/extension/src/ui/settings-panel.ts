@@ -144,6 +144,7 @@ ensureReaderSettingsStyles();
 const AI_MODEL_EXTERNAL_SYNC_KEYS = [
   "defaultModel",
   "defaultAiModel",
+  "aiThinkingLevel",
   "subtitleTranslateProviderId",
   "subtitleTranslateModel",
   AI_PROVIDERS_STORAGE
