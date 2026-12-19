@@ -17,16 +17,28 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
+import androidx.camera.viewfinder.core.ImplementationMode
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,19 +46,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.biliscript.android.ui.theme.BiliScriptSpacing
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.LocalWindowFold
+import com.biliscript.android.ui.theme.cardRadius
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.PlanarYUVLuminanceSource
@@ -59,7 +79,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 
 @Composable
-internal fun TransferScanner(onScan: (String) -> Unit, onCancel: () -> Unit) {
+internal fun TransferCamera(onScan: (String) -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scan by rememberUpdatedState(onScan)
@@ -93,7 +113,22 @@ internal fun TransferScanner(onScan: (String) -> Unit, onCancel: () -> Unit) {
         }
         scan(result)
     }
+    surface?.let {
+        CameraXViewfinder(
+            surfaceRequest = it,
+            modifier = Modifier.fillMaxSize(),
+            implementationMode = ImplementationMode.EMBEDDED
+        )
+    }
+}
+
+@Composable
+internal fun TransferScanner(recognized: Boolean, onCancel: () -> Unit, camera: @Composable () -> Unit) {
     val fold = LocalWindowFold.current
+    val colors = BiliScriptTheme.colors
+    val cancelButton: @Composable () -> Unit = {
+        BiliSecondaryButton("取消扫码", onCancel, Modifier.widthIn(min = 168.dp))
+    }
     if (fold != null && !fold.vertical) {
         Dialog(
             onDismissRequest = onCancel,
@@ -101,7 +136,7 @@ internal fun TransferScanner(onScan: (String) -> Unit, onCancel: () -> Unit) {
         ) {
             val density = LocalDensity.current
             var previewHeight by remember(fold) { mutableStateOf(0.dp) }
-            Surface(Modifier.fillMaxSize()) {
+            Surface(Modifier.fillMaxSize(), color = colors.canvas) {
                 Column(
                     modifier = Modifier.fillMaxSize().safeDrawingPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -110,21 +145,52 @@ internal fun TransferScanner(onScan: (String) -> Unit, onCancel: () -> Unit) {
                         val top = coordinates.windowToLocal(Offset(0f, fold.bounds.top.toFloat())).y
                         previewHeight = with(density) { top.coerceAtLeast(0f).toDp() }
                     }) {
-                        surface?.let { CameraXViewfinder(surfaceRequest = it, modifier = Modifier.fillMaxSize()) }
+                        ScanPreview(recognized, camera)
                     }
                     Spacer(Modifier.height(with(density) { fold.bounds.height.toDp() }))
-                    TextButton(onClick = onCancel) { Text("取消扫码") }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { cancelButton() }
                 }
             }
         }
         return
     }
-    BackHandler { cancel() }
-    Column {
-        Box(Modifier.fillMaxWidth().height(280.dp)) {
-            surface?.let { CameraXViewfinder(surfaceRequest = it, modifier = Modifier.fillMaxSize()) }
+    BackHandler(onBack = onCancel)
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)
+    ) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            ScanPreview(recognized, camera)
         }
-        TextButton(onClick = onCancel) { Text("取消扫码") }
+        cancelButton()
+    }
+}
+
+@Composable
+private fun ScanPreview(recognized: Boolean, camera: @Composable () -> Unit) {
+    val colors = BiliScriptTheme.colors
+    Box(Modifier.fillMaxSize().padding(BiliScriptSpacing.group), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.sizeIn(maxWidth = 360.dp, maxHeight = 360.dp)
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(colors.cardRadius))
+                .background(colors.card),
+            contentAlignment = Alignment.Center
+        ) {
+            if (recognized) {
+                Column(
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
+                ) {
+                    Icon(Icons.Outlined.CheckCircle, null, Modifier.size(48.dp), tint = colors.success)
+                    Text("已识别二维码", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                }
+            } else {
+                camera()
+            }
+        }
     }
 }
 

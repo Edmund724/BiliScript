@@ -31,6 +31,7 @@ import androidx.lifecycle.viewModelScope
 import com.biliscript.android.model.TransferEntry
 import com.biliscript.android.model.TransferPreview
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.transfer.TransferCamera
 import com.biliscript.android.transfer.TransferScanner
 import com.biliscript.android.transfer.TransferSession
 import com.biliscript.android.ui.theme.BiliConfirmDialog
@@ -54,7 +55,8 @@ internal sealed interface TransferStep {
     class Idle(val message: String = "") : TransferStep
     class Busy(val label: String) : TransferStep
     class Code(val text: String, val fingerprint: String, val scanned: CompletableDeferred<String>) : TransferStep {
-        var scanning by mutableStateOf(false)
+        enum class Stage { CODE, SCANNING, RECOGNIZED }
+        var stage by mutableStateOf(Stage.CODE)
     }
     class Review(val entries: List<TransferEntry>) : TransferStep {
         data class Confirmation(val selected: Set<Int>, val replacements: Set<Int>)
@@ -95,6 +97,8 @@ internal class TransferReceiver(private val store: ReaderStore) : ViewModel() {
     val imports = imported.asSharedFlow()
     var step by mutableStateOf<TransferStep>(TransferStep.Idle())
         private set
+    val scanning: Boolean
+        get() = (step as? TransferStep.Code)?.let { it.stage != TransferStep.Code.Stage.CODE } == true
     private var operation: Job? = null
     private var session: TransferSession? = null
 
@@ -128,8 +132,11 @@ internal class TransferReceiver(private val store: ReaderStore) : ViewModel() {
                     this@TransferReceiver.cancel(EXPIRED)
                 }
                 val scan = CompletableDeferred<String>()
-                step = TransferStep.Code(receiver.code, receiver.fingerprint, scan)
+                val code = TransferStep.Code(receiver.code, receiver.fingerprint, scan)
+                step = code
                 val qr = scan.await()
+                code.stage = TransferStep.Code.Stage.RECOGNIZED
+                delay(1_000)
                 step = TransferStep.Busy("正在读取凭据")
                 val result = store.previewTransfer(
                     withContext(Dispatchers.Default) { receiver.open(qr) },
@@ -174,7 +181,7 @@ internal class TransferReceiver(private val store: ReaderStore) : ViewModel() {
 @Composable
 internal fun TransferSettingsPanel(
     receiver: TransferReceiver,
-    scanner: @Composable ((String) -> Unit, () -> Unit) -> Unit = { scan, cancel -> TransferScanner(scan, cancel) }
+    camera: @Composable ((String) -> Unit, () -> Unit) -> Unit = { scan, cancel -> TransferCamera(scan, cancel) }
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(receiver, lifecycle) {
@@ -200,10 +207,15 @@ internal fun TransferSettingsPanel(
             }
             is TransferStep.Busy -> BiliPrimaryButton(step.label, {}, Modifier.fillMaxWidth(), busy = true)
             is TransferStep.Code -> {
-                if (step.scanning) {
-                    scanner({ step.scanned.complete(it) }, { receiver.cancel() })
+                if (receiver.scanning) {
+                    TransferScanner(
+                        recognized = step.stage == TransferStep.Code.Stage.RECOGNIZED,
+                        onCancel = { receiver.cancel() }
+                    ) {
+                        camera({ step.scanned.complete(it) }, { receiver.cancel() })
+                    }
                 } else {
-                    ReceiverCode(step, onScan = { step.scanning = true })
+                    ReceiverCode(step, onScan = { step.stage = TransferStep.Code.Stage.SCANNING })
                     BiliSecondaryButton("取消接收", { receiver.cancel() }, Modifier.fillMaxWidth())
                 }
             }

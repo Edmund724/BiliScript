@@ -302,21 +302,36 @@ class SettingsCenterAndBackupTest {
             val restoration = StateRestorationTester(composeRule)
             restoration.setContent {
                 BiliScriptTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, fontSizeScale = 100) {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        TransferSettingsPanel(viewModel { TransferReceiver(store) }) { scan, _ ->
+                    val receiver = viewModel { TransferReceiver(store) }
+                    val scroll = rememberScrollState()
+                    Column(if (receiver.scanning) Modifier else Modifier.verticalScroll(scroll)) {
+                        TransferSettingsPanel(receiver) { scan, _ ->
                             LaunchedEffect(Unit) { scan(qr) }
                         }
                     }
                 }
             }
 
-            fun scanPackage() {
+            fun recognizePackage() {
                 qr = TransferTestSender.scan(startTransfer(), json)
                 composeRule.onNodeWithText("扫描迁移二维码").performScrollTo().performClick()
+                composeRule.waitUntil(5_000) {
+                    composeRule.onAllNodesWithText("已识别二维码").fetchSemanticsNodes().isNotEmpty()
+                }
+                composeRule.onNodeWithText("已识别二维码").assertIsDisplayed()
+                composeRule.onNodeWithTag("transfer_entry_0").assertDoesNotExist()
+            }
+
+            fun scanPackage() {
+                recognizePackage()
                 composeRule.waitUntil(5_000) {
                     composeRule.onAllNodesWithTag("transfer_entry_0").fetchSemanticsNodes().isNotEmpty()
                 }
             }
+
+            recognizePackage()
+            composeRule.onNodeWithText("取消扫码").assertIsDisplayed().performClick()
+            composeRule.onNodeWithText("接收 API Key").assertIsDisplayed()
 
             scanPackage()
             composeRule.onNodeWithText("取消导入").performScrollTo().performClick()

@@ -312,10 +312,11 @@ internal fun SettingsScreen(
     val detailScrollStates = SettingsSection.entries.associateWith { rememberScrollState() }
     val detailPane: @Composable (SettingsSection, Modifier, Dp) -> Unit = { section, paneModifier, topOverlayPadding ->
         val scrollState = detailScrollStates.getValue(section)
+        val scanning = section == SettingsSection.TRANSFER && transfer.scanning
         Column(
             modifier = paneModifier
                 .fillMaxHeight()
-                .biliVerticalScroll(scrollState)
+                .then(if (scanning) Modifier else Modifier.biliVerticalScroll(scrollState))
                 .navigationBarsPadding()
                 .padding(
                     start = BiliScriptTheme.pageGutter,
