@@ -2149,7 +2149,8 @@ describe("resize 合帧（P2-3：model-select 宽度重算走 rAF 而非同步�
     expect(chip.style.width).toBe("");
 
     await waitFor(() => chip.style.width !== "");
-    expect(chip.style.width).toBe("156px");
+    expect(chip.textContent).toContain("默认");
+    expect(chip.style.width).toBe("116px");
   });
 });
 

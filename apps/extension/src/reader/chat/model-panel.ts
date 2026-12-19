@@ -644,6 +644,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         committedSequence = seq;
         savedChatLevel = next;
       }
+      return undefined;
     } catch (error) {
       if (seq !== writeSequence) return;
       updateChatLevel(savedChatLevel);
