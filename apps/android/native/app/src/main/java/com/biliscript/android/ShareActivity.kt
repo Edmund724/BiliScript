@@ -54,7 +54,6 @@ import com.biliscript.android.ui.navigation.SyncSystemBars
 import com.biliscript.android.ui.navigation.mainAuthLoginIntent
 import com.biliscript.android.ui.navigation.mainSettingsIntent
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
-import com.biliscript.android.ui.reader.NotesPanel
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.share.VideoHandoff
@@ -304,16 +303,13 @@ class ShareActivity : ComponentActivity() {
                                         ReaderWorkspaceScreen(
                                             route = currentSession.toRoute(),
                                             store = store,
-                                            onBack = requestDismiss,
+                                            onExitVideo = requestDismiss,
                                             onOpenSettings = { group ->
                                                 navigator.push(InSheetRoute.QuickSettings(group))
                                             },
                                             onOpenAuthLogin = ::openAuthLoginInMainApp,
                                             applySystemInsets = false,
                                             onTransferToMain = null,
-                                            onOpenNotesExternal = {
-                                                navigator.push(InSheetRoute.Notes)
-                                            },
                                             onOpenConversationHistoryExternal = {
                                                 navigator.push(InSheetRoute.ConversationHistory)
                                             },
@@ -329,39 +325,6 @@ class ShareActivity : ComponentActivity() {
                                                 }
                                             },
                                         )
-                                    }
-                                    InSheetRoute.Notes -> {
-                                        val notesListState = rememberLazyListState()
-                                        val isNotesScrolled by remember(notesListState) {
-                                            derivedStateOf {
-                                                notesListState.firstVisibleItemIndex > 0 ||
-                                                    notesListState.firstVisibleItemScrollOffset > 0
-                                            }
-                                        }
-                                        InSheetSubpageScaffold(
-                                            title = "笔记与摘录",
-                                            isScrolled = isNotesScrolled,
-                                            onBack = { navigator.pop() },
-                                            pageTag = "in_sheet_notes_page"
-                                        ) { topOverlayPadding ->
-                                            NotesPanel(
-                                                noteDraft = workspaceState.noteDraft,
-                                                onNoteDraftChange = workspaceController::updateNoteDraft,
-                                                saving = workspaceState.noteSaving,
-                                                savedNotice = workspaceState.noteSavedNotice,
-                                                highlights = workspaceState.highlights,
-                                                onSaveNow = workspaceController::saveNoteNow,
-                                                onDeleteHighlight = workspaceController::deleteHighlight,
-                                                onJumpToBilibili = ::jumpCurrentClipToBilibili,
-                                                onRequestFullSheet = requestFullSheet,
-                                                clip = workspaceState.matchedSnapshot?.clip,
-                                                overview = workspaceState.effectiveOverview,
-                                                cues = workspaceState.effectiveSubtitles,
-                                                onFlushDraft = workspaceController::flushNoteDraft,
-                                                topOverlayPadding = topOverlayPadding,
-                                                listState = notesListState
-                                            )
-                                        }
                                     }
                                     InSheetRoute.ConversationHistory -> {
                                         val historyListState = rememberLazyListState()
@@ -469,12 +432,6 @@ class ShareActivity : ComponentActivity() {
         if (!isFinishing) {
             finishAndRemoveTask()
         }
-    }
-
-    private fun jumpCurrentClipToBilibili(seconds: Double?) {
-        val clip = (application as ReaderApplication).store.snapshot.value?.clip ?: return
-        val uri = playbackUri(clip.rawClipJson, seconds) ?: return
-        openPlayer(uri)
     }
 
     private fun openSettingsInMainApp(initialGroup: String = "") {

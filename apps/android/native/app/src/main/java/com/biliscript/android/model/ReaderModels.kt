@@ -361,7 +361,6 @@ internal data class ReaderSnapshotModel(
     val secondaryLang: String? = null,
     val conversationId: String? = null,
     val overview: OverviewAnalysisModel? = null,
-    val noteDraft: String = "",
     val highlights: List<HighlightItem> = emptyList(),
     val activeTasks: List<ActiveTaskItem> = emptyList()
 ) {
@@ -388,7 +387,6 @@ internal data class ReaderSnapshotModel(
                 secondaryLang = secondary?.optNullableString("language"),
                 conversationId = snapshot.optNullableString("conversationId"),
                 overview = unchanged("overview")?.overview ?: overviewJson?.let(OverviewAnalysisModel::fromJson),
-                noteDraft = snapshot.optStringOrDefault("noteDraft", ""),
                 highlights = unchanged("highlights")?.highlights
                     ?: HighlightItem.listFromJsonArray(snapshot.optJSONArray("highlights")),
                 activeTasks = unchanged("activeTasks")?.activeTasks
@@ -418,7 +416,7 @@ private fun JsonObject.normalizeLegacyRow(): JsonObject {
         when (key) {
             "updatedAt", "updatedAtMs" -> fields[key] = JsonPrimitive(legacyNumber(key))
             "messageCount" -> fields[key] = JsonPrimitive(legacyNumber(key)?.toInt())
-            "isVideoContext", "hasDraft", "hasOverview", "hasChat" ->
+            "isVideoContext", "hasOverview", "hasChat" ->
                 if (value !is JsonPrimitive || value.isString || value.booleanOrNull == null) fields.remove(key)
             else -> if (value !is JsonPrimitive) fields.remove(key) else if (!value.isString) fields[key] = JsonPrimitive(value.content)
         }
@@ -446,7 +444,6 @@ internal data class HistoryItem(
     val clipKey: String = "",
     val coverUrl: String = "",
     val excerpt: String = "",
-    val hasDraft: Boolean = false,
     val hasOverview: Boolean = false,
     val hasChat: Boolean = false
 ) {

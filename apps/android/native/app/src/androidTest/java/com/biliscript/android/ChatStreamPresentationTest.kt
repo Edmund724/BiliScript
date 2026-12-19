@@ -38,7 +38,6 @@ class ChatStreamPresentationTest {
                     ChatPanel(
                         ChatPanelInput(
                             messages = emptyList(),
-                            activeConversationTitle = "字幕分析",
                             activeChatTask = task,
                             chatStream = stream
                         )

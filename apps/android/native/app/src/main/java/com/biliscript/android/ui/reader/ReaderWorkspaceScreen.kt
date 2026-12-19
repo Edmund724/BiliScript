@@ -44,18 +44,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloseFullscreen
-import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.OpenInFull
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -85,12 +83,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -102,7 +98,7 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.openPlayer
 import com.biliscript.android.playbackUri
 import com.biliscript.android.store.ReaderStore
-import com.biliscript.android.ui.chat.ChatFloatingMenu
+import com.biliscript.android.ui.chat.UnifiedChatTopBar
 import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
@@ -135,12 +131,6 @@ private val videoTabs = listOf(
     BiliSegmentOption(READER_TAB_CHAT, "对话"),
     BiliSegmentOption(READER_TAB_SUBTITLES, "字幕")
 )
-
-private enum class InlineSubpage {
-    NONE,
-    NOTES,
-    CONVERSATION_HISTORY
-}
 
 internal fun snapshotMatchesTarget(
     snapshot: ReaderSnapshotModel?,
@@ -184,13 +174,12 @@ private fun rememberAsrSetup(store: ReaderStore, providerId: String): AsrSetup? 
 internal fun ReaderWorkspaceScreen(
     route: ReaderRoute,
     store: ReaderStore,
-    onBack: () -> Unit,
+    onExitVideo: () -> Unit,
     onOpenSettings: (initialGroup: String) -> Unit,
     onOpenAuthLogin: () -> Unit,
     modifier: Modifier = Modifier,
     applySystemInsets: Boolean = true,
     onTransferToMain: (() -> Unit)? = null,
-    onOpenNotesExternal: (() -> Unit)? = null,
     onOpenConversationHistoryExternal: (() -> Unit)? = null,
     onRequestFullSheet: () -> Unit = {},
     controller: ReaderWorkspaceController? = null,
@@ -244,18 +233,9 @@ internal fun ReaderWorkspaceScreen(
         }
     }
 
-    LifecycleResumeEffect(activeController) {
-        activeController.resumeVideo()
-        onPauseOrDispose { activeController.flushNoteDraft() }
-    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { activeController.resumeVideo() }
     val uiState by activeController.state.collectAsState()
-    var inlineSubpage by rememberSaveable(uiState.session.clipKey) { mutableStateOf(InlineSubpage.NONE) }
-    LaunchedEffect(uiState.session.activeTab) {
-        if (uiState.session.activeTab == READER_TAB_NOTES) {
-            inlineSubpage = InlineSubpage.NOTES
-            activeController.selectTab(READER_TAB_CHAT)
-        }
-    }
+    var showHistory by rememberSaveable(uiState.session.clipKey) { mutableStateOf(false) }
     var showMultiPagePicker by rememberSaveable(uiState.session.clipKey) { mutableStateOf(false) }
     if (ownsController) {
         LaunchedEffect(uiState.session) {
@@ -289,11 +269,6 @@ internal fun ReaderWorkspaceScreen(
         }
     }
 
-    if (inlineSubpage != InlineSubpage.NONE) {
-        BackHandler {
-            inlineSubpage = InlineSubpage.NONE
-        }
-    }
 
     val matchedSnapshot = uiState.matchedSnapshot
     if (showMultiPagePicker && matchedSnapshot != null && matchedSnapshot.pages.size > 1) {
@@ -309,27 +284,19 @@ internal fun ReaderWorkspaceScreen(
         )
     }
 
-    if (inlineSubpage != InlineSubpage.NONE) {
-        val notesListState = rememberLazyListState()
+    if (showHistory) {
+        BackHandler { showHistory = false }
         val historyListState = rememberLazyListState()
-        val activeListState = when (inlineSubpage) {
-            InlineSubpage.NOTES -> notesListState
-            InlineSubpage.CONVERSATION_HISTORY -> historyListState
-            InlineSubpage.NONE -> notesListState
-        }
-        val isInlineScrolled by remember(activeListState) {
+        val isInlineScrolled by remember(historyListState) {
             derivedStateOf {
-                activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 0
+                historyListState.firstVisibleItemIndex > 0 || historyListState.firstVisibleItemScrollOffset > 0
             }
         }
         BiliSubpageScaffold(
-            title = if (inlineSubpage == InlineSubpage.NOTES) "笔记与摘录" else "对话历史",
+            title = "对话历史",
             isScrolled = isInlineScrolled,
-            modifier = modifier.testTag(
-                if (inlineSubpage == InlineSubpage.NOTES) "reader_inline_notes_page"
-                else "reader_inline_history_page"
-            ),
-            onBack = { inlineSubpage = InlineSubpage.NONE },
+            modifier = modifier.testTag("reader_inline_history_page"),
+            onBack = { showHistory = false },
             backContentDescription = "返回阅读",
             applyStatusBarPadding = applySystemInsets
         ) { topOverlayPadding ->
@@ -338,46 +305,22 @@ internal fun ReaderWorkspaceScreen(
                     .fillMaxSize()
                     .let { if (applySystemInsets) it.imePadding() else it }
             ) {
-                when (inlineSubpage) {
-                    InlineSubpage.NOTES -> {
-                        NotesPanel(
-                            noteDraft = uiState.noteDraft,
-                            onNoteDraftChange = activeController::updateNoteDraft,
-                            saving = uiState.noteSaving,
-                            savedNotice = uiState.noteSavedNotice,
-                            highlights = uiState.highlights,
-                            onSaveNow = activeController::saveNoteNow,
-                            onDeleteHighlight = activeController::deleteHighlight,
-                            onJumpToBilibili = jumpToBilibili,
-                            onRequestFullSheet = onRequestFullSheet,
-                            clip = matchedSnapshot?.clip,
-                            overview = uiState.effectiveOverview,
-                            cues = uiState.effectiveSubtitles,
-                            onFlushDraft = activeController::flushNoteDraft,
-                            topOverlayPadding = topOverlayPadding,
-                            listState = notesListState
-                        )
-                    }
-                    InlineSubpage.CONVERSATION_HISTORY -> {
-                        ChatHistorySubpage(
-                            conversations = uiState.conversations,
-                            activeConversationId = uiState.session.conversationId,
-                            loading = uiState.conversationsLoading,
-                            onSelectConversation = { item ->
-                                activeController.selectConversation(item.id)
-                                inlineSubpage = InlineSubpage.NONE
-                            },
-                            onNewConversation = {
-                                activeController.startNewConversation(switchToChatTab = true)
-                                inlineSubpage = InlineSubpage.NONE
-                            },
-                            onDeleteConversation = activeController::deleteConversation,
-                            topOverlayPadding = topOverlayPadding,
-                            listState = historyListState
-                        )
-                    }
-                    InlineSubpage.NONE -> Unit
-                }
+                ChatHistorySubpage(
+                    conversations = uiState.conversations,
+                    activeConversationId = uiState.session.conversationId,
+                    loading = uiState.conversationsLoading,
+                    onSelectConversation = { item ->
+                        activeController.selectConversation(item.id)
+                        showHistory = false
+                    },
+                    onNewConversation = {
+                        activeController.startNewConversation(switchToChatTab = true)
+                        showHistory = false
+                    },
+                    onDeleteConversation = activeController::deleteConversation,
+                    topOverlayPadding = topOverlayPadding,
+                    listState = historyListState
+                )
             }
         }
         return
@@ -392,7 +335,7 @@ internal fun ReaderWorkspaceScreen(
         if (onOpenConversationHistoryExternal != null) {
             onOpenConversationHistoryExternal()
         } else {
-            inlineSubpage = InlineSubpage.CONVERSATION_HISTORY
+            showHistory = true
         }
     }
     ReaderWorkspaceContent(
@@ -403,17 +346,9 @@ internal fun ReaderWorkspaceScreen(
         activeTab = uiState.session.activeTab,
         onSelectTab = activeController::selectTab,
         onRetryLoad = activeController::retryLoad,
-        onBack = onBack,
+        onExitVideo = onExitVideo,
         onOpenMultiPagePicker = { showMultiPagePicker = true },
         onJumpToBilibili = jumpToBilibili,
-        onOpenNotes = {
-            if (onOpenNotesExternal != null) {
-                onOpenNotesExternal()
-            } else {
-                inlineSubpage = InlineSubpage.NOTES
-            }
-        },
-        onOpenSettings = { onOpenSettings("") },
         onTransferToMain = onTransferToMain,
         applySystemInsets = applySystemInsets,
         subtitlesContent = {
@@ -496,7 +431,6 @@ internal fun ReaderWorkspaceScreen(
                     openAtOverview = uiState.openAtOverview || uiState.overviewCostGuardMessage != null,
                     conversationReady = uiState.conversationReady,
                     messages = uiState.chatMessages,
-                    activeConversationTitle = uiState.activeConversationTitle,
                     videoTitle = matchedSnapshot?.clip?.title.orEmpty(),
                     activeChatTask = uiState.activeChatTask,
                     chatStream = activeController.chatStream,
@@ -514,16 +448,15 @@ internal fun ReaderWorkspaceScreen(
                     onSendQuickPrompt = { prompt -> activeController.sendChatMessage(quickPromptOverride = prompt) },
                     onEditAndResend = activeController::editAndResendChatMessage,
                     onRegenerate = activeController::regenerateAssistantMessage,
-                    onSaveToNotes = { md -> activeController.appendToNoteDraft(md) },
                     onConfirmCostGuard = activeController::confirmChatCostGuard,
                     onDismissCostGuard = activeController::dismissChatCostGuard,
                     onCancelTask = activeController::cancelTask,
-                    onOpenConversationHistory = openConversationHistory,
-                    onNewConversation = { activeController.startNewConversation(switchToChatTab = false) },
+                    onNewConversation = if (shareFocusChatMode) {
+                        { activeController.startNewConversation(switchToChatTab = false) }
+                    } else onExitVideo,
                     onJumpToTime = jumpToBilibili,
                     onRequestFullSheet = onRequestFullSheet,
                     isVideoContext = true,
-                    showHeader = !shareFocusChatMode,
                     imeVisibleOverride = imeVisibleOverride
                 )
             )
@@ -545,11 +478,9 @@ internal fun ReaderWorkspaceContent(
     activeTab: String,
     onSelectTab: (String) -> Unit,
     onRetryLoad: () -> Unit,
-    onBack: () -> Unit,
+    onExitVideo: () -> Unit,
     onOpenMultiPagePicker: () -> Unit,
     onJumpToBilibili: (Double?) -> Unit,
-    onOpenNotes: () -> Unit,
-    onOpenSettings: () -> Unit,
     onTransferToMain: (() -> Unit)? = null,
     applySystemInsets: Boolean = true,
     initialSplitFraction: Float = WIDE_SPLIT_DEFAULT,
@@ -560,7 +491,7 @@ internal fun ReaderWorkspaceContent(
     shareFocusChatMode: Boolean = false,
     sheetIsFullscreen: Boolean = false,
     onToggleSheetFullscreen: (() -> Unit)? = null,
-    onOpenConversationHistory: (() -> Unit)? = null
+    onOpenConversationHistory: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val activeClip = snapshot?.clip
@@ -609,47 +540,37 @@ internal fun ReaderWorkspaceContent(
             }
 
             Column(modifier = Modifier.fillMaxSize().absolutePadding(left = leftInset, right = rightInset)) {
-                when {
-                    shareFocusChatMode -> {
-                        ShareFocusChatHeaderBar(
-                            onClose = onBack,
-                            hasMultiPages = hasMultiPages,
-                            multiPageLabel = multiPageLabel,
-                            canOpenDetails = activeClip != null,
-                            sheetIsFullscreen = sheetIsFullscreen,
-                            onOpenMultiPagePicker = onOpenMultiPagePicker,
-                            onOpenConversationHistory = onOpenConversationHistory,
-                            onOpenNotes = onOpenNotes,
-                            onToggleSheetFullscreen = onToggleSheetFullscreen,
-                            onTransferToMain = onTransferToMain,
-                            applyStatusBarPadding = applySystemInsets
-                        )
-                    }
-                    else -> {
-                        ReaderTopHeaderBar(
-                            title = activeClip?.title?.ifBlank { "阅读器" }
-                                ?: if (loadingVideo) "加载中..." else "阅读器",
-                            merged = isUltraShort,
-                            showTitle = !isUltraShort || availableWidth >= 460.dp,
-                            activeTab = stackedSelectedTab,
-                            onSelectTab = onSelectTab,
-                            hasMultiPages = hasMultiPages,
-                            multiPageLabel = multiPageLabel,
-                            canOpenBilibili = activeClip != null,
-                            backContentDescription = "返回",
-                            onBack = onBack,
-                            onOpenMultiPagePicker = onOpenMultiPagePicker,
-                            onOpenBilibili = { onJumpToBilibili(null) },
-                            onOpenNotes = onOpenNotes,
-                            onOpenSettings = onOpenSettings,
-                            sheetIsFullscreen = sheetIsFullscreen,
-                            onToggleSheetFullscreen = onToggleSheetFullscreen,
-                            onTransferToMain = onTransferToMain,
-                            applyStatusBarPadding = applySystemInsets
+                if (shareFocusChatMode) {
+                    ShareFocusChatHeaderBar(
+                        onClose = onExitVideo,
+                        hasMultiPages = hasMultiPages,
+                        multiPageLabel = multiPageLabel,
+                        canOpenDetails = activeClip != null,
+                        sheetIsFullscreen = sheetIsFullscreen,
+                        onOpenMultiPagePicker = onOpenMultiPagePicker,
+                        onOpenConversationHistory = onOpenConversationHistory,
+                        onToggleSheetFullscreen = onToggleSheetFullscreen,
+                        onTransferToMain = onTransferToMain,
+                        applyStatusBarPadding = applySystemInsets
+                    )
+                } else {
+                    UnifiedChatTopBar(
+                        onOpenHistory = onOpenConversationHistory,
+                        onNewConversation = onExitVideo,
+                        modifier = Modifier
+                            .then(if (applySystemInsets) Modifier.safeTopPadding() else Modifier)
+                            .testTag("reader_top_bar")
+                    ) {
+                        VideoChatActions(
+                            enabled = activeClip != null,
+                            showSwitch = !isWide,
+                            showingSubtitles = stackedSelectedTab == READER_TAB_SUBTITLES,
+                            onOpenVideo = { onJumpToBilibili(null) },
+                            onSelectTab = onSelectTab
                         )
                     }
                 }
-                if (!isWide && (!isUltraShort || shareFocusChatMode)) {
+                if (!isWide && shareFocusChatMode) {
                     Box(
                         modifier = Modifier.fillMaxWidth()
                             .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.related)
@@ -761,8 +682,7 @@ private fun ShareFocusChatHeaderBar(
     canOpenDetails: Boolean,
     sheetIsFullscreen: Boolean,
     onOpenMultiPagePicker: () -> Unit,
-    onOpenConversationHistory: (() -> Unit)?,
-    onOpenNotes: () -> Unit,
+    onOpenConversationHistory: () -> Unit,
     onToggleSheetFullscreen: (() -> Unit)?,
     onTransferToMain: (() -> Unit)?,
     applyStatusBarPadding: Boolean
@@ -786,7 +706,7 @@ private fun ShareFocusChatHeaderBar(
             ) {
                 Icon(Icons.Outlined.Close, contentDescription = null)
             }
-            if (sheetIsFullscreen && onOpenConversationHistory != null) {
+            if (sheetIsFullscreen) {
                 BiliTouchIconButton(
                     onClick = onOpenConversationHistory,
                     contentDescription = "历史对话",
@@ -800,9 +720,6 @@ private fun ShareFocusChatHeaderBar(
                     )
                 }
             }
-            if (sheetIsFullscreen && hasMultiPages) {
-                MultiPageChip(label = multiPageLabel, onClick = onOpenMultiPagePicker)
-            }
         }
         Spacer(Modifier.width(CompanionInlineHandleWidth))
         Row(
@@ -810,17 +727,8 @@ private fun ShareFocusChatHeaderBar(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BiliTouchIconButton(
-                onClick = onOpenNotes,
-                contentDescription = "笔记与摘录",
-                enabled = canOpenDetails,
-                modifier = Modifier.testTag("reader_notes_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.EditNote,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (hasMultiPages) {
+                MultiPageChip(label = multiPageLabel, onClick = onOpenMultiPagePicker)
             }
             SheetFullscreenOrTransferButton(
                 sheetIsFullscreen = sheetIsFullscreen,
@@ -870,193 +778,63 @@ private fun SheetFullscreenOrTransferButton(
 }
 
 @Composable
-private fun ReaderTopHeaderBar(
-    title: String,
-    merged: Boolean,
-    showTitle: Boolean,
-    activeTab: String,
-    onSelectTab: (String) -> Unit,
-    hasMultiPages: Boolean,
-    multiPageLabel: String,
-    canOpenBilibili: Boolean,
-    backContentDescription: String,
-    onBack: () -> Unit,
-    onOpenMultiPagePicker: () -> Unit,
-    onOpenBilibili: () -> Unit,
-    onOpenNotes: () -> Unit,
-    onOpenSettings: () -> Unit,
-    sheetIsFullscreen: Boolean,
-    onToggleSheetFullscreen: (() -> Unit)?,
-    onTransferToMain: (() -> Unit)?,
-    applyStatusBarPadding: Boolean
+private fun VideoChatActions(
+    enabled: Boolean,
+    showSwitch: Boolean,
+    showingSubtitles: Boolean,
+    onOpenVideo: () -> Unit,
+    onSelectTab: (String) -> Unit
 ) {
-    val colors = BiliScriptTheme.colors
-    var moreMenuOpen by remember { mutableStateOf(false) }
+    BoxWithConstraints(contentAlignment = Alignment.Center) {
+        val spacing = BiliScriptSpacing.related
+        val labelWidth = with(LocalDensity.current) { MaterialTheme.typography.labelLarge.fontSize.toDp() * 3 }
+        val actionWidth = 24.dp + BiliScriptSpacing.detail + labelWidth + spacing * 2
+        val showLabels = maxWidth >= if (showSwitch) actionWidth * 2 + spacing else actionWidth
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            VideoChatAction(
+                label = "原视频",
+                icon = Icons.Outlined.SmartDisplay,
+                showLabel = showLabels,
+                enabled = enabled,
+                tag = "reader_open_bilibili_button",
+                onClick = onOpenVideo
+            )
+            if (showSwitch) {
+                VideoChatAction(
+                    label = if (showingSubtitles) "对话" else "字幕",
+                    icon = if (showingSubtitles) Icons.Outlined.Forum else Icons.Outlined.Subtitles,
+                    showLabel = showLabels,
+                    enabled = enabled,
+                    tag = "reader_switch_tab_button",
+                    onClick = { onSelectTab(if (showingSubtitles) READER_TAB_CHAT else READER_TAB_SUBTITLES) }
+                )
+            }
+        }
+    }
+}
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (applyStatusBarPadding) Modifier.safeTopPadding() else Modifier)
-            .testTag(if (merged) "reader_compact_merged_bar" else "reader_top_bar")
+@Composable
+private fun VideoChatAction(
+    label: String,
+    icon: ImageVector,
+    showLabel: Boolean,
+    enabled: Boolean,
+    tag: String,
+    onClick: () -> Unit
+) {
+    BiliTouchIconButton(
+        onClick = onClick,
+        contentDescription = label,
+        enabled = enabled,
+        modifier = Modifier.testTag(tag)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (merged) Modifier.height(48.dp).padding(horizontal = BiliScriptSpacing.detail)
-                    else Modifier.padding(BiliScriptSpacing.detail)
-                ),
+            modifier = Modifier.padding(horizontal = BiliScriptSpacing.related),
+            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BiliTouchIconButton(
-                onClick = onBack,
-                contentDescription = backContentDescription,
-                modifier = Modifier.testTag("reader_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = null
-                )
-            }
-            if (merged) {
-                BiliSegmentedControl(
-                    options = videoTabs,
-                    selected = activeTab,
-                    onSelect = onSelectTab,
-                    modifier = if (showTitle) Modifier else Modifier.weight(1f),
-                    fillWidth = !showTitle,
-                    compact = true,
-                    backdropColor = colors.canvas
-                )
-                Spacer(Modifier.width(BiliScriptSpacing.detail))
-            }
-            if (showTitle) {
-                Text(
-                    text = title,
-                    style = BiliScriptTheme.typography.strongTitle,
-                    color = colors.textPrimary,
-                    textAlign = TextAlign.Start,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = BiliScriptSpacing.detail)
-                        .testTag("reader_title")
-                )
-            }
-            if (hasMultiPages) {
-                MultiPageChip(
-                    label = multiPageLabel,
-                    onClick = onOpenMultiPagePicker
-                )
-            }
-            BiliTouchIconButton(
-                onClick = onOpenBilibili,
-                contentDescription = "在 B 站打开",
-                enabled = canOpenBilibili,
-                tint = colors.tintedAccentText,
-                modifier = Modifier.testTag("reader_open_bilibili_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.SmartDisplay,
-                    contentDescription = null,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-            Box {
-                BiliTouchIconButton(
-                    onClick = { moreMenuOpen = true },
-                    contentDescription = "更多操作",
-                    tint = colors.textSecondary,
-                    modifier = Modifier.testTag("reader_more_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.MoreVert,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                ChatFloatingMenu(
-                    expanded = moreMenuOpen,
-                    onDismissRequest = { moreMenuOpen = false },
-                    preferEndAligned = true,
-                    cornerRadius = if (colors.isEditorial) 14.dp else 18.dp
-                ) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = "笔记与摘录",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (canOpenBilibili) colors.textPrimary else colors.textFaint
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.EditNote,
-                                contentDescription = null,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        enabled = canOpenBilibili,
-                        onClick = {
-                            moreMenuOpen = false
-                            onOpenNotes()
-                        },
-                        modifier = Modifier.testTag("reader_notes_button")
-                    )
-                    if (onToggleSheetFullscreen != null || onTransferToMain != null) {
-                        val label = when {
-                            onToggleSheetFullscreen != null && sheetIsFullscreen -> "收起到 70%"
-                            onToggleSheetFullscreen != null -> "展开全屏"
-                            else -> "在主应用全屏打开"
-                        }
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textPrimary
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (sheetIsFullscreen) Icons.Outlined.CloseFullscreen else Icons.Outlined.OpenInFull,
-                                    contentDescription = null,
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            onClick = {
-                                moreMenuOpen = false
-                                (onToggleSheetFullscreen ?: onTransferToMain)?.invoke()
-                            }
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = "设置",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textPrimary
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = null,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        onClick = {
-                            moreMenuOpen = false
-                            onOpenSettings()
-                        },
-                        modifier = Modifier.testTag("reader_settings_button")
-                    )
-                }
-            }
+            Icon(icon, contentDescription = null)
+            if (showLabel) Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
 }

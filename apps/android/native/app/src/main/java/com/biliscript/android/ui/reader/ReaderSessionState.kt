@@ -12,12 +12,10 @@ import kotlinx.coroutines.sync.Mutex
 internal const val READER_TAB_SUBTITLES = "subtitles"
 internal const val READER_TAB_OVERVIEW = "overview"
 internal const val READER_TAB_CHAT = "chat"
-internal const val READER_TAB_NOTES = "notes"
 
 internal fun normalizeReaderTab(tab: String?): String = when (tab) {
-    READER_TAB_OVERVIEW -> READER_TAB_CHAT
+    READER_TAB_OVERVIEW, "notes" -> READER_TAB_CHAT
     READER_TAB_CHAT -> READER_TAB_CHAT
-    READER_TAB_NOTES -> READER_TAB_NOTES
     else -> READER_TAB_SUBTITLES
 }
 

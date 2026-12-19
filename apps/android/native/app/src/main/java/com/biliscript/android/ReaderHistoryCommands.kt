@@ -49,15 +49,6 @@ internal fun ReaderHost.registerHistoryCommands(
     register("loadOverview") { args ->
         history("loadOverview", JSONArray().put(args.getString(0)))
     }
-    register("saveNoteDraft") { args ->
-        access.withLock {
-            val key = args.getString(0)
-            val markdown = args.getString(1)
-            history("saveNoteDraft", JSONArray().put(key).put(markdown))
-            current.updateSnapshot(key, "noteDraft", markdown)
-            "null"
-        }
-    }
     register("saveHighlights") { args ->
         access.withLock {
             val key = args.getString(0)

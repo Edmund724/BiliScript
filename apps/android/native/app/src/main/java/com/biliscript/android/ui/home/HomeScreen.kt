@@ -447,7 +447,7 @@ internal fun CompanionTabContent(
             },
             text = {
                 Text(
-                    text = "移除「${target.title.ifBlank { target.input }}」的伴读记录会保留笔记和对话。",
+                    text = "移除「${target.title.ifBlank { target.input }}」的伴读记录会保留高亮和对话。",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
@@ -942,7 +942,7 @@ private fun BookshelfItemCell(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (item.hasDraft || item.hasOverview || item.hasChat) {
+        if (item.hasOverview || item.hasChat) {
             Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             HistoryAssetStatusRow(item = item)
         }
@@ -1040,7 +1040,7 @@ private fun GroupedHistoryListRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (item.hasDraft || item.hasOverview || item.hasChat) {
+            if (item.hasOverview || item.hasChat) {
                 HistoryAssetStatusRow(item = item)
             }
         }
@@ -1111,9 +1111,6 @@ private fun HistoryAssetStatusRow(item: HistoryItem) {
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (item.hasDraft) {
-            BiliStatusDot(label = "笔记", tone = BiliStatusTone.ACCENT)
-        }
         if (item.hasOverview) {
             BiliStatusDot(label = "总结", tone = BiliStatusTone.SUCCESS)
         }

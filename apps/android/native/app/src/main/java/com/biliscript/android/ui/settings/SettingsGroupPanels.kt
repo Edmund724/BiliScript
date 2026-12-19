@@ -826,7 +826,7 @@ internal fun StorageAccountSettingsPanel(
                     )
                     Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                     Text(
-                        text = "不含本地笔记与历史对话",
+                        text = "不含字幕高亮与历史对话",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -948,7 +948,7 @@ internal fun StorageAccountSettingsPanel(
     if (showClearCacheDialog) {
         BiliConfirmDialog(
             title = "清空视频缓存？",
-            message = "将清理视频历史记录、字幕、译文和总结。保留本地笔记和历史对话。",
+            message = "将清理视频历史记录、字幕、译文和总结。保留字幕高亮和历史对话。",
             confirmLabel = "确认清空",
             destructive = true,
             busy = clearingCache,

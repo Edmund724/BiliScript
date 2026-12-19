@@ -12,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -55,6 +57,18 @@ internal class ChatFollowState {
     internal fun contentChanged() {
         hasNewContent = true
     }
+
+    companion object {
+        val Saver = listSaver<ChatFollowState, Boolean>(
+            save = { listOf(it.showJump, it.hasNewContent) },
+            restore = { (paused, hasNewContent) ->
+                ChatFollowState().apply {
+                    if (paused) pause()
+                    if (hasNewContent) contentChanged()
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -65,7 +79,8 @@ internal fun rememberChatFollow(
     activeTask: ActiveTaskItem?,
     readingOverview: Boolean
 ): ChatFollowState {
-    val follow = remember(listState, conversationKey) { ChatFollowState() }
+    val follow = rememberSaveable(listState, conversationKey, saver = ChatFollowState.Saver) { ChatFollowState() }
+    var overviewPositioned by rememberSaveable(conversationKey, readingOverview) { mutableStateOf(false) }
     val reducedMotion = rememberBiliReducedMotionEnabled()
     val currentTask by rememberUpdatedState(activeTask)
 
@@ -85,7 +100,10 @@ internal fun rememberChatFollow(
 
     LaunchedEffect(follow, reducedMotion, readingOverview) {
         if (readingOverview) {
-            listState.scrollToItem(0)
+            if (!overviewPositioned) {
+                listState.scrollToItem(0)
+                overviewPositioned = true
+            }
             return@LaunchedEffect
         }
         var movement: Job? = null

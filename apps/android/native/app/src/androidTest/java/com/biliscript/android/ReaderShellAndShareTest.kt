@@ -179,7 +179,6 @@ class ReaderShellAndShareTest {
                     OverviewQuote(content = "清晰的边界降低维护成本。", timeSec = 65.0)
                 )
             ),
-            noteDraft = "初始笔记草稿"
         )
     }
 
@@ -202,11 +201,11 @@ class ReaderShellAndShareTest {
                         activeTab = READER_TAB_SUBTITLES,
                         onSelectTab = {},
                         onRetryLoad = {},
-                        onBack = {},
+                        onExitVideo = {},
                         onOpenMultiPagePicker = { showPicker = true },
                         onJumpToBilibili = {},
-                        onOpenNotes = {},
-                        onOpenSettings = {},
+                        onOpenConversationHistory = {},
+                        shareFocusChatMode = true,
                         applySystemInsets = false,
                         subtitlesContent = { Text("subtitles") },
                         chatContent = { Text("chat") },
@@ -266,11 +265,11 @@ class ReaderShellAndShareTest {
                         activeTab = READER_TAB_SUBTITLES,
                         onSelectTab = {},
                         onRetryLoad = {},
-                        onBack = {},
+                        onExitVideo = {},
                         onOpenMultiPagePicker = {},
                         onJumpToBilibili = {},
-                        onOpenNotes = {},
-                        onOpenSettings = {},
+                        onOpenConversationHistory = {},
+                        shareFocusChatMode = true,
                         applySystemInsets = false,
                         subtitlesContent = { Text("subtitles") },
                         chatContent = { Text("chat") },
@@ -283,7 +282,7 @@ class ReaderShellAndShareTest {
     }
 
     @Test
-    fun ultraShortSplitScreenMergesTopBarAndTabsIntoSingleCompactRow() {
+    fun ultraShortSplitScreenSwitchesPanelsFromSingleTopBar() {
         val snapshot = sampleSnapshot(multiPage = true)
 
         composeRule.setContent {
@@ -298,11 +297,10 @@ class ReaderShellAndShareTest {
                         activeTab = activeTab,
                         onSelectTab = { activeTab = it },
                         onRetryLoad = {},
-                        onBack = {},
+                        onExitVideo = {},
                         onOpenMultiPagePicker = {},
                         onJumpToBilibili = {},
-                        onOpenNotes = {},
-                        onOpenSettings = {},
+                        onOpenConversationHistory = {},
                         applySystemInsets = false,
                         subtitlesContent = { Text("字幕正文", modifier = Modifier.testTag("slot_subtitles")) },
                         chatContent = { Text("对话正文", modifier = Modifier.testTag("slot_chat")) },
@@ -311,16 +309,21 @@ class ReaderShellAndShareTest {
             }
         }
 
-        composeRule.onNodeWithTag("reader_compact_merged_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_top_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_stacked_tab_bar").assertDoesNotExist()
         composeRule.onNodeWithTag("reader_wide_layout").assertDoesNotExist()
 
-        val barBounds = composeRule.onNodeWithTag("reader_compact_merged_bar").getUnclippedBoundsInRoot()
-        assertTrue("Expected compact merged bar height <= 50dp, got ${barBounds.height}", barBounds.height <= 50.dp)
-        assertTrue("Expected compact merged bar height >= 44dp, got ${barBounds.height}", barBounds.height >= 44.dp)
-        composeRule.onNodeWithTag("reader_multip_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("reader_more_button").performClick()
-        composeRule.onNodeWithTag("reader_settings_button").assertIsDisplayed().performClick()
+        val barBounds = composeRule.onNodeWithTag("reader_top_bar").getUnclippedBoundsInRoot()
+        assertEquals(52f, barBounds.height.value, 1f)
+        val history = composeRule.onNodeWithTag("unified_chat_drawer_button").getUnclippedBoundsInRoot()
+        val video = composeRule.onNodeWithTag("reader_open_bilibili_button").getUnclippedBoundsInRoot()
+        val switch = composeRule.onNodeWithTag("reader_switch_tab_button").getUnclippedBoundsInRoot()
+        val newChat = composeRule.onNodeWithTag("unified_chat_new_button").getUnclippedBoundsInRoot()
+        assertTrue(history.right <= video.left && video.right <= switch.left && switch.right <= newChat.left)
+        assertEquals(history.top, newChat.top)
+        composeRule.onNodeWithTag("reader_multip_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_more_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_open_bilibili_button").assertIsDisplayed()
 
         composeRule.onNodeWithTag("slot_subtitles").assertIsDisplayed()
         composeRule.onNodeWithText("概览").assertDoesNotExist()
@@ -337,7 +340,6 @@ class ReaderShellAndShareTest {
 
         val snapshot = sampleSnapshot(multiPage = true)
         var latestFraction = 0.5f
-        var notesOpened = false
 
         composeRule.setContent {
             var activeTab by remember { mutableStateOf(READER_TAB_SUBTITLES) }
@@ -355,11 +357,10 @@ class ReaderShellAndShareTest {
                         activeTab = activeTab,
                         onSelectTab = { activeTab = it },
                         onRetryLoad = {},
-                        onBack = {},
+                        onExitVideo = {},
                         onOpenMultiPagePicker = {},
                         onJumpToBilibili = {},
-                        onOpenNotes = { notesOpened = true },
-                        onOpenSettings = {},
+                        onOpenConversationHistory = {},
                         applySystemInsets = false,
                         initialSplitFraction = fraction,
                         onSplitFractionChange = {
@@ -403,7 +404,6 @@ class ReaderShellAndShareTest {
                                             content = "双栏对话内容"
                                         )
                                     ),
-                                    activeConversationTitle = "对话 1"
                                 )
                             )
                         }
@@ -429,9 +429,8 @@ class ReaderShellAndShareTest {
         composeRule.onNodeWithTag("reader_chat_messages").assertIsDisplayed()
         composeRule.onNodeWithText("系统拆解分层架构与自动化测试。").assertIsDisplayed()
         composeRule.onNodeWithText("双栏对话内容").assertIsDisplayed()
-        composeRule.onNodeWithTag("reader_more_button").performClick()
-        composeRule.onNodeWithTag("reader_notes_button").performClick()
-        composeRule.runOnIdle { assertTrue(notesOpened) }
+        composeRule.onNodeWithTag("reader_switch_tab_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_open_bilibili_button").assertIsDisplayed()
 
         // Drag divider to the right to widen left pane, respecting 0.30..0.70 clamp
         composeRule.onNodeWithTag("reader_pane_divider").performTouchInput {
@@ -471,9 +470,9 @@ class ReaderShellAndShareTest {
                     CompositionLocalProvider(LocalWindowFold provides WindowFold(bounds, vertical = true)) {
                         ReaderWorkspaceContent(
                             snapshot = snapshot, loadingVideo = false, loadError = null, playerError = null,
-                            activeTab = READER_TAB_CHAT, onSelectTab = {}, onRetryLoad = {}, onBack = {},
-                            onOpenMultiPagePicker = {}, onJumpToBilibili = {}, onOpenNotes = {},
-                            onOpenSettings = {}, applySystemInsets = false,
+                            activeTab = READER_TAB_CHAT, onSelectTab = {}, onRetryLoad = {}, onExitVideo = {},
+                            onOpenMultiPagePicker = {}, onJumpToBilibili = {}, onOpenConversationHistory = {},
+                            applySystemInsets = false,
                             modifier = Modifier.padding(start = 80.dp),
                             subtitlesContent = { Text("字幕") }, chatContent = { Text("对话") }
                         )
@@ -504,9 +503,9 @@ class ReaderShellAndShareTest {
                 BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
                     ReaderWorkspaceContent(
                         snapshot = snapshot, loadingVideo = false, loadError = null, playerError = null,
-                        activeTab = tab, onSelectTab = { tab = it }, onRetryLoad = {}, onBack = {},
-                        onOpenMultiPagePicker = {}, onJumpToBilibili = {}, onOpenNotes = {},
-                        onOpenSettings = {}, applySystemInsets = false,
+                        activeTab = tab, onSelectTab = { tab = it }, onRetryLoad = {}, onExitVideo = {},
+                        onOpenMultiPagePicker = {}, onJumpToBilibili = {}, onOpenConversationHistory = {},
+                        applySystemInsets = false,
                         subtitlesContent = {
                             SubtitlePanel(
                                 clip = snapshot.clip, cues = cues, secondaryCues = emptyList(),
@@ -628,11 +627,10 @@ class ReaderShellAndShareTest {
                             activeTab = activeTab,
                             onSelectTab = { activeTab = it },
                             onRetryLoad = {},
-                            onBack = {},
+                            onExitVideo = {},
                             onOpenMultiPagePicker = {},
                             onJumpToBilibili = {},
-                            onOpenNotes = {},
-                            onOpenSettings = {},
+                            onOpenConversationHistory = {},
                             applySystemInsets = false,
                             shareFocusChatMode = true,
                             subtitlesContent = {
@@ -656,7 +654,6 @@ class ReaderShellAndShareTest {
                                 ChatPanel(
                                     input = ChatPanelInput(
                                         messages = emptyList(),
-                                        activeConversationTitle = "",
                                         draft = ChatComposerDraft(text = draft),
                                         onDraftChange = { draft = it.text },
                                         onRequestFullSheet = requestFullSheet
@@ -719,13 +716,6 @@ class ReaderShellAndShareTest {
                                 ) {
                                     Text("主阅读视图")
                                 }
-                                InSheetRoute.Notes -> InSheetSubpageScaffold(
-                                    title = "笔记与摘录",
-                                    onBack = { navigator.pop() },
-                                    pageTag = "in_sheet_notes_page"
-                                ) {
-                                    Text("笔记子页内容")
-                                }
                                 InSheetRoute.ConversationHistory -> InSheetSubpageScaffold(
                                     title = "对话历史",
                                     onBack = { navigator.pop() },
@@ -755,16 +745,10 @@ class ReaderShellAndShareTest {
 
         composeRule.onNodeWithTag("in_sheet_root_view").assertIsDisplayed()
 
-        // Push Notes -> verify rendered in-sheet -> back button pops to root
-        composeRule.runOnUiThread { navigatorRef.push(InSheetRoute.Notes) }
-        composeRule.onNodeWithTag("in_sheet_notes_page").assertIsDisplayed()
-        composeRule.onNodeWithTag("in_sheet_back_button").assertHeightIsAtLeast(44.dp).performClick()
-        composeRule.onNodeWithTag("in_sheet_root_view").assertIsDisplayed()
-
         // Push ConversationHistory -> pop
         composeRule.runOnUiThread { navigatorRef.push(InSheetRoute.ConversationHistory) }
         composeRule.onNodeWithTag("in_sheet_history_page").assertIsDisplayed()
-        composeRule.onNodeWithTag("in_sheet_back_button").performClick()
+        composeRule.onNodeWithTag("in_sheet_back_button").assertHeightIsAtLeast(44.dp).performClick()
         composeRule.onNodeWithTag("in_sheet_root_view").assertIsDisplayed()
 
         // Push QuickSettings -> toggle Editorial -> pop
@@ -816,7 +800,7 @@ class ReaderShellAndShareTest {
                     ReaderWorkspaceScreen(
                         route = ReaderRoute(input = "", clipKey = "", initialTab = READER_TAB_SUBTITLES),
                         store = store,
-                        onBack = {},
+                        onExitVideo = {},
                         onOpenSettings = {},
                         onOpenAuthLogin = {}
                     )
@@ -824,7 +808,7 @@ class ReaderShellAndShareTest {
             }
             composeRule.onNodeWithTag("reader_screen").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_top_bar").assertIsDisplayed()
-            composeRule.onNodeWithTag("reader_stacked_tab_bar").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_stacked_tab_bar").assertDoesNotExist()
         } finally {
             runCatching { composeRule.waitForIdle() }
             store.close()
@@ -945,7 +929,7 @@ class ReaderShellAndShareTest {
                                 initialTab = READER_TAB_CHAT
                             ),
                             store = store,
-                            onBack = {},
+                            onExitVideo = {},
                             onOpenSettings = {},
                             onOpenAuthLogin = {}
                         )
@@ -956,8 +940,8 @@ class ReaderShellAndShareTest {
             composeRule.waitUntil(5_000) { latestSession?.conversationId == "conv-existing" }
             composeRule.onNodeWithText("旧对话内容").assertIsDisplayed()
 
-            // Tap "开启新对话" -> clears messages and stays blank despite snapshot.conversationId == "conv-existing"
-            composeRule.onNodeWithTag("reader_chat_new_button").performClick()
+            composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+            composeRule.onNodeWithTag("reader_history_new_button").performClick()
             composeRule.waitUntil(5_000) {
                 latestSession?.conversationId == "" && latestSession?.isNewConversation == true
             }
@@ -966,7 +950,7 @@ class ReaderShellAndShareTest {
             composeRule.onNodeWithTag("reader_chat_messages").assertIsDisplayed()
 
             // Even after a subsequent snapshot update on the same clip, old conversation must NOT be refilled
-            runBlocking { store.saveNoteDraft(opened.clipKey, "触发快照更新").getOrThrow() }
+            runBlocking { host.dispatch("saveHighlights", JSONArray().put(opened.clipKey).put(JSONArray())) }
             composeRule.waitForIdle()
             assertEquals("", latestSession?.conversationId)
             assertTrue(latestSession?.isNewConversation == true)
@@ -1089,7 +1073,7 @@ class ReaderShellAndShareTest {
                             initialTab = READER_TAB_SUBTITLES
                         ),
                         store = store,
-                        onBack = {},
+                        onExitVideo = {},
                         onOpenSettings = {},
                         onOpenAuthLogin = {}
                     )

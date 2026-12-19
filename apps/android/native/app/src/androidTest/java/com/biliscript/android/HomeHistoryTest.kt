@@ -90,7 +90,8 @@ class HomeHistoryTest {
             $metadata
         """)
         withReader {
-            val result = JSONArray(dispatch("listHistory", JSONArray().put("复盘")))
+            assertEquals(0, JSONArray(dispatch("listHistory", JSONArray().put("复盘"))).length())
+            val result = JSONArray(dispatch("listHistory", JSONArray().put("摘要")))
             assertEquals(1, result.length())
             val first = result.getJSONObject(0)
             assertTrue(first.getBoolean("hasChat"))
@@ -101,16 +102,15 @@ class HomeHistoryTest {
         withReader {
             val restored = JSONObject(open(video).json).getJSONObject("snapshot")
             assertEquals("摘要", restored.getJSONObject("overview").getString("summary"))
-            assertEquals("复盘", restored.getString("noteDraft"))
             dispatch("deleteHistory", JSONArray().put(key))
             val remaining = JSONArray(dispatch("listHistory", JSONArray()))
             assertEquals(1, remaining.length())
             assertEquals("bilibili|$video|102", open(remaining.getJSONObject(0).getString("input")).clipKey)
             val reopened = JSONObject(open(video).json).getJSONObject("snapshot")
             assertTrue(reopened.isNull("overview"))
-            assertEquals("复盘", reopened.getString("noteDraft"))
             assertEquals(2, JSONArray(dispatch("listHistory", JSONArray())).length())
         }
+        assertEquals("复盘", inspect("""return await s.get("user-asset", "androidDraft:$key");"""))
         assertEquals("追问", inspect("""return (await s.get("user-asset", "androidConversation:$key:1")).title;"""))
     }
 

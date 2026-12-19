@@ -27,13 +27,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
@@ -280,7 +278,6 @@ internal fun ChatAssistantMessageView(
     onShowSources: (List<ChatSearchSourceItem>) -> Unit,
     onRegenerate: (ChatMessageRecord) -> Unit,
     onQuoteSelection: (ChatQuoteAttachment) -> Unit,
-    onSaveToNotes: (String) -> Unit,
     onCopyFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     isVideoContext: Boolean
@@ -289,8 +286,6 @@ internal fun ChatAssistantMessageView(
     val context = LocalContext.current
     var showCopyMenu by remember(message.id) { mutableStateOf(false) }
     var copiedLabel by remember(message.id) { mutableStateOf<String?>(null) }
-    var moreOpen by remember(message.id) { mutableStateOf(false) }
-    var savedNote by remember(message.id) { mutableStateOf(false) }
     var showPartialSelect by remember(message.id) { mutableStateOf(false) }
 
     LaunchedEffect(copiedLabel) {
@@ -299,13 +294,6 @@ internal fun ChatAssistantMessageView(
             copiedLabel = null
         }
     }
-    LaunchedEffect(savedNote) {
-        if (savedNote) {
-            delay(1800L)
-            savedNote = false
-        }
-    }
-
     if (showPartialSelect) {
         PartialSelectionDialog(
             sourceText = message.content,
@@ -434,43 +422,13 @@ internal fun ChatAssistantMessageView(
                         }
                     }
 
-                    Box {
-                        BiliTouchIconButton(
-                            onClick = { moreOpen = true },
-                            contentDescription = if (savedNote) "已存入笔记" else "更多回复操作",
-                            active = savedNote,
-                            tint = colors.textFaint,
-                            modifier = Modifier.testTag("chat_msg_more_${message.id}")
-                        ) {
-                            Icon(
-                                imageVector = if (savedNote) Icons.Outlined.Check else Icons.Outlined.MoreHoriz,
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        ChatFloatingMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("划选引用", color = colors.textPrimary) },
-                                leadingIcon = { Icon(Icons.Outlined.FormatQuote, null, tint = colors.textSecondary) },
-                                onClick = {
-                                    moreOpen = false
-                                    showPartialSelect = true
-                                },
-                                modifier = Modifier.testTag("chat_msg_partial_select_${message.id}")
-                            )
-                            if (isVideoContext) {
-                                DropdownMenuItem(
-                                    text = { Text("存入笔记", color = colors.textPrimary) },
-                                    leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null, tint = colors.textSecondary) },
-                                    onClick = {
-                                        moreOpen = false
-                                        onSaveToNotes(message.content)
-                                        savedNote = true
-                                    },
-                                    modifier = Modifier.testTag("chat_msg_save_note_${message.id}")
-                                )
-                            }
-                        }
+                    BiliTouchIconButton(
+                        onClick = { showPartialSelect = true },
+                        contentDescription = "划选引用",
+                        tint = colors.textFaint,
+                        modifier = Modifier.testTag("chat_msg_partial_select_${message.id}")
+                    ) {
+                        Icon(Icons.Outlined.FormatQuote, contentDescription = null, modifier = Modifier.size(22.dp))
                     }
 
                     BiliTouchIconButton(

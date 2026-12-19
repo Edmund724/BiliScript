@@ -97,7 +97,7 @@ function createLaunchEnv(handler: (url: string) => { status?: number; body: stri
 }
 
 it("打开视频返回规范快照，高亮摘录随 user-asset 持久化并在重新打开时恢复", async () => {
-  const { reader } = createLaunchEnv((url) => {
+  const { reader, storage } = createLaunchEnv((url) => {
     const parsed = new URL(url);
     if (parsed.pathname === "/x/web-interface/view") {
       return {
@@ -144,10 +144,13 @@ it("打开视频返回规范快照，高亮摘录随 user-asset 持久化并在�
   await reader.history.saveHighlights(opened.clipKey, [
     { id: "h1", text: "第一句字幕", from: 1, source: "subtitle", subtitleIndex: 0, createdAt: 100 }
   ]);
-  await reader.history.saveNoteDraft(opened.clipKey, "复盘草稿");
+  const legacyKey = `androidDraft:${opened.clipKey}`;
+  await storage.set("user-asset", legacyKey, "复盘草稿");
 
   const reopened = await reader.open(VIDEO_URL);
-  expect(reopened.noteDraft).toBe("复盘草稿");
+  expect(reopened).not.toHaveProperty("noteDraft");
+  expect(await reader.history.list("复盘草稿")).toEqual([]);
+  expect(await storage.get("user-asset", legacyKey)).toBe("复盘草稿");
   expect(reopened.highlights).toEqual([
     { id: "h1", text: "第一句字幕", from: 1, source: "subtitle", subtitleIndex: 0, createdAt: 100 }
   ]);

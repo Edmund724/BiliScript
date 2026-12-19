@@ -84,7 +84,6 @@ internal data class MainLaunchRequest(
 internal fun taskKindToInitialTab(kind: String?): String = when (kind) {
     "overview" -> "overview"
     "chat" -> "chat"
-    "notes" -> "notes"
     else -> "subtitles"
 }
 

@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,13 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -67,7 +69,7 @@ internal fun ChatQuickPromptsBar(
             .testTag(if (imeVisible) "chat_quick_prompts_row" else "chat_quick_prompts_column"),
         content = {
             prompts.forEachIndexed { index, item ->
-                ChatQuickPromptChip(item, index, busy, onSendQuickPrompt)
+                ChatQuickPromptChip(item, index, imeVisible, busy, onSendQuickPrompt)
             }
         }
     ) { measurables, constraints ->
@@ -81,8 +83,8 @@ internal fun ChatQuickPromptsBar(
             it.measure(constraints.copy(minWidth = width, maxWidth = width, minHeight = 0))
         }
         val height = chips.maxOf { it.height }
-        val step = lerp(height + gap, 0, vertical)
-        val padding = lerp(BiliScriptSpacing.related.roundToPx(), gap, progress.value)
+        val step = lerp(height, 0, vertical)
+        val padding = lerp(0, gap, progress.value)
         layout(
             constraints.maxWidth,
             constraints.constrainHeight(height + step * chips.lastIndex + padding * 2)
@@ -99,31 +101,26 @@ internal fun ChatQuickPromptsBar(
 private fun ChatQuickPromptChip(
     item: String,
     index: Int,
+    horizontal: Boolean,
     busy: Boolean,
     onSendQuickPrompt: (String) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    Surface(
-        onClick = { if (!busy) onSendQuickPrompt(item) },
-        shape = RoundedCornerShape(BiliScriptRadius.pill),
-        color = colors.card,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
+    Text(
+        text = item,
+        style = MaterialTheme.typography.labelMedium,
+        color = colors.textPrimary,
+        textAlign = if (horizontal) TextAlign.Center else TextAlign.Start,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
-            .heightIn(min = BiliScriptTouchMin)
+            .clip(RoundedCornerShape(if (horizontal) BiliScriptRadius.pill else BiliScriptRadius.sm))
+            .then(if (horizontal) Modifier.background(colors.card) else Modifier)
+            .clickable(enabled = !busy, role = Role.Button) { onSendQuickPrompt(item) }
             .semantics { if (busy) stateDescription = "处理中" }
             .testTag("chat_quick_prompt_$index")
-    ) {
-        Text(
-            text = item,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.textPrimary,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.detail)
-                .wrapContentHeight()
-        )
-    }
+            .heightIn(min = BiliScriptTouchMin)
+            .padding(horizontal = if (horizontal) BiliScriptSpacing.related else 0.dp)
+            .wrapContentHeight()
+    )
 }

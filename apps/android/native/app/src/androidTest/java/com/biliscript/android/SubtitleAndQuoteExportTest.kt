@@ -573,7 +573,7 @@ class SubtitleAndQuoteExportTest {
                                 initialTab = READER_TAB_CHAT
                             ),
                             store = store,
-                            onBack = {},
+                            onExitVideo = {},
                             onOpenSettings = {},
                             onOpenAuthLogin = {},
                             applySystemInsets = false
@@ -778,11 +778,10 @@ class SubtitleAndQuoteExportTest {
                             activeTab = activeTab,
                             onSelectTab = { activeTab = it },
                             onRetryLoad = {},
-                            onBack = {},
+                            onExitVideo = {},
                             onOpenMultiPagePicker = {},
                             onJumpToBilibili = {},
-                            onOpenNotes = {},
-                            onOpenSettings = {},
+                            onOpenConversationHistory = {},
                             applySystemInsets = false,
                             subtitlesContent = {
                                 SubtitlePanel(
@@ -812,7 +811,6 @@ class SubtitleAndQuoteExportTest {
                                 ChatPanel(
                                     input = ChatPanelInput(
                                         messages = emptyList(),
-                                        activeConversationTitle = "当前对话",
                                         draft = ChatComposerDraft(
                                             quote = handedOffQuote?.let(ChatQuoteAttachment::fromSubtitleQuote)
                                         ),

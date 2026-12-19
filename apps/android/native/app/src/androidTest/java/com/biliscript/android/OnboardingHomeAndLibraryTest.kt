@@ -220,7 +220,6 @@ class OnboardingHomeAndLibraryTest {
                     author = "技术频道",
                     clipKey = "bilibili|BV1aA1111111|1",
                     excerpt = "结构化并发与调度器原理",
-                    hasDraft = true,
                     hasOverview = true,
                     hasChat = false
                 ),
@@ -230,7 +229,6 @@ class OnboardingHomeAndLibraryTest {
                     author = "影像实验室",
                     clipKey = "bilibili|BV1bB2222222|2",
                     excerpt = "自然光与柔光箱对比",
-                    hasDraft = false,
                     hasOverview = false,
                     hasChat = true
                 )
@@ -370,7 +368,6 @@ class OnboardingHomeAndLibraryTest {
             author = "瓜哥说手机",
             clipKey = "bilibili|BV1aA1111111|1",
             excerpt = "",
-            hasDraft = false,
             hasOverview = false,
             hasChat = true
         )
@@ -449,7 +446,6 @@ class OnboardingHomeAndLibraryTest {
             author = "频道",
             clipKey = "bilibili|BV1aA1111111|1",
             excerpt = "",
-            hasDraft = false,
             hasOverview = false,
             hasChat = true
         )

@@ -65,11 +65,6 @@ internal sealed interface InSheetRoute {
     }
 
     @Immutable
-    data object Notes : InSheetRoute {
-        override val wireKey: String = "notes"
-    }
-
-    @Immutable
     data object ConversationHistory : InSheetRoute {
         override val wireKey: String = "history"
     }
@@ -81,7 +76,6 @@ internal sealed interface InSheetRoute {
 
     companion object {
         fun fromWireKey(raw: String): InSheetRoute = when {
-            raw == "notes" -> Notes
             raw == "history" -> ConversationHistory
             raw.startsWith("settings:") -> QuickSettings(raw.removePrefix("settings:").ifBlank { "appearance" })
             else -> ReaderRoot

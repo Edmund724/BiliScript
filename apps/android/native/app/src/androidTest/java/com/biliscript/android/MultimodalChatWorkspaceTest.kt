@@ -45,7 +45,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.biliscript.android.export.NoteTemplateRenderer
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatImageAttachment
@@ -297,7 +296,6 @@ class MultimodalChatWorkspaceTest {
         val openedUrls = mutableListOf<String>()
         val editedCalls = mutableListOf<Pair<String, String>>()
         val regeneratedIds = mutableListOf<String>()
-        var noteDraft = ""
         var draftState by mutableStateOf(ChatComposerDraft())
 
         val image = createTinyWebpAttachment("img-ui-1", "diagram.webp")
@@ -370,7 +368,6 @@ class MultimodalChatWorkspaceTest {
                     ChatPanel(
                         input = ChatPanelInput(
                             messages = listOf(userMsg, assistantMsg),
-                            activeConversationTitle = "架构问答",
                             videoTitle = "Android 架构实战",
                             activeChatTask = task,
                             chatStream = stream.state,
@@ -378,9 +375,6 @@ class MultimodalChatWorkspaceTest {
                             onDraftChange = { draftState = it },
                             onEditAndResend = { target, next -> editedCalls += target.id to next },
                             onRegenerate = { target -> regeneratedIds += target.id },
-                            onSaveToNotes = { md ->
-                                noteDraft = NoteTemplateRenderer.appendMarkdownToNoteDraft(noteDraft, md)
-                            },
                             onJumpToTime = { sec -> jumpedTimes += sec },
                             onOpenUrl = { url -> openedUrls += url }
                         )
@@ -437,7 +431,7 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("chat_text_preview_close").performClick()
         composeRule.onNodeWithTag("chat_text_preview_dialog").assertDoesNotExist()
 
-        // Assistant message: thought chain + search sources + native widgets + save-to-notes + copy + partial selection
+        // Assistant message: thought chain + search sources + native widgets + copy + partial selection
         composeRule.onNodeWithTag("reader_chat_messages").performScrollToIndex(1)
         composeRule.waitForIdle()
         composeRule.onAllNodesWithTag("chat_thought_chain_toggle")[0].assertHeightIsAtLeast(44.dp).performClick()
@@ -461,7 +455,7 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("chat_msg_actions_a-1").performScrollTo()
         composeRule.waitForIdle()
 
-        // Copy Markdown / Plain text & Save-to-notes
+        // Copy Markdown / Plain text
         composeRule.onNodeWithTag("chat_msg_copy_a-1").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_msg_copy_plain").performClick()
@@ -470,14 +464,7 @@ class MultimodalChatWorkspaceTest {
         assertTrue(copiedText.contains("核心总结"))
         assertFalse(copiedText.contains("## "))
 
-        composeRule.onNodeWithTag("chat_msg_more_a-1").performScrollTo().performClick()
-        composeRule.onNodeWithTag("chat_msg_save_note_a-1").performClick()
-        composeRule.waitForIdle()
-        assertTrue(noteDraft.contains("核心总结"))
-
-        // Partial text selection dialog -> select exact partial substring -> quote to composer
-        composeRule.onNodeWithTag("chat_msg_more_a-1").performScrollTo().performClick()
-        composeRule.onNodeWithTag("chat_msg_partial_select_a-1").performClick()
+        composeRule.onNodeWithTag("chat_msg_partial_select_a-1").performScrollTo().performClick()
         composeRule.onNodeWithTag("chat_partial_selection_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_partial_selection_field").performTextInputSelection(TextRange(3, 15))
         composeRule.waitForIdle()
@@ -509,7 +496,7 @@ class MultimodalChatWorkspaceTest {
         val opened = mutableListOf<String>()
         var input by mutableStateOf(
             ChatPanelInput(
-                messages = emptyList(), activeConversationTitle = "复习", activeChatTask = task,
+                messages = emptyList(), activeChatTask = task,
                 onJumpToTime = { jumps.add(it) }, onOpenUrl = { opened.add(it) }
             )
         )
@@ -554,7 +541,6 @@ class MultimodalChatWorkspaceTest {
                     ChatPanel(
                         input = ChatPanelInput(
                             messages = messages,
-                            activeConversationTitle = "交互控制测试",
                             draft = draft,
                             onDraftChange = { draft = it },
                             onSendQuickPrompt = { asked = it },
@@ -671,13 +657,22 @@ class MultimodalChatWorkspaceTest {
                             }
                         )
                     } else {
-                        ChatPanel(
-                            input = ChatPanelInput(
-                                messages = longMessages,
-                                activeConversationTitle = conversations.firstOrNull { it.id == activeConvId }?.title.orEmpty(),
-                                onOpenConversationHistory = { showHistory = true },
-                                onNewConversation = { newConvCount += 1 }
-                            )
+                        var tab by remember { mutableStateOf(READER_TAB_CHAT) }
+                        ReaderWorkspaceContent(
+                            snapshot = ReaderSnapshotModel("clip", VideoClip("clip")),
+                            loadingVideo = false,
+                            loadError = null,
+                            playerError = null,
+                            activeTab = tab,
+                            onSelectTab = { tab = it },
+                            onRetryLoad = {},
+                            onExitVideo = { newConvCount += 1 },
+                            onOpenMultiPagePicker = {},
+                            onJumpToBilibili = {},
+                            onOpenConversationHistory = { showHistory = true },
+                            applySystemInsets = false,
+                            subtitlesContent = { Text("字幕正文") },
+                            chatContent = { ChatPanel(input = ChatPanelInput(messages = longMessages)) }
                         )
                     }
                 }
@@ -686,20 +681,22 @@ class MultimodalChatWorkspaceTest {
 
         // Scroll up to item 0 -> floating jump-to-bottom button appears -> clicking returns to bottom
         composeRule.onNodeWithTag("reader_chat_messages").performScrollToIndex(0)
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_scroll_to_bottom").assertIsDisplayed()
+        composeRule.onNodeWithText("字幕").performClick()
+        composeRule.onNodeWithText("对话").performClick()
+        composeRule.onNodeWithText("第 0 轮提问：请展开讲解架构细节。").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_scroll_to_bottom").assertIsDisplayed().assertHeightIsAtLeast(44.dp).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_scroll_to_bottom").assertDoesNotExist()
 
         // Open conversation history -> switch -> reopen -> delete -> new conversation
-        composeRule.onNodeWithTag("reader_chat_history_button").performClick()
+        composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
         composeRule.onNodeWithTag("reader_conversation_history_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_conversation_item_c2").performClick()
         composeRule.waitForIdle()
         assertEquals("c2", activeConvId)
-        composeRule.onNodeWithTag("reader_chat_title").assertTextContains("第二次对话")
 
-        composeRule.onNodeWithTag("reader_chat_history_button").performClick()
+        composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
         composeRule.onNodeWithTag("reader_conversation_delete_c1").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("c2"), conversations.map { it.id })
@@ -717,7 +714,6 @@ class MultimodalChatWorkspaceTest {
         var input by mutableStateOf(
             ChatPanelInput(
                 messages = emptyList(),
-                activeConversationTitle = "视频对话",
                 overview = {
                     Column {
                         Text("视频梗概")
@@ -726,7 +722,6 @@ class MultimodalChatWorkspaceTest {
                     }
                 },
                 overviewQuestions = overview.questions,
-                showHeader = false
             )
         )
         composeRule.setContent {
@@ -792,11 +787,10 @@ class MultimodalChatWorkspaceTest {
                         activeTab = activeTab,
                         onSelectTab = { activeTab = it },
                         onRetryLoad = {},
-                        onBack = {},
+                        onExitVideo = {},
                         onOpenMultiPagePicker = {},
                         onJumpToBilibili = {},
-                        onOpenNotes = {},
-                        onOpenSettings = {},
+                        onOpenConversationHistory = {},
                         applySystemInsets = false,
                         subtitlesContent = { Text("字幕页", modifier = Modifier.testTag("tab_subtitles_marker")) },
                         chatContent = {
@@ -804,7 +798,13 @@ class MultimodalChatWorkspaceTest {
                             ChatPanel(
                                 input = ChatPanelInput(
                                     messages = emptyList(),
-                                    activeConversationTitle = "当前对话",
+                                    overview = {
+                                        Column {
+                                            Text("视频梗概")
+                                            Box(Modifier.size(960.dp))
+                                            Text("最后一章")
+                                        }
+                                    },
                                     draft = currentDraft,
                                     chatThinkingLevel = "medium",
                                     onDraftChange = { draftsByClip[clipKey] = it }
@@ -825,11 +825,12 @@ class MultimodalChatWorkspaceTest {
             .assertHeightIsAtLeast(44.dp)
         composeRule.onNodeWithTag("chat_composer_file_txt-draft").assertIsDisplayed()
 
+        composeRule.onNodeWithText("最后一章").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("字幕").performClick()
         composeRule.onNodeWithTag("tab_subtitles_marker").assertIsDisplayed()
         composeRule.onNodeWithText("对话").performClick()
 
-        // All draft state is preserved
+        composeRule.onNodeWithText("最后一章").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_chat_input").assertTextContains("尚未发送的草稿问题")
         composeRule.onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_composer_image_img-draft").assertIsDisplayed()

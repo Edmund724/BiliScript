@@ -1014,7 +1014,7 @@ internal fun SubtitlePanel(
                             cues = currentCues
                         )
                         onSaveHighlights(updated)
-                        actionNotice = if (added) "已高亮并同步至笔记摘录" else "已取消选中字幕高亮"
+                        actionNotice = if (added) "已高亮选中字幕" else "已取消选中字幕高亮"
                     },
                     onQuoteToChat = {
                         val draft = buildSubtitleQuoteDraft(
@@ -1311,7 +1311,7 @@ private fun SubtitleSelectionCapsule(
             ) {
                 CapsuleActionButton(
                     icon = if (allHighlighted) Icons.Outlined.BookmarkRemove else Icons.Outlined.BookmarkAdd,
-                    label = if (allHighlighted) "取消高亮" else "高亮入笔记",
+                    label = if (allHighlighted) "取消高亮" else "高亮",
                     highlighted = allHighlighted,
                     onClick = onToggleHighlight,
                     modifier = Modifier

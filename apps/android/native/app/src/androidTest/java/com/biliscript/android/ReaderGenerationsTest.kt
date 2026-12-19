@@ -104,7 +104,7 @@ class ReaderGenerationsTest {
     }
 
     @Test
-    fun completedOverviewAndDraftSurviveNavigationAndChatFinishesWithoutAView() {
+    fun completedOverviewSurvivesNavigationAndChatFinishesWithoutAView() {
         val responses = ArrayDeque(listOf(
             """{"summary":"摘要","chapters":[{"timestampSeconds":1,"title":"章节","summary":"内容"}],"keyQuotes":[{"timestampSeconds":10,"quote":"金句"}]}""",
             "回答"
@@ -117,13 +117,11 @@ class ReaderGenerationsTest {
         }.build()
         exercise(client) {
             next(JSONObject().put("clipKey", KEY).put("kind", "overview").put("requestId", "ov"), "overview-ready")
-            dispatch("saveNoteDraft", JSONArray().put(KEY).put("笔记"))
             next(chat(), "done")
             open("cheese:ss3")
             assertEquals("[]", dispatch("listConversations", JSONArray()))
             val snapshot = JSONObject(open(VIDEO_ID).json).getJSONObject("snapshot")
             assertEquals("摘要", snapshot.getJSONObject("overview").getString("summary"))
-            assertEquals("笔记", snapshot.getString("noteDraft"))
             assertEquals("conv-1", snapshot.getString("conversationId"))
             val messages = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1"))).getJSONArray("messages")
             assertEquals("回答", messages.getJSONObject(1).getString("content"))

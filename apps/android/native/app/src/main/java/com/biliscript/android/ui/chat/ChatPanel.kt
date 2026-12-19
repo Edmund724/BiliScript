@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,10 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,6 +33,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -45,7 +42,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
@@ -60,7 +56,6 @@ import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
-import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,7 +63,6 @@ import kotlinx.coroutines.flow.StateFlow
 @Immutable
 internal data class ChatPanelInput(
     val messages: List<ChatMessageRecord>,
-    val activeConversationTitle: String,
     val videoTitle: String = "",
     val activeChatTask: ActiveTaskItem? = null,
     val chatStream: StateFlow<ActiveTaskItem?>? = null,
@@ -90,18 +84,15 @@ internal data class ChatPanelInput(
     val onSendQuickPrompt: (String) -> Unit = {},
     val onEditAndResend: (ChatMessageRecord, String) -> Unit = { _, _ -> },
     val onRegenerate: (ChatMessageRecord) -> Unit = {},
-    val onSaveToNotes: (String) -> Unit = {},
     val onConfirmCostGuard: () -> Unit = {},
     val onDismissCostGuard: () -> Unit = {},
     val onCancelTask: (String) -> Unit = {},
-    val onOpenConversationHistory: () -> Unit = {},
     val onConfigureAi: (() -> Unit)? = null,
     val onNewConversation: () -> Unit = {},
     val onJumpToTime: (Double) -> Unit = {},
     val onOpenUrl: ((String) -> Unit)? = null,
     val onRequestFullSheet: () -> Unit = {},
     val isVideoContext: Boolean = true,
-    val showHeader: Boolean = true,
     val autoFocusInput: Boolean = false,
     val imeVisibleOverride: Boolean? = null
 )
@@ -135,7 +126,7 @@ internal fun ChatPanel(
         displayMessages.isEmpty() -> input.overviewQuestions
         else -> displayMessages.last().takeIf { it.role == "assistant" && !it.stopped }?.questions.orEmpty()
     }
-    var openedFromOverview by remember(input.openAtOverview) { mutableStateOf(input.openAtOverview) }
+    var openedFromOverview by rememberSaveable(input.openAtOverview) { mutableStateOf(input.openAtOverview) }
     val readingOverview = input.overview != null && (openedFromOverview || (displayMessages.isEmpty() && !hasStreamingItem))
     val follow = rememberChatFollow(
         listState, displayMessages.firstOrNull()?.id, input.chatStream, input.activeChatTask, readingOverview
@@ -207,54 +198,6 @@ internal fun ChatPanel(
             .fillMaxSize()
             .testTag("reader_chat_panel")
     ) {
-        if (input.showHeader) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-            ) {
-                Text(
-                    text = input.activeConversationTitle.ifBlank { "当前对话" },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = BiliScriptSpacing.detail)
-                        .testTag("reader_chat_title")
-                )
-                BiliTouchIconButton(
-                    onClick = input.onOpenConversationHistory,
-                    contentDescription = "历史对话",
-                    tint = colors.textSecondary,
-                    modifier = Modifier.testTag("reader_chat_history_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.History,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                BiliTouchIconButton(
-                    onClick = ::newConversation,
-                    contentDescription = "新建对话",
-                    tint = colors.textSecondary,
-                    modifier = Modifier.testTag("reader_chat_new_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            HorizontalDivider(color = colors.border, thickness = 1.dp)
-        }
-
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -356,7 +299,6 @@ internal fun ChatPanel(
                                     input.onDraftChange(input.draft.copy(quote = quote))
                                     input.onRequestFullSheet()
                                 },
-                                onSaveToNotes = input.onSaveToNotes,
                                 isVideoContext = input.isVideoContext
                             )
                         }

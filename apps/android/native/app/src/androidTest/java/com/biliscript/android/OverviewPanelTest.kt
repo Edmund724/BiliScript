@@ -1,0 +1,222 @@
+package com.biliscript.android
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.biliscript.android.model.ActiveTaskItem
+import com.biliscript.android.model.MobileSettings
+import com.biliscript.android.model.OverviewAnalysisModel
+import com.biliscript.android.model.OverviewChapter
+import com.biliscript.android.model.ProviderItem
+import com.biliscript.android.model.ReaderPalette
+import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.ui.reader.OverviewPanel
+import com.biliscript.android.ui.reader.isAiConfigMissingError
+import com.biliscript.android.model.isAiProviderConfigured
+import com.biliscript.android.ui.richmedia.TAG_RICH_MEDIA_SKELETON
+import com.biliscript.android.ui.theme.BiliScriptTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class OverviewPanelTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun sampleOverview(): OverviewAnalysisModel = OverviewAnalysisModel(
+        summary = "本节通过 \$E = mc^2\$ 引入能量与矩阵谱分解的直觉。\n\n```mermaid\ngraph TD\n  A[输入] --> B[分解]\n```",
+        chapters = listOf(
+            OverviewChapter(
+                title = "特征值定义",
+                timeSec = 12.0,
+                summary = "说明 \$A v = \\lambda v\$ 的几何意义"
+            ),
+            OverviewChapter(
+                title = "正交对角化",
+                timeSec = 65.0,
+                summary = "对称矩阵存在正交特征基"
+            )
+        ),
+        communitySupplement = listOf(
+            "热评补充：结合 3Blue1Brown 几何视角理解更直观。",
+            "弹幕聚焦：01:05 处的推导步骤值得反复回看。"
+        )
+    )
+
+    @Test
+    fun overviewPanelRendersStructuredSectionsInlineMathJumpAndRefresh() {
+        var jumpedSeconds: Double? = null
+        var refreshCount by mutableIntStateOf(0)
+        val overview = sampleOverview()
+
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                Box(modifier = Modifier.size(width = 400.dp, height = 820.dp)) {
+                    OverviewPanel(
+                        overview = overview,
+                        activeOverviewTask = null,
+                        errorMessage = null,
+                        onGenerateOverview = {},
+                        onForceRefresh = { refreshCount++ },
+                        onCancelTask = {},
+                        onJumpToBilibili = { jumpedSeconds = it },
+                        modifier = Modifier.verticalScroll(rememberScrollState())
+                    )
+                }
+            }
+        }
+
+        // Core summary renders inline math without raw $ delimiters
+        composeRule.onNodeWithTag("reader_overview_summary_section").assertIsDisplayed()
+        composeRule.onNodeWithText("E = mc", substring = true).assertIsDisplayed()
+        // Let async Mermaid summary block settle before scrolling so list heights remain stable
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithTag(TAG_RICH_MEDIA_SKELETON).fetchSemanticsNodes().isEmpty()
+        }
+
+        // Chapter 44dp+ timestamp pill triggers jump
+        composeRule.onNodeWithTag("reader_overview_chapter_jump_0").performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(44.dp)
+            .assertWidthIsAtLeast(44.dp)
+            .performClick()
+        assertEquals(12.0, jumpedSeconds ?: -1.0, 0.01)
+
+        // Community supplement renders
+        composeRule.onNodeWithTag("reader_overview_community_section").performScrollTo().assertIsDisplayed()
+
+        // Force refresh triggers callback
+        composeRule.onNodeWithTag("reader_overview_refresh").performScrollTo().performClick()
+        assertEquals(1, refreshCount)
+    }
+
+    @Test
+    fun overviewPanelHandlesStreamingCancelCostGuardMissingAiKey() {
+        // Provider configuration helpers
+        assertFalse(isAiProviderConfigured(emptyList(), MobileSettings(defaultModel = "openai")))
+        assertFalse(
+            isAiProviderConfigured(
+                listOf(ProviderItem(id = "openai", name = "OpenAI", baseUrl = "https://api.openai.com", model = "gpt-4o", enabled = true, requiresKey = true, hasSavedKey = false)),
+                MobileSettings(defaultModel = "openai")
+            )
+        )
+        assertTrue(
+            isAiProviderConfigured(
+                listOf(ProviderItem(id = "openai", name = "OpenAI", baseUrl = "https://api.openai.com", model = "gpt-4o", enabled = true, requiresKey = true, hasSavedKey = true)),
+                MobileSettings(defaultModel = "openai")
+            )
+        )
+        assertTrue(isAiConfigMissingError("请在设置中填写 AI 平台密钥。"))
+
+        var activeTask by mutableStateOf<ActiveTaskItem?>(
+            ActiveTaskItem(
+                requestId = "ov-stream-1",
+                kind = "overview",
+                progress = "正在流式提炼章节...",
+                partialText = "初步结论：\$a^2 + b^2 = c^2\$\n\n```mermaid\ngraph LR\n  A --> B"
+            )
+        )
+        var activeAsrTask by mutableStateOf<ActiveTaskItem?>(null)
+        var chainingAsr by mutableStateOf(false)
+        var costGuard by mutableStateOf<String?>(null)
+        var aiConfigured by mutableStateOf(true)
+        var cancelledId: String? = null
+        var cancelledAsrChainCount = 0
+        var confirmedCostCount = 0
+        var openAiSettingsCount = 0
+
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.DARK, palette = ReaderPalette.FLYME) {
+                Box(modifier = Modifier.size(width = 400.dp, height = 780.dp)) {
+                    OverviewPanel(
+                        overview = null,
+                        activeOverviewTask = activeTask,
+                        activeAsrTask = activeAsrTask,
+                        chainingAsrForOverview = chainingAsr,
+                        asrProgress = "正在语音转写第 1/3 段...",
+                        errorMessage = null,
+                        costGuardMessage = costGuard,
+                        aiProviderConfigured = aiConfigured,
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        onGenerateOverview = {},
+                        onConfirmCostGuard = {
+                            confirmedCostCount++
+                            costGuard = null
+                        },
+                        onDismissCostGuard = { costGuard = null },
+                        onCancelTask = { cancelledId = it },
+                        onCancelAsrChain = {
+                            cancelledAsrChainCount++
+                            chainingAsr = false
+                            activeAsrTask = null
+                        },
+                        onJumpToBilibili = {},
+                        onOpenAiSettings = { openAiSettingsCount++ }
+                    )
+                }
+            }
+        }
+
+        // Streaming shows unclosed rich-media skeleton & cancel action
+        composeRule.onNodeWithTag("reader_overview_progress").assertIsDisplayed()
+        composeRule.onNodeWithTag(TAG_RICH_MEDIA_SKELETON).assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_overview_cancel").performClick()
+        assertEquals("ov-stream-1", cancelledId)
+
+        // On-demand ASR chaining displays ASR progress and cancels chain cleanly
+        composeRule.runOnUiThread {
+            activeTask = null
+            activeAsrTask = ActiveTaskItem(requestId = "asr-chain-1", kind = "asr", progress = "正在语音转写...")
+            chainingAsr = true
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("正在语音转写第 1/3 段...").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_overview_cancel").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, cancelledAsrChainCount)
+
+        // Cost Guard dialog renders and confirms
+        composeRule.runOnUiThread {
+            costGuard = "费用确认：本次长视频预计消耗 42,000 tokens，是否继续？"
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("长视频费用确认").assertIsDisplayed()
+        composeRule.onNodeWithText("确认本次生成").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, confirmedCostCount)
+        composeRule.onNodeWithText("长视频费用确认").assertDoesNotExist()
+
+        // Missing AI key shows explicit CTA button
+        composeRule.runOnUiThread {
+            aiConfigured = false
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reader_overview_missing_ai_config").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_overview_open_ai_settings")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+        assertEquals(1, openAiSettingsCount)
+    }
+}

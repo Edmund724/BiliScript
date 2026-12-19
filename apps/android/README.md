@@ -36,13 +36,13 @@ Gradle Wrapper 9.8.2 使用 AGP 9.4.1 内置的 Kotlin 编译器（Compose 编�
 - **块级局部富媒体 WebView 沙箱**：使用 `tsconfig.rich-media.json` 编译并打包 `src/rich-media/`，输出 `native/app/src/main/assets/rich-media/`（`index.html`、`main.js`、`styles.css`）。`RichMediaSandboxEngine` 通过 `WebViewAssetLoader` 在固定本地来源 `https://appassets.androidplatform.net/assets/rich-media/` 下离屏渲染单个数学公式（KaTeX MathML）、Mermaid 图表与清洗后的 SVG，执行严格 CSP（`default-src 'none'; connect-src 'none'`）且不接触业务网络、存储或 JS 核心上下文。
 - **静态构建守卫**：`scripts/check-rich-media.mjs`（构建自动执行，亦可单独运行 `pnpm --dir apps/android check:rich-media`）按 esbuild 依赖图限制进入富媒体沙箱的最小模块白名单，校验 CSP 与零外部 URL，并拦截 `chrome`、宿主运行时符号及动态代码求值片段。新增网络、AI 或 ASR 能力均由原生宿主与 QuickJS 核心执行。
 
-凭据由本机 Android Keystore 密钥加密。SQLite 数据库不参与系统云备份或设备间迁移，同库的笔记和会话历史也仅保留在本机。
+凭据由本机 Android Keystore 密钥加密。SQLite 数据库不参与系统云备份或设备间迁移，同库的字幕高亮和会话历史也仅保留在本机。
 
 ## 目标 API 37 与网络约束
 
 Android 17 可能限制局域网访问。当前应用未申请 `ACCESS_LOCAL_NETWORK`。自定义 AI、搜索、语音转写或模型列表服务使用局域网地址时，若建连超时或 `.local` 解析失败，请核对服务地址和网络，或在平台设置中改用可信的公网 HTTPS 地址。超时本身无法判定系统是否拦截了请求。
 
-清理派生缓存会移除历史、字幕、译文和概览，重新打开同一视频及分 P 可取回笔记和会话。
+清理派生缓存会移除历史、字幕、译文和概览，重新打开同一视频及分 P 可取回字幕高亮和会话。
 
 ## 设备验证
 

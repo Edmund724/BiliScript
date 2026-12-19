@@ -52,7 +52,7 @@ class ReaderWorkspaceControllerTest {
     }
 
     @Test
-    fun opensVideoPersistsNotesHighlightsAndPreservesStateAcrossSameClipRouteRebind(): Unit = runBlocking {
+    fun opensVideoPersistsHighlightsAndPreservesStateAcrossSameClipRouteRebind(): Unit = runBlocking {
         val server = PublicVideoServer()
         val database = "workspace-ctrl-open-${UUID.randomUUID()}.db"
         val storage = NativeStorage(context, database)
@@ -75,12 +75,6 @@ class ReaderWorkspaceControllerTest {
 
             controller.updateChatDraft(ChatComposerDraft(text = "追问要点"))
             controller.selectTab(READER_TAB_CHAT)
-            controller.updateNoteDraft("第一版笔记")
-            controller.saveNoteNow()
-            withTimeout(10_000L) {
-                controller.state.first { it.noteSavedNotice == "已保存" && !it.noteSaving }
-            }
-
             val highlight = HighlightItem(
                 id = "hl-ctrl-1",
                 text = "公开字幕",
@@ -92,7 +86,6 @@ class ReaderWorkspaceControllerTest {
             controller.saveHighlights(listOf(highlight))
             assertEquals(1, controller.state.value.highlights.size)
 
-            // Re-binding same clip preserves drafts & notes without resetting clip state
             controller.bindRoute(
                 ReaderRoute(
                     input = loaded.matchedSnapshot!!.clip.url,
@@ -101,10 +94,6 @@ class ReaderWorkspaceControllerTest {
                 )
             )
             assertEquals("追问要点", controller.state.value.currentChatDraft.text)
-            assertEquals("第一版笔记", controller.state.value.noteDraft)
-
-            // Dirty draft flushed on close survives into a fresh controller instance
-            controller.updateNoteDraft("关闭前刷新落盘")
             controller.close()
 
             val reopenedScope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
@@ -121,12 +110,12 @@ class ReaderWorkspaceControllerTest {
                 val restored = withTimeout(10_000L) {
                     reopened.state.first {
                         it.matchedSnapshot?.clipKey == "bilibili|BV1mAam6tEL8|101" &&
-                            it.noteDraft == "关闭前刷新落盘"
+                            it.highlights.isNotEmpty()
                     }
                 }
                 assertEquals(1, restored.highlights.size)
                 assertEquals("hl-ctrl-1", restored.highlights[0].id)
-                reopened.deleteHighlight("hl-ctrl-1")
+                reopened.saveHighlights(emptyList())
                 assertTrue(reopened.state.value.highlights.isEmpty())
                 withTimeout(10_000L) {
                     store.snapshot.first { it?.highlights?.isEmpty() == true }
@@ -609,9 +598,9 @@ class ReaderWorkspaceControllerTest {
     }
 
     @Test
-    fun switchingVideoFlushesDirtyNoteDraftToPreviousClipWithoutOverwritingNewClip(): Unit = runBlocking {
+    fun switchingVideoKeepsChatDraftScopedToOriginalClip(): Unit = runBlocking {
         val server = PublicVideoServer()
-        val database = "workspace-ctrl-note-clip-${UUID.randomUUID()}.db"
+        val database = "workspace-ctrl-chat-clip-${UUID.randomUUID()}.db"
         val storage = NativeStorage(context, database)
         val host = ReaderHost(context, storage = storage, http = NativeHttp(server.client))
         val store = ReaderStore(context, host, UiBootstrapPrefs(context))
@@ -620,11 +609,6 @@ class ReaderWorkspaceControllerTest {
         val clipKeyP2 = "bilibili|BV1mAam6tEL8|102"
         var controller: ReaderWorkspaceController? = null
         try {
-            // Seed distinct saved note on P2 so any cross-clip overwrite is caught immediately
-            val openedP2 = store.openVideo("https://www.bilibili.com/video/BV1mAam6tEL8?p=2").getOrThrow()
-            assertEquals(clipKeyP2, openedP2.clipKey)
-            store.saveNoteDraft(clipKeyP2, "P2 原有笔记").getOrThrow()
-
             val activeController = ReaderWorkspaceController(
                 store = store,
                 parentScope = parentScope,
@@ -651,25 +635,20 @@ class ReaderWorkspaceControllerTest {
             assertEquals(clipKeyP1, activeController.state.value.matchedSnapshot?.clipKey)
             assertEquals("保留第一集的问题", activeController.state.value.currentChatDraft.text)
 
-            activeController.updateNoteDraft("P1 切集前未保存草稿")
             activeController.selectVideoPage(page2)
 
             val loadedP2 = withTimeout(15_000L) {
                 activeController.state.first { it.matchedSnapshot?.clipKey == clipKeyP2 }
             }
-            assertEquals("P2 原有笔记", loadedP2.noteDraft)
-
-            // Switching back to P1 confirms the dirty draft flushed to P1 and stayed isolated from P2
+            assertTrue(loadedP2.currentChatDraft.text.isEmpty())
             activeController.selectVideoPage(page1)
             val returnedP1 = withTimeout(15_000L) {
                 activeController.state.first {
-                    it.matchedSnapshot?.clipKey == clipKeyP1 && it.noteDraft == "P1 切集前未保存草稿"
+                    it.matchedSnapshot?.clipKey == clipKeyP1
                 }
             }
-            assertEquals("P1 切集前未保存草稿", returnedP1.noteDraft)
+            assertEquals("保留第一集的问题", returnedP1.currentChatDraft.text)
 
-            // Also cover route-driven clip switch: dirty P1 draft flushes to P1 and never overwrites P2
-            activeController.updateNoteDraft("P1 路由切集脏草稿")
             activeController.bindRoute(
                 ReaderRoute(
                     input = "https://www.bilibili.com/video/BV1mAam6tEL8?p=2",
@@ -680,7 +659,7 @@ class ReaderWorkspaceControllerTest {
             val routeSwitchedP2 = withTimeout(15_000L) {
                 activeController.state.first { it.matchedSnapshot?.clipKey == clipKeyP2 }
             }
-            assertEquals("P2 原有笔记", routeSwitchedP2.noteDraft)
+            assertTrue(routeSwitchedP2.currentChatDraft.text.isEmpty())
 
             activeController.bindRoute(
                 ReaderRoute(
@@ -691,10 +670,10 @@ class ReaderWorkspaceControllerTest {
             )
             val persistedP1 = withTimeout(15_000L) {
                 activeController.state.first {
-                    it.matchedSnapshot?.clipKey == clipKeyP1 && it.noteDraft == "P1 路由切集脏草稿"
+                    it.matchedSnapshot?.clipKey == clipKeyP1
                 }
             }
-            assertEquals("P1 路由切集脏草稿", persistedP1.noteDraft)
+            assertEquals("保留第一集的问题", persistedP1.currentChatDraft.text)
         } finally {
             controller?.close()
             parentScope.cancel()

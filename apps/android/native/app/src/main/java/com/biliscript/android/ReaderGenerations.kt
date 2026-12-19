@@ -146,7 +146,6 @@ internal class ReaderGenerations(
             .put("clip", generalChatClipJson())
             .put("asrEligible", false)
             .put("conversationId", task.conversationId)
-            .put("noteDraft", "")
             .put("highlights", JSONArray())
             .put("activeTasks", JSONArray().put(task.preview(offsets)))
         return ReaderEvent(

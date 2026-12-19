@@ -393,15 +393,6 @@ internal class ReaderStore(
         host.dispatch("cancelTask", JSONArray().put(payload))
     }
 
-    suspend fun saveNoteDraft(clipKey: String, markdown: String): Result<Unit> = safeCall {
-        host.dispatch("saveNoteDraft", JSONArray().put(clipKey).put(markdown))
-    }
-
-    fun saveNoteDraftInBackground(clipKey: String, markdown: String) {
-        if (clipKey.isBlank()) return
-        enqueueEdit { saveNoteDraft(clipKey, markdown) }
-    }
-
     fun saveHighlightsInBackground(clipKey: String, highlights: List<HighlightItem>) {
         enqueueEdit {
             safeCall {
@@ -411,7 +402,6 @@ internal class ReaderStore(
         }
     }
 
-    // 关闭页面时的草稿不能抢在先前的高亮前落盘，先按调用顺序排队再切到后台。
     private fun enqueueEdit(save: suspend () -> Unit) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             backgroundEdits.withLock { save() }

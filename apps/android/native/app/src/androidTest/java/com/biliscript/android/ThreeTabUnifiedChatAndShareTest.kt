@@ -26,9 +26,6 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -392,6 +389,8 @@ class ThreeTabUnifiedChatAndShareTest {
         assertTrue(moving != row && moving != column)
         assertTrue(column.left < row.left && column.top > row.top)
         composeRule.onNodeWithTag("chat_quick_prompts_column").assertIsDisplayed()
+        val stack = composeRule.onNodeWithTag("chat_quick_prompts_column").getUnclippedBoundsInRoot()
+        assertEquals(132f, (stack.bottom - stack.top).value, 1f)
         composeRule.onNodeWithTag("chat_quick_prompts_row").assertDoesNotExist()
 
         composeRule.onNodeWithTag("chat_quick_prompt_0").performClick()
@@ -410,9 +409,7 @@ class ThreeTabUnifiedChatAndShareTest {
                 ChatPanel(
                     input = ChatPanelInput(
                         messages = listOf(assistantMsg),
-                        activeConversationTitle = "通用对话",
                         isVideoContext = false,
-                        showHeader = false
                     )
                 )
             }
@@ -457,7 +454,6 @@ class ThreeTabUnifiedChatAndShareTest {
         )
         var fullscreen by mutableStateOf(false)
         var activeTab by mutableStateOf(READER_TAB_CHAT)
-        var openedNotes = false
         var dismissed = 0
         composeRule.mainClock.autoAdvance = false
 
@@ -478,11 +474,9 @@ class ThreeTabUnifiedChatAndShareTest {
                         activeTab = activeTab,
                         onSelectTab = { activeTab = it },
                         onRetryLoad = {},
-                        onBack = close,
+                        onExitVideo = close,
                         onOpenMultiPagePicker = {},
                         onJumpToBilibili = {},
-                        onOpenNotes = { openedNotes = true },
-                        onOpenSettings = {},
                         applySystemInsets = false,
                         subtitlesContent = { androidx.compose.material3.Text("字幕区内容") },
                         chatContent = { androidx.compose.material3.Text("浮层对话主体") },
@@ -504,7 +498,7 @@ class ThreeTabUnifiedChatAndShareTest {
         assertTrue(entering.top > settled.top && entering.top < settled.bottom)
         composeRule.onNodeWithTag("reader_title").assertDoesNotExist()
         composeRule.onNodeWithTag("reader_chat_history_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("reader_multip_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_multip_button").assertIsDisplayed()
         val close = composeRule.onNodeWithTag("share_close_button").assertIsDisplayed()
         val handle = composeRule.onNodeWithTag("companion_sheet_handle").getUnclippedBoundsInRoot()
         val closeBounds = close.getUnclippedBoundsInRoot()
@@ -512,8 +506,7 @@ class ThreeTabUnifiedChatAndShareTest {
         composeRule.onNodeWithText("字幕").performClick()
         composeRule.onNodeWithText("字幕区内容").assertIsDisplayed()
         assertEquals(settled.top, sheet.getUnclippedBoundsInRoot().top)
-        composeRule.onNodeWithTag("reader_notes_button").performClick()
-        composeRule.runOnIdle { assertTrue(openedNotes) }
+        composeRule.onNodeWithTag("reader_notes_button").assertDoesNotExist()
         composeRule.onNodeWithTag("reader_toggle_fullscreen_button")
             .assertIsDisplayed()
             .performClick()
@@ -527,7 +520,7 @@ class ThreeTabUnifiedChatAndShareTest {
         composeRule.onNodeWithText("浮层对话主体").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("恢复半屏").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("reader_multip_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_multip_button").assertIsDisplayed()
         composeRule.mainClock.autoAdvance = false
         close.performClick()
         composeRule.mainClock.advanceTimeBy(112L)
@@ -769,12 +762,12 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithTag("main_bottom_nav").assertIsDisplayed()
             composeRule.onNodeWithText("概览").assertDoesNotExist()
             forcedHeight = 390.dp
-            composeRule.onNodeWithTag("reader_compact_merged_bar").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_top_bar").assertIsDisplayed()
             forcedHeight = 915.dp
             composeRule.onNodeWithTag("reader_subtitles_panel").assertIsDisplayed()
-            composeRule.onNode(hasText("对话") and hasAnyAncestor(hasTestTag("reader_stacked_tab_bar"))).performClick()
+            composeRule.onNodeWithTag("reader_switch_tab_button").performClick()
 
-            composeRule.onNodeWithTag("reader_chat_history_button").performClick()
+            composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodesWithTag("unified_chat_item_conv_general_1").fetchSemanticsNodes().isNotEmpty()
             }
@@ -790,7 +783,7 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithTag("reader_chat_input").fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithTag("reader_back_button").performClick()
+            composeRule.onNodeWithTag("unified_chat_new_button").performClick()
             composeRule.onNodeWithTag("chat_empty_general").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_screen").assertDoesNotExist()
             composeRule.onNodeWithTag("main_bottom_nav").assertIsDisplayed()

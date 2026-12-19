@@ -342,49 +342,28 @@ internal fun UnifiedChatTab(
                 .testTag("unified_chat_screen"),
             color = colors.canvas
         ) {
+            val openHistory: () -> Unit = {
+                keyboard?.hide()
+                scope.launch { drawerState.open() }
+            }
             if (session != null) {
                 ReaderWorkspaceScreen(
                     route = session.toRoute(),
                     store = store,
                     controller = workspace,
-                    onBack = controller::startNewGeneralConversation,
+                    onExitVideo = controller::startNewGeneralConversation,
                     onOpenSettings = onOpenSettings,
                     onOpenAuthLogin = onOpenAuthLogin,
-                    onOpenConversationHistoryExternal = {
-                        keyboard?.hide()
-                        scope.launch { drawerState.open() }
-                    },
+                    onOpenConversationHistoryExternal = openHistory,
                     imeVisibleOverride = imeVisibleOverride
                 )
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Seamless canvas top bar
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .safeTopPadding()
-                            .padding(
-                                horizontal = BiliScriptSpacing.related,
-                                vertical = BiliScriptSpacing.detail
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+                    UnifiedChatTopBar(
+                        onOpenHistory = openHistory,
+                        onNewConversation = controller::startNewGeneralConversation,
+                        modifier = Modifier.safeTopPadding()
                     ) {
-                        BiliTouchIconButton(
-                            onClick = {
-                                keyboard?.hide()
-                                scope.launch { drawerState.open() }
-                            },
-                            contentDescription = "全部对话",
-                            tint = colors.textPrimary,
-                            modifier = Modifier.testTag("unified_chat_drawer_button")
-                        ) {
-                            AsymmetricDrawerIcon(
-                                color = colors.textPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
                         val topBarTitle = uiState.activeConversationTitle.ifBlank { "对话" }
                         Text(
                             text = topBarTitle,
@@ -394,21 +373,9 @@ internal fun UnifiedChatTab(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .testTag("unified_chat_top_title")
                         )
-
-                        BiliTouchIconButton(
-                            onClick = { controller.startNewGeneralConversation() },
-                            contentDescription = "新建对话",
-                            tint = colors.textPrimary,
-                            modifier = Modifier.testTag("unified_chat_new_button")
-                        ) {
-                            NewChatComposeIcon(
-                                color = colors.textPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
                     }
 
                     ChatPanel(
@@ -418,7 +385,6 @@ internal fun UnifiedChatTab(
                                 { onOpenSettings(SettingsSection.AI_PROVIDERS.wireKey) }
                             },
                             conversationReady = uiState.conversationReady,
-                            activeConversationTitle = uiState.activeConversationTitle,
                             activeChatTask = uiState.activeChatTask,
                             chatStream = controller.chatStream,
                             draft = uiState.currentDraft,
@@ -437,13 +403,8 @@ internal fun UnifiedChatTab(
                             onConfirmCostGuard = controller::confirmCostGuard,
                             onDismissCostGuard = controller::dismissCostGuard,
                             onCancelTask = controller::cancelTask,
-                            onOpenConversationHistory = {
-                                keyboard?.hide()
-                                scope.launch { drawerState.open() }
-                            },
                             onNewConversation = controller::startNewGeneralConversation,
                             isVideoContext = false,
-                            showHeader = false,
                             autoFocusInput = false,
                             imeVisibleOverride = imeVisibleOverride
                         ),
@@ -459,6 +420,46 @@ internal fun UnifiedChatTab(
     }
 }
 
+@Composable
+internal fun UnifiedChatTopBar(
+    onOpenHistory: () -> Unit,
+    onNewConversation: () -> Unit,
+    modifier: Modifier = Modifier,
+    center: @Composable () -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.detail),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+    ) {
+        BiliTouchIconButton(
+            onClick = onOpenHistory,
+            contentDescription = "全部对话",
+            tint = colors.textPrimary,
+            modifier = Modifier.testTag("unified_chat_drawer_button")
+        ) {
+            AsymmetricDrawerIcon(
+                color = colors.textPrimary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center() }
+        BiliTouchIconButton(
+            onClick = onNewConversation,
+            contentDescription = "新建对话",
+            tint = colors.textPrimary,
+            modifier = Modifier.testTag("unified_chat_new_button")
+        ) {
+            NewChatComposeIcon(
+                color = colors.textPrimary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
 @Composable
 private fun AsymmetricDrawerIcon(
     color: Color,

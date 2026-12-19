@@ -921,6 +921,7 @@ class SettingsCenterAndBackupTest {
                     """
                     (async () => {
                         const s = biliscriptCore.storage;
+                        await s.set("user-asset", "androidDraft:legacy", "旧草稿");
                         const chunk = 20 * 1024 * 1024;
                         await s.writeCacheEntry("cache_a", "a", { family: "sub", clipKey: "clipA", nowMs: 1, bytes: chunk });
                         await s.writeCacheEntry("cache_b", "b", { family: "sub", clipKey: "clipB", nowMs: 2, bytes: chunk });
@@ -934,10 +935,8 @@ class SettingsCenterAndBackupTest {
                 runtime.close()
             }
 
-            // Seed protected user assets (note draft + conversation)
             val clipKey = "bilibili|BV1assetTest|1"
             val conversationId = "conv-preserved-1"
-            store.saveNoteDraft(clipKey, "# My Important Note").getOrThrow()
             store.saveConversation(
                 JSONObject()
                     .put("id", conversationId)

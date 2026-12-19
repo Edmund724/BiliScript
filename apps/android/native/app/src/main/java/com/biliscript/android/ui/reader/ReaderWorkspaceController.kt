@@ -1,7 +1,6 @@
 package com.biliscript.android.ui.reader
 
 import androidx.compose.runtime.Immutable
-import com.biliscript.android.export.NoteTemplateRenderer
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.ChatConversationRecord
@@ -30,7 +29,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,7 +39,6 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.util.UUID
 
-private const val NOTE_AUTO_SAVE_DEBOUNCE_MS = 700L
 
 private fun ReaderSessionState.matchesChat(task: ActiveTaskItem): Boolean =
     task.kind == "chat" && !isNewConversation && (task.conversationId.isNullOrBlank() || task.conversationId == conversationId)
@@ -83,13 +80,9 @@ internal data class ReaderWorkspaceUiState(
     val chatMessages: List<ChatMessageRecord> = emptyList(),
     val conversations: List<ConversationSummaryModel> = emptyList(),
     val conversationsLoading: Boolean = false,
-    val activeConversationTitle: String = "",
     val currentChatDraft: ChatComposerDraft = ChatComposerDraft(),
     val chatError: String? = null,
     val chatCostGuardMessage: String? = null,
-    val noteDraft: String = "",
-    val noteSaving: Boolean = false,
-    val noteSavedNotice: String? = null,
     val highlights: List<HighlightItem> = emptyList(),
     val activeConversationJson: String = ""
 ) {
@@ -109,7 +102,7 @@ internal data class ReaderWorkspaceUiState(
 /**
  * Headless state machine owning reader workspace orchestration across MainActivity and ShareActivity.
  * Keeps clip subscription, stale requestId filtering, subtitle translation, ASR->Overview
- * chaining, chat drafts/streaming, and debounced note persistence out of Compose lifecycles.
+ * chaining and chat drafts/streaming out of Compose lifecycles.
  */
 internal class ReaderWorkspaceController(
     private val store: ReaderStore,
@@ -193,18 +186,12 @@ internal class ReaderWorkspaceController(
     val chatStream = chat.preview.state
     private var activeConversationJson: String = ""
 
-    private var noteDraft: String = ""
-    private var noteDraftClipKey: String? = null
-    private var noteDraftDirty: Boolean = false
-    private var noteSaving: Boolean = false
-    private var noteSavedNotice: String? = null
     private var highlights: List<HighlightItem> = emptyList()
 
     private var openVideoJob: Job? = null
     private var clipEventsJob: Job? = null
     private var subtitleLoadJob: Job? = null
     private var conversationLoadJob: Job? = null
-    private var noteSaveDebounceJob: Job? = null
 
     private var subscribedClipKey: String? = null
     private var lastOpenTargetKey: Pair<String, String>? = null
@@ -245,7 +232,6 @@ internal class ReaderWorkspaceController(
     }
 
     fun close() {
-        flushNoteDraft()
         scope.cancel()
     }
 
@@ -289,7 +275,6 @@ internal class ReaderWorkspaceController(
         val previousSession = session
         val switchingClip = !sameVideo && incoming.hasTarget()
         if (switchingClip) {
-            flushNoteDraft()
             resetClipScopedState()
         } else if (nextSession.conversationId != previousSession.conversationId ||
             nextSession.isNewConversation && !previousSession.isNewConversation
@@ -342,7 +327,6 @@ internal class ReaderWorkspaceController(
 
     fun selectVideoPage(page: VideoPageItem) {
         if (page.input.isBlank()) return
-        flushNoteDraft()
         openVideoJob?.cancel()
         openVideoJob = scope.launch {
             loadingVideo = true
@@ -351,16 +335,12 @@ internal class ReaderWorkspaceController(
             publishState()
             store.openVideo(page.input)
                 .onSuccess { opened ->
-                    flushNoteDraft()
                     resetClipScopedState()
                     latestSnapshot = opened
                     loadedSubtitles = opened.clip.subtitleBody
                     secondarySubtitles = opened.secondaryBody
                     secondaryLang = opened.secondaryLang
                     liveOverview = opened.overview
-                    noteDraft = opened.noteDraft
-                    noteDraftClipKey = opened.clipKey
-                    noteDraftDirty = false
                     highlights = opened.highlights
                     activeTasks = opened.activeTasks
                     session = session.copy(
@@ -634,110 +614,11 @@ internal class ReaderWorkspaceController(
         }
     }
 
-    fun updateNoteDraft(draft: String) {
-        val clipKey = currentMatchedSnapshot()?.clipKey ?: noteDraftClipKey
-        noteDraft = draft
-        if (clipKey != null) {
-            noteDraftClipKey = clipKey
-        }
-        noteDraftDirty = true
-        noteSavedNotice = null
-        publishState()
-        if (clipKey == null) return
-        noteSaveDebounceJob?.cancel()
-        noteSaveDebounceJob = scope.launch {
-            delay(NOTE_AUTO_SAVE_DEBOUNCE_MS)
-            if (!noteDraftDirty || noteDraftClipKey != clipKey || currentMatchedSnapshot()?.clipKey != clipKey) {
-                return@launch
-            }
-            val draftToPersist = noteDraft
-            noteSaving = true
-            publishState()
-            store.saveNoteDraft(clipKey, draftToPersist)
-                .onSuccess {
-                    if (currentMatchedSnapshot()?.clipKey == clipKey &&
-                        noteDraftClipKey == clipKey &&
-                        noteDraft == draftToPersist
-                    ) {
-                        noteDraftDirty = false
-                        noteSavedNotice = "已保存"
-                    }
-                }
-            if (currentMatchedSnapshot()?.clipKey == clipKey) {
-                noteSaving = false
-                publishState()
-            }
-        }
-    }
-
-    fun saveNoteNow() {
-        val clipKey = currentMatchedSnapshot()?.clipKey ?: return
-        noteSaveDebounceJob?.cancel()
-        noteDraftClipKey = clipKey
-        val draftToPersist = noteDraft
-        scope.launch {
-            noteSaving = true
-            publishState()
-            store.saveNoteDraft(clipKey, draftToPersist)
-                .onSuccess {
-                    if (currentMatchedSnapshot()?.clipKey == clipKey &&
-                        noteDraftClipKey == clipKey &&
-                        noteDraft == draftToPersist
-                    ) {
-                        noteDraftDirty = false
-                        noteSavedNotice = "已保存"
-                    }
-                }
-            if (currentMatchedSnapshot()?.clipKey == clipKey) {
-                noteSaving = false
-                publishState()
-            }
-        }
-    }
-
-    fun flushNoteDraft() {
-        noteSaveDebounceJob?.cancel()
-        val clipKey = noteDraftClipKey?.takeIf { it.isNotBlank() } ?: return
-        if (!noteDraftDirty) return
-        val draftToPersist = noteDraft
-        noteDraftDirty = false
-        store.saveNoteDraftInBackground(clipKey, draftToPersist)
-    }
-
-    fun appendToNoteDraft(markdown: String, heading: String? = null) {
-        val clipKey = currentMatchedSnapshot()?.clipKey ?: return
-        val updated = NoteTemplateRenderer.appendMarkdownToNoteDraft(noteDraft, markdown, heading)
-        if (updated == noteDraft) return
-        noteSaveDebounceJob?.cancel()
-        noteDraft = updated
-        noteDraftClipKey = clipKey
-        noteDraftDirty = false
-        publishState()
-        scope.launch {
-            noteSaving = true
-            publishState()
-            store.saveNoteDraft(clipKey, updated)
-                .onSuccess {
-                    if (currentMatchedSnapshot()?.clipKey == clipKey) {
-                        noteSavedNotice = "已存入笔记"
-                    }
-                }
-            if (currentMatchedSnapshot()?.clipKey == clipKey) {
-                noteSaving = false
-                publishState()
-            }
-        }
-    }
-
     fun saveHighlights(updated: List<HighlightItem>) {
         val clipKey = currentMatchedSnapshot()?.clipKey ?: return
         highlights = updated
         publishState()
         store.saveHighlightsInBackground(clipKey, updated)
-    }
-
-    fun deleteHighlight(id: String) {
-        saveHighlights(highlights.filterNot { it.id == id })
     }
 
     private fun onSessionTargetUpdated(forceOpenCheck: Boolean) {
@@ -783,7 +664,6 @@ internal class ReaderWorkspaceController(
     private fun applyOpenedSnapshot(opened: ReaderSnapshotModel, fallbackInput: String) {
         val switchedClip = session.clipKey.isNotBlank() && session.clipKey != opened.clipKey
         if (switchedClip) {
-            flushNoteDraft()
             resetClipScopedState()
         }
         latestSnapshot = opened
@@ -810,7 +690,6 @@ internal class ReaderWorkspaceController(
         val switchedClip = (session.clipKey.isNotBlank() && session.clipKey != current.clipKey) ||
             (previousMatched != null && previousMatched.clipKey != current.clipKey)
         if (switchedClip) {
-            flushNoteDraft()
             resetClipScopedState()
         }
         syncFromMatchedSnapshot(current, switchedClip = switchedClip)
@@ -862,10 +741,6 @@ internal class ReaderWorkspaceController(
         }
         if (current.overview != null) {
             liveOverview = current.overview
-        }
-        if (!noteDraftDirty) {
-            noteDraft = current.noteDraft
-            noteDraftClipKey = current.clipKey
         }
         highlights = current.highlights
     }
@@ -1295,7 +1170,6 @@ internal class ReaderWorkspaceController(
         clipEventsJob?.cancel()
         subtitleLoadJob?.cancel()
         conversationLoadJob?.cancel()
-        noteSaveDebounceJob?.cancel()
         subscribedClipKey = null
         lastSyncedSnapshot = null
         lastSubtitleLoadKey = null
@@ -1329,11 +1203,6 @@ internal class ReaderWorkspaceController(
         conversationsLoading = false
         activeConversationJson = ""
 
-        noteDraft = ""
-        noteDraftClipKey = null
-        noteDraftDirty = false
-        noteSaving = false
-        noteSavedNotice = null
         highlights = emptyList()
     }
 
@@ -1398,13 +1267,9 @@ internal class ReaderWorkspaceController(
             chatMessages = chat.messages,
             conversations = conversations,
             conversationsLoading = conversationsLoading,
-            activeConversationTitle = conversations.firstOrNull { it.id == session.conversationId }?.title.orEmpty(),
             currentChatDraft = currentChatDraft(),
             chatError = chat.error,
             chatCostGuardMessage = chat.costGuard,
-            noteDraft = noteDraft,
-            noteSaving = noteSaving,
-            noteSavedNotice = noteSavedNotice,
             highlights = highlights,
             activeConversationJson = activeConversationJson
         )

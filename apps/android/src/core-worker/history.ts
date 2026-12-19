@@ -20,7 +20,6 @@ import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
 const historyFamily = "androidHistory:";
 export const overviewFamily = "androidOverview:";
 export const GENERAL_CHAT_CONTEXT_KEY = "general";
-export const draftKey = (clipKey: string) => `androidDraft:${clipKey}`;
 export const highlightsKey = (clipKey: string) => `androidHighlights:${clipKey}`;
 const conversationFamily = "androidConversation:";
 export const conversationPrefix = (clipKey: string) => `${conversationFamily}${clipKey}:`;
@@ -149,10 +148,6 @@ export function createHistory(storage: StoragePort) {
     await storage.remove("user-asset", conversationKey(clipKey, id));
   }
 
-  async function saveNoteDraft(clipKey: string, markdown: string) {
-    await storage.set("user-asset", draftKey(clipKey), markdown);
-  }
-
   async function saveHighlights(clipKey: string, highlights: NoteHighlightItem[]) {
     await storage.set("user-asset", highlightsKey(clipKey), normalizeHighlights(highlights));
   }
@@ -244,15 +239,14 @@ export function createHistory(storage: StoragePort) {
     }
   }
 
-  async function restore(clipKey: string) {
+  async function loadOverview(clipKey: string) {
     const overview = await storage.get("cache", overviewFamily + clipKey) as OverviewAnalysis | undefined;
-    const noteDraft = await storage.get("user-asset", draftKey(clipKey));
-    const highlights = normalizeHighlights(await storage.get("user-asset", highlightsKey(clipKey)));
-    return { overview: overview ?? null, noteDraft: typeof noteDraft === "string" ? noteDraft : "", highlights };
+    return overview ?? null;
   }
 
   async function record(clipKey: string, clip: AiContext) {
-    const restored = await restore(clipKey);
+    const overview = await loadOverview(clipKey);
+    const highlights = normalizeHighlights(await storage.get("user-asset", highlightsKey(clipKey)));
     const title = clip.title || clip.bvid || "";
     const part = (clip.pageCount ?? 1) > 1 && !decodeBiliEpisodeStorageKey(clip.bvid)
       ? [`P${clip.pageIndex}`, clip.pageTitle].filter(Boolean).join(" ") : "";
@@ -264,7 +258,7 @@ export function createHistory(storage: StoragePort) {
     };
     await storage.writeCacheEntry(historyFamily + clipKey, entry, { family: historyFamily, clipKey });
     const conversationId = (await listConversations(clipKey))[0]?.id;
-    return { ...restored, conversationId };
+    return { overview, highlights, conversationId };
   }
 
   async function list(keyword: string) {
@@ -277,15 +271,14 @@ export function createHistory(storage: StoragePort) {
     for (const { key, clipKey } of entries) {
       const clip = clips[key] as HistoryClip | undefined;
       if (!clip) continue;
-      const { overview, noteDraft } = await restore(clipKey);
+      const overview = await loadOverview(clipKey);
       const summary = overview?.summary ?? "";
-      const match = [clip.title, clip.author, clip.input, summary, noteDraft]
+      const match = [clip.title, clip.author, clip.input, summary]
         .some(text => text.toLowerCase().includes(query));
       if (!match) continue;
       items.push({
         ...clip, clipKey,
-        excerpt: (noteDraft.trim() || summary).slice(0, 120),
-        hasDraft: Boolean(noteDraft.trim()),
+        excerpt: summary.slice(0, 120),
         hasOverview: Boolean(overview),
         hasChat: withChats.has(clipKey)
       });
@@ -300,10 +293,8 @@ export function createHistory(storage: StoragePort) {
   }
 
   return {
-    record, list, remove, begin, finish, saveNoteDraft, saveHighlights,
+    record, list, remove, begin, finish, saveHighlights,
     listConversations, listAllConversations, loadConversation, saveConversation, deleteConversation,
-    async loadOverview(clipKey: string) {
-      return await storage.get("cache", overviewFamily + clipKey) ?? null;
-    }
+    loadOverview
   };
 }
