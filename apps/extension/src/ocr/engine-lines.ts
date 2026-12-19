@@ -29,6 +29,28 @@ function normalize(text: string) {
   return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 
+function matchesFragments(whole: string, parts: string[]) {
+  const [a, b] = parts;
+  if (parts.length !== 2 || !a || !b) return false;
+  return a + b === whole || b + a === whole;
+}
+
+function distinctReadings(lines: Reading[]) {
+  if (lines.length < 2) return lines;
+  const best = new Map<string, Reading>();
+  for (const line of lines) {
+    const key = normalize(line.text);
+    const previous = best.get(key);
+    if (!previous || line.score > previous.score) best.set(key, line);
+  }
+  if (best.size !== 3) return [...best.values()];
+  const keys = [...best.keys()];
+  for (const [whole, line] of best) {
+    if (matchesFragments(whole, keys.filter(key => key !== whole))) return [line];
+  }
+  return [...best.values()];
+}
+
 function editDistance(a: string, b: string) {
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
@@ -70,15 +92,40 @@ function chooseVote({ votes, last }: Group): Vote {
   return best.confidence > winner.confidence + 0.03 && winner.normalized.startsWith(best.normalized) ? best : winner;
 }
 
+function appendLine(lines: OcrLine[], line: OcrLine, whole: string) {
+  const parts: string[] = [];
+  let from = line.from;
+  for (let i = lines.length - 1; i >= 0 && parts.length <= 2; i--) {
+    const previous = lines[i];
+    if (!previous || previous.to !== from) break;
+    const text = normalize(previous.content);
+    if (text === whole && matchesFragments(whole, parts)) {
+      const best = line.ocrUncertain ? previous : line;
+      lines.splice(i, lines.length - i, { ...best, from: previous.from, to: line.to });
+      return;
+    }
+    if (!parts.length && whole.length >= 6 && text.length === 2 * whole.length && text.startsWith(whole) &&
+        (whole + whole).includes(text.slice(whole.length))) {
+      lines[i] = { ...line, from: previous.from };
+      return;
+    }
+    if (text.length > whole.length || parts.length === 2) break;
+    parts.push(...previous.content.split("\n").map(normalize));
+    from = previous.from;
+  }
+  lines.push(line);
+}
+
 export function assemble(ticks: (Reading[] | null)[], area: Region, from: number, to: number): OcrLine[] {
   const groups: Group[] = [];
-  ticks.forEach((lines, i) => {
+  ticks.forEach((readings, i) => {
     const group = groups.at(-1);
-    if (lines === null) {
+    if (readings === null) {
       if (group && group.end === i - 1) group.end = i;
       return;
     }
-    if (!lines.length) return;
+    if (!readings.length) return;
+    const lines = distinctReadings(readings);
     const text = lines.map(a => a.text).join("\n");
     const vote: Vote = {
       text,
@@ -99,12 +146,14 @@ export function assemble(ticks: (Reading[] | null)[], area: Region, from: number
   });
 
   const boundary = (i: number) => i === 0 ? from : i >= ticks.length ? to : from + (i - 0.5) * SAMPLE_SECONDS;
-  return groups.map(group => {
+  const lines: OcrLine[] = [];
+  for (const group of groups) {
     const vote = chooseVote(group);
     const line: OcrLine = { from: boundary(group.start), to: boundary(group.end + 1), content: vote.text };
     if (vote.confidence < CONFIDENCE) line.ocrUncertain = true;
-    return line;
-  });
+    appendLine(lines, line, vote.normalized);
+  }
+  return lines;
 }
 
 export function joinWindow(previous: OcrLine | undefined, lines: OcrLine[]): OcrLine[] {
