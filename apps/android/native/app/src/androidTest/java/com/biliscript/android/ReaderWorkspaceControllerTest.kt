@@ -21,6 +21,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.Call
 import okhttp3.EventListener
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.buffer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -336,6 +339,54 @@ class ReaderWorkspaceControllerTest {
             callLatches.values.forEach { it.countDown() }
             controller?.close()
             parentScope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
+    fun openingVideoKeepsAutoOverviewVisibleUntilResultArrives(): Unit = runBlocking {
+        val requested = CompletableDeferred<Unit>()
+        val pipe = okio.Pipe(4096)
+        val client = PublicVideoServer().client.newBuilder().apply {
+            interceptors().add(0) { chain ->
+                val request = chain.request()
+                if (request.url.host != "service.test") return@add chain.proceed(request)
+                requested.complete(Unit)
+                request.reply(200, headers = arrayOf("Content-Type", "text/event-stream"))
+                    .newBuilder().body(pipe.source.buffer().asResponseBody("text/event-stream".toMediaType())).build()
+            }
+        }.build()
+        val database = "workspace-auto-overview-${UUID.randomUUID()}.db"
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        try {
+            host.configureAi()
+            store.refreshSettings().getOrThrow()
+            val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
+            withTimeout(15_000L) { requested.await() }
+            val waiting = reader.state.value
+            assertNull(waiting.effectiveOverview)
+            assertTrue(waiting.effectiveSubtitles.isNotEmpty())
+            assertNotNull("自动总结请求已发出，页面应显示进度", waiting.activeOverviewTask)
+            pipe.sink.buffer().use { stream ->
+                val analysis = """{"summary":"电池续航测试","chapters":[{"timestampSeconds":0,"title":"续航","summary":"续航十小时"}]}"""
+                stream.writeUtf8(sse(analysis)).flush()
+                val preview = withTimeout(15_000L) {
+                    reader.overviewStream.first { it?.partialText == "电池续航测试" }
+                }
+                assertEquals(reader.state.value.activeOverviewTask?.requestId, preview!!.requestId)
+                stream.writeUtf8(CHAT_DONE)
+            }
+            val done = withTimeout(15_000L) {
+                reader.state.first { it.effectiveOverview != null && it.activeOverviewTask == null }
+            }
+            assertEquals("电池续航测试", done.effectiveOverview!!.summary)
+        } finally {
+            pipe.cancel()
+            scope.cancel()
             store.close()
             host.close()
             deleteDatabaseAndKey(database)

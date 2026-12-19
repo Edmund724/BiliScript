@@ -873,7 +873,11 @@ internal class ReaderWorkspaceController(
     private suspend fun handleClipEvent(clipKey: String, event: ReaderUiEvent) {
         when (event) {
             is ReaderUiEvent.Snapshot -> {
-                activeTasks = event.snapshot.activeTasks
+                // 首次订阅的快照可能早于自动总结注册，缺少任务不代表生成已结束。
+                val incoming = event.snapshot.activeTasks
+                val overview = incoming.firstOrNull { it.kind == "overview" }
+                val localOverview = activeTasks.firstOrNull { it.kind == "overview" }
+                activeTasks = if (overview == null && localOverview != null) incoming + localOverview else incoming
                 event.snapshot.activeTasks.firstOrNull { it.kind == "asr" }?.let { asrTask ->
                     if (latestAsrRequestId == null) latestAsrRequestId = asrTask.requestId
                 }
@@ -892,9 +896,9 @@ internal class ReaderWorkspaceController(
                 if (chatTask != null) {
                     chat.preview.replace(chatTask)
                 }
-                event.snapshot.activeTasks.firstOrNull { it.kind == "overview" }?.let { ovTask ->
-                    latestOverviewRequestId = ovTask.requestId
-                    overviewPreview.replace(ovTask)
+                if (overview != null) {
+                    latestOverviewRequestId = overview.requestId
+                    overviewPreview.replace(overview)
                 }
             }
             is ReaderUiEvent.Progress -> {
