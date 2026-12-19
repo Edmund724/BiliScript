@@ -153,22 +153,41 @@ async function exercise(page) {
   };
   await waitFor("读取条目", () => evaluate('!get("#all").disabled'));
   check("默认不勾选且禁止生成", await evaluate(`!checked.length && empty &&
-    get("#count").textContent === "已选 0 项" && get("#confirmed").disabled && get("#generate").disabled`));
+    !get("#count").textContent && get("#hint").hidden && get("#confirmed").disabled && get("#generate").disabled`));
   await select("#all");
   check("全选跨四组，跳过登录凭据和伴看并注明原因", await evaluate(`
     selected === "AI 模型,语音转写,联网搜索,字幕翻译" && get("#count").textContent === "已选 4 项" &&
     get("#all").textContent === "取消全选" && [...document.querySelectorAll("#groups input:disabled")]
       .map(box => box.parentNode.querySelector("small").textContent).join(",") === "不迁移 B 站登录凭据,Android 不支持实时伴看"`));
+  check("先选平台时提示输入接收码", await evaluate('get("#hint").innerText.trim() === "请输入 Android 接收码"'));
   await select("#all");
-  check("取消全选清空所有分组", await evaluate('!checked.length && get("#count").textContent === "已选 0 项"'));
-  await select("#all");
+  check("取消全选清空所有分组", await evaluate('!checked.length && !get("#count").textContent && get("#hint").hidden'));
   const { text, fingerprint } = receiver();
   await select("#code");
-  await page.send("Input.insertText", { text });
+  await page.send("Input.insertText", { text: text.toLowerCase() });
   await waitFor("接收码指纹", () => evaluate('!get("#confirmed").disabled'));
   check("指纹与独立计算结果一致，确认前禁止生成", await evaluate(`
-    get("#fingerprint").value === "接收码指纹 ${fingerprint}" && get("#generate").disabled`));
+    get("#fingerprint").value === "接收码指纹 ${fingerprint}" && get("#generate").disabled &&
+    get("#hint").innerText.trim() === "请核对并确认两端指纹一致"`));
   await select("#confirmed");
+  check("先确认指纹时提示选择平台，仍禁止生成", await evaluate(`
+    !checked.length && get("#generate").disabled && get("#choose").getBoundingClientRect().width > 0 &&
+    get("#hint").innerText.includes("请至少选择一个迁移平台")`));
+  await screenshot(page, path.join(out, "choose-platform.png"));
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 480, deviceScaleFactor: 1, mobile: false });
+  await select("#choose");
+  await screenshot(page, path.join(out, "focus-narrow.png"));
+  check("窄屏去选择聚焦首个可用平台，不代替用户勾选", await evaluate(`
+    document.activeElement === get("#groups input:enabled") && !checked.length &&
+    document.activeElement.closest("label").getBoundingClientRect().top >= 0 &&
+    document.activeElement.closest("label").getBoundingClientRect().bottom <= innerHeight &&
+    document.documentElement.scrollWidth <= document.documentElement.clientWidth`));
+  await page.send("Emulation.clearDeviceMetricsOverride");
+  await select("#groups input:enabled");
+  check("补选后保留指纹确认，提示消失并可直接生成", await evaluate(`
+    get("#confirmed").checked && !get("#generate").disabled && get("#hint").hidden &&
+    get("#generate").textContent === "生成加密二维码（1 项）"`));
+  await select("#all");
   await generate();
   check("单码超限明确提示减少选择，保留全部勾选", await evaluate(`
     empty && checked.length === 4 && get("#status").textContent.includes("请减少选择")`));

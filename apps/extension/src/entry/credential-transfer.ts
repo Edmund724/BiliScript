@@ -53,10 +53,15 @@ async function mount() {
   const status = element("#status");
   const count = element("#count");
   const all = element<HTMLButtonElement>("#all");
-  const code = element<HTMLTextAreaElement>("#code");
+  const code = element<HTMLInputElement>("#code");
+  const codeError = element("#code-error");
   const fingerprint = element<HTMLOutputElement>("#fingerprint");
   const confirmed = element<HTMLInputElement>("#confirmed");
+  const hint = element("#hint");
+  const nextAction = element("#next-action");
+  const choose = element<HTMLButtonElement>("#choose");
   const generate = element<HTMLButtonElement>("#generate");
+  const generateLabel = generate.textContent;
   const result = element("#result");
   const canvas = element<HTMLCanvasElement>("canvas");
 
@@ -80,12 +85,23 @@ async function mount() {
 
   function update() {
     const size = selected().length;
-    count.textContent = "已选 " + size + " 项";
+    count.textContent = size ? "已选 " + size + " 项" : "";
     all.textContent = size === choices.size ? "取消全选" : "全选";
     all.disabled = false;
     confirmed.disabled = !digest;
     generate.disabled = pending || !size || !digest || !confirmed.checked;
     generate.setAttribute("aria-busy", String(pending));
+    const suffix = generate.disabled ? "" : "（" + size + " 项）";
+    generate.textContent = pending ? "正在生成…" : generateLabel + suffix;
+
+    const needsPlatform = !pending && confirmed.checked && !size;
+    let message = "";
+    if (needsPlatform) message = "请至少选择一个迁移平台";
+    else if (!pending && digest && !confirmed.checked) message = "请核对并确认两端指纹一致";
+    else if (!pending && !code.value.trim() && size) message = "请输入 Android 接收码";
+    nextAction.textContent = message;
+    choose.hidden = !needsPlatform;
+    hint.hidden = !message;
   }
 
   function invalidate() {
@@ -98,6 +114,7 @@ async function mount() {
 
   async function verify() {
     digest = "";
+    codeError.textContent = "";
     confirmed.checked = false;
     fingerprint.value = "";
     invalidate();
@@ -111,7 +128,7 @@ async function mount() {
       update();
     } catch (error) {
       if (input === code.value) {
-        status.textContent = error instanceof Error ? error.message : "请重新输入完整接收码。";
+        codeError.textContent = error instanceof Error ? error.message : "请重新输入完整接收码。";
       }
     }
   }
@@ -122,6 +139,9 @@ async function mount() {
   }
 
   element("#groups").addEventListener("change", invalidate);
+  choose.addEventListener("click", () => {
+    element<HTMLInputElement>("#groups input:enabled").focus();
+  });
   all.addEventListener("click", event => {
     if (!event.isTrusted) return;
     const check = selected().length !== choices.size;
