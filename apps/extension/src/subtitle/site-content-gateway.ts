@@ -29,6 +29,7 @@ import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { getSiteCapabilities, normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import {
+  normalizeDanmakuOutcome,
   normalizeHotCommentsStatus,
   type DanmakuDigest,
   type DanmakuResult,
@@ -270,26 +271,6 @@ export async function saveCachedSiteDanmakuDigest(
       payload: compact
     });
   } catch {}
-}
-
-function normalizeDanmakuOutcome(raw: DanmakuResult): DanmakuResult {
-  const digest = raw.digest ?? null;
-  const hasItems = Boolean(
-    digest && (digest.upItems.length > 0 || digest.featuredItems.length > 0)
-  );
-  const error =
-    typeof raw.error === "string" && raw.error.trim() ? raw.error.trim() : undefined;
-  const status: DanmakuStatus =
-    raw.status === "fetch_failed" || error
-      ? "fetch_failed"
-      : hasItems
-        ? "present"
-        : "empty";
-  return {
-    digest: status === "present" ? digest : null,
-    status,
-    ...(error ? { error } : {})
-  };
 }
 
 export async function fetchSiteHotCommentsWithLedger(

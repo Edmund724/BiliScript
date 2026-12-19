@@ -61,7 +61,8 @@ const VIDEO_B_URL = "https://www.bilibili.com/video/BV1hover00002/";
 const VIDEO_A_DIGEST: DanmakuDigest = {
   upItems: [{ timeSec: 72, content: "UP 勘误：表格单位应为 ms", count: 1, likes: 9, isUp: true }],
   featuredItems: [
-    { timeSec: 75, content: "这里公式少了个系数 2", count: 6, likes: 10, isUp: false },
+    { timeSec: 75, content: "这里公式少了个系数 2", count: 6, likes: 10, isUp: false,
+      variants: [{ timeSec: 73, content: "这里的公式少了个系数 2" }] },
     { timeSec: 78, content: "实测改完就通了", count: 2, likes: 8, isUp: false }
   ],
   sampledSegments: 1,
@@ -326,7 +327,17 @@ describe("时间戳悬停弹幕持久化、刷新恢复与跨视图复用", () =
     expect(chatTip.textContent).toContain("UP 勘误：表格单位应为 ms");
     expect(chatTip.textContent).toContain("这里公式少了个系数 2");
     expect(chatTip.textContent).toContain("10 赞 · ×6");
+    const originals = chatTip.querySelector("details")!;
+    expect(originals.open).toBe(false);
+    chatTsBtn.focus();
+    chatTsBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(document.activeElement).toBe(originals.querySelector("summary"));
+    originals.querySelector("summary")!.click();
+    expect(originals.open).toBe(true);
+    expect(originals.textContent).toContain("1:13 这里的公式少了个系数 2");
     dom.messages.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(chatTip.isConnected).toBe(false);
+    expect(document.activeElement).toBe(chatTsBtn);
 
     const draftTarget = {
       site: "bilibili" as const,

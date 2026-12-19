@@ -1,13 +1,16 @@
 import { isRecord } from "./record.js";
 import type { StoragePort } from "../ports/storage.js";
 import { formatClock } from "./clock-text.js";
-import type { DanmakuDigest, DanmakuDigestItem } from "./video-dto.js";
+import type { DanmakuDigest, DanmakuDigestItem, DanmakuExcerpt, DanmakuHotspot } from "./video-dto.js";
 
 export const DANMAKU_DIGEST_CACHE_PREFIX = "biliscript_danmaku_digest_";
 
 export const DEFAULT_DANMAKU_PERSIST_MAX_UP_ITEMS = 30;
 export const DEFAULT_DANMAKU_PERSIST_MAX_FEATURED_ITEMS = 50;
 export const DEFAULT_DANMAKU_PERSIST_MAX_ITEM_CHARS = 120;
+export const MAX_DANMAKU_HOTSPOTS = 3;
+export const MAX_DANMAKU_EXCERPTS = 2;
+export const MAX_DANMAKU_VARIANTS = 12;
 
 export const DANMAKU_PREVIEW_WINDOW_SEC = 10;
 export const DANMAKU_PREVIEW_MAX_ITEMS = 3;
@@ -55,6 +58,7 @@ export interface FindDanmakuPreviewOptions {
 }
 
 export interface DanmakuPreviewItem {
+  variants?: DanmakuExcerpt[];
   timeSec: number;
   time: string;
   content: string;
@@ -75,6 +79,37 @@ function normalizeNonNegativeInt(value: unknown, fallback = 0): number {
     return fallback;
   }
   return Math.floor(num);
+}
+
+function compactExcerpts(raw: unknown, maxChars: number, limit: number): DanmakuExcerpt[] {
+  const result: DanmakuExcerpt[] = [];
+  if (!Array.isArray(raw)) return result;
+  for (const value of raw) {
+    if (result.length >= limit) break;
+    if (!isRecord(value) || typeof value.content !== "string") continue;
+    const timeSec = Math.floor(Number(value.timeSec));
+    const content = value.content.replace(/\s+/g, " ").trim().slice(0, maxChars);
+    if (!Number.isFinite(timeSec) || timeSec < 0 || !content || result.some(item => item.content === content)) continue;
+    result.push({ timeSec, content });
+  }
+  return result;
+}
+
+function compactHotspots(raw: unknown, maxChars: number): DanmakuHotspot[] {
+  const result: DanmakuHotspot[] = [];
+  if (!Array.isArray(raw)) return result;
+  for (const value of raw) {
+    if (result.length >= MAX_DANMAKU_HOTSPOTS) break;
+    if (!isRecord(value)) continue;
+    const startSec = normalizeNonNegativeInt(value.startSec, -1);
+    const endSec = normalizeNonNegativeInt(value.endSec);
+    const count = normalizeNonNegativeInt(value.count);
+    if (startSec < 0 || endSec <= startSec || !count) continue;
+    const examples = compactExcerpts(value.examples, maxChars, MAX_DANMAKU_EXCERPTS)
+      .filter(item => item.timeSec >= startSec && item.timeSec < endSec);
+    result.push({ startSec, endSec, count, repetitive: value.repetitive === true, examples });
+  }
+  return result;
 }
 
 function normalizeDanmakuItem(
@@ -113,7 +148,8 @@ function compactDanmakuItemList(
   rawList: unknown,
   isUp: boolean,
   maxItems: number,
-  maxItemChars: number
+  maxItemChars: number,
+  budget: { variants: number }
 ): DanmakuDigestItem[] {
   if (!Array.isArray(rawList) || maxItems <= 0) {
     return [];
@@ -123,6 +159,14 @@ function compactDanmakuItemList(
     const item = normalizeDanmakuItem(raw, isUp, maxItemChars);
     if (!item) {
       continue;
+    }
+    if (item.count > 1 && budget.variants > 0 && isRecord(raw)) {
+      const variants = compactExcerpts(raw.variants, maxItemChars, Math.min(MAX_DANMAKU_EXCERPTS, item.count - 1, budget.variants))
+        .filter(variant => variant.content !== item.content);
+      if (variants.length) {
+        item.variants = variants;
+        budget.variants -= variants.length;
+      }
     }
     out.push(item);
     if (out.length >= maxItems) {
@@ -149,20 +193,24 @@ export function compactDanmakuDigest(
     Math.floor(options.maxItemChars ?? DEFAULT_DANMAKU_PERSIST_MAX_ITEM_CHARS)
   );
 
-  const upItems = compactDanmakuItemList(raw.upItems, true, maxUpItems, maxItemChars);
+  const budget = { variants: MAX_DANMAKU_VARIANTS };
+  const upItems = compactDanmakuItemList(raw.upItems, true, maxUpItems, maxItemChars, budget);
   const featuredItems = compactDanmakuItemList(
     raw.featuredItems,
     false,
     maxFeaturedItems,
-    maxItemChars
+    maxItemChars,
+    budget
   );
-  if (upItems.length === 0 && featuredItems.length === 0) {
+  const hotspots = compactHotspots(raw.hotspots, maxItemChars);
+  if (upItems.length === 0 && featuredItems.length === 0 && hotspots.length === 0) {
     return null;
   }
 
   return {
     upItems,
     featuredItems,
+    ...(hotspots.length ? { hotspots } : {}),
     sampledSegments: normalizeNonNegativeInt(raw.sampledSegments, 0),
     totalSegments: normalizeNonNegativeInt(raw.totalSegments, 0),
     totalRawCount: normalizeNonNegativeInt(raw.totalRawCount, 0)
@@ -217,7 +265,11 @@ export function findDanmakuPreviewAtTime(
       const dedupeKey = `${isUp}\u0000${timeSec}\u0000${content.toLowerCase()}`;
       const existing = candidates.get(dedupeKey);
       if (!existing) {
-        candidates.set(dedupeKey, { timeSec, content, count, isUp, ...(raw.likes !== undefined ? { likes: raw.likes } : {}) });
+        candidates.set(dedupeKey, {
+          timeSec, content, count, isUp,
+          ...(raw.likes !== undefined ? { likes: raw.likes } : {}),
+          ...(raw.variants?.length ? { variants: raw.variants } : {})
+        });
         continue;
       }
       if (raw.likes !== undefined && raw.likes > (existing.likes ?? -1)) existing.likes = raw.likes;
@@ -254,6 +306,7 @@ export function findDanmakuPreviewAtTime(
           ? `${item.content.slice(0, maxItemChars).trimEnd()}…`
           : item.content,
       count: item.count,
+      ...(item.variants ? { variants: item.variants } : {}),
       ...(item.likes !== undefined ? { likes: item.likes } : {}),
       isUp: item.isUp
     }));

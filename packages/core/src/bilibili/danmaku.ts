@@ -1,7 +1,8 @@
 import type { HttpStreamPort } from "../ports/http-stream.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
-import type { DanmakuResult } from "../shared/video-dto.js";
+import { hasDanmakuContent, type DanmakuResult } from "../shared/video-dto.js";
 import {
+  DANMAKU_SEGMENT_DURATION_SEC,
   decodeDmSegMobileReply,
   filterDanmakuElems,
   planDanmakuSegments,
@@ -130,7 +131,7 @@ export async function fetchBiliDanmakuResult(
   const plan = planDanmakuSegments(duration);
 
   const segments: RawDanmakuElem[][] = [];
-  let succeededCount = 0;
+  const succeeded = new Set<number>();
   let firstError = "";
   let cursor = 0;
 
@@ -151,7 +152,7 @@ export async function fetchBiliDanmakuResult(
           try {
             const bytes = await transport(url, options.signal);
             segments[segIndex - 1] = decodeDmSegMobileReply(bytes);
-            succeededCount += 1;
+            succeeded.add(segIndex);
           } catch (error) {
             if (!firstError) {
               firstError = getErrorMessage(error);
@@ -163,7 +164,7 @@ export async function fetchBiliDanmakuResult(
   }
   await Promise.all(workers);
 
-  if (succeededCount === 0) {
+  if (succeeded.size === 0) {
     return {
       digest: null,
       status: "fetch_failed",
@@ -175,11 +176,14 @@ export async function fetchBiliDanmakuResult(
     ...(options.authorMid !== undefined ? { authorMid: options.authorMid } : {}),
     ...(options.maxUpItems !== undefined ? { maxUpItems: options.maxUpItems } : {}),
     ...(options.maxFeaturedItems !== undefined ? { maxFeaturedItems: options.maxFeaturedItems } : {}),
-    sampledSegments: succeededCount,
+    ...(plan.totalSegments ? {
+      coverage: { durationSec: Math.ceil(duration), segments: succeeded, segmentSec: DANMAKU_SEGMENT_DURATION_SEC }
+    } : {}),
+    sampledSegments: succeeded.size,
     totalSegments: plan.totalSegments
   });
 
-  const hasItems = digest.upItems.length > 0 || digest.featuredItems.length > 0;
+  const hasItems = hasDanmakuContent(digest);
   if (!hasItems && firstError) {
     return {
       digest: null,

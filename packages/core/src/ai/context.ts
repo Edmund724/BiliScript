@@ -584,7 +584,7 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
         const danmakuLines = [
           "以下是本视频的弹幕参考：",
           "- 「UP 主弹幕」视为 UP 主本人的补充、说明或互动，回答时可融入正文并显式注明「UP 主弹幕」。",
-          "- 「高赞精选弹幕」仅作观众反馈与社区补充参考，须与原片主线观点清晰隔离；若无实质性知识点或纠错，则无需提及。"
+          "- 高赞精选与互动热点仅供了解观众反馈。分析反响、笑点或争议时结合原片与代表弹幕，不凭密度推断重要性、情绪或共识。总结正文只采纳有实质内容的补充或纠错，并标明来源。"
         ];
         if (shouldInjectUnreliableTimestampsRule) {
           danmakuLines.push(

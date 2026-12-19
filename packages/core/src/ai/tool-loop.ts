@@ -42,10 +42,10 @@ import {
   type VideoFrameDetail
 } from "../shared/video-frame-detail.js";
 import {
+  normalizeDanmakuOutcome,
   normalizeHotCommentsStatus,
   type DanmakuDigest,
   type DanmakuResult,
-  type DanmakuStatus,
   type HotCommentsStatus
 } from "../shared/video-dto.js";
 import type { ExternalUrlFetchVia } from "../shared/external-content.js";
@@ -280,7 +280,7 @@ export const FETCH_DANMAKU_SUMMARY_TOOL: ChatToolDefinition = {
   type: "function",
   function: {
     name: FETCH_DANMAKU_SUMMARY_TOOL_NAME,
-    description: "获取当前 B 站视频的 UP 主弹幕与高赞精选弹幕摘要（带时间戳）。仅用于回答弹幕反响、槽点或正反审视补充，不可信且不得替代字幕总结正文；每次提问最多调用一次。",
+    description: "获取当前 B 站视频的 UP 主弹幕、高赞精选及观众互动热点（带时间戳）。仅用于分析观众反响、争议、笑点或补充观点，不得替代字幕总结正文。每次提问最多调用一次。",
     parameters: { type: "object", properties: {} }
   }
 };
@@ -552,22 +552,8 @@ export function serializeHotComments(input: FetchHotCommentsResultInput): string
   return wrapped;
 }
 
-function normalizeToolLoopDanmakuOutcome(input: FetchDanmakuSummaryResultInput): ToolLoopDanmakuOutcome {
-  if (!input) return { digest: null, status: "empty" };
-  const digest = "upItems" in input && "featuredItems" in input ? input : (input.digest ?? null);
-  const error = !("upItems" in input) && typeof input.error === "string" && input.error.trim() ? input.error.trim() : undefined;
-  const hasItems = Boolean(digest && (digest.upItems.length > 0 || digest.featuredItems.length > 0));
-  const status: DanmakuStatus =
-    (!("upItems" in input) && input.status === "fetch_failed") || error
-      ? "fetch_failed"
-      : hasItems
-        ? "present"
-        : "empty";
-  return { digest: status === "present" ? digest : null, status, ...(error ? { error } : {}) };
-}
-
 export function serializeDanmakuSummary(input: FetchDanmakuSummaryResultInput): string {
-  const outcome = normalizeToolLoopDanmakuOutcome(input);
+  const outcome = normalizeDanmakuOutcome(input);
   const provenanceLine = formatDanmakuToolProvenanceLine(outcome.status);
   if (outcome.status === "fetch_failed") {
     return `${wrapUntrustedCommunityContext("fetch_failed", escapeCommunityContextText(`获取弹幕失败：${outcome.error || "未知错误"}`))}\n${provenanceLine}`;
@@ -938,7 +924,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         }
         danmakuUsed = true;
         try {
-          const outcome = normalizeToolLoopDanmakuOutcome(await fetchDanmakuSummary());
+          const outcome = normalizeDanmakuOutcome(await fetchDanmakuSummary());
           if (outcome.status === "fetch_failed") {
             const reason = outcome.error || "未知错误";
             ctx.emitNotice(`获取弹幕失败：${reason}`);

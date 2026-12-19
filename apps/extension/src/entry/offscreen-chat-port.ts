@@ -4,7 +4,8 @@ import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { logInfo, shouldDebugLog } from "@biliscript/core/shared/logging";
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "@biliscript/reader/shared/site";
-import { normalizeHotCommentsStatus, type DanmakuDigest, type DanmakuResult, type HotComment } from "@biliscript/core/shared/video-dto";
+import { hasDanmakuContent, normalizeHotCommentsStatus, type DanmakuResult, type HotComment } from "@biliscript/core/shared/video-dto";
+import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { isTextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import {
   checkHostPermissionFromOffscreen,
@@ -286,17 +287,8 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
       }
       const error = typeof raw.error === "string" && raw.error.trim() ? raw.error.trim() : undefined;
       if (raw.kind === "danmaku") {
-        const rawDigest = isRecord(raw.digest) && Array.isArray(raw.digest.upItems) && Array.isArray(raw.digest.featuredItems)
-          ? ({
-              upItems: raw.digest.upItems,
-              featuredItems: raw.digest.featuredItems,
-              sampledSegments: Number(raw.digest.sampledSegments) || 0,
-              totalSegments: Number(raw.digest.totalSegments) || 0,
-              totalRawCount: Number(raw.digest.totalRawCount) || 0
-            } satisfies DanmakuDigest)
-          : null;
-        const hasItems = Boolean(rawDigest && (rawDigest.upItems.length > 0 || rawDigest.featuredItems.length > 0));
-        const status = raw.status === "fetch_failed" || error ? "fetch_failed" : hasItems ? "present" : "empty";
+        const rawDigest = compactDanmakuDigest(raw.digest);
+        const status = raw.status === "fetch_failed" || error ? "fetch_failed" : rawDigest ? "present" : "empty";
         return {
           action: "community-fetch-result",
           requestId: raw.requestId,
@@ -1336,13 +1328,8 @@ export function attachOffscreenChatPort(
             chatContext.hotCommentsDisabled === true ||
             chatContext.hotCommentsStatus === "fetch_failed")
       );
-      const hasPreloadedBiliDanmaku = Boolean(
-        chatContext &&
-          chatContext.danmakuStatus === "present" &&
-          chatContext.danmakuDigest &&
-          (chatContext.danmakuDigest.upItems.length > 0 ||
-            chatContext.danmakuDigest.featuredItems.length > 0)
-      );
+      const hasPreloadedBiliDanmaku =
+        chatContext?.danmakuStatus === "present" && hasDanmakuContent(chatContext.danmakuDigest);
 
       await runLadderChat(
         {

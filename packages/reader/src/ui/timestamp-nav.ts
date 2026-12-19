@@ -4,7 +4,7 @@ import {
   findDanmakuPreviewAtTime,
   type DanmakuPreviewItem
 } from "@biliscript/core/shared/danmaku-digest";
-import { isTextNode, resolveNodeDocument } from "../shared/cross-doc.js";
+import { isNode, isTextNode, resolveNodeDocument } from "../shared/cross-doc.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { animateTriggerEnter, animateTriggerExit, cancelTriggerExit } from "./trigger-motion.js";
 
@@ -115,6 +115,7 @@ function ensureTooltipHostListeners(host: HTMLElement): void {
   }
   boundTooltipHosts.add(host);
   host.addEventListener("scroll", (event) => {
+    if (event.target === tooltipHostStates.get(host)?.activeTip) return;
     if (event.target === host && tooltipHostStates.get(host)?.activeAnchor?.matches(":hover")) {
       return;
     }
@@ -128,6 +129,7 @@ function ensureTooltipHostListeners(host: HTMLElement): void {
     if (!state?.activeTip) {
       return;
     }
+    if (state.activeTip.contains(host.ownerDocument.activeElement)) state.activeAnchor?.focus({ preventScroll: true });
     hideTimestampTooltip(host, true);
     event.preventDefault();
     event.stopPropagation();
@@ -151,7 +153,9 @@ function showTimestampTooltip(
   const tip = doc.createElement("div");
   tip.className = "chat-timestamp-tooltip";
   tip.id = `biliscript-ts-tip-${++nextTooltipId}`;
-  tip.setAttribute("role", "tooltip");
+  const interactive = preview.danmakuItems.some(item => item.variants?.length);
+  tip.setAttribute("role", interactive ? "dialog" : "tooltip");
+  if (interactive) tip.setAttribute("aria-label", `${preview.time} 字幕与弹幕预览`);
   tip.setAttribute("data-chat-timestamp-tooltip", "");
 
   const head = doc.createElement("div");
@@ -210,6 +214,19 @@ function showTimestampTooltip(
         countEl.textContent = stats.join(" · ");
         li.append(countEl);
       }
+      if (item.variants?.length) {
+        const details = doc.createElement("details");
+        const summary = doc.createElement("summary");
+        summary.title = "查看合并前的不同原文";
+        summary.append(...Array.from(li.childNodes));
+        details.append(summary);
+        for (const variant of item.variants) {
+          const row = doc.createElement("div");
+          row.textContent = `${formatClock(variant.timeSec, { hours: "auto" })} ${variant.content}`;
+          details.append(row);
+        }
+        li.append(details);
+      }
       listEl.append(li);
     }
     danmakuBox.append(labelEl, listEl);
@@ -217,7 +234,17 @@ function showTimestampTooltip(
   }
 
   tip.addEventListener("mouseenter", () => clearTooltipHideTimer(state));
-  tip.addEventListener("mouseleave", () => scheduleHideTimestampTooltip(host));
+  tip.addEventListener("mouseleave", () => {
+    if (!tip.contains(doc.activeElement)) scheduleHideTimestampTooltip(host);
+  });
+  if (interactive) {
+    tip.addEventListener("focusin", () => clearTooltipHideTimer(state));
+    tip.addEventListener("focusout", event => {
+      if (event.relatedTarget !== anchor && (!isNode(event.relatedTarget) || !tip.contains(event.relatedTarget))) {
+        scheduleHideTimestampTooltip(host);
+      }
+    });
+  }
 
   host.appendChild(tip);
   anchor.setAttribute("aria-describedby", tip.id);
@@ -243,6 +270,16 @@ function showTimestampTooltip(
   const top = Math.min(Math.max(preferAbove ? aboveTop : belowTop, minTop), maxTop);
   tip.style.left = `${left}px`;
   tip.style.top = `${top}px`;
+  if (interactive) {
+    const available = preferAbove ? anchorRect.top - boxRect.top : boxRect.bottom - anchorRect.bottom;
+    tip.style.maxHeight = `${Math.max(tipRect.height, available - 10)}px`;
+    tip.addEventListener("toggle", () => {
+      const height = tip.offsetHeight;
+      const preferredTop = preferAbove ? aboveTop + tipRect.height - height : belowTop;
+      const bottom = host.scrollTop + viewportHeight - height - 4;
+      tip.style.top = `${Math.max(minTop, Math.min(preferredTop, bottom))}px`;
+    }, true);
+  }
 
   animateTriggerEnter({
     target: tip,
@@ -422,7 +459,22 @@ export function linkifyAssistantTimestamps(root: Node | null | undefined, deps: 
         button.addEventListener("mouseenter", triggerShow);
         button.addEventListener("mouseleave", triggerScheduleHide);
         button.addEventListener("focus", triggerShow);
-        button.addEventListener("blur", () => hideTimestampTooltip(resolveHost(), true));
+        button.addEventListener("keydown", event => {
+          if (event.key !== "ArrowDown") return;
+          const state = tooltipHostStates.get(resolveHost());
+          if (state?.activeAnchor !== button) return;
+          const summary = state.activeTip?.querySelector("summary");
+          if (summary) {
+            event.preventDefault();
+            summary.focus({ preventScroll: true });
+          }
+        });
+        button.addEventListener("blur", event => {
+          const host = resolveHost();
+          if (!isNode(event.relatedTarget) || !tooltipHostStates.get(host)?.activeTip?.contains(event.relatedTarget)) {
+            hideTimestampTooltip(host, true);
+          }
+        });
       }
       button.addEventListener("click", () => {
         if (hasPreview) {

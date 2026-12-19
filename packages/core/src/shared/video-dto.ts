@@ -109,9 +109,21 @@ export interface HotCommentsResult {
   disabled?: boolean;
 }
 
-export interface DanmakuDigestItem {
+export interface DanmakuExcerpt {
   timeSec: number;
   content: string;
+}
+
+export interface DanmakuHotspot {
+  startSec: number;
+  endSec: number;
+  count: number;
+  repetitive: boolean;
+  examples: DanmakuExcerpt[];
+}
+
+export interface DanmakuDigestItem extends DanmakuExcerpt {
+  variants?: DanmakuExcerpt[];
   count: number;
   likes?: number;
   weight?: number;
@@ -121,6 +133,7 @@ export interface DanmakuDigestItem {
 export interface DanmakuDigest {
   upItems: DanmakuDigestItem[];
   featuredItems: DanmakuDigestItem[];
+  hotspots?: DanmakuHotspot[];
   sampledSegments: number;
   totalSegments: number;
   totalRawCount: number;
@@ -132,6 +145,20 @@ export interface DanmakuResult {
   digest: DanmakuDigest | null;
   status: DanmakuStatus;
   error?: string;
+}
+
+export function hasDanmakuContent(digest: DanmakuDigest | null | undefined): boolean {
+  return Boolean(digest && (digest.upItems.length || digest.featuredItems.length || digest.hotspots?.length));
+}
+
+export function normalizeDanmakuOutcome(input: DanmakuDigest | DanmakuResult | null): DanmakuResult {
+  if (!input) return { digest: null, status: "empty" };
+  if ("digest" in input && (input.status === "fetch_failed" || input.error?.trim())) {
+    const error = input.error?.trim();
+    return { digest: null, status: "fetch_failed", ...(error ? { error } : {}) };
+  }
+  const digest = "digest" in input ? input.digest : input;
+  return hasDanmakuContent(digest) ? { digest, status: "present" } : { digest: null, status: "empty" };
 }
 
 export function normalizeHotCommentsStatus(

@@ -119,8 +119,32 @@ function formatDanmakuLine(item: DanmakuDigestItem, maxItemChars: number): strin
   if (!text) {
     return "";
   }
-  const likes = item.likes === undefined ? "" : `（${item.likes} 赞）`;
-  return `- [${clock}] ${escapeCommunityContextText(text)}${likes}`;
+  const stats: string[] = [];
+  if (item.count > 1) stats.push(`合并 ${item.count} 条`);
+  if (item.likes !== undefined) stats.push(`${item.count > 1 ? "合计 " : ""}${item.likes} 赞`);
+  return `- [${clock}] ${escapeCommunityContextText(text)}${stats.length ? `（${stats.join("，")}）` : ""}`;
+}
+
+function formatHotspots(digest: DanmakuDigest, budget: number, maxItemChars: number): string {
+  if (!digest.hotspots?.length) return "";
+  const clock = (sec: number) => formatClock(sec, { hours: "auto" });
+  const heading = "观众互动热点（仅反映发言密度，不能据此判断内容重要性、共识或情绪）：";
+  const lines: string[] = [];
+  let remaining = Math.min(450, budget) - heading.length;
+  for (const peak of digest.hotspots) {
+    const range = `[${clock(peak.startSec)}–${clock(peak.endSec)}]`;
+    const label = `- ${range} ${peak.count} 条${peak.repetitive ? "，重复或集中发送较多" : ""}`;
+    if (label.length + 1 > remaining) continue;
+    let line = label;
+    for (const example of peak.examples) {
+      const text = escapeCommunityContextText(example.content.replace(/\s+/g, " ").trim().slice(0, Math.min(maxItemChars, 40)));
+      const quote = ` 「${text}」`;
+      if (line.length + quote.length + 1 <= remaining) line += quote;
+    }
+    lines.push(line);
+    remaining -= line.length + 1;
+  }
+  return lines.length ? [heading, ...lines].join("\n") : "";
 }
 
 export function formatCommunityDanmakuForPrompt(
@@ -132,7 +156,7 @@ export function formatCommunityDanmakuForPrompt(
   }
   const upItems = Array.isArray(digest.upItems) ? digest.upItems : [];
   const featuredItems = Array.isArray(digest.featuredItems) ? digest.featuredItems : [];
-  if (upItems.length === 0 && featuredItems.length === 0) {
+  if (upItems.length === 0 && featuredItems.length === 0 && !digest.hotspots?.length) {
     return "";
   }
 
@@ -140,7 +164,10 @@ export function formatCommunityDanmakuForPrompt(
   const maxItemChars = Math.max(40, Math.floor(Number(options.maxItemChars) || 120));
   const coverage = formatDanmakuCoverageNotice(digest);
   const lines: string[] = coverage ? [coverage] : [];
-  let remaining = maxChars - coverage.length;
+  if (digest.hotspots?.length || [...upItems, ...featuredItems].some(item => item.count > 1)) {
+    lines.push("条数按弹幕消息计算，不能推算独立发言人数。");
+  }
+  let remaining = maxChars - lines.join("\n").length;
 
   const appendGroup = (header: string, items: DanmakuDigestItem[], group: "up" | "viewer") => {
     const kept: { timeSec: number; line: string }[] = [];
@@ -161,6 +188,9 @@ export function formatCommunityDanmakuForPrompt(
   };
 
   appendGroup("UP 主弹幕：", upItems, "up");
+  const hotspots = formatHotspots(digest, featuredItems.length ? remaining / 3 : remaining, maxItemChars);
+  if (hotspots) remaining -= hotspots.length + 1;
   appendGroup("高赞精选弹幕：", featuredItems, "viewer");
+  if (hotspots) lines.push(hotspots);
   return lines.length ? wrapUntrustedCommunityContext("present", lines.join("\n")) : "";
 }

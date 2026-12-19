@@ -241,7 +241,11 @@ await withBrowser({ loadExtension: false }, async ctx => {
       const subtitles = [{ from: 70, to: 80, content: "滚动后的字幕" }];
       ScrollUI.linkifyAssistantTimestamps(chat.querySelector(".markdown-body"), {
         tooltipContainer: chat,
-        getSubtitlePreview: seconds => ScrollUI.findSubtitlePreviewAtTime(subtitles, seconds)
+        getSubtitlePreview: seconds => ScrollUI.findSubtitlePreviewAtTime(subtitles, seconds),
+        getDanmakuPreview: () => [{
+          timeSec: 75, time: "1:15", content: "这个公式少了负号", count: 8, likes: 36, isUp: false,
+          variants: [{ timeSec: 76, content: "这里的公式少了负号！" }]
+        }]
       });
       const timestamp = chat.querySelector(".chat-timestamp-link");
       const preview = () => chat.querySelector(".chat-timestamp-tooltip-text")?.textContent;
@@ -260,6 +264,28 @@ await withBrowser({ loadExtension: false }, async ctx => {
     check("滚动后指针仍在时间戳上时保留字幕", await run('chat.scrollTop === 4 && timestamp.matches(":hover") && preview() === "滚动后的字幕"'));
     await scroll(180);
     await until("时间戳滚出视口后关闭字幕", '!timestamp.matches(":hover") && !preview()');
+    await scroll(-184);
+    await pointer("mouseMoved", stamp.x, stamp.y);
+    await until("时间戳预览可展开", 'chat.querySelector(".chat-timestamp-tooltip summary")?.offsetWidth > 0');
+    const toggle = await run(`
+      const originals = chat.querySelector(".chat-timestamp-tooltip details");
+      const toggleRect = originals.querySelector("summary").getBoundingClientRect();
+      ({x: toggleRect.left + toggleRect.width / 2, y: toggleRect.top + toggleRect.height / 2})
+    `);
+    await pointer("mouseMoved", toggle.x, toggle.y);
+    await pointer("mousePressed", toggle.x, toggle.y, 1);
+    await pointer("mouseReleased", toggle.x, toggle.y);
+    await until("展开差异原文", "originals.open && originals.isConnected");
+    await run("nextPaint()");
+    const original = await run(`
+      const row = originals.querySelector("div");
+      const rowRect = row.getBoundingClientRect(), bounds = chat.getBoundingClientRect();
+      const tipRect = originals.closest("[data-chat-timestamp-tooltip]").getBoundingClientRect();
+      ({text: row.textContent, visible: rowRect.height > 0 && rowRect.top >= bounds.top &&
+        rowRect.bottom <= Math.min(bounds.bottom, tipRect.bottom) && tipRect.bottom <= timestamp.getBoundingClientRect().top})
+    `);
+    check("展开后合并原文位于对话视口内", original.visible && original.text.includes("1:16 这里的公式少了负号！"), original);
+    await screenshot(cdp, path.join(out, "danmaku.png"));
     await run("dispose(); follow.destroy()");
     check("卸载恢复原生滚动", await run("!root.querySelector('.chat-turns, [data-biliscript-scrollarea], [data-biliscript-rail]')"));
   } finally {

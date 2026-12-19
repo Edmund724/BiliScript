@@ -8,10 +8,10 @@ import {
   isSameVideoRef
 } from "@biliscript/core/shared/video-ref";
 import {
+  normalizeDanmakuOutcome,
   normalizeHotCommentsStatus,
   type DanmakuDigest,
   type DanmakuResult,
-  type DanmakuStatus,
   type HotCommentsResult
 } from "@biliscript/core/shared/video-dto";
 import {
@@ -45,29 +45,6 @@ export interface InProcessContextFetchDeps {
   fetchHotComments?: () => Promise<ContextFetchHotCommentsResult>;
   fetchDanmaku?: () => Promise<ContextFetchDanmakuResult>;
   verifyPageIdentity?: boolean;
-}
-
-function normalizeFetchedDanmaku(raw: ContextFetchDanmakuResult): DanmakuResult {
-  if (!raw) {
-    return { digest: null, status: "empty" };
-  }
-  if ("upItems" in raw && "featuredItems" in raw) {
-    const hasItems = raw.upItems.length > 0 || raw.featuredItems.length > 0;
-    return {
-      digest: hasItems ? raw : null,
-      status: hasItems ? "present" : "empty"
-    };
-  }
-  const digest = raw.digest ?? null;
-  const hasItems = Boolean(digest && (digest.upItems.length > 0 || digest.featuredItems.length > 0));
-  const error = typeof raw.error === "string" && raw.error.trim() ? raw.error.trim() : undefined;
-  const status: DanmakuStatus =
-    raw.status === "fetch_failed" || error ? "fetch_failed" : hasItems ? "present" : "empty";
-  return {
-    digest: status === "present" ? digest : null,
-    status,
-    ...(error ? { error } : {})
-  };
 }
 
 function normalizeFetchedHotComments(
@@ -185,7 +162,7 @@ export function createInProcessContextFetch(deps: InProcessContextFetchDeps = {}
           !includeDanmaku || !caps.supportsDanmaku
             ? Promise.resolve<DanmakuResult>({ digest: null, status: "empty" })
             : customFetchDanmaku
-              ? Promise.resolve(customFetchDanmaku()).then(normalizeFetchedDanmaku)
+              ? Promise.resolve(customFetchDanmaku()).then(normalizeDanmakuOutcome)
               : gateway
                 ? gateway.fetchSiteDanmakuWithLedger({
                     site: payload.site,

@@ -2153,7 +2153,8 @@
     gap: var(--bs-gap-detail);
   }
 
-  .chat-timestamp-tooltip-danmaku-item {
+  .chat-timestamp-tooltip-danmaku-item,
+  .chat-timestamp-tooltip-danmaku-item summary {
     display: flex;
     align-items: baseline;
     gap: var(--bs-gap-detail);
@@ -2190,6 +2191,35 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     color: var(--biliscript-reader-faint);
+  }
+
+  .chat-timestamp-tooltip[role="dialog"] {
+    max-height: calc(100% - 8px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .chat-timestamp-tooltip-danmaku-item details {
+    width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .chat-timestamp-tooltip-danmaku-item summary {
+    cursor: pointer;
+  }
+
+  .chat-timestamp-tooltip-danmaku-item summary::after {
+    content: "";
+    width: 0.45em;
+    height: 0.45em;
+    border-right: 1.5px solid;
+    border-bottom: 1.5px solid;
+    color: var(--biliscript-reader-accent);
+    transform: translateY(-0.15em) rotate(-45deg);
+  }
+
+  .chat-timestamp-tooltip-danmaku-item details[open] summary::after {
+    transform: translateY(-0.2em) rotate(45deg);
   }
 
   .chat-msg:not(.chat-msg-streaming) {
