@@ -65,7 +65,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.export.ArtifactExporter
@@ -91,12 +90,10 @@ import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
-import com.biliscript.android.ui.theme.editorialQuoteStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
-import kotlin.math.roundToInt
 
 private const val NOTES_MODE_EDIT = "edit"
 private const val NOTES_MODE_PREVIEW = "preview"
@@ -125,8 +122,6 @@ internal fun NotesPanel(
     listState: LazyListState = rememberLazyListState()
 ) {
     val colors = BiliScriptTheme.colors
-    val palette = BiliScriptTheme.palette
-    val fontSizeScale = (BiliScriptTheme.fontScale * 100f).roundToInt()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -464,7 +459,7 @@ internal fun NotesPanel(
                     RichMediaInlineTextBlock(
                         text = highlight.text,
                         style = if (highlight.source == "overview") {
-                            editorialQuoteStyle(palette, fontSizeScale)
+                            BiliScriptTheme.typography.quote
                         } else {
                             MaterialTheme.typography.bodyMedium
                         },
@@ -544,9 +539,7 @@ private fun NotesExportActionChip(
                 }
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (accent) FontWeight.Medium else FontWeight.Normal
-                    ),
+                    style = BiliScriptTheme.typography.actionLabel(accent),
                     color = contentColor,
                     maxLines = 1
                 )

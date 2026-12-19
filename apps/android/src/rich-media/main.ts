@@ -18,7 +18,9 @@ interface RichMediaThemePayload {
   textSecondary: string;
   border: string;
   accent: string;
-  fontScale: number;
+  bodySize: number;
+  bodyLineHeight: number;
+  captionSize: number;
 }
 
 interface RenderBlockPayload {
@@ -44,13 +46,6 @@ declare global {
 const DEFAULT_MAX_WIDTH_CSS = 360;
 const MIN_WIDTH_CSS = 120;
 
-function clampFontScale(raw: unknown): number {
-  if (typeof raw !== "number" || !Number.isFinite(raw)) {
-    return 1;
-  }
-  return Math.max(0.7, Math.min(1.5, raw));
-}
-
 function resolveDpr(): number {
   const raw = typeof window !== "undefined" ? window.devicePixelRatio : 1;
   return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : 1;
@@ -58,7 +53,6 @@ function resolveDpr(): number {
 
 function applyTheme(theme: RichMediaThemePayload, maxWidthCss: number): void {
   const root = document.documentElement;
-  const scale = clampFontScale(theme.fontScale);
   root.dataset.theme = theme.isDark ? "dark" : "light";
   root.dataset.palette = theme.isEditorial ? "editorial" : "flyme";
   root.style.setProperty("--rm-canvas", theme.canvas || "#f3f5f7");
@@ -67,7 +61,9 @@ function applyTheme(theme: RichMediaThemePayload, maxWidthCss: number): void {
   root.style.setProperty("--rm-text-secondary", theme.textSecondary || "#4e5359");
   root.style.setProperty("--rm-border", theme.border || "#14171c1c");
   root.style.setProperty("--rm-accent", theme.accent || "#006cd8");
-  root.style.setProperty("--rm-font-scale", String(scale));
+  root.style.setProperty("--rm-body-size", `${theme.bodySize}px`);
+  root.style.setProperty("--rm-line-height", String(theme.bodyLineHeight / theme.bodySize));
+  root.style.setProperty("--rm-caption-size", `${theme.captionSize}px`);
   root.style.setProperty("--rm-max-width", `${maxWidthCss}px`);
   document.body.style.background = theme.card || "#ffffff";
   document.body.style.color = theme.textPrimary || "#14171c";

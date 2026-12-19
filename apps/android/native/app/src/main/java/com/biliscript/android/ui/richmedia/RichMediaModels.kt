@@ -7,8 +7,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.biliscript.android.ui.theme.BiliScriptColors
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliScriptTypography
 import org.json.JSONObject
-import kotlin.math.roundToInt
 
 enum class RichMediaKind {
     MATH,
@@ -38,10 +38,10 @@ data class RichMediaThemeSnapshot(
     val textSecondaryHex: String,
     val borderHex: String,
     val accentHex: String,
-    val fontScale: Float
+    val bodySize: Float,
+    val bodyLineHeight: Float,
+    val captionSize: Float
 ) {
-    fun fontScaleKey(): String = (fontScale.coerceIn(0.7f, 1.5f) * 100f).roundToInt().toString()
-
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("isDark", isDark)
         put("isEditorial", isEditorial)
@@ -51,7 +51,9 @@ data class RichMediaThemeSnapshot(
         put("textSecondary", textSecondaryHex)
         put("border", borderHex)
         put("accent", accentHex)
-        put("fontScale", fontScale.coerceIn(0.7f, 1.5f).toDouble())
+        put("bodySize", bodySize.toDouble())
+        put("bodyLineHeight", bodyLineHeight.toDouble())
+        put("captionSize", captionSize.toDouble())
     }
 }
 
@@ -69,7 +71,7 @@ fun Color.toCssHex(): String {
 }
 
 internal fun BiliScriptColors.toRichMediaThemeSnapshot(
-    fontScale: Float = 1.0f
+    typography: BiliScriptTypography
 ): RichMediaThemeSnapshot = RichMediaThemeSnapshot(
     isDark = isDark,
     isEditorial = isEditorial,
@@ -79,15 +81,17 @@ internal fun BiliScriptColors.toRichMediaThemeSnapshot(
     textSecondaryHex = textSecondary.toCssHex(),
     borderHex = border.toCssHex(),
     accentHex = accent.toCssHex(),
-    fontScale = fontScale.coerceIn(0.7f, 1.5f)
+    bodySize = typography.material.bodyLarge.fontSize.value,
+    bodyLineHeight = typography.material.bodyLarge.lineHeight.value,
+    captionSize = typography.listMetadata.fontSize.value
 )
 
 @Composable
 fun rememberRichMediaThemeSnapshot(): RichMediaThemeSnapshot {
     val colors = BiliScriptTheme.colors
-    val fontScale = BiliScriptTheme.fontScale
-    return remember(colors, fontScale) {
-        colors.toRichMediaThemeSnapshot(fontScale)
+    val typography = BiliScriptTheme.typography
+    return remember(colors, typography) {
+        colors.toRichMediaThemeSnapshot(typography)
     }
 }
 

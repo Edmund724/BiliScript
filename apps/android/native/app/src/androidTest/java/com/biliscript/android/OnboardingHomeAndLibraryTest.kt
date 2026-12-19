@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -25,10 +26,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -36,6 +40,7 @@ import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.auth.BiliCredentialStore
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.HistoryItem
+import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
@@ -371,7 +376,7 @@ class OnboardingHomeAndLibraryTest {
         )
         var hasChat by mutableStateOf(true)
         composeRule.setContent {
-            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME) {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.FLYME, fontSizeScale = 130) {
                 CompanionTabContent(
                     videoInput = "",
                     onVideoInputChange = {},
@@ -388,7 +393,12 @@ class OnboardingHomeAndLibraryTest {
             }
         }
         val author = composeRule.onNodeWithText(item.author, useUnmergedTree = true)
-        val withStatus = author.performScrollTo().captureToImage().asAndroidBitmap()
+        val layouts = mutableListOf<TextLayoutResult>()
+        author.performScrollTo().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertEquals(16.9.sp, layout.layoutInput.style.fontSize)
+        assertTrue(!layout.isLineEllipsized(0))
+        val withStatus = author.captureToImage().asAndroidBitmap()
         composeRule.runOnIdle { hasChat = false }
         val withoutStatus = author.captureToImage().asAndroidBitmap()
         assertTrue("移除状态行后，作者文字应保持完整", withStatus.sameAs(withoutStatus))
@@ -491,21 +501,26 @@ class OnboardingHomeAndLibraryTest {
         val watchlater = libraryIntent(
             context = context,
             page = "watchlater",
-            themeMode = ReaderThemeMode.DARK,
-            palette = ReaderPalette.EDITORIAL
+            settings = MobileSettings(
+                readerTheme = ReaderThemeMode.DARK,
+                readerPalette = ReaderPalette.EDITORIAL,
+                readerFontSizeScale = 130
+            )
         )
         assertEquals(libraryEntry("watchlater"), watchlater.data)
         assertEquals("dark", watchlater.getStringExtra(EXTRA_THEME_MODE))
         assertEquals("editorial", watchlater.getStringExtra(EXTRA_PALETTE))
 
-        val (resolvedMode, resolvedPalette) = resolveLibraryTheme(watchlater)
+        val (resolvedMode, resolvedPalette, scale) = resolveLibraryTheme(watchlater)
+        assertEquals(130, scale)
         assertEquals(ReaderThemeMode.DARK, resolvedMode)
         assertEquals(ReaderPalette.EDITORIAL, resolvedPalette)
 
         // Default to system / flyme when extras are absent (never read main-process prefs across processes)
         val directIntent = Intent(context, BiliLibraryActivity::class.java)
             .setData(libraryEntry("space"))
-        val (fallbackMode, fallbackPalette) = resolveLibraryTheme(directIntent)
+        val (fallbackMode, fallbackPalette, fallbackScale) = resolveLibraryTheme(directIntent)
+        assertEquals(100, fallbackScale)
         assertEquals(ReaderThemeMode.SYSTEM, fallbackMode)
         assertEquals(ReaderPalette.FLYME, fallbackPalette)
 

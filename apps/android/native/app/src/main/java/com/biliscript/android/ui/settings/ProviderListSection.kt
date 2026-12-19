@@ -32,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -378,8 +377,7 @@ private fun PresetRowItem(preset: ProviderItem, onClick: () -> Unit) {
         ) {
             Text(
                 text = preset.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                style = BiliScriptTheme.typography.emphasizedBody,
                 color = colors.textPrimary
             )
             if (host.isNotBlank()) {

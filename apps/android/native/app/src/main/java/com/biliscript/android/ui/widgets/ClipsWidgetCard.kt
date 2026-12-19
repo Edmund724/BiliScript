@@ -27,7 +27,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
@@ -199,7 +198,7 @@ internal fun ClipsWidgetCard(
                     ) {
                         Text(
                             text = clip.title,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            style = BiliScriptTheme.typography.emphasizedBodyMedium,
                             color = colors.textPrimary,
                             modifier = Modifier.weight(1f)
                         )
@@ -211,9 +210,7 @@ internal fun ClipsWidgetCard(
                         ) {
                             Text(
                                 text = rangeLabel,
-                                style = tabularMonospaceStyle(MaterialTheme.typography.labelSmall).copy(
-                                    fontWeight = FontWeight.Medium
-                                ),
+                                style = tabularMonospaceStyle(MaterialTheme.typography.labelSmall),
                                 color = colors.timeAccent,
                                 maxLines = 1
                             )

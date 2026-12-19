@@ -58,7 +58,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -189,7 +188,7 @@ internal fun SettingsEntryRow(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                style = BiliScriptTheme.typography.emphasizedBody,
                 color = if (enabled) colors.textPrimary else colors.textFaint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -506,9 +505,7 @@ internal fun <T> SettingsOptionPickerDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = option.label,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
-                                ),
+                                style = BiliScriptTheme.typography.settingsOption(isSelected),
                                 color = if (isSelected) colors.accent else colors.textPrimary
                             )
                             if (!option.description.isNullOrBlank()) {
@@ -579,9 +576,7 @@ internal fun <T> SettingsChoiceChips(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier.padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
                 ) {
-                    val baseStyle = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
-                    )
+                    val baseStyle = BiliScriptTheme.typography.actionLabel(isSelected)
                     Text(
                         text = option.label,
                         style = if (tabular) tabularNumberStyle(baseStyle) else baseStyle,

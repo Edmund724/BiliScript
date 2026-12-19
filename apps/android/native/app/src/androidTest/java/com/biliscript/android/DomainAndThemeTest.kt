@@ -69,6 +69,7 @@ import com.biliscript.android.ui.theme.BiliFloatingNavCircleButton
 import com.biliscript.android.ui.theme.BiliFloatingNavShadow
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliScriptTypography
 import com.biliscript.android.ui.theme.BiliSectionHeader
 import com.biliscript.android.ui.theme.BiliSegmentOption
 import com.biliscript.android.ui.theme.BiliSegmentedControl
@@ -85,11 +86,9 @@ import com.biliscript.android.ui.theme.EditorialLightColors
 import com.biliscript.android.ui.theme.FlymeDarkColors
 import com.biliscript.android.ui.theme.FlymeLightColors
 import com.biliscript.android.ui.theme.biliSubpageScrimColorStops
-import com.biliscript.android.ui.theme.buildBiliScriptTypography
 import com.biliscript.android.ui.theme.calculateTopOverlayBringIntoViewDistance
 import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.concentricRadius
-import com.biliscript.android.ui.theme.editorialQuoteStyle
 import com.biliscript.android.ui.theme.resolveBiliScriptColors
 import com.biliscript.android.ui.theme.resolveDarkTheme
 import com.biliscript.android.ui.theme.resolveFloatingNavCircleStyle
@@ -617,13 +616,13 @@ class DomainAndThemeTest {
         assertFalse(resolveDarkTheme(ReaderThemeMode.SYSTEM, systemDark = false))
 
         // Typography redlines: Editorial uses Serif on headings & quotes, Flyme uses SansSerif
-        val editorialType = buildBiliScriptTypography(ReaderPalette.EDITORIAL)
-        val flymeType = buildBiliScriptTypography(ReaderPalette.FLYME)
-        assertEquals(FontFamily.Serif, editorialType.headlineLarge.fontFamily)
-        assertEquals(FontFamily.Serif, editorialType.titleLarge.fontFamily)
-        assertEquals(FontFamily.Serif, editorialQuoteStyle(ReaderPalette.EDITORIAL).fontFamily)
-        assertEquals(FontFamily.SansSerif, flymeType.headlineLarge.fontFamily)
-        assertEquals(FontFamily.SansSerif, editorialQuoteStyle(ReaderPalette.FLYME).fontFamily)
+        val editorialType = BiliScriptTypography(ReaderPalette.EDITORIAL, 100)
+        val flymeType = BiliScriptTypography(ReaderPalette.FLYME, 100)
+        assertEquals(FontFamily.Serif, editorialType.material.headlineLarge.fontFamily)
+        assertEquals(FontFamily.Serif, editorialType.material.titleLarge.fontFamily)
+        assertEquals(FontFamily.Serif, editorialType.quote.fontFamily)
+        assertEquals(FontFamily.SansSerif, flymeType.material.headlineLarge.fontFamily)
+        assertEquals(FontFamily.SansSerif, flymeType.quote.fontFamily)
         assertEquals("tnum", tabularNumberStyle(TextStyle.Default).fontFeatureSettings)
     }
 

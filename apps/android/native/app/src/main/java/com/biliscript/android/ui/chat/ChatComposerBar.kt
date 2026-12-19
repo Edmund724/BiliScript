@@ -84,7 +84,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -622,9 +621,7 @@ internal fun ChatComposerBar(
                                                     ) {
                                                         Text(
                                                             text = choice.shortLabel,
-                                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                                            ),
+                                                            style = BiliScriptTheme.typography.option(isSelected),
                                                             color = if (isSelected) colors.accent else colors.textPrimary,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.StartEllipsis,
@@ -683,7 +680,7 @@ internal fun ChatComposerBar(
                                         )
                                         Text(
                                             text = thinkingChipText,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            style = BiliScriptTheme.typography.strongLabel,
                                             color = colors.textPrimary
                                         )
                                     }
@@ -715,9 +712,7 @@ internal fun ChatComposerBar(
                                             ) {
                                                 Text(
                                                     text = option.label,
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                                    ),
+                                                    style = BiliScriptTheme.typography.compactOption(isSelected),
                                                     color = if (isSelected) colors.accent else colors.textSecondary,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis

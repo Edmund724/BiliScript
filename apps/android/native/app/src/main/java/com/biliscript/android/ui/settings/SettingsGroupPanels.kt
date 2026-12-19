@@ -45,14 +45,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
+import com.biliscript.android.model.ReaderFontScale
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
@@ -71,6 +70,7 @@ import com.biliscript.android.ui.theme.BiliSlider
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.codeTextStyle
+import com.biliscript.android.ui.theme.readingPreviewStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -440,8 +440,7 @@ internal fun AppearanceSettingsPanel(
         QuickCompanionSettings()
 
         SettingsGroupCard(title = "阅读字号") {
-            val scaleFactor = localFontScale / 100f
-            val canReset = localFontScale != 100 || settings.readerFontSizeScale != 100
+            val canReset = localFontScale != ReaderFontScale.DEFAULT || settings.readerFontSizeScale != ReaderFontScale.DEFAULT
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -463,24 +462,22 @@ internal fun AppearanceSettingsPanel(
                                 .heightIn(min = BiliScriptTouchMin)
                                 .clip(RoundedCornerShape(BiliScriptRadius.pill))
                                 .clickable(role = Role.Button) {
-                                    localFontScale = 100
-                                    onUpdateSettings(JSONObject().put("readerFontSizeScale", 100))
+                                    localFontScale = ReaderFontScale.DEFAULT
+                                    onUpdateSettings(JSONObject().put("readerFontSizeScale", ReaderFontScale.DEFAULT))
                                 }
                                 .padding(horizontal = BiliScriptSpacing.related)
                                 .testTag("settings_font_scale_reset")
                         ) {
                             Text(
                                 text = "重置",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.labelLarge,
                                 color = colors.tintedAccentText
                             )
                         }
                     }
                     Text(
                         text = "$localFontScale%",
-                        style = tabularNumberStyle(MaterialTheme.typography.titleMedium).copy(
-                            fontWeight = FontWeight.SemiBold
-                        ),
+                        style = tabularNumberStyle(BiliScriptTheme.typography.strongTitle),
                         color = colors.tintedAccentText,
                         modifier = Modifier.testTag("settings_font_scale_value")
                     )
@@ -489,10 +486,7 @@ internal fun AppearanceSettingsPanel(
             Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             Text(
                 text = "打开视频后，点按字幕旁的时间即可跳到对应片段。",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = (15f * scaleFactor).sp,
-                    lineHeight = (23f * scaleFactor).sp
-                ),
+                style = readingPreviewStyle(localFontScale),
                 color = colors.textSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -504,14 +498,14 @@ internal fun AppearanceSettingsPanel(
             BiliSlider(
                 value = localFontScale.toFloat(),
                 onValueChange = { value ->
-                    localFontScale = value.roundToInt().coerceIn(70, 130)
+                    localFontScale = value.roundToInt().coerceIn(ReaderFontScale.range)
                 },
                 onValueChangeFinished = {
                     if (localFontScale != settings.readerFontSizeScale) {
                         onUpdateSettings(JSONObject().put("readerFontSizeScale", localFontScale))
                     }
                 },
-                valueRange = 70f..130f,
+                valueRange = ReaderFontScale.range.first.toFloat()..ReaderFontScale.range.last.toFloat(),
                 steps = 11,
                 modifier = Modifier.testTag("settings_font_scale_slider")
             )
@@ -522,12 +516,12 @@ internal fun AppearanceSettingsPanel(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "70%",
+                    text = "${ReaderFontScale.range.first}%",
                     style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
                     color = colors.textFaint
                 )
                 Text(
-                    text = "130%",
+                    text = "${ReaderFontScale.range.last}%",
                     style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
                     color = colors.textFaint
                 )

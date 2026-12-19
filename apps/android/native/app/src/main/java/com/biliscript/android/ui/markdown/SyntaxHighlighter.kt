@@ -3,11 +3,10 @@ package com.biliscript.android.ui.markdown
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import com.biliscript.android.ui.theme.BiliScriptColors
+import com.biliscript.android.ui.theme.BiliType
 
 internal enum class CodeSyntaxLanguage {
     KOTLIN,
@@ -87,20 +86,20 @@ internal fun highlightCodeSyntax(
     if (code.isEmpty()) return@buildAnnotatedString
 
     val lang = CodeSyntaxLanguage.resolve(language)
-    val defaultStyle = SpanStyle(color = colors.textPrimary, fontFamily = FontFamily.Monospace)
+    val defaultStyle = SpanStyle(color = colors.textPrimary, fontFamily = BiliType.code)
     val keywordStyle = SpanStyle(
         color = colors.accent,
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Medium
+        fontFamily = BiliType.code,
+        fontWeight = BiliType.emphasis
     )
-    val stringStyle = SpanStyle(color = colors.success, fontFamily = FontFamily.Monospace)
+    val stringStyle = SpanStyle(color = colors.success, fontFamily = BiliType.code)
     val commentStyle = SpanStyle(
         color = colors.textFaint,
-        fontFamily = FontFamily.Monospace,
+        fontFamily = BiliType.code,
         fontStyle = FontStyle.Italic
     )
-    val numberStyle = SpanStyle(color = colors.warn, fontFamily = FontFamily.Monospace)
-    val symbolStyle = SpanStyle(color = colors.timeAccent, fontFamily = FontFamily.Monospace)
+    val numberStyle = SpanStyle(color = colors.warn, fontFamily = BiliType.code)
+    val symbolStyle = SpanStyle(color = colors.timeAccent, fontFamily = BiliType.code)
 
     val n = code.length
     var i = 0

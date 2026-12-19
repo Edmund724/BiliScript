@@ -121,8 +121,7 @@ internal fun rememberOfficialLibraryLauncher(
                         libraryIntent(
                             context = context,
                             page = page,
-                            themeMode = latestSettings.readerTheme,
-                            palette = latestSettings.readerPalette
+                            settings = latestSettings
                         )
                     )
                 }.onFailure {

@@ -91,14 +91,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.store.ReaderStore
@@ -119,7 +115,7 @@ import com.biliscript.android.ui.theme.biliSurfaceShadow
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.fullWidthItem
 import com.biliscript.android.ui.theme.inputRadius
-import com.biliscript.android.ui.theme.tabularNumberStyle
+import com.biliscript.android.ui.theme.tabularMonospaceStyle
 import kotlinx.coroutines.launch
 
 internal enum class OpeningSource {
@@ -496,11 +492,7 @@ internal fun CompanionTabContent(
 private fun HomeTitleHeader(modifier: Modifier = Modifier) {
     BiliSeamlessTopBar(
         title = "BiliScript",
-        titleStyle = MaterialTheme.typography.headlineSmall.copy(
-            fontFamily = FontFamily.SansSerif,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.015).em
-        ),
+        titleStyle = BiliScriptTheme.typography.brand,
         titleTestTag = "home_brand_title",
         modifier = modifier
     )
@@ -630,9 +622,7 @@ private fun HomeOmniBar(
                         } else {
                             Text(
                                 text = "粘贴",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Medium
-                                ),
+                                style = MaterialTheme.typography.labelLarge,
                                 color = if (busy) colors.textFaint else colors.textPrimary,
                                 maxLines = 1
                             )
@@ -756,11 +746,7 @@ private fun HomeHistorySectionBar(
                     Text(
                         text = "最近伴读",
                         modifier = Modifier.weight(1f).padding(start = BiliScriptSpacing.detail),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.02.em
-                        ),
+                        style = BiliScriptTheme.typography.sectionLabel,
                         color = colors.textFaint,
                         maxLines = 1
                     )
@@ -897,10 +883,7 @@ private fun HomeEmptyState(hasKeyword: Boolean) {
     ) {
         Text(
             text = if (hasKeyword) "无匹配伴读记录" else "也可以在 B 站分享视频时选择 BiliScript",
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 13.sp,
-                lineHeight = 20.sp
-            ),
+            style = BiliScriptTheme.typography.supportingText,
             color = if (hasKeyword) colors.textSecondary else colors.textFaint,
             textAlign = TextAlign.Center
         )
@@ -944,11 +927,7 @@ private fun BookshelfItemCell(
         Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
         Text(
             text = item.title.ifBlank { item.input },
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.SemiBold
-            ),
+            style = BiliScriptTheme.typography.listTitle,
             color = colors.textPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
@@ -957,10 +936,7 @@ private fun BookshelfItemCell(
             Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
             Text(
                 text = item.author,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
-                ),
+                style = BiliScriptTheme.typography.listMetadata,
                 color = colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1050,11 +1026,7 @@ private fun GroupedHistoryListRow(
         ) {
             Text(
                 text = item.title.ifBlank { item.input },
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
+                style = BiliScriptTheme.typography.listTitle,
                 color = colors.textPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -1062,7 +1034,7 @@ private fun GroupedHistoryListRow(
             if (item.author.isNotBlank()) {
                 Text(
                     text = item.author,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    style = BiliScriptTheme.typography.listMetadata,
                     color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1122,10 +1094,7 @@ internal fun VideoCoverThumbnail(
                     Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                     Text(
                         text = fallbackCode,
-                        style = tabularNumberStyle(MaterialTheme.typography.labelMedium).copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp
-                        ),
+                        style = tabularMonospaceStyle(MaterialTheme.typography.labelMedium),
                         color = colors.textFaint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

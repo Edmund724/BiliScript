@@ -47,10 +47,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.clearAuthWebDataIntent
 import com.biliscript.android.model.AuthAccountState
@@ -316,17 +314,14 @@ private fun MeAccountHeader(
                     ) {
                         Text(
                             text = "未登录 B 站",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
+                            style = BiliScriptTheme.typography.accountTitle,
                             color = colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "登录后同步历史、收藏与稍后再看",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                            style = BiliScriptTheme.typography.listMetadata,
                             color = colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -372,7 +367,7 @@ private fun MeMenuRow(
         )
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            style = BiliScriptTheme.typography.emphasizedBody,
             color = titleColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

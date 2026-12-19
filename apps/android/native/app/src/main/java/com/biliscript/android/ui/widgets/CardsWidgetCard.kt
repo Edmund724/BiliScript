@@ -46,7 +46,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.export.ArtifactExporter
@@ -285,7 +284,7 @@ internal fun CardsWidgetCard(
                             )
                             Text(
                                 text = frontAnnotated,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                style = BiliScriptTheme.typography.emphasizedBody,
                                 color = colors.textPrimary
                             )
                         }

@@ -65,7 +65,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -389,7 +388,7 @@ internal fun UnifiedChatTab(
                         val topBarTitle = uiState.activeConversationTitle.ifBlank { "对话" }
                         Text(
                             text = topBarTitle,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = BiliScriptTheme.typography.strongTitle,
                             color = colors.textPrimary,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
@@ -565,9 +564,7 @@ private fun UnifiedConversationDrawerRow(
             ) {
                 Text(
                     text = item.title.ifBlank { "未命名对话" },
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                    ),
+                    style = BiliScriptTheme.typography.historyTitle(selected),
                     color = if (selected) colors.tintedAccentText else colors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

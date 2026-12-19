@@ -524,8 +524,7 @@ class SubtitleAndQuoteExportTest {
                         onOpenAuthLogin = {},
                         onRequestFullSheet = {},
                         bilingualEnabled = true,
-                        bilingualDisplayOrder = order,
-                        fontSizeScale = scale
+                        bilingualDisplayOrder = order
                     )
                 }
             }

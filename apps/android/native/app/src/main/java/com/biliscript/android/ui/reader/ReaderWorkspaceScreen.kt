@@ -85,7 +85,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -439,7 +438,6 @@ internal fun ReaderWorkspaceScreen(
                 bilingualEnabled = uiState.effectiveBilingualEnabled,
                 bilingualDisplayOrder = settings.bilingualDisplayOrder,
                 targetLanguage = settings.readerBilingualTargetLang,
-                fontSizeScale = settings.readerFontSizeScale,
                 defaultExportFormat = settings.defaultSubtitleExportFormat,
                 asrEligible = asrEligible,
                 asrSetup = asrSetup,
@@ -936,7 +934,7 @@ private fun ReaderTopHeaderBar(
             if (showTitle) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = BiliScriptTheme.typography.strongTitle,
                     color = colors.textPrimary,
                     textAlign = TextAlign.Start,
                     maxLines = 1,

@@ -4,13 +4,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.em
+import com.biliscript.android.ui.theme.BiliType
 
 private val FENCE_OPEN_REGEX = Regex("^ {0,3}(`{3,})([^\\n`]*)$")
 private val CURRENCY_OR_NUMBER_REGEX = Regex("^[\\d,.]+(?:\\s*[a-zA-Z]+)?$")
@@ -369,7 +368,7 @@ private fun AnnotatedString.Builder.appendPlainChunk(
         }
         val codeStyle = SpanStyle(
             color = baseColor,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = BiliType.code,
             fontSize = codeFontSize ?: TextUnit.Unspecified
         )
         withStyle(codeStyle) {
@@ -408,17 +407,17 @@ private fun AnnotatedString.Builder.appendInlineTex(
     val scriptSize = if (codeFontSize != null && codeFontSize != TextUnit.Unspecified) {
         codeFontSize * 0.78f
     } else {
-        0.78.em
+        BiliType.mathScriptSize
     }
     val activeSize = if (baselineShift != null) scriptSize else TextUnit.Unspecified
 
     fun styleFor(
         italic: Boolean = false,
         color: Color = baseColor,
-        weight: FontWeight? = if (forceBold) FontWeight.SemiBold else null
+        weight: FontWeight? = if (forceBold) BiliType.strong else null
     ): SpanStyle = SpanStyle(
         color = color,
-        fontFamily = FontFamily.Serif,
+        fontFamily = BiliType.serif,
         fontStyle = if (italic && !forceUpright) FontStyle.Italic else FontStyle.Normal,
         fontWeight = weight,
         fontSize = activeSize,
@@ -552,7 +551,7 @@ private fun AnnotatedString.Builder.appendInlineTex(
                 "mathbb" -> {
                     val (arg, afterArg) = readCommandArgument(tex, i)
                     val mapped = arg.map { c -> BLACKBOARD_BOLD[c] ?: c.toString() }.joinToString("")
-                    withStyle(styleFor(italic = false, weight = FontWeight.Medium)) {
+                    withStyle(styleFor(italic = false, weight = BiliType.emphasis)) {
                         append(mapped)
                     }
                     i = afterArg

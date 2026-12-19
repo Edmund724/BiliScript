@@ -42,7 +42,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.R
@@ -317,7 +316,7 @@ internal fun AboutSettingsPanel(
                         ) {
                             Text(
                                 text = item.name,
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                style = BiliScriptTheme.typography.emphasizedCaption,
                                 color = colors.accent,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -372,7 +371,7 @@ internal fun AboutSettingsPanel(
                     }
                     Text(
                         text = item.title,
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        style = BiliScriptTheme.typography.emphasizedBody,
                         color = colors.textPrimary
                     )
                     Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
@@ -419,7 +418,7 @@ private fun AboutUpdateFeedbackBlock(
                 if (result.latest.title.isNotBlank()) {
                     Text(
                         text = result.latest.title,
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        style = BiliScriptTheme.typography.emphasizedCaption,
                         color = colors.textPrimary
                     )
                 }

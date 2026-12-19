@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
@@ -38,9 +39,13 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -50,6 +55,7 @@ import com.biliscript.android.export.CONFIG_BACKUP_MIME_TYPE
 import com.biliscript.android.export.ConfigBackupExporter
 import com.biliscript.android.export.TargetApp
 import com.biliscript.android.export.videoTargets
+import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderInput
 import com.biliscript.android.model.ProviderItem
@@ -59,6 +65,7 @@ import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.ProviderEditorRoute
 import com.biliscript.android.ui.navigation.SettingsRoute
+import com.biliscript.android.ui.settings.AppearanceSettingsPanel
 import com.biliscript.android.ui.settings.ProviderEditorDraft
 import com.biliscript.android.ui.settings.ProviderEditorScreen
 import com.biliscript.android.ui.settings.ProviderEditorScreenContent
@@ -431,6 +438,30 @@ class SettingsCenterAndBackupTest {
             composeRule.onNodeWithText("确认使用").performClick()
             assertEquals(app.component, store.videoOpening.value?.target?.component)
         }
+    }
+
+    @Test
+    fun readingPreviewRespectsMinimumSizeAndScalesOnce() {
+        var settings by mutableStateOf(MobileSettings(readerFontSizeScale = 70))
+        composeRule.setContent {
+            BiliScriptTheme(settings.readerTheme, settings.readerPalette, settings.readerFontSizeScale) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AppearanceSettingsPanel(settings, onUpdateSettings = {})
+                }
+            }
+        }
+        fun previewStyle(): TextStyle {
+            val layouts = mutableListOf<TextLayoutResult>()
+            composeRule.onNodeWithTag("settings_font_scale_preview")
+                .performScrollTo()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single().layoutInput.style
+        }
+        val small = previewStyle()
+        assertEquals(12.sp, small.fontSize)
+        assertEquals(19.sp, small.lineHeight)
+        composeRule.runOnIdle { settings = settings.copy(readerFontSizeScale = 130) }
+        assertEquals(19.5.sp, previewStyle().fontSize)
     }
 
     @Test

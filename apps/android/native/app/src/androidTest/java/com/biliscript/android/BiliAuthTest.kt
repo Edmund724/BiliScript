@@ -38,6 +38,7 @@ import com.biliscript.android.auth.isSafeOfficialHttpsUrl
 import com.biliscript.android.auth.parseEncodedQueryParams
 import com.biliscript.android.auth.parseManualCookieInput
 import com.biliscript.android.model.AuthAccountState
+import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.PersonalFolderItem
 import com.biliscript.android.model.PersonalLibraryItem
 import com.biliscript.android.model.PersonalLibraryPage
@@ -614,7 +615,11 @@ class BiliAuthTest {
         assertEquals("bilibili", deepLink.scheme)
         assertEquals("browser", deepLink.host)
 
-        val loginIntent = authLoginIntent(context, ReaderThemeMode.DARK, ReaderPalette.EDITORIAL)
+        val loginIntent = authLoginIntent(
+            context,
+            MobileSettings(readerTheme = ReaderThemeMode.DARK, readerPalette = ReaderPalette.EDITORIAL, readerFontSizeScale = 120)
+        )
+        assertEquals(120, resolveLibraryTheme(loginIntent).fontSizeScale)
         assertEquals(MODE_LOGIN, loginIntent.getStringExtra(EXTRA_MODE))
         assertEquals("dark", loginIntent.getStringExtra(EXTRA_THEME_MODE))
         assertEquals("editorial", loginIntent.getStringExtra(EXTRA_PALETTE))

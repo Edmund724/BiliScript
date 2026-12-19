@@ -65,13 +65,18 @@ internal enum class ProviderFamily(val wireValue: String) {
     }
 }
 
+internal object ReaderFontScale {
+    const val DEFAULT = 100
+    val range = 70..130
+}
+
 @Immutable
 internal data class MobileSettings(
     // Appearance & Typography
     val onboarded: Boolean = false,
     val readerTheme: ReaderThemeMode = ReaderThemeMode.SYSTEM,
     val readerPalette: ReaderPalette = ReaderPalette.FLYME,
-    val readerFontSizeScale: Int = 100,
+    val readerFontSizeScale: Int = ReaderFontScale.DEFAULT,
     val bilingualDisplayOrder: String = "original-first",
     val bilingualSubtitles: Boolean = false,
     // AI & Overview
@@ -166,7 +171,7 @@ internal data class MobileSettings(
                 readerTheme = ReaderThemeMode.fromWire(json.optNullableString("readerTheme")),
                 readerPalette = ReaderPalette.fromWire(json.optNullableString("readerPalette")),
                 readerFontSizeScale = json.optIntOrDefault("readerFontSizeScale", defaults.readerFontSizeScale)
-                    .coerceIn(70, 130),
+                    .coerceIn(ReaderFontScale.range),
                 bilingualDisplayOrder = if (json.optNullableString("bilingualDisplayOrder") == "translation-first") {
                     "translation-first"
                 } else {

@@ -9,11 +9,10 @@
   --rm-space-detail: var(--rm-space-unit);
   --rm-space-related: calc(2 * var(--rm-space-unit));
   --rm-space-item: calc(3 * var(--rm-space-unit));
-  --rm-font-scale: 1;
   --rm-max-width: 360px;
   --rm-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --rm-font-serif: Georgia, "Noto Serif CJK SC", "Songti SC", serif;
-  --rm-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --rm-font-math: "Cambria Math", "STIX Two Math", "Latin Modern Math", math;
+  --rm-math-size: 1.08em;
 }
 
 *,
@@ -29,8 +28,8 @@ body {
   background: var(--rm-card);
   color: var(--rm-text-primary);
   font-family: var(--rm-font-sans);
-  font-size: calc(15px * var(--rm-font-scale));
-  line-height: 1.5;
+  font-size: var(--rm-body-size);
+  line-height: var(--rm-line-height);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
@@ -78,8 +77,8 @@ body {
 }
 
 math {
-  font-size: calc(1.08em * var(--rm-font-scale));
-  font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math;
+  font-size: var(--rm-math-size);
+  font-family: var(--rm-font-math);
   color: var(--rm-text-primary);
 }
 
@@ -158,7 +157,7 @@ math mo {
 }
 
 .biliscript-md-mermaid-fallback {
-  font-size: 13px;
+  font-size: var(--rm-caption-size);
   color: var(--rm-text-secondary);
 }
 

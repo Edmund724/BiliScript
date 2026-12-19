@@ -35,6 +35,7 @@ import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.richmedia.splitRichMediaSegments
 import com.biliscript.android.ui.richmedia.toRichMediaThemeSnapshot
 import com.biliscript.android.ui.theme.BiliScriptTheme
+import com.biliscript.android.ui.theme.BiliScriptTypography
 import com.biliscript.android.ui.theme.EditorialLightColors
 import com.biliscript.android.ui.theme.FlymeDarkColors
 import com.biliscript.android.ui.theme.FlymeLightColors
@@ -115,10 +116,10 @@ class RichMediaSandboxTest {
 
     @Test
     fun sandboxEngineRendersMathMermaidSanitizedSvgAndHandlesCacheAndThemeInvalidation() = runBlocking {
-        val flymeLight = FlymeLightColors.toRichMediaThemeSnapshot(fontScale = 1.0f)
-        val flymeDark = FlymeDarkColors.toRichMediaThemeSnapshot(fontScale = 1.0f)
-        val editorialLight = EditorialLightColors.toRichMediaThemeSnapshot(fontScale = 1.0f)
-        val flymeLargeFont = FlymeLightColors.toRichMediaThemeSnapshot(fontScale = 1.2f)
+        val flymeLight = FlymeLightColors.toRichMediaThemeSnapshot(BiliScriptTypography(ReaderPalette.FLYME, 100))
+        val flymeDark = FlymeDarkColors.toRichMediaThemeSnapshot(BiliScriptTypography(ReaderPalette.FLYME, 100))
+        val editorialLight = EditorialLightColors.toRichMediaThemeSnapshot(BiliScriptTypography(ReaderPalette.EDITORIAL, 100))
+        val flymeLargeFont = FlymeLightColors.toRichMediaThemeSnapshot(BiliScriptTypography(ReaderPalette.FLYME, 120))
 
         val mathSpec = RichMediaBlockSpec(
             kind = RichMediaKind.MATH,
@@ -153,7 +154,7 @@ class RichMediaSandboxTest {
         assertEquals(3, RichMediaSandboxEngine.renderCount)
 
         val mathLarge = RichMediaSandboxEngine.renderSnapshot(context, mathSpec, 720, flymeLargeFont).getOrThrow()
-        assertTrue(mathLarge.width > 0 && mathLarge.height > 0)
+        assertTrue(mathLarge.height > mathFirst.height)
         assertEquals(4, RichMediaSandboxEngine.renderCount)
 
         val mermaidSpec = RichMediaBlockSpec(
@@ -281,7 +282,7 @@ class RichMediaSandboxTest {
 
     @Test
     fun renderSnapshotPropagatesCancellationExceptionAndTrimMemoryClearsCache() = runBlocking {
-        val flymeLight = FlymeLightColors.toRichMediaThemeSnapshot(fontScale = 1.0f)
+        val flymeLight = FlymeLightColors.toRichMediaThemeSnapshot(BiliScriptTypography(ReaderPalette.FLYME, 100))
         val mathSpec = RichMediaBlockSpec(
             kind = RichMediaKind.MATH,
             source = """a^2 + b^2 = c^2""",

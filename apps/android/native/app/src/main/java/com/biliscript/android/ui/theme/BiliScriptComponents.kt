@@ -118,7 +118,6 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -1157,9 +1156,7 @@ internal fun <T> BiliSegmentedControl(
         ) {
             Text(
                 text = option.label,
-                style = (if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge).copy(
-                    fontWeight = if (visuallyActive) FontWeight.SemiBold else FontWeight.Medium
-                ),
+                style = BiliScriptTheme.typography.segment(visuallyActive, compact),
                 color = textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

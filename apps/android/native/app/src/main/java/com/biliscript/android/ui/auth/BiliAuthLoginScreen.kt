@@ -310,14 +310,14 @@ internal fun BiliAuthLoginScreen(
                     actionIsError = true
                 }
             } else {
-                webLoginLauncher.launch(authLoginIntent(context, settings.readerTheme, settings.readerPalette))
+                webLoginLauncher.launch(authLoginIntent(context, settings))
             }
         },
         onOpenOfficialWebLogin = {
             actionNotice = null
             actionIsError = false
             runCatching {
-                webLoginLauncher.launch(authLoginIntent(context, settings.readerTheme, settings.readerPalette))
+                webLoginLauncher.launch(authLoginIntent(context, settings))
             }.onFailure {
                 actionNotice = "无法启动官方网页登录，请重试。"
                 actionIsError = true

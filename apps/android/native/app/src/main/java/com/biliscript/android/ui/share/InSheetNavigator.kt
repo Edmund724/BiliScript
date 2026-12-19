@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.MobileSettings
+import com.biliscript.android.model.ReaderFontScale
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.theme.biliVerticalScroll
@@ -290,33 +291,33 @@ internal fun InSheetQuickSettingsContent(
                 BiliSecondaryButton(
                     text = "缩小",
                     onClick = {
-                        val next = (settings.readerFontSizeScale - 10).coerceAtLeast(70)
+                        val next = (settings.readerFontSizeScale - 10).coerceAtLeast(ReaderFontScale.range.first)
                         scope.launch {
                             onUpdateSettings(JSONObject().put("readerFontSizeScale", next))
                         }
                     },
-                    enabled = settings.readerFontSizeScale > 70,
+                    enabled = settings.readerFontSizeScale > ReaderFontScale.range.first,
                     modifier = Modifier.weight(1f)
                 )
                 BiliSecondaryButton(
                     text = "重置",
                     onClick = {
                         scope.launch {
-                            onUpdateSettings(JSONObject().put("readerFontSizeScale", 100))
+                            onUpdateSettings(JSONObject().put("readerFontSizeScale", ReaderFontScale.DEFAULT))
                         }
                     },
-                    enabled = settings.readerFontSizeScale != 100,
+                    enabled = settings.readerFontSizeScale != ReaderFontScale.DEFAULT,
                     modifier = Modifier.weight(1f)
                 )
                 BiliSecondaryButton(
                     text = "放大",
                     onClick = {
-                        val next = (settings.readerFontSizeScale + 10).coerceAtMost(130)
+                        val next = (settings.readerFontSizeScale + 10).coerceAtMost(ReaderFontScale.range.last)
                         scope.launch {
                             onUpdateSettings(JSONObject().put("readerFontSizeScale", next))
                         }
                     },
-                    enabled = settings.readerFontSizeScale < 130,
+                    enabled = settings.readerFontSizeScale < ReaderFontScale.range.last,
                     modifier = Modifier.weight(1f)
                 )
             }

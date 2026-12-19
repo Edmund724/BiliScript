@@ -92,10 +92,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.VideoOpening
 import com.biliscript.android.export.ArtifactExporter
@@ -131,6 +129,7 @@ import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
+import com.biliscript.android.ui.theme.BiliType
 import com.biliscript.android.ui.theme.tabularMonospaceStyle
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.Dispatchers
@@ -289,7 +288,6 @@ internal fun SubtitlePanel(
     bilingualEnabled: Boolean = false,
     bilingualDisplayOrder: String = "original-first",
     targetLanguage: String = "zh",
-    fontSizeScale: Int = 100,
     defaultExportFormat: String = "srt",
     includeDateInFilename: Boolean = true,
     asrEligible: Boolean = false,
@@ -314,7 +312,6 @@ internal fun SubtitlePanel(
     val colors = BiliScriptTheme.colors
     val palette = BiliScriptTheme.palette
     val isDark = BiliScriptTheme.isDark
-    val themeFontScale = BiliScriptTheme.fontScale
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -335,23 +332,8 @@ internal fun SubtitlePanel(
     val isStreamingPreview = cues.isEmpty() && previewCues.isNotEmpty()
     val displayCues = if (cues.isNotEmpty()) cues else previewCues
 
-    // Scale relative to current theme typography without double-scaling when BiliScriptTheme already applied fontSizeScale.
-    val fontScaleRatio = remember(fontSizeScale, themeFontScale) {
-        val target = fontSizeScale.coerceIn(70, 130) / 100f
-        (target / themeFontScale.coerceAtLeast(0.7f)).coerceIn(0.6f, 1.85f)
-    }
-    val primaryCueTextStyle = MaterialTheme.typography.bodyMedium.let { base ->
-        if (abs(fontScaleRatio - 1f) < 0.01f) base else base.copy(
-            fontSize = (base.fontSize.value * fontScaleRatio).coerceAtLeast(12f).sp,
-            lineHeight = (base.lineHeight.value * fontScaleRatio).coerceAtLeast(18f).sp
-        )
-    }
-    val secondaryCueTextStyle = MaterialTheme.typography.bodySmall.let { base ->
-        if (abs(fontScaleRatio - 1f) < 0.01f) base else base.copy(
-            fontSize = (base.fontSize.value * fontScaleRatio).coerceAtLeast(12f).sp,
-            lineHeight = (base.lineHeight.value * fontScaleRatio).coerceAtLeast(16f).sp
-        )
-    }
+    val primaryCueTextStyle = MaterialTheme.typography.bodyMedium
+    val secondaryCueTextStyle = MaterialTheme.typography.bodySmall
 
     var selectedIndices by rememberSaveable(
         clip.clipKey, clip.selectedSubtitleId,
@@ -1298,7 +1280,7 @@ private fun highlightQueryMatches(
                 style = SpanStyle(
                     background = highlightBg,
                     color = highlightFg,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = BiliType.strong
                 ),
                 start = match,
                 end = end
@@ -1531,9 +1513,7 @@ private fun SingleChoicePickerDialog(
                     ) {
                         Text(
                             text = option.label,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                            ),
+                            style = BiliScriptTheme.typography.option(isSelected),
                             color = if (isSelected) colors.accent else colors.textPrimary
                         )
                         if (!option.description.isNullOrBlank()) {

@@ -61,7 +61,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -649,9 +648,7 @@ private fun SettingsMasterRail(
                         )
                         Text(
                             text = section.title,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
-                            ),
+                            style = BiliScriptTheme.typography.actionLabel(isSelected),
                             color = if (isSelected) colors.tintedAccentText else colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

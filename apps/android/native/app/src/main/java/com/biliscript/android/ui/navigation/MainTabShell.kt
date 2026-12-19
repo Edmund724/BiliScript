@@ -41,7 +41,6 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -73,7 +72,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -385,9 +383,7 @@ private fun FloatingBottomNavItem(
         Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
         Text(
             text = tab.label,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (visuallyActive) FontWeight.SemiBold else FontWeight.Medium
-            ),
+            style = BiliScriptTheme.typography.segment(visuallyActive, compact = true),
             color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -471,9 +467,7 @@ private fun MainTabNavItem(
         Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
         Text(
             text = tab.label,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-            ),
+            style = BiliScriptTheme.typography.compactOption(selected),
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

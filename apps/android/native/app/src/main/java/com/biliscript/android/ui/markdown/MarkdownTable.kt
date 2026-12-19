@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -32,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.biliHorizontalScroll
-import com.biliscript.android.ui.theme.tabularNumberStyle
 
 private const val LONG_FIELD_CHARS = 40
 private const val STACKED_VALUE_CHARS = 16
@@ -118,10 +116,10 @@ private fun Density.fitColumns(
     header: TableRow,
     rows: List<TableRow>,
     measurer: TextMeasurer,
-    style: TextStyle
+    style: TextStyle,
+    headingStyle: TextStyle
 ): List<Dp> {
     val em = style.fontSize.toDp()
-    val headingStyle = style.copy(fontWeight = FontWeight.SemiBold)
     val cap = minOf(em * 22, available)
     val bounds = Constraints(maxWidth = cap.roundToPx())
     fun width(text: AnnotatedString, textStyle: TextStyle): Dp =
@@ -154,16 +152,19 @@ private fun TableGrid(
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val style = tabularNumberStyle(MaterialTheme.typography.bodyMedium)
+    val typography = BiliScriptTheme.typography
     // 生成时只用表头分配列宽，避免每次新增字符都重排已读行。
     val measuredRows = if (isStreaming) emptyList() else rows
-    val columns = remember(available, header, measuredRows, alignments, measurer, style, density) {
-        TableColumns(density.fitColumns(available, header, measuredRows, measurer, style), alignments)
+    val columns = remember(available, header, measuredRows, alignments, measurer, typography, density) {
+        val widths = density.fitColumns(
+            available, header, measuredRows, measurer, typography.tableCell, typography.tableHeader
+        )
+        TableColumns(widths, alignments)
     }
     val modifier = Modifier.fillMaxWidth().biliHorizontalScroll().width(columns.totalWidth)
     Column(modifier) {
-        GridRow(header, columns, style, isHeader = true)
-        rows.forEach { GridRow(it, columns, style, isHeader = false) }
+        GridRow(header, columns, typography.tableHeader, isHeader = true)
+        rows.forEach { GridRow(it, columns, typography.tableCell, isHeader = false) }
     }
 }
 
@@ -178,7 +179,7 @@ private fun GridRow(row: TableRow, columns: TableColumns, style: TextStyle, isHe
         row.cells.forEachIndexed { index, cell ->
             Text(
                 text = cell,
-                style = if (isHeader) style.copy(fontWeight = FontWeight.SemiBold) else style,
+                style = style,
                 color = BiliScriptTheme.colors.textPrimary,
                 textAlign = when (columns.alignment[index]) {
                     TableAlignment.LEFT -> TextAlign.Start

@@ -57,6 +57,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.biliscript.android.model.MobileSettings
+import com.biliscript.android.model.ReaderFontScale
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.ui.navigation.SyncSystemBars
@@ -72,6 +74,7 @@ import org.json.JSONArray
 
 internal const val EXTRA_THEME_MODE = "com.biliscript.android.EXTRA_THEME_MODE"
 internal const val EXTRA_PALETTE = "com.biliscript.android.EXTRA_PALETTE"
+private const val EXTRA_FONT_SCALE = "com.biliscript.android.EXTRA_FONT_SCALE"
 internal const val EXTRA_MODE = "com.biliscript.android.EXTRA_MODE"
 
 internal const val MODE_BROWSE = "browse"
@@ -96,42 +99,47 @@ internal fun libraryEntry(page: String?): Uri? = when (page) {
     else -> null
 }
 
+private fun Intent.withLibraryTheme(settings: MobileSettings): Intent =
+    putExtra(EXTRA_THEME_MODE, settings.readerTheme.wireValue)
+        .putExtra(EXTRA_PALETTE, settings.readerPalette.wireValue)
+        .putExtra(EXTRA_FONT_SCALE, settings.readerFontSizeScale)
+
 internal fun libraryIntent(
     context: Context,
     page: String,
-    themeMode: ReaderThemeMode,
-    palette: ReaderPalette
+    settings: MobileSettings
 ): Intent {
     val entry = requireNotNull(libraryEntry(page)) { "不支持的官方片单入口：$page" }
     return Intent(context, BiliLibraryActivity::class.java)
         .setData(entry)
         .putExtra(EXTRA_MODE, MODE_BROWSE)
-        .putExtra(EXTRA_THEME_MODE, themeMode.wireValue)
-        .putExtra(EXTRA_PALETTE, palette.wireValue)
+        .withLibraryTheme(settings)
 }
 
 internal fun authLoginIntent(
     context: Context,
-    themeMode: ReaderThemeMode,
-    palette: ReaderPalette
+    settings: MobileSettings
 ): Intent = Intent(context, BiliLibraryActivity::class.java)
     .setData(Uri.parse(OFFICIAL_H5_LOGIN_URL))
     .putExtra(EXTRA_MODE, MODE_LOGIN)
-    .putExtra(EXTRA_THEME_MODE, themeMode.wireValue)
-    .putExtra(EXTRA_PALETTE, palette.wireValue)
+    .withLibraryTheme(settings)
 
 internal fun clearAuthWebDataIntent(context: Context): Intent =
     Intent(context, BiliLibraryActivity::class.java)
         .putExtra(EXTRA_MODE, MODE_CLEAR_ONLY)
 
-internal fun resolveLibraryTheme(
-    intent: Intent
-): Pair<ReaderThemeMode, ReaderPalette> {
+internal data class LibraryTheme(
+    val mode: ReaderThemeMode,
+    val palette: ReaderPalette,
+    val fontSizeScale: Int
+)
+
+internal fun resolveLibraryTheme(intent: Intent): LibraryTheme {
     val rawTheme = intent.getStringExtra(EXTRA_THEME_MODE)
     val rawPalette = intent.getStringExtra(EXTRA_PALETTE)
     val mode = if (rawTheme.isNullOrBlank()) ReaderThemeMode.SYSTEM else ReaderThemeMode.fromWire(rawTheme)
     val palette = if (rawPalette.isNullOrBlank()) ReaderPalette.FLYME else ReaderPalette.fromWire(rawPalette)
-    return mode to palette
+    return LibraryTheme(mode, palette, intent.getIntExtra(EXTRA_FONT_SCALE, ReaderFontScale.DEFAULT))
 }
 
 internal val libraryVideoId = Regex("""BV[A-Za-z0-9]{10}|av[1-9]\d{0,17}""")
@@ -252,7 +260,7 @@ class BiliLibraryActivity : ComponentActivity() {
             intent.data?.takeIf(::libraryPage) ?: return finish()
         }
         applyResponsiveOrientation()
-        val (themeMode, palette) = resolveLibraryTheme(intent)
+        val (themeMode, palette, fontSizeScale) = resolveLibraryTheme(intent)
         val pageTitle = when {
             isLoginMode -> "B 站官方网页登录"
             entry == libraryEntry("space") -> "个人空间 · 收藏与订阅"
@@ -335,7 +343,7 @@ class BiliLibraryActivity : ComponentActivity() {
                 }
             }
 
-            BiliScriptTheme(mode = themeMode, palette = palette) {
+            BiliScriptTheme(mode = themeMode, palette = palette, fontSizeScale = fontSizeScale) {
                 SyncSystemBars(isDark = BiliScriptTheme.isDark)
                 val colors = BiliScriptTheme.colors
 

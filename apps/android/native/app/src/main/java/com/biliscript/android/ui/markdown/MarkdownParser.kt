@@ -7,9 +7,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
@@ -19,6 +17,7 @@ import com.biliscript.android.ui.richmedia.RichMediaBlockSpec
 import com.biliscript.android.ui.richmedia.RichMediaKind
 import com.biliscript.android.ui.richmedia.findComplexInlineMathSpans
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
+import com.biliscript.android.ui.theme.BiliType
 import com.biliscript.android.ui.widgets.NativeWidgetKind
 import com.biliscript.android.ui.widgets.parseClockSeconds
 
@@ -691,8 +690,8 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
 ) {
     val timestampSpanStyle = SpanStyle(
         color = style.timeAccentColor,
-        fontWeight = FontWeight.Medium,
-        fontFeatureSettings = "tnum"
+        fontWeight = BiliType.emphasis,
+        fontFeatureSettings = BiliType.TABULAR_NUMBERS
     )
     val linkSpanStyle = SpanStyle(
         color = style.accentColor,
@@ -701,7 +700,7 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
     val inlineCodeSpanStyle = SpanStyle(
         color = style.codeTextColor,
         background = style.codeBackground,
-        fontFamily = FontFamily.Monospace,
+        fontFamily = BiliType.code,
         fontSize = style.codeFontSize
     )
 
@@ -876,7 +875,7 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
                         val citation = SpanStyle(
                             color = style.accentColor,
                             fontSize = style.codeFontSize,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = BiliType.emphasis,
                             baselineShift = BaselineShift(0.24f)
                         )
                         withLink(
@@ -901,7 +900,7 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
                 val closeIdx = findClosingDelimiter(text, i + 3, end, delim, requireWordBoundary = ch == '_')
                 if (closeIdx > i + 3) {
                     flushPlain(i)
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontStyle = FontStyle.Italic)) {
+                    withStyle(SpanStyle(fontWeight = BiliType.strong, fontStyle = FontStyle.Italic)) {
                         appendMarkdownInlineRange(text, i + 3, closeIdx, style, onJumpToTime, onOpenUrl, depth + 1)
                     }
                     i = closeIdx + 3
@@ -922,7 +921,7 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
                             i + 2 < end && text.last() == ch -> end - 1
                             else -> end
                         }
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                        withStyle(SpanStyle(fontWeight = BiliType.strong)) {
                             appendMarkdownInlineRange(text, i + 2, contentEnd, style, onJumpToTime, onOpenUrl, depth + 1)
                         }
                         i = if (partial) end else closeIdx + 2

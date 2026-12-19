@@ -41,7 +41,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
@@ -244,7 +243,7 @@ internal fun QuizWidgetCard(
                     }
                     Text(
                         text = questionAnnotated,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        style = BiliScriptTheme.typography.emphasizedBodyMedium,
                         color = colors.textPrimary
                     )
 
@@ -323,9 +322,7 @@ internal fun QuizWidgetCard(
                             ) {
                                 Text(
                                     text = optionLetter,
-                                    style = tabularNumberStyle(MaterialTheme.typography.labelLarge).copy(
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
+                                    style = tabularNumberStyle(BiliScriptTheme.typography.strongLabelLarge),
                                     color = badgeColor
                                 )
                                 Text(

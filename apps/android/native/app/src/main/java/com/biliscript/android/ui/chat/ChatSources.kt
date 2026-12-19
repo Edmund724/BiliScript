@@ -31,7 +31,6 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ChatSearchSourceItem
@@ -180,8 +179,7 @@ internal fun ChatSourcesSheet(
                         }
                         Text(
                             text = source.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
+                            style = BiliScriptTheme.typography.strongBody,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )

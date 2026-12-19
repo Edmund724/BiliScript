@@ -187,8 +187,29 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
     outputs.dir("src/main/assets")
 }
 
+val checkTypography = tasks.register("checkTypography") {
+    val sources = fileTree("src/main/java/com/biliscript/android") {
+        include("**/*.kt")
+        exclude("ui/theme/BiliScriptTypography.kt")
+    }
+    inputs.files(sources)
+    doLast {
+        val rawType = Regex("""\.(sp|em)\b|\b(FontWeight|FontFamily)\s*[.(]""")
+        val violations = sources.flatMap { file ->
+            file.readLines().mapIndexedNotNull { index, line ->
+                val code = line.substringBefore("//").trimStart()
+                if (code.startsWith("*") || !rawType.containsMatchIn(code)) null
+                else "${file.name}:${index + 1}"
+            }
+        }
+        check(violations.isEmpty()) {
+            "请在 BiliScriptTypography.kt 定义排版样式，以下位置直接使用了字体、字重或排版单位：${violations.joinToString()}"
+        }
+    }
+}
+
 tasks.named("preBuild") {
-    dependsOn(bundleAndroidAssets)
+    dependsOn(bundleAndroidAssets, checkTypography)
 }
 
 dependencies {

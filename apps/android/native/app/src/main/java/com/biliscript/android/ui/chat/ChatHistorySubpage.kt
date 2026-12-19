@@ -27,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -159,9 +158,7 @@ internal fun ChatHistorySubpage(
                         ) {
                             Text(
                                 text = item.title.ifBlank { "未命名对话" },
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                                ),
+                                style = BiliScriptTheme.typography.historyTitle(isSelected),
                                 color = if (isSelected) colors.accent else colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

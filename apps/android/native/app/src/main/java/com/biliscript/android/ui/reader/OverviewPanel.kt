@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.OverviewAnalysisModel
@@ -337,9 +336,7 @@ internal fun OverviewTimestampPill(
         ) {
             Text(
                 text = label,
-                style = tabularNumberStyle(MaterialTheme.typography.labelSmall).copy(
-                    fontWeight = FontWeight.Medium
-                ),
+                style = tabularNumberStyle(MaterialTheme.typography.labelSmall),
                 color = colors.tintedAccentText,
                 maxLines = 1
             )
