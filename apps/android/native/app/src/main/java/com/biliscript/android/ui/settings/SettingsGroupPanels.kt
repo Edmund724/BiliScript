@@ -54,8 +54,10 @@ import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ReaderFontScale
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.model.ThinkingView
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.displayModelName
+import com.biliscript.android.ui.thinkingLabel
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliDangerButton
 import com.biliscript.android.ui.theme.BiliPrimaryButton
@@ -84,6 +86,7 @@ internal fun AiProvidersSettingsPanel(
     settings: MobileSettings,
     aiProviders: List<ProviderItem>,
     aiPresets: List<ProviderItem>,
+    thinking: ThinkingView?,
     onUpdateSettings: suspend (JSONObject) -> Result<MobileSettings>,
     onSelectDefaultChatModel: (providerId: String, modelId: String) -> Unit,
     onToggleProviderEnabled: (ProviderFamily, ProviderItem, Boolean) -> Unit,
@@ -168,18 +171,22 @@ internal fun AiProvidersSettingsPanel(
                 testTag = "settings_default_model_picker"
             )
 
-            SettingsDivider()
-
-            SettingsPickerRow(
-                title = "思考强度",
-                subtitle = "调整模型回答前的思考深度",
-                options = THINKING_LEVEL_OPTIONS,
-                selected = settings.aiThinkingLevel,
-                onSelect = { level ->
-                    scope.launch { onUpdateSettings(JSONObject().put("aiThinkingLevel", level)) }
-                },
-                testTag = "settings_thinking_level_picker"
-            )
+            if (thinking != null) {
+                SettingsDivider()
+                SettingsPickerRow(
+                    title = "思考强度",
+                    subtitle = thinking.hint,
+                    options = thinking.entries.map { SettingsOption(it.level, thinkingLabel(it.label)) },
+                    selected = thinking.entries.firstOrNull { it.effective }?.level ?: thinkingLabel(thinking.label),
+                    enabled = thinking.entries.isNotEmpty(),
+                    onSelect = { level ->
+                        if (thinking.entries.any { it.level == level && it.writesPreference }) {
+                            scope.launch { onUpdateSettings(JSONObject().put("aiThinkingLevel", level)) }
+                        }
+                    },
+                    testTag = "settings_thinking_level_picker"
+                )
+            }
 
             SettingsDivider()
 

@@ -153,17 +153,6 @@ internal const val SILICONFLOW_TRANSLATE_PROVIDER_ID: String = "siliconflow-tran
 internal const val INDEX_TRANSLATE_PROVIDER_ID: String = "bilibili-index-translate"
 internal const val INDEX_TRANSLATE_DEFAULT_MODEL: String = "Index-Translate-35B-A3B"
 
-internal val THINKING_LEVEL_OPTIONS: List<SettingsOption<String>> = listOf(
-    SettingsOption("default", "默认（由模型决定）"),
-    SettingsOption("off", "关闭"),
-    SettingsOption("minimal", "极低（minimal）"),
-    SettingsOption("low", "低（low）"),
-    SettingsOption("medium", "中（medium）"),
-    SettingsOption("high", "高（high）"),
-    SettingsOption("xhigh", "极高（xhigh）"),
-    SettingsOption("max", "最大（max）")
-)
-
 internal val TARGET_LANG_OPTIONS: List<SettingsOption<String>> = listOf(
     SettingsOption("zh", "中文"),
     SettingsOption("en", "English"),
