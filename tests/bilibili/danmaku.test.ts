@@ -159,6 +159,61 @@ describe("B 站弹幕分片规划、Protobuf 解码与 CRC32 匹配", () => {
 });
 
 describe("B 站弹幕双配额筛选、水词过滤与相似聚合", () => {
+  it("分开保留断句、疑问和数字分隔不同的弹幕", () => {
+    const texts = ["不，可以用", "不可以用", "不可以用？", "答案是 1 2", "答案是 12", "结果为5!", "结果为5"];
+    const digest = filterDanmakuElems(texts.map(content => ({
+      content, progress: 1000, mode: 1, midHash: "11111111", likes: 4
+    })));
+    expect(digest.featuredItems.map(item => item.content)).toEqual(texts);
+  });
+
+  it("合并指代相同的长句，保留不同指代、否定和运算符", () => {
+    const texts = [
+      "这个公式少了负号", "这里的公式少了负号！", "那个公式少了负号",
+      "这个公式没少负号", "这个公式少了+1", "这里的公式少了-1"
+    ];
+    const digest = filterDanmakuElems(texts.map((content, index) => ({
+      content, progress: index * 1000, mode: 1, midHash: "11111111", likes: index + 1
+    })));
+    expect(digest.featuredItems.map(item => item.content)).toEqual(texts.slice(1));
+    expect(digest.featuredItems[0]).toMatchObject({ count: 2, likes: 3, timeSec: 1 });
+  });
+
+  it("精选和提示词预算都兼顾后段相近赞数的补充，低赞不挤占名额", () => {
+    const base = { mode: 1, midHash: "11111111" };
+    const opening = Array.from({ length: 50 }, (_, i) => ({
+      ...base, progress: i * 1000, content: `开头第${i}条`.padEnd(50, "字"), likes: 6
+    }));
+    const digest = filterDanmakuElems([
+      ...opening,
+      { ...base, progress: 900000, content: "中段换算单位", likes: 5 },
+      { ...base, progress: 1800000, content: "末尾低赞", likes: 1 }
+    ]);
+    expect(digest.featuredItems).toHaveLength(50);
+    expect(digest.featuredItems.at(-1)?.content).toBe("中段换算单位");
+    expect(formatCommunityDanmakuForPrompt(digest, { maxChars: 400 })).toContain("中段换算单位");
+  });
+
+  it("相近赞数仅为未覆盖的观众时段让位，UP 主按原有赞数优先级入选", () => {
+    const authorMid = "123";
+    const authorHash = computeCrc32(authorMid).toString(16);
+    const items = [
+      ...Array.from({ length: 5 }, (_, i) => ({
+        progress: i * 1000, content: `开头补充第${i}条`, likes: 10
+      })),
+      { progress: 30000, content: "相邻补充", likes: 9 },
+      { progress: 90000, content: "下段补充", likes: 8 },
+      { progress: 900000, content: "更远的低赞补充", likes: 7 }
+    ];
+    const digest = filterDanmakuElems([
+      ...items.map(item => ({ ...item, mode: 1, midHash: authorHash })),
+      ...items.map(item => ({ ...item, mode: 1, midHash: "11111111" }))
+    ], { authorMid, maxUpItems: 5, maxFeaturedItems: 5 });
+    expect(digest.upItems.map(item => item.timeSec)).toEqual([0, 1, 2, 3, 4]);
+    expect(digest.featuredItems.map(item => item.likes)).toEqual([10, 10, 10, 10, 8]);
+    expect(digest.featuredItems.at(-1)?.content).toBe("下段补充");
+  });
+
   it("按组内总赞入选，原文和时间取单条最高赞", () => {
     const base = { mode: 1, midHash: "11111111", content: "这里需要换算" };
     const digest = filterDanmakuElems([

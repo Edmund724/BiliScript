@@ -1,4 +1,5 @@
 import { formatDanmakuCoverageNotice } from "./community-notice.js";
+import { rankDanmakuItems } from "./danmaku-digest.js";
 import { formatClock } from "./clock-text.js";
 import type { SiteId } from "./site.js";
 import type {
@@ -141,10 +142,10 @@ export function formatCommunityDanmakuForPrompt(
   const lines: string[] = coverage ? [coverage] : [];
   let remaining = maxChars - coverage.length;
 
-  const appendGroup = (header: string, items: DanmakuDigestItem[]) => {
+  const appendGroup = (header: string, items: DanmakuDigestItem[], group: "up" | "viewer") => {
     const kept: { timeSec: number; line: string }[] = [];
     const headerCost = header.length + (lines.length ? 1 : 0);
-    const ranked = [...items].sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0) || a.timeSec - b.timeSec);
+    const ranked = rankDanmakuItems(items, items.length, group);
     for (const item of ranked) {
       const line = formatDanmakuLine(item, maxItemChars);
       if (!line) continue;
@@ -159,7 +160,7 @@ export function formatCommunityDanmakuForPrompt(
     }
   };
 
-  appendGroup("UP 主弹幕：", upItems);
-  appendGroup("高赞精选弹幕：", featuredItems);
+  appendGroup("UP 主弹幕：", upItems, "up");
+  appendGroup("高赞精选弹幕：", featuredItems, "viewer");
   return lines.length ? wrapUntrustedCommunityContext("present", lines.join("\n")) : "";
 }

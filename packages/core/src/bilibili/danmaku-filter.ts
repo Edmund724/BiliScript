@@ -1,3 +1,4 @@
+import { rankDanmakuItems } from "../shared/danmaku-digest.js";
 import type { DanmakuDigest, DanmakuDigestItem } from "../shared/video-dto.js";
 
 export const DANMAKU_SEGMENT_DURATION_SEC = 360;
@@ -304,12 +305,14 @@ export function decodeDmSegMobileReply(bytes: Uint8Array): RawDanmakuElem[] {
   return elems;
 }
 
-function buildSimilarityKey(content: string): string {
-  return content
-    .toLowerCase()
-    .replace(/[！!？?。，、…~～\s]+/gu, "")
-    .replace(/[.,]+$/u, "")
+function buildSimilarityKey(content: string, isUp: boolean): string {
+  const key = content
+    .replace(/(\p{Script=Han})[！!。.…~～]+$/u, "$1")
+    .replace(/(\p{Script=Han})\s+(?=\p{Script=Han})/gu, "$1")
+    .replace(/，/gu, ",")
+    .replace(/？/gu, "?")
     .replace(/(\p{Script=Han})\1{2,}/gu, "$1$1");
+  return isUp ? key : key.replace(/^(?:这里|此处|这儿)的(?=\p{Script=Han}{6})/u, "这个");
 }
 
 function isLowSignalDanmaku(content: string): boolean {
@@ -337,27 +340,8 @@ interface DanmakuCluster extends DanmakuDigestItem {
   startMs: number;
 }
 
-function selectByLikes(items: DanmakuCluster[], limit: number): DanmakuDigestItem[] {
-  items.sort((a, b) => b.likes - a.likes || a.timeSec - b.timeSec);
-  const cutoff = items[limit - 1];
-  let selected = items.slice(0, limit);
-  if (cutoff && items[limit]?.likes === cutoff.likes) {
-    selected = items.filter(item => item.likes > cutoff.likes);
-    const tied = items.filter(item => item.likes === cutoff.likes).map(item => ({ item, distance: Infinity }));
-    const updateDistances = (picked: DanmakuCluster) => {
-      for (const candidate of tied) {
-        const distance = Math.abs(picked.timeSec - candidate.item.timeSec);
-        candidate.distance = Math.min(candidate.distance, distance);
-      }
-    };
-    selected.forEach(updateDistances);
-    while (selected.length < limit) {
-      const farthest = tied.reduce((best, next) => next.distance > best.distance ? next : best);
-      selected.push(farthest.item);
-      farthest.distance = -1;
-      updateDistances(farthest.item);
-    }
-  }
+function selectByLikes(items: DanmakuCluster[], limit: number, group: "up" | "viewer"): DanmakuDigestItem[] {
+  const selected = items.length > limit ? rankDanmakuItems(items, limit, group) : items;
   return selected
     .sort((a, b) => a.timeSec - b.timeSec)
     .map(({ timeSec, content, count, likes, isUp }) => ({ timeSec, content, count, likes, isUp }));
@@ -382,8 +366,7 @@ export function filterDanmakuElems(
       (parseInt(elem.midHash, 16) >>> 0) === authorCrc32;
     if (!isUp && isLowSignalDanmaku(content)) continue;
 
-    const normalized = buildSimilarityKey(content);
-    const key = (isUp ? "up:" : "viewer:") + (normalized || content);
+    const key = (isUp ? "up:" : "viewer:") + buildSimilarityKey(content, isUp);
     const timeSec = Math.floor(elem.progress / 1000);
     const existing = latest.get(key);
     if (existing && elem.progress - existing.startMs <= MERGE_WINDOW_MS) {
@@ -404,8 +387,8 @@ export function filterDanmakuElems(
   }
 
   return {
-    upItems: selectByLikes(up, maxUpItems),
-    featuredItems: selectByLikes(featured.filter(item => item.likes > 0), maxFeaturedItems),
+    upItems: selectByLikes(up, maxUpItems, "up"),
+    featuredItems: selectByLikes(featured.filter(item => item.likes > 0), maxFeaturedItems, "viewer"),
     sampledSegments: Math.max(0, Math.floor(options.sampledSegments ?? 0)),
     totalSegments: Math.max(0, Math.floor(options.totalSegments ?? 0)),
     totalRawCount: elems.length

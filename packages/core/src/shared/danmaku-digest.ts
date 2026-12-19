@@ -13,6 +13,35 @@ export const DANMAKU_PREVIEW_WINDOW_SEC = 10;
 export const DANMAKU_PREVIEW_MAX_ITEMS = 3;
 export const DANMAKU_PREVIEW_MAX_ITEM_CHARS = 90;
 
+export function rankDanmakuItems<T extends DanmakuDigestItem>(
+  items: readonly T[],
+  limit: number,
+  group: "up" | "viewer"
+): T[] {
+  const candidates = items.map(item => ({ item, likes: item.likes ?? 0, distance: Infinity }));
+  candidates.sort((a, b) => b.likes - a.likes || a.item.timeSec - b.item.timeSec);
+  const ranked: T[] = [];
+  while (ranked.length < limit) {
+    const first = candidates[0];
+    if (!first) break;
+    const reserveSlot = group === "viewer" && (ranked.length + 1) % 5 === 0;
+    const uncovered = reserveSlot
+      ? candidates.find(candidate => candidate.likes >= first.likes * 0.8 && candidate.distance >= 60)
+      : undefined;
+    let best = uncovered ?? first;
+    for (const candidate of candidates) {
+      if (candidate.likes < best.likes) break;
+      if (candidate.likes === best.likes && candidate.distance > best.distance) best = candidate;
+    }
+    ranked.push(best.item);
+    candidates.splice(candidates.indexOf(best), 1);
+    for (const candidate of candidates) {
+      candidate.distance = Math.min(candidate.distance, Math.abs(best.item.timeSec - candidate.item.timeSec));
+    }
+  }
+  return ranked;
+}
+
 export interface CompactDanmakuDigestOptions {
   maxUpItems?: number;
   maxFeaturedItems?: number;
