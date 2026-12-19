@@ -49,10 +49,34 @@ pnpm run build:android
 
 ### Chrome 商店权限理由预检
 
-优先使用已确认的 Chrome 上架版本标签作为 `$chromeBase`。无法确认时用 `$lastTag` 作参考并注明基线未核实。构建后执行：
+构建后自动读取 README 中 BiliScript 的 Chrome 商店详情页，用公开的 Version 匹配本地标签。记录查询来源、线上版本和权限基线。
 
 ```powershell
-if (!$chromeBase) { $chromeBase = $lastTag }
+$chromeBase = $null
+$storeUrl = [regex]::Match((Get-Content -Raw README.md), 'https://chromewebstore\.google\.com/detail/[a-p]{32}').Value
+if (!$storeUrl -or ($env:CWS_ITEM_ID -and $storeUrl.Split('/')[-1] -cne $env:CWS_ITEM_ID)) {
+  throw "请核对 README 的 Chrome 商店链接和 CWS_ITEM_ID"
+}
+try {
+  $page = Invoke-WebRequest "${storeUrl}?hl=en" -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
+  $versions = [regex]::Matches($page.Content, '>Version</div>\s*<div[^>]*>(\d+\.\d+\.\d+)</div>')
+  if ($versions.Count -ne 1) { throw "未能唯一识别 Chrome 商店 Version 字段" }
+  $online = $versions[0].Groups[1].Value
+  "$storeUrl  线上版本 $online"
+  if (git tag --list "v$online") { $chromeBase = "v$online" }
+  else { Write-Warning "本地缺少线上版本标签 v$online" }
+} catch { Write-Warning $_.Exception.Message }
+```
+
+公开页不可用或结果有疑问时，使用已配置的 Chrome 商店凭据只读查询 [fetchStatus](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/fetchStatus)。从 `publishedItemRevisionStatus.distributionChannels[].crxVersion` 取已发布版本，待审版本只用于防止重复提交。确认唯一线上版本及对应标签后设置 `$chromeBase`。多版本并存、来源冲突或标签缺失时将 `$chromeBase` 置为 `$null`。
+
+```powershell
+$chromeBaseVerified = [bool]$chromeBase
+if (!$chromeBaseVerified) {
+  Write-Warning "Chrome 基线未核实，$lastTag 仅供参考，需核对全部权限理由"
+  $chromeBase = $lastTag
+}
+"Chrome 权限对比标签 $chromeBase"
 $manifestPath = git ls-tree -r --name-only $chromeBase -- apps/extension/public/manifest.json extension/manifest.json
 if (@($manifestPath).Count -ne 1) { throw "请核对 Chrome 基线标签及 manifest 路径" }
 $previous = git show "${chromeBase}:$manifestPath" | ConvertFrom-Json
@@ -97,7 +121,7 @@ gh release upload "v<version>" "release/BiliScript-v<version>-Source.zip" --clob
 gh release upload "v<version>" "release/BiliScript-v<version>-Android.apk" --clobber
 ```
 
-通过 `gh release view "v<version>"` 核验发布链接与本次计划附件完整。若单份大归档在 CLI 上传持续超时，可终止卡住的上传并提示维护者在 Release 编辑页手动拖拽补传，不阻断下一阶段。
+通过 `gh release view "v<version>"` 核验发布链接与本次计划附件完整。上传超时先按下文「上传异常排查」检查代理。若仍无法完成，可终止卡住的上传并提示维护者在 Release 编辑页手动拖拽补传，不阻断下一阶段。
 
 **完成条件**：标签已推送，GitHub Release 页面已创建，且本次计划的全部归档附件已核验完整（或已向维护者明确列出待手动补传的归档路径）。
 
@@ -126,9 +150,18 @@ pnpm run publish:edge -- --notes-file "<github-notes-file>"
 
 Chrome 单独处理：
 
-- 权限预检无新增且无待核实项时，执行 `pnpm run publish:chrome`。
+- `$chromeBaseVerified` 为真、权限预检无新增且无待核实项时，执行 `pnpm run publish:chrome`。
 - 有新增权限、基线未核实或理由待补填时，提醒维护者在 Chrome 开发者后台核对隐私权页面。若需上传新包才能看到字段，使用本次 Chromium ZIP 手动上传草稿，补齐理由并保存，然后在后台提审。自动脚本上传后立即提审，不会填写理由，已手动上传时勿重复运行。若维护者确认理由已保存且尚未上传本次包，可执行 `pnpm run publish:chrome`。
 
-全部命令结束后删除两份临时说明文件，并向维护者逐一回报各商店通道的执行结果（已提交或因缺凭据跳过及人工上传提醒）。
+### 上传异常排查
+
+归档或商店上传返回 HTTP 503、超时、`fetch failed` 或连接重置时，先排查代理节点。
+
+1. 核对失败命令实际使用的代理。浏览器商店脚本的代理选择见 `scripts/publish-proxy-bootstrap.mjs`。记录失败阶段、耗时、已发送字节数与总量、速率和状态码，隐藏凭据及预签名地址。公开接口可读只说明查询成功，单次 503 不足以判定商店故障。
+2. 若上传缓慢、未发完就断开或多个渠道同时异常，提示维护者切换上传稳定的节点。切换后新建连接。
+3. 每次重试前确认原请求已结束，回查目标版本的附件、草稿和审核状态。Chrome 核对 `submittedItemRevisionStatus` 和后台草稿，AMO 用认证接口核对版本、源码与中文说明。已上传的包只补缺失步骤，已提审的版本不重复提交。状态不明时暂停该渠道并说明待核实项。
+4. 仅对确认未完成的上传使用同一份已核验归档串行重试，比较耗时与结果。若仍失败，结合响应头和错误正文定位失败环节，避免在同一条件下反复上传。
+
+全部命令结束后删除两份临时说明文件，逐渠道回报目标版本、后台状态和未完成项。
 
 **完成条件**：临时文件已清理，逐渠道汇报结果。Chrome 待补填或待手动提审时明确列出未完成项，不影响其他渠道。
