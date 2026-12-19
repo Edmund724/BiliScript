@@ -1,21 +1,15 @@
-import { createDecipheriv, pbkdf2Sync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { receiverFingerprint, sealTransfer } from "../../apps/extension/src/credential-transfer/protocol.js";
+import { receiver } from "./receiver.js";
 
 const code = "ABCDEFGHJKLM";
 const fingerprint = "A658-E242-267F";
-const QR_PREFIX = "BS2:";
-const KDF_SALT = "BiliScript:credentials:v2:kdf";
-const KDF_ITERATIONS = 600_000;
-const QR_AAD = "BiliScript:credentials:v2:qr";
+const wrongCode = code.slice(0, -1) + "Q";
 
-function open(qr: string, password = code) {
-  const data = Buffer.from(qr.slice(QR_PREFIX.length), "base64url");
-  const key = pbkdf2Sync(password.toUpperCase(), KDF_SALT, KDF_ITERATIONS, 16, "sha256");
-  const decipher = createDecipheriv("aes-128-gcm", key, data.subarray(0, 12));
-  decipher.setAAD(Buffer.from(QR_AAD));
-  decipher.setAuthTag(data.subarray(data.length - 16));
-  return Buffer.concat([decipher.update(data.subarray(12, data.length - 16)), decipher.final()]).toString("utf8");
+function tamper(qr: string): string {
+  const chars = qr.split("");
+  chars[10] = chars[10] === "A" ? "B" : "A";
+  return chars.join("");
 }
 
 describe("离线凭据迁移", () => {
@@ -33,7 +27,7 @@ describe("离线凭据迁移", () => {
   });
 
   it("拒绝用原指纹向另一接收码发送凭据", async () => {
-    await expect(sealTransfer(code.slice(0, -1) + "Q", fingerprint, {})).rejects.toThrow("指纹不一致");
+    await expect(sealTransfer(wrongCode, fingerprint, {})).rejects.toThrow("指纹不一致");
   });
 
   it("用接收码派生的密钥加密，二维码不含明文且每次随机", async () => {
@@ -43,11 +37,11 @@ describe("离线凭据迁移", () => {
     expect(first).toMatch(/^BS2:[A-Za-z0-9_-]+$/);
     expect(first).not.toContain(secret);
     expect(second).not.toBe(first);
-    expect(JSON.parse(open(first))).toEqual({ entries: [{ apiKey: secret }] });
-    expect(() => open(first, code.slice(0, -1) + "Q")).toThrow();
-    const tampered = first.split("");
-    tampered[10] = tampered[10] === "A" ? "B" : "A";
-    expect(() => open(tampered.join(""))).toThrow();
+    const target = await receiver(code);
+    const other = await receiver(wrongCode);
+    await expect(other.open(first)).rejects.toMatchObject({ name: "OperationError" });
+    await expect(target.open(tamper(first))).rejects.toMatchObject({ name: "OperationError" });
+    expect(JSON.parse(await target.open(first))).toEqual({ entries: [{ apiKey: secret }] });
   });
 
   it("序列化失败时不透传凭据内容", async () => {

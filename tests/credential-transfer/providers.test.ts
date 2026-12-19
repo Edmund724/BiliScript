@@ -1,27 +1,10 @@
-import { createDecipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
 import { asrConfig, createSettings, generationConfig, translationConfig } from "../../apps/android/src/core-worker/settings";
 import { createStoragePort } from "../../apps/android/src/core-worker/storage";
 import { AI_PROVIDER_MODELS_LOCAL_KEY } from "@biliscript/core/settings/defaults";
-import { receiverFingerprint } from "../../apps/extension/src/credential-transfer/protocol.js";
 import { encryptSelected, listTransferRows } from "../../apps/extension/src/credential-transfer/providers.js";
-
-async function receiver() {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const code = Array.from(randomBytes(12), byte => alphabet[byte & 31]).join("");
-  return {
-    code, fingerprint: await receiverFingerprint(code),
-    open(qr: string) {
-      const data = Buffer.from(qr.slice(4), "base64url");
-      const key = pbkdf2Sync(code, "BiliScript:credentials:v2:kdf", 600_000, 16, "sha256");
-      const decipher = createDecipheriv("aes-128-gcm", key, data.subarray(0, 12));
-      decipher.setAAD(Buffer.from("BiliScript:credentials:v2:qr"));
-      decipher.setAuthTag(data.subarray(data.length - 16));
-      return Buffer.concat([decipher.update(data.subarray(12, data.length - 16)), decipher.final()]).toString("utf8");
-    }
-  };
-}
+import { receiver } from "./receiver.js";
 
 function android() {
   const values = new Map<string, string>();
