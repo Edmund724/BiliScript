@@ -365,9 +365,15 @@ export function effectivePresetBaseUrl(
   return presetBaseUrlForProtocol(preset, protocol);
 }
 
-export function normalizeAsrLanguage(value: unknown): "auto" | "zh" | "en" {
+export const ASR_LANGUAGE_OPTIONS = [
+  { value: "auto", label: "自动" },
+  { value: "zh", label: "中文" },
+  { value: "en", label: "English" }
+] as const;
+
+export function normalizeAsrLanguage(value: unknown) {
   const lang = String(value || "").trim().toLowerCase();
-  return lang === "zh" || lang === "en" ? lang : "auto";
+  return ASR_LANGUAGE_OPTIONS.find(option => option.value === lang)?.value ?? "auto";
 }
 
 export function resolveAsrPresetModelAnnotation(

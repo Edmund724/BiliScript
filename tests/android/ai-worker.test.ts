@@ -237,6 +237,19 @@ it("视频简介已有十章时仍为每一段补齐正文", async () => {
   });
 });
 
+it.each([
+  ["deepseek", "deepseek-v4-pro", { thinking: { type: "disabled" } }],
+  ["openrouter", "z-ai/glm-5.3", { reasoning_effort: "low" }]
+] as const)("概览忽略全局与聊天偏好，%s 关闭思考或使用最低档", async (presetId, model, expected) => {
+  const { worker, requests } = nativeBindings(answer('{"summary":"梗概"}'));
+  await worker.generate({ ...task, kind: "overview" }, clip, {
+    ...config,
+    provider: { ...config.provider, presetId, model },
+    settings: { aiThinkingLevel: "high", chatThinkingLevel: "max" }
+  });
+  expect(JSON.parse(requests[0]!)).toMatchObject(expected);
+});
+
 it("概览推荐字段格式错误时仍保留完整的梗概", async () => {
   const { worker, requests, events } = nativeBindings(answer('{"summary":"完整梗概","questions":[错误]}'));
   await worker.generate({ ...task, kind: "overview" }, clip, config);

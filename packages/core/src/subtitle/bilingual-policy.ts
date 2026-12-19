@@ -12,7 +12,7 @@ import {
   findSecondaryTrackByPreferredLang,
   findTrackByPreferredLang,
   findTrackByRef,
-  getAvailableTargetLangOptions,
+  translationLanguageView,
   getLangFamily,
   inferSubtitleLangFromItems,
   isAsrSubtitleTrack,
@@ -379,9 +379,9 @@ export function resolveBilingualPlan(input: BilingualPlanInput): BilingualPlan {
       : {}),
     ...(input.subtitleBody !== undefined ? { subtitleBody: input.subtitleBody } : {})
   });
-  const targetLang =
-    input.targetLangOverride ?? resolveTargetLang(sourceLan, input.configuredTargetLang);
-  const availableTargetLangOptions = getAvailableTargetLangOptions(sourceLan);
+  const { effectiveTarget, options: availableTargetLangOptions } =
+    translationLanguageView(sourceLan, input.configuredTargetLang);
+  const targetLang = input.targetLangOverride ?? effectiveTarget;
   const foreignRefineTrack = findManualForeignTrackForAiRefine(tracks);
 
   const youtubeMainTrack =

@@ -1,11 +1,16 @@
 import {
   CHROME_TRANSLATOR_PROVIDER_ID,
+  INDEX_TRANSLATE_DEFAULT_MODEL,
+  INDEX_TRANSLATE_LABEL,
+  INDEX_TRANSLATE_PROVIDER_ID,
+  SILICONFLOW_TRANSLATE_PROVIDER_ID,
+  SILICONFLOW_TRANSLATE_PROVIDER_NAME,
   isChromeBuiltInTranslatorSupported
 } from "@biliscript/core/ai/subtitle-translate-config";
 import { SILICONFLOW_API_KEY_URL } from "@biliscript/core/settings/presets";
 import { NOTE_PROMPT_PRESET_OPTIONS } from "@biliscript/core/notes/note-prompts";
 import { NOTE_TEMPLATE_VARIABLES_HELP } from "@biliscript/core/notes/template-defaults";
-import { SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS } from "@biliscript/core/settings/defaults";
+import { DOWNLOAD_FORMAT_VALUES, SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS } from "@biliscript/core/settings/defaults";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 import { CHEVRON_DOWN_SVG } from "./shell-and-root.js";
 
@@ -82,15 +87,15 @@ export function buildContentPagesHtml(): string {
           <div class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.subtitleTranslateSource}">翻译来源</label>
             <select id="${ids.subtitleTranslateSource}" class="biliscript-set-select">
-              <option value="bilibili-index-translate">Index-Translate（免 Key）</option>${chromeTranslatorOptionHtml}
-              <option value="siliconflow-translate">SiliconFlow 硅基流动</option>
+              <option value="${INDEX_TRANSLATE_PROVIDER_ID}">${INDEX_TRANSLATE_LABEL}</option>${chromeTranslatorOptionHtml}
+              <option value="${SILICONFLOW_TRANSLATE_PROVIDER_ID}">${SILICONFLOW_TRANSLATE_PROVIDER_NAME}</option>
               <option value="custom">自定义 AI 平台</option>
             </select>
           </div>
           <div id="${ids.subtitleTranslateModelRow}" class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.subtitleTranslateModel}">翻译模型</label>
             <select id="${ids.subtitleTranslateModel}" class="biliscript-set-select">
-              <option value="Index-Translate-35B-A3B">Index-Translate-35B-A3B</option>
+              <option value="${INDEX_TRANSLATE_DEFAULT_MODEL}">${INDEX_TRANSLATE_DEFAULT_MODEL}</option>
             </select>
           </div>
           <div id="${ids.subtitleTranslateSiliconFlowKeyRow}" class="biliscript-set-row biliscript-set-row-stack" hidden>
@@ -386,13 +391,11 @@ export function buildSubtitleExportHtml(): string {
           <div class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.downloadFormat}">下载格式</label>
             <select id="${ids.downloadFormat}" class="biliscript-set-select">
-              <option value="srt">SRT（仅主轨）</option>
-              <option value="srt-bilingual">SRT（双语）</option>
-              <option value="vtt">VTT（仅主轨）</option>
-              <option value="vtt-bilingual">VTT（双语）</option>
-              <option value="vtt-secondary">VTT（仅副轨）</option>
-              <option value="txt">TXT（仅主轨）</option>
-              <option value="txt-bilingual">TXT（双语）</option>
+              ${DOWNLOAD_FORMAT_VALUES.map(format => {
+                const [extension, mode] = format.split("-");
+                const tracks = mode === "bilingual" ? "双语" : mode === "secondary" ? "仅副轨" : "仅主轨";
+                return `<option value="${format}">${extension?.toUpperCase()}（${tracks}）</option>`;
+              }).join("")}
             </select>
           </div>
 

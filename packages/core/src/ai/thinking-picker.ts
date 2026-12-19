@@ -3,21 +3,18 @@ import {
   type ResolveThinkingInput,
   type ThinkingLevelAdjustment
 } from "./thinking-profiles.js";
-import { THINKING_DEFAULT_LEVEL, type ThinkingLevel, type ThinkingLevelValue } from "./thinking-levels.js";
+import {
+  normalizeChatThinkingLevel,
+  resolveChatThinkingLevel,
+  THINKING_DEFAULT_LEVEL,
+  THINKING_LEVEL_LABELS,
+  type ThinkingLevel,
+  type ThinkingLevelValue
+} from "./thinking-levels.js";
 
-export const THINKING_LEVEL_LABELS: Record<string, string> = {
-  off: "Off",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Xhigh",
-  max: "Max"
-};
-
-export const THINKING_ON_LABEL = "On";
-
-export const THINKING_DEFAULT_LABEL = "Default";
+export { THINKING_LEVEL_LABELS };
+export const THINKING_ON_LABEL = "开启";
+export const THINKING_DEFAULT_LABEL = THINKING_LEVEL_LABELS.default;
 
 const SWITCH_ON_LEVEL: ThinkingLevel = "high";
 
@@ -27,13 +24,14 @@ export type ThinkingPickerInput = Pick<
 >;
 
 export interface ThinkingPickerEntry {
-  level: ThinkingLevelValue;
+  level: ThinkingLevelValue | "inherit";
   label: string;
   effective: boolean;
   writesPreference: boolean;
 }
 
 export interface ThinkingView {
+  inheritsGlobal?: boolean;
   label: string;
   entries: readonly ThinkingPickerEntry[];
   hint: string | null;
@@ -48,6 +46,21 @@ export function thinkingViewOf(input: ResolveThinkingInput): ThinkingView {
   };
 }
 
+export function chatThinkingViewOf(
+  { chatThinkingLevel, ...input }: ResolveThinkingInput & { chatThinkingLevel: unknown }
+): ThinkingView {
+  const inheritsGlobal = normalizeChatThinkingLevel(chatThinkingLevel) === null;
+  const view = thinkingViewOf({ ...input, level: resolveChatThinkingLevel(input.level, chatThinkingLevel) });
+  return {
+    ...view,
+    inheritsGlobal,
+    entries: [
+      { level: "inherit", label: "跟随全局", effective: false, writesPreference: !inheritsGlobal },
+      ...view.entries.map(entry => inheritsGlobal ? { ...entry, writesPreference: true } : entry)
+    ]
+  };
+}
+
 function isSwitchCollapsed(input: ThinkingPickerInput): boolean {
   return input.switchOnly || input.availableLevels.filter((level) => level !== "off").length === 1;
 }
@@ -57,7 +70,7 @@ function shownLevel(input: ThinkingPickerInput): ThinkingLevelValue {
 }
 
 export function thinkingLevelValueLabel(value: ThinkingLevelValue): string {
-  return value === "default" ? THINKING_DEFAULT_LABEL : THINKING_LEVEL_LABELS[value] ?? value;
+  return THINKING_LEVEL_LABELS[value];
 }
 
 export function thinkingPickerEntries(input: ThinkingPickerInput): ThinkingPickerEntry[] {
@@ -105,7 +118,7 @@ export function thinkingPickerEntries(input: ThinkingPickerInput): ThinkingPicke
   for (const level of tiers) {
     entries.push({
       level,
-      label: THINKING_LEVEL_LABELS[level] ?? level,
+      label: THINKING_LEVEL_LABELS[level],
       effective: effective === level,
       writesPreference: level !== requestedLevel
     });
@@ -118,7 +131,7 @@ export function thinkingPickerLabel(input: ThinkingPickerInput): string {
   if (shown === THINKING_DEFAULT_LEVEL || shown === "off") {
     return thinkingLevelValueLabel(shown);
   }
-  return isSwitchCollapsed(input) ? THINKING_ON_LABEL : THINKING_LEVEL_LABELS[shown] ?? shown;
+  return isSwitchCollapsed(input) ? THINKING_ON_LABEL : THINKING_LEVEL_LABELS[shown];
 }
 
 const THINKING_OFF_FALLBACK_LOW_HINT = "当前模型不支持关闭思考，已使用最低档位";
@@ -133,7 +146,7 @@ export function thinkingHint(adjustment: ThinkingLevelAdjustment): string | null
     return resolution.offFallback === "low" ? THINKING_OFF_FALLBACK_LOW_HINT : THINKING_OFF_UNAVAILABLE_HINT;
   }
   if (reason && effectiveLevel !== null) {
-    return `当前模型不支持思考强度 ${requestedLevel}，已使用 ${effectiveLevel}`;
+    return `当前模型不支持「${thinkingLevelValueLabel(requestedLevel)}」，已使用「${thinkingLevelValueLabel(effectiveLevel)}」`;
   }
   return null;
 }

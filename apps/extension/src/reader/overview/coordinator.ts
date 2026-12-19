@@ -1,4 +1,5 @@
 import { isReusableDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
+import { OVERVIEW_THINKING_LEVEL } from "@biliscript/core/settings/thinking-levels";
 import type { ChapterSource } from "@biliscript/core/shared/chapter-outline";
 import {
   extractDanmakuErrorReason,
@@ -975,7 +976,7 @@ export function createOverviewCoordinator(
           context,
           forceRefresh,
           sections,
-          thinkingLevel: "off",
+          thinkingLevel: OVERVIEW_THINKING_LEVEL,
           signal: slot.controller.signal
         },
         {

@@ -6,7 +6,10 @@ import {
 } from "./current-default-prompts.js";
 import {
   ASR_AUTO_FALLBACK_MODES,
+  CHAT_HISTORY_MAX_COUNT_OPTIONS,
   DEFAULT_SETTINGS,
+  DOWNLOAD_FORMAT_VALUES,
+  VIDEO_CACHE_MAX_MB_OPTIONS,
   type AsrAutoFallbackMode,
   type ChatHistoryMaxCount,
   type DetachedWindowMode,
@@ -107,15 +110,7 @@ export const normalizeChatInputGlow = BOOL_TRUE;
 
 export const normalizeReduceTransparency = BOOL_FALSE;
 
-export const DOWNLOAD_FORMAT_VALUES: readonly DownloadFormat[] = [
-  "srt",
-  "srt-bilingual",
-  "vtt",
-  "vtt-bilingual",
-  "vtt-secondary",
-  "txt",
-  "txt-bilingual"
-];
+export { DOWNLOAD_FORMAT_VALUES, CHAT_HISTORY_MAX_COUNT_OPTIONS, VIDEO_CACHE_MAX_MB_OPTIONS };
 
 export function normalizeDownloadFormat(value: unknown): DownloadFormat {
   return oneOfString(DOWNLOAD_FORMAT_VALUES, value, DEFAULT_SETTINGS.downloadFormat);
@@ -441,9 +436,6 @@ export function normalizeSubtitleSegmentationStrategy(value: unknown): SubtitleS
   return SUBTITLE_SEGMENTATION_STRATEGIES.find((strategy) => strategy === normalized)
     ?? DEFAULT_SETTINGS.subtitleSegmentationStrategy;
 }
-
-export const CHAT_HISTORY_MAX_COUNT_OPTIONS: readonly ChatHistoryMaxCount[] = [0, 20, 50, 100, 200];
-export const VIDEO_CACHE_MAX_MB_OPTIONS: readonly VideoCacheMaxMb[] = [50, 150, 300, 500, 1024];
 
 export function normalizeChatHistoryMaxCount(value: unknown): ChatHistoryMaxCount {
   return oneOfNumber(CHAT_HISTORY_MAX_COUNT_OPTIONS, value, DEFAULT_SETTINGS.chatHistoryMaxCount);

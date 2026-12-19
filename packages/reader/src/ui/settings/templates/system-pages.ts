@@ -1,3 +1,4 @@
+import { CHAT_HISTORY_MAX_COUNT_OPTIONS, VIDEO_CACHE_MAX_MB_OPTIONS } from "@biliscript/core/settings/defaults";
 import { READING_RESET_ICON } from "../../reading-icons.js";
 import { renderUiIcon } from "../../icon-registry.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
@@ -250,22 +251,18 @@ ${shortcuts}
           <div class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.chatHistoryMaxCount}">保留聊天记录</label>
             <select id="${ids.chatHistoryMaxCount}" class="biliscript-set-select">
-              <option value="0">无限制</option>
-              <option value="20">最近 20 条</option>
-              <option value="50">最近 50 条</option>
-              <option value="100">最近 100 条</option>
-              <option value="200">最近 200 条</option>
+              ${CHAT_HISTORY_MAX_COUNT_OPTIONS.map(count =>
+                `<option value="${count}">${count ? `最近 ${count} 条` : "无限制"}</option>`
+              ).join("")}
             </select>
           </div>
 
           <div class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.videoCacheMaxMb}">视频缓存上限</label>
             <select id="${ids.videoCacheMaxMb}" class="biliscript-set-select">
-              <option value="50">50 MB</option>
-              <option value="150">150 MB</option>
-              <option value="300">300 MB</option>
-              <option value="500">500 MB</option>
-              <option value="1024">1 GB</option>
+              ${VIDEO_CACHE_MAX_MB_OPTIONS.map(mb =>
+                `<option value="${mb}">${mb === 1024 ? "1 GB" : `${mb} MB`}</option>`
+              ).join("")}
             </select>
           </div>
 

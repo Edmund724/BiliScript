@@ -4,6 +4,7 @@ import {
 } from "@biliscript/core/settings/current-default-prompts";
 import { DEFAULT_SETTINGS, type KnownSettingKey, type KnownSettings, type Settings } from "@biliscript/core/settings/defaults";
 import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
+import { normalizeChatThinkingLevel } from "@biliscript/core/settings/thinking-levels";
 import {
   CHROME_TRANSLATOR_DEFAULT_MODEL,
   CHROME_TRANSLATOR_PROVIDER_ID,
@@ -140,6 +141,7 @@ const SETTINGS_SCHEMA_SPECS = {
   defaultModel: [normalizeDefaultModel],
   defaultAiModel: [normalizeDefaultAiModel],
   aiThinkingLevel: [normalizeAiThinkingLevel],
+  chatThinkingLevel: [normalizeChatThinkingLevel],
   enableCostGuard: [boolFalse, true],
   activeAsrProviderId: [trimId],
   activeLiveProviderId: [trimId],

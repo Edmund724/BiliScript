@@ -361,6 +361,18 @@ export function resolveTargetLang(
   return sourceFamily === "zh" ? "en" : "zh";
 }
 
+export function translationLanguageView(sourceLan: unknown, preferred: unknown) {
+  const preferredTarget = parseInterpretTargetLang(preferred) ?? "zh";
+  const effectiveTarget = resolveTargetLang(sourceLan, preferredTarget);
+  return {
+    options: getAvailableTargetLangOptions(sourceLan),
+    preferredTarget,
+    effectiveTarget,
+    sourceFamily: getLangFamily(sourceLan),
+    targetFamily: getLangFamily(effectiveTarget)
+  };
+}
+
 export function resolveTargetLangBcp47(
   sourceLan: unknown,
   preferredTargetLan?: unknown

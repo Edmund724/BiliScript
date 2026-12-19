@@ -33,19 +33,17 @@ export const ASR_AUTO_FALLBACK_LABELS: Readonly<Record<AsrAutoFallbackMode, stri
   "on-demand": "按需自动",
   manual: "从不自动"
 });
-export type DownloadFormat =
-  | "srt"
-  | "srt-bilingual"
-  | "vtt"
-  | "vtt-bilingual"
-  | "vtt-secondary"
-  | "txt"
-  | "txt-bilingual";
+export const DOWNLOAD_FORMAT_VALUES = [
+  "srt", "srt-bilingual", "vtt", "vtt-bilingual", "vtt-secondary", "txt", "txt-bilingual"
+] as const;
+export type DownloadFormat = (typeof DOWNLOAD_FORMAT_VALUES)[number];
 export type PlayerAiActionMode = "summary" | "note" | "overview";
 export type NotePromptPreset = "general" | "tutorial" | "course" | "opinion" | "custom";
 export type NoteExportTarget = "download" | "obsidian";
-export type ChatHistoryMaxCount = 0 | 20 | 50 | 100 | 200;
-export type VideoCacheMaxMb = 50 | 150 | 300 | 500 | 1024;
+export const CHAT_HISTORY_MAX_COUNT_OPTIONS = [0, 20, 50, 100, 200] as const;
+export const VIDEO_CACHE_MAX_MB_OPTIONS = [50, 150, 300, 500, 1024] as const;
+export type ChatHistoryMaxCount = (typeof CHAT_HISTORY_MAX_COUNT_OPTIONS)[number];
+export type VideoCacheMaxMb = (typeof VIDEO_CACHE_MAX_MB_OPTIONS)[number];
 
 export { BILISCRIPT_VERSION } from "./version.js";
 
@@ -70,6 +68,7 @@ export interface KnownSettings {
   defaultModel: string;
   defaultAiModel: string;
   aiThinkingLevel: ThinkingLevelValue;
+  chatThinkingLevel: ThinkingLevelValue | null;
   enableCostGuard: boolean;
   activeAsrProviderId: string;
   activeLiveProviderId: string;
@@ -171,6 +170,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultModel: "",
   defaultAiModel: "",
   aiThinkingLevel: "default",
+  chatThinkingLevel: null,
   enableCostGuard: false,
   activeAsrProviderId: "",
   activeLiveProviderId: "",

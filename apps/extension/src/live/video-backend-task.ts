@@ -1,6 +1,7 @@
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { chatCompletion } from "../ai/completion.js";
 import { runCostGuard } from "@biliscript/core/ai/cost-guard";
+import { OVERVIEW_THINKING_LEVEL } from "@biliscript/core/settings/thinking-levels";
 import { buildSubtitlePrompt } from "@biliscript/core/ai/subtitle-prompt";
 import type { AiProvider, ChatMessage } from "@biliscript/core/ai/types";
 import type { OverviewAnalysis } from "../ai/analysis.js";
@@ -280,7 +281,7 @@ async function runFullOverviewTask(
         videoDescription: String(clip.description || "")
       },
       signal: options.signal,
-      thinkingLevel: "off"
+      thinkingLevel: OVERVIEW_THINKING_LEVEL
     },
     {
       askCostGuard: deps.askCostGuard

@@ -500,7 +500,7 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
     app: "biliscript",
     schemaVersion: 1,
     includesSecrets: false,
-    settings: { downloadFormat: "vtt", aiThinkingLevel: "high" },
+    settings: { downloadFormat: "vtt", aiThinkingLevel: "high", chatThinkingLevel: "low" },
     providers: {
       ai: [{ apiKey: "" }],
       asr: [{ apiKey: "" }],
@@ -511,13 +511,13 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
   });
   expect(parsed.settings).not.toHaveProperty("defaultSubtitleExportFormat");
   expect(parsed.settings).not.toHaveProperty("onboarded");
-  expect(parsed.settings).not.toHaveProperty("chatThinkingLevel");
   expect(parsed.settings).not.toHaveProperty("asrSiliconFlowPaidConfirmed");
 
   const target = worker();
   await target.settings.importSettings(exported);
   expect(await target.settings.getSettings()).toMatchObject({
     aiThinkingLevel: "high",
+    chatThinkingLevel: "low",
     readerTheme: "dark",
     readerPalette: "editorial",
     readerFontSizeScale: 115,

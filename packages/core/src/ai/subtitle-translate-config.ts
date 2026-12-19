@@ -43,6 +43,7 @@ export interface SubtitleTranslateProviderResolution {
 }
 
 export const INDEX_TRANSLATE_PROVIDER_NAME = "Bilibili Index-Translate";
+export const INDEX_TRANSLATE_LABEL = "Index-Translate（免 Key）";
 export const INDEX_TRANSLATE_BASE_URL = "https://index-translate.bilibili.com/v1";
 export const INDEX_TRANSLATE_HOST = "index-translate.bilibili.com";
 export const INDEX_TRANSLATE_MODEL: IndexTranslateModelId = INDEX_TRANSLATE_DEFAULT_MODEL;

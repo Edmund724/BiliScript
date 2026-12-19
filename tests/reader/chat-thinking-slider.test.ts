@@ -103,7 +103,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "Off",
+        label: "关闭",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "off", effectiveLevel: "off" })
       })
     );
@@ -115,7 +115,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "Low",
+        label: "轻度",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "low", effectiveLevel: "low" })
       })
     );
@@ -138,7 +138,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
     const { thinkingToggle, thinkingRowValue, pickLevel, modelPanel } = makeHarness();
     modelPanel.renderThinkingPicker(
       view({
-        label: "Off",
+        label: "关闭",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "off", effectiveLevel: "off" })
       })
     );
@@ -154,7 +154,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
 
     expect(thumb.style.left).toMatch(/^33\.3333.*%$/);
     expect(fill.style.width).toMatch(/^calc\(33\.3333.*% \+ 12px\)$/);
-    expect(thinkingRowValue.textContent).toBe("Low");
+    expect(thinkingRowValue.textContent).toBe("轻度");
 
     track.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 100, pointerId: 1 }));
     expect(pickLevel).toHaveBeenCalledWith("low");
@@ -170,7 +170,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
     const { thinkingToggle, modelPanel } = makeHarness();
     modelPanel.renderThinkingPicker(
       view({
-        label: "Off",
+        label: "关闭",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "off", effectiveLevel: "off" })
       })
     );
@@ -203,7 +203,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
     const { thinkingToggle, modelPanel } = makeHarness();
     modelPanel.renderThinkingPicker(
       view({
-        label: "Off",
+        label: "关闭",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "off", effectiveLevel: "off" })
       })
     );
@@ -214,7 +214,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "Low",
+        label: "轻度",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "low", effectiveLevel: "low" })
       })
     );
@@ -243,7 +243,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
     const { thinkingToggle, modelPanel } = makeHarness();
     modelPanel.renderThinkingPicker(
       view({
-        label: "Off",
+        label: "关闭",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "off", effectiveLevel: "off" })
       })
     );
@@ -254,7 +254,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "High",
+        label: "高",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "high", effectiveLevel: "high" })
       })
     );
@@ -267,7 +267,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
     const { thinkingToggle, modelPanel } = makeHarness();
     modelPanel.renderThinkingPicker(
       view({
-        label: "Off",
+        label: "关闭",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "off", effectiveLevel: "off" })
       })
     );
@@ -288,7 +288,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "Low",
+        label: "轻度",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "low", effectiveLevel: "low" })
       })
     );

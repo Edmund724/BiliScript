@@ -7,6 +7,7 @@ import type { AiContext, DanmakuDigest, ResolvedAiProvider } from "@biliscript/c
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
+import { OVERVIEW_THINKING_LEVEL, resolveChatThinkingLevel } from "@biliscript/core/settings/thinking-levels";
 import {
   compactDanmakuDigest,
   isReusableDanmakuDigest,
@@ -168,7 +169,7 @@ export async function generate(
         signal,
         sections: task.sections ?? overview.sections,
         forceRefresh: task.forceRefresh === true,
-        thinkingLevel: settings.aiThinkingLevel
+        thinkingLevel: OVERVIEW_THINKING_LEVEL
       }, {
         http: this.http,
         cache,
@@ -191,8 +192,9 @@ export async function generate(
       throw new Error("请输入提问内容后重试。");
     }
     const isGeneral = clip.isVideoContext === false || clipKey === GENERAL_CHAT_CONTEXT_KEY;
-    const explicitThinkingLevel = typeof task.thinkingLevel === "string" ? task.thinkingLevel.trim() : "";
-    const effectiveThinkingLevel = explicitThinkingLevel.length > 0 ? explicitThinkingLevel : settings.aiThinkingLevel;
+    const effectiveThinkingLevel = resolveChatThinkingLevel(
+      settings.aiThinkingLevel, task.thinkingLevel?.trim() || settings.chatThinkingLevel
+    );
     const reportTurnDanmakuDigest = (digest: DanmakuDigest | null | undefined): void => {
       const compact = compactDanmakuDigest(digest);
       if (compact && onDanmakuDigest) {
