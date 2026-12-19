@@ -560,21 +560,6 @@ internal fun MeLibraryLoadingIndicator(
 }
 
 @Composable
-internal fun MeLibraryEmptyCard(
-    message: String,
-    modifier: Modifier = Modifier
-) {
-    val colors = BiliScriptTheme.colors
-    BiliSurfaceCard(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textSecondary
-        )
-    }
-}
-
-@Composable
 internal fun MeLibraryLoadMoreFooter(
     statusLabel: String,
     hasMore: Boolean,

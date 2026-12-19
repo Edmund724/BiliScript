@@ -1498,6 +1498,17 @@ internal enum class BiliStatusTone {
 }
 
 @Composable
+internal fun BiliEmptyStateText(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier.fillMaxWidth(),
+        color = BiliScriptTheme.colors.textFaint,
+        style = BiliScriptTheme.typography.supportingText,
+        textAlign = TextAlign.Center
+    )
+}
+
+@Composable
 internal fun BiliStatusDot(
     label: String,
     tone: BiliStatusTone = BiliStatusTone.NEUTRAL,

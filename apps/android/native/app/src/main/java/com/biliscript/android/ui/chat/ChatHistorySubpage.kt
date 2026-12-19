@@ -32,11 +32,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
+import com.biliscript.android.ui.theme.BiliEmptyStateText
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliSurfaceCard
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
@@ -110,13 +110,10 @@ internal fun ChatHistorySubpage(
             }
         } else if (conversations.isEmpty()) {
             item(key = "history_empty") {
-                BiliSurfaceCard(modifier = Modifier.fillMaxWidth().testTag("reader_history_empty")) {
-                    Text(
-                        text = "当前视频暂无历史对话。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary
-                    )
-                }
+                BiliEmptyStateText(
+                    text = "当前视频暂无历史对话。",
+                    modifier = Modifier.testTag("reader_history_empty")
+                )
             }
         } else {
             items(

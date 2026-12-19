@@ -25,6 +25,7 @@ import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.WatchHistoryCursor
 import com.biliscript.android.model.WatchHistoryItem
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.theme.BiliEmptyStateText
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.fullWidthItem
@@ -289,8 +290,8 @@ internal fun WatchHistoryContent(
                     emptyContent = if (filteredItems.isEmpty() && errorMessage.isNullOrBlank() && !(loading && items.isEmpty())) {
                         {
                             Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)) {
-                                MeLibraryEmptyCard(
-                                    message = if (keyword.isNotBlank()) "未找到匹配的历史记录" else "暂无观看历史",
+                                BiliEmptyStateText(
+                                    text = if (keyword.isNotBlank()) "未找到匹配的历史记录" else "暂无观看历史",
                                     modifier = Modifier.testTag("watch_history_empty")
                                 )
                                 loadMoreFooter?.invoke()

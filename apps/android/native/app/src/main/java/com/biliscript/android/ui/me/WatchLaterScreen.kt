@@ -23,6 +23,7 @@ import com.biliscript.android.auth.BiliAuthManager
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.PersonalLibraryPage
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.theme.BiliEmptyStateText
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.fullWidthItem
@@ -253,8 +254,8 @@ internal fun WatchLaterContent(
                     },
                     emptyContent = if (pageState.items.isEmpty() && !loading && errorMessage.isNullOrBlank()) {
                         {
-                            MeLibraryEmptyCard(
-                                message = if (keyword.isNotBlank()) "未找到匹配视频" else "稍后再看暂无视频",
+                            BiliEmptyStateText(
+                                text = if (keyword.isNotBlank()) "未找到匹配视频" else "稍后再看暂无视频",
                                 modifier = Modifier.testTag("watch_later_empty")
                             )
                         }

@@ -48,6 +48,7 @@ import com.biliscript.android.model.PersonalLibraryPage
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.home.VideoCoverThumbnail
 import com.biliscript.android.ui.theme.BiliScriptRadius
+import com.biliscript.android.ui.theme.BiliEmptyStateText
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
@@ -279,8 +280,8 @@ internal fun FavoritesContent(
                     emptyContent = if (!hasContent && !loading && errorMessage.isNullOrBlank()) {
                         {
                             val target = if (directory) selectedTab.label else "视频"
-                            MeLibraryEmptyCard(
-                                message = if (keyword.isNotBlank()) "未找到匹配的$target" else "暂无$target",
+                            BiliEmptyStateText(
+                                text = if (keyword.isNotBlank()) "未找到匹配的$target" else "暂无$target",
                                 modifier = Modifier.testTag("favorites_empty")
                             )
                         }
