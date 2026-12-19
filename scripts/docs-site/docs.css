@@ -857,6 +857,18 @@ body {
   padding-top: 6px;
 }
 
+.hero-install {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 20px;
+}
+
+.hero-install .text-link {
+  min-height: 44px;
+}
+
 .hero-channels {
   margin: 0;
   display: flex;
@@ -2483,6 +2495,11 @@ body {
   height: 416px;
 }
 
+.shot-figure.shot-figure--android {
+  max-width: 254px;
+  height: auto;
+}
+
 .workflow-media--pair .shot-figure {
   max-width: none;
   height: 316px;
@@ -2500,6 +2517,10 @@ body {
   corner-shape: var(--bs-corner-shape);
   object-fit: cover;
   object-position: top center;
+}
+
+.shot-figure--android img {
+  height: auto;
 }
 
 .shot-figure--generative img {
@@ -2826,6 +2847,13 @@ body {
   border-radius: var(--bs-radius-lg);
   corner-shape: var(--bs-corner-shape);
   border: 1px solid var(--bs-border);
+}
+
+.android-screens {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  justify-items: center;
+  column-gap: 16px;
 }
 
 .markdown-body code {

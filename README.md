@@ -1,26 +1,30 @@
 <div align="center">
   <img src="assets/biliscript-logo.svg" width="72" height="72" alt="BiliScript Logo" />
   <h1>BiliScript · B 站视频文摘</h1>
-  <p>在 B 站与 YouTube 视频页提供字幕精读、AI 概览、多模态对话与实时音画伴看的开源浏览器扩展，另提供 Android 客户端</p>
-  <p><strong>全部功能均可纯免费使用</strong>：字幕精读、双语翻译与联网搜索内置免 Key 开箱即用；AI 总结对话与无字幕语音转写均可接入免费 API 平台，无需任何付费订阅。</p>
+  <p><strong>浏览器扩展</strong> · 在 B 站与 YouTube 视频旁读双语字幕、看章节概览，与 AI 对话或实时伴看。</p>
+  <p><strong>安卓端</strong> · 从 B 站分享视频，把带时间戳的字幕发给常用 AI，也可以在应用内读字幕、看总结、继续追问。</p>
   <p>
     <a href="https://chromewebstore.google.com/detail/phffdhelmfigcncecodfdjhlocbeommh"><img src="https://img.shields.io/badge/Chrome%20%E5%BA%94%E7%94%A8%E5%95%86%E5%BA%97-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-4285F4?logo=googlechrome" alt="Chrome 应用商店立即安装" /></a>
     <a href="https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn"><img src="https://img.shields.io/badge/Edge%20%E5%BA%94%E7%94%A8%E5%B8%82%E5%9C%BA-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-0078D4?logo=microsoftedge" alt="Edge 应用市场立即安装" /></a>
     <a href="https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/"><img src="https://img.shields.io/badge/Firefox%20AMO-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-FF7139?logo=firefox" alt="Firefox AMO 立即安装" /></a>
+    <a href="https://github.com/Edmund724/BiliScript/releases"><img src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%20APK-087F5B?logo=android&logoColor=white" alt="Android 下载 APK" /></a>
     <a href="https://github.com/Edmund724/BiliScript/releases"><img src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%20zip-24292F?logo=github" alt="GitHub Releases 下载 zip" /></a>
   </p>
-  <p>🎬 <a href="https://www.bilibili.com/video/BV1zwWh61E8D">在 B 站观看演示视频</a></p>
-  <img src="assets/demo-overview.png" width="420" alt="BiliScript 概览标签页：AI 生成的章节分段与重点引用" />
+  <p><a href="https://www.bilibili.com/video/BV1zwWh61E8D">观看扩展演示</a> · <a href="docs/android.md">安卓端上手指南与截图</a></p>
+  <img src="assets/demo-overview.png" width="49%" alt="浏览器扩展的章节概览与重点引用" />
+  <a href="docs/android.md"><img src="assets/android/summary.png" width="45%" alt="安卓端的视频总结示例，点击查看完整指南" /></a>
 </div>
 
 ## 核心能力
+
+扩展内置的字幕精读、双语翻译和联网搜索无需 API Key。AI 总结、对话与无字幕语音转写可接入提供免费额度的平台。
 
 - **字幕、双语翻译与播放器增强**：逐句时间戳跳播（支持跳转后自动播放开关）、划词区间复读与 `Alt+L` 当前句复读、自动跟随滚动与回位胶囊、搜索与导出（Markdown / SRT / WebVTT / TXT），支持 B 站与 YouTube 字幕采集、独立原始轨与阅读断句轨、B 站增强播放器字幕面板、增强倍速面板（最高 8x 且跨标签页记忆）与「稍后再看」播放器快捷移除按钮、播放器双语字幕叠层及 Chromium 原生视频画中画双语字幕动态轨道跟随；支持内置免 Key `Index-Translate`、Chrome 浏览器内置本地翻译、硅基流动（默认复用 ASR Key）与自定义 AI 平台流式翻译（含转写语种自动收敛与同语种免自译短路），以及阿里云百炼 / 浏览器内置离线（SenseVoice · 免 Key，仅 Chrome / Edge）/ Groq（需国外网络）/ 腾讯云 ASR / OpenRouter（需国外网络 · 免费模型）/ 硅基流动（按量计费）/ DeepSeek / 必剪（免 Key · 实验性）/ 本地 Whisper 双站无字幕语音转写与边转边看流式预览（转写中即可高亮跟随、跳转、划词解释与搜索）。
 - **章节概览、金句与视频笔记**：支持视频简介时间轴零 Token 章节骨架、AI 概览总开关、自动/按需手动生成与模块筛选（长视频状态卡接力与章节索引固化），可选将评论区与 B 站弹幕纳入总结与时间戳笔记（时间戳悬停可预览纳入总结的弹幕原文），YouTube 公开视频接入 Google Gemini 官方接口时可直接原生看视频生成概览；精选金句支持一键复制或导出高清分享图；内置站点感知视频笔记生成、全 Tab 常驻的笔记草稿抽屉（支持对话中增量整理沉淀）与模板化导出（支持关键帧抽帧 WebP 内嵌与可选 `downloads` 子目录自动落盘），以及命令面板与全量快捷键自定义。
 - **多模态 AI 对话与交互图解**：支持 YouTube 公开视频 Gemini 原生看视频对话（报错可一键改用字幕重试）、长视频多步工具推理与区间逐字稿精读、多视频页并发总结与**批量总结模式**（AI 对话「更多」菜单进入，自动暂停播放并逐集总结，默认跳过已有总结，批量汇总清单支持跨视频原位导航与对话自动定位）、`@` 跨视频引用与记忆检索、`/` 技能指令与自定义模板、上文原气泡编辑重发、对话正文**划词引用追问**、划词悬浮胶囊解释（支持未授权就地一键授权自动重试）、页内截图提问（框选抓帧与标注/文字批注）、粘贴图片、上传本地纯文本附件与多时间点清晰度档位截帧；支持 `/generative_ui` 交互图解、静态 SVG 与三类视频原生交互微件（看点连播单 / 时间戳自测卡 / Anki 抽认卡），以及对话中控制播放器（含 AB 循环复读）、结合 B 站弹幕与评论区问答、检索 B 站稍后再看与收藏夹/合集、受控打开 B 站/YouTube 视频（支持同页无刷新跳播）、关联外链深读、外部 MCP 工具接入与内联审批确认；内置思考强度调节、按轮次折叠思维链、证据溯源时间戳、四家官方原生联网搜索优先（默认开启，免 Key 第三方搜索兜底）及语音朗读。
 - **原生侧边栏、独立阅读窗口、页面适配与配置迁移**：Chrome / Edge 支持**浏览器原生侧边栏模式**（不遮挡视频页右侧推荐、收藏夹与选集列表，可与页内浮层面板双向即时切换并保留在途对话与阅读状态），也支持将文摘面板弹出为**置顶画中画**或**普通窗口**（保留视频跳转与在途流式对话）；覆盖 B 站常规视频页、番剧、课堂、`/list/*` 与 `/medialist/play/*` 播单页、`/festival/*` 活动专题页及 YouTube 视频、Shorts 与直播回放页；内置纯本地 `.json` 配置备份与迁移（默认脱敏分享，可选含密钥迁移与新域名一键授权）。
 - **实时音画伴看（Chrome / Edge）**：接入 MOSS Live 与 Gemini Live，支持语音控制播放器（倍速 / 进度 / 音量）、播放器控制栏入口开关、浮窗播报静音与打断、底部文字提问、视频原声压低与直播间双向音画互动。
-- **Android 客户端**：在手机、平板与折叠屏上阅读字幕、生成视频概览并继续追问；书架与片单按可用宽度排列，窗口尺寸变化时保留阅读进度、对话草稿与设置状态，外接键盘支持常用快捷键；字幕与摘要提示词可复制或转发到指定 AI 应用；在设置中生成 12 位一次性接收码后，用桌面扩展生成加密二维码，扫码即可导入 AI 与语音转写平台配置。
+- **[安卓端](docs/android.md)** · 复制或转发当前分 P 的字幕和摘要提示词，无需在 BiliScript 配置 API Key。也能在手机、平板与折叠屏上阅读字幕，配置 AI 平台后在应用内生成总结和追问。支持从桌面扩展扫码导入平台配置。
 - **Agent 只需安装 `biliscript` Skill** 就能免登录读取 B 站普通投稿的公开字幕。通过 DSH 原生插件、Skill + CLI 或 MCP 连接扩展后，还能读取 B 站和 YouTube 视频的字幕、热评与关键帧、转写音频、检索 B 站片单、打开或跳播视频。详见 [Agent 接入指南](docs/agent-bridge.md)。
 
 | 字幕精读与检索 | 交互式图解与微件 |
@@ -66,13 +70,11 @@
 
 </details>
 
-### 2. 安装 Android 客户端（可选）
+### 2. 安装安卓端
 
-从 [Releases](https://github.com/Edmund724/BiliScript/releases) 下载 `BiliScript-v<version>-Android.apk`，支持 Android 10 及以上、`arm64-v8a` 设备。允许安装未知来源应用后安装，同一签名的后续版本可直接覆盖升级。
+在 Android 10 及以上的 `arm64-v8a` 设备上，从 [Releases](https://github.com/Edmund724/BiliScript/releases) 下载并安装以 `-Android.apk` 结尾的文件。打开 B 站视频，点「分享」并选择 BiliScript。详见[安卓端上手指南与截图](docs/android.md)。
 
-首次打开无需登录即可读取并分享 B 站公开字幕；使用 AI 总结、对话或语音转写时，在设置中添加平台，或从 Android「设置 → 凭据迁移」生成 12 位一次性接收码，在桌面扩展的「设置 → 凭据迁移」中输入接收码、核对指纹并生成加密二维码，再用 Android 扫码逐项确认导入。
-
-### 3. 开箱即用与配置 API Key
+### 3. 浏览器扩展的内置功能与 API Key 配置
 
 - **字幕翻译（免 Key 开箱即用）**：字幕翻译已支持内置免 Key 的 `Index-Translate`（默认 `Index-Translate-35B-A3B`，可在设置中切换 `9B` / `2B`、Chrome 浏览器内置本地翻译、硅基流动翻译或自定义 AI 平台），无需配置任何 API Key 即可直接在视频页使用。
 - **联网搜索（默认开启，原生优先 + 免 Key 兜底）**：对话默认开启联网搜索（可在输入栏左下角「+」工具菜单切换）；使用 OpenAI、Anthropic、Gemini 或 DeepSeek 官方接口时优先走官方原生联网搜索，其余平台自动回退至免 Key 第三方搜索。
@@ -109,6 +111,7 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 
 | 文档 | 内容归属 |
 | :--- | :--- |
+| [安卓端上手指南](docs/android.md) | 安装 APK、转发字幕给 AI、在应用内阅读和追问、从扩展导入配置 |
 | [配置与排障指南](docs/guide.md) | 支持平台清单与 ASR 模型对比，联网搜索、实时伴看配置及常见问题（FAQ） |
 | [Agent 接入指南](docs/agent-bridge.md) | 只用 Skill 免登录读取 B 站公开字幕、免安装用法，以及通过 DSH、Skill + CLI 或 MCP 连接扩展 |
 | [隐私政策](PRIVACY.md) | 扩展权限逐项说明、数据流向与本地存储隔离策略 |

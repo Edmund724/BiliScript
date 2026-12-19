@@ -11,6 +11,7 @@ export const DEMO_VIDEO_URL = "https://www.bilibili.com/video/BV1zwWh61E8D";
 
 export const HOME_REFERENCED_ASSETS = [
   "assets/biliscript-logo.svg",
+  "assets/android/summary.png",
   "assets/demo-overview.png",
   "assets/demo-subtitle.png",
   "assets/demo-ai-chat.png",
@@ -148,8 +149,9 @@ function renderFooter({ page, version, siteUrl }) {
 
   return `<footer class="site-footer">
     <div class="site-footer-inner">
-      <span>BiliScript v${escapeHtml(version)} · 开源浏览器扩展 · MIT License</span>
+      <span>BiliScript v${escapeHtml(version)} · 浏览器扩展与安卓端 · MIT License</span>
       <div class="site-footer-links">
+        <a href="${escapeAttr(siteUrl("docs/android.html"))}">安卓端</a>
         <a href="${escapeAttr(siteUrl("docs/guide.html"))}">配置与排障</a>
         <a href="${escapeAttr(siteUrl("docs/agent-bridge.html"))}">Agent 接入</a>
         <a href="${escapeAttr(siteUrl("privacy.html"))}">隐私政策</a>
@@ -572,23 +574,24 @@ export function renderLandingBody({ siteUrl, basePath }) {
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-intro">
         <h1 id="hero-title" class="hero-title">把长视频读成可追问的知识手稿</h1>
-        <p class="hero-copy">在 B 站与 YouTube 视频页右侧展开文摘面板：免 Key 双语字幕、AI 章节概览、对话内交互图解与本地 Agent 桥接，全部免费可用。</p>
+        <p class="hero-copy">在电脑上，边看 B 站或 YouTube 边读双语字幕、看章节概览。在安卓上，把 B 站字幕发给常用 AI，或在应用内看总结、继续追问。</p>
         <div class="hero-cta-area">
-          <a
-            id="hero-install-cta"
-            class="btn-primary"
-            href="${escapeAttr(CHROME_STORE_URL)}"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-chrome-url="${escapeAttr(CHROME_STORE_URL)}"
-            data-edge-url="${escapeAttr(EDGE_STORE_URL)}"
-            data-firefox-url="${escapeAttr(FIREFOX_AMO_URL)}"
-          >前往 Chrome 应用商店安装</a>
+          <div class="hero-install">
+            <a
+              id="hero-install-cta"
+              class="btn-primary"
+              href="#quickstart"
+              data-chrome-url="${escapeAttr(CHROME_STORE_URL)}"
+              data-edge-url="${escapeAttr(EDGE_STORE_URL)}"
+              data-firefox-url="${escapeAttr(FIREFOX_AMO_URL)}"
+            >安装桌面扩展</a>
+            <a id="hero-android-cta" class="text-link" href="${escapeAttr(siteUrl("docs/android.html"))}">安装安卓端</a>
+          </div>
           <p class="hero-channels">
             <a href="${escapeAttr(CHROME_STORE_URL)}" target="_blank" rel="noopener noreferrer">Chrome</a>
             <a href="${escapeAttr(EDGE_STORE_URL)}" target="_blank" rel="noopener noreferrer">Edge</a>
             <a href="${escapeAttr(FIREFOX_AMO_URL)}" target="_blank" rel="noopener noreferrer">Firefox 桌面端</a>
-            <a href="${escapeAttr(RELEASES_URL)}" target="_blank" rel="noopener noreferrer">离线包下载</a>
+            <a href="${escapeAttr(RELEASES_URL)}" target="_blank" rel="noopener noreferrer">APK 与扩展离线包</a>
             <a href="${escapeAttr(DEMO_VIDEO_URL)}" target="_blank" rel="noopener noreferrer">观看演示视频</a>
           </p>
         </div>
@@ -597,9 +600,23 @@ export function renderLandingBody({ siteUrl, basePath }) {
       ${renderInteractiveWorkbench(img)}
     </section>
 
+    <section id="android" class="workflow-row" aria-labelledby="android-heading">
+      <div class="workflow-copy">
+        <h2 id="android-heading" class="section-title">在安卓上，把 B 站字幕发给常用 AI</h2>
+        <p class="workflow-text">从 B 站分享视频到 BiliScript，选择 AI 应用，就能转发带时间戳的字幕和摘要提示词。复制或转发都无需配置 API Key，回答留在接收应用里。</p>
+        <p class="workflow-text">在 BiliScript 里可以按时间戳对照原文。配置 AI 平台后，还能生成视频总结，接着问感兴趣的细节。</p>
+        <a class="text-link" href="${escapeAttr(siteUrl("docs/android.html"))}">查看安卓端上手指南与截图 ${ICONS.arrowRight}</a>
+      </div>
+      <div class="workflow-media">
+        <button type="button" class="shot-figure shot-figure--android" data-lightbox-src="${escapeAttr(img("android/summary.png"))}" data-lightbox-alt="安卓端的视频总结示例" data-lightbox-caption="安卓端 · 视频总结示例" aria-label="放大安卓端视频总结截图">
+          <img src="${escapeAttr(img("android/summary.png"))}" width="1080" height="2400" alt="安卓端的视频总结示例" loading="lazy" />
+        </button>
+      </div>
+    </section>
+
     <section class="workflow-section" aria-labelledby="features-heading">
       <div class="section-header">
-        <h2 id="features-heading" class="section-title">围绕视频理解的完整工作流</h2>
+        <h2 id="features-heading" class="section-title">浏览器扩展</h2>
         <p class="section-desc">从字幕采集、结构化精读、交互式图解到多模态问答和本地编码 Agent 联动，原生融入 B 站与 YouTube 播放页，支持浏览器原生侧边栏、置顶画中画与蓝雾 / 刊物双主题切换。</p>
       </div>
 
@@ -676,7 +693,7 @@ export function renderLandingBody({ siteUrl, basePath }) {
 
     <section class="quickstart-section" id="quickstart" aria-labelledby="quickstart-heading">
       <div class="section-header">
-        <h2 id="quickstart-heading" class="section-title">三步上手</h2>
+        <h2 id="quickstart-heading" class="section-title">浏览器扩展三步上手</h2>
         <p class="section-desc">所有请求由浏览器直连目标服务商，无后端中转；详细排障与模型对比见 <a href="${escapeAttr(siteUrl("docs/guide.html"))}">配置与排障指南</a>。</p>
       </div>
 
@@ -743,7 +760,7 @@ export function renderLandingBody({ siteUrl, basePath }) {
       </div>
     </section>
 
-    <dialog id="shot-lightbox" class="lightbox-dialog" closedby="any" aria-label="扩展截图预览">
+    <dialog id="shot-lightbox" class="lightbox-dialog" closedby="any" aria-label="截图预览">
       <div class="lightbox-head">
         <span id="lightbox-caption" class="lightbox-caption"></span>
         <button type="button" id="lightbox-close" class="icon-btn" aria-label="关闭预览" autofocus>${ICONS.close}</button>

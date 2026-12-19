@@ -27,7 +27,14 @@ const PAGES = [
     out: "index.html",
     topLabel: "首页",
     navTitle: "概览与快速开始",
-    description: "BiliScript 开源浏览器扩展：在 B 站与 YouTube 视频页提供免 Key 双语字幕、AI 章节概览、多模态对话与本地 Agent 桥接。"
+    description: "BiliScript 提供开源浏览器扩展和安卓客户端。在电脑上精读 B 站与 YouTube 字幕，在安卓上把 B 站字幕分享给 AI，或在应用内看总结、继续追问。"
+  },
+  {
+    src: "docs/android.md",
+    out: "docs/android.html",
+    topLabel: "安卓端",
+    navTitle: "安卓端上手指南",
+    description: "下载并安装 BiliScript 安卓端，从 B 站分享带时间戳的字幕给 AI，或在应用内读字幕、看总结和追问。"
   },
   {
     src: "docs/guide.md",

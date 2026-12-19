@@ -148,25 +148,28 @@ import { attachSegmentedControl } from "@biliscript/reader/ui/segmented-control"
   }
 
   const installCta = document.getElementById("hero-install-cta");
-  if (installCta instanceof HTMLAnchorElement) {
+  const androidCta = document.getElementById("hero-android-cta");
+  if (installCta instanceof HTMLAnchorElement && androidCta instanceof HTMLAnchorElement) {
     const ua = navigator.userAgent || "";
-    const chromeUrl = installCta.getAttribute("data-chrome-url");
-    const edgeUrl = installCta.getAttribute("data-edge-url");
-    const firefoxUrl = installCta.getAttribute("data-firefox-url");
-    if (/\bEdg\//.test(ua) && edgeUrl) {
-      installCta.href = edgeUrl;
-      installCta.textContent = "前往 Edge 应用市场安装";
-    } else if (/\bFirefox\//.test(ua) && firefoxUrl) {
-      installCta.href = firefoxUrl;
-      installCta.textContent = "前往 Firefox 附加组件安装";
-    } else if (/\bChrome\//.test(ua) && chromeUrl) {
-      installCta.href = chromeUrl;
-      installCta.textContent = "前往 Chrome 应用商店安装";
+    if (/\bAndroid\b/i.test(ua) || navigator.userAgentData?.platform === "Android") {
+      androidCta.className = "btn-primary";
+      installCta.className = "text-link";
+      installCta.before(androidCta);
+      const androidSection = document.getElementById("android");
+      if (androidSection) document.querySelector(".workbench-wrap")?.before(androidSection);
     } else {
-      installCta.href = "#quickstart";
-      installCta.removeAttribute("target");
-      installCta.removeAttribute("rel");
-      installCta.textContent = "选择浏览器安装扩展";
+      const store = [
+        [/\bEdg\//, "Edge", installCta.dataset.edgeUrl],
+        [/\bFirefox\//, "Firefox", installCta.dataset.firefoxUrl],
+        [/\bChrome\//, "Chrome", installCta.dataset.chromeUrl]
+      ].find(([pattern]) => pattern.test(ua));
+      if (store) {
+        const [, browser, url] = store;
+        installCta.href = url;
+        installCta.target = "_blank";
+        installCta.rel = "noopener noreferrer";
+        installCta.textContent = `安装 ${browser} 扩展`;
+      }
     }
   }
 
