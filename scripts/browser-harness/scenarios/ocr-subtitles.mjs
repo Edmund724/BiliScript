@@ -337,6 +337,8 @@ async function run(ctx) {
     evidence.lines = lines;
     check("已知短句", lines.some(line=>line.text.includes("想想") && Math.abs(line.from-114.6667)<0.25));
     await screenshot(cdp, path.join(out,"ready.png"));
+    const reviewLine = process.argv.includes("--review");
+    if (reviewLine) await worker.evaluate("chrome.storage.sync.set({ocrEnabled:false})");
     const previous = await cdp.evaluate("performance.timeOrigin");
     await cdp.send("Page.reload", {ignoreCache:true});
     await waitFor("重载且阅读面板恢复", () => cdp.evaluate(`performance.timeOrigin !== ${previous} && !!document.querySelector("#biliscript-reading-view.open")`));
@@ -346,7 +348,7 @@ async function run(ctx) {
     });
     check("重载复用缓存", cached.lines > 0 && !cached.stage && cached.tracks.some(label=>label.includes("画面字幕")) &&
       await cdp.evaluate('document.querySelector("#biliscript-reading-subtitle-select").selectedOptions[0]?.textContent.includes("画面字幕")'));
-    if (process.argv.includes("--review")) {
+    if (reviewLine) {
       const marker = ".biliscript-ocr-uncertain[data-ocr-at='278.3125']";
       const range = await waitFor("已缓存的存疑句", () => cdp.evaluate(`(() => {
         const el = document.querySelector("${marker}");
@@ -364,6 +366,7 @@ async function run(ctx) {
         return s.choices && s;
       });
       check("重扫前保留原轨", review.lines === lines.length && review.preview === 0);
+      check("单句复核保持自动识别关闭", await worker.evaluate('chrome.storage.sync.get("ocrEnabled").then(s=>s.ocrEnabled === false)'));
       await frameChoice(cdp,"review");
       const retry = await waitFor("选区没有对白", async () => {
         const s = await status();
