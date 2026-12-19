@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
-import com.biliscript.android.ui.displayModelName
+import com.biliscript.android.ui.modelLabel
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliMenuIconSize
@@ -152,7 +152,7 @@ private fun providerHost(baseUrl: String): String =
     runCatching { URI(baseUrl).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: baseUrl
 
 internal fun ProviderItem.asrModelLabel(): String? =
-    model?.takeUnless { type == "bcut-asr" || it.isBlank() }?.let(::displayModelName)
+    model?.takeUnless { type == "bcut-asr" || it.isBlank() }?.let { modelLabel(it) }
 
 @Composable
 private fun ProviderListRow(

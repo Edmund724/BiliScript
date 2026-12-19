@@ -32,7 +32,7 @@ private fun invalidateSecondaryOnSettingsChange(
         }
         val nextTarget = changes.optString("readerBilingualTargetLang").trim().lowercase()
         val existingLang = existing.optString("language").trim().lowercase()
-        if (nextTarget.isEmpty() || existingLang.substringBefore("-") != nextTarget.substringBefore("-")) {
+        if (nextTarget.isEmpty() || existingLang != nextTarget) {
             snapshot.remove("secondary")
         }
     }
@@ -80,6 +80,8 @@ internal fun ReaderHost.registerMobileCommands(
         "cancelTransfer" to "无法取消凭据迁移，请退出接收页后重试。",
         "confirmTransfer" to "无法保存凭据，请检查接收码有效期和本机平台配置，重新接收并核对。",
         "getSettings" to "无法读取阅读设置，请重试。",
+        "getSettingsOptions" to "无法读取设置选项，请重新打开设置。",
+        "getTranslationLanguageView" to "无法读取翻译语言，请重新选择字幕轨。",
         "getThinkingView" to "无法读取模型的思考档位，请重新选择模型。",
         "saveSettings" to "无法保存阅读设置，请检查设备存储空间。",
         "listPresets" to "无法读取平台预设，请重新选择类型。",

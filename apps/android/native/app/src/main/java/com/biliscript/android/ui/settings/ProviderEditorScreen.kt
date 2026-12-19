@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -64,6 +65,7 @@ import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderInput
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ProviderTestResult
+import com.biliscript.android.model.SettingsOptions
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.ProviderEditorRoute
 import com.biliscript.android.ui.theme.biliVerticalScroll
@@ -287,7 +289,9 @@ internal fun ProviderEditorScreen(
         loading = false
     }
 
+    val settings by store.settings.collectAsState()
     ProviderEditorScreenContent(
+        options = settings.options,
         family = family,
         loading = loading,
         loadError = loadError,
@@ -399,6 +403,7 @@ internal fun ProviderEditorScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ProviderEditorScreenContent(
+    options: SettingsOptions = SettingsOptions(),
     family: ProviderFamily,
     loading: Boolean,
     loadError: String?,
@@ -821,7 +826,7 @@ internal fun ProviderEditorScreenContent(
                                     )
                                     Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                                     BiliSegmentedControl(
-                                        options = AI_PROTOCOL_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
+                                        options = options.aiProtocols.map { BiliSegmentOption(it.value, it.label) },
                                         selected = draft.protocol,
                                         onSelect = { protocol -> onDraftChange(draft.copy(protocol = protocol)) }
                                     )
@@ -830,7 +835,7 @@ internal fun ProviderEditorScreenContent(
                                     Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                     SettingsPickerRow(
                                         title = "语音转写接口类型",
-                                        options = ASR_TYPE_OPTIONS,
+                                        options = options.asrTypes.map { SettingsOption(it.value, it.label) },
                                         selected = draft.type.ifBlank { "openai-transcriptions" },
                                         onSelect = { nextType ->
                                             onDraftChange(
@@ -880,7 +885,7 @@ internal fun ProviderEditorScreenContent(
                                     )
                                     Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
                                     BiliSegmentedControl(
-                                        options = SEARCH_TYPE_OPTIONS.map { BiliSegmentOption(it.value, it.label) },
+                                        options = options.searchTypes.map { BiliSegmentOption(it.value, it.label) },
                                         selected = draft.type.ifBlank { "tavily" },
                                         onSelect = { nextType -> onDraftChange(draft.copy(type = nextType)) }
                                     )

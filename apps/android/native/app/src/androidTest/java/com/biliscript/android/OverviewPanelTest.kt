@@ -151,7 +151,7 @@ class OverviewPanelTest {
         )
         assertTrue(
             isAiProviderConfigured(
-                listOf(ProviderItem(id = "openai", name = "OpenAI", baseUrl = "https://api.openai.com", model = "gpt-4o", enabled = true, requiresKey = true, hasSavedKey = true)),
+                listOf(ProviderItem(id = "openai", name = "OpenAI", baseUrl = "https://api.openai.com", model = "gpt-4o", enabled = true, requiresKey = true, hasSavedKey = true, chatAvailable = true)),
                 MobileSettings(defaultModel = "openai")
             )
         )

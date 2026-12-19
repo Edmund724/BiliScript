@@ -12,6 +12,7 @@ import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderUiEvent
+import com.biliscript.android.model.TranslationLanguageView
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.model.isAiProviderConfigured
@@ -33,6 +34,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -62,6 +66,7 @@ internal data class ReaderWorkspaceUiState(
     val effectiveSubtitles: List<SubtitleCue> = emptyList(),
     val effectiveSecondary: List<SubtitleCue> = emptyList(),
     val secondaryLang: String? = null,
+    val languageView: TranslationLanguageView? = null,
     val showTranslatedSubtitles: Boolean = false,
     val effectiveOverview: OverviewAnalysisModel? = null,
     val activeTasks: List<ActiveTaskItem> = emptyList(),
@@ -135,6 +140,8 @@ internal class ReaderWorkspaceController(
     private var loadedSubtitles: List<SubtitleCue> = emptyList()
     private var secondarySubtitles: List<SubtitleCue> = emptyList()
     private var secondaryLang: String? = null
+    private var languageView: TranslationLanguageView? = null
+    private var languageInput: Pair<String?, String>? = null
     private var showTranslatedSubtitles = false
 
     private var liveOverview: OverviewAnalysisModel? = null
@@ -206,6 +213,19 @@ internal class ReaderWorkspaceController(
         if (!settingsLoaded) {
             scope.launch {
                 store.refreshSettings()
+            }
+        }
+        scope.launch {
+            state.map { ui ->
+                ui.matchedSnapshot?.clip?.let { it.selectedSubtitleLang to ui.settings.readerBilingualTargetLang }
+            }.distinctUntilChanged().collectLatest { input ->
+                if (input == null) return@collectLatest
+                languageView = store.getTranslationLanguageView(input.first, input.second).getOrElse {
+                    translationError = "无法读取翻译语言，请重新打开视频。"
+                    null
+                }
+                languageInput = input
+                publishState()
             }
         }
         scope.launch {
@@ -382,13 +402,8 @@ internal class ReaderWorkspaceController(
     fun toggleSubtitleTranslation() {
         val current = currentMatchedSnapshot() ?: return
         if (activeTasks.any { it.kind == "translation" } || effectiveSubtitles(current).isEmpty()) return
-        val target = resolveEffectiveTargetLanguage(
-            current.clip.selectedSubtitleLang,
-            settings.readerBilingualTargetLang
-        )
-        if (subtitleLangFamily(secondaryLang ?: current.secondaryLang) == subtitleLangFamily(target) &&
-            effectiveSecondary(current).any { it.content.isNotBlank() }
-        ) {
+        val target = state.value.languageView?.effectiveTarget ?: return
+        if ((secondaryLang ?: current.secondaryLang) == target && effectiveSecondary(current).any { it.content.isNotBlank() }) {
             showTranslatedSubtitles = !showTranslatedSubtitles
             publishState()
             return
@@ -398,16 +413,19 @@ internal class ReaderWorkspaceController(
 
     fun selectTargetLanguage(lang: String) {
         val current = currentMatchedSnapshot() ?: return
-        val clip = current.clip
-        val target = resolveEffectiveTargetLanguage(clip.selectedSubtitleLang, lang)
-        val shouldTranslate = showTranslatedSubtitles
-        val langChanged = subtitleLangFamily(secondaryLang ?: current.secondaryLang) !=
-            subtitleLangFamily(target)
-        val hasSubtitles = effectiveSubtitles(current).isNotEmpty()
+        val view = state.value.languageView ?: return
+        if (view.options.none { it.value == lang }) return
+        val translate = showTranslatedSubtitles && (secondaryLang ?: current.secondaryLang) != lang &&
+            effectiveSubtitles(current).isNotEmpty()
         scope.launch {
-            store.updateSettings(JSONObject().put("readerBilingualTargetLang", lang))
-            if (shouldTranslate && langChanged && hasSubtitles) {
-                startTranslation(target)
+            store.updateSettings(JSONObject().put("readerBilingualTargetLang", lang)).onFailure {
+                translationError = "翻译语言保存失败，请重新选择。"
+                publishState()
+                return@launch
+            }
+            val active = currentMatchedSnapshot() ?: return@launch
+            if (translate && active.clipKey == current.clipKey && active.clip.selectedSubtitleId == current.clip.selectedSubtitleId) {
+                startTranslation(lang)
             }
         }
     }
@@ -1254,6 +1272,9 @@ internal class ReaderWorkspaceController(
             effectiveSubtitles = subtitles,
             effectiveSecondary = secondary,
             secondaryLang = secondaryLang ?: matched?.secondaryLang,
+            languageView = languageView?.takeIf {
+                languageInput == (matched?.clip?.selectedSubtitleLang to settings.readerBilingualTargetLang)
+            },
             showTranslatedSubtitles = showTranslatedSubtitles,
             effectiveOverview = effectiveOverview(matched),
             activeTasks = activeTasks,

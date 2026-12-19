@@ -122,8 +122,6 @@ class DomainAndThemeTest {
         assertEquals(ReaderThemeMode.SYSTEM, defaults.readerTheme)
         assertEquals(ReaderPalette.FLYME, defaults.readerPalette)
         assertEquals(100, defaults.readerFontSizeScale)
-        assertEquals(MobileSettings.DEFAULT_TRANSLATE_PROVIDER_ID, defaults.subtitleTranslateProviderId)
-        assertEquals(MobileSettings.DEFAULT_TRANSLATE_MODEL, defaults.subtitleTranslateModel)
         assertEquals("srt", defaults.defaultSubtitleExportFormat)
         assertEquals(150, defaults.videoCacheMaxMb)
         assertEquals(0, defaults.chatHistoryMaxCount)
@@ -134,8 +132,7 @@ class DomainAndThemeTest {
             .put("readerPalette", "editorial")
             .put("readerFontSizeScale", 200)
             .put("aiThinkingLevel", "high")
-            .put("defaultSubtitleExportFormat", JSONObject.NULL)
-            .put("downloadFormat", "vtt-bilingual")
+            .put("defaultSubtitleExportFormat", "vtt")
             .put("videoCacheMaxMb", 500)
             .put("chatHistoryMaxCount", 50)
 

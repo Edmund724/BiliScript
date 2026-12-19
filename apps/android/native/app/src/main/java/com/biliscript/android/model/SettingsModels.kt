@@ -5,27 +5,37 @@ import kotlinx.serialization.Serializable
 import org.json.JSONArray
 import org.json.JSONObject
 
-private const val SILICONFLOW_TRANSLATE_PROVIDER_ID = "siliconflow-translate"
-
 internal fun isAiProviderConfigured(
     providers: List<ProviderItem>,
     settings: MobileSettings
-): Boolean {
-    val selectedId = settings.defaultModel.trim()
-    if (selectedId.isEmpty()) return false
-    val provider = providers.firstOrNull { item ->
-        item.enabled &&
-            item.id == selectedId &&
-            item.id != SILICONFLOW_TRANSLATE_PROVIDER_ID
-    } ?: return false
-    if (provider.requiresKey && !provider.hasSavedKey) return false
-    val resolvedModel = settings.defaultAiModel.trim().ifBlank {
-        provider.model?.trim().orEmpty().ifBlank {
-            provider.models.firstOrNull()?.trim().orEmpty()
-        }
-    }
-    return resolvedModel.isNotEmpty()
-}
+): Boolean = providers.any { it.id == settings.defaultModel && it.chatAvailable }
+
+@Immutable
+@Serializable
+internal data class Choice(val value: String, val label: String)
+
+@Immutable
+@Serializable
+internal data class SettingsOptions(
+    val targetLanguages: List<Choice> = emptyList(),
+    val asrLanguages: List<Choice> = emptyList(),
+    val subtitleExportFormats: List<Choice> = emptyList(),
+    val aiProtocols: List<Choice> = emptyList(),
+    val asrTypes: List<Choice> = emptyList(),
+    val searchTypes: List<Choice> = emptyList(),
+    val videoCacheMb: List<Int> = emptyList(),
+    val chatHistoryMaxCount: List<Int> = emptyList(),
+    val indexTranslateProviderId: String = "",
+    val indexTranslateLabel: String = "",
+    val indexTranslateDefaultModel: String = ""
+)
+
+@Immutable
+@Serializable
+internal data class TranslationLanguageView(
+    val options: List<Choice>,
+    val effectiveTarget: String
+)
 
 internal enum class ReaderThemeMode(val wireValue: String) {
     SYSTEM("system"),
@@ -87,8 +97,8 @@ internal data class MobileSettings(
     val summaryIncludeDanmaku: Boolean = false,
     val enableCostGuard: Boolean = false,
     // Subtitles & ASR
-    val subtitleTranslateProviderId: String = DEFAULT_TRANSLATE_PROVIDER_ID,
-    val subtitleTranslateModel: String = DEFAULT_TRANSLATE_MODEL,
+    val subtitleTranslateProviderId: String = "",
+    val subtitleTranslateModel: String = "",
     val readerBilingualTargetLang: String = "zh",
     val activeAsrProviderId: String = "",
     val asrLanguage: String = "auto",
@@ -99,7 +109,8 @@ internal data class MobileSettings(
     val allowPaidSearchProviders: Boolean = false,
     val activeSearchProviderId: String = "",
     val videoCacheMaxMb: Int = 150,
-    val chatHistoryMaxCount: Int = 0
+    val chatHistoryMaxCount: Int = 0,
+    val options: SettingsOptions = SettingsOptions()
 ) {
     /**
      * Serializes either all settings fields (when [previous] is null) or only changed fields
@@ -119,7 +130,7 @@ internal data class MobileSettings(
         putIfChanged("defaultModel", defaultModel, previous?.defaultModel)
         putIfChanged("defaultAiModel", defaultAiModel, previous?.defaultAiModel)
         putIfChanged("aiThinkingLevel", aiThinkingLevel, previous?.aiThinkingLevel)
-        chatThinkingLevel?.let { putIfChanged("chatThinkingLevel", it, previous?.chatThinkingLevel) }
+        putIfChanged("chatThinkingLevel", chatThinkingLevel, previous?.chatThinkingLevel) { it ?: JSONObject.NULL }
         putIfChanged("autoGenerateOverview", autoGenerateOverview, previous?.autoGenerateOverview)
         putIfChanged("summaryIncludeComments", summaryIncludeComments, previous?.summaryIncludeComments)
         putIfChanged("summaryIncludeDanmaku", summaryIncludeDanmaku, previous?.summaryIncludeDanmaku)
@@ -146,23 +157,14 @@ internal data class MobileSettings(
             val key = keys.next()
             merged.put(key, patch.get(key))
         }
-        return fromJson(merged)
+        return fromJson(merged, options)
     }
 
     companion object {
-        const val DEFAULT_TRANSLATE_PROVIDER_ID = "bilibili-index-translate"
-        const val DEFAULT_TRANSLATE_MODEL = "Index-Translate-35B-A3B"
-
-        private val VALID_CACHE_MB = setOf(50, 150, 300, 500, 1024)
-        private val VALID_CHAT_HISTORY_MAX = setOf(0, 20, 50, 100, 200)
-        private val VALID_THINKING_LEVELS = setOf("default", "off", "minimal", "low", "medium", "high", "xhigh", "max")
-        private val VALID_ASR_LANG = setOf("auto", "zh", "en")
-
-        fun fromJson(json: JSONObject): MobileSettings {
+        fun fromJson(json: JSONObject, options: SettingsOptions = SettingsOptions()): MobileSettings {
             val defaults = MobileSettings()
-            val rawFormat = json.optNullableString("defaultSubtitleExportFormat")
-                ?: json.optNullableString("downloadFormat")
             return MobileSettings(
+                options = options,
                 onboarded = json.optBooleanOrDefault("onboarded", defaults.onboarded),
                 readerTheme = ReaderThemeMode.fromWire(json.optNullableString("readerTheme")),
                 readerPalette = ReaderPalette.fromWire(json.optNullableString("readerPalette")),
@@ -171,9 +173,8 @@ internal data class MobileSettings(
                 defaultModel = json.optStringOrDefault("defaultModel", defaults.defaultModel),
                 defaultAiModel = json.optStringOrDefault("defaultAiModel", defaults.defaultAiModel),
                 aiThinkingLevel = json.optNullableString("aiThinkingLevel")
-                    ?.takeIf { it in VALID_THINKING_LEVELS }
                     ?: defaults.aiThinkingLevel,
-                chatThinkingLevel = json.optNullableString("chatThinkingLevel")?.takeIf { it in VALID_THINKING_LEVELS },
+                chatThinkingLevel = json.optNullableString("chatThinkingLevel"),
                 autoGenerateOverview = json.optBooleanOrDefault("autoGenerateOverview", defaults.autoGenerateOverview),
                 summaryIncludeComments = json.optBooleanOrDefault("summaryIncludeComments", defaults.summaryIncludeComments),
                 summaryIncludeDanmaku = json.optBooleanOrDefault("summaryIncludeDanmaku", defaults.summaryIncludeDanmaku),
@@ -192,13 +193,12 @@ internal data class MobileSettings(
                 ).ifBlank { defaults.readerBilingualTargetLang },
                 activeAsrProviderId = json.optStringOrDefault("activeAsrProviderId", defaults.activeAsrProviderId),
                 asrLanguage = json.optNullableString("asrLanguage")
-                    ?.takeIf { it in VALID_ASR_LANG }
                     ?: defaults.asrLanguage,
                 asrSiliconFlowPaidConfirmed = json.optBooleanOrDefault(
                     "asrSiliconFlowPaidConfirmed",
                     defaults.asrSiliconFlowPaidConfirmed
                 ),
-                defaultSubtitleExportFormat = normalizeExportFormat(rawFormat),
+                defaultSubtitleExportFormat = json.optStringOrDefault("defaultSubtitleExportFormat", defaults.defaultSubtitleExportFormat),
                 webSearchEnabled = json.optBooleanOrDefault("webSearchEnabled", defaults.webSearchEnabled),
                 allowPaidSearchProviders = json.optBooleanOrDefault(
                     "allowPaidSearchProviders",
@@ -208,19 +208,9 @@ internal data class MobileSettings(
                     "activeSearchProviderId",
                     defaults.activeSearchProviderId
                 ),
-                videoCacheMaxMb = json.optIntOrDefault("videoCacheMaxMb", defaults.videoCacheMaxMb)
-                    .takeIf { it in VALID_CACHE_MB }
-                    ?: defaults.videoCacheMaxMb,
+                videoCacheMaxMb = json.optIntOrDefault("videoCacheMaxMb", defaults.videoCacheMaxMb),
                 chatHistoryMaxCount = json.optIntOrDefault("chatHistoryMaxCount", defaults.chatHistoryMaxCount)
-                    .takeIf { it in VALID_CHAT_HISTORY_MAX }
-                    ?: defaults.chatHistoryMaxCount
             )
-        }
-
-        private fun normalizeExportFormat(value: String?): String = when {
-            value == "vtt" || value?.startsWith("vtt") == true -> "vtt"
-            value == "txt" || value?.startsWith("txt") == true -> "txt"
-            else -> "srt"
         }
     }
 }
@@ -230,7 +220,8 @@ internal data class MobileSettings(
 internal data class ThinkingView(
     val label: String,
     val entries: List<ThinkingEntry>,
-    val hint: String?
+    val hint: String?,
+    val inheritsGlobal: Boolean = false
 )
 
 @Immutable
@@ -259,7 +250,11 @@ internal data class ProviderItem(
     val language: String? = null,
     val tencentAppId: String? = null,
     val voiceId: String? = null,
-    val apiKeyUrl: String? = null
+    val apiKeyUrl: String? = null,
+    val chatAvailable: Boolean = false,
+    val defaultAvailable: Boolean = false,
+    val translationAvailable: Boolean = false,
+    val modelLabels: Map<String, String> = emptyMap()
 ) {
     fun toInput(apiKey: String? = null): ProviderInput = ProviderInput(
         id = id,
@@ -306,7 +301,13 @@ internal data class ProviderItem(
                 language = json.optNullableString("language"),
                 tencentAppId = json.optNullableString("tencentAppId"),
                 voiceId = json.optNullableString("voiceId"),
-                apiKeyUrl = json.optNullableString("apiKeyUrl")
+                apiKeyUrl = json.optNullableString("apiKeyUrl"),
+                chatAvailable = json.optBoolean("chatAvailable"),
+                defaultAvailable = json.optBoolean("defaultAvailable"),
+                translationAvailable = json.optBoolean("translationAvailable"),
+                modelLabels = json.optJSONObject("modelLabels")?.let { labels ->
+                    labels.keys().asSequence().associateWith { labels.getString(it) }
+                }.orEmpty()
             )
         }
 
