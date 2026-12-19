@@ -227,6 +227,30 @@ class ThreeTabUnifiedChatAndShareTest {
                 "Drawer positions: $closed, $first, $second",
                 closed.right < first && first < second && second < closed.right + drawerWidth
             )
+            val bounds = chat.getUnclippedBoundsInRoot()
+            assertEquals((bounds.right - bounds.left).value * 0.15f, (second - first).value, 1f)
+            drawer.assertIsNotDisplayed()
+
+            composeRule.mainClock.autoAdvance = false
+            chat.performTouchInput {
+                swipeRight(startX = centerX, endX = width * 0.78f, durationMillis = 100)
+            }
+            composeRule.mainClock.advanceTimeBy(64)
+            val moving = drawer.getUnclippedBoundsInRoot().right
+            assertTrue("Drawer at release: $moving", moving > second && moving < closed.right + drawerWidth)
+            chat.performTouchInput { down(center) }
+            composeRule.mainClock.advanceTimeBy(64)
+            val held = drawer.getUnclippedBoundsInRoot().right
+            assertEquals(moving.value, held.value, 1f)
+            chat.performTouchInput { moveBy(Offset(-width * 0.2f, 0f)) }
+            composeRule.mainClock.advanceTimeByFrame()
+            val reversed = drawer.getUnclippedBoundsInRoot().right
+            assertTrue("Drawer after reversing: $held -> $reversed", reversed < held)
+            chat.performTouchInput {
+                moveBy(Offset(-width * 0.2f, 0f))
+                up()
+            }
+            composeRule.mainClock.autoAdvance = true
             drawer.assertIsNotDisplayed()
 
             chat.performTouchInput {

@@ -5,9 +5,16 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateTo
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -29,24 +37,23 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,11 +68,19 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
@@ -91,6 +106,8 @@ import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 internal fun UnifiedChatTab(
@@ -103,44 +120,32 @@ internal fun UnifiedChatTab(
 ) {
     val colors = BiliScriptTheme.colors
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
-    val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val uiState by controller.state.collectAsState()
     val providers by store.aiProviders.collectAsState()
     val workspace by controller.videoWorkspace.collectAsState()
     val session = workspace?.state?.collectAsState()?.value?.session
 
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    var drawerOpen by rememberSaveable { mutableStateOf(false) }
+    val reducedMotion = rememberBiliReducedMotionEnabled()
     val blurBackground = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         !colors.isEditorial &&
         !rememberBiliHighContrastEnabled() &&
         !rememberBiliReducedTransparencyEnabled() &&
-        !rememberBiliReducedMotionEnabled()
-    var drawerWidthPx by remember { mutableIntStateOf(0) }
+        !reducedMotion
     var wasDrawerOpen by remember { mutableStateOf(false) }
     val latestSearchQuery by rememberUpdatedState(uiState.conversationSearchQuery)
 
-    LaunchedEffect(drawerState.currentValue) {
-        when (drawerState.currentValue) {
-            DrawerValue.Open -> {
-                wasDrawerOpen = true
-                keyboard?.hide()
-                controller.refreshAllConversations()
-            }
-            DrawerValue.Closed -> {
-                if (wasDrawerOpen) {
-                    wasDrawerOpen = false
-                    keyboard?.hide()
-                    if (latestSearchQuery.isNotEmpty()) {
-                        controller.updateConversationSearchQuery("")
-                    }
-                }
-            }
+    LaunchedEffect(drawerOpen) {
+        if (drawerOpen) {
+            wasDrawerOpen = true
+            keyboard?.hide()
+            controller.refreshAllConversations()
+        } else if (wasDrawerOpen) {
+            wasDrawerOpen = false
+            keyboard?.hide()
+            if (latestSearchQuery.isNotEmpty()) controller.updateConversationSearchQuery("")
         }
-    }
-
-    BackHandler(enabled = drawerState.isOpen) {
-        scope.launch { drawerState.close() }
     }
 
     val filteredConversations = remember(uiState.allConversations, uiState.conversationSearchQuery) {
@@ -156,11 +161,13 @@ internal fun UnifiedChatTab(
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        scrimColor = if (blurBackground) colors.scrim.copy(alpha = colors.scrim.alpha * 0.45f) else colors.scrim,
+    ChatHistoryDrawer(
+        open = drawerOpen,
+        onSettled = { drawerOpen = it },
+        reducedMotion = reducedMotion,
+        blurBackground = blurBackground,
         modifier = modifier,
-        drawerContent = {
+        drawerContent = { close ->
             ModalDrawerSheet(
                 drawerContainerColor = if (blurBackground) colors.canvas.copy(alpha = 0.76f) else colors.canvas,
                 drawerContentColor = colors.textPrimary,
@@ -174,7 +181,6 @@ internal fun UnifiedChatTab(
                     .fillMaxHeight()
                     .fillMaxWidth(0.84f)
                     .widthIn(max = 360.dp)
-                    .onSizeChanged { drawerWidthPx = it.width }
                     .testTag("unified_chat_history_drawer")
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -293,7 +299,7 @@ internal fun UnifiedChatTab(
                                     selected = isSelected,
                                     onSelect = {
                                         keyboard?.hide()
-                                        scope.launch { drawerState.close() }
+                                        close()
                                         controller.openConversation(item)
                                     },
                                     onDelete = { controller.deleteConversation(item) }
@@ -304,26 +310,16 @@ internal fun UnifiedChatTab(
                 }
             }
         }
-    ) {
-        val backdrop = if (blurBackground) {
-            Modifier.graphicsLayer {
-                val offset = drawerState.currentOffset
-                val progress = if (drawerWidthPx > 0 && offset.isFinite()) {
-                    (1f + offset / drawerWidthPx).coerceIn(0f, 1f)
-                } else 0f
-                val radius = 14.dp.toPx() * progress
-                renderEffect = if (radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
-            }
-        } else Modifier
+    ) { open ->
         Surface(
-            modifier = backdrop
+            modifier = Modifier
                 .fillMaxSize()
                 .testTag("unified_chat_screen"),
             color = colors.canvas
         ) {
             val openHistory: () -> Unit = {
                 keyboard?.hide()
-                scope.launch { drawerState.open() }
+                open()
             }
             if (session != null) {
                 ReaderWorkspaceScreen(
@@ -395,6 +391,109 @@ internal fun UnifiedChatTab(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ChatHistoryDrawer(
+    open: Boolean,
+    onSettled: (Boolean) -> Unit,
+    reducedMotion: Boolean,
+    blurBackground: Boolean,
+    modifier: Modifier,
+    drawerContent: @Composable (close: () -> Unit) -> Unit,
+    content: @Composable (open: () -> Unit) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val colors = BiliScriptTheme.colors
+    val scrim = if (blurBackground) colors.scrim.copy(alpha = colors.scrim.alpha * 0.45f) else colors.scrim
+    val flingThreshold = with(LocalDensity.current) { 400.dp.toPx() }
+    var widthPx by remember { mutableIntStateOf(0) }
+    var progress by remember { mutableFloatStateOf(if (open) 1f else 0f) }
+    var settling by remember { mutableStateOf(false) }
+    val dragState = rememberDraggableState { delta ->
+        progress = (progress + delta / widthPx).coerceIn(0f, 1f)
+    }
+
+    fun settle(expand: Boolean, velocity: Float) {
+        scope.launch {
+            // 和拖动共用互斥锁，按下时由手势接管当前帧的位置。
+            dragState.drag {
+                val target = if (expand) 1f else 0f
+                if (!reducedMotion && progress != target && widthPx > 0) {
+                    settling = true
+                    try {
+                        AnimationState(progress, velocity / widthPx).animateTo(
+                            targetValue = target,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = 500f,
+                                visibilityThreshold = 0.5f / widthPx
+                            )
+                        ) {
+                            progress = value.coerceIn(0f, 1f)
+                            if (progress == target) cancelAnimation()
+                        }
+                    } finally {
+                        settling = false
+                    }
+                }
+                progress = target
+                onSettled(expand)
+            }
+        }
+    }
+
+    val close = { settle(false, 0f) }
+    BackHandler(enabled = open, onBack = close)
+    Box(
+        modifier.fillMaxSize().draggable(
+            state = dragState,
+            orientation = Orientation.Horizontal,
+            enabled = widthPx > 0,
+            reverseDirection = LocalLayoutDirection.current == LayoutDirection.Rtl,
+            startDragImmediately = settling,
+            onDragStopped = { velocity ->
+                val expand = if (abs(velocity) >= flingThreshold) velocity > 0f else progress >= 0.5f
+                settle(expand, velocity)
+            }
+        )
+    ) {
+        val backdrop = if (blurBackground) {
+            Modifier.graphicsLayer {
+                val radius = 14.dp.toPx() * progress
+                renderEffect = if (radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
+            }
+        } else Modifier
+        Box(backdrop.semantics { if (open) hideFromAccessibility() }) {
+            content { settle(true, 0f) }
+        }
+        val dismissScrim = if (open) {
+            Modifier.clickable(
+                interactionSource = null,
+                indication = null,
+                onClickLabel = "关闭全部对话",
+                onClick = close
+            )
+        } else Modifier
+        Canvas(Modifier.matchParentSize().then(dismissScrim)) {
+            drawRect(scrim, alpha = progress)
+        }
+        Box(
+            Modifier
+                .onSizeChanged { widthPx = it.width }
+                .offset { IntOffset(((progress - 1f) * widthPx).roundToInt(), 0) }
+                .semantics {
+                    if (open) {
+                        paneTitle = "全部对话"
+                        dismiss { close(); true }
+                    } else {
+                        hideFromAccessibility()
+                    }
+                }
+        ) {
+            drawerContent(close)
         }
     }
 }
