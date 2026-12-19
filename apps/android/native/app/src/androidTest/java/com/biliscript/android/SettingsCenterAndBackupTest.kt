@@ -26,6 +26,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -401,9 +402,12 @@ class SettingsCenterAndBackupTest {
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodesWithTag("provider_row_ai_demo").fetchSemanticsNodes().isNotEmpty()
             }
+            composeRule.onNodeWithTag("provider_switch_ai_demo").assertIsOn()
+            composeRule.onNodeWithText("已启用", substring = true).assertDoesNotExist()
             val picker = composeRule.onNodeWithTag("settings_default_model_picker")
             picker.performScrollTo().performClick()
-            composeRule.onNodeWithText(displayLabel).performClick()
+            composeRule.onNodeWithText("DeepSeek-V3.2-Speciale")
+                .assertTextEquals("Demo", "DeepSeek-V3.2-Speciale").performClick()
             composeRule.waitUntil(5_000) { store.settings.value.defaultAiModel == model }
             picker.performScrollTo()
             val title = composeRule.onNodeWithText("默认对话模型", useUnmergedTree = true)

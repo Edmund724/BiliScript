@@ -1,0 +1,60 @@
+package com.biliscript.android.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.biliscript.android.R
+import com.biliscript.android.ui.theme.BiliScriptRadius
+import com.biliscript.android.ui.theme.BiliScriptTheme
+
+internal val ProviderLogoSize = 36.dp
+private val ProviderMarkSize = 24.dp
+
+@Composable
+internal fun ProviderLogo(presetId: String, compact: Boolean = false) {
+    val logo = when (presetId) {
+        "modelscope" -> R.drawable.provider_modelscope
+        "sensenova" -> R.drawable.provider_sensenova
+        "amd" -> R.drawable.provider_amdradeoncloud
+        "deepseek", "deepseek-asr" -> R.drawable.provider_deepseek
+        "opencodego" -> R.drawable.provider_opencode
+        "gemini" -> R.drawable.provider_gemini
+        "moonshot" -> R.drawable.provider_kimi
+        "zhipu" -> R.drawable.provider_zhipu
+        "qwen" -> R.drawable.provider_qwen
+        "stepfun" -> R.drawable.provider_stepfun
+        "mimo" -> R.drawable.provider_xiaomimimo
+        "minimax" -> R.drawable.provider_minimax
+        "openrouter", "openrouter-asr" -> R.drawable.provider_openrouter
+        "openai" -> R.drawable.provider_openai
+        "anthropic" -> R.drawable.provider_anthropic
+        SILICONFLOW_TRANSLATE_PROVIDER_ID, "siliconflow-sensevoice" -> R.drawable.provider_siliconcloud
+        INDEX_TRANSLATE_PROVIDER_ID -> R.drawable.provider_bilibiliindex
+        "bailian-paraformer" -> R.drawable.provider_bailian
+        "tencent-asr" -> R.drawable.provider_tencentcloud
+        "groq-whisper" -> R.drawable.provider_groq
+        "bcut-asr" -> R.drawable.provider_bilibili
+        else -> null
+    }
+    val colors = BiliScriptTheme.colors
+    val modifier = if (compact) {
+        Modifier.size(20.dp)
+    } else {
+        Modifier.size(ProviderLogoSize)
+            .background(colors.surface2, RoundedCornerShape(BiliScriptRadius.sm))
+            .padding((ProviderLogoSize - ProviderMarkSize) / 2)
+    }
+    if (logo == null) {
+        Icon(Icons.Outlined.Language, contentDescription = null, modifier = modifier, tint = colors.textSecondary)
+    } else {
+        Icon(painterResource(logo), contentDescription = null, modifier = modifier, tint = colors.textPrimary)
+    }
+}

@@ -2,12 +2,11 @@ package com.biliscript.android.ui.settings
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +17,9 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,24 +34,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderItem
+import com.biliscript.android.ui.displayModelName
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliMenuIconSize
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
-import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.BiliSecondaryButton
-import com.biliscript.android.ui.theme.BiliStatusDot
-import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.BiliSwitch
 import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.cardRadius
-import com.biliscript.android.ui.theme.codeTextStyle
 import java.net.URI
 
 internal const val PRESET_ROUTE_PREFIX: String = "preset:"
@@ -107,11 +108,7 @@ internal fun ProviderListSection(
         } else {
             providers.forEachIndexed { index, item ->
                 if (index > 0) {
-                    HorizontalDivider(
-                        color = colors.border,
-                        thickness = 1.dp,
-                        modifier = Modifier.padding(horizontal = BiliScriptSpacing.group)
-                    )
+                    SettingsRowDivider(startIndent = BiliScriptSpacing.group + ProviderLogoSize + BiliScriptSpacing.item)
                 }
                 ProviderListRow(
                     family = family,
@@ -154,6 +151,9 @@ internal fun ProviderListSection(
 private fun providerHost(baseUrl: String): String =
     runCatching { URI(baseUrl).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: baseUrl
 
+internal fun ProviderItem.asrModelLabel(): String? =
+    model?.takeUnless { type == "bcut-asr" || it.isBlank() }?.let(::displayModelName)
+
 @Composable
 private fun ProviderListRow(
     family: ProviderFamily,
@@ -163,115 +163,105 @@ private fun ProviderListRow(
     onRequestDelete: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    val hostText = remember(item.baseUrl) { providerHost(item.baseUrl) }
-    val (statusLabel, statusTone) = remember(item.enabled, item.requiresKey, item.hasSavedKey, item.type) {
-        when {
-            !item.enabled -> "已停用" to BiliStatusTone.NEUTRAL
-            item.type == "deepseek-asr" -> if (item.hasSavedKey) {
-                "已启用 · 复用 DeepSeek 密钥" to BiliStatusTone.SUCCESS
-            } else {
-                "已启用 · 需先配置 DeepSeek AI 密钥" to BiliStatusTone.WARN
-            }
-            !item.requiresKey -> "已启用 · 免密钥" to BiliStatusTone.SUCCESS
-            item.hasSavedKey -> "已启用 · 已保存密钥" to BiliStatusTone.SUCCESS
-            else -> "已启用 · 未配置密钥" to BiliStatusTone.WARN
-        }
+    val name = item.name.ifBlank { item.id }
+    val host = remember(item.baseUrl) { providerHost(item.baseUrl) }
+    val keyStatus = when {
+        !item.enabled -> null
+        item.type == "deepseek-asr" -> if (item.hasSavedKey) "复用 DeepSeek 密钥" else "请先配置 DeepSeek AI 密钥"
+        !item.requiresKey -> "免密钥"
+        item.hasSavedKey -> "已保存密钥"
+        else -> "未配置密钥"
     }
+    val modelInfo = when (family) {
+        ProviderFamily.AI -> if (item.models.isEmpty()) "未添加模型" else "${item.models.size} 个模型"
+        ProviderFamily.ASR -> item.asrModelLabel()
+        ProviderFamily.SEARCH -> null
+    }
+    val summary = listOfNotNull(keyStatus, modelInfo).joinToString(" · ")
+    val missingKey = item.enabled && !item.hasSavedKey && (item.requiresKey || item.type == "deepseek-asr")
+    var showActions by remember(item.id) { mutableStateOf(false) }
 
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("provider_row_${family.wireValue}_${item.id}")
-            .clickable(role = Role.Button, onClick = onEdit)
-            .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+            .clickable(role = Role.Button, onClickLabel = "编辑 $name", onClick = onEdit)
+            .heightIn(min = if (summary.isEmpty()) 72.dp else 88.dp)
+            .padding(
+                start = BiliScriptSpacing.group,
+                end = BiliScriptSpacing.detail,
+                top = BiliScriptSpacing.item,
+                bottom = BiliScriptSpacing.item
+            ),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+        ProviderLogo(item.presetId)
+        Column(
+            modifier = Modifier.weight(1f).padding(horizontal = BiliScriptSpacing.item),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = name,
+                style = BiliScriptTheme.typography.emphasizedBody,
+                color = colors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (host.isNotBlank()) {
                 Text(
-                    text = item.name.ifBlank { item.id },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary,
+                    text = host,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (hostText.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(BiliScriptSpacing.detail))
-                    Text(
-                        text = hostText,
-                        style = codeTextStyle(MaterialTheme.typography.bodySmall),
-                        color = colors.textFaint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
-            BiliSwitch(
-                checked = item.enabled,
-                onCheckedChange = onToggleEnabled,
-                modifier = Modifier.testTag("provider_switch_${family.wireValue}_${item.id}")
-            )
+            if (summary.isNotEmpty()) {
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (missingKey) colors.warn else colors.textSecondary
+                )
+            }
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+        BiliSwitch(
+            checked = item.enabled,
+            onCheckedChange = onToggleEnabled,
+            modifier = Modifier
+                .testTag("provider_switch_${family.wireValue}_${item.id}")
+                .semantics { contentDescription = name }
+        )
+        Box {
+            BiliTouchIconButton(
+                onClick = { showActions = true },
+                contentDescription = "$name 的更多操作",
+                tint = colors.textSecondary
             ) {
-                BiliStatusDot(label = statusLabel, tone = statusTone)
-                val metaSummary = when (family) {
-                    ProviderFamily.AI -> if (item.models.isNotEmpty()) {
-                        "${item.models.size} 个模型"
-                    } else {
-                        "未添加模型"
-                    }
-                    ProviderFamily.ASR -> if (item.type == "bcut-asr") "" else item.model.orEmpty()
-                    ProviderFamily.SEARCH -> ""
-                }
-                if (metaSummary.isNotBlank()) {
-                    Text(
-                        text = metaSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Icon(Icons.Outlined.MoreVert, contentDescription = null)
             }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BiliTouchIconButton(
-                    onClick = onEdit,
-                    contentDescription = "编辑 ${item.name.ifBlank { item.id }}",
-                    tint = colors.textSecondary,
+            DropdownMenu(
+                expanded = showActions,
+                onDismissRequest = { showActions = false },
+                containerColor = colors.elevated
+            ) {
+                DropdownMenuItem(
+                    text = { Text("编辑", color = colors.textPrimary) },
+                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null, tint = colors.textSecondary) },
+                    onClick = {
+                        showActions = false
+                        onEdit()
+                    },
                     modifier = Modifier.testTag("provider_edit_${family.wireValue}_${item.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                BiliTouchIconButton(
-                    onClick = onRequestDelete,
-                    contentDescription = "删除 ${item.name.ifBlank { item.id }}",
-                    tint = colors.danger,
+                )
+                DropdownMenuItem(
+                    text = { Text("删除", color = colors.danger) },
+                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.danger) },
+                    onClick = {
+                        showActions = false
+                        onRequestDelete()
+                    },
                     modifier = Modifier.testTag("provider_delete_${family.wireValue}_${item.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                )
             }
         }
     }
@@ -365,12 +355,13 @@ private fun PresetRowItem(preset: ProviderItem, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = BiliScriptTouchMin)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = BiliScriptSpacing.xl, vertical = BiliScriptSpacing.related),
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+            .heightIn(min = 72.dp)
+            .padding(horizontal = BiliScriptSpacing.xl, vertical = BiliScriptSpacing.item),
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        ProviderLogo(preset.presetId)
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)

@@ -107,8 +107,9 @@ internal fun AiProvidersSettingsPanel(
                     add(
                         SettingsOption(
                             value = "${provider.id}::$modelId",
-                            label = "$displayName·${displayModelName(modelId)}",
-                            description = provider.id
+                            label = displayName,
+                            description = displayModelName(modelId),
+                            leadingIcon = { ProviderLogo(provider.presetId) }
                         )
                     )
                 }
@@ -230,7 +231,8 @@ internal fun VoiceSearchSettingsPanel(
                     SettingsOption(
                         value = provider.id,
                         label = provider.name.ifBlank { provider.id },
-                        description = provider.model?.takeIf { it.isNotBlank() } ?: provider.type
+                        description = provider.asrModelLabel(),
+                        leadingIcon = { ProviderLogo(provider.presetId) }
                     )
                 )
             }
@@ -303,6 +305,8 @@ internal fun VoiceSearchSettingsPanel(
                             title = "默认语音转写平台",
                             options = asrProviderOptions,
                             selected = settings.activeAsrProviderId,
+                            valueBelowTitle = asrProviderOptions.firstOrNull { it.value == settings.activeAsrProviderId }
+                                ?.label ?: "请重新选择平台",
                             onSelect = { providerId ->
                                 onUpdateSettings(JSONObject().put("activeAsrProviderId", providerId))
                             },
@@ -605,7 +609,8 @@ internal fun SubtitleSettingsPanel(
                 SettingsOption(
                     value = INDEX_TRANSLATE_PROVIDER_ID,
                     label = "Index-Translate（免 Key）",
-                    description = INDEX_TRANSLATE_DEFAULT_MODEL
+                    description = INDEX_TRANSLATE_DEFAULT_MODEL,
+                    leadingIcon = { ProviderLogo(INDEX_TRANSLATE_PROVIDER_ID) }
                 )
             )
             enabledTranslateAiProviders.forEach { provider ->
@@ -613,17 +618,18 @@ internal fun SubtitleSettingsPanel(
                     SettingsOption(
                         value = provider.id,
                         label = provider.name.ifBlank { provider.id },
-                        description = provider.models.firstOrNull()?.let(::displayModelName)
+                        description = provider.models.firstOrNull()?.let(::displayModelName),
+                        leadingIcon = { ProviderLogo(provider.presetId) }
                     )
                 )
             }
         }
     }
+    val translateProviderId = settings.subtitleTranslateProviderId.ifBlank { INDEX_TRANSLATE_PROVIDER_ID }
     val selectedTranslateProvider = remember(settings.subtitleTranslateProviderId, enabledTranslateAiProviders) {
         enabledTranslateAiProviders.firstOrNull { it.id == settings.subtitleTranslateProviderId }
     }
-    val isBuiltinTranslate = settings.subtitleTranslateProviderId.isBlank() ||
-        settings.subtitleTranslateProviderId == INDEX_TRANSLATE_PROVIDER_ID
+    val isBuiltinTranslate = translateProviderId == INDEX_TRANSLATE_PROVIDER_ID
 
     Column(
         modifier = modifier
@@ -641,7 +647,9 @@ internal fun SubtitleSettingsPanel(
             SettingsPickerRow(
                 title = "字幕翻译平台",
                 options = translateProviderOptions,
-                selected = settings.subtitleTranslateProviderId.ifBlank { INDEX_TRANSLATE_PROVIDER_ID },
+                selected = translateProviderId,
+                valueBelowTitle = translateProviderOptions.firstOrNull { it.value == translateProviderId }
+                    ?.label ?: "请重新选择平台",
                 onSelect = { providerId ->
                     scope.launch {
                         if (providerId == INDEX_TRANSLATE_PROVIDER_ID) {

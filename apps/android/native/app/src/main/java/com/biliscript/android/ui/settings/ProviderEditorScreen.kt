@@ -597,18 +597,21 @@ internal fun ProviderEditorScreenContent(
                                                 .clip(shape)
                                                 .clickable(role = Role.Button) { onSelectPresetForCreate(preset) }
                                         ) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                                                 modifier = Modifier.padding(
                                                     horizontal = BiliScriptSpacing.item,
                                                     vertical = BiliScriptSpacing.related
                                                 )
                                             ) {
+                                                if (family != ProviderFamily.SEARCH && preset.id != "custom") {
+                                                    ProviderLogo(preset.id, compact = true)
+                                                }
                                                 Text(
                                                     text = if (preset.id == "custom") "自定义 HTTPS" else preset.name,
                                                     style = MaterialTheme.typography.labelLarge,
-                                                    color = if (selected) colors.accent else colors.textPrimary,
-                                                    maxLines = 1
+                                                    color = if (selected) colors.accent else colors.textPrimary
                                                 )
                                             }
                                         }

@@ -486,10 +486,10 @@ internal fun <T> SettingsOptionPickerDialog(
             ) {
                 items(options) { option ->
                     val isSelected = option.value == selected
+                    val twoLine = !option.description.isNullOrBlank()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = BiliScriptTouchMin)
                             .clip(RoundedCornerShape(BiliScriptRadius.sm))
                             .background(if (isSelected) colors.accentSoft else Color.Transparent)
                             .selectable(
@@ -497,9 +497,10 @@ internal fun <T> SettingsOptionPickerDialog(
                                 role = Role.RadioButton,
                                 onClick = { onSelect(option.value) }
                             )
+                            .heightIn(min = if (twoLine) 72.dp else BiliScriptTouchMin)
                             .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
                         option.leadingIcon?.invoke()
                         Column(modifier = Modifier.weight(1f)) {
