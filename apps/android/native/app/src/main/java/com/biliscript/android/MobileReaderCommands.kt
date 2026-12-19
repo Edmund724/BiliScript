@@ -80,6 +80,7 @@ internal fun ReaderHost.registerMobileCommands(
         "cancelTransfer" to "无法取消凭据迁移，请退出接收页后重试。",
         "confirmTransfer" to "无法保存凭据，请检查接收码有效期和本机平台配置，重新接收并核对。",
         "getSettings" to "无法读取阅读设置，请重试。",
+        "getThinkingView" to "无法读取模型的思考档位，请重新选择模型。",
         "saveSettings" to "无法保存阅读设置，请检查设备存储空间。",
         "listPresets" to "无法读取平台预设，请重新选择类型。",
         "listProviders" to "无法读取平台配置，请检查系统密钥状态。",

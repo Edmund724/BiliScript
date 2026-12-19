@@ -25,8 +25,11 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -50,6 +53,8 @@ import com.biliscript.android.export.videoTargets
 import com.biliscript.android.model.AuthAccountState
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.model.ProviderFamily
+import com.biliscript.android.model.ProviderInput
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
@@ -163,10 +168,27 @@ class ThreeTabUnifiedChatAndShareTest {
         }
     }
 
+    private fun configureThinkingModels(store: ReaderStore, level: String) = runBlocking {
+        store.saveProviders(
+            ProviderFamily.AI,
+            listOf(
+                ProviderInput(
+                    id = "ds", name = "DeepSeek", presetId = "deepseek", baseUrl = "https://api.deepseek.com",
+                    models = listOf("deepseek-v4-pro"), apiKey = UUID.randomUUID().toString()
+                ),
+                ProviderInput(
+                    id = "qw", name = "Qwen", presetId = "qwen", baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                    models = listOf("qwen3.8-max", "qwen-plus"), apiKey = UUID.randomUUID().toString()
+                )
+            )
+        ).getOrThrow()
+        store.updateSettings(JSONObject().put("aiThinkingLevel", level)).getOrThrow()
+    }
+
     @Test
     fun chatThinkingSurvivesReopeningWithoutChangingOverview() {
         withIsolatedStore { store, _ ->
-            runBlocking { store.updateSettings(JSONObject().put("aiThinkingLevel", "low")).getOrThrow() }
+            configureThinkingModels(store, "low")
             var generation by mutableStateOf(0)
             composeRule.setContent {
                 key(generation) {
@@ -182,15 +204,87 @@ class ThreeTabUnifiedChatAndShareTest {
                 }
             }
             composeRule.onNodeWithTag("main_tab_chat").performClick()
+            waitForThinkingText("Low")
             composeRule.onNodeWithText("Low").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_model_selector").performClick()
+            composeRule.onNodeWithTag("chat_thinking_option_medium").assertDoesNotExist()
+            composeRule.onNodeWithTag("chat_thinking_option_max").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_thinking_option_high").performClick()
+            composeRule.waitUntil(5000) { store.settings.value.chatThinkingLevel == "high" }
+            waitForThinkingText("High")
             composeRule.onNodeWithText("High").assertIsDisplayed()
             composeRule.runOnIdle { generation++ }
             val saved = runBlocking { store.refreshSettings().getOrThrow() }
             assertEquals("low", saved.aiThinkingLevel)
+            assertEquals("high", saved.chatThinkingLevel)
             composeRule.onNodeWithTag("main_tab_chat").performClick()
+            waitForThinkingText("High")
             composeRule.onNodeWithText("High").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun switchingChatModelsResolvesEffortAndToggleWithoutLosingPreference() {
+        withIsolatedStore { store, _ ->
+            configureThinkingModels(store, "high")
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store = store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            composeRule.onNodeWithTag("main_tab_chat").performClick()
+            waitForThinkingText("High")
+            composeRule.onNodeWithTag("chat_model_selector").performClick()
+            composeRule.onNodeWithTag("chat_model_option_qwen3.8-max").performClick()
+            waitForThinkingText("Medium")
+            composeRule.onNodeWithTag("chat_model_selector").performClick()
+            composeRule.onNodeWithTag("chat_thinking_option_medium").assertIsSelected()
+            composeRule.onNodeWithTag("chat_thinking_option_high").assertDoesNotExist()
+            composeRule.onNodeWithTag("chat_thinking_option_xhigh").assertIsDisplayed()
+            composeRule.onNodeWithText("当前模型不支持思考强度 high，已使用 medium").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_model_option_qwen-plus").performClick()
+            waitForThinkingText("On")
+            composeRule.onNodeWithTag("chat_model_selector").performClick()
+            composeRule.onNodeWithTag("chat_thinking_option_high").assertTextContains("开启").assertIsSelected()
+            composeRule.onNodeWithTag("chat_thinking_option_low").assertDoesNotExist()
+            composeRule.onNodeWithText("当前模型不支持思考强度 high，已使用 medium").assertDoesNotExist()
+            composeRule.onNodeWithTag("chat_model_option_deepseek-v4-pro").performClick()
+            waitForThinkingText("High")
+            assertNull(store.settings.value.chatThinkingLevel)
+        }
+    }
+
+    private fun waitForThinkingText(text: String) {
+        composeRule.waitUntil(5000) { composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun defaultModelUpdatesThinkingOptionsAndAllowsSavingTheAdjustedLevel() {
+        withIsolatedStore { store, _ ->
+            configureThinkingModels(store, "high")
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store = store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            composeRule.onNodeWithTag("main_tab_me").performClick()
+            composeRule.onNodeWithTag("me_item_settings").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_entry_ai").performScrollTo().performClick()
+            waitForThinkingText("高")
+            val picker = composeRule.onNodeWithTag("settings_thinking_level_picker")
+            picker.performScrollTo().assertTextContains("高")
+            runBlocking {
+                store.updateSettings(JSONObject().put("defaultModel", "qw").put("defaultAiModel", "qwen3.8-max")).getOrThrow()
+            }
+            val hint = "当前模型不支持思考强度 high，已使用 medium"
+            waitForThinkingText(hint)
+            picker.performScrollTo().assertTextContains("中").assertTextContains(hint).performClick()
+            composeRule.onNodeWithText("极高").assertIsDisplayed()
+            composeRule.onNodeWithText("高").assertDoesNotExist()
+            composeRule.onNode(hasText("中") and isSelected()).performClick()
+            composeRule.waitUntil(5000) { store.settings.value.aiThinkingLevel == "medium" }
+            composeRule.onNodeWithText(hint).assertDoesNotExist()
+            assertNull(store.settings.value.chatThinkingLevel)
         }
     }
 

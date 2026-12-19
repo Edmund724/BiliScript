@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -98,7 +100,9 @@ import androidx.compose.ui.window.PopupProperties
 import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.ChatTextAttachment
-import com.biliscript.android.ui.displayModelName
+import com.biliscript.android.model.ThinkingEntry
+import com.biliscript.android.model.ThinkingView
+import com.biliscript.android.ui.thinkingLabel
 import com.biliscript.android.ui.theme.biliHorizontalScroll
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -154,16 +158,66 @@ private fun ChatModelLabel(platform: String, model: String, modifier: Modifier) 
 }
 
 @Composable
+private fun ThinkingOptions(thinking: ThinkingView, onSelect: (ThinkingEntry) -> Unit) {
+    val colors = BiliScriptTheme.colors
+    HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = BiliScriptSpacing.detail))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
+            .testTag("chat_thinking_panel_section"),
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("思考强度", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+            Text(thinking.label, style = BiliScriptTheme.typography.strongLabel, color = colors.textPrimary)
+        }
+        if (thinking.entries.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.surface2, RoundedCornerShape(BiliScriptRadius.md))
+                    .padding(BiliScriptSpacing.detail),
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+            ) {
+                thinking.entries.forEach { option ->
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(min = 40.dp)
+                            .heightIn(min = 32.dp)
+                            .clip(RoundedCornerShape(BiliScriptRadius.pill))
+                            .background(if (option.effective) colors.card else Color.Transparent)
+                            .selectable(option.effective, role = Role.RadioButton) { onSelect(option) }
+                            .padding(horizontal = BiliScriptSpacing.detail)
+                            .testTag("chat_thinking_option_${option.level}")
+                    ) {
+                        Text(
+                            text = thinkingLabel(option.label),
+                            style = BiliScriptTheme.typography.compactOption(option.effective),
+                            color = if (option.effective) colors.accent else colors.textSecondary
+                        )
+                    }
+                }
+            }
+        }
+        thinking.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary) }
+    }
+}
+
+@Composable
 internal fun ChatComposerBar(
     draft: ChatComposerDraft,
     onDraftChange: (ChatComposerDraft) -> Unit,
     busy: Boolean,
     activeTaskRequestId: String?,
-    modelChoices: List<ChatModelChoice>,
-    defaultProviderId: String,
-    defaultModel: String,
-    defaultThinkingLevel: String,
-    chatThinkingLevel: String?,
+    modelPicker: ChatModelPicker,
     onThinkingLevelChange: (String) -> Unit,
     onSend: () -> Unit,
     onCancelTask: (String) -> Unit,
@@ -193,19 +247,10 @@ internal fun ChatComposerBar(
     var toolsMenuOpen by remember { mutableStateOf(false) }
     var modelMenuOpen by remember { mutableStateOf(false) }
 
-    val effectiveProviderId = draft.overrideProviderId ?: defaultProviderId
-    val effectiveModel = draft.overrideModel ?: defaultModel
-    val activeModelChoice = remember(modelChoices, effectiveProviderId, effectiveModel) {
-        modelChoices.firstOrNull { it.providerId == effectiveProviderId && it.model == effectiveModel }
-            ?: modelChoices.firstOrNull { it.providerId == effectiveProviderId }
-            ?: modelChoices.firstOrNull()
-    }
-    val activeModelLabel = activeModelChoice?.shortLabel
-        ?: displayModelName(effectiveModel).ifBlank { "默认模型" }
-    val effectiveThinking = chatThinkingLevel ?: defaultThinkingLevel
-    val thinkingChipText = thinkingLevelChipLabel(effectiveThinking)
-    val groupedModels = remember(modelChoices) {
-        modelChoices.groupBy { it.providerName }
+    val activeModelChoice = modelPicker.active
+    val thinking = modelPicker.thinking
+    val groupedModels = remember(modelPicker.choices) {
+        modelPicker.choices.groupBy { it.providerName }
     }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
@@ -534,25 +579,22 @@ internal fun ChatComposerBar(
                             ) {
                                 ChatModelLabel(
                                     platform = activeModelChoice?.providerName.orEmpty().trim(),
-                                    model = activeModelLabel,
+                                    model = activeModelChoice?.shortLabel ?: "默认模型",
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                Text(
-                                    text = "·",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.textFaint,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = thinkingChipText,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (effectiveThinking != defaultThinkingLevel) {
-                                        colors.tintedAccentText
-                                    } else {
-                                        colors.textSecondary
-                                    },
-                                    maxLines = 1
-                                )
+                                if (thinking != null) {
+                                    Text(
+                                        text = "·",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.textFaint
+                                    )
+                                    Text(
+                                        text = thinking.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (modelPicker.overridesThinking) colors.tintedAccentText else colors.textSecondary,
+                                        maxLines = 1
+                                    )
+                                }
                                 Icon(
                                     imageVector = Icons.Outlined.ExpandMore,
                                     contentDescription = null,
@@ -598,8 +640,7 @@ internal fun ChatComposerBar(
                                             )
                                         )
                                         choices.forEach { choice ->
-                                            val isSelected = choice.providerId == effectiveProviderId &&
-                                                choice.model == effectiveModel
+                                            val isSelected = choice == activeModelChoice
                                             DropdownMenuItem(
                                                 text = {
                                                     Row(
@@ -642,71 +683,10 @@ internal fun ChatComposerBar(
                                     }
                                 }
 
-                                HorizontalDivider(
-                                    color = colors.border,
-                                    thickness = 1.dp,
-                                    modifier = Modifier.padding(vertical = BiliScriptSpacing.detail)
-                                )
-
-                                // Thinking level selector footer inside the same model panel
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
-                                        .testTag("chat_thinking_panel_section"),
-                                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "思考强度",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colors.textSecondary
-                                        )
-                                        Text(
-                                            text = thinkingChipText,
-                                            style = BiliScriptTheme.typography.strongLabel,
-                                            color = colors.textPrimary
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(BiliScriptRadius.pill))
-                                            .background(colors.surface2)
-                                            .padding(BiliScriptSpacing.detail),
-                                        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
-                                    ) {
-                                        CHAT_THINKING_LEVEL_OPTIONS.forEach { option ->
-                                            val isSelected = option.wireValue == effectiveThinking
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .heightIn(min = 32.dp)
-                                                    .clip(RoundedCornerShape(BiliScriptRadius.pill))
-                                                    .background(
-                                                        if (isSelected) colors.card else Color.Transparent
-                                                    )
-                                                    .clickable(role = Role.Button) {
-                                                        modelMenuOpen = false
-                                                        onThinkingLevelChange(option.wireValue)
-                                                    }
-                                                    .padding(horizontal = BiliScriptSpacing.detail)
-                                                    .testTag("chat_thinking_option_${option.wireValue}")
-                                            ) {
-                                                Text(
-                                                    text = option.label,
-                                                    style = BiliScriptTheme.typography.compactOption(isSelected),
-                                                    color = if (isSelected) colors.accent else colors.textSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
+                                if (thinking != null) {
+                                    ThinkingOptions(thinking) { option ->
+                                        modelMenuOpen = false
+                                        if (option.writesPreference) onThinkingLevelChange(option.level)
                                     }
                                 }
                             }

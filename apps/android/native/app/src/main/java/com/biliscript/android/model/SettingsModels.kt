@@ -226,6 +226,23 @@ internal data class MobileSettings(
 }
 
 @Immutable
+@Serializable
+internal data class ThinkingView(
+    val label: String,
+    val entries: List<ThinkingEntry>,
+    val hint: String?
+)
+
+@Immutable
+@Serializable
+internal data class ThinkingEntry(
+    val level: String,
+    val label: String,
+    val effective: Boolean,
+    val writesPreference: Boolean
+)
+
+@Immutable
 internal data class ProviderItem(
     val id: String,
     val name: String,

@@ -58,16 +58,20 @@ import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.ChatToolStep
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.OverviewAnalysisModel
+import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.SubtitleCue
+import com.biliscript.android.model.ThinkingEntry
+import com.biliscript.android.model.ThinkingView
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.stripMarkdownToPlainText
 import com.biliscript.android.ui.chat.ChatComposerDraft
 import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.chat.ChatModelChoice
+import com.biliscript.android.ui.chat.ChatModelPicker
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
 import com.biliscript.android.ui.chat.GenerationStream
@@ -524,15 +528,15 @@ class MultimodalChatWorkspaceTest {
         var editedResult: Pair<String, String>? = null
         var regeneratedId: String? = null
         var costConfirmedCount = 0
-        var thinkingLevel by mutableStateOf<String?>(null)
+        var thinkingLevel: String? = null
         var costGuardMsg by mutableStateOf<String?>("费用确认：预计消耗 20,000 tokens，是否继续？")
         var draft by mutableStateOf(ChatComposerDraft())
 
         var asked: String? = null
         val longName = "DeepSeek-Experimental-Long-Context-Preview-v4.1-flash"
         val models = listOf(
-            ChatModelChoice("openai", "OpenAI", "gpt-4.1"),
-            ChatModelChoice("ms", "ModelScope", "deepseek-ai/$longName")
+            ChatModelChoice(ProviderItem("openai", "OpenAI", "https://api.openai.com/v1"), "gpt-4.1"),
+            ChatModelChoice(ProviderItem("ms", "ModelScope", "https://example.org"), "deepseek-ai/$longName")
         )
         val messages = listOf(
             ChatMessageRecord(id = "u-edit", role = "user", content = "原始提问", userInput = "原始提问"),
@@ -548,10 +552,11 @@ class MultimodalChatWorkspaceTest {
                             draft = draft,
                             onDraftChange = { draft = it },
                             onSendQuickPrompt = { asked = it },
-                            modelChoices = models,
-                            defaultProviderId = "openai",
-                            defaultModel = "gpt-4.1",
-                            chatThinkingLevel = thinkingLevel,
+                            modelPicker = ChatModelPicker(
+                                models, models.first { it.providerId == (draft.overrideProviderId ?: "openai") },
+                                ThinkingView("Default", listOf(ThinkingEntry("high", "On", false, true)), null),
+                                overridesThinking = false
+                            ),
                             onThinkingLevelChange = { thinkingLevel = it },
                             costGuardMessage = costGuardMsg,
                             onEditAndResend = { msg, text -> editedResult = msg.id to text },
@@ -607,9 +612,8 @@ class MultimodalChatWorkspaceTest {
         assertTrue(label.getBoundingBox(longName.lastIndex).width > 0f)
 
         composeRule.onNodeWithTag("chat_model_selector").performClick()
-        composeRule.onNodeWithTag("chat_thinking_option_high").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("chat_model_selector").assertTextContains("High")
+        composeRule.onNodeWithTag("chat_thinking_option_high").assertTextContains("开启").performClick()
+        composeRule.runOnIdle { assertEquals("high", thinkingLevel) }
 
         composeRule.onNodeWithTag("chat_tools_button").performClick()
         composeRule.onNodeWithTag("chat_attach_image_button").assertIsDisplayed()
@@ -817,7 +821,9 @@ class MultimodalChatWorkspaceTest {
                                         }
                                     },
                                     draft = currentDraft,
-                                    chatThinkingLevel = "medium",
+                                    modelPicker = ChatModelPicker(
+                                        emptyList(), null, ThinkingView("Medium", emptyList(), null), overridesThinking = true
+                                    ),
                                     onDraftChange = { draftsByClip[clipKey] = it }
                                 )
                             )

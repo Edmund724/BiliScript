@@ -35,6 +35,8 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.ReleaseCheckResultModel
+import com.biliscript.android.model.ThinkingView
+import com.biliscript.android.model.readerJson
 import com.biliscript.android.model.TransferPreview
 import com.biliscript.android.model.WatchHistoryCursor
 import com.biliscript.android.model.WatchHistoryPage
@@ -147,6 +149,15 @@ internal class ReaderStore(
             }
             refreshed
         }
+    }
+
+    suspend fun getThinkingView(provider: ProviderItem, model: String, level: String): Result<ThinkingView> = safeCall {
+        val input = JSONObject()
+            .put("presetId", provider.presetId)
+            .put("baseUrl", provider.baseUrl)
+            .put("model", model)
+            .put("level", level)
+        readerJson.decodeFromString<ThinkingView>(host.dispatch("getThinkingView", JSONArray().put(input)))
     }
 
     fun saveChatThinkingLevel(level: String, onFailure: () -> Unit) {

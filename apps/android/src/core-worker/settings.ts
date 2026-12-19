@@ -1,6 +1,7 @@
 import {
   INDEX_TRANSLATE_PROVIDER_ID, SILICONFLOW_TRANSLATE_PROVIDER_ID, resolveSubtitleTranslateProviderConfig
 } from "@biliscript/core/ai/subtitle-translate-config";
+import { thinkingViewOf } from "@biliscript/core/ai/thinking-picker";
 import { normalizeAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
@@ -254,6 +255,9 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
     },
     async getSettings() {
       return resolveSettings(await read(storage));
+    },
+    async getThinkingView(input) {
+      return thinkingViewOf({ ...input, stream: true });
     },
     async saveSettings(changes) {
       const config = await read(storage);

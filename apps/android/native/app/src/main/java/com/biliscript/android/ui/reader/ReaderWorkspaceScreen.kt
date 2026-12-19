@@ -102,6 +102,7 @@ import com.biliscript.android.ui.chat.UnifiedChatTopBar
 import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
+import com.biliscript.android.ui.chat.rememberChatModelPicker
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.ReaderRoute
@@ -436,11 +437,7 @@ internal fun ReaderWorkspaceScreen(
                     chatStream = activeController.chatStream,
                     draft = uiState.currentChatDraft,
                     onDraftChange = activeController::updateChatDraft,
-                    modelChoices = uiState.aiModelChoices,
-                    defaultProviderId = settings.defaultModel,
-                    defaultModel = settings.defaultAiModel,
-                    defaultThinkingLevel = settings.aiThinkingLevel,
-                    chatThinkingLevel = settings.chatThinkingLevel,
+                    modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.currentChatDraft, settings),
                     onThinkingLevelChange = activeController::selectThinkingLevel,
                     errorMessage = uiState.chatError,
                     costGuardMessage = uiState.chatCostGuardMessage,

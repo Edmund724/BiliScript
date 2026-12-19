@@ -1,3 +1,5 @@
+import type { ThinkingView } from "@biliscript/core/ai/thinking-picker";
+import type { ResolveThinkingInput } from "@biliscript/core/ai/thinking-profiles";
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
 import type { ReaderHost, ReaderProvider, ReaderProviderKind } from "./core-worker/host-contracts";
 
@@ -46,6 +48,7 @@ export type AndroidSettingsCommands = Omit<
   "getSettings" | "saveSettings"
 > & {
   getSettings(): Promise<AndroidSettings>;
+  getThinkingView(input: Omit<ResolveThinkingInput, "stream">): Promise<ThinkingView>;
   saveSettings(changes: AndroidSettingsPatch): Promise<void>;
   listPresets(kind: ReaderProviderKind): Promise<ReaderProvider[]>;
   importSettings(jsonText: string): Promise<void>;

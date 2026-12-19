@@ -1,44 +1,53 @@
 package com.biliscript.android.ui.chat
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ProviderItem
+import com.biliscript.android.model.ThinkingView
+import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.displayModelName
+import com.biliscript.android.ui.rememberThinkingView
 
 @Immutable
-internal data class ChatThinkingLevelOption(
-    val wireValue: String,
-    val label: String
+internal data class ChatModelPicker(
+    val choices: List<ChatModelChoice>,
+    val active: ChatModelChoice?,
+    val thinking: ThinkingView?,
+    val overridesThinking: Boolean
 )
 
 @Immutable
 internal data class ChatModelChoice(
-    val providerId: String,
-    val providerName: String,
+    val provider: ProviderItem,
     val model: String
 ) {
+    val providerId: String get() = provider.id
+    val providerName: String get() = provider.name.ifBlank { provider.id }
     val key: String get() = "$providerId::$model"
     val shortLabel: String get() = displayModelName(model)
 }
 
 private const val SILICONFLOW_TRANSLATE_PROVIDER_ID = "siliconflow-translate"
 
-internal val CHAT_THINKING_LEVEL_OPTIONS: List<ChatThinkingLevelOption> = listOf(
-    ChatThinkingLevelOption("default", "默认"),
-    ChatThinkingLevelOption("off", "关闭"),
-    ChatThinkingLevelOption("low", "低"),
-    ChatThinkingLevelOption("medium", "中"),
-    ChatThinkingLevelOption("high", "高")
-)
-
-internal fun thinkingLevelChipLabel(wireValue: String): String = when (wireValue.trim().lowercase()) {
-    "off" -> "Off"
-    "minimal" -> "Minimal"
-    "low" -> "Low"
-    "medium" -> "Medium"
-    "high" -> "High"
-    "xhigh" -> "Xhigh"
-    "max" -> "Max"
-    else -> "Default"
+@Composable
+internal fun rememberChatModelPicker(
+    store: ReaderStore,
+    choices: List<ChatModelChoice>,
+    draft: ChatComposerDraft,
+    settings: MobileSettings
+): ChatModelPicker {
+    val providerId = draft.overrideProviderId ?: settings.defaultModel
+    val model = draft.overrideModel ?: settings.defaultAiModel
+    val active = remember(choices, providerId, model) {
+        choices.firstOrNull { it.providerId == providerId && it.model == model }
+            ?: choices.firstOrNull { it.providerId == providerId }
+            ?: choices.firstOrNull()
+    }
+    val level = settings.chatThinkingLevel ?: settings.aiThinkingLevel
+    val thinking = active?.let { rememberThinkingView(store, it.provider, it.model, level) }
+    return ChatModelPicker(choices, active, thinking, level != settings.aiThinkingLevel)
 }
 
 internal fun resolveModelChoices(providers: List<ProviderItem>): List<ChatModelChoice> {
@@ -55,11 +64,7 @@ internal fun resolveModelChoices(providers: List<ProviderItem>): List<ChatModelC
             }
         }
         models.forEach { model ->
-            val choice = ChatModelChoice(
-                providerId = provider.id,
-                providerName = provider.name.ifBlank { provider.id },
-                model = model
-            )
+            val choice = ChatModelChoice(provider, model)
             if (seen.add(choice.key)) {
                 result.add(choice)
             }
