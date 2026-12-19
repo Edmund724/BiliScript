@@ -1,6 +1,6 @@
 ---
 name: release
-description: 执行 BiliScript 版本升级、文档同步、桌面三包与按需 Android 签名 APK 构建校验、发行说明审批门禁、GitHub Release、Gitee Android Release 及 Chrome / Edge / Firefox AMO 商店提交流程。
+description: 执行 BiliScript 版本升级、文档同步、桌面三包与按需 Android 签名 APK 构建校验、发行说明审批门禁、GitHub Release 及 Chrome / Edge / Firefox AMO 商店提交流程。
 disable-model-invocation: true
 ---
 
@@ -78,8 +78,6 @@ foreach ($field in 'permissions','optional_permissions','host_permissions','opti
 
 按 `docs/rules/release.md` 的 GitHub Release 口径起草完整中文发行说明（包含标签 `v<version>`、标题、核心摘要、主题变更条目、本次附带归档清单及「升级方式」区块；附带 Android 安装包时明确列出 `BiliScript-v<version>-Android.apk` 及同签名覆盖安装说明），呈现给维护者并**在此停止**。涉及计费变更、默认行为调整或需要用户手动迁移的高影响变更，须在摘要与正文首节置顶并给出明确行动提醒，其余主题按用户感知优先级排序。若维护者要求修改，应用修改（涉及代码/文档改动时推送至 `main`）后再次确认。
 
-包含 Android APK 时，将 Gitee 的标题、Android 发行说明及 APK 附件清单一并提交审批。
-
 **完成条件**：维护者显式批准发行说明。
 
 ## 6. 打标签并发布 GitHub Release
@@ -100,8 +98,6 @@ gh release upload "v<version>" "release/BiliScript-v<version>-Android.apk" --clo
 通过 `gh release view "v<version>"` 核验发布链接与本次计划附件完整。若单份大归档在 CLI 上传持续超时，可终止卡住的上传并提示维护者在 Release 编辑页手动拖拽补传，不阻断下一阶段。
 
 **完成条件**：标签已推送，GitHub Release 页面已创建，且本次计划的全部归档附件已核验完整（或已向维护者明确列出待手动补传的归档路径）。
-
-包含 Android APK 时，在 GitHub APK 上传并核验后，将获批的 Gitee 发行说明写入仓库外临时文件，按 `docs/rules/release.md` 的 Gitee 命令发布并记录链接。命令结束后删除临时文件。Gitee 发布或校验失败时单独回报该通道，继续其他商店提交。
 
 ## 7. 提交至三大浏览器商店
 
