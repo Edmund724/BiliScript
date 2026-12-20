@@ -155,7 +155,7 @@ class OverviewPanelTest {
     }
 
     @Test
-    fun sourceChaptersStayClickableAndStableThroughStreamingAndCompletion() {
+    fun sourceChaptersStayStableDuringStreamingAndSpaceFinishedParagraphsEvenly() {
         val chapters = listOf(
             OverviewChapter("日落时的颜色", 35.0),
             OverviewChapter("光在大气中的路径", 112.0),
@@ -188,6 +188,8 @@ class OverviewPanelTest {
         composeRule.runOnIdle { task = task!!.copy(partialText = "开始生成摘要") }
         composeRule.onNodeWithText("开始生成摘要").assertIsDisplayed()
         assertEquals(initialTop, jump.fetchSemanticsNode().boundsInRoot.top, 1f)
+        assertEquals(secondTop, second.fetchSemanticsNode().boundsInRoot.top, 1f)
+        assertEquals(lastTop, last.fetchSemanticsNode().boundsInRoot.top, 1f)
         composeRule.runOnIdle {
             task = null
             result = OverviewAnalysisModel(
@@ -195,15 +197,22 @@ class OverviewPanelTest {
                 listOf(
                     chapters[0].copy(summary = "太阳位置越低，直射光的颜色往往越暖。"),
                     chapters[1].copy(summary = "蓝光比红光更容易被空气分子散射。光程越长，这种差异就越明显。"),
-                    chapters[2].copy(summary = "高处的云仍能被落日照亮，反射出偏红的阳光。")
+                    chapters[2].copy(summary = "高处的云仍能被落日照亮，反射出偏红的阳光。\n\n低处的云可能已经落入阴影。")
                 )
             )
         }
         composeRule.onNodeWithText("1. 日落时的颜色").assertIsDisplayed()
         composeRule.onNodeWithText("太阳位置越低，直射光的颜色往往越暖。").assertIsDisplayed()
-        assertEquals(initialTop, jump.fetchSemanticsNode().boundsInRoot.top, 1f)
-        assertEquals(secondTop, second.fetchSemanticsNode().boundsInRoot.top, 1f)
-        assertEquals(lastTop, last.fetchSemanticsNode().boundsInRoot.top, 1f)
+        val summary = composeRule.onNodeWithTag("reader_overview_summary_text_0").fetchSemanticsNode().boundsInRoot
+        val short = composeRule.onNodeWithTag("reader_overview_chapter_0_text_0").fetchSemanticsNode().boundsInRoot
+        val long = composeRule.onNodeWithTag("reader_overview_chapter_1_text_0").fetchSemanticsNode().boundsInRoot
+        val paragraph = composeRule.onNodeWithText("高处的云仍能被落日照亮，反射出偏红的阳光。").fetchSemanticsNode().boundsInRoot
+        val next = composeRule.onNodeWithText("低处的云可能已经落入阴影。").fetchSemanticsNode().boundsInRoot
+        val chapterGap = second.fetchSemanticsNode().boundsInRoot.top - short.bottom
+        assertTrue(long.height > short.height)
+        assertEquals(chapterGap, jump.fetchSemanticsNode().boundsInRoot.top - summary.bottom, 1f)
+        assertEquals(chapterGap, last.fetchSemanticsNode().boundsInRoot.top - long.bottom, 1f)
+        assertTrue(next.top > paragraph.bottom && next.top - paragraph.bottom < chapterGap)
         captureOverview("chapters-ready")
         composeRule.runOnIdle {
             result = null

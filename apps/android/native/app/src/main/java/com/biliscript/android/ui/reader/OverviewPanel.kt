@@ -58,8 +58,9 @@ import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.flow.StateFlow
 
-private const val SUMMARY_LINES = 3
+private const val SUMMARY_LINES = 2
 private const val CHAPTER_LINES = 2
+private val paragraphBreak = Regex("""\n(?:[ \t]*\n)+""")
 private const val GENERATING_SUMMARY = "正在生成总结…"
 
 internal fun isAiConfigMissingError(error: String?): Boolean {
@@ -121,16 +122,14 @@ internal fun OverviewPanel(
     val resize = if (rememberBiliReducedMotionEnabled()) Modifier else Modifier.animateContentSize(tween(200))
     val canGenerate = hasSubtitles || asrEligible
     val typography = MaterialTheme.typography
-    val density = LocalDensity.current
-    val summaryHeight = with(density) { typography.bodyLarge.lineHeight.toDp() * SUMMARY_LINES }
-    val chapterHeight = with(density) { typography.bodyMedium.lineHeight.toDp() * CHAPTER_LINES }
-    val reserveSummary = isBusy || (sourceChapters.isNotEmpty() && !overview?.summary.isNullOrBlank())
+    val chapterStyle = typography.bodyMedium.copy(lineHeight = typography.bodyLarge.lineHeight)
+    val summaryHeight = with(LocalDensity.current) { typography.bodyLarge.lineHeight.toDp() * SUMMARY_LINES }
     Column(
         modifier = modifier.fillMaxWidth().testTag("reader_overview_panel"),
-        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().then(resize).heightIn(min = if (reserveSummary) summaryHeight else 0.dp),
+            modifier = Modifier.fillMaxWidth().then(resize).heightIn(min = if (isBusy) summaryHeight else 0.dp),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
         ) summary@{
             if (waitingForChat && overview == null) return@summary
@@ -204,12 +203,10 @@ internal fun OverviewPanel(
             }
 
             if (overview.summary.isNotBlank()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().testTag("reader_overview_summary_section"),
-                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-                ) {
-                    OverviewText(overview.summary, "summary")
-                }
+                OverviewText(
+                    overview.summary, "summary",
+                    modifier = Modifier.fillMaxWidth().testTag("reader_overview_summary_section")
+                )
             }
         }
 
@@ -217,7 +214,9 @@ internal fun OverviewPanel(
         if (chapters.isNotEmpty()) {
             Column(
                 modifier = Modifier.fillMaxWidth().testTag("reader_overview_chapters_section"),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
+                verticalArrangement = Arrangement.spacedBy(
+                    if (isBusy || overview != null) BiliScriptSpacing.group else BiliScriptSpacing.detail
+                )
             ) {
                 chapters.forEachIndexed { index, chapter ->
                     Column(
@@ -243,12 +242,13 @@ internal fun OverviewPanel(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        val reserveChapter = sourceChapters.isNotEmpty() && (isBusy || chapter.summary.isNotBlank())
-                        Column(Modifier.fillMaxWidth().then(resize).heightIn(min = if (reserveChapter) chapterHeight else 0.dp)) {
-                            if (isBusy && chapter.summary.isBlank()) {
-                                OverviewPlaceholder(typography.bodyMedium, CHAPTER_LINES)
-                            } else {
-                                OverviewText(chapter.summary, "chapter_$index", secondary = true)
+                        if (isBusy || chapter.summary.isNotBlank()) {
+                            Column(Modifier.fillMaxWidth().then(resize)) {
+                                if (chapter.summary.isBlank()) {
+                                    OverviewPlaceholder(chapterStyle, CHAPTER_LINES)
+                                } else {
+                                    OverviewText(chapter.summary, "chapter_$index", style = chapterStyle, color = colors.textSecondary)
+                                }
                             }
                         }
                     }
@@ -375,24 +375,33 @@ private fun OverviewPlaceholder(style: TextStyle, lines: Int) {
 private fun OverviewText(
     text: String,
     tag: String,
+    modifier: Modifier = Modifier,
     streaming: Boolean = false,
-    secondary: Boolean = false
+    style: TextStyle = MaterialTheme.typography.bodyLarge,
+    color: Color = BiliScriptTheme.colors.textPrimary
 ) {
-    if (text.isBlank()) return
-    val colors = BiliScriptTheme.colors
-    val segments = remember(text, streaming) { splitRichMediaSegments(text, isStreaming = streaming) }
-    segments.forEachIndexed { index, segment ->
-        when (segment) {
-            is RichMediaSegment.Text -> RichMediaInlineTextBlock(
-                text = segment.content,
-                style = if (secondary) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-                color = if (secondary) colors.textSecondary else colors.textPrimary,
-                modifier = Modifier.testTag("reader_overview_${tag}_text_$index")
-            )
-            is RichMediaSegment.Block -> RichMediaBlockCard(
-                spec = segment.spec,
-                modifier = Modifier.fillMaxWidth().testTag("reader_overview_${tag}_block_$index")
-            )
+    val segments = remember(text, streaming) {
+        splitRichMediaSegments(text, isStreaming = streaming).flatMap { segment ->
+            when (segment) {
+                is RichMediaSegment.Text -> segment.content.trim().split(paragraphBreak).map { RichMediaSegment.Text(it) }
+                is RichMediaSegment.Block -> listOf(segment)
+            }
+        }
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
+        segments.forEachIndexed { index, segment ->
+            when (segment) {
+                is RichMediaSegment.Text -> RichMediaInlineTextBlock(
+                    text = segment.content,
+                    style = style,
+                    color = color,
+                    modifier = Modifier.testTag("reader_overview_${tag}_text_$index")
+                )
+                is RichMediaSegment.Block -> RichMediaBlockCard(
+                    spec = segment.spec,
+                    modifier = Modifier.fillMaxWidth().testTag("reader_overview_${tag}_block_$index")
+                )
+            }
         }
     }
 }
