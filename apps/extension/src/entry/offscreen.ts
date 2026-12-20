@@ -2,7 +2,9 @@ import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn, registerDebugGate } from "@biliscript/core/shared/logging";
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessage } from "../shared/messaging.js";
 import { createOffscreenLifetime, type OffscreenCloseRequest } from "./offscreen-lifecycle.js";
-import { ASR_DECODE_PORT_NAME, ASR_DECODE_ACTION, ASR_PROBE_ACTION, ASR_MSG_ERROR, ASR_MSG_PROBE_RESULT } from "../asr/protocol.js";
+import {
+  ASR_DECODE_PORT_NAME, ASR_DECODE_ACTION, ASR_PROBE_ACTION, ASR_MSG_ERROR, ASR_MSG_PROBE_RESULT, DICTATION_PORT
+} from "../asr/protocol.js";
 import { createSubtitleBodySlot } from "./offscreen-subtitle-slot.js";
 import { attachOffscreenChatPort } from "./offscreen-chat-port.js";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
@@ -288,7 +290,7 @@ async function withAsrActivity<T>(run: () => Promise<T>): Promise<T> {
 }
 
 const asrHandlerLoader = createLazyLoader(async () => {
-  const { createAsrDecodeHandler, createAsrProbeHandler } = await import("./offscreen-asr.js");
+  const { createAsrDecodeHandler, createAsrProbeHandler, handleDictation } = await import("./offscreen-asr.js");
   const deps = {
     onTaskTerminal: lifetime.noteAsrTerminal,
     loadOfflineRuntime: () => offlineAsrRuntimeLoader.load(),
@@ -296,6 +298,15 @@ const asrHandlerLoader = createLazyLoader(async () => {
   };
   return {
     decode: createAsrDecodeHandler(deps),
+    async dictate(task: unknown, port: chrome.runtime.Port) {
+      try {
+        if (!isRecord(task) || !(task.signal instanceof AbortSignal)) return;
+        const result = await handleDictation(task.recording, task.signal, deps.loadOfflineRuntime);
+        if (!task.signal.aborted) safePostMessage(port, result);
+      } finally {
+        lifetime.noteAsrTerminal(port);
+      }
+    },
     probe: createAsrProbeHandler(deps)
   };
 });
@@ -404,6 +415,17 @@ chrome.runtime.onConnect.addListener((port) => {
         safePostMessage(port, { kind: "failed" });
       }
     })();
+    return;
+  }
+  if (port.name === DICTATION_PORT) {
+    lifetime.trackAsrPort(port);
+    const task = new AbortController();
+    port.onDisconnect.addListener(() => task.abort());
+    const onRecording = (recording: unknown) => {
+      port.onMessage.removeListener(onRecording);
+      void dispatchAsrTask("dictate", { recording, signal: task.signal }, port);
+    };
+    port.onMessage.addListener(onRecording);
     return;
   }
   if (port.name === ASR_DECODE_PORT_NAME) {
@@ -558,7 +580,7 @@ chrome.runtime.onConnect.addListener((port) => {
 });
 
 async function dispatchAsrTask(
-  kind: "decode" | "probe",
+  kind: "decode" | "probe" | "dictate",
   task: unknown,
   port: chrome.runtime.Port
 ) {
