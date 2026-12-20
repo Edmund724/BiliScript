@@ -356,21 +356,21 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
     expect(ch.liveWrap).not.toBeNull();
   });
 
-  it("Firefox 下对话模板与激活态不显示实时伴看按钮，Chromium 正常显示", async () => {
+  it("Firefox 和 Chromium 的听写与发送按钮相互独立", async () => {
     const template = await import("../../apps/extension/src/reader/chat/template.js");
     stubRuntimeScheme("moz-extension");
     document.body.innerHTML = template.buildChatTabBodyHtml();
     const ffBtn = document.getElementById("biliscript-reading-chat-send-btn") as HTMLButtonElement;
-    expect(ffBtn.classList.contains("is-live")).toBe(false);
+    expect(document.querySelector(".chat-dictate")?.getAttribute("aria-label")).toBe("语音输入");
     expect(ffBtn.getAttribute("aria-label")).toBe("发送");
     expect(ffBtn.disabled).toBe(true);
 
     stubRuntimeScheme("chrome-extension");
     document.body.innerHTML = template.buildChatTabBodyHtml();
     const chBtn = document.getElementById("biliscript-reading-chat-send-btn") as HTMLButtonElement;
-    expect(chBtn.classList.contains("is-live")).toBe(true);
-    expect(chBtn.getAttribute("aria-label")).toBe("开启实时伴看");
-    expect(chBtn.disabled).toBe(false);
+    expect(document.querySelector(".chat-dictate")?.getAttribute("aria-label")).toBe("语音输入");
+    expect(chBtn.getAttribute("aria-label")).toBe("发送");
+    expect(chBtn.disabled).toBe(true);
   });
 
   it("Firefox 下设置面板隐藏实时伴看胶囊并降级标题、不拉取 MOSS-LIVE 平台，Chromium 正常可进", async () => {

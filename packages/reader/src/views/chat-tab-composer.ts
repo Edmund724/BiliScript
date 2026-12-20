@@ -49,18 +49,6 @@ export type ReaderChatComposerControls =
   | { els: ReaderChatComposerEls; input?: never; sendBtn?: never }
   | { els?: never; input: HTMLTextAreaElement; sendBtn: HTMLButtonElement };
 
-export type ReaderChatComposerLiveProps =
-  | {
-      getLiveState: () => "idle" | "connecting" | "connected" | "failure";
-      onStartLive: () => void;
-      canStartLive?: () => boolean;
-    }
-  | {
-      getLiveState?: never;
-      onStartLive?: never;
-      canStartLive?: never;
-    };
-
 export interface ReaderChatComposerBaseDeps {
   chatRuntime: ReaderChatComposerRuntime;
   signal?: AbortSignal;
@@ -82,8 +70,7 @@ export interface ReaderChatComposerBaseDeps {
 }
 
 export type ReaderChatComposerDeps = ReaderChatComposerBaseDeps &
-  ReaderChatComposerControls &
-  ReaderChatComposerLiveProps;
+  ReaderChatComposerControls;
 
 export interface ReaderChatComposer {
   bind: () => void;
@@ -138,10 +125,6 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     const imageProcessing = deps.isImageProcessing?.() ?? false;
     const attachmentProcessing = deps.isAttachmentProcessing?.() ?? false;
     const anyMedia = hasImages || hasAttachments || hasQuote;
-    const anyProcessing = imageProcessing || attachmentProcessing;
-    const liveState = deps.getLiveState?.() ?? "idle";
-
-    sendBtn.classList.remove("is-live", "is-connecting");
     sendBtn.removeAttribute("aria-busy");
 
     if (isStreaming) {
@@ -154,24 +137,6 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       return;
     }
 
-    if (!canSend && !anyMedia && !anyProcessing && liveState === "connecting") {
-      sendBtn.classList.add("is-connecting");
-      sendBtn.disabled = true;
-      sendBtn.setAttribute("aria-busy", "true");
-      sendBtn.setAttribute("aria-label", "正在连接伴看…");
-      sendBtn.setAttribute("title", "正在连接伴看…");
-      return;
-    }
-
-    const canStartLive = Boolean(deps.onStartLive) && (deps.canStartLive ? deps.canStartLive() : true);
-    if (!canSend && !anyMedia && !anyProcessing && liveState === "idle" && canStartLive) {
-      sendBtn.classList.add("is-live");
-      sendBtn.disabled = subtitleWaitActive;
-      sendBtn.setAttribute("aria-label", "开启实时伴看");
-      sendBtn.setAttribute("title", "开启实时伴看");
-      return;
-    }
-
     sendBtn.setAttribute("aria-label", "发送");
     if (imageProcessing) {
       sendBtn.disabled = true;
@@ -180,7 +145,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       sendBtn.disabled = true;
       sendBtn.setAttribute("title", ATTACHMENT_PROCESSING_NOTICE);
     } else if (canSend) {
-      sendBtn.disabled = subtitleWaitActive;
+      sendBtn.disabled = subtitleWaitActive || input.readOnly;
       sendBtn.setAttribute("title", "发送");
     } else {
       sendBtn.disabled = true;
@@ -406,6 +371,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
   }
 
   async function sendViaInputBox(text: string, options: SendViaInputBoxOptions = {}): Promise<boolean> {
+    if (input.readOnly) return false;
     const prevValue = input.value;
     const hasDraft =
       Boolean(prevValue.trim()) ||
@@ -452,6 +418,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
   }
 
   async function sendFromUi(): Promise<void> {
+    if (input.readOnly) return;
     const blockReason = imageSendBlockReason(input.value);
     if (blockReason) {
       deps.onNotice?.(blockReason, 3000);
@@ -522,10 +489,6 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     sendBtn.addEventListener("click", () => {
       if (sendBtn.classList.contains("is-stop")) {
         chatRuntime.stopActiveStream();
-        return;
-      }
-      if (sendBtn.classList.contains("is-live")) {
-        deps.onStartLive?.();
         return;
       }
       void sendFromUi();

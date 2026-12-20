@@ -1,5 +1,6 @@
 import { exitPlayerFullscreenIfNeeded } from "../bilibili/fullscreen.js";
 import { ensureReaderShell } from "../reader/lazy-shell.js";
+import { isDictationRecording } from "../reader/chat/dictation-capture.js";
 import {
   cancelReaderOverviewSource,
   ensureReaderOverviewSource,
@@ -74,6 +75,11 @@ function createVideoLiveControllerDeps() {
 
 const liveOverlayBinding = createLiveOverlayBinding({
   getPlayerHost: findVideoPlayerHost,
+  canStart: () => {
+    if (!isDictationRecording()) return true;
+    showPlayerToast("正在语音输入，请先结束录音再开启伴看");
+    return false;
+  },
   onOpenLiveSettings: (target) => {
     void openLiveCompanionSettings(target);
   },

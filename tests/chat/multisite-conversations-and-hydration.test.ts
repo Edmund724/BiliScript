@@ -567,17 +567,18 @@ describe("历史列表站点徽标与阅读模式能力门控", () => {
     expect(biliRow.querySelector(".chat-history-site")?.textContent).toBe("B 站");
   });
 
-  it("buildChatTabBodyHtml 按站点能力门控实时伴看入口", () => {
+  it("B 站和 YouTube 都提供独立的语音输入按钮", () => {
     document.body.innerHTML = buildChatTabBodyHtml("youtube");
     const ytSendBtn = document.getElementById(ids.readingChatSendBtn) as HTMLButtonElement;
-    expect(ytSendBtn.classList.contains("is-live")).toBe(false);
+    expect(document.querySelector(".chat-dictate")?.getAttribute("aria-label")).toBe("语音输入");
     expect(ytSendBtn.disabled).toBe(true);
     expect(ytSendBtn.getAttribute("aria-label")).toBe("发送");
 
     document.body.innerHTML = buildChatTabBodyHtml("bilibili");
     const biliSendBtn = document.getElementById(ids.readingChatSendBtn) as HTMLButtonElement;
-    expect(biliSendBtn.classList.contains("is-live")).toBe(true);
-    expect(biliSendBtn.getAttribute("aria-label")).toBe("开启实时伴看");
+    expect(document.querySelector(".chat-dictate")?.getAttribute("aria-label")).toBe("语音输入");
+    expect(biliSendBtn.disabled).toBe(true);
+    expect(biliSendBtn.getAttribute("aria-label")).toBe("发送");
   });
 });
 

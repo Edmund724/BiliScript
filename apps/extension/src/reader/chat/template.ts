@@ -7,14 +7,11 @@ import {
 } from "@biliscript/reader/views/chat-template";
 import { buildChatBatchBarHtml } from "@biliscript/reader/views/chat-batch-ui";
 import { ids } from "@biliscript/reader/shared/dom-ids";
-import { state } from "@biliscript/reader/state/page-state";
 import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
-import { supportsLiveCompanion } from "../../shared/runtime-capabilities.js";
-import { getSiteCapabilities, type SiteId } from "@biliscript/reader/shared/site";
+import type { SiteId } from "@biliscript/reader/shared/site";
 
-export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
-  const liveEnabled = supportsLiveCompanion() && getSiteCapabilities(site).supportsLiveCompanion;
+export function buildChatTabBodyHtml(_site?: SiteId): string {
   return `
       <div id="${ids.readingChatRoot}" class="biliscript-reading-chat">
         ${buildChatHistoryHtml(true)}
@@ -151,7 +148,23 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
                   </div>
                 </div>
               </div>
-              ${buildChatSendHtml(liveEnabled, true)}
+              <button type="button" class="chat-dictate chat-tools-btn" aria-label="语音输入" title="语音输入">
+                ${renderUiIcon("mic")}
+              </button>
+              <div class="chat-dictation" hidden>
+                <button type="button" class="chat-dictation-cancel chat-tools-btn" title="取消语音输入" aria-label="取消语音输入">
+                  ${renderUiIcon("close")}
+                </button>
+                <span class="chat-dictation-status" role="status" aria-live="polite"></span>
+                <svg class="chat-dictation-wave" viewBox="0 0 191 32" preserveAspectRatio="none" aria-hidden="true">
+                  <path stroke="currentColor" fill="none" stroke-linecap="round" stroke-width="2"/>
+                </svg>
+                <span class="chat-dictation-time"></span>
+                <button type="button" class="chat-dictation-confirm chat-tools-btn" title="确认转写" aria-label="确认转写">
+                  ${renderUiIcon("check")}
+                </button>
+              </div>
+              ${buildChatSendHtml()}
             </div>
           </div>
         </footer>

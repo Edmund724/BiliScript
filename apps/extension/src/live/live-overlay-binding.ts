@@ -57,6 +57,7 @@ export type LiveOverlayControllerExtraDeps = Omit<
 >;
 
 export interface LiveOverlayBindingOptions {
+  canStart?: () => boolean;
   getPlayerHost?: () => HTMLElement | null;
   onOpenLiveSettings?: FullscreenLiveOverlayDeps["onOpenLiveSettings"];
   createController?: (deps: LiveChatControllerDeps) => LiveChatController;
@@ -270,6 +271,7 @@ export function createLiveOverlayBinding(options: LiveOverlayBindingOptions = {}
   }
 
   async function start(): Promise<boolean> {
+    if (options.canStart?.() === false) return false;
     const current = ensureController();
     consumerHooks?.onBeforeStart?.();
     return startSelectedController(current);
@@ -293,7 +295,7 @@ export function createLiveOverlayBinding(options: LiveOverlayBindingOptions = {}
   }
 
   async function retry(): Promise<boolean> {
-    if (retryInProgress) return false;
+    if (retryInProgress || options.canStart?.() === false) return false;
     const current = ensureController();
     consumerHooks?.onBeforeStart?.();
     retryInProgress = true;

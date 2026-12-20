@@ -6,7 +6,6 @@ import {
   restoreLiveCompanionOverlay,
   retryLiveCompanion,
   setLiveSessionHooks,
-  startLiveCompanion,
   stopLiveCompanion
 } from "../../live/live-companion-session.js";
 import { supportsLiveCompanion } from "../../shared/runtime-capabilities.js";
@@ -16,7 +15,6 @@ import {
 } from "../../shared/side-panel-runtime-hooks.js";
 import type { TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
 import { createChatLiveStatus } from "./live-status.js";
-import type { ReaderChatComposerLiveProps } from "@biliscript/reader/views/chat-tab-composer";
 import { requestUiCommand } from "../event-bus.js";
 
 export interface CreateChatLiveBridgeDeps {
@@ -26,7 +24,7 @@ export interface CreateChatLiveBridgeDeps {
   stopSpeech: () => void;
   isTurnActive: () => boolean;
   stopActiveStream: () => void;
-  updateSendBtnState: () => void;
+  syncMicrophone: () => void;
   hideHistoryPopover: () => void;
   hideMoreMenu: () => void;
   getSidePanelBridge?: () => Pick<
@@ -37,7 +35,6 @@ export interface CreateChatLiveBridgeDeps {
 
 export interface ChatLiveBridge {
   openChatSettings: (target?: "asr" | "appearance" | "agent") => void;
-  getComposerLiveProps: () => ReaderChatComposerLiveProps;
   isActive: () => boolean;
   refreshTarget: () => Promise<void>;
   bindHooksIfSupported: () => void;
@@ -58,7 +55,6 @@ export function createChatLiveBridge(deps: CreateChatLiveBridgeDeps): ChatLiveBr
           requestUiCommand("open-settings");
         }
       },
-      getComposerLiveProps: () => ({}),
       isActive: () => false,
       refreshTarget: () => Promise.resolve(),
       bindHooksIfSupported: () => {},
@@ -196,10 +192,10 @@ export function createChatLiveBridge(deps: CreateChatLiveBridgeDeps): ChatLiveBr
         unsubscribeRemoteStatus?.();
         unsubscribeRemoteStatus = bridge.subscribeLiveStatus((status) => {
           liveStatus.sync(status.state, status.error, status.failureKind);
-          deps.updateSendBtnState();
+          deps.syncMicrophone();
         });
         liveStatus.setOpen(true);
-        deps.updateSendBtnState();
+        deps.syncMicrophone();
         void bridge.sendLiveAction({ action: "get-status" });
         return;
       }
@@ -208,39 +204,15 @@ export function createChatLiveBridge(deps: CreateChatLiveBridgeDeps): ChatLiveBr
         onBeforeStart: prepareForLiveStart,
         onStateChange: (liveState, error, failureKind) => {
           liveStatus.sync(liveState, error, failureKind);
-          deps.updateSendBtnState();
+          deps.syncMicrophone();
         },
         onReconnecting: () => {
           liveStatus.sync();
-          deps.updateSendBtnState();
+          deps.syncMicrophone();
         }
       });
       liveStatus.setOpen(true);
-      deps.updateSendBtnState();
-    }
-
-    function getComposerLiveProps(): ReaderChatComposerLiveProps {
-      if (!supportsLiveCompanion()) {
-        return {};
-      }
-      return {
-        getLiveState: () => {
-          const bridge = resolveBridge();
-          if (bridge) {
-            return bridge.getLiveStatus().state;
-          }
-          return getLiveController()?.getState() ?? "idle";
-        },
-        onStartLive: () => {
-          const bridge = resolveBridge();
-          if (bridge) {
-            prepareForLiveStart();
-            void bridge.sendLiveAction({ action: "start" });
-            return;
-          }
-          void startLiveCompanion();
-        }
-      };
+      deps.syncMicrophone();
     }
 
     function isActive(): boolean {
@@ -292,7 +264,6 @@ export function createChatLiveBridge(deps: CreateChatLiveBridgeDeps): ChatLiveBr
 
     return {
       openChatSettings,
-      getComposerLiveProps,
       isActive,
       refreshTarget,
       bindHooksIfSupported,
