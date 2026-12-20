@@ -72,6 +72,8 @@ internal fun ReaderHost.registerMobileCommands(
         evaluate("biliscriptCore.reader.history.remove($key).then(() => 'null')", "无法删除本地历史，请稍后重试。")
     }
     for ((method, message) in mapOf(
+        "parseNativeWidgetBlock" to "无法解析互动组件，请重试。",
+        "buildAnkiExport" to "无法生成 Anki 文件，请重试。",
         "readTextAttachment" to "无法解析文本附件，请检查文件后重试。",
         "buildSubtitleExport" to "无法生成字幕文件，请重新选择字幕轨道。"
     )) {

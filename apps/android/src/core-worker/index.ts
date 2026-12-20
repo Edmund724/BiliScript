@@ -1,4 +1,5 @@
 import "./wintercg";
+import { buildAnkiExport, parseNativeWidgetBlock, type NativeWidgetKind } from "@biliscript/core/ai/native-widget-schema";
 import { buildSubtitleExport } from "@biliscript/core/subtitle/export";
 import { decodeUtf8TextAttachment, TextAttachmentRejectError } from "@biliscript/core/shared/text-attachment-reader";
 import { abortGeneration, generate } from "./ai";
@@ -30,6 +31,11 @@ const biliscriptCore = {
   GENERAL_CHAT_CONTEXT_KEY,
   parseBiliTargetInput,
   buildSubtitleExport,
+  buildAnkiExport,
+  parseNativeWidgetBlock(kind: NativeWidgetKind, source: string) {
+    const result = parseNativeWidgetBlock(kind, source);
+    return result.ok ? { kind: result.kind, data: result.data } : { kind: "invalid", lines: result.lines };
+  },
   readTextAttachment(name: string, mime: string, base64: string, existingCount: number) {
     try {
       return decodeUtf8TextAttachment(name, mime, __winterUnbase64(base64), existingCount);
