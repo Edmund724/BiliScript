@@ -259,7 +259,7 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     @Test
-    fun chatThinkingSurvivesReopeningAndReturnsToGlobal() {
+    fun chatThinkingSurvivesReopeningAndAllowsPlatformDefault() {
         withIsolatedStore { store, _ ->
             configureThinkingModels(store, "low")
             var generation by mutableStateOf(0)
@@ -280,6 +280,8 @@ class ThreeTabUnifiedChatAndShareTest {
             waitForThinkingText("轻度")
             composeRule.onNodeWithText("轻度").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_model_selector").performClick()
+            composeRule.onNodeWithTag("chat_thinking_option_inherit").assertDoesNotExist()
+            composeRule.onNodeWithTag("chat_thinking_option_low").assertIsSelected()
             composeRule.onNodeWithTag("chat_thinking_option_medium").assertDoesNotExist()
             composeRule.onNodeWithTag("chat_thinking_option_max").assertTextContains("Max").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_thinking_option_high").performClick()
@@ -298,9 +300,9 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.waitUntil(5000) { store.settings.value.chatThinkingLevel == "default" }
             waitForThinkingText("默认")
             composeRule.onNodeWithTag("chat_model_selector").performClick()
-            composeRule.onNodeWithTag("chat_thinking_option_inherit").performClick()
-            waitForThinkingText("轻度")
-            assertNull(runBlocking { store.refreshSettings().getOrThrow() }.chatThinkingLevel)
+            composeRule.onNodeWithTag("chat_thinking_option_inherit").assertDoesNotExist()
+            composeRule.onNodeWithTag("chat_thinking_option_default").assertIsSelected()
+            assertEquals("low", store.settings.value.aiThinkingLevel)
         }
     }
 
@@ -319,16 +321,14 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithTag("chat_model_option_qwen3.8-max").performClick()
             waitForThinkingText("中")
             composeRule.onNodeWithTag("chat_model_selector").performClick()
-            composeRule.onNodeWithTag("chat_thinking_option_inherit").assertIsSelected()
-            composeRule.onNodeWithTag("chat_thinking_option_medium").assertTextContains("中")
+            composeRule.onNodeWithTag("chat_thinking_option_medium").assertTextContains("中").assertIsSelected()
             composeRule.onNodeWithTag("chat_thinking_option_high").assertDoesNotExist()
             composeRule.onNodeWithTag("chat_thinking_option_xhigh").assertIsDisplayed()
             composeRule.onNodeWithText("当前模型不支持「高」，已使用「中」").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_model_option_qwen-plus").performClick()
             waitForThinkingText("开启")
             composeRule.onNodeWithTag("chat_model_selector").performClick()
-            composeRule.onNodeWithTag("chat_thinking_option_inherit").assertIsSelected()
-            composeRule.onNodeWithTag("chat_thinking_option_high").assertTextContains("开启")
+            composeRule.onNodeWithTag("chat_thinking_option_high").assertTextContains("开启").assertIsSelected()
             composeRule.onNodeWithTag("chat_thinking_option_low").assertDoesNotExist()
             composeRule.onNodeWithText("当前模型不支持「高」，已使用「中」").assertDoesNotExist()
             composeRule.onNodeWithTag("chat_model_option_deepseek-v4-pro").performClick()

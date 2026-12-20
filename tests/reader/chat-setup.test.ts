@@ -365,7 +365,10 @@ describe("已选平台缺 Key：错误回合直达该记录，不自动重发", 
     expect(ports).toHaveLength(0);
     expect(inputEl().value).toBe("保留草稿");
     clickElement(chip);
-    clickElement(document.querySelector(".chat-model-option:not([data-follow-default])"));
+    const alternative = document.querySelector(".chat-model-option");
+    expect(document.activeElement).toBe(alternative);
+    expect(alternative?.getAttribute("aria-current")).toBe("false");
+    clickElement(alternative);
     expect(chip.textContent).toContain(otherProvider.name);
     await vi.waitFor(() => expect(noticeText()).not.toContain("密钥"));
     sendEnter();

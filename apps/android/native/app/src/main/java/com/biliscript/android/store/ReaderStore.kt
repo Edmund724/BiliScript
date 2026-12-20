@@ -176,7 +176,7 @@ internal class ReaderStore(
 
     fun saveChatThinkingLevel(level: String, onFailure: () -> Unit) {
         enqueueEdit {
-            updateSettings(JSONObject().put("chatThinkingLevel", if (level == "inherit") JSONObject.NULL else level)).onFailure {
+            updateSettings(JSONObject().put("chatThinkingLevel", level)).onFailure {
                 withContext(Dispatchers.Main) { onFailure() }
             }
         }

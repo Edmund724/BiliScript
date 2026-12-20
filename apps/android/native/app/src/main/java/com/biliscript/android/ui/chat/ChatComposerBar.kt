@@ -184,7 +184,8 @@ private fun ThinkingOptions(thinking: ThinkingView, onSelect: (ThinkingEntry) ->
             Text("思考强度", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
             Text(thinking.label, style = BiliScriptTheme.typography.strongLabel, color = colors.textPrimary)
         }
-        if (thinking.entries.isNotEmpty()) {
+        val entries = thinking.entries.filterNot { it.level == "inherit" }
+        if (entries.isNotEmpty()) {
             FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -193,8 +194,8 @@ private fun ThinkingOptions(thinking: ThinkingView, onSelect: (ThinkingEntry) ->
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
-                thinking.entries.forEach { option ->
-                    val selected = if (thinking.inheritsGlobal) option.level == "inherit" else option.effective
+                entries.forEach { option ->
+                    val selected = option.effective
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier

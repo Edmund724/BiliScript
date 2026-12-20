@@ -231,8 +231,7 @@ internal data class MobileSettings(
 internal data class ThinkingView(
     val label: String,
     val entries: List<ThinkingEntry>,
-    val hint: String?,
-    val inheritsGlobal: Boolean = false
+    val hint: String?
 )
 
 @Immutable

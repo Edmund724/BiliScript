@@ -445,10 +445,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
 
   function syncSelectedModel(): void {
     panelList.querySelectorAll<HTMLButtonElement>(".chat-model-option").forEach((btn) => {
-      const selected =
-        btn.dataset.followDefault === "true"
-          ? followingDefault
-          : !followingDefault && btn.dataset.value === selectedValue;
+      const selected = btn.dataset.value === selectedValue;
       btn.classList.toggle("is-selected", selected);
       btn.setAttribute("aria-current", selected ? "true" : "false");
       if (selected) {
@@ -480,33 +477,24 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     renderThinkingPicker(view);
   }
 
-  function commitSelection(value: string, follow: boolean, persisted: string, cleared: boolean): void {
+  function applySelectedValue(nextValue: string): void {
+    const value = String(nextValue || "");
+    const { providerId } = parseModelOptionValue(value);
     legacyDefaultNormalized = true;
-    explicitlyCleared = cleared;
-    followingDefault = follow;
-    setSelectedProvider(persisted);
+    explicitlyCleared = !providerId;
+    followingDefault = false;
+    setSelectedProvider(providerId ? value : "");
     syncSelectedValueState(value);
     syncSelectedModel();
     refreshThinkingUi();
     deps.onSelect?.(selectedValue);
   }
 
-  function applySelectedValue(nextValue: string): void {
-    const normalizedValue = String(nextValue || "");
-    const { providerId } = parseModelOptionValue(normalizedValue);
-    commitSelection(normalizedValue, false, providerId ? normalizedValue : "", !providerId);
-  }
-
-  function applyFollowDefault(): void {
-    const groups = getProviderGroups();
-    if (!groups.length) return;
-    commitSelection(resolveDefaultOptionValue(groups), true, "", false);
-  }
-
-  function buildOptionButtonHtml(label: string, value: string, selected: boolean, followAttr = ""): string {
+  function buildOptionButtonHtml(label: string, value: string): string {
+    const selected = value === selectedValue;
     return (
       `<button type="button" class="chat-model-option${selected ? " is-selected" : ""}"` +
-      `${followAttr} data-value="${escapeHtml(value)}" aria-current="${selected ? "true" : "false"}">` +
+      ` data-value="${escapeHtml(value)}" aria-current="${selected ? "true" : "false"}">` +
       `<span class="chat-model-option-name">${escapeHtml(label)}</span>` +
       (selected ? '<span class="chat-model-check" aria-hidden="true">✓</span>' : "") +
       "</button>"
@@ -536,40 +524,18 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       return;
     }
     thinkingRow.hidden = !selectedValue;
-    const current = selectedValue;
-    const defaultParsed = parseModelOptionValue(resolveDefaultOptionValue(groups));
-    const defaultGroup = groups.find(
-      (item) => item.providerId === defaultParsed.providerId && item.models.includes(defaultParsed.model)
-    );
-    const missing = defaultProviderMissingKey();
-    const defaultLabel = missing ? `${missing.name || missing.id}（未配置密钥）`
-      : defaultGroup ? formatProviderModelLabel(defaultGroup.label, defaultParsed.model) : "";
-    const parts: string[] = [
-      buildOptionButtonHtml(
-        `跟随默认模型${defaultLabel ? ` · ${defaultLabel}` : ""}`,
-        "",
-        followingDefault,
-        ' data-follow-default="true"'
-      )
-    ];
+    const parts: string[] = [];
     for (const group of groups) {
       parts.push(`<div class="chat-model-group">${escapeHtml(group.label)}</div>`);
       for (const model of group.models) {
         const value = buildModelOptionValue(group.providerId, model);
-        parts.push(buildOptionButtonHtml(displayModelName(model), value, !followingDefault && value === current));
+        parts.push(buildOptionButtonHtml(displayModelName(model), value));
       }
     }
     const wrappedOptions = setInnerHtmlPreservingOpenerRealm(panelList, parts.join(""));
     pinOpenerRealmWrappers(wrappedOptions);
     panelList.querySelectorAll<HTMLButtonElement>(".chat-model-option").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (btn.dataset.followDefault === "true") {
-          if (!followingDefault) {
-            applyFollowDefault();
-          }
-          btn.focus({ preventScroll: true });
-          return;
-        }
         const value = btn.getAttribute("data-value") || "";
         if (value && (followingDefault || value !== selectedValue)) {
           applySelectedValue(value);
@@ -577,9 +543,10 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         btn.focus({ preventScroll: true });
       });
     });
-    const selected = panelList.querySelector<HTMLButtonElement>(".chat-model-option.is-selected");
-    if (selected) {
-      focusModelOption(selected);
+    const focusTarget = panelList.querySelector<HTMLButtonElement>(".chat-model-option.is-selected")
+      ?? panelList.querySelector<HTMLButtonElement>(".chat-model-option");
+    if (focusTarget) {
+      focusModelOption(focusTarget);
     }
   }
 
@@ -786,7 +753,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   function renderThinkingPicker(view: ThinkingView): void {
     syncCatalogFromState();
     committedView = view;
-    const entries = view.entries;
+    const entries = view.entries.filter((entry) => entry.level !== "inherit");
     chipLevelLabel = view.label;
     thinkingRowValue.textContent = view.label;
     thinkingRow.hidden = !selectedValue;
@@ -798,9 +765,8 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       currentActiveIndex = -1;
       thinkingToggle.innerHTML = "";
     } else {
-      const inheritEntry = entries.find((entry) => entry.level === "inherit");
       const defaultEntry = entries.find((entry) => entry.level === "default") ?? null;
-      const tierEntries: ThinkingPickerEntry[] = entries.filter((entry) => entry.level !== "default" && entry.level !== "inherit");
+      const tierEntries = entries.filter((entry) => entry.level !== "default");
       const structureKey = entries.map((entry) => `${entry.level}:${entry.label}`).join("|");
       currentTierEntries = tierEntries;
       currentActiveIndex = tierEntries.findIndex((entry) => entry.effective);
@@ -809,12 +775,6 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         renderedStructureKey = structureKey;
         const parts: string[] = [];
 
-        if (inheritEntry) {
-          parts.push(
-            `<button type="button" class="chat-thinking-btn chat-thinking-inherit" data-level="inherit">` +
-              `<span class="chat-thinking-btn-label">${escapeHtml(inheritEntry.label)}</span></button>`
-          );
-        }
         if (defaultEntry) {
           parts.push(
             `<button type="button" class="chat-thinking-btn chat-thinking-reset"` +
@@ -886,9 +846,6 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         btn.dataset.effective = entry.effective ? "true" : "false";
         btn.dataset.writes = entry.writesPreference ? "true" : "false";
         btn.setAttribute("aria-current", entry.effective ? "true" : "false");
-        if (entry.level === "inherit") {
-          btn.setAttribute("aria-pressed", String(view.inheritsGlobal === true));
-        }
         if (btn.classList.contains("chat-thinking-reset")) {
           btn.disabled = !entry.writesPreference;
           btn.setAttribute("aria-disabled", entry.writesPreference ? "false" : "true");

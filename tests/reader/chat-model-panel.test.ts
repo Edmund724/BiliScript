@@ -498,8 +498,9 @@ describe("renderPanel", () => {
     const groups = panelList.querySelectorAll(".chat-model-group");
     expect([...groups].map((node) => node.textContent)).toEqual(["平台一", "平台二"]);
     const options = panelList.querySelectorAll(".chat-model-option");
-    expect(options).toHaveLength(4);
-    expect(options[0].getAttribute("data-follow-default")).toBe("true");
+    expect([...options].map(option => option.getAttribute("data-value"))).toEqual([
+      `p1${SEP}m1a`, `p1${SEP}m1b`, `p2${SEP}m2`
+    ]);
     const selected = panelList.querySelectorAll(".chat-model-option.is-selected");
     expect(selected).toHaveLength(1);
     expect(selected[0].getAttribute("data-value")).toBe(`p1${SEP}m1b`);
@@ -579,23 +580,22 @@ describe("renderPanel", () => {
     key("ArrowDown");
     expect(document.activeElement).toBe(options[1]);
     key("End");
-    expect(document.activeElement).toBe(options[3]);
+    expect(document.activeElement).toBe(options[2]);
     key("Home");
     expect(document.activeElement).toBe(options[0]);
     key("ArrowDown");
     key("ArrowDown");
-    key("ArrowDown");
     key("Enter");
     expect(modelPanel.getSelectedValue()).toBe(`p2${SEP}m2`);
-    expect(document.activeElement).toBe(options[3]);
+    expect(document.activeElement).toBe(options[2]);
     key("ArrowUp");
     key(" ");
     expect(modelPanel.getSelectedValue()).toBe(`p1${SEP}m1b`);
-    expect(document.activeElement).toBe(options[2]);
+    expect(document.activeElement).toBe(options[1]);
     expect(hidePanel).not.toHaveBeenCalled();
   });
 
-  it("跟随默认模型：初始化不偷写本地覆盖键，设置变更后自动跟随，显式覆盖后可切回跟随默认", async () => {
+  it("自动选中生效的默认模型，手动选择后保留聊天模型", async () => {
     let defaultModel = "p1";
     let defaultAiModel = "m1a";
     mockRuntimeReplies({
@@ -619,9 +619,8 @@ describe("renderPanel", () => {
     expect(storage.set).not.toHaveBeenCalled();
 
     modelPanel.renderPanel();
-    const followBtn = panelList.querySelector<HTMLButtonElement>('[data-follow-default="true"]')!;
-    expect(followBtn.classList.contains("is-selected")).toBe(true);
-    expect(followBtn.textContent).toContain("跟随默认模型 · 平台一·m1a");
+    const selected = () => panelList.querySelector(".chat-model-option.is-selected")?.getAttribute("data-value");
+    expect(selected()).toBe(buildModelOptionValue("p1", "m1a"));
 
     defaultModel = "p2";
     defaultAiModel = "m2";
@@ -632,6 +631,7 @@ describe("renderPanel", () => {
     expect(storage.set).not.toHaveBeenCalled();
 
     modelPanel.renderPanel();
+    expect(selected()).toBe(buildModelOptionValue("p2", "m2"));
     const overrideBtn = panelList.querySelector<HTMLButtonElement>(`.chat-model-option[data-value="p1${SEP}m1b"]`)!;
     click(overrideBtn);
     expect(modelPanel.isFollowingDefault()).toBe(false);
@@ -644,13 +644,7 @@ describe("renderPanel", () => {
     expect(modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p1", "m1b"));
 
     modelPanel.renderPanel();
-    const followBtnAfter = panelList.querySelector<HTMLButtonElement>('[data-follow-default="true"]')!;
-    expect(followBtnAfter.classList.contains("is-selected")).toBe(false);
-    click(followBtnAfter);
-    expect(modelPanel.isFollowingDefault()).toBe(true);
-    expect(storage.data.get(SELECTED_PROVIDER_KEY)).toBe("");
-    expect(modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p1", "m1a"));
-    expect(followBtnAfter.classList.contains("is-selected")).toBe(true);
+    expect(selected()).toBe(buildModelOptionValue("p1", "m1b"));
   });
 
   it("存量平滑归位：本地存储与当前默认模型一致时自动清空归位，不同时保留用户覆盖", async () => {
@@ -1264,7 +1258,6 @@ describe("模型名显示：集合站的 org 前缀只在显示层剥掉", () =>
     modelPanel.renderPanel();
 
     expect(optionNames(panelList)).toEqual([
-      "跟随默认模型 · ModelScope·DeepSeek-V4.1-Flash",
       "DeepSeek-V4.1-Flash",
       "Qwen3-32B",
       "glm-4.6",
@@ -1273,7 +1266,6 @@ describe("模型名显示：集合站的 org 前缀只在显示层剥掉", () =>
     expect(
       [...panelList.querySelectorAll(".chat-model-option")].map((btn) => btn.getAttribute("data-value"))
     ).toEqual([
-      "",
       `modelscope${SEP}deepseek-ai/DeepSeek-V4.1-Flash`,
       `modelscope${SEP}Qwen/Qwen3-32B`,
       `siliconflow${SEP}glm-4.6`,

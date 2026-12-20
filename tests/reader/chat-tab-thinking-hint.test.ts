@@ -226,7 +226,7 @@ describe("口径 ③/⑤ 统一：偏好 ≠ 实发档 → 一级行/chip/勾都
       );
     }
 
-    expect(renderedThinkingLevels()).toEqual(["inherit", "default", "off", "low", "medium", "xhigh"]);
+    expect(renderedThinkingLevels()).toEqual(["default", "off", "low", "medium", "xhigh"]);
     expect(effectiveThinkingLevels()).toEqual(["medium"]);
     expect(chipLevelText()).toBe("中");
     expect(levelRowValueText()).toBe("中");
@@ -247,7 +247,7 @@ describe("口径 ③/⑤ 统一：偏好 ≠ 实发档 → 一级行/chip/勾都
     snap("3 qwen/qwen3.8-max（偏好落盘 off）");
 
     selectModel("p2", "glm-5.2");
-    expect(renderedThinkingLevels()).toEqual(["inherit", "default", "high", "max"]);
+    expect(renderedThinkingLevels()).toEqual(["default", "high", "max"]);
     expect(effectiveThinkingLevels()).toEqual(["high"]);
     expect(chipLevelText()).toBe("高");
     expect(levelRowValueText()).toBe("高");
@@ -420,8 +420,8 @@ describe("D1=A2 本仓补声明端到端走查（glm-5.2 的 Off 由平台形状
       );
     }
 
-    expect(renderedThinkingLevels()).toEqual(["inherit", "default", "off", "high", "max"]);
-    expect(renderedThinkingLabels()).toEqual(["跟随全局", "默认", "关闭", "高", "Max"]);
+    expect(renderedThinkingLevels()).toEqual(["default", "off", "high", "max"]);
+    expect(renderedThinkingLabels()).toEqual(["默认", "关闭", "高", "Max"]);
     expect(effectiveThinkingLevels()).toEqual(["off"]);
     expect(getHint().hidden).toBe(true);
     snap("1 zhipu/glm-5.2（目录内·原生）");
@@ -436,7 +436,7 @@ describe("D1=A2 本仓补声明端到端走查（glm-5.2 的 Off 由平台形状
     expect(chipLevel.textContent).toBe("关闭");
 
     selectModel("p2", "glm-5.2");
-    expect(renderedThinkingLevels()).toEqual(["inherit", "default", "off", "high", "max"]);
+    expect(renderedThinkingLevels()).toEqual(["default", "off", "high", "max"]);
     expect(getHint().hidden).toBe(true);
     snap("2 qwen/glm-5.2（托管·借词）");
 
@@ -447,7 +447,7 @@ describe("D1=A2 本仓补声明端到端走查（glm-5.2 的 Off 由平台形状
     ];
     for (const [index, [providerId, label, model]] of unregistered.entries()) {
       selectModel(providerId, model);
-      expect(renderedThinkingLevels(), label).toEqual(["inherit", "default", "high", "max"]);
+      expect(renderedThinkingLevels(), label).toEqual(["default", "high", "max"]);
       expect(effectiveThinkingLevels(), label).toEqual(["high"]);
       expect(chipLevel.textContent, label).toBe("高");
       expect(getHint().hidden, label).toBe(false);
@@ -456,7 +456,7 @@ describe("D1=A2 本仓补声明端到端走查（glm-5.2 的 Off 由平台形状
     }
 
     selectModel("p6", "glm-5.2-air");
-    expect(renderedThinkingLevels()).toEqual(["inherit", "default", "off", "low", "high"]);
+    expect(renderedThinkingLevels()).toEqual(["default", "off", "low", "high"]);
     expect(getHint().hidden).toBe(true);
     expect(chipLevel.textContent).toBe("关闭");
     snap("6 zhipu/glm-5.2-air（目录外兜底）");
@@ -511,7 +511,7 @@ describe("default（不干预）档端到端走查：出厂默认与零档行", 
     }
 
     expect(chatSessionState.aiThinkingLevel).toBe("default");
-    expect(renderedThinkingLevels()).toEqual(["inherit", "default", "off", "low", "high", "max"]);
+    expect(renderedThinkingLevels()).toEqual(["default", "off", "low", "high", "max"]);
     expect(effectiveThinkingLevels()).toEqual(["default"]);
     expect(chipLevel.textContent).toBe("默认");
     expect(thinkingRowValue.textContent).toBe("默认");
@@ -531,7 +531,7 @@ describe("default（不干预）档端到端走查：出厂默认与零档行", 
     snap("3 点回 Default（不干预）");
 
     selectModel("p2", ZERO_TIER_MODEL);
-    expect(renderedThinkingLevels()).toEqual(["inherit", "default"]);
+    expect(renderedThinkingLevels()).toEqual(["default"]);
     expect(effectiveThinkingLevels()).toEqual(["default"]);
     expect(thinkingRow().hidden).toBe(false);
     expect(chipLevel.textContent).toBe("默认");
@@ -557,7 +557,7 @@ describe("default（不干预）档端到端走查：出厂默认与零档行", 
         "# 用例：出厂默认（无 aiThinkingLevel 落盘）→ 点 Off → 点回 Default；再切到零档行模型（budget-only 的 openrouter 行）",
         "# 判据：一级行/chip 写实发档（default 时写 Default）；列表的勾 = 实发档（口径 ⑤，2026-10-05 裁定 B：",
         "#       零档行 + 强度档偏好时勾落在 Default）；",
-        "#       零档行保留跟随全局和默认且一级行照旧显示（用户裁定「破例 = 能主动选」）；",
+        "#       零档模型仅保留平台默认，思考强度行照常显示。",
         "#       零档行 + 强度档偏好 → 实发 default + 提示「当前模型不支持「高」，已使用「默认」」",
         "# 每行 = 一步；同命令重跑逐字节一致",
         ...steps,
