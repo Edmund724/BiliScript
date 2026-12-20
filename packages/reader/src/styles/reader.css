@@ -2713,6 +2713,13 @@
     height: 24px;
   }
 
+  @media (pointer: fine) {
+    .biliscript-nw-diagram .biliscript-md-graphic-expand svg {
+      width: 20px;
+      height: 20px;
+    }
+  }
+
   .biliscript-nw-dialog .biliscript-md-svg-dialog-title {
     overflow-wrap: anywhere;
   }
