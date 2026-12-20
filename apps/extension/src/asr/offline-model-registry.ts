@@ -134,7 +134,9 @@ export function getOfflineModelSpec(modelId: string = SENSEVOICE_SMALL_INT8_MODE
 }
 
 export function listOfflineModelSpecs(): readonly OfflineModelSpec[] {
-  return [SENSEVOICE_SMALL_INT8_SPEC, OCR_MODEL_SPEC];
+  return typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? [SENSEVOICE_SMALL_INT8_SPEC]
+    : [SENSEVOICE_SMALL_INT8_SPEC, OCR_MODEL_SPEC];
 }
 
 export function getOfflineModelSource(

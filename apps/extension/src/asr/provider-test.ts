@@ -6,7 +6,6 @@ import {
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
 import { withTimeout } from "@biliscript/core/shared/error-helpers";
-import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { normalizeAsrProviderFields } from "@biliscript/core/asr/asr-provider-normalize";
 import { asrProviderStore } from "./asr-provider-store.js";
 import { probeAsrProviderViaOffscreen, type AsrProbeResult } from "./offscreen-bridge.page.js";
@@ -20,13 +19,7 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
   if (!normalized) {
     return { ok: false, error: "平台配置不完整或 type 非法" };
   }
-  if (
-    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    normalized.type === "builtin-offline"
-  ) {
-    if (!supportsBuiltinOfflineAsr()) {
-      return { ok: false, error: "当前浏览器不支持内置离线语音模型" };
-    }
+  if (normalized.type === "builtin-offline") {
     let language = "auto";
     try {
       const syncSettings = await withTimeout(

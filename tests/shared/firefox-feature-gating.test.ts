@@ -78,14 +78,12 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
     expect(caps.isFirefoxRuntime()).toBe(false);
     expect(caps.supportsTtsSpeech()).toBe(true);
     expect(caps.supportsLiveCompanion()).toBe(true);
-    expect(caps.supportsBuiltinOfflineAsr()).toBe(true);
     expect(caps.supportsBrowserSidePanel()).toBe(true);
     expect(caps.getRuntimeCapabilities()).toEqual({
       ...desktop,
       isFirefox: false,
       supportsTts: true,
       supportsLiveCompanion: true,
-      supportsBuiltinOfflineAsr: true,
       supportsBrowserSidePanel: true
     });
 
@@ -93,14 +91,12 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
     expect(caps.isFirefoxRuntime()).toBe(true);
     expect(caps.supportsTtsSpeech()).toBe(false);
     expect(caps.supportsLiveCompanion()).toBe(false);
-    expect(caps.supportsBuiltinOfflineAsr()).toBe(false);
     expect(caps.supportsBrowserSidePanel()).toBe(false);
     expect(caps.getRuntimeCapabilities()).toEqual({
       ...desktop,
       isFirefox: true,
       supportsTts: false,
       supportsLiveCompanion: false,
-      supportsBuiltinOfflineAsr: false,
       supportsBrowserSidePanel: false
     });
 
@@ -111,14 +107,12 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
     expect(caps.hasWebSpeechApi()).toBe(true);
     expect(caps.supportsTtsSpeech()).toBe(true);
     expect(caps.supportsLiveCompanion()).toBe(false);
-    expect(caps.supportsBuiltinOfflineAsr()).toBe(false);
     expect(caps.supportsBrowserSidePanel()).toBe(false);
     expect(caps.getRuntimeCapabilities()).toEqual({
       ...desktop,
       isFirefox: true,
       supportsTts: true,
       supportsLiveCompanion: false,
-      supportsBuiltinOfflineAsr: false,
       supportsBrowserSidePanel: false
     });
   });
@@ -399,7 +393,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
     expect(ffSubpage.hidden).toBe(false);
     expect(ffHost.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("语音与联网搜索");
     expect(ffHost.querySelector<HTMLElement>("#voiceSearchLivePanelAsr")?.hidden).toBe(false);
-    expect(ffHost.querySelector('[data-settings-section="offline-asr-model"]')).toBeNull();
+    expect(ffHost.querySelector('[data-settings-section="offline-asr-model"]')).not.toBeNull();
     expect(ffLivePanel.hidden).toBe(true);
 
     const chSent: unknown[] = [];

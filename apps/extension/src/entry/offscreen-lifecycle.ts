@@ -78,8 +78,7 @@ export function createOffscreenLifetime({
 
   function isIdle(): boolean {
     return (
-      ((typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") ||
-        !idleHold) &&
+      !idleHold &&
       activeAsrPorts.size === 0 &&
       shouldCloseAfterAsrTask(activePorts.size, activeTasks)
     );
@@ -179,9 +178,6 @@ export function createOffscreenLifetime({
       scheduleIdleReclaim();
     },
     setIdleHold(active) {
-      if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-        return;
-      }
       const next = Boolean(active);
       if (idleHold === next) {
         return;

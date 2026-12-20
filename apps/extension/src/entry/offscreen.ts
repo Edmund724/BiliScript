@@ -228,16 +228,11 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
     });
     return true;
   }
-  if (
-    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    offlineAsrRuntimeLoader &&
-    isOffscreenOfflineAsrModelMessage(rawMessage)
-  ) {
+  if (isOffscreenOfflineAsrModelMessage(rawMessage)) {
     const message = rawMessage;
-    const loader = offlineAsrRuntimeLoader;
     void lifetime.withTask(async () => {
       try {
-        const runtime = await loader.load();
+        const runtime = await offlineAsrRuntimeLoader.load();
         sendResponse(await runtime.modelRuntime.handleMessage(message));
       } catch (error) {
         sendResponse({ ok: false, error: getErrorMessage(error) });
@@ -280,20 +275,10 @@ const lifetime = createOffscreenLifetime({
 
 const asrHandlerLoader = createLazyLoader(async () => {
   const { createAsrDecodeHandler, createAsrProbeHandler } = await import("./offscreen-asr.js");
-  const offlineLoader =
-    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    offlineAsrRuntimeLoader
-      ? offlineAsrRuntimeLoader
-      : null;
-  const vadLoader =
-    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    sileroVadRunnerLoader
-      ? sileroVadRunnerLoader
-      : null;
   const deps = {
     onTaskTerminal: lifetime.noteAsrTerminal,
-    ...(offlineLoader ? { loadOfflineRuntime: () => offlineLoader.load() } : {}),
-    ...(vadLoader ? { loadSileroVadRunner: () => vadLoader.load() } : {})
+    loadOfflineRuntime: () => offlineAsrRuntimeLoader.load(),
+    loadSileroVadRunner: () => sileroVadRunnerLoader.load()
   };
   return {
     decode: createAsrDecodeHandler(deps),
@@ -317,44 +302,31 @@ const geminiLiveLoader =
         return OffscreenGeminiLiveClient;
       });
 
-const onnxRuntimeManagerLoader =
-  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-    ? null
-    : createLazyLoader(async () => {
-        const { createOnnxRuntimeManager } = await import("../asr/onnx-runtime-manager.js");
-        return createOnnxRuntimeManager({
-          onActiveSessionsChanged: (active) => lifetime.setIdleHold(active)
-        });
-      });
+const onnxRuntimeManagerLoader = createLazyLoader(async () => {
+  const { createOnnxRuntimeManager } = await import("../asr/onnx-runtime-manager.js");
+  return createOnnxRuntimeManager({
+    onActiveSessionsChanged: (active) => lifetime.setIdleHold(active)
+  });
+});
 
-const sileroVadRunnerLoader =
-  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-    ? null
-    : createLazyLoader(async () => {
-        if (!onnxRuntimeManagerLoader) {
-          throw new Error("当前浏览器不支持 Silero VAD 运行时");
-        }
-        const [{ createSileroVadRunner }, runtimeManager] = await Promise.all([
-          import("../asr/silero-vad.js"),
-          onnxRuntimeManagerLoader.load()
-        ]);
-        return createSileroVadRunner({ runtimeManager });
-      });
+const sileroVadRunnerLoader = createLazyLoader(async () => {
+  const [{ createSileroVadRunner }, runtimeManager] = await Promise.all([
+    import("../asr/silero-vad.js"),
+    onnxRuntimeManagerLoader.load()
+  ]);
+  return createSileroVadRunner({ runtimeManager });
+});
 
-const offlineAsrRuntimeLoader =
-  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-    ? null
-    : createLazyLoader(async () => {
-        const [{ createOffscreenOfflineAsrRuntime }, runtimeManager] = await Promise.all([
-          import("../asr/offscreen-offline-asr-runtime.js"),
-          onnxRuntimeManagerLoader ? onnxRuntimeManagerLoader.load() : Promise.resolve(undefined)
-        ]);
-        return createOffscreenOfflineAsrRuntime({
-          withTask: (run, options) => lifetime.withTask(run, options),
-          onIdleHoldChanged: (active) => lifetime.setIdleHold(active),
-          ...(runtimeManager ? { runtimeManager } : {})
-        });
-      });
+const offlineAsrRuntimeLoader = createLazyLoader(async () => {
+  const [{ createOffscreenOfflineAsrRuntime }, runtimeManager] = await Promise.all([
+    import("../asr/offscreen-offline-asr-runtime.js"),
+    onnxRuntimeManagerLoader.load()
+  ]);
+  return createOffscreenOfflineAsrRuntime({
+    withTask: (run, options) => lifetime.withTask(run, options),
+    runtimeManager
+  });
+});
 
 const crossVideoLoader = createLazyLoader(async () => {
   const mod = await import("./offscreen-cross-video.js");
@@ -403,17 +375,16 @@ const mcpGatewayLoader = createLazyLoader(async () => {
 
 chrome.runtime.onConnect.addListener((port) => {
   if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    port.name === OCR_PORT && onnxRuntimeManagerLoader) {
+    port.name === OCR_PORT) {
     lifetime.trackPort(port);
     const task = new AbortController();
     port.onDisconnect.addListener(() => {
       consumeRuntimeLastError();
       task.abort();
     });
-    const manager = onnxRuntimeManagerLoader;
     void (async () => {
       try {
-        const [ocr, runtime] = await Promise.all([import("../ocr/offscreen.js"), manager.load()]);
+        const [ocr, runtime] = await Promise.all([import("../ocr/offscreen.js"), onnxRuntimeManagerLoader.load()]);
         if (!task.signal.aborted) ocr.attachOcr(port, runtime, task.signal);
       } catch {
         safePostMessage(port, { kind: "failed" });
@@ -463,19 +434,13 @@ chrome.runtime.onConnect.addListener((port) => {
     return;
   }
 
-  if (
-    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    port &&
-    port.name === OFFLINE_ASR_MODEL_PORT_NAME &&
-    offlineAsrRuntimeLoader
-  ) {
+  if (port.name === OFFLINE_ASR_MODEL_PORT_NAME) {
     let disconnected = false;
     port.onDisconnect.addListener(() => {
       consumeRuntimeLastError();
       disconnected = true;
     });
-    const loader = offlineAsrRuntimeLoader;
-    void loader
+    void offlineAsrRuntimeLoader
       .load()
       .then((runtime) => {
         if (disconnected) return;

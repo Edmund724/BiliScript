@@ -33,7 +33,6 @@ import { contentEventBus } from "../../shared/content-event-bus.js";
 import { isElementNode, resolveCreationDocument } from "@biliscript/reader/shared/cross-doc";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { consumeRuntimeLastError, sendRuntimeMessage } from "../../shared/messaging.js";
-import { supportsBuiltinOfflineAsr } from "../../shared/runtime-capabilities.js";
 import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { ensureOfflineAsrStyles } from "../../shared/style-injector.js";
@@ -233,9 +232,6 @@ function clearStaleOfflineModelRequiredReason(deps: ResolvedBannerDeps): void {
 }
 
 export function bindOfflineAsrBannerBus(): void {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    return;
-  }
   if (unsubscribeStatusChanged) {
     return;
   }
@@ -642,12 +638,6 @@ function bindBannerEvents(banner: HTMLElement): void {
 export async function syncOfflineAsrBanner(
   depsInput: SyncOfflineAsrBannerDeps = {}
 ): Promise<boolean> {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    return false;
-  }
-  if (!supportsBuiltinOfflineAsr()) {
-    return false;
-  }
   bindOfflineAsrBannerBus();
   const stateRef = getBannerState();
   const deps = resolveDeps(depsInput);
