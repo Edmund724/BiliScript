@@ -16,6 +16,20 @@ node eval/asr/run.mjs eval/audio/sensevoice
 
 首次准备语料时从 [AISHELL-1 镜像](https://huggingface.co/datasets/shenyunhang/AISHELL-1)下载标注和选中的测试录音，缓存于 `eval/audio/aishell-1/`。网络中断后重跑即可复用已下载文件。若校验失败，移走损坏的缓存文件，再运行准备脚本。备齐素材后，评测全程可以断网运行。
 
+## Silero 切片对照
+
+```powershell
+node eval/asr/run.mjs eval/audio/sensevoice --compare
+```
+
+两组直接调用[同一个切片器](../../packages/core/src/asr/vad-pipeline.ts)、SenseVoice 引擎和字幕合并函数，在 Node 中逐片串行处理，绕开离屏消息调度。每组单独预热，每次会话交替先后顺序。计时包括语音检测、PCM 转换、推理和合并，两种模型的加载时间另列。该选项仅用于评测。
+
+- `fixed` 使用扩展的内置转写切片方案，在首片 10 秒、后续 15 秒内寻找能量低谷，找不到时保留重叠。
+- `silero` 使用仓库内的 `vendor/silero_vad.onnx`，每次会话重置检测状态，复用现有的短片段合并和高能量区间补检。每段保留原音频起点和段内的停顿，句级时间戳由 SenseVoice 解码后加上原片起点。未使用 Silero 时中止本组。
+- `spaced` 在连续组每对相邻录音之间插入 5 秒全零 PCM，共 80 处，额外增加 400 秒。仅用于检查长静音成本和时间偏移。原始录音没有人工字词边界。
+
+报告中 `inputSeconds` 是实际送入 SenseVoice 的片段时长之和，包含重叠。分母仍用完整输入时长计算 RTF。`emptyClips` 统计没有任何含字母或数字的字幕与录音区间相交的条数，不能据此判断是否漏字。`startsInSilence` 统计起点落在人工静音内的字幕，其中规范化后没有文字的条数单列在 `punctuationInSilence`。对照结果见[基线报告](baseline.md#silero-切片对照)。
+
 ## 采样和评分
 
 - [AISHELL-1](https://www.openslr.org/33/) 由北京希尔贝壳发布，采用 Apache-2.0 许可。[原始论文](https://arxiv.org/abs/1709.05522)介绍了人工转写流程与数据分区。使用测试分区 20 名说话人的 7,176 条标注，按说话人分组，将每组的录音 ID 按 UTF-8 字节的 SHA-256 升序排序，取前 5 条。保留原音频，不依识别结果选样。

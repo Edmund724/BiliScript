@@ -8,7 +8,10 @@ import { buildSync } from "esbuild";
 const root = resolve(import.meta.dirname, "../..");
 const input = join(root, "eval/audio/aishell-1");
 const model = process.argv[2];
-if (!model) throw new Error("请传入 SenseVoice 模型目录，详见 eval/asr/README.md。");
+const compare = process.argv[3] === "--compare";
+if (!model || process.argv.length !== (compare ? 4 : 3)) {
+  throw new Error("请传入 SenseVoice 模型目录，末尾可加 --compare，详见 eval/asr/README.md。");
+}
 const reference = readFileSync(join(input, "reference.json"));
 const pcm = readFileSync(join(input, "speech.pcm"));
 const dataset = createHash("sha256").update(reference).update(pcm).digest("hex");
@@ -23,6 +26,9 @@ const bundle = buildSync({
       export { createAsrDecodeSession } from "./entry/offscreen-asr-session.ts";
       export { createOffscreenOfflineAsrRuntime } from "./asr/offscreen-offline-asr-runtime.ts";
       export { createOnnxRuntimeManager } from "./asr/onnx-runtime-manager.ts";
+      export { createSileroVadRunner } from "./asr/silero-vad.ts";
+      export { buildChunkPlan } from "@biliscript/core/asr/chunker";
+      export { streamAsrAudioChunks } from "@biliscript/core/asr/vad-pipeline";
       export { SENSEVOICE_SMALL_INT8_SPEC } from "./asr/offline-model-registry.ts";
       export { normalizeAsrProviderFields } from "@biliscript/core/asr/asr-provider-normalize";
       export { mergeChunkResults } from "@biliscript/core/asr/pipeline";
@@ -55,6 +61,9 @@ const runtime = api.createOffscreenOfflineAsrRuntime({
   }
 });
 const provider = { id: spec.id, ...api.normalizeAsrProviderFields({ type: "builtin-offline" }) };
+const engine = runtime.resolveEngine(spec.id);
+const decodePcm = async bytes =>
+  Float32Array.from(new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2), n => n / 32768);
 
 function characters(text) {
   return Array.from(text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""));
@@ -74,7 +83,7 @@ function distance(reference, hypothesis) {
   return row.at(-1);
 }
 
-async function measure(clips) {
+async function decodeSession(clips) {
   const records = [];
   let done, error;
   const decode = api.createAsrDecodeSession({
@@ -84,12 +93,11 @@ async function measure(clips) {
       for (const clip of clips) yield { segment: clip.bytes };
     },
     createAudioDecoder: () => ({
-      decode: async bytes => Float32Array.from(new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2), n => n / 32768),
+      decode: decodePcm,
       close() {}
     }),
     onTaskTerminal() {}
   });
-  const start = performance.now();
   await decode({ sourceMode: "stream", trigger: "manual" }, {
     onDisconnect: { addListener() {}, removeListener() {} },
     postMessage(message) {
@@ -101,31 +109,89 @@ async function measure(clips) {
   if (error || !done || done.failedChunks || done.skippedSegments || records.length !== done.totalChunks) {
     throw new Error(`${clips[0].id} 转写不完整：${error || JSON.stringify(done)}`);
   }
+  return records;
+}
+
+async function decodeSlices(clips, slicing) {
+  const records = [];
+  const stream = await api.streamAsrAudioChunks(clips.map(c => c.bytes), {
+    ...slicing, skipWavEncode: true, decodeSegment: decodePcm,
+    async onChunk({ index, startSec, durationSec, overlapLeadSec, pcm16k }) {
+      const { text, segments } = await engine.transcribeChunk(pcm16k, { language: "auto" });
+      records.push({
+        index, startSec, durationSec, overlapLeadSec,
+        result: { text, segments: segments.map(({ from, to, content }) => ({ start: from, end: to, text: content })) }
+      });
+    }
+  });
+  if (stream.skippedSegments || stream.totalChunks !== records.length ||
+      (slicing.mode === "vad" && stream.vadBackend !== "silero")) {
+    throw new Error(`语音切片异常：${JSON.stringify(stream)}`);
+  }
+  return records;
+}
+
+async function measure(clips, slicing) {
+  const start = performance.now();
+  const records = slicing ? await decodeSlices(clips, slicing) : await decodeSession(clips);
   const lines = api.mergeChunkResults(records);
   const ms = performance.now() - start;
   const expected = clips.map(c => c.text).join("");
   const actual = lines.map(line => line.content).join("");
   const chars = characters(expected);
-  const seconds = clips.reduce((sum, c) => sum + c.samples, 0) / 16000;
+  let samples = 0;
+  const emptyClips = [];
+  let startsInSilence = 0;
+  let punctuationInSilence = 0;
+  for (const clip of clips) {
+    const from = samples / 16000;
+    samples += clip.samples;
+    const to = samples / 16000;
+    if (clip.id) {
+      if (!lines.some(l => l.to > from && l.from < to && characters(l.content).length)) emptyClips.push(clip.id);
+      continue;
+    }
+    const inGap = lines.filter(l => l.from >= from && l.from < to);
+    startsInSilence += inGap.length;
+    punctuationInSilence += inGap.filter(l => !characters(l.content).length).length;
+  }
   return {
-    ids: clips.map(c => c.id), seconds, ms, expected, actual,
+    ids: clips.filter(c => c.id).map(c => c.id), seconds: samples / 16000, ms, expected, actual,
+    inputSeconds: records.reduce((sum, r) => sum + r.durationSec, 0), emptyClips, startsInSilence, punctuationInSilence,
     chars: chars.length, errors: distance(chars, characters(actual)),
     chunks: records.map(({ startSec, durationSec, overlapLeadSec }) => ({ startSec, durationSec, overlapLeadSec })),
     lines
   };
 }
 
-async function evaluate(groups) {
-  const results = [];
-  for (const group of groups) results.push(await measure(group));
+function summarize(results) {
   const sum = key => results.reduce((total, r) => total + r[key], 0);
   const summary = {
     count: results.length, exact: results.filter(r => !r.errors).length,
     chars: sum("chars"), errors: sum("errors"), cer: sum("errors") / sum("chars"),
     chunks: results.reduce((n, r) => n + r.chunks.length, 0),
+    inputSeconds: sum("inputSeconds"), startsInSilence: sum("startsInSilence"), punctuationInSilence: sum("punctuationInSilence"),
+    emptyClips: results.reduce((n, r) => n + r.emptyClips.length, 0),
     seconds: sum("seconds"), ms: sum("ms"), rtf: sum("ms") / (1000 * sum("seconds"))
   };
   return { summary, results };
+}
+
+async function evaluate(groups) {
+  const results = [];
+  for (const group of groups) results.push(await measure(group));
+  return summarize(results);
+}
+
+async function compareSlicing(groups, runner) {
+  const fixed = { mode: "fixed", plan: api.buildChunkPlan(provider.type) };
+  const silero = { mode: "vad", createScorer: () => runner.createScorer(), mergeShortChunks: true };
+  const rows = { fixed: [], silero: [] };
+  for (const group of groups) {
+    const order = rows.fixed.length % 2 ? { silero, fixed } : { fixed, silero };
+    for (const [key, slicing] of Object.entries(order)) rows[key].push(await measure(group, slicing));
+  }
+  return { fixed: summarize(rows.fixed), silero: summarize(rows.silero) };
 }
 
 let offset = 0;
@@ -141,11 +207,34 @@ const report = {
 };
 try {
   const start = performance.now();
-  await runtime.resolveEngine(spec.id).warmUp();
+  await engine.warmUp();
   report.loadMs = performance.now() - start;
   await measure([clips[0]]);
-  report.single = await evaluate(clips.map(clip => [clip]));
-  report.continuous = await evaluate(speakers.values());
+  const single = clips.map(clip => [clip]);
+  if (compare) {
+    const vad = readFileSync(join(root, "vendor/silero_vad.onnx"));
+    report.sileroSha256 = createHash("sha256").update(vad).digest("hex");
+    const runner = api.createSileroVadRunner({ runtimeManager: manager, loadModelBytes: async () => vad });
+    const begin = performance.now();
+    const scorer = await runner.createScorer();
+    await scorer.dispose();
+    report.vadLoadMs = performance.now() - begin;
+    await compareSlicing([single[0]], runner);
+    report.gapSeconds = 5;
+    const samples = report.gapSeconds * 16000;
+    const gap = { bytes: Buffer.alloc(samples * 2), samples, text: "" };
+    const continuous = [...speakers.values()];
+    const spaced = continuous.map(group => group.flatMap((clip, i) => i ? [gap, clip] : [clip]));
+    for (const [key, groups] of Object.entries({ single, continuous, spaced })) {
+      const pair = await compareSlicing(groups, runner);
+      report[key] = pair;
+      console.log(key, { fixed: pair.fixed.summary, silero: pair.silero.summary });
+    }
+  } else {
+    report.single = await evaluate(single);
+    report.continuous = await evaluate(speakers.values());
+    console.log({ single: report.single.summary, continuous: report.continuous.summary });
+  }
 } finally {
   await manager.releaseAll();
 }
@@ -153,4 +242,4 @@ const out = join(root, "eval/out/asr");
 mkdirSync(out, { recursive: true });
 const target = join(out, new Date().toISOString().replaceAll(":", "-") + ".json");
 writeFileSync(target, JSON.stringify(report, null, 2), { flag: "wx" });
-console.log({ target, loadMs: report.loadMs, single: report.single.summary, continuous: report.continuous.summary });
+console.log({ target, loadMs: report.loadMs, vadLoadMs: report.vadLoadMs });
