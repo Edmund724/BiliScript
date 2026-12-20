@@ -7,9 +7,14 @@ import { createChatImageViewer } from "./chat-image-viewer.js";
 import { createChatTextViewer } from "./chat-text-viewer.js";
 import type { ChatMessageQuote, SlashSkillMeta } from "./conversation-types.js";
 import type { ChatToolStatusEvent } from "@biliscript/core/ai/chat-protocol";
-import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
+import type { HistorySearchTurn } from "./search-sources.js";
 import { createInPlaceTurnController } from "./render/in-place-turn.js";
-import { createMessageActionsController, type SaveNoteActionResult } from "./render/message-actions.js";
+import {
+  createMessageActionsController,
+  type RenderAssistantMessageOptions,
+  type RetryActionBarOptions,
+  type SaveNoteActionResult
+} from "./render/message-actions.js";
 import { createSmoothScrollFollower } from "./render/smooth-scroll-follow.js";
 import { bindScrollTopRecede, syncScrollTopRecedeState } from "../ui/spring-motion.js";
 import { createSourceSheet } from "./render/source-sheet.js";
@@ -80,6 +85,14 @@ export interface ChatMessageArea {
   clear: () => void;
 }
 
+interface FinishOptions extends RenderAssistantMessageOptions {
+  raw?: unknown;
+}
+
+interface FailureOptions extends RetryActionBarOptions {
+  searchStatus?: "failed" | "cancelled";
+}
+
 export interface ChatAssistantTurn {
   node?: HTMLDivElement;
   setSubtitleContextCount?: (count: number) => void;
@@ -92,26 +105,9 @@ export interface ChatAssistantTurn {
   consumeSegmentThinking?: () => string;
   reset: () => void;
   discard: () => void;
-  finish: (opts?: { raw?: unknown; thinking?: string; stopped?: boolean; userPrompt?: string; sources?: ChatSearchSource[]; historyIndex?: number }) => string;
-  fail: (
-    text: string,
-    opts?: {
-      onRetry?: () => void;
-      onRetryWithSubtitle?: () => void;
-      onGrantPermission?: () => void;
-      grantingPermission?: boolean;
-      searchStatus?: "failed" | "cancelled";
-    }
-  ) => void;
-  updateFailure?: (
-    text: string,
-    opts?: {
-      onRetry?: () => void;
-      onRetryWithSubtitle?: () => void;
-      onGrantPermission?: () => void;
-      grantingPermission?: boolean;
-    }
-  ) => void;
+  finish: (opts?: FinishOptions) => string;
+  fail: (text: string, opts?: FailureOptions) => void;
+  updateFailure?: (text: string, opts?: RetryActionBarOptions) => void;
   stop: (reason: string, opts?: { userPrompt?: string; historyIndex?: number }) => { raw: string; body: boolean };
   markTruncated: (text: string) => void;
   applySearchStatus: (msg: ChatToolStatusEvent) => void;
@@ -270,122 +266,72 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       thinkingEnded = false;
     }
 
-    function finish({
-      raw,
-      thinking,
-      stopped = false,
-      userPrompt = "",
-      sources,
-      historyIndex
-    }: {
-      raw?: unknown;
-      thinking?: string;
-      stopped?: boolean;
-      userPrompt?: string;
-      sources?: ChatSearchSource[];
-      historyIndex?: number;
-    } = {}): string {
-      terminalHistoryIndex = historyIndex;
+    function settleStream(status: "finished" | "failed" | "cancelled"): void {
       thoughtChain.flushPendingThinking(node);
       tokenStream.cancelFlush();
       tokenStream.clearTailReveal(node);
-      if (!stopped) {
-        thoughtChain.completeVideoNavigation(node);
-      }
-      thoughtChain.settleTools(node, "cancelled");
+      if (status === "finished") thoughtChain.completeVideoNavigation(node);
+      thoughtChain.settleTools(node, status === "finished" ? "cancelled" : status);
+    }
+
+    function renderAnswer(options: FinishOptions, liveStopReason?: string): string {
+      const { raw, thinking, userPrompt = "", sources, historyIndex } = options;
+      const liveStop = liveStopReason !== undefined;
+      const stopped = liveStop || options.stopped === true;
+      terminalHistoryIndex = historyIndex;
+      settleStream(stopped ? "cancelled" : "finished");
       const text = raw === undefined ? tokenStream.getRaw(node) : String(raw ?? "");
       const results = sources ?? thoughtChain.takeSearchSources(node);
       const finalThinking = typeof thinking === "string" && thinking.trim() ? thinking : accumulatedThinking;
-      if (stopped) {
-        const label = "已停止生成";
-        if (text.trim()) {
-          messageActions.renderAssistantMessage(node, text, {
-            userPrompt,
-            sources: results,
-            ...(historyIndex !== undefined ? { historyIndex } : {}),
-            stopped: true,
-            thinking: finalThinking
+      const history = historyIndex !== undefined ? { historyIndex } : {};
+      const label = liveStopReason || "已停止生成";
+      if (stopped && !text.trim()) {
+        if (liveStop) {
+          thoughtChain.cancelAllThinkingFrames(node);
+          const keptRoot = thoughtChain.applyTerminalThinkingFallback(node, {
+            mode: "stopped-without-body",
+            createIfMissing: false
           });
-          messageActions.appendBadge(node, "chat-msg-stopped", label);
-          syncSources(results);
-          return text;
+          if (!keptRoot) {
+            node.innerHTML = "";
+            messageActions.appendBadge(node, "chat-msg-stopped", label);
+            return text;
+          }
+          tokenStream.detachStreamDom(node);
+        } else {
+          node.innerHTML = "";
+          const chainRoot = thoughtChain.applyTerminalThinkingFallback(node, {
+            mode: "stopped-without-body",
+            thinking: finalThinking,
+            createIfMissing: true
+          });
+          if (chainRoot) node.appendChild(chainRoot);
         }
-        node.innerHTML = "";
-        const chainRoot = thoughtChain.applyTerminalThinkingFallback(node, {
-          mode: "stopped-without-body",
-          thinking: finalThinking,
-          createIfMissing: true
+        node.appendChild(messageActions.createActionBar(node, { ...history, stopped: true }));
+      } else {
+        messageActions.renderAssistantMessage(node, text, {
+          ...history,
+          userPrompt,
+          sources: results,
+          stopped,
+          thinking: finalThinking
         });
-        if (chainRoot) {
-          node.appendChild(chainRoot);
-        }
-        node.appendChild(
-          messageActions.createActionBar(node, {
-            stopped: true,
-            ...(historyIndex !== undefined ? { historyIndex } : {})
-          })
-        );
-        messageActions.appendBadge(node, "chat-msg-stopped", label);
-        syncSources(results);
-        return text;
       }
-      messageActions.renderAssistantMessage(node, text, {
-        userPrompt,
-        sources: results,
-        ...(historyIndex !== undefined ? { historyIndex } : {}),
-        thinking: finalThinking
-      });
+      if (stopped) messageActions.appendBadge(node, "chat-msg-stopped", label);
       syncSources(results);
       return text;
     }
 
-    function fail(
-      text: string,
-      failOpts?: {
-        onRetry?: () => void;
-        onRetryWithSubtitle?: () => void;
-        onGrantPermission?: () => void;
-        grantingPermission?: boolean;
-        searchStatus?: "failed" | "cancelled";
-      }
-    ): void {
-      thoughtChain.flushPendingThinking(node);
-      tokenStream.cancelFlush();
-      tokenStream.clearTailReveal(node);
-      thoughtChain.settleTools(node, failOpts?.searchStatus ?? "failed");
+    function fail(text: string, options?: FailureOptions): void {
+      settleStream(options?.searchStatus ?? "failed");
       thoughtChain.cancelAllThinkingFrames(node);
       const keptChainRoot = thoughtChain.applyTerminalThinkingFallback(node, { mode: "failed" });
       node.innerHTML = "";
-      if (keptChainRoot) {
-        node.appendChild(keptChainRoot);
-      }
-      messageActions.appendBadge(node, "chat-msg-error", text);
-      if (failOpts?.onRetry || failOpts?.onRetryWithSubtitle || failOpts?.onGrantPermission) {
-        node.appendChild(
-          messageActions.createRetryActionBar({
-            ...(failOpts.onRetry ? { onRetry: failOpts.onRetry } : {}),
-            ...(failOpts.onRetryWithSubtitle ? { onRetryWithSubtitle: failOpts.onRetryWithSubtitle } : {}),
-            ...(failOpts.onGrantPermission
-              ? {
-                  onGrantPermission: failOpts.onGrantPermission,
-                  grantingPermission: Boolean(failOpts.grantingPermission)
-                }
-              : {})
-          })
-        );
-      }
-      syncSources(thoughtChain.takeSearchSources(node));
+      if (keptChainRoot) node.appendChild(keptChainRoot);
+      updateFailure(text, options);
     }
 
-    function updateFailure(
-      text: string,
-      updateOpts?: {
-        onRetry?: () => void;
-        onRetryWithSubtitle?: () => void;
-        onGrantPermission?: () => void;
-        grantingPermission?: boolean;
-      }
-    ): void {
+    function updateFailure(text: string, options?: RetryActionBarOptions): void {
       const errorEl = node.querySelector<HTMLElement>(":scope > .chat-msg-error");
       if (errorEl) {
         errorEl.textContent = text;
@@ -393,67 +339,10 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
         messageActions.appendBadge(node, "chat-msg-error", text);
       }
       node.querySelectorAll(":scope > .chat-msg-actions").forEach((el) => el.remove());
-      if (updateOpts?.onRetry || updateOpts?.onRetryWithSubtitle || updateOpts?.onGrantPermission) {
-        node.appendChild(
-          messageActions.createRetryActionBar({
-            ...(updateOpts.onRetry ? { onRetry: updateOpts.onRetry } : {}),
-            ...(updateOpts.onRetryWithSubtitle ? { onRetryWithSubtitle: updateOpts.onRetryWithSubtitle } : {}),
-            ...(updateOpts.onGrantPermission
-              ? {
-                  onGrantPermission: updateOpts.onGrantPermission,
-                  grantingPermission: Boolean(updateOpts.grantingPermission)
-                }
-              : {})
-          })
-        );
+      if (options?.onRetry || options?.onRetryWithSubtitle || options?.onGrantPermission) {
+        node.appendChild(messageActions.createRetryActionBar({ ...options }));
       }
       syncSources(thoughtChain.takeSearchSources(node));
-    }
-
-    function stop(
-      reason: string,
-      { userPrompt = "", historyIndex }: { userPrompt?: string; historyIndex?: number } = {}
-    ): { raw: string; body: boolean } {
-      terminalHistoryIndex = historyIndex;
-      thoughtChain.flushPendingThinking(node);
-      tokenStream.cancelFlush();
-      tokenStream.clearTailReveal(node);
-      thoughtChain.settleTools(node, "cancelled");
-      const text = tokenStream.getRaw(node);
-      const results = thoughtChain.takeSearchSources(node);
-      const label = reason || "已停止生成";
-      if (text.trim()) {
-        messageActions.renderAssistantMessage(node, text, {
-          userPrompt,
-          sources: results,
-          ...(historyIndex !== undefined ? { historyIndex } : {}),
-          stopped: true,
-          thinking: accumulatedThinking
-        });
-        messageActions.appendBadge(node, "chat-msg-stopped", label);
-        syncSources(results);
-        return { raw: text, body: true };
-      }
-      thoughtChain.cancelAllThinkingFrames(node);
-      const keptRoot = thoughtChain.applyTerminalThinkingFallback(node, {
-        mode: "stopped-without-body",
-        createIfMissing: false
-      });
-      if (keptRoot) {
-        tokenStream.detachStreamDom(node);
-        node.appendChild(
-          messageActions.createActionBar(node, {
-            stopped: true,
-            ...(historyIndex !== undefined ? { historyIndex } : {})
-          })
-        );
-        messageActions.appendBadge(node, "chat-msg-stopped", label);
-        syncSources(results);
-        return { raw: text, body: false };
-      }
-      node.innerHTML = "";
-      messageActions.appendBadge(node, "chat-msg-stopped", label);
-      return { raw: text, body: false };
     }
 
     function markTruncated(text: string): void {
@@ -502,10 +391,13 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       consumeSegmentThinking,
       reset,
       discard,
-      finish,
+      finish: (options) => renderAnswer(options ?? {}),
       fail,
       updateFailure,
-      stop,
+      stop(reason, { userPrompt = "", historyIndex } = {}) {
+        const raw = renderAnswer({ userPrompt, ...(historyIndex !== undefined ? { historyIndex } : {}) }, reason);
+        return { raw, body: Boolean(raw.trim()) };
+      },
       markTruncated,
       applySearchStatus,
       showToolApproval,
