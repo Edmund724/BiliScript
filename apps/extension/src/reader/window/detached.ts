@@ -250,15 +250,20 @@ function openCandidateHost(
     return Promise.resolve(openPopupHost(bounds, previousActive));
   }
   const openerWin = getOpenerWindow();
-  let pipRequest: Promise<Window> | null = null;
+  let pipRequest: Promise<Window | null | undefined> | null = null;
   try {
-    const pipApi = openerWin.documentPictureInPicture;
-    if (pipApi && typeof pipApi.requestWindow === "function") {
-      pipRequest = pipApi.requestWindow({
-        width: bounds.width,
-        height: bounds.height,
-        disallowReturnToOpener: false
-      });
+    const options = { width: bounds.width, height: bounds.height, disallowReturnToOpener: false };
+    const host: object = globalThis;
+    if (
+      "cloneInto" in host && typeof host.cloneInto === "function" &&
+      "wrappedJSObject" in openerWin && isWindowLike(openerWin.wrappedJSObject)
+    ) {
+      const request = openerWin.wrappedJSObject.documentPictureInPicture?.requestWindow(host.cloneInto(options, openerWin));
+      if (request) {
+        pipRequest = Promise.resolve(request).then(() => openerWin.documentPictureInPicture?.window);
+      }
+    } else {
+      pipRequest = openerWin.documentPictureInPicture?.requestWindow(options) ?? null;
     }
   } catch {
     pipRequest = null;

@@ -26,7 +26,6 @@ const MANAGED_TRACK_LABEL = "BiliScript";
 export interface VideoPipSupportOptions {
   doc?: Document | null;
   vttCueCtor?: (typeof VTTCue) | null;
-  targetPlatform?: string;
 }
 
 export interface VideoPipSubtitleSettingsSnapshot {
@@ -141,9 +140,6 @@ function resolveDefaultVttCueCtor(override?: (typeof VTTCue) | null): (typeof VT
 }
 
 export function isVideoPipSubtitleSupported(options: VideoPipSupportOptions = {}): boolean {
-  if (resolveTargetPlatform(options.targetPlatform) === "firefox") {
-    return false;
-  }
   const doc = resolveDefaultDocument(options.doc);
   if (!doc || !("pictureInPictureEnabled" in doc)) {
     return false;
@@ -363,8 +359,7 @@ function createVideoPipSubtitleTrackController(
   if (
     !isVideoPipSubtitleSupported({
       doc: rawDoc,
-      vttCueCtor: rawCueCtor,
-      ...(deps.targetPlatform !== undefined ? { targetPlatform: deps.targetPlatform } : {})
+      vttCueCtor: rawCueCtor
     }) ||
     !rawDoc ||
     !rawCueCtor
@@ -373,6 +368,7 @@ function createVideoPipSubtitleTrackController(
   }
   const doc: Document = rawDoc;
   const vttCueCtor: typeof VTTCue = rawCueCtor;
+  const preloadTrack = resolveTargetPlatform(deps.targetPlatform) === "firefox";
 
   let disposed = false;
   let boundVideo: HTMLVideoElement | null = null;
@@ -465,6 +461,7 @@ function createVideoPipSubtitleTrackController(
     }
     activeManagedTrack = null;
     resetRenderedCueState();
+    if (preloadTrack) video.removeAttribute("data-biliscript-pip-track");
     restoreHostTracks(video);
   }
 
@@ -518,13 +515,13 @@ function createVideoPipSubtitleTrackController(
 
     reconcileBoundVideo(false);
 
-    if (!boundVideo || !inPictureInPicture) {
+    if (!boundVideo || (!inPictureInPicture && !preloadTrack)) {
       deactivateVideo(boundVideo);
       return;
     }
 
     const source = sourceOverride ?? deps.getCueSource();
-    if (!source.overlayActive) {
+    if (!source.overlayActive || (preloadTrack && !source.primaryItems.length)) {
       deactivateVideo(boundVideo);
       return;
     }
@@ -532,6 +529,9 @@ function createVideoPipSubtitleTrackController(
     const track = getOrCreateManagedTrack(boundVideo);
     if (!track) {
       return;
+    }
+    if (preloadTrack && !boundVideo.hasAttribute("data-biliscript-pip-track")) {
+      boundVideo.setAttribute("data-biliscript-pip-track", "");
     }
     suppressHostShowingTracks(boundVideo, track);
     if (track.mode !== "showing") {
@@ -570,10 +570,11 @@ function createVideoPipSubtitleTrackController(
     }
     const wasInPip = inPictureInPicture;
     inPictureInPicture = false;
-    deactivateVideo(boundVideo);
     if (wasInPip) {
       deps.onPictureInPictureChange?.(false, boundVideo);
     }
+    if (preloadTrack) applySync();
+    else deactivateVideo(boundVideo);
   }
 
   const onVideoEnterPip = (event: Event) => {
@@ -641,7 +642,7 @@ function createVideoPipSubtitleTrackController(
     if (inPictureInPicture !== wasInPip) {
       deps.onPictureInPictureChange?.(inPictureInPicture, boundVideo);
     }
-    if (shouldSync && inPictureInPicture) {
+    if (shouldSync && (inPictureInPicture || preloadTrack)) {
       applySync();
     }
   }
@@ -730,8 +731,7 @@ export function createVideoPipSubtitleCoordinator(
 ): VideoPipSubtitleCoordinator {
   const supportOptions: VideoPipSupportOptions = {
     ...(ports.doc !== undefined ? { doc: ports.doc } : {}),
-    ...(ports.vttCueCtor !== undefined ? { vttCueCtor: ports.vttCueCtor } : {}),
-    ...(ports.targetPlatform !== undefined ? { targetPlatform: ports.targetPlatform } : {})
+    ...(ports.vttCueCtor !== undefined ? { vttCueCtor: ports.vttCueCtor } : {})
   };
   if (!isVideoPipSubtitleSupported(supportOptions)) {
     return createNoopCoordinator();

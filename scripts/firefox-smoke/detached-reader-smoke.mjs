@@ -18,6 +18,7 @@ const EXPECTED_EXTENSION_ID = "biliscript@edmund724.github.io";
 const MIN_FIREFOX_MAJOR = 153;
 const ELEMENT_KEY = "element-6066-11e4-a52e-4f735466cecf";
 const TEST_VIDEO_URL = "https://www.bilibili.com/video/BV1test000000/";
+const PIP_BVID = "BV1test000001";
 const TEST_HOME_URL = "https://www.bilibili.com/";
 
 const EXIT_PASS = 0;
@@ -266,7 +267,11 @@ async function startMockBilibiliProxy() {
   const tlsHttpServer = http.createServer((req, res) => {
     const host = String(req.headers.host || "").split(":")[0];
     const parsedUrl = new URL(req.url || "/", `https://${host || "www.bilibili.com"}`);
-    if (host === "www.bilibili.com" && parsedUrl.pathname.startsWith("/video/BV1test000000")) {
+    const isPipVideo = parsedUrl.searchParams.get("bvid") === PIP_BVID || parsedUrl.searchParams.get("cid") === "2000001";
+    const bvid = isPipVideo ? PIP_BVID : "BV1test000000";
+    const cid = isPipVideo ? 2000001 : 2000000;
+    const aid = isPipVideo ? 1000001 : 1000000;
+    if (host === "www.bilibili.com" && /^\/video\/BV1test00000[01]\//.test(parsedUrl.pathname)) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       res.end(buildMockBilibiliHtml());
       return;
@@ -283,15 +288,13 @@ async function startMockBilibiliProxy() {
           code: 0,
           message: "0",
           data: {
-            aid: 1000000,
-            bvid: "BV1test000000",
-            cid: 2000000,
+            aid, bvid, cid,
             title: "Firefox 独立窗口冒烟测试",
             desc: "offline",
             duration: 120,
             pubdate: 1767225600,
             owner: { name: "fixture" },
-            pages: [{ cid: 2000000, page: 1, part: "P1", duration: 120 }]
+            pages: [{ cid, page: 1, part: "P1", duration: 120 }]
           }
         })
       );
@@ -304,9 +307,7 @@ async function startMockBilibiliProxy() {
           code: 0,
           message: "0",
           data: {
-            aid: 1000000,
-            bvid: "BV1test000000",
-            cid: 2000000,
+            aid, bvid, cid,
             subtitle: {
               allow_submit: false,
               subtitles: [
@@ -321,7 +322,19 @@ async function startMockBilibiliProxy() {
                   ai_type: 0,
                   ai_status: 2,
                   is_lock: false
-                }
+                },
+                ...(isPipVideo ? [{
+                  id: 2,
+                  id_str: "2",
+                  lan: "en",
+                  lan_doc: "英语",
+                  subtitle_url: "https://aisubtitle.hdslb.com/bfs/ai_subtitle/smoke-en.json",
+                  subtitle_url_v2: "https://aisubtitle.hdslb.com/bfs/ai_subtitle/smoke-en.json",
+                  type: 1,
+                  ai_type: 0,
+                  ai_status: 2,
+                  is_lock: false
+                }] : [])
               ]
             }
           }
@@ -333,7 +346,10 @@ async function startMockBilibiliProxy() {
       res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
       res.end(
         JSON.stringify({
-          body: [
+          body: parsedUrl.pathname.endsWith("smoke-en.json") ? [
+            { from: 0.5, to: 3.0, sid: 1, location: 0, content: "Firefox first line", music: 0 },
+            { from: 3.2, to: 6.0, sid: 2, location: 0, content: "Firefox second line", music: 0 }
+          ] : [
             { from: 0.5, to: 3.0, sid: 1, location: 0, content: "Firefox 独立窗口冒烟字幕第一句", music: 0 },
             { from: 3.2, to: 6.0, sid: 2, location: 0, content: "Firefox 独立窗口冒烟字幕第二句", music: 0 }
           ]
@@ -806,6 +822,112 @@ async function killFirefoxAndCleanup(child, profileDir) {
   }
 }
 
+async function readPipSubtitles(client) {
+  await client.setContext("chrome");
+  try {
+    return await waitFor("F6 rendered bilingual captions", async () => {
+      const text = await client.executeAsync(`
+        const done = arguments[arguments.length - 1];
+        const win = Services.wm.getMostRecentWindow("Toolkit:PictureInPicture");
+        const browser = win?.document.querySelector("browser");
+        if (!browser?.browsingContext?.currentWindowGlobal) return done(null);
+        const actor = browser.browsingContext.currentWindowGlobal.getActor("MarionetteCommands");
+        actor.executeScript("return document.getElementById('texttracks')?.innerText", [], {}).then(done, () => done(null));
+      `);
+      return text?.includes("独立窗口冒烟字幕第一句") && text.includes("Firefox first line") && text;
+    });
+  } finally {
+    await client.setContext("content");
+  }
+}
+
+async function toggleBrowserPip(client) {
+  const accel = process.platform === "darwin" ? "\uE03D" : "\uE009";
+  await client.setContext("chrome");
+  try {
+    await client.send("WebDriver:PerformActions", { actions: [{
+      id: "fx-pip-key",
+      type: "key",
+      actions: [
+        { type: "keyDown", value: accel }, { type: "keyDown", value: "\uE008" },
+        { type: "keyDown", value: "}" }, { type: "keyUp", value: "}" },
+        { type: "keyUp", value: "\uE008" }, { type: "keyUp", value: accel }
+      ]
+    }] });
+  } finally {
+    await client.setContext("content");
+  }
+}
+
+async function waitForPipClosed(client) {
+  await client.setContext("chrome");
+  try {
+    await waitFor("F6 PiP closed", () => client.executeSync("return !Services.wm.getMostRecentWindow('Toolkit:PictureInPicture');"));
+  } finally {
+    await client.setContext("content");
+  }
+}
+
+async function checkVideoPip(client) {
+  await client.send("WebDriver:Navigate", { url: `https://www.bilibili.com/video/${PIP_BVID}/` });
+  await findAndClick(client, "#biliscript-script-button", "F6-prepare");
+  await waitFor("F6 subtitle ready", () => client.executeSync(`
+    return document.getElementById("biliscript-reading-view")?.textContent.includes("Firefox 独立窗口冒烟字幕第一句");
+  `));
+  await findAndClick(client, "#biliscript-reading-close-btn", "F6-close-reader");
+  await client.executeSync(`
+    const video = document.querySelector("video");
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 180;
+    video.srcObject = canvas.captureStream();
+    video.muted = true;
+    canvas.getContext("2d").fillRect(0, 0, 320, 180);
+    video.play();
+    const open = document.createElement("button");
+    open.id = "fx-pip-open";
+    open.innerText = "画中画";
+    open.onclick = () => video.requestPictureInPicture();
+    document.querySelector(".video-toolbar-left").appendChild(open);
+  `);
+  await waitFor("F6 first cue", () => client.executeSync("return document.querySelector('video').currentTime >= 0.5;"));
+  await client.executeSync(`
+    const video = document.querySelector("video");
+    video.pause();
+    const native = video.addTextTrack("captions", "Host", "en");
+    native.addCue(new VTTCue(0, 120, "Host caption"));
+    native.mode = "showing";
+  `);
+  await findAndClick(client, ".bpx-player-ctrl-subtitle-result", "F6-player");
+  await findAndClick(client, ".biliscript-interpret-menu-switch", "F6-dual");
+  await waitFor("F6 active pair before PiP", () => client.executeSync(`
+    const video = document.querySelector("video");
+    const track = Array.from(video.textTracks).find(t => t.label === "BiliScript");
+    return video.paused && track?.activeCues?.[0]?.text.includes("Firefox first line");
+  `));
+  await findAndClick(client, "#fx-pip-open", "F6-open-pip");
+  const web = await readPipSubtitles(client);
+  await client.executeSync("document.exitPictureInPicture();");
+  await waitForPipClosed(client);
+  await toggleBrowserPip(client);
+  const browser = await readPipSubtitles(client);
+  await toggleBrowserPip(client);
+  await waitForPipClosed(client);
+  await findAndClick(client, ".bpx-player-ctrl-subtitle-result", "F6-off");
+  const restored = await waitFor("F6 host subtitles restored", () => client.executeSync(`
+    const video = document.querySelector("video");
+    const [host, track] = video.textTracks;
+    return host.mode === "showing" && track.mode === "disabled" &&
+      !track.cues?.length && !video.hasAttribute("data-biliscript-pip-track");
+  `));
+  await client.executeSync(`
+    const video = document.querySelector("video");
+    video.srcObject.getTracks().forEach(track => track.stop());
+    video.srcObject = null;
+  `);
+  return { web, browser, restored };
+}
+
 export async function runDetachedReaderSmoke({
   firefoxBin,
   distDir = DEFAULT_DIST_FIREFOX,
@@ -998,7 +1120,7 @@ export async function runDetachedReaderSmoke({
           extLinkCount: extLinks.length,
           stylePaths,
           adoptedCount,
-          headerButtonsOk: Boolean(detachBtn && !detachBtn.hidden && closeBtn && closeBtn.hidden),
+          headerButtonsOk: Boolean(detachBtn?.hidden && closeBtn?.hidden),
           allLinksInSheets: stylesLoaded,
           display: cs.display,
           surface,
@@ -1043,6 +1165,7 @@ export async function runDetachedReaderSmoke({
     stepTag = "F2-switch-opener";
     await client.send("WebDriver:SwitchToWindow", { handle: openerHandle, focus: true });
     const openerMoved = await client.executeSync("return !document.getElementById('biliscript-reading-view');");
+    const documentPip = await client.executeSync("return Boolean(window.documentPictureInPicture?.window?.document.getElementById('biliscript-reading-view'));");
     stepTag = "F2-switch-back-detached";
     await client.send("WebDriver:SwitchToWindow", { handle: detachedHandle, focus: true });
 
@@ -1056,9 +1179,9 @@ export async function runDetachedReaderSmoke({
           !f2Initial.overflowX &&
           lazyChatCss &&
           lazySettingsCss &&
-          openerMoved
+          openerMoved && documentPip
       ),
-      { f2Initial, lazyChatCss, lazySettingsCss, openerMoved }
+      { documentPip, f2Initial, lazyChatCss, lazySettingsCss, openerMoved }
     );
 
     await client.executeSync(`
@@ -1067,7 +1190,7 @@ export async function runDetachedReaderSmoke({
         document.getElementById("biliscript-reading-settings-btn")?.click();
       }
     `);
-    await findAndClick(client, "#biliscript-reading-detach-btn", "F3-redock-btn");
+    await client.send("WebDriver:CloseWindow", {});
     await waitFor("F3 detached handle closed", async () => {
       const now = await client.getWindowHandles();
       return !now.includes(detachedHandle);
@@ -1153,7 +1276,10 @@ export async function runDetachedReaderSmoke({
     });
     record("fx-opener-pagehide-closes-detached-window", Boolean(f5OrphanClosed), { orphanHandle, f5OrphanClosed });
 
-    const allOk = checks.length === 6 && checks.every((c) => c.ok);
+    stepTag = "F6-video-pip";
+    const videoPip = await checkVideoPip(client);
+    record("fx-video-pip", videoPip.web === videoPip.browser && videoPip.restored, videoPip);
+    const allOk = checks.length === 7 && checks.every((c) => c.ok);
     return {
       ok: allOk,
       status: allOk ? "passed" : "failed",
@@ -1233,7 +1359,7 @@ async function runCli() {
         "  FIREFOX_BIN  Override Firefox executable path",
         "",
         "Exit codes:",
-        "  0  All 6 detached-reader checks passed",
+        "  0  All detached reader and PiP checks passed",
         "  1  Missing dist-firefox build, invalid FIREFOX_BIN, or assertion/runtime failure",
         "  2  Firefox executable not found on this machine (skipped)"
       ].join("\n")

@@ -15,7 +15,6 @@ import {
   type VideoPipSubtitleCoordinatorPorts,
   type VideoPipSubtitleSettingsSnapshot
 } from "../../apps/extension/src/live/video-pip-subtitle-track.js";
-import * as firefoxStub from "../../apps/extension/src/live/video-pip-subtitle-track-firefox-stub.js";
 
 class MockVTTCue {
   startTime: number;
@@ -783,56 +782,43 @@ describe("VideoPipSubtitleCoordinator（原生视频画中画字幕会话协调�
     expect(oldHostTrack.mode).toBe("showing");
   });
 
-  it("Firefox 目标、空桩与不支持环境零副作用跳过；dispose() 完整释放 DOM 与总线订阅", async () => {
+  it("Firefox 在原生画中画选轨前准备双语字幕，返回页面后继续跟随，关闭字幕时释放并恢复网站字幕", () => {
     const hostTrack = createMockTextTrack("captions", "Host", "en", "showing");
-    const { video, tracks, addTextTrackSpy } = createPipMockVideo([hostTrack]);
-    setDocumentPipState(true, video);
-
-    expect(isVideoPipSubtitleSupported({ targetPlatform: "firefox" })).toBe(false);
-    expect(firefoxStub.isVideoPipSubtitleSupported()).toBe(false);
-
-    const firefoxHarness = createCoordinatorHarness({
+    const { video, tracks } = createPipMockVideo([hostTrack]);
+    setDocumentPipState(true, null);
+    const harness = createCoordinatorHarness({
       video,
       targetPlatform: "firefox",
-      snapshot: { state: "connected", sessionKind: "cc-translate" },
-      activePrimaryItems: [{ from: 0, to: 2, content: "Firefox skip" }],
-      activeSecondaryItems: [{ from: 0, to: 2, content: "火狐跳过" }]
+      snapshot: { state: "connected", sessionKind: "cc-translate", displayMode: "bilingual" },
+      activePrimaryItems: [{ from: 0, to: 2, content: "First line" }],
+      activeSecondaryItems: [{ from: 0, to: 2, content: "第一行" }]
     });
+    const managed = tracks[1]!;
+    expect(managed.mode).toBe("showing");
+    expect(managed.getCueSnapshot().map(cue => cue.text)).toEqual(["First line\n第一行"]);
+    expect(hostTrack.mode).toBe("hidden");
+    setDocumentPipState(true, video);
     video.dispatchEvent(new Event("enterpictureinpicture"));
-    firefoxHarness.coordinator.sync();
-    expect(addTextTrackSpy).not.toHaveBeenCalled();
-    expect(tracks).toHaveLength(1);
-    expect(hostTrack.mode).toBe("showing");
-    expect(firefoxHarness.coordinator.getExternalFollowState()).toEqual({
-      active: false,
-      sessionKind: "idle"
-    });
-    firefoxHarness.coordinator.dispose();
-
-    const stubCoordinator = firefoxStub.createVideoPipSubtitleCoordinator({
-      getVideoElement: () => video,
-      getInterpretSnapshot: () => null,
-      getClipSubtitleState: () => ({
-        subtitleFetchState: "idle",
-        selectedSubtitleId: "",
-        subtitleBody: [],
-        secondarySubtitleBody: []
-      }),
-      getSettings: () => null,
-      canResumeInterpret: () => false,
-      applyResumeChoice: () => {}
-    });
-    stubCoordinator.sync();
-    expect(stubCoordinator.getExternalFollowState()).toEqual({
-      active: false,
-      sessionKind: "idle"
-    });
-    stubCoordinator.dispose();
-
-    setDocumentPipState(false, null);
-    expect(isVideoPipSubtitleSupported({ targetPlatform: "chromium" })).toBe(false);
     setDocumentPipState(true, null);
-    expect(isVideoPipSubtitleSupported({ targetPlatform: "chromium", vttCueCtor: null })).toBe(false);
+    video.dispatchEvent(new Event("leavepictureinpicture"));
+    expect(tracks).toHaveLength(2);
+    expect(managed.mode).toBe("showing");
+    harness.setSnapshot({ state: "idle", sessionKind: "idle" });
+    harness.coordinator.onOverlayStopped();
+    expect(managed.getCueSnapshot()).toHaveLength(0);
+    expect(managed.mode).toBe("disabled");
+    expect(hostTrack.mode).toBe("showing");
+    expect(video.hasAttribute("data-biliscript-pip-track")).toBe(false);
+    harness.coordinator.dispose();
+  });
+
+  it("不支持画中画时跳过，销毁协调器后释放 DOM 与总线订阅", async () => {
+    const hostTrack = createMockTextTrack("captions", "Host", "en", "showing");
+    const { video, tracks } = createPipMockVideo([hostTrack]);
+    setDocumentPipState(false, null);
+    expect(isVideoPipSubtitleSupported()).toBe(false);
+    setDocumentPipState(true, null);
+    expect(isVideoPipSubtitleSupported({ vttCueCtor: null })).toBe(false);
 
     const listenerCountBefore = contentEventBus.listenerCount("clip:switch-start");
     const liveHarness = createCoordinatorHarness({

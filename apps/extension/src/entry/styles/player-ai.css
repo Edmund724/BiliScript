@@ -631,6 +631,12 @@
   color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
 }
 
+video[data-biliscript-pip-track]::cue {
+  background-color: transparent !important;
+  color: transparent !important;
+  text-shadow: none !important;
+}
+
 .biliscript-interpret-menu {
   background: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb, 21, 21, 21), 0.94);
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
