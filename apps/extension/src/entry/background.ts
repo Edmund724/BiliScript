@@ -807,6 +807,7 @@ const messageHandlerTable = {
   "segment-cache": handleSegmentCache,
   "subtitle-cache": handleSubtitleCache,
   "offload-task": handleOffloadTask,
+  "offscreen-asr-active": (_message, _sender, reply) => reply({ ok: true }),
   "offscreen-request-close": handleOffscreenRequestCloseMsg,
   "get-debug-log-gate": handleGetDebugLogGate,
   "open-onboarding": (_message, _sender, reply) => openSettingsPage(ONBOARDING_PAGE_PATH, reply),

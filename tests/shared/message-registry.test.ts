@@ -43,6 +43,7 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "search-health": "async",
   "segment-cache": "async",
   "subtitle-cache": "async",
+  "offscreen-asr-active": "sync",
   "offscreen-request-close": "async",
   "get-debug-log-gate": "async",
   "open-onboarding": "async",
@@ -166,10 +167,11 @@ describe("SW 消息注册表：键集与回包口径", () => {
 });
 
 describe("SW 消息注册表：来源登记与 offscreen 名单派生", () => {
-  it("offscreen 专属名单由注册表派生：恰为协议约定的三项、顺序稳定", () => {
+  it("offscreen 专属名单由注册表派生：与协议约定一致、顺序稳定", () => {
     expect([...OFFSCREEN_ONLY_MESSAGE_TYPES]).toEqual([
       "get-asr-runtime-config",
       "segment-cache",
+      "offscreen-asr-active",
       "offscreen-request-close"
     ]);
   });

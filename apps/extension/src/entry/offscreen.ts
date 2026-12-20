@@ -175,7 +175,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
             asrHandlerLoader.load(),
             import("../agent-bridge/offscreen-asr.js")
           ]);
-          const items = await runAgentBridgeOffscreenAsr(
+          const items = await withAsrActivity(() => runAgentBridgeOffscreenAsr(
             {
               bvid: message.bvid,
               ...(message.realBvid !== undefined ? { realBvid: message.realBvid } : {}),
@@ -191,7 +191,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
               ...(message.videoMeta !== undefined ? { videoMeta: message.videoMeta } : {})
             },
             handlers.decode
-          );
+          ));
           sendResponse({ ok: true, items });
         } catch (error) {
           const reason = isPlayurlRestrictedError(error)
@@ -273,6 +273,20 @@ const lifetime = createOffscreenLifetime({
   }
 });
 
+async function withAsrActivity<T>(run: () => Promise<T>): Promise<T> {
+  if (typeof __BILISCRIPT_TARGET__ !== "string" || __BILISCRIPT_TARGET__ !== "firefox") {
+    return run();
+  }
+  const timer = setInterval(() => {
+    void sendRuntimeMessage({ type: "offscreen-asr-active" }).catch(() => {});
+  }, 5_000);
+  try {
+    return await run();
+  } finally {
+    clearInterval(timer);
+  }
+}
+
 const asrHandlerLoader = createLazyLoader(async () => {
   const { createAsrDecodeHandler, createAsrProbeHandler } = await import("./offscreen-asr.js");
   const deps = {
@@ -323,7 +337,7 @@ const offlineAsrRuntimeLoader = createLazyLoader(async () => {
     onnxRuntimeManagerLoader.load()
   ]);
   return createOffscreenOfflineAsrRuntime({
-    withTask: (run, options) => lifetime.withTask(run, options),
+    withTask: (run, options) => lifetime.withTask(() => withAsrActivity(run), options),
     runtimeManager
   });
 });
@@ -575,7 +589,7 @@ async function dispatchAsrTask(
     lifetime.noteAsrTerminal(port);
     return;
   }
-  handlers[kind](task, port);
+  await withAsrActivity(() => handlers[kind](task, port));
 }
 
 async function requestSelfClose(request: OffscreenCloseRequest): Promise<void> {
