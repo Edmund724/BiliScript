@@ -1,10 +1,16 @@
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import type { SiteId } from "@biliscript/core/shared/site";
+import type { ClipState } from "@biliscript/reader/state/page-state";
 import { isRecord } from "@biliscript/core/shared/record";
 import { classifyBiliMediaUrlPriority } from "@biliscript/core/bilibili/media-cdn";
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 
 export const OCR_PORT = "bili-picture-subtitles";
+
+export function supportsLocalTracks(clip: ClipState): boolean {
+  return clip.site === "bilibili" && clip.contentKind === "ugc" && !clip.isPreview;
+}
+
 export function supportsOcr(site: SiteId): boolean {
   return !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
     site === "bilibili" && !isFirefoxRuntime();

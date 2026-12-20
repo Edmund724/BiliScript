@@ -85,7 +85,7 @@ import {
 } from "./secondary-track.js";
 import { beginReaderAsrSetupFlow } from "../setup-resume.js";
 import { requestReaderManualAsr } from "../../asr/asr-trigger.js";
-import { renderOcrControls, renderOcrTask, reviewLocalLine } from "../../ocr/controls.js";
+import { renderLocalTrackControls, renderOcrTask, reviewLocalLine } from "../../ocr/controls.js";
 import { isLocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
 import { loadLocalTrack, rememberSelectedTrack } from "../../ocr/tracks.js";
 import { playTrackSwitchAnimation } from "./track-switch-animation.js";
@@ -831,7 +831,7 @@ function projectBilingualPicker(facts: SubtitleToolbarFacts, context?: SubtitleT
   nodes.pickerWrapper.dataset.bilingual = dual ? "true" : "false";
   nodes.mainHead.hidden = !dual;
   nodes.ocrMenu.hidden = tracks.length === 0;
-  if (!nodes.ocrMenu.hidden) renderOcrControls(nodes.ocrMenu);
+  if (!nodes.ocrMenu.hidden) renderLocalTrackControls(nodes.ocrMenu);
   nodes.hint.hidden = dual || tracks.length === 0 || !picker.switchDisabled;
   nodes.subCol.hidden = !dual;
   nodes.subHead.textContent = picker.heading;

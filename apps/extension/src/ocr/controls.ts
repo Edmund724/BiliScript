@@ -12,8 +12,8 @@ import { showSubtitleNotice } from "../reader/subtitle/notice.js";
 import { parseSrt } from "../subtitle/srt.js";
 import { mountOcrModelPanel } from "./model-panel.js";
 import { editLocalSubtitle } from "./subtitle-editor.js";
-import { answerOcr, clearOcrNotice, canReadOcr, cancelOcr, ocrState, startOcr, watchOcr } from "./task.js";
-import type { OcrChoice, OcrRegion, OcrTarget } from "./protocol.js";
+import { answerOcr, clearOcrNotice, canReadOcr, canUseLocalTracks, cancelOcr, ocrState, startOcr, watchOcr } from "./task.js";
+import { supportsOcr, type OcrChoice, type OcrRegion, type OcrTarget } from "./protocol.js";
 
 let modelPanel: ReturnType<typeof mountOcrModelPanel> | undefined;
 let modelHost: HTMLElement | undefined;
@@ -61,7 +61,7 @@ export function reviewLocalLine(marker: HTMLElement) {
 function pickSrt(doc: Document) {
   const { bvid, cid, fetchRunId, selectedSubtitleId } = state.clip;
   const current = () => state.clip.bvid === bvid && state.clip.cid === cid && state.clip.fetchRunId === fetchRunId &&
-    state.clip.selectedSubtitleId === selectedSubtitleId && canReadOcr() && !ocrState().active && !isReaderTranscribing();
+    state.clip.selectedSubtitleId === selectedSubtitleId && canUseLocalTracks() && !ocrState().active && !isReaderTranscribing();
   const input = doc.createElement("input");
   input.type = "file";
   input.accept = ".srt";
@@ -102,13 +102,13 @@ function pickSrt(doc: Document) {
   input.click();
 }
 
-export function renderOcrControls(container: HTMLElement) {
+export function renderLocalTrackControls(container: HTMLElement) {
   container.replaceChildren();
   const { phase, active } = ocrState();
   const empty = container.id === "biliscript-reading-ocr-empty";
-  container.hidden = !canReadOcr() || (empty && active);
+  container.hidden = !canUseLocalTracks() || (empty && active);
   if (container.hidden) return;
-  if (!empty || phase.kind === "idle") {
+  if (supportsOcr(state.clip.site) && (!empty || phase.kind === "idle")) {
     const exists = state.clip.subtitles.some(track => track.origin === "ocr");
     const control = button(container, exists ? "重新识别画面字幕" : "识别画面字幕", () => launch());
     control.disabled = active;
@@ -290,7 +290,7 @@ watchOcr(() => {
   if (task) renderOcrTask(task);
   for (const id of ["biliscript-reading-ocr-menu", "biliscript-reading-ocr-empty"]) {
     const host = activeById(id);
-    if (host) renderOcrControls(host);
+    if (host) renderLocalTrackControls(host);
   }
   if (!isReadingSubtitleBodyVisible() && state.reader.readingViewOpen) {
     const kind = ocrState().phase.kind;

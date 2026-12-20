@@ -71,7 +71,8 @@ import {
   type SubtitlePageRecord
 } from "./cache.js";
 import { isLocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
-import { cachedLocalTracks, loadLocalTrack, supportsLocalTracks } from "../ocr/tracks.js";
+import { cachedLocalTracks, loadLocalTrack } from "../ocr/tracks.js";
+import { supportsLocalTracks } from "../ocr/protocol.js";
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
 import { buildSubtitleCandidates } from "@biliscript/core/subtitle/signature";
@@ -690,7 +691,7 @@ export async function refreshClip(options?: {
         ? isSameVideoRef(prevRef, currentRef)
         : Boolean(prevBvid && prevCid && prevBvid === state.clip.bvid && prevCid === state.clip.cid);
     const nativeTracks = normalizeSubtitleTracks(subtitleBundle.tracks);
-    const cachedPage = !accessBlocker && supportsLocalTracks()
+    const cachedPage = !accessBlocker && supportsLocalTracks(clipState)
       ? await getSubtitlePageCacheRecord(clipState.bvid, clipState.cid).catch((error) => {
           logWarn("[BILISCRIPT] 读取本机字幕缓存失败", error);
           return null;

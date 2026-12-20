@@ -13,7 +13,7 @@ import { ASR_TASK_CLEANUP, ASR_TASK_PREPARE } from "../asr/protocol.js";
 import { contentFetchJson } from "../bilibili/content-transport.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { consumeRuntimeLastError, sendOffloadMessage, sendRuntimeMessage } from "../shared/messaging.js";
-import { OCR_PORT, isOcrEvent, isOcrUrl, supportsOcr, type OcrChoice, type OcrRegion, type OcrStart, type OcrTarget } from "./protocol.js";
+import { OCR_PORT, isOcrEvent, isOcrUrl, supportsLocalTracks, supportsOcr, type OcrChoice, type OcrRegion, type OcrStart, type OcrTarget } from "./protocol.js";
 
 type OcrOutcome = "done" | "skip" | "pass";
 type Phase =
@@ -50,11 +50,15 @@ export function clearOcrNotice() {
   if (!active && phase.kind !== "idle") update({ kind: "idle" });
 }
 
-export function canReadOcr() {
+export function canUseLocalTracks() {
   const clip = state.clip;
-  return supportsOcr(clip.site) && clip.contentKind === "ugc" && Boolean(clip.bvid && clip.cid) &&
-    !clip.isPreview && (clip.subtitleFetchState === "ready" ||
+  return supportsLocalTracks(clip) && Boolean(clip.bvid && clip.cid) &&
+    (clip.subtitleFetchState === "ready" ||
       (clip.subtitleFetchState === "empty" && canTriggerOnDemandAsrReason(clip.noSubtitleReason)));
+}
+
+export function canReadOcr() {
+  return supportsOcr(state.clip.site) && canUseLocalTracks();
 }
 
 export function cancelOcr() {
