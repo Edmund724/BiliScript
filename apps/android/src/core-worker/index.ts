@@ -8,7 +8,7 @@ import { translate } from "./translation";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru";
-import { AsrNotice, runAndroidAsr } from "./asr";
+import { AsrNotice, confirmDictation, prepareDictation, runAndroidAsr, transcribeDictation } from "./asr";
 import { createAboutService } from "./about";
 import { createBiliAuthService } from "./auth";
 import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
@@ -53,6 +53,15 @@ const biliscriptCore = {
   },
   abortGeneration,
   loadCommunity,
+  prepareDictation() {
+    return prepareDictation(this.storage);
+  },
+  confirmDictation(key: string) {
+    return confirmDictation(this.storage, key);
+  },
+  transcribeDictation(key: string, pcmBase64: string) {
+    return transcribeDictation(this.storage, this.http, key, __winterUnbase64(pcmBase64));
+  },
   runAsr(task: Parameters<typeof runAndroidAsr>[0], clip: AiContext, signal?: AbortSignal) {
     return withActiveClipEvictionLock(this.storage, task.clipKey, async () => {
       const result = await runAndroidAsr(task, clip, this.http, this.storage, signal);

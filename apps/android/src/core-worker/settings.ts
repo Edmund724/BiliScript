@@ -7,6 +7,8 @@ import { normalizeChatThinkingLevel } from "@biliscript/core/settings/thinking-l
 import { translationLanguageView } from "@biliscript/core/subtitle/selection";
 import { chatThinkingViewOf, thinkingViewOf } from "@biliscript/core/ai/thinking-picker";
 import { normalizeAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
+import { resolveDictationProvider } from "@biliscript/core/asr/dictation";
+import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
@@ -324,6 +326,17 @@ export async function asrConfig(storage: StoragePort, providerId?: string) {
   const id = providerId?.trim() || settings.activeAsrProviderId;
   const row = asr.find(item => item.id === id && item.enabled);
   return { provider: normalizeAsrProvider(row), apiKey: row ? keyFor(row, config) : "", settings };
+}
+
+export async function dictationProvider(storage: StoragePort) {
+  const { ai, asr, settings } = await read(storage);
+  const active = asr.find(row => row.id === settings.activeAsrProviderId && row.enabled);
+  const provider = normalizeAsrProvider(active);
+  const deepSeek = resolveAiCredentialKey("deepseek-asr", ai, keys(ai)).key;
+  const selected = active && provider && /^https:\/\//i.test(provider.baseUrl)
+    ? { ...provider, apiKey: provider.type === "deepseek-asr" ? deepSeek : active.apiKey }
+    : null;
+  return resolveDictationProvider(selected, deepSeek, false);
 }
 
 export async function translationConfig(storage: StoragePort) {

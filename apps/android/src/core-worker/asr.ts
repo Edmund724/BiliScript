@@ -16,6 +16,7 @@ import {
   type AsrPreviewSessionSnapshot
 } from "@biliscript/core/asr";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
+import { describeDictation, dictationArgs, dictationFailure, dictationText } from "@biliscript/core/asr/dictation";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { formatAsrFailureNoticeMessage } from "@biliscript/core/settings/asr-failure-notice";
 import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
@@ -28,7 +29,7 @@ import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { getAudioUrls } from "./asr-audio-source";
 import { androidAudioDecode } from "./audio-decode";
 import { LocalNetworkFailure } from "./http";
-import { asrConfig } from "./settings";
+import { asrConfig, dictationProvider } from "./settings";
 
 declare function __asrProgress(json: string): void;
 
@@ -122,6 +123,36 @@ function cloudTranscriber(http: HttpStreamPort, storage: StoragePort): ReturnTyp
     });
     return upload(args).catch(error => { throw local ?? error; });
   };
+}
+
+const DICTATION_CONSENT = "dictationConsent";
+
+export async function prepareDictation(storage: StoragePort) {
+  const target = describeDictation(await dictationProvider(storage));
+  const confirmed = await storage.get("local", DICTATION_CONSENT) === target.key;
+  return { ...target, confirmed };
+}
+
+export async function confirmDictation(storage: StoragePort, key: string) {
+  const target = await prepareDictation(storage);
+  if (key !== target.key) return { error: "语音识别服务已变更，请重新确认后录音。" };
+  await storage.set("local", DICTATION_CONSENT, key);
+  return true;
+}
+
+export async function transcribeDictation(storage: StoragePort, http: HttpStreamPort, key: string, pcm: Uint8Array) {
+  if (await storage.get("local", DICTATION_CONSENT) !== key) {
+    return { error: "请先确认语音输入使用的识别服务。" };
+  }
+  const controller = new AbortController();
+  try {
+    const args = dictationArgs(await dictationProvider(storage), key, pcm, controller.signal);
+    return dictationText(await cloudTranscriber(http, storage)(args));
+  } catch (error) {
+    return { error: error instanceof LocalNetworkFailure ? error.notice("语音识别服务") : dictationFailure(error) };
+  } finally {
+    controller.abort();
+  }
 }
 
 export async function runAndroidAsr(
