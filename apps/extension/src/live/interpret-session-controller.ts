@@ -1458,6 +1458,14 @@ export function createInterpretSessionController(
     await flushPromise;
   }
 
+  function connectReadySubtitles(currentGeneration: number): void {
+    updateState("connected");
+    bindVideoLifecycle();
+    const video = boundVideo || getVideoElement();
+    if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
+    overlay?.onTrackSync?.();
+  }
+
   async function startInternal(): Promise<boolean> {
     if (stateVal === "connecting" || stateVal === "connected") return true;
 
@@ -1501,48 +1509,13 @@ export function createInterpretSessionController(
         return true;
       }
 
-      if (requestedMode === "native-single") {
-        const selectedNative =
-          findNativeTrackById(nativeTracks, preferredNativePrimaryId) ??
-          findTrackByRef(nativeTracks, {
-            id: state.clip.selectedSubtitleId,
-            url: state.clip.selectedSubtitleUrl
-          }) ??
-          nativeTracks[0] ??
-          null;
-        if (!selectedNative) {
-          showNotice("当前视频暂无原生字幕", 3500);
-          await stopInternal();
-          return false;
-        }
-        activeSessionKind = "native-single";
-        const target = resolveTrackTarget(selectedNative, nativeTracks);
-        preferredNativePrimaryId = target.id;
-        preferredNativeSecondaryId = "";
-        if (
-          !Array.isArray(state.clip.subtitleBody) ||
-          state.clip.subtitleBody.length === 0 ||
-          String(state.clip.selectedSubtitleId || "") !== target.id
-        ) {
-          await loadNativePrimaryTrack(target);
-          if (isSessionStale(currentGeneration)) return false;
-        }
-        updateState("connected");
-        bindVideoLifecycle();
-        const video = boundVideo || getVideoElement();
-        if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
-        overlay?.onTrackSync?.();
-        return true;
-      }
-
-      if (
-        state.clip.site !== "youtube" &&
+      const useNativePair =
+        site !== "youtube" &&
         refineMode === "off" &&
         (requestedMode === "native-pair" ||
-          (requestedMode === "auto" && !local && canUseNativeBilingualPair(nativeTracks, state.clip.site))) &&
-        nativeTracks.length > 0
-      ) {
-        activeSessionKind = "native-pair";
+          (requestedMode === "auto" && !local && canUseNativeBilingualPair(nativeTracks, site))) &&
+        nativeTracks.length > 0;
+      if (requestedMode === "native-single" || useNativePair) {
         const mainRef =
           findNativeTrackById(nativeTracks, preferredNativePrimaryId) ??
           findTrackByRef(nativeTracks, {
@@ -1550,9 +1523,15 @@ export function createInterpretSessionController(
             url: state.clip.selectedSubtitleUrl
           }) ??
           nativeTracks[0];
-        if (!mainRef) return false;
+        if (!mainRef) {
+          showNotice("当前视频暂无原生字幕", 3500);
+          await stopInternal();
+          return false;
+        }
+        activeSessionKind = useNativePair ? "native-pair" : "native-single";
         const mainTarget = resolveTrackTarget(mainRef, nativeTracks);
         preferredNativePrimaryId = mainTarget.id;
+        if (!useNativePair) preferredNativeSecondaryId = "";
         if (
           !Array.isArray(state.clip.subtitleBody) ||
           state.clip.subtitleBody.length === 0 ||
@@ -1561,31 +1540,27 @@ export function createInterpretSessionController(
           await loadNativePrimaryTrack(mainTarget);
           if (isSessionStale(currentGeneration)) return false;
         }
-        const pick = String(
-          state.settings?.secondarySubtitleLang || DEFAULT_SETTINGS.secondarySubtitleLang
-        ).trim();
-        const partnerResolution = resolveNativeSecondaryPartner({
-          tracks: nativeTracks,
-          mainTrack: mainRef,
-          mainTrackId: mainTarget.id,
-          preferredTrackId: preferredNativeSecondaryId,
-          preferredLang: pick,
-          fallbackToDifferentFamily: true
-        });
-        if (partnerResolution.kind === "target") {
-          const secondaryTarget = partnerResolution.target;
-          preferredNativeSecondaryId = secondaryTarget.id;
-          await ensurePlayerNativeSecondaryLoaded(secondaryTarget, currentGeneration);
-          if (isSessionStale(currentGeneration)) return false;
-        } else {
-          preferredNativeSecondaryId = "";
-          clearPlayerSecondarySlot();
+        if (useNativePair) {
+          const partner = resolveNativeSecondaryPartner({
+            tracks: nativeTracks,
+            mainTrack: mainRef,
+            mainTrackId: mainTarget.id,
+            preferredTrackId: preferredNativeSecondaryId,
+            preferredLang: String(
+              state.settings?.secondarySubtitleLang || DEFAULT_SETTINGS.secondarySubtitleLang
+            ).trim(),
+            fallbackToDifferentFamily: true
+          });
+          if (partner.kind === "target") {
+            preferredNativeSecondaryId = partner.target.id;
+            await ensurePlayerNativeSecondaryLoaded(partner.target, currentGeneration);
+            if (isSessionStale(currentGeneration)) return false;
+          } else {
+            preferredNativeSecondaryId = "";
+            clearPlayerSecondarySlot();
+          }
         }
-        updateState("connected");
-        bindVideoLifecycle();
-        const video = boundVideo || getVideoElement();
-        if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
-        overlay?.onTrackSync?.();
+        connectReadySubtitles(currentGeneration);
         return true;
       }
 
@@ -1666,11 +1641,7 @@ export function createInterpretSessionController(
             }
             if (officialReady) {
               activeSessionKind = "native-pair";
-              updateState("connected");
-              bindVideoLifecycle();
-              const video = boundVideo || getVideoElement();
-              if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
-              overlay?.onTrackSync?.();
+              connectReadySubtitles(currentGeneration);
               return true;
             }
             showNotice(formatYoutubeOfficialFallbackNotice(official.kind), 3500);
@@ -1798,13 +1769,7 @@ export function createInterpretSessionController(
           asrTranslationSkipped = true;
           activeTrackSession = null;
           clearPlayerSecondarySlot();
-          updateState("connected");
-          bindVideoLifecycle();
-          const video = boundVideo || getVideoElement();
-          if (video) {
-            syncCurrentSubtitles(video.currentTime, currentGeneration);
-          }
-          overlay?.onTrackSync?.();
+          connectReadySubtitles(currentGeneration);
           return true;
         }
 

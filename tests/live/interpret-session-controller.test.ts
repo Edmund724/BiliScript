@@ -1347,6 +1347,44 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       expect(setSubtitle).toHaveBeenCalledWith("原版中文字幕", "", expect.any(Number));
     });
 
+    it("双轨优先加载指定主副轨，切回单轨时保留主轨并清除副轨", async ({ onTestFinished }) => {
+      clipState.setSite("bilibili");
+      clipState.setSubtitles([
+        { id: "en", lan: "en", lanDoc: "English", subtitleUrl: "https://sub.test/en", source: "player" },
+        { id: "zh", lan: "zh", lanDoc: "中文", subtitleUrl: "https://sub.test/zh", source: "player" },
+        { id: "ja", lan: "ja", lanDoc: "日本語", subtitleUrl: "https://sub.test/ja", source: "player" }
+      ]);
+      clipState.setSelectedSubtitleId("en");
+      clipState.setSubtitleBody([{ from: 0, to: 10, content: "Old" }]);
+      clipState.setSubtitleFetchState("ready");
+      const { controller, setSubtitle } = setupTest({
+        currentTime: 2,
+        loadNativePrimaryTrack: async ({ id, url, lang }) => {
+          await acceptSubtitle({
+            body: [{ from: 0, to: 10, content: id }],
+            selectedSubtitleId: id,
+            selectedSubtitleUrl: url,
+            selectedSubtitleLang: lang,
+            skipHotComments: true
+          });
+        },
+        loadNativeSecondaryTrack: async ({ id }) => [{ from: 0, to: 10, content: id }]
+      });
+      onTestFinished(() => controller.dispose());
+
+      expect(await controller.applyMode({
+        kind: "native-bilingual",
+        primaryTrackId: "ja",
+        secondaryTrackId: "en"
+      })).toBe(true);
+      expect(setSubtitle).toHaveBeenLastCalledWith("ja", "en", expect.any(Number));
+
+      expect(await controller.applyMode({ kind: "native-single" })).toBe(true);
+      expect(setSubtitle).toHaveBeenLastCalledWith("ja", "", expect.any(Number));
+      expect(controller.getSnapshot().activeNativeSecondaryId).toBe("");
+      expect(controller.getActiveSecondaryItems?.()).toEqual([]);
+    });
+
     it("原生单轨模式拖动进度时直接同步字幕，不弹出转写或翻译提示", async () => {
       clipState.setSite("bilibili");
       clipState.setBvid("BV1nativeSingleSeek");
