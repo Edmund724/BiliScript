@@ -9,6 +9,7 @@
 ```powershell
 pnpm build
 node eval/ocr/frames.mjs
+node eval/ocr/windows.mjs
 pnpm harness:scenario ocr-subtitles
 pnpm harness:scenario ocr-subtitles -- --review
 pnpm harness:scenario ocr-subtitles -- --srt --empty
@@ -17,6 +18,10 @@ pnpm harness:scenario ocr-subtitles -- --empty --missing
 pnpm harness:scenario ocr-subtitles -- --download
 pnpm harness:scenario ocr-subtitles -- --profile
 ```
+
+`windows.mjs` 通过仓库的无头 Edge 管道运行扩展源码中的 OCR 引擎。使用构建目录里的 WASM、`input/` 下的 `det.onnx` 和 `tiny.onnx`、`baseline/tiny.json` 字典、`validation/` 下的 T、R、S 三段 MP4 和 P 的文字与时间标注。三段按顺序接成 90 秒时间轴。T 在第 15 秒换位，R 延续新位置，S 遮住对白并保留课件。前两段复用同一组 18 句标注，按顺序核对规范化文本和起点（允许偏差 250 毫秒）。第三段应停下来框选，脚本选择跳过。另核对最终字幕与预览完全一致。取帧记录、预览核验结果和字幕保存在 `windows/<运行时间>/report.json`。
+
+首个窗口自动定位使用 12 个全图探测点。上一窗口有结果时，先用其中 6 点复核原来的自动区域或手动选区。命中不足时补齐 12 点。仍有歧义时，错开原间隔的 40% 补采 12 点，只有重新定位支持上一窗口的区域时才沿用。两个候选区的字高接近、各有至少三种文字且先后出现时，在最后一次旧位置命中与首次新位置命中之间同时扫描两处。复核后时间重叠、缺少一段或位置仍存疑时保留框选。未命中或跳过的窗口不传递区域。单句重扫独立框选。
 
 `--srt` 在不预置模型的情况下用文件选择框导入两句本地字幕，验证跳转、改字、相邻句和刷新恢复。配合 `--empty` 可验证无站点字幕页的导入入口。
 

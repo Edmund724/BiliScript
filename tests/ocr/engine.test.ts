@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assemble, joinWindow } from "../../apps/extension/src/ocr/engine-lines.js";
-import { locate, manualRegion } from "../../apps/extension/src/ocr/engine-region.js";
+import { canInherit, locate, manualRegion } from "../../apps/extension/src/ocr/engine-region.js";
 
 const region = manualRegion({ x: 0.25, y: 0.75, width: 0.5, height: 0.0625 });
 const line = (text: string, y = 264, score = 0.98) =>
@@ -13,14 +13,36 @@ describe("画面字幕定位与合句", () => {
     expect(locate([mark, mark, mark, mark])).toBe("uncertain");
   });
 
-  it("排除重复水印，字幕换位后要求确认", () => {
+  it("排除重复水印，按前后两段对白的实际出现位置识别换位", () => {
     const mark = line("爱剪辑", 0);
     const first = [...mark, ...line("第一句话")];
     const second = [...mark, ...line("第二句话")];
     const third = [...mark, ...line("第三句话")];
     expect(locate([first, second, third, mark, mark, mark])).toMatchObject({ kind: "automatic", centerY: 275 });
-    expect(locate([first, second, third, line("第四句话", 80), line("第五句话", 80), line("第六句话", 80)]))
-      .toBe("uncertain");
+    expect(locate([first, second, third, [], [], line("第四句话", 80), line("第五句话", 80), line("第六句话", 80)]))
+      .toMatchObject({
+        kind: "change", before: { centerY: 275 }, after: { centerY: 91 }, lastBefore: 2, firstAfter: 5
+      });
+  });
+
+  it("上一窗口的选区须有持续变化的对白，遇到并存的两处候选保留框选", () => {
+    const a = line("第一句话");
+    const b = line("第二句话");
+    const c = line("第三句话");
+    const both = [
+      [...a, ...line("另一句话", 80)], [...b, ...line("又一句话", 80)], [...c, ...line("还有一句", 80)]
+    ];
+    expect(canInherit([a, [], b, [], [], c], region)).toBe(true);
+    expect(canInherit([a, a, a, a, a, a], region)).toBe(false);
+    expect(canInherit([a, b, c, [], [], []], region)).toBe(false);
+    expect(canInherit(both, region)).toBe(false);
+    expect(locate(both)).toBe("uncertain");
+  });
+
+  it("先后出现的课件标题与不同字高的对白不自动拼接", () => {
+    const title = (text: string) => [{ text, score: 0.98, box: { x: 120, y: 80, width: 400, height: 45 } }];
+    expect(locate([title("第一部分"), title("第二部分"), title("第三部分"),
+      line("第一句话"), line("第二句话"), line("第三句话")])).toBe("uncertain");
   });
 
   it("略过的帧只延长显示时间，不给错误候选增加票数", () => {

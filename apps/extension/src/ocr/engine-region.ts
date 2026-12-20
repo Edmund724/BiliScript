@@ -10,7 +10,15 @@ export interface Region {
   rows: number;
 }
 
-type Location = Region | "miss" | "uncertain";
+export interface RegionChange {
+  kind: "change";
+  before: Region;
+  after: Region;
+  lastBefore: number;
+  firstAfter: number;
+}
+
+type Location = Region | RegionChange | "miss" | "uncertain";
 
 function median(numbers: number[]) {
   numbers.sort((a, b) => a - b);
@@ -36,7 +44,7 @@ export function manualRegion(box: Box): Region {
   };
 }
 
-export function locate(samples: Reading[][]): Location {
+function candidatesFor(samples: Reading[][]) {
   const seen = samples.flatMap((lines, index) => lines.map(({ box, text }) => ({
     index, text: han(text), x: box.x + box.width / 2, y: box.y + box.height / 2,
     h: box.height, w: box.width
@@ -44,10 +52,7 @@ export function locate(samples: Reading[][]): Location {
   const votes = seen.filter(a => seen.filter(b =>
     a.text === b.text && Math.abs(a.x - b.x) < a.h && Math.abs(a.y - b.y) < a.h / 2
   ).length < samples.length / 2);
-  if (!votes.length) {
-    return samples.some(lines => lines.some(line => han(line.text))) ? "uncertain" : "miss";
-  }
-  const candidates = votes.map(seed => {
+  return votes.map(seed => {
     const near = votes.filter(a =>
       Math.abs(a.y - seed.y) <= seed.h * 1.6 && Math.abs(a.x - seed.x) <= seed.h * 2.5 &&
       a.h >= seed.h * 0.6 && a.h <= seed.h * 1.65);
@@ -58,22 +63,19 @@ export function locate(samples: Reading[][]): Location {
     const last = Math.max(...frames.keys());
     const span = last - first;
     const score = distinct + Math.min(frames.size, distinct * 2) / 3 + span / samples.length;
-    return { near, score, first, last, count: frames.size, span, distinct };
+    return {
+      near, score, first, last, span, distinct,
+      height: median(near.map(a => a.h)),
+      center: median(near.map(a => a.x)),
+      centerY: median(near.map(a => a.y))
+    };
   }).sort((a, b) => b.score - a.score);
-  const best = candidates[0];
-  if (!best || best.count < 3 || best.distinct < 3 || best.span < samples.length / 4) return "uncertain";
+}
 
-  const { near } = best;
-  const height = median(near.map(a => a.h));
-  const center = median(near.map(a => a.x));
+type Candidate = ReturnType<typeof candidatesFor>[number];
+
+function automaticRegion({ near, height, center, centerY: y }: Candidate): Region {
   const ys = near.map(a => a.y);
-  const y = median(ys);
-  const rival = candidates.some(c => {
-    if (c.distinct < 3 || Math.abs(median(c.near.map(a => a.y)) - y) <= height * 2.5) return false;
-    return c.score >= best.score * 0.85 || c.last < best.first || best.last < c.first;
-  });
-  if (rival) return "uncertain";
-
   const { top, rows } = aligned(y - 2.5 * height, y + 2.5 * height);
   const left = Math.max(0, Math.round(center - median(near.map(a => a.w)) * 0.65));
   const right = Math.min(IMAGE_WIDTH, Math.round(2 * center - left));
@@ -81,6 +83,48 @@ export function locate(samples: Reading[][]): Location {
   const stop = Math.min(top + rows, Math.ceil(Math.max(...ys) + 0.55 * height));
   const focus = { x: left, y: start, width: right - left, height: stop - start };
   return { kind: "automatic", focus, center, centerY: y, height, top, rows };
+}
+
+function separate(a: Candidate, b: Candidate) {
+  const h = Math.max(a.height, b.height);
+  return Math.abs(a.centerY - b.centerY) > 2.5 * h || Math.abs(a.center - b.center) > 3.5 * h;
+}
+
+export function matchesRegion(current: Pick<Region, "center" | "centerY" | "height">, previous: Region) {
+  const { focus } = previous;
+  return Math.abs(current.center - previous.center) <= Math.min(focus.width / 2, current.height) &&
+    Math.abs(current.centerY - previous.centerY) <= Math.min(focus.height / 2, current.height / 2) &&
+    (previous.kind === "manual" || Math.abs(current.height - previous.height) <= previous.height * 0.3);
+}
+
+export function canInherit(samples: Reading[][], previous: Region): boolean {
+  const candidates = candidatesFor(samples);
+  const best = candidates[0];
+  if (!best || best.distinct < 3 || best.first > 1 || best.last < samples.length - 2) return false;
+  return matchesRegion(best, previous) &&
+    !candidates.some(c => c.distinct >= 3 && separate(best, c));
+}
+
+export function locate(samples: Reading[][]): Location {
+  const candidates = candidatesFor(samples);
+  const best = candidates[0];
+  if (!best) return samples.some(lines => lines.some(line => han(line.text))) ? "uncertain" : "miss";
+  if (best.distinct < 3) return "uncertain";
+  const rivals = candidates.filter(c => c.distinct >= 3 && separate(best, c));
+  const other = rivals.find(c => c.last < best.first || best.last < c.first);
+  if (!other) {
+    if (best.span < samples.length / 4 || rivals.some(c => c.score >= best.score * 0.85)) return "uncertain";
+    return automaticRegion(best);
+  }
+  const [before, after] = best.first < other.first ? [best, other] : [other, best];
+  if (Math.min(before.height, after.height) < Math.max(before.height, after.height) * 0.7 ||
+      rivals.some(c => separate(other, c) || (c.first <= best.last && c.last >= best.first))) {
+    return "uncertain";
+  }
+  return {
+    kind: "change", before: automaticRegion(before), after: automaticRegion(after),
+    lastBefore: before.last, firstAfter: after.first
+  };
 }
 
 function selectBox(box: Box, area: Region): Box | null {

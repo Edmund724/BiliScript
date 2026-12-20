@@ -2,7 +2,9 @@ import type { OnnxRuntimeManager } from "../asr/onnx-runtime-manager.js";
 import type { OcrTarget } from "./protocol.js";
 import { assemble, joinWindow, SAMPLE_SECONDS, type OcrLine } from "./engine-lines.js";
 import { createRecognizer, IMAGE_HEIGHT, IMAGE_WIDTH, type Box, type OcrModel, type Reading, type Recognizer } from "./engine-recognizer.js";
-import { locate, manualRegion, probe, readRegion, type Region } from "./engine-region.js";
+import {
+  canInherit, locate, manualRegion, matchesRegion, probe, readRegion, type Region, type RegionChange
+} from "./engine-region.js";
 
 interface ScanOptions {
   runtime: OnnxRuntimeManager;
@@ -72,14 +74,13 @@ async function readAll(options: ScanOptions, times: number[], visit: Parameters<
   if (index !== times.length) throw new Error("OCR 视频采样不完整，请重新识别");
 }
 
-async function scanWindow(options: ScanOptions, reader: Recognizer, from: number, to: number, area: Region) {
-  const times = Array.from({ length: Math.ceil((to - from) / SAMPLE_SECONDS) }, (_, i) => from + i * SAMPLE_SECONDS);
+function trackRegion(reader: Recognizer, area: Region, from: number, to: number) {
   const ticks: (Reading[] | null)[] = [];
   let anchor: Uint8Array | undefined;
   let last = from;
   let confirm = false;
-  await readAll(options, times, async (frame, time) => {
-    if (ticks.length % 8 === 0) options.progress(time);
+  async function visit(frame: VideoFrame, time: number) {
+    if (time < from || time >= to) return;
     const mask = await edges(frame, area.focus);
     const change = !anchor || changed(mask, anchor);
     const delay = time - last;
@@ -87,32 +88,79 @@ async function scanWindow(options: ScanOptions, reader: Recognizer, from: number
       confirm = true;
     } else if (confirm && delay >= 0.22) {
       confirm = false;
-    } else if (delay < 0.95 && time !== times.at(-1)) {
+    } else if (delay < 0.95 && time + SAMPLE_SECONDS < to) {
       ticks.push(null);
       return;
     }
     anchor = mask;
     last = time;
     ticks.push(await readRegion(reader, frame, area, change));
-  });
-  return assemble(ticks, area, from, to);
+  }
+  return { visit, finish: () => assemble(ticks, area, from, to) };
 }
 
-async function inspectWindow(options: ScanOptions, reader: Recognizer, from: number, to: number) {
+async function scanWindow(
+  options: ScanOptions, reader: Recognizer, from: number, to: number, area: Region | RegionChange, probes: number[]
+) {
+  const times = Array.from({ length: Math.ceil((to - from) / SAMPLE_SECONDS) }, (_, i) => from + i * SAMPLE_SECONDS);
+  const first = area.kind === "change"
+    ? trackRegion(reader, area.before, from, Number(probes[area.firstAfter]) + SAMPLE_SECONDS)
+    : trackRegion(reader, area, from, to);
+  const second = area.kind === "change" ? trackRegion(reader, area.after, Number(probes[area.lastBefore]), to) : null;
+  await readAll(options, times, async (frame, time) => {
+    if (Number.isInteger(time - from)) options.progress(time);
+    await first.visit(frame, time);
+    await second?.visit(frame, time);
+  });
+  const lines = first.finish();
+  if (!second) return lines;
+  const tail = lines.pop();
+  const next = second.finish();
+  if (!tail || !next[0] || tail.to > next[0].from) return [];
+  return [...lines, ...joinWindow(tail, next)];
+}
+
+interface WindowResult {
+  lines: OcrLine[];
+  region?: Region;
+}
+
+async function inspectWindow(
+  options: ScanOptions, reader: Recognizer, from: number, to: number, previous: Region | undefined
+): Promise<WindowResult | null> {
   const times = Array.from({ length: 12 }, (_, i) => {
     const offset = (i + 0.5) * (to - from) / 12;
     return from + (to - from < 3 ? offset : Math.floor(offset * 4) / 4);
   });
   if (from > 0 || options.target !== "choose") {
-    const samples: Reading[][] = [];
-    await readAll(options, times, async frame => {
-      samples.push(await probe(reader, frame));
+    const readings = new Map<number, Reading[]>();
+    const collect = (points: number[]) => readAll(options, points, async (frame, time) => {
+      readings.set(time, await probe(reader, frame));
     });
-    const area = locate(samples);
+    const samplesAt = (points: number[]) => points.map(t => readings.get(t) ?? []);
+    if (previous && to - from >= 3) {
+      const check = times.filter((_, i) => Math.min(i, times.length - 1 - i) % 2 === 0);
+      await collect(check);
+      if (canInherit(samplesAt(check), previous)) {
+        const lines = await scanWindow(options, reader, from, to, previous, times);
+        if (lines.length) return { lines, region: previous };
+      }
+    }
+    await collect(times.filter(t => !readings.has(t)));
+    const samples = samplesAt(times);
+    let area = locate(samples);
     if (area === "miss" && to - from >= 3) return null;
-    if (typeof area !== "string") {
-      const lines = await scanWindow(options, reader, from, to, area);
-      if (lines.length) return lines;
+    if (area === "uncertain" && previous && to - from >= 3) {
+      const extra = times.map(t => t + (to - from) * 0.4 / times.length);
+      await collect(extra);
+      const confirmed = locate(samplesAt([...readings.keys()].sort((a, b) => a - b)));
+      if (typeof confirmed !== "string" && confirmed.kind === "automatic" && matchesRegion(confirmed, previous)) {
+        area = previous;
+      }
+    }
+    if (typeof area !== "string" && (area.kind !== "change" || to - from >= 3)) {
+      const lines = await scanWindow(options, reader, from, to, area, times);
+      if (lines.length) return { lines, region: area.kind === "change" ? area.after : area };
     }
     const candidate = samples.findIndex(lines => lines.some(line => line.text.length >= 2));
     if (candidate > 0) times.push(...times.splice(0, candidate));
@@ -120,14 +168,17 @@ async function inspectWindow(options: ScanOptions, reader: Recognizer, from: num
   return scanSelection(options, reader, from, to, times);
 }
 
-async function scanSelection(options: ScanOptions, reader: Recognizer, from: number, to: number, times: number[]) {
+async function scanSelection(
+  options: ScanOptions, reader: Recognizer, from: number, to: number, times: number[]
+): Promise<WindowResult> {
   let emptySelection = false;
   for (;;) {
     const box = await options.choose(from, to, times, emptySelection);
     options.signal.throwIfAborted();
-    if (!box) return [];
-    const lines = await scanWindow(options, reader, from, to, manualRegion(box));
-    if (lines.length) return lines;
+    if (!box) return { lines: [] };
+    const region = manualRegion(box);
+    const lines = await scanWindow(options, reader, from, to, region, times);
+    if (lines.length) return { lines, region };
     emptySelection = true;
   }
 }
@@ -141,14 +192,17 @@ export async function scanOcr(options: ScanOptions): Promise<OcrLine[] | null> {
     const { from, to } = options.target;
     if (from >= duration || to > duration + SAMPLE_SECONDS) throw new Error("视频时间轴已改变，请重新识别画面字幕");
     const times = [0.5, 0.25, 0.75].map(ratio => from + (Math.min(to, duration) - from) * ratio);
-    return scanSelection(options, reader, from, Math.min(to, duration), times);
+    return (await scanSelection(options, reader, from, Math.min(to, duration), times)).lines;
   }
   const result: OcrLine[] = [];
   let pending: OcrLine | undefined;
+  let previous: Region | undefined;
   let allMissed = true;
   for (let from = 0; from < duration;) {
     const to = duration - from < 33 ? duration : from + 30;
-    const lines = await inspectWindow(options, reader, from, to);
+    const scanned = await inspectWindow(options, reader, from, to, previous);
+    previous = scanned?.region;
+    const lines = scanned?.lines ?? null;
     signal.throwIfAborted();
     if (from === 0 && lines === null && duration >= 60) {
       const times = Array.from({ length: 12 }, (_, i) => to + (duration - to) * (i + 0.5) / 12);
