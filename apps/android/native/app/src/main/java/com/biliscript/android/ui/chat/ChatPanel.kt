@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.assistantMessageId
@@ -104,13 +105,21 @@ internal data class ChatPanelInput(
 @Composable
 internal fun ChatPanel(
     input: ChatPanelInput,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dictationTarget: DictationTarget? = null
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
     val listState = rememberLazyListState()
 
-    val busy = input.activeChatTask != null || input.transcription != null
+    val editor = remember(dictationTarget?.conversationId) { mutableStateOf(TextFieldValue()) }
+    val voice = dictationTarget?.let { target ->
+        rememberChatDictation(target) { field, draft ->
+            editor.value = field
+            input.onDraftChange(draft.copy(text = field.text))
+        }
+    }
+    val busy = input.activeChatTask != null || input.transcription != null || voice?.active == true
     val stream = input.chatStream?.collectAsState()
     val previewId by remember(stream, input.activeChatTask) {
         derivedStateOf { (stream?.value ?: input.activeChatTask)?.requestId }
@@ -143,6 +152,7 @@ internal fun ChatPanel(
     }
 
     fun newConversation() {
+        voice?.cancel()
         attachmentWarning = null
         resumeConversation()
         input.onNewConversation()
@@ -369,7 +379,7 @@ internal fun ChatPanel(
             }
         }
 
-        val bannerError = input.errorMessage?.takeIf { it.isNotBlank() } ?: attachmentWarning
+        val bannerError = voice?.warning ?: input.errorMessage?.takeIf { it.isNotBlank() } ?: attachmentWarning
         if (!bannerError.isNullOrBlank()) {
             Box(
                 modifier = Modifier
@@ -396,9 +406,12 @@ internal fun ChatPanel(
         }
 
         ChatComposerBar(
+            voice = voice,
+            editor = editor,
             attachmentLoader = input.attachmentLoader,
             draft = input.draft,
             onDraftChange = { next ->
+                voice?.warning = null
                 attachmentWarning = null
                 input.onDraftChange(next)
             },

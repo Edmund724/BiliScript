@@ -146,6 +146,30 @@ internal class ReaderHost(
         registerMobileCommands(application, storage, current, ::evaluate)
         registerHistoryCommands(runtimeAccess, current, ::evaluate)
         registerAuthCommands()
+        register("prepareDictation") {
+            evaluate("biliscriptCore.prepareDictation().then(JSON.stringify)", "无法读取语音输入设置，请重试。")
+        }
+        register("confirmDictation") { args ->
+            evaluate(
+                "biliscriptCore.confirmDictation(__winterInput()).then(JSON.stringify)",
+                "无法保存语音输入授权，请重新确认。", args.getString(0)
+            )
+        }
+        register("transcribeDictation") { args ->
+            // 取消听写必须能独立中止 HTTP，同时保留阅读器会话和正在生成的回答。
+            http.fork().use { network ->
+                val voice = CoreRuntime(application, storage, session = CoreRuntime.Session(network) {})
+                try {
+                    val key = JSONObject.quote(args.getString(0))
+                    voice.evaluate(
+                        "biliscriptCore.transcribeDictation($key, __winterInput()).then(JSON.stringify)",
+                        args.getString(1)
+                    )
+                } finally {
+                    voice.close()
+                }
+            }
+        }
         register("resolvePlayback") { args ->
             // 取消 QuickJS 求值会销毁引擎，识别任务不能连带销毁当前阅读器的字幕会话。
             http.fork().use { network ->
