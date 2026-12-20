@@ -25,6 +25,11 @@
   z-index: 40;
 }
 
+.bpx-player-container:has(.bpx-player-ending-wrap[data-select="1"])
+  :is(.biliscript-player-ai-wrap, .biliscript-watchlater-remove-wrap) {
+  z-index: 56;
+}
+
 .biliscript-player-ai-wrap.is-active,
 .biliscript-player-ai-wrap:hover,
 .biliscript-player-ai-wrap:focus-within {
