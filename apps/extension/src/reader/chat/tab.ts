@@ -474,6 +474,7 @@ function expandSlashSkillForCurrentContext(skill: SlashSkillMeta, userInput: str
   const site = chatSessionState.contextData?.site ?? state.clip.site;
   const caps = getSiteCapabilities(site);
   return expandSlashSkillTurn(skill, userInput, {
+    isVideoContext: chatSessionState.contextData?.isVideoContext !== false,
     site,
     supportsHotComments: caps.supportsHotComments,
     includeComments: caps.supportsHotComments,
