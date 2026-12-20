@@ -31,6 +31,7 @@ SOURCE_INCLUDED_ROOT_FILES = {
 }
 SOURCE_INCLUDED_DIR_PREFIXES = ("apps/extension/", "packages/core/", "packages/reader/")
 SOURCE_INCLUDED_FILES = {
+    "assets/biliscript-logo.svg",
     "scripts/b2-shared-closure.js",
     "scripts/build.js",
     "scripts/build-content.js",
