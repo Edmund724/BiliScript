@@ -6,6 +6,11 @@ export const IMAGE_HEIGHT = 352;
 export const CONFIDENCE = 0.9;
 const LINE_HEIGHT = 48;
 const MAX_LINE_WIDTH = 3200;
+const MAX_CACHED_LINES = 12;
+const MIN_CACHE_SCORE = 0.95;
+const BLOCK_BYTES = 32 * 4;
+const MAX_CHANNEL_DELTA = 36;
+const MAX_BLOCK_MEAN_DELTA = 5;
 
 export interface OcrModel {
   detector: Uint8Array;
@@ -43,8 +48,7 @@ function channel(mean: number, std: number) {
 const detectorChannels = [channel(0.485, 0.229), channel(0.456, 0.224), channel(0.406, 0.225)] as const;
 const glyph = channel(0.5, 0.5);
 
-function pixels(ctx: OffscreenCanvasRenderingContext2D, top: number, width: number, rows: number, stride: number, detect: boolean) {
-  const data = ctx.getImageData(0, top, width, rows).data;
+function pixels({ data, width, height: rows }: ImageData, stride: number, detect: boolean) {
   const [blue, green, red] = detect ? detectorChannels : [glyph, glyph, glyph] as const;
   const plane = stride * rows;
   const values = new Float32Array(3 * plane);
@@ -60,9 +64,10 @@ function pixels(ctx: OffscreenCanvasRenderingContext2D, top: number, width: numb
   return values;
 }
 
-function components(probability: Float32Array, top: number, rows: number, shortLines: boolean, queue: Int32Array) {
+function components(probability: Float32Array, top: number, rows: number, bounds: Box | null, queue: Int32Array) {
   if (probability.length !== IMAGE_WIDTH * rows) throw new Error("OCR 检测结果尺寸异常，请重新下载模型");
   const boxes: Box[] = [];
+  let hasSignal = false;
   for (let i = 0; i < probability.length; i++) {
     let sum = Number(probability[i]);
     if (sum <= 0.2) continue;
@@ -92,14 +97,17 @@ function components(probability: Float32Array, top: number, rows: number, shortL
         }
       }
     }
+    if (bounds && right >= bounds.x && left <= bounds.x + bounds.width &&
+      top + end >= bounds.y && top + start <= bounds.y + bounds.height) hasSignal = true;
     const w = right - left + 1;
     const h = end - start + 1;
     if (sum / count < 0.4 || h < 8 || h > 28) continue;
-    if (shortLines ? w < 18 || w < 1.2 * h : w < 38 || w < 2.5 * h) continue;
+    if (bounds ? w < 18 || w < 1.2 * h : w < 38 || w < 2.5 * h) continue;
     const pad = Math.round(0.7 * w * h / (w + h));
     boxes.push({ x: left - pad, y: top + start - pad, width: w + 2 * pad, height: h + 2 * pad });
   }
-  return boxes.sort((a, b) => a.y + a.height / 2 - b.y - b.height / 2);
+  boxes.sort((a, b) => a.y + a.height / 2 - b.y - b.height / 2);
+  return { boxes, hasSignal };
 }
 
 function decodeText(data: Float32Array, dims: readonly number[], alphabet: readonly string[]) {
@@ -132,19 +140,34 @@ function decodeText(data: Float32Array, dims: readonly number[], alphabet: reado
   return { text, score: count ? sum / count : 0 };
 }
 
+function similarLinePixels(a: Uint8ClampedArray, b: Uint8ClampedArray) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length;) {
+    const end = Math.min(i + BLOCK_BYTES, a.length);
+    const limit = (end - i) * MAX_BLOCK_MEAN_DELTA;
+    let sum = 0;
+    for (; i < end; i++) {
+      const delta = Math.abs(Number(a[i]) - Number(b[i]));
+      if (delta > MAX_CHANNEL_DELTA) return false;
+      sum += delta;
+    }
+    if (sum > limit) return false;
+  }
+  return true;
+}
+
 export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, signal: AbortSignal) {
   const screen = context(IMAGE_WIDTH, IMAGE_HEIGHT);
   const line = context(MAX_LINE_WIDTH, LINE_HEIGHT);
   const surface = context(1, 1);
   const { canvas } = surface;
   const queue = new Int32Array(IMAGE_WIDTH * IMAGE_HEIGHT);
+  const recent: (Reading & { data: Uint8ClampedArray })[] = [];
   let drawn: VideoFrame | undefined;
 
   async function infer<T>(
     kind: "detector" | "recognizer",
-    top: number,
-    width: number,
-    rows: number,
+    image: ImageData,
     stride: number,
     unpack: (data: Float32Array, dims: readonly number[]) => T
   ) {
@@ -155,8 +178,8 @@ export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, s
       modelSource: model[kind]
     });
     signal.throwIfAborted();
-    const values = pixels(detecting ? screen : line, top, width, rows, stride, detecting);
-    const input = await runtime.createTensor("float32", values, [1, 3, rows, stride]);
+    const values = pixels(image, stride, detecting);
+    const input = await runtime.createTensor("float32", values, [1, 3, image.height, stride]);
     try {
       const outputs = await session.run({ x: input });
       try {
@@ -172,7 +195,7 @@ export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, s
     }
   }
 
-  async function detect(frame: VideoFrame, top: number, rows: number, shortLines: boolean) {
+  async function detect(frame: VideoFrame, top: number, rows: number, bounds: Box | null) {
     if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
       canvas.width = frame.displayWidth;
       canvas.height = frame.displayHeight;
@@ -182,10 +205,12 @@ export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, s
       screen.drawImage(canvas, 0, 0, IMAGE_WIDTH, IMAGE_HEIGHT);
       drawn = frame;
     }
-    return infer("detector", top, IMAGE_WIDTH, rows, IMAGE_WIDTH, data => components(data, top, rows, shortLines, queue));
+    return infer("detector", screen.getImageData(0, top, IMAGE_WIDTH, rows), IMAGE_WIDTH,
+      data => components(data, top, rows, bounds, queue));
   }
 
   async function recognize(box: Box): Promise<Reading> {
+    signal.throwIfAborted();
     const sx = canvas.width / IMAGE_WIDTH;
     const sy = canvas.height / IMAGE_HEIGHT;
     const x = Math.max(0, Math.round(box.x * sx));
@@ -196,9 +221,16 @@ export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, s
     const stride = Math.max(320, Math.min(MAX_LINE_WIDTH, Math.floor(scaled)));
     const real = Math.min(Math.ceil(scaled), stride);
     line.drawImage(canvas, x, y, w, h, 0, 0, real, LINE_HEIGHT);
-    return infer("recognizer", 0, real, LINE_HEIGHT, stride, (data, dims) => ({
-      box, ...decodeText(data, dims, model.alphabet)
-    }));
+    const image = line.getImageData(0, 0, real, LINE_HEIGHT);
+    const cached = recent.find(({ box: prev, data }) => prev.x === box.x && prev.y === box.y &&
+      prev.width === box.width && prev.height === box.height && similarLinePixels(image.data, data));
+    if (cached) return { box, text: cached.text, score: cached.score };
+    const result = await infer("recognizer", image, stride, (data, dims) => decodeText(data, dims, model.alphabet));
+    if (result.score >= MIN_CACHE_SCORE) {
+      recent.unshift({ box, data: image.data, ...result });
+      if (recent.length > MAX_CACHED_LINES) recent.pop();
+    }
+    return { box, ...result };
   }
 
   return { detect, recognize };

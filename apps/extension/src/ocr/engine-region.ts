@@ -127,15 +127,18 @@ export function locate(samples: Reading[][]): Location {
   };
 }
 
-function selectBox(box: Box, area: Region): Box | null {
+function recognitionBounds(area: Region): Box {
+  if (area.kind === "manual") return area.focus;
+  const width = 7 * area.height;
+  const height = 3.8 * area.height;
+  return { x: area.center - width / 2, y: area.centerY - height / 2, width, height };
+}
+
+function selectBox(box: Box, focus: Box, manual: boolean): Box | null {
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
-  const { focus, center, height } = area;
-  if (area.kind === "automatic") {
-    const near = Math.abs(y - area.centerY) <= 1.9 * height && Math.abs(x - center) <= 3.5 * height;
-    return near ? box : null;
-  }
   if (y < focus.y || y > focus.y + focus.height || x < focus.x || x > focus.x + focus.width) return null;
+  if (!manual) return box;
   const left = Math.max(focus.x, box.x);
   const top = Math.max(focus.y, box.y);
   return {
@@ -158,28 +161,30 @@ async function review(reader: Recognizer, area: Region, line: Reading) {
 }
 
 export async function probe(reader: Recognizer, frame: VideoFrame): Promise<Reading[]> {
-  const boxes = await reader.detect(frame, 0, IMAGE_HEIGHT, false);
+  const { boxes } = await reader.detect(frame, 0, IMAGE_HEIGHT, null);
   const readings: Reading[] = [];
   for (const box of boxes) readings.push(await reader.recognize(box));
   return readings;
 }
 
 export async function readRegion(reader: Recognizer, frame: VideoFrame, area: Region, changed: boolean) {
-  async function read(top: number, rows: number) {
-    const boxes = await reader.detect(frame, top, rows, true);
+  const manual = area.kind === "manual";
+  const bounds = recognitionBounds(area);
+  async function read(boxes: Box[]) {
     const lines: Reading[] = [];
     for (const candidate of boxes) {
-      const box = selectBox(candidate, area);
+      const box = selectBox(candidate, bounds, manual);
       if (!box) continue;
       const line = await reader.recognize(box);
       if (han(line.text).length >= 2) lines.push(await review(reader, area, line));
     }
     return lines;
   }
-  const hits = await read(area.top, area.rows);
-  if (hits.some(a => a.score < CONFIDENCE) || (!hits.length && changed)) {
-    const retry = await read(0, IMAGE_HEIGHT);
-    if (retry.length >= hits.length && retry.every(a => a.score >= CONFIDENCE)) return retry;
-  }
-  return hits;
+  const local = await reader.detect(frame, area.top, area.rows, bounds);
+  const hits = await read(local.boxes);
+  const missed = !hits.length && changed && (manual || local.hasSignal);
+  if (area.rows === IMAGE_HEIGHT || (!missed && hits.every(a => a.score >= CONFIDENCE))) return hits;
+  const full = await reader.detect(frame, 0, IMAGE_HEIGHT, bounds);
+  const retry = await read(full.boxes);
+  return retry.length >= hits.length && retry.every(a => a.score >= CONFIDENCE) ? retry : hits;
 }

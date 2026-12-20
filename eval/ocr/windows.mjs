@@ -33,6 +33,22 @@ async function scan(packed) {
   const runtime = createOnnxRuntimeManager({
     ortLoader: () => import("/ort.wasm.bundle.min.mjs"), getWasmPaths: () => location.origin + "/"
   });
+  const inferenceCounts = {};
+  const measured = {
+    ...runtime,
+    async acquireSession(config) {
+      const session = await runtime.acquireSession(config);
+      return {
+        ...session,
+        run(feeds) {
+          const height = feeds[session.inputNames[0]].dims[2];
+          const key = session.modelId + "/" + height;
+          inferenceCounts[key] = (inferenceCounts[key] ?? 0) + 1;
+          return session.run(feeds);
+        }
+      };
+    }
+  };
   const bytes = async name => new Uint8Array(await (await fetch(name)).arrayBuffer());
   const model = {
     detector: await bytes("/det.onnx"), recognizer: await bytes("/tiny.onnx"),
@@ -59,8 +75,9 @@ async function scan(packed) {
       inputs.push(input);
       sinks.push(new VideoSampleSink(await input.getPrimaryVideoTrack()));
     }
+    const start = performance.now();
     const lines = await scanOcr({
-      model, runtime, signal: new AbortController().signal, duration: 90, target: "detect",
+      model, runtime: measured, signal: new AbortController().signal, duration: 90, target: "detect",
       async read(times, visit) {
         calls.push({ start: times[0], count: times.length });
         const offset = Math.floor(times[0] / 30) * 30;
@@ -83,8 +100,9 @@ async function scan(packed) {
       async choose(from) { choices.push(from); return null; },
       preview: batch => preview.push(...batch), progress() {}
     });
+    const elapsedMs = performance.now() - start;
     if (packed && !rgbFormats.every(format => formats[format])) throw Error("未覆盖所有 RGB 帧格式");
-    return { calls, choices, lines, formats, previewMatches: JSON.stringify(lines) === JSON.stringify(preview) };
+    return { calls, choices, lines, formats, elapsedMs, inferenceCounts, previewMatches: JSON.stringify(lines) === JSON.stringify(preview) };
   } finally {
     for (const input of inputs) input.dispose();
     await runtime.releaseAll();
@@ -121,13 +139,13 @@ try {
     }).length;
     const out = join(data, "windows", new Date().toISOString().replaceAll(":", "-"));
     await mkdir(out, { recursive: true });
-    const { calls, choices, lines, previewMatches } = result;
+    const { calls, choices, lines, previewMatches, elapsedMs, inferenceCounts } = result;
     const frames = [0, 30, 60].map(from => calls.filter(c => c.start >= from && c.start < from + 30)
       .reduce((n, c) => n + c.count, 0));
     await writeFile(join(out, "report.json"), JSON.stringify({
       browser: ctx.browser.version.Browser, ...result, frames, expected, matched
     }, null, 2));
-    console.log({ out, frames, formats: result.formats, choices, lines: lines?.length, matched, previewMatches });
+    console.log({ out, frames, formats: result.formats, choices, lines: lines?.length, matched, previewMatches, elapsedMs, inferenceCounts });
     if (!previewMatches || frames[1] >= frames[0] || choices.length !== 1 || choices[0] !== 60 ||
         matched !== expected.length || lines?.length !== matched) process.exitCode = 1;
   });
