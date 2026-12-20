@@ -5,8 +5,8 @@
 仓库采用 pnpm workspace 管理多宿主应用与跨端共享包，按「宿主应用壳（`apps/*`）」与「可复用核心/视图包（`packages/*`）」两层组织，根目录不设 `src/`：
 
 - **`apps/extension`（`@biliscript/extension`）**：桌面浏览器扩展宿主（Chromium / Firefox）。内部按职责拆分 `public/`（清单、HTML 壳页、图标、本地化消息、引导图与主题防闪烁脚本）、`src/`（TS 与 CSS 源码）及 `chrome-types.d.ts`（扩展全局类型声明）。构建产物仍统一输出至根 `dist/` 与 `dist-firefox/`，运行时相对路径保持不变。
-- **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、设置合并、LRU 缓存算法与显式宿主端口契约。
-- **`packages/reader`（`@biliscript/reader`）**：跨端阅读器视图组件、Markdown 与富媒体渲染器（KaTeX MathML、Mermaid、SVG 清洗、原生微件解析与渲染）、交互原语及桌面扩展共享样式。仅通过细粒度子路径（`./ui/*`、`./views/*`、`./chat/*`、`./notes/*`、`./subtitle/*`、`./state/*`、`./shared/*`、`./styles/*`）暴露模块，不设顶层 `"."` 入口，不承载独立整页 DOM 挂载层或宿主壳契约。
+- **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、原生互动组件数据解析与 Anki 导出、设置合并、LRU 缓存算法与显式宿主端口契约。
+- **`packages/reader`（`@biliscript/reader`）**：跨端阅读器视图组件、Markdown 与富媒体渲染器（KaTeX MathML、Mermaid、SVG 清洗、原生微件渲染）、交互原语及桌面扩展共享样式。仅通过细粒度子路径（`./ui/*`、`./views/*`、`./chat/*`、`./notes/*`、`./subtitle/*`、`./state/*`、`./shared/*`、`./styles/*`）暴露模块，不设顶层 `"."` 入口，不承载独立整页 DOM 挂载层或宿主壳契约。
 - **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动；无头业务入口位于 `src/core-worker/`（输出 QuickJS 核心包 `assets/biliscript-core.js`），块级局部富媒体渲染沙箱位于 `src/rich-media/`（输出 `assets/rich-media/`），Gradle 工程与 Kotlin 源码均在 `native/`。
 - **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区仅依赖 `@biliscript/core` 与 `@biliscript/reader`，原生依赖统一由 Gradle 管理。
 

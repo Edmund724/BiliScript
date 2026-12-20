@@ -14,11 +14,11 @@ export function stripModelReasoningAndFences(rawText: unknown): string {
   return text;
 }
 
-export function repairTruncatedJson(text: unknown): string {
+export function repairTruncatedJson(text: unknown, options?: { dropIncompleteItem: boolean }): string {
   const source = String(text ?? "");
   let inString = false;
   let danglingEscape = false;
-  const stack: string[] = [];
+  const stack: { token: string; offset: number }[] = [];
   for (let i = 0; i < source.length; i += 1) {
     const ch = source[i];
     if (inString) {
@@ -34,7 +34,7 @@ export function repairTruncatedJson(text: unknown): string {
     } else if (ch === '"') {
       inString = true;
     } else if (ch === "[" || ch === "{") {
-      stack.push(ch);
+      stack.push({ token: ch, offset: i });
     } else if (ch === "]" || ch === "}") {
       stack.pop();
     }
@@ -42,9 +42,17 @@ export function repairTruncatedJson(text: unknown): string {
   let repaired = source;
   if (danglingEscape) repaired = repaired.slice(0, -1);
   if (inString) repaired += '"';
+  if (options?.dropIncompleteItem) {
+    const index = stack.findIndex(({ token }, i) => token === "{" && stack[i - 1]?.token === "[");
+    const item = stack[index];
+    if (item) {
+      repaired = source.slice(0, item.offset);
+      stack.length = index;
+    }
+  }
   repaired = repaired.replace(/,\s*$/, "");
   while (stack.length) {
-    repaired += stack.pop() === "[" ? "]" : "}";
+    repaired += stack.pop()?.token === "[" ? "]" : "}";
   }
   return repaired;
 }

@@ -18,6 +18,7 @@ import {
 } from "../../ui/spring-motion.js";
 import { flashCopyFailure, flashCopySuccess } from "../../ui/copy-feedback.js";
 import { hydrateMarkdownContent, renderMarkdownStripped, stripThinkBlocks } from "../../ui/markdown.js";
+import { reuseNativeWidgets } from "../../ui/native-widget-render.js";
 import {
   getNoteExportActionVisual,
   syncNoteExportIconButton,
@@ -696,10 +697,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     content.innerHTML = renderMarkdownStripped(cleanedRaw, CHAT_MARKDOWN_OPTIONS);
     linkifyAssistantTimestamps(content, deps.getTimestampNavDeps());
     const hasSpeakableContent = Boolean(content.textContent?.trim() || content.querySelector("pre, img[alt]"));
-    hydrateMarkdownContent(content);
-    if (sources.length) {
-      deps.sourcePreview.renderCitations(content, sources);
-    }
+    reuseNativeWidgets(node, content);
 
     const chainRoot = deps.thoughtChain.applyTerminalThinkingFallback(node, {
       mode: "message",
@@ -711,6 +709,10 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
       node.appendChild(chainRoot);
     }
     node.appendChild(content);
+    hydrateMarkdownContent(content);
+    if (sources.length) {
+      deps.sourcePreview.renderCitations(content, sources);
+    }
 
     const actions = createActionBar(node, {
       stopped,

@@ -18,7 +18,7 @@ import { hydrateMath } from "./lazy-math.js";
 import { hydrateNativeWidgets } from "./lazy-native-widget.js";
 import { hydrateSvg } from "./lazy-svg.js";
 import { widgetHost } from "./widget-player.js";
-import { NATIVE_WIDGET_FENCE_MAP, type NativeWidgetKind } from "./native-widget-schema.js";
+import { nativeWidgetKindForFence, type NativeWidgetKind } from "@biliscript/core/ai/native-widget-schema";
 import {
   MATH_BLOCK_ATTR,
   MATH_BLOCK_SELECTOR,
@@ -74,31 +74,30 @@ const NATIVE_WIDGET_STREAMING_LABELS: Readonly<Record<NativeWidgetKind, string>>
 
 interface CodeFence {
   lang: string;
+  nativeKind: NativeWidgetKind | undefined;
   code: string;
   unclosed?: boolean;
 }
 
 interface FenceDelimiter {
-  markerLength: number;
+  marker: string;
   info: string;
+  nativeKind: NativeWidgetKind | undefined;
 }
 
 function parseFenceOpeningLine(line: string): FenceDelimiter | null {
-  const match = line.match(/^ {0,3}(`{3,})([^\n`]*)\r?$/);
+  const match = line.match(/^ {0,3}(`{3,}|~{3,})([^\n`]*)\r?$/);
   const marker = match?.[1];
-  return marker !== undefined ? { markerLength: marker.length, info: match?.[2] ?? "" } : null;
+  if (!marker) return null;
+  const info = (match?.[2] ?? "").trim().toLowerCase();
+  const nativeKind = nativeWidgetKindForFence(info.split(/\s+/)[0] ?? "");
+  if (marker.startsWith("~") && !nativeKind) return null;
+  return { marker, info, nativeKind };
 }
 
-function isMatchingFenceClosingLine(line: string, markerLength: number): boolean {
-  const delimiter = parseFenceOpeningLine(line);
-  return delimiter !== null && delimiter.markerLength >= markerLength && delimiter.info.trim() === "";
-}
-
-function updateFenceState(line: string, markerLength: number): number {
-  if (markerLength === 0) {
-    return parseFenceOpeningLine(line)?.markerLength ?? 0;
-  }
-  return isMatchingFenceClosingLine(line, markerLength) ? 0 : markerLength;
+function isMatchingFenceClosingLine(line: string, opening: FenceDelimiter): boolean {
+  const marker = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+  return marker?.startsWith(opening.marker) ?? false;
 }
 
 function updateBlockMathState(line: string, inBlockMath: boolean): boolean {
@@ -135,22 +134,23 @@ function extractCodeFences(
     let closing = -1;
     for (let candidate = index + 1; candidate < lines.length; candidate += 1) {
       const candidateLine = lines[candidate];
-      if (candidateLine !== undefined && isMatchingFenceClosingLine(candidateLine, opening.markerLength)) {
+      if (candidateLine !== undefined && isMatchingFenceClosingLine(candidateLine, opening)) {
         closing = candidate;
         break;
       }
     }
     if (closing < 0) {
-      if (!allowUnclosed) {
+      if (!allowUnclosed && !opening.nativeKind) {
         output.push(currentLine);
         index += 1;
         continue;
       }
-      const body = lines.slice(index + 1).join("\n");
+      const body = allowUnclosed && opening.nativeKind ? "" : lines.slice(index + 1).join("\n");
       codeBlocks.push({
-        lang: opening.info.trim().toLowerCase(),
+        lang: opening.info,
+        nativeKind: opening.nativeKind,
         code: body ? `${body}${body.endsWith("\n") ? "" : "\n"}` : "",
-        unclosed: true
+        unclosed: allowUnclosed
       });
       output.push(`\u0001BILISCRIPT_CODE_${codeBlocks.length - 1}\u0001`);
       break;
@@ -158,7 +158,8 @@ function extractCodeFences(
 
     const body = lines.slice(index + 1, closing).join("\n");
     codeBlocks.push({
-      lang: opening.info.trim().toLowerCase(),
+      lang: opening.info,
+      nativeKind: opening.nativeKind,
       code: closing === index + 1 ? "" : `${body}${body.endsWith("\n") ? "" : "\n"}`
     });
     output.push(`\u0001BILISCRIPT_CODE_${codeBlocks.length - 1}\u0001`);
@@ -376,7 +377,7 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
         );
         continue;
       }
-      const nativeKind = NATIVE_WIDGET_FENCE_MAP[fenceLang];
+      const nativeKind = fence.nativeKind;
       if (nativeKind) {
         if (fence.unclosed) {
           const ariaLabel = NATIVE_WIDGET_STREAMING_LABELS[nativeKind];
@@ -733,7 +734,8 @@ export interface MarkdownTailCursor {
 
 export function createMarkdownTailCursor(): MarkdownTailCursor {
   let cut = -1;
-  let fenceMarkerLength = 0;
+  let fence: FenceDelimiter | null = null;
+  let provisionalCut = -1;
   let inBlockMath = false;
   let scanned = 0;
   let lastNonBlank = -1;
@@ -746,7 +748,7 @@ export function createMarkdownTailCursor(): MarkdownTailCursor {
       }
       if (nb < lastNonBlank) {
         cut = -1;
-        fenceMarkerLength = 0;
+        fence = null;
         inBlockMath = false;
         scanned = 0;
       }
@@ -759,24 +761,29 @@ export function createMarkdownTailCursor(): MarkdownTailCursor {
           const blank = line.trim() === "";
           if (
             blank &&
-            fenceMarkerLength === 0 &&
+            !fence &&
             !inBlockMath &&
             (i === 0 || (lines[i - 1] ?? "").trim() !== "")
           ) {
             cut = i;
           }
-          const nextFence = updateFenceState(line, fenceMarkerLength);
-          if (fenceMarkerLength === 0 && nextFence === 0) {
-            inBlockMath = updateBlockMathState(line, inBlockMath);
+          if (fence) {
+            if (isMatchingFenceClosingLine(line, fence)) {
+              if (fence.nativeKind) cut = i + 1;
+              fence = null;
+            }
+          } else {
+            fence = parseFenceOpeningLine(line);
+            if (!fence) inBlockMath = updateBlockMathState(line, inBlockMath);
           }
-          fenceMarkerLength = nextFence;
         }
         scanned = nb;
       }
       lastNonBlank = nb;
+      provisionalCut = fence?.nativeKind && isMatchingFenceClosingLine(lines[nb] ?? "", fence) ? nb + 1 : -1;
     },
     get cut(): number {
-      return cut;
+      return Math.max(cut, provisionalCut);
     }
   };
 }
@@ -893,7 +900,7 @@ export interface MarkdownCommitResult {
 }
 
 export interface MarkdownCommitCursor {
-  commit(deltaHtml: string, container: HTMLElement): MarkdownCommitResult;
+  commit(deltaHtml: string, container: HTMLElement, prepare?: (fragment: HTMLElement) => void): MarkdownCommitResult;
 
   reset(): void;
 }
@@ -905,7 +912,7 @@ export function createMarkdownCommitCursor(): MarkdownCommitCursor {
   let activeListTaskFlavor = false;
 
   return {
-    commit(deltaHtml: string, container: HTMLElement): MarkdownCommitResult {
+    commit(deltaHtml, container, prepare) {
       if (!deltaHtml.trim()) {
         return { newNodes: [] };
       }
@@ -915,6 +922,7 @@ export function createMarkdownCommitCursor(): MarkdownCommitCursor {
       }
       const temp = doc.createElement("div");
       temp.innerHTML = deltaHtml;
+      prepare?.(temp);
 
       const newNodes: HTMLElement[] = [];
       const children = Array.from(temp.children) as HTMLElement[];
@@ -1053,6 +1061,7 @@ export function createMarkdownCommitCursor(): MarkdownCommitCursor {
 
 export interface MarkdownStreamFlushOptions {
   cursor?: HTMLElement | null;
+  prepareCommit?: (fragment: HTMLElement) => void;
   shouldYield?: () => boolean;
   yieldToMain?: () => Promise<void>;
   isStale?: () => boolean;
@@ -1164,7 +1173,7 @@ export function createMarkdownStreamSession(
     stripCursor.push(delta);
   }
 
-  function commitStable(toCut: number, fromCut: number, lines: readonly string[], currentTailText: string): void {
+  function commitStable(toCut: number, fromCut: number, lines: readonly string[], currentTailText: string, opts?: MarkdownStreamFlushOptions): void {
     const rollback = toCut < fromCut || toCut === 0;
     if (rollback) {
       stableEl.replaceChildren();
@@ -1178,7 +1187,7 @@ export function createMarkdownStreamSession(
         hrAdjacentBefore: rollback ? "" : lastStableNonBlankLine,
         hrAdjacentAfter: currentTailText
       });
-      const { newNodes } = commitCursor.commit(deltaHtml, stableEl);
+      const { newNodes } = commitCursor.commit(deltaHtml, stableEl, opts?.prepareCommit);
       for (const newNode of newNodes) {
         hydrateMarkdownContent(newNode);
       }
@@ -1255,7 +1264,7 @@ export function createMarkdownStreamSession(
           if (opts?.isStale?.()) {
             return;
           }
-          commitStable(toCut, fromCut, lines, tailText);
+          commitStable(toCut, fromCut, lines, tailText, opts);
           stableCut = cut;
           if (opts?.shouldYield?.()) {
             await opts.yieldToMain?.();
@@ -1266,7 +1275,7 @@ export function createMarkdownStreamSession(
           renderTail(tailText, opts?.cursor);
         })();
       }
-      commitStable(toCut, fromCut, lines, tailText);
+      commitStable(toCut, fromCut, lines, tailText, opts);
       stableCut = cut;
     }
 

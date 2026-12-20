@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.ReaderApplication
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -60,6 +62,7 @@ import com.biliscript.android.ui.theme.biliSurfaceBorder
 import com.biliscript.android.ui.theme.biliSurfaceShadow
 import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.tabularNumberStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -73,47 +76,6 @@ internal const val TAG_WIDGET_CARDS_NEXT = "widget_cards_next"
 internal const val TAG_WIDGET_CARDS_COUNTER = "widget_cards_counter"
 internal const val TAG_WIDGET_CARDS_SHARE_TSV = "widget_cards_share_tsv"
 internal const val TAG_WIDGET_CARDS_SAVE_TSV = "widget_cards_save_tsv"
-
-@Composable
-internal fun CardsWidgetCard(
-    rawSource: String,
-    closed: Boolean,
-    videoTitle: String = "",
-    modifier: Modifier = Modifier,
-    onJumpToTime: (Double) -> Unit = {}
-) {
-    val result = remember(rawSource, closed) {
-        parseNativeWidgetBlock(NativeWidgetKind.CARDS, rawSource, closed)
-    }
-    when (result) {
-        is NativeWidgetParseResult.Streaming -> {
-            NativeWidgetStreamingSkeleton(
-                kind = NativeWidgetKind.CARDS,
-                rawText = result.rawText,
-                modifier = modifier
-            )
-        }
-        is NativeWidgetParseResult.Invalid -> {
-            NativeWidgetFallbackCard(
-                kind = NativeWidgetKind.CARDS,
-                lines = result.fallbackLines,
-                rawText = result.rawText,
-                modifier = modifier
-            )
-        }
-        is NativeWidgetParseResult.Ready -> {
-            val payload = result.payload as? NativeWidgetPayload.Cards
-            if (payload != null) {
-                CardsWidgetCard(
-                    data = payload.data,
-                    videoTitle = videoTitle,
-                    modifier = modifier,
-                    onJumpToTime = onJumpToTime
-                )
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -130,41 +92,52 @@ internal fun CardsWidgetCard(
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
 
-    var currentIndex by remember(data) { mutableIntStateOf(0) }
+    var currentIndex by rememberSaveable(data) { mutableIntStateOf(0) }
     val safeIndex = currentIndex.coerceIn(0, (data.cards.size - 1).coerceAtLeast(0))
     val card = data.cards.getOrNull(safeIndex) ?: return
 
-    var flipped by remember(data, safeIndex) { mutableStateOf(false) }
+    var flipped by rememberSaveable(data, safeIndex) { mutableStateOf(false) }
     var exportNotice by remember(data) { mutableStateOf<String?>(null) }
     var exportError by remember(data) { mutableStateOf(false) }
     var exportingAction by remember(data) { mutableStateOf<String?>(null) }
 
-    val tsvContent = remember(data, videoTitle) {
-        formatAnkiTsv(data, videoTitle = videoTitle.ifBlank { null })
-    }
-    val tsvFileName = remember(data, videoTitle) {
-        buildAnkiTsvFilename(data, videoTitle = videoTitle.ifBlank { null })
+    val reader = (context.applicationContext as ReaderApplication).reader
+    var pendingSave by remember(data) { mutableStateOf<AnkiExport?>(null) }
+
+    fun export(action: String, write: suspend (AnkiExport) -> Unit) {
+        if (exportingAction != null) return
+        exportingAction = action
+        exportNotice = null
+        scope.launch {
+            try {
+                val file = pendingSave ?: reader.buildAnkiExport(data, videoTitle)
+                pendingSave = null
+                write(file)
+                exportError = false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                pendingSave = null
+                exportError = true
+                exportNotice = "无法导出 Anki 文件，请重试。"
+            } finally {
+                exportingAction = null
+            }
+        }
     }
 
     val safLauncher = rememberLauncherForActivityResult(
         contract = ArtifactExporter.CreateDocumentWithMimeContract
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            exportingAction = "save"
-            val result = ArtifactExporter.writeToSafUri(context, uri) {
-                tsvContent.toByteArray(Charsets.UTF_8)
-            }
-            exportingAction = null
-            result
-                .onSuccess {
-                    exportError = false
-                    exportNotice = "已保存 $tsvFileName"
-                }
-                .onFailure { err ->
-                    exportError = true
-                    exportNotice = err.message ?: "保存 TSV 失败，请重试"
-                }
+        if (uri == null) {
+            pendingSave = null
+            return@rememberLauncherForActivityResult
+        }
+        export("save") { file ->
+            ArtifactExporter.writeToSafUri(context, uri) {
+                file.content.toByteArray(Charsets.UTF_8)
+            }.getOrThrow()
+            exportNotice = "已保存 ${file.filename}"
         }
     }
 
@@ -176,7 +149,7 @@ internal fun CardsWidgetCard(
 
     val headingTitle = data.title?.takeIf { it.isNotBlank() }
         ?: data.deck?.takeIf { it.isNotBlank() }
-        ?: NativeWidgetKind.CARDS.displayLabel()
+        ?: NativeWidgetKind.CARDS.label
     val deckSubtitle = data.deck?.takeIf { it.isNotBlank() && it != headingTitle }
 
     val cardRadius = colors.cardRadius
@@ -437,26 +410,16 @@ internal fun CardsWidgetCard(
                         onClick = {
                             if (exportingAction != null) return@BiliSecondaryButton
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            scope.launch {
-                                exportingAction = "share"
-                                val finalResult = ArtifactExporter.shareTempFile(
+                            export("share") { file ->
+                                ArtifactExporter.shareTempFile(
                                     context = context,
-                                    fileName = tsvFileName,
+                                    fileName = file.filename,
                                     mimeType = ANKI_TSV_MIME_TYPE,
                                     chooserTitle = "分享 Anki 闪卡",
-                                    bytesProvider = { tsvContent.toByteArray(Charsets.UTF_8) },
+                                    bytesProvider = { file.content.toByteArray(Charsets.UTF_8) },
                                     onDispatchIntent = onShareTsvFile
-                                )
-                                exportingAction = null
-                                finalResult
-                                    .onSuccess {
-                                        exportError = false
-                                        exportNotice = "已准备分享 $tsvFileName"
-                                    }
-                                    .onFailure { err ->
-                                        exportError = true
-                                        exportNotice = err.message ?: "无法导出 Anki TSV 文件"
-                                    }
+                                ).getOrThrow()
+                                exportNotice = "已准备分享 ${file.filename}"
                             }
                         },
                         leadingIcon = {
@@ -475,13 +438,13 @@ internal fun CardsWidgetCard(
                         onClick = {
                             if (exportingAction != null) return@BiliSecondaryButton
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            ArtifactExporter.launchSafCreateDocument(
-                                launcher = safLauncher,
-                                fileName = tsvFileName,
-                                mimeType = ANKI_TSV_MIME_TYPE
-                            ).onFailure { err ->
-                                exportError = true
-                                exportNotice = err.message ?: "无法打开文件保存器"
+                            export("save") { file ->
+                                ArtifactExporter.launchSafCreateDocument(
+                                    launcher = safLauncher,
+                                    fileName = file.filename,
+                                    mimeType = ANKI_TSV_MIME_TYPE
+                                ).getOrThrow()
+                                pendingSave = file
                             }
                         },
                         leadingIcon = {

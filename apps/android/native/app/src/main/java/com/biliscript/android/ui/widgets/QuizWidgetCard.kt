@@ -26,7 +26,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,61 +72,20 @@ internal fun quizOptionTag(questionIndex: Int, optionIndex: Int): String =
 
 @Composable
 internal fun QuizWidgetCard(
-    rawSource: String,
-    closed: Boolean,
-    modifier: Modifier = Modifier,
-    onJumpToTime: (Double) -> Unit = {}
-) {
-    val result = remember(rawSource, closed) {
-        parseNativeWidgetBlock(NativeWidgetKind.QUIZ, rawSource, closed)
-    }
-    when (result) {
-        is NativeWidgetParseResult.Streaming -> {
-            NativeWidgetStreamingSkeleton(
-                kind = NativeWidgetKind.QUIZ,
-                rawText = result.rawText,
-                modifier = modifier
-            )
-        }
-        is NativeWidgetParseResult.Invalid -> {
-            NativeWidgetFallbackCard(
-                kind = NativeWidgetKind.QUIZ,
-                lines = result.fallbackLines,
-                rawText = result.rawText,
-                modifier = modifier
-            )
-        }
-        is NativeWidgetParseResult.Ready -> {
-            val payload = result.payload as? NativeWidgetPayload.Quiz
-            if (payload != null) {
-                QuizWidgetCard(
-                    data = payload.data,
-                    modifier = modifier,
-                    onJumpToTime = onJumpToTime
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun QuizWidgetCard(
     data: NativeQuizData,
     modifier: Modifier = Modifier,
     onJumpToTime: (Double) -> Unit = {}
 ) {
     val colors = BiliScriptTheme.colors
     val haptic = LocalHapticFeedback.current
-    val selections = remember(data) { mutableStateMapOf<String, Set<Int>>() }
-    val submitted = remember(data) { mutableStateMapOf<String, Boolean>() }
-    val explanationExpanded = remember(data) { mutableStateMapOf<String, Boolean>() }
+    var selections by rememberSaveable(data) { mutableStateOf(emptyMap<Int, Set<Int>>()) }
+    var submitted by rememberSaveable(data) { mutableStateOf(emptySet<Int>()) }
+    var collapsed by rememberSaveable(data) { mutableStateOf(emptySet<Int>()) }
 
-    val submittedCount = data.questions.count { submitted[it.id] == true }
-    val correctCount = data.questions.count { q ->
-        submitted[q.id] == true && (selections[q.id] ?: emptySet()) == q.answer.toSet()
-    }
+    val submittedCount = submitted.size
+    val correctCount = submitted.count { selections[it] == data.questions[it].answer.toSet() }
     val hasAnyActivity = submittedCount > 0 || selections.values.any { it.isNotEmpty() }
-    val primaryUnsubmittedId = data.questions.firstOrNull { submitted[it.id] != true }?.id
+    val primaryUnsubmitted = data.questions.indices.firstOrNull { it !in submitted }
 
     val cardRadius = colors.cardRadius
     Surface(
@@ -148,7 +110,7 @@ internal fun QuizWidgetCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = data.title?.takeIf { it.isNotBlank() } ?: NativeWidgetKind.QUIZ.displayLabel(),
+                        text = data.title?.takeIf { it.isNotBlank() } ?: NativeWidgetKind.QUIZ.label,
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -177,9 +139,9 @@ internal fun QuizWidgetCard(
                                 role = Role.Button,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selections.clear()
-                                    submitted.clear()
-                                    explanationExpanded.clear()
+                                    selections = emptyMap()
+                                    submitted = emptySet()
+                                    collapsed = emptySet()
                                 }
                             )
                             .padding(horizontal = BiliScriptSpacing.related)
@@ -196,12 +158,12 @@ internal fun QuizWidgetCard(
 
             data.questions.forEachIndexed { qIndex, question ->
                 HorizontalDivider(thickness = 1.dp, color = colors.border)
-                val selectedSet = selections[question.id] ?: emptySet()
-                val isSubmitted = submitted[question.id] == true
+                val selectedSet = selections[qIndex].orEmpty()
+                val isSubmitted = qIndex in submitted
                 val answerSet = remember(question.answer) { question.answer.toSet() }
                 val isCorrect = isSubmitted && selectedSet == answerSet
                 val isMulti = question.type == "multi"
-                val isExpanded = explanationExpanded[question.id] ?: true
+                val isExpanded = qIndex !in collapsed
 
                 Column(
                     modifier = Modifier
@@ -308,11 +270,12 @@ internal fun QuizWidgetCard(
                                         role = if (isMulti) Role.Checkbox else Role.RadioButton,
                                         onClick = {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            selections[question.id] = if (isMulti) {
+                                            val next = if (isMulti) {
                                                 if (isSelected) selectedSet - optIndex else selectedSet + optIndex
                                             } else {
                                                 setOf(optIndex)
                                             }
+                                            selections = selections + (qIndex to next)
                                         }
                                     )
                                     .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
@@ -358,10 +321,9 @@ internal fun QuizWidgetCard(
                         if (!isSubmitted) {
                             val submitAction = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                submitted[question.id] = true
-                                explanationExpanded[question.id] = true
+                                submitted = submitted + qIndex
                             }
-                            if (question.id == primaryUnsubmittedId) {
+                            if (qIndex == primaryUnsubmitted) {
                                 BiliPrimaryButton(
                                     text = "检查答案",
                                     onClick = submitAction,
@@ -390,7 +352,7 @@ internal fun QuizWidgetCard(
                                         .clickable(
                                             role = Role.Button,
                                             onClick = {
-                                                explanationExpanded[question.id] = !isExpanded
+                                                collapsed = if (isExpanded) collapsed + qIndex else collapsed - qIndex
                                             }
                                         )
                                         .padding(horizontal = BiliScriptSpacing.related)

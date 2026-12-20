@@ -71,10 +71,7 @@ import com.biliscript.android.ui.theme.BiliTouchIconButton
 import com.biliscript.android.ui.theme.codeTextStyle
 import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.tabularNumberStyle
-import com.biliscript.android.ui.widgets.CardsWidgetCard
-import com.biliscript.android.ui.widgets.ClipsWidgetCard
-import com.biliscript.android.ui.widgets.NativeWidgetKind
-import com.biliscript.android.ui.widgets.QuizWidgetCard
+import com.biliscript.android.ui.widgets.NativeWidgetCard
 import kotlinx.coroutines.delay
 
 internal const val TAG_MARKDOWN_ROOT = "markdown_view_root"
@@ -419,25 +416,13 @@ private fun MarkdownBlockView(
 
         is MarkdownBlock.NativeWidget -> {
             DisableSelection {
-                val effectiveClosed = block.closed || !isStreaming
-                when (block.kind) {
-                    NativeWidgetKind.CLIPS -> ClipsWidgetCard(
-                        rawSource = block.rawSource,
-                        closed = effectiveClosed,
-                        onJumpToTime = onJumpToTime
-                    )
-                    NativeWidgetKind.QUIZ -> QuizWidgetCard(
-                        rawSource = block.rawSource,
-                        closed = effectiveClosed,
-                        onJumpToTime = onJumpToTime
-                    )
-                    NativeWidgetKind.CARDS -> CardsWidgetCard(
-                        rawSource = block.rawSource,
-                        closed = effectiveClosed,
-                        videoTitle = videoTitle,
-                        onJumpToTime = onJumpToTime
-                    )
-                }
+                NativeWidgetCard(
+                    kind = block.kind,
+                    rawSource = block.rawSource,
+                    closed = block.closed || !isStreaming,
+                    videoTitle = videoTitle,
+                    onJumpToTime = onJumpToTime
+                )
             }
         }
     }

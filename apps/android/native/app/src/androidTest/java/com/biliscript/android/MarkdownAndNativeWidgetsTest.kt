@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -32,8 +33,12 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.export.ArtifactExporter
+import com.biliscript.android.model.ActiveTaskItem
+import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.ui.chat.ChatPanel
+import com.biliscript.android.ui.chat.ChatPanelInput
 import com.biliscript.android.ui.markdown.MarkdownBlock
 import com.biliscript.android.ui.markdown.MarkdownInlineStyle
 import com.biliscript.android.ui.markdown.MarkdownView
@@ -53,10 +58,6 @@ import com.biliscript.android.ui.theme.FlymeLightColors
 import com.biliscript.android.ui.widgets.ANKI_TSV_MIME_TYPE
 import com.biliscript.android.ui.widgets.CardsWidgetCard
 import com.biliscript.android.ui.widgets.ClipsWidgetCard
-import com.biliscript.android.ui.widgets.MAX_CARDS
-import com.biliscript.android.ui.widgets.MAX_CLIPS
-import com.biliscript.android.ui.widgets.MAX_QUIZ_OPTIONS
-import com.biliscript.android.ui.widgets.MAX_QUIZ_QUESTIONS
 import com.biliscript.android.ui.widgets.NativeCardsData
 import com.biliscript.android.ui.widgets.NativeClipItem
 import com.biliscript.android.ui.widgets.NativeClipsData
@@ -64,8 +65,7 @@ import com.biliscript.android.ui.widgets.NativeFlashCard
 import com.biliscript.android.ui.widgets.NativeQuizData
 import com.biliscript.android.ui.widgets.NativeQuizQuestion
 import com.biliscript.android.ui.widgets.NativeWidgetKind
-import com.biliscript.android.ui.widgets.NativeWidgetParseResult
-import com.biliscript.android.ui.widgets.NativeWidgetPayload
+import com.biliscript.android.ui.widgets.NativeWidgetResult
 import com.biliscript.android.ui.widgets.QuizWidgetCard
 import com.biliscript.android.ui.widgets.TAG_WIDGET_CARDS_BACK
 import com.biliscript.android.ui.widgets.TAG_WIDGET_CARDS_COUNTER
@@ -84,11 +84,11 @@ import com.biliscript.android.ui.widgets.TAG_WIDGET_QUIZ_RESET
 import com.biliscript.android.ui.widgets.TAG_WIDGET_QUIZ_SCORE
 import com.biliscript.android.ui.widgets.TAG_WIDGET_QUIZ_SUBMIT_PREFIX
 import com.biliscript.android.ui.widgets.TAG_WIDGET_STREAMING_SKELETON
-import com.biliscript.android.ui.widgets.buildAnkiTsvFilename
-import com.biliscript.android.ui.widgets.formatAnkiTsv
+import com.biliscript.android.ui.widgets.buildAnkiExport
 import com.biliscript.android.ui.widgets.parseNativeWidgetBlock
-import com.biliscript.android.ui.widgets.parseTolerantNativeJson
 import com.biliscript.android.ui.widgets.quizOptionTag
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -104,6 +104,80 @@ class MarkdownAndNativeWidgetsTest {
     val composeRule = createComposeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val reader get() = (context.applicationContext as ReaderApplication).reader
+    private val samples by lazy {
+        InstrumentationRegistry.getInstrumentation().context.assets.open("widget-contract.json")
+            .bufferedReader().use { JSONObject(it.readText()) }
+    }
+
+    @Test
+    fun chatKeepsFlippedCardOnStopAndStartsFreshOnRegeneration() {
+        val source = "```biliscript-cards\n" + """[{"front":"正面","back":"背面"}]""" + "\n```"
+        val task = ActiveTaskItem("first", "chat", partialText = source)
+        val input = mutableStateOf(ChatPanelInput(messages = emptyList(), activeChatTask = task))
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                ChatPanel(input.value)
+            }
+        }
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithTag(TAG_WIDGET_CARDS_FACE).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(TAG_WIDGET_CARDS_FACE).performClick()
+        composeRule.onNodeWithTag(TAG_WIDGET_CARDS_BACK).assertExists()
+        val stopped = ChatMessageRecord(
+            id = assistantMessageId(task.requestId), role = "assistant", content = source, stopped = true
+        )
+        composeRule.runOnIdle { input.value = ChatPanelInput(messages = listOf(stopped)) }
+        composeRule.onNodeWithTag(TAG_WIDGET_CARDS_BACK).assertExists()
+        composeRule.runOnIdle {
+            input.value = ChatPanelInput(messages = emptyList(), activeChatTask = task.copy(requestId = "retry"))
+        }
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithTag(TAG_WIDGET_CARDS_FRONT).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(TAG_WIDGET_CARDS_BACK).assertDoesNotExist()
+    }
+
+    @Test
+    fun streamShowsOnlySkeletonThenKeepsQuizAndCardStateThroughCompletion() {
+        val quiz = "```biliscript-quiz\n" + samples.getString("quiz")
+        val source = mutableStateOf(quiz)
+        val live = mutableStateOf(true)
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    MarkdownView(source.value, isStreaming = live.value, selectable = true)
+                }
+            }
+        }
+        composeRule.onNodeWithTag(TAG_WIDGET_STREAMING_SKELETON).assertIsDisplayed()
+        composeRule.onNodeWithText("question", substring = true).assertDoesNotExist()
+        composeRule.runOnIdle { source.value += "\n```" }
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithTag(quizOptionTag(0, 1)).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(quizOptionTag(0, 1)).performClick()
+        composeRule.onNodeWithTag("${TAG_WIDGET_QUIZ_SUBMIT_PREFIX}0").performClick()
+        composeRule.runOnIdle {
+            source.value += "\n\n~~~biliscript-cards\n" + """[{"front":"提问","back":"解答"}]""" + "\n~~~"
+        }
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithTag(TAG_WIDGET_CARDS_FACE).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(TAG_WIDGET_CARDS_FACE).performScrollTo().performClick()
+        composeRule.runOnIdle { source.value += "\n\n后续正文" }
+        composeRule.onNodeWithTag(TAG_WIDGET_CARDS_BACK).assertExists()
+        composeRule.onNodeWithTag(TAG_WIDGET_QUIZ_SCORE).assertTextContains("得分 1 / 1", substring = true)
+        composeRule.runOnIdle { live.value = false }
+        composeRule.onNodeWithTag(TAG_WIDGET_CARDS_BACK).assertExists()
+        composeRule.onNodeWithTag(TAG_WIDGET_QUIZ_SCORE).assertTextContains("得分 1 / 1", substring = true)
+        composeRule.runOnIdle { source.value = "~~~biliscript-cards\n" + """[{"front":"新提问","back":"新解答"}]""" }
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithText("新提问").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(TAG_WIDGET_CARDS_FRONT).assertExists()
+    }
 
     @Test
     fun streamingMarkdownKeepsBlockBoundariesAcrossChunksAndRetries() {
@@ -374,7 +448,7 @@ class MarkdownAndNativeWidgetsTest {
     }
 
     @Test
-    fun nativeWidgetSchemaRepairsJsonNormalizesWidgetsAndFormatsAnkiTsvByteForByte() {
+    fun nativeWidgetSchemaRepairsJsonNormalizesWidgetsAndFormatsAnkiTsvByteForByte() = runBlocking {
         // 1. Tolerant JSON repair (fence wrapper + trailing comma + smart quotes + range formats)
         val messyClips = """
             ```json
@@ -392,13 +466,7 @@ class MarkdownAndNativeWidgetsTest {
             ```
         """.trimIndent()
 
-        val rawJson = parseTolerantNativeJson(messyClips)
-        assertTrue(rawJson.ok)
-        assertTrue(rawJson.repaired)
-
-        val clipsResult = parseNativeWidgetBlock(NativeWidgetKind.CLIPS, messyClips, closed = true)
-        assertTrue(clipsResult is NativeWidgetParseResult.Ready)
-        val clipsData = ((clipsResult as NativeWidgetParseResult.Ready).payload as NativeWidgetPayload.Clips).data
+        val clipsData = (reader.parseNativeWidgetBlock(NativeWidgetKind.CLIPS, messyClips) as NativeWidgetResult.Clips).data
         assertEquals("核心片段", clipsData.title)
         assertEquals("建议先看第 1 段", clipsData.highlight)
         assertEquals(4, clipsData.clips.size)
@@ -411,20 +479,9 @@ class MarkdownAndNativeWidgetsTest {
         assertEquals(250.0, clipsData.clips[3].from, 0.001)
         assertEquals(310.0, clipsData.clips[3].to, 0.001)
 
-        // Cap at MAX_CLIPS
-        val manyClipsJson = buildString {
-            append("{\"clips\":[")
-            repeat(MAX_CLIPS + 5) { idx ->
-                if (idx > 0) append(',')
-                append("{\"title\":\"C$idx\",\"from\":${idx * 10},\"to\":${idx * 10 + 5}}")
-            }
-            append("]}")
-        }
-        val cappedClips = ((parseNativeWidgetBlock(NativeWidgetKind.CLIPS, manyClipsJson) as NativeWidgetParseResult.Ready)
-            .payload as NativeWidgetPayload.Clips).data
-        assertEquals(MAX_CLIPS, cappedClips.clips.size)
+        val sampleClips = reader.parseNativeWidgetBlock(NativeWidgetKind.CLIPS, samples.getString("clips"))
+        assertEquals(NativeClipItem("clip-1", "精华", "", 70.0, 125.0), (sampleClips as NativeWidgetResult.Clips).data.clips.single())
 
-        // 2. Quiz normalization (single + multi + option/question caps)
         val quizJson = """
             {
               "title": "随堂测验",
@@ -446,97 +503,31 @@ class MarkdownAndNativeWidgetsTest {
               ]
             }
         """.trimIndent()
-        val quizResult = parseNativeWidgetBlock(NativeWidgetKind.QUIZ, quizJson) as NativeWidgetParseResult.Ready
-        val quizData = (quizResult.payload as NativeWidgetPayload.Quiz).data
+        val quizData = (reader.parseNativeWidgetBlock(NativeWidgetKind.QUIZ, quizJson) as NativeWidgetResult.Quiz).data
         assertEquals(2, quizData.questions.size)
         assertEquals("single", quizData.questions[0].type)
         assertEquals(listOf(1), quizData.questions[0].answer)
         assertEquals(90.0, quizData.questions[0].timestamp!!, 0.001)
         assertEquals("multi", quizData.questions[1].type)
-        assertEquals(MAX_QUIZ_OPTIONS, quizData.questions[1].options.size)
+        assertEquals(8, quizData.questions[1].options.size)
         assertEquals(listOf(0, 2), quizData.questions[1].answer)
 
-        val manyQuestionsJson = buildString {
-            append("{\"questions\":[")
-            repeat(MAX_QUIZ_QUESTIONS + 4) { idx ->
-                if (idx > 0) append(',')
-                append("{\"question\":\"Q$idx\",\"options\":[\"A\",\"B\"],\"answer\":0}")
-            }
-            append("]}")
-        }
-        val cappedQuiz = ((parseNativeWidgetBlock(NativeWidgetKind.QUIZ, manyQuestionsJson) as NativeWidgetParseResult.Ready)
-            .payload as NativeWidgetPayload.Quiz).data
-        assertEquals(MAX_QUIZ_QUESTIONS, cappedQuiz.questions.size)
+        val invalid = reader.parseNativeWidgetBlock(NativeWidgetKind.QUIZ, samples.getString("invalid"))
+        assertEquals(listOf("question: 缺少选项"), (invalid as NativeWidgetResult.Invalid).lines)
+        val interrupted = reader.parseNativeWidgetBlock(NativeWidgetKind.QUIZ, samples.getString("interruptedQuiz"))
+        assertEquals("完整题", (interrupted as NativeWidgetResult.Quiz).data.questions.single().question)
 
-        // 3. Cards normalization + cap + exact Anki TSV formatting & filename
-        val manyCardsJson = buildString {
-            append("{\"cards\":[")
-            repeat(MAX_CARDS + 6) { idx ->
-                if (idx > 0) append(',')
-                append("{\"front\":\"F$idx\",\"back\":\"B$idx\"}")
-            }
-            append("]}")
-        }
-        val cappedCards = ((parseNativeWidgetBlock(NativeWidgetKind.CARDS, manyCardsJson) as NativeWidgetParseResult.Ready)
-            .payload as NativeWidgetPayload.Cards).data
-        assertEquals(MAX_CARDS, cappedCards.cards.size)
+        val result = reader.parseNativeWidgetBlock(NativeWidgetKind.CARDS, samples.getString("cards"))
+        val cardsData = (result as NativeWidgetResult.Cards).data
+        val file = reader.buildAnkiExport(cardsData, "视频标题")
+        val expectedTsv = samples.getString("content")
+        assertEquals(expectedTsv, file.content)
+        assertEquals(samples.getString("filename"), file.filename)
+        val untitled = NativeCardsData(cards = cardsData.cards)
+        assertEquals("a-b-c-anki.tsv", reader.buildAnkiExport(untitled, "  a/b:c*?  ").filename)
+        assertEquals("biliscript-cards-anki.tsv", reader.buildAnkiExport(untitled, "///").filename)
 
-        val cardsData = NativeCardsData(
-            title = "核心概念",
-            deck = "Compose 渲染",
-            cards = listOf(
-                NativeFlashCard(
-                    id = "c1",
-                    front = "A < B & \"C\"\t'D'\n第二行",
-                    back = "答案内容\n解释",
-                    timestamp = 85.0,
-                    tags = listOf("Compose", "UI", "BiliScript")
-                ),
-                NativeFlashCard(
-                    id = "c2",
-                    front = "跨小时时间戳",
-                    back = "长视频片段",
-                    timestamp = 3665.0,
-                    tags = listOf("长视频")
-                )
-            )
-        )
-
-        val tsv = formatAnkiTsv(cardsData, videoTitle = "视频标题")
-        val expectedTsv = "#separator:tab\n" +
-            "#html:true\n" +
-            "#tags column:3\n" +
-            "A &lt; B &amp; &quot;C&quot; &#39;D&#39;<br>第二行\t答案内容<br>解释<br><small>[01:25]</small>\tBiliScript Compose_渲染 Compose UI\n" +
-            "跨小时时间戳\t长视频片段<br><small>[1:01:05]</small>\tBiliScript Compose_渲染 长视频\n"
-        assertEquals(expectedTsv, tsv)
-
-        assertEquals(
-            "Compose-渲染-anki.tsv",
-            buildAnkiTsvFilename(cardsData, videoTitle = "备用标题")
-        )
-        assertEquals(
-            "a-b-c-anki.tsv",
-            buildAnkiTsvFilename(
-                NativeCardsData(cards = cardsData.cards),
-                videoTitle = "  a/b:c*?  "
-            )
-        )
-        assertEquals(
-            "biliscript-cards-anki.tsv",
-            buildAnkiTsvFilename(NativeCardsData(cards = cardsData.cards), videoTitle = "///")
-        )
-
-        // 4. Streaming & Invalid states
-        val streaming = parseNativeWidgetBlock(NativeWidgetKind.CARDS, "{\"cards\":[{\"front\":\"Q\"", closed = false)
-        assertTrue(streaming is NativeWidgetParseResult.Streaming)
-
-        val invalid = parseNativeWidgetBlock(NativeWidgetKind.CLIPS, "not valid json at all", closed = true)
-        assertTrue(invalid is NativeWidgetParseResult.Invalid)
-        assertTrue((invalid as NativeWidgetParseResult.Invalid).fallbackLines.isNotEmpty())
-
-        // 5. FileProvider temp TSV export verification
-        val fileName = buildAnkiTsvFilename(cardsData)
-        val exportedFile = ArtifactExporter.writeTempExportFile(context, fileName, tsv)
+        val exportedFile = ArtifactExporter.writeTempExportFile(context, file.filename, file.content)
         try {
             assertTrue(exportedFile.exists())
             assertEquals(expectedTsv, exportedFile.readText(Charsets.UTF_8))
@@ -677,8 +668,7 @@ class MarkdownAndNativeWidgetsTest {
                         .verticalScroll(rememberScrollState())
                 ) {
                     ClipsWidgetCard(data = clipsData, onJumpToTime = { jumped.add(it) })
-                    ClipsWidgetCard(rawSource = "{\"clips\":[", closed = false)
-                    ClipsWidgetCard(rawSource = "raw broken clips text", closed = true)
+                    MarkdownView("```biliscript-clips\nraw broken clips text\n```\n\n```biliscript-clips\n{", isStreaming = true)
                 }
             }
         }
@@ -695,6 +685,9 @@ class MarkdownAndNativeWidgetsTest {
 
         assertEquals(listOf(70.0, 130.0), jumped)
         composeRule.onNodeWithTag(TAG_WIDGET_STREAMING_SKELETON).performScrollTo().assertIsDisplayed()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithTag(TAG_WIDGET_FALLBACK_CARD).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag(TAG_WIDGET_FALLBACK_CARD).performScrollTo().assertIsDisplayed()
     }
 
@@ -714,7 +707,7 @@ class MarkdownAndNativeWidgetsTest {
                     timestamp = 95.0
                 ),
                 NativeQuizQuestion(
-                    id = "q2",
+                    id = "q1",
                     type = "multi",
                     question = "下列哪些属于合法原生小组件？",
                     options = listOf("clips", "quiz", "marquee"),
@@ -869,8 +862,10 @@ class MarkdownAndNativeWidgetsTest {
         try {
             assertNotNull(exported)
             assertTrue(exported!!.exists())
-            assertEquals(buildAnkiTsvFilename(cardsData, "Compose 动画实战"), exported.name)
-            assertEquals(formatAnkiTsv(cardsData, "Compose 动画实战"), exported.readText(Charsets.UTF_8))
+            assertEquals("Android_Compose-anki.tsv", exported.name)
+            assertTrue(exported.readText(Charsets.UTF_8).endsWith(
+                "Anki TSV 的第一行声明是什么？\t#separator:tab\tBiliScript Android_Compose Anki\n"
+            ))
             assertNotNull(sharedIntent)
             assertEquals(Intent.ACTION_CHOOSER, sharedIntent!!.action)
         } finally {

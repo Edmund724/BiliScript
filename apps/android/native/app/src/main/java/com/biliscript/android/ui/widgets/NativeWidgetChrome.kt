@@ -18,10 +18,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -29,10 +36,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.biliscript.android.ReaderApplication
 import com.biliscript.android.ui.theme.BiliScriptRadius
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
+import com.biliscript.android.ui.theme.BiliSecondaryButton
 import com.biliscript.android.ui.theme.BiliStatusDot
 import com.biliscript.android.ui.theme.BiliStatusTone
 import com.biliscript.android.ui.theme.biliSurfaceBorder
@@ -40,20 +49,56 @@ import com.biliscript.android.ui.theme.biliSurfaceShadow
 import com.biliscript.android.ui.theme.cardRadius
 import com.biliscript.android.ui.theme.codeTextStyle
 import com.biliscript.android.ui.theme.tabularMonospaceStyle
+import kotlinx.coroutines.CancellationException
 
 internal const val TAG_WIDGET_STREAMING_SKELETON = "native_widget_streaming_skeleton"
 internal const val TAG_WIDGET_FALLBACK_CARD = "native_widget_fallback_card"
 
 @Composable
-internal fun NativeWidgetStreamingSkeleton(
+internal fun NativeWidgetCard(
     kind: NativeWidgetKind,
-    rawText: String,
-    modifier: Modifier = Modifier
+    rawSource: String,
+    closed: Boolean,
+    videoTitle: String,
+    onJumpToTime: (Double) -> Unit
 ) {
+    if (!closed) {
+        NativeWidgetStreamingSkeleton(kind)
+        return
+    }
+    val host = (LocalContext.current.applicationContext as ReaderApplication).reader
+    key(kind, rawSource) {
+        var attempt by remember { mutableIntStateOf(0) }
+        val parsed by produceState<Result<NativeWidgetResult>?>(null, host, attempt) {
+            value = null
+            value = try {
+                Result.success(host.parseNativeWidgetBlock(kind, rawSource))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+        }
+        when (val result = parsed?.getOrNull()) {
+            null -> if (parsed == null) {
+                NativeWidgetStreamingSkeleton(kind)
+            } else {
+                NativeWidgetFallbackCard(kind, emptyList(), rawSource, onRetry = { attempt++ })
+            }
+            is NativeWidgetResult.Invalid -> NativeWidgetFallbackCard(kind, result.lines, rawSource)
+            is NativeWidgetResult.Clips -> ClipsWidgetCard(result.data, onJumpToTime = onJumpToTime)
+            is NativeWidgetResult.Quiz -> QuizWidgetCard(result.data, onJumpToTime = onJumpToTime)
+            is NativeWidgetResult.Cards -> CardsWidgetCard(result.data, videoTitle, onJumpToTime = onJumpToTime)
+        }
+    }
+}
+
+@Composable
+private fun NativeWidgetStreamingSkeleton(kind: NativeWidgetKind) {
     val colors = BiliScriptTheme.colors
     val cardRadius = colors.cardRadius
     Surface(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .biliSurfaceShadow(cornerRadius = cardRadius)
             .testTag(TAG_WIDGET_STREAMING_SKELETON),
@@ -76,7 +121,7 @@ internal fun NativeWidgetStreamingSkeleton(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = kind.displayLabel(),
+                    text = kind.label,
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.textSecondary,
                     maxLines = 1,
@@ -101,31 +146,21 @@ internal fun NativeWidgetStreamingSkeleton(
                     .clip(RoundedCornerShape(BiliScriptRadius.sm))
                     .background(colors.surface2)
             )
-            val preview = rawText.trim()
-            if (preview.isNotEmpty()) {
-                Text(
-                    text = preview,
-                    style = codeTextStyle(MaterialTheme.typography.bodySmall),
-                    color = colors.textFaint,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
     }
 }
 
 @Composable
-internal fun NativeWidgetFallbackCard(
+private fun NativeWidgetFallbackCard(
     kind: NativeWidgetKind,
     lines: List<String>,
     rawText: String,
-    modifier: Modifier = Modifier
+    onRetry: (() -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
     val cardRadius = colors.cardRadius
     Surface(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .biliSurfaceShadow(cornerRadius = cardRadius)
             .testTag(TAG_WIDGET_FALLBACK_CARD),
@@ -143,7 +178,7 @@ internal fun NativeWidgetFallbackCard(
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             BiliStatusDot(
-                label = "${kind.displayLabel()}数据不完整，已显示原文",
+                label = if (onRetry == null) "${kind.label}数据不完整，已显示可读内容" else "无法加载${kind.label}，请重试",
                 tone = BiliStatusTone.WARN
             )
             if (lines.isNotEmpty()) {
@@ -165,6 +200,7 @@ internal fun NativeWidgetFallbackCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (onRetry != null) BiliSecondaryButton(text = "重试", onClick = onRetry)
         }
     }
 }

@@ -1,0 +1,9 @@
+{
+  "clips": "{\"items\":[{\"label\":\"精华\",\"range\":\"01:10-02:05\"}, {\"title\":\"过短\",\"from\":0,\"to\":0.4},]}",
+  "quiz": "[{\"question\":\"颜色\",\"options\":[\"红\",\"蓝\"],\"answer\":1.0}]",
+  "invalid": "{\"questions\":[{\"question\":\"缺少选项\"}]}",
+  "interruptedQuiz": "{\"questions\":[{\"question\":\"完整题\",\"options\":[\"甲\",\"乙\"],\"answer\":[1]},{\"question\":\"未完成多选\",\"options\":[\"甲\",\"乙\"],\"answer\":[0,",
+  "cards": "{\"title\":\"核心概念\",\"deck\":\"Compose 渲染\",\"cards\":[{\"front\":\"A < B & \\\"C\\\"\\t'D'\\n第二行\",\"back\":\"答案内容\\n解释\",\"timestamp\":85,\"tags\":[\"Compose\",\"UI\",\"BiliScript\"]},{\"front\":\"跨小时时间戳\",\"back\":\"长视频片段\",\"timestamp\":3665,\"tags\":[\"长视频\"]},{\"q\":\"无标签\",\"a\":\"无时间戳\"}]}",
+  "filename": "Compose-渲染-anki.tsv",
+  "content": "#separator:tab\n#html:true\n#tags column:3\nA &lt; B &amp; &quot;C&quot; &#39;D&#39;<br>第二行\t答案内容<br>解释<br><small>[01:25]</small>\tBiliScript Compose_渲染 Compose UI\n跨小时时间戳\t长视频片段<br><small>[1:01:05]</small>\tBiliScript Compose_渲染 长视频\n无标签\t无时间戳\tBiliScript Compose_渲染\n"
+}

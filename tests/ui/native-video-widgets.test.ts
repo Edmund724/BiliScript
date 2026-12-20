@@ -1,5 +1,5 @@
 import { installDesktopReaderWidgets } from "../../apps/extension/src/ui/desktop-widgets.js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMessages, NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT } from "@biliscript/core/ai/context";
 import { speechTextFromElement } from "../../apps/extension/src/chat/chat-speech.js";
 import { appendChatHistory, resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
@@ -24,12 +24,12 @@ import {
   resetNativeWidgetsForTests
 } from "@biliscript/reader/ui/native-widget-render";
 import {
-  buildAnkiTsvFilename,
-  formatAnkiTsv,
+  buildAnkiExport,
   parseNativeWidgetBlock
-} from "@biliscript/reader/ui/native-widget-schema";
+} from "@biliscript/core/ai/native-widget-schema";
 import { createDetachedRealm, type DetachedRealm } from "../helpers/detached-realm.js";
 import { resetModuleState } from "../setup.js";
+import widgetCases from "../fixtures/native-widgets/widget-contract.json";
 
 class IOStub {
   static instances: IOStub[] = [];
@@ -138,6 +138,85 @@ afterEach(() => {
 });
 
 describe("三类原生微件流式骨架态与视口懒水合", () => {
+  it("闭围栏后立即作答，追加正文和结束时保留成绩及各自的卡面", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const messages = document.createElement("div");
+    document.body.appendChild(messages);
+    const renderer = createChatStreamRenderer({ messages, getTimestampNavDeps: () => ({}) });
+    const turn = renderer.messageArea.appendAssistantMessage();
+    const quiz = ["```biliscript-quiz", widgetCases.quiz, "```"].join("\n");
+    const cards = ['```biliscript-cards', '[{"front":"提问","back":"解答"}]', '```'].join("\n");
+    turn.appendToken(quiz);
+    const options = () => messages.querySelectorAll<HTMLButtonElement>(".biliscript-nw-quiz-opt");
+    await vi.waitFor(() => expect(options()).toHaveLength(2));
+    options()[1]?.click();
+    turn.appendToken("\n" + cards + "\n" + cards);
+    const faces = () => messages.querySelectorAll<HTMLElement>(".biliscript-nw-card-surface");
+    await vi.waitFor(() => expect(faces()).toHaveLength(2));
+    faces()[1]?.click();
+    turn.appendToken("\n\n补充说明");
+    await vi.waitFor(() => expect(messages.textContent).toContain("补充说明"));
+    expect(messages.querySelector(".biliscript-nw-quiz-status")?.textContent).toContain("回答正确");
+    expect(faces()[1]?.getAttribute("aria-pressed")).toBe("true");
+    turn.finish();
+    expect(messages.querySelector(".biliscript-nw-quiz-status")?.textContent).toContain("回答正确");
+    expect(faces()[0]?.getAttribute("aria-pressed")).toBe("false");
+    expect(faces()[1]?.getAttribute("aria-pressed")).toBe("true");
+    faces()[1]?.click();
+    expect(faces()[1]?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("停止与续写保留卡面，撤销续写恢复原块，重新生成不继承旧状态", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const messages = document.createElement("div");
+    document.body.appendChild(messages);
+    const { messageArea } = createChatStreamRenderer({ messages, getTimestampNavDeps: () => ({}) });
+    const turn = messageArea.appendAssistantMessage();
+    const raw = '~~~biliscript-cards\n[{"front":"正面","back":"背面"}]\n~~~';
+    turn.appendToken(raw);
+    const card = () => messages.querySelector<HTMLElement>(".biliscript-nw-card-surface");
+    await vi.waitFor(() => expect(card()).not.toBeNull());
+    card()?.click();
+    turn.stop("已停止生成");
+    expect(card()?.getAttribute("aria-pressed")).toBe("true");
+    const node = turn.node;
+    assert.isDefined(node);
+    const continued = messageArea.beginInPlaceTurn(node, { mode: "continue", initialRaw: raw });
+    expect(card()?.getAttribute("aria-pressed")).toBe("true");
+    continued.restore();
+    expect(card()?.getAttribute("aria-pressed")).toBe("true");
+    const replacement = messageArea.beginInPlaceTurn(node, { mode: "replace" });
+    replacement.turn.finish({ raw });
+    replacement.commit();
+    expect(card()?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("结束时以修订过的源码替换流式组件", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const messages = document.createElement("div");
+    document.body.appendChild(messages);
+    const renderer = createChatStreamRenderer({ messages, getTimestampNavDeps: () => ({}) });
+    const turn = renderer.messageArea.appendAssistantMessage();
+    const raw = '```biliscript-cards\n[{"front":"旧内容","back":"答案"}]\n```';
+    turn.appendToken(raw);
+    const body = () => messages.querySelector(".biliscript-nw-card-body")?.textContent;
+    await vi.waitFor(() => expect(body()).toBe("旧内容"));
+    turn.finish({ raw: raw.replace("旧内容", "新内容") });
+    expect(body()).toBe("新内容");
+  });
+
+  it("只在输出结束后恢复缺少闭围栏的原生组件", () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const root = document.createElement("div");
+    const raw = '~~~biliscript-cards\n[{"front":"提问","back":"解答"}]';
+    root.innerHTML = renderMarkdown(raw, { streaming: true });
+    expect(root.querySelector(".biliscript-md-graphic-skeleton")).not.toBeNull();
+    expect(root.textContent).not.toContain("提问");
+    root.innerHTML = renderMarkdown(raw);
+    hydrateMarkdownContent(root);
+    expect(root.querySelector(".biliscript-nw-card-body")?.textContent).toBe("提问");
+  });
+
   it("未闭合 biliscript-clips / quiz / cards 围栏渲染紧凑骨架态且不泄漏裸 JSON", () => {
     const stableEl = document.createElement("div");
     const tailEl = document.createElement("div");
@@ -193,6 +272,37 @@ describe("三类原生微件流式骨架态与视口懒水合", () => {
 });
 
 describe("JSON 容错修复与严重残损安全降级", () => {
+  it("用 Android 共用样本校验片段、判分、降级及 Anki 文件", () => {
+    expect(parseNativeWidgetBlock("clips", widgetCases.clips)).toMatchObject({
+      ok: true, data: { clips: [{ title: "精华", from: 70, to: 125 }] }
+    });
+    expect(parseNativeWidgetBlock("quiz", widgetCases.quiz)).toMatchObject({
+      ok: true, data: { questions: [{ answer: [1] }] }
+    });
+    expect(parseNativeWidgetBlock("quiz", widgetCases.invalid)).toMatchObject({
+      ok: false, lines: ["question: 缺少选项"]
+    });
+    expect(parseNativeWidgetBlock("quiz", widgetCases.interruptedQuiz)).toMatchObject({
+      ok: true, data: { questions: [{ question: "完整题", answer: [1] }] }
+    });
+    const parsed = parseNativeWidgetBlock("cards", widgetCases.cards);
+    expect(parsed.ok && parsed.kind === "cards" && buildAnkiExport(parsed.data)).toEqual({
+      filename: widgetCases.filename, content: widgetCases.content
+    });
+  });
+
+  it("只保留有效内容并限制片段、题目、选项和闪卡的数量", () => {
+    const clips = parseNativeWidgetBlock("clips", JSON.stringify(Array(35).fill({ title: "片段", from: 0, to: 2 })));
+    const quiz = parseNativeWidgetBlock("quiz", JSON.stringify(Array(24).fill({
+      question: "题干", options: Array(9).fill("选项"), answer: 0
+    })));
+    const cards = parseNativeWidgetBlock("cards", JSON.stringify(Array(56).fill({ front: "问题", back: "答案" })));
+    expect(clips.ok && clips.kind === "clips" && clips.data.clips).toHaveLength(30);
+    expect(quiz.ok && quiz.kind === "quiz" && quiz.data.questions).toHaveLength(20);
+    expect(quiz.ok && quiz.kind === "quiz" && quiz.data.questions[0]?.options).toHaveLength(8);
+    expect(cards.ok && cards.kind === "cards" && cards.data.cards).toHaveLength(50);
+  });
+
   it("尾随逗号、中文引号、未闭合截断与 MM:SS 时间戳均可自动修复并通过 schema 水合", () => {
     const repairedClips = parseNativeWidgetBlock(
       "clips",
@@ -418,14 +528,14 @@ describe("biliscript-cards 抽认卡无障碍翻面与 Anki .tsv 导出", () => 
     );
     expect(parsed.ok && parsed.kind === "cards").toBe(true);
     const cardsData = parsed.ok && parsed.kind === "cards" ? parsed.data : { cards: [] };
-    const tsv = formatAnkiTsv(cardsData);
+    const { content: tsv, filename } = buildAnkiExport(cardsData);
     const tsvLines = tsv.trimEnd().split("\n");
     expect(tsvLines[0]).toBe("#separator:tab");
     expect(tsvLines[1]).toBe("#html:true");
     expect(tsvLines[2]).toBe("#tags column:3");
     expect(tsvLines[3]?.split("\t")).toHaveLength(3);
     expect(tsvLines[3]).toContain("SSA 形式 核心特性\t每个变量仅赋值一次<br>&lt;phi&gt; 合并分支<br><small>[01:15]</small>\tBiliScript 编译器基础 IR 优化 技巧");
-    expect(buildAnkiTsvFilename(cardsData)).toBe("编译器基础-anki.tsv");
+    expect(filename).toBe("编译器基础-anki.tsv");
 
     const createdUrls: Array<Blob | MediaSource> = [];
     const createObjectURL = vi.fn((blob: Blob | MediaSource) => {

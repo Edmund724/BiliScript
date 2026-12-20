@@ -1,4 +1,6 @@
 import { isHtmlElement } from "../../shared/cross-doc.js";
+import { reuseNativeWidgets } from "../../ui/native-widget-render.js";
+import type { TokenStreamController } from "./token-stream.js";
 import { syncScrollTopRecedeState } from "../../ui/spring-motion.js";
 import type {
   BeginInPlaceTurnOptions,
@@ -6,12 +8,7 @@ import type {
   ChatInPlaceSession
 } from "../chat-stream-render.js";
 
-export interface InPlaceTurnTokenStreamDeps {
-  cancelFlush: () => void;
-  resetState: (node: HTMLElement) => void;
-  mountCursor: (node: HTMLDivElement) => void;
-  flushSyncInitial: (node: HTMLDivElement, initialRaw: string) => void;
-}
+export type InPlaceTurnTokenStreamDeps = Pick<TokenStreamController, "cancelFlush" | "resetState" | "mountCursor" | "flushSyncInitial">;
 
 export interface InPlaceTurnThoughtChainDeps {
   beginInPlaceEdit: (node: HTMLDivElement, mode: "replace" | "continue") => () => void;
@@ -61,6 +58,7 @@ export function createInPlaceTurnController(deps: InPlaceTurnControllerDeps): In
     const savedScrollTop = deps.messages.scrollTop;
     const originalStreaming = node.classList.contains("chat-msg-streaming");
     const originalChildren = Array.from(node.childNodes);
+    let restoreWidgets: (() => void) | undefined;
     const following = createFollowingVisibilityScope(node);
 
     deps.tokenStream.cancelFlush();
@@ -84,7 +82,9 @@ export function createInPlaceTurnController(deps: InPlaceTurnControllerDeps): In
       }
       const initialRaw = String(options.initialRaw || "");
       if (initialRaw.trim()) {
-        deps.tokenStream.flushSyncInitial(node, initialRaw);
+        deps.tokenStream.flushSyncInitial(node, initialRaw, (fragment) => {
+          if (existingBody) restoreWidgets = reuseNativeWidgets(existingBody, fragment);
+        });
       } else {
         deps.tokenStream.mountCursor(node);
       }
@@ -112,6 +112,7 @@ export function createInPlaceTurnController(deps: InPlaceTurnControllerDeps): In
       }
       settled = true;
       baseTurn.discard();
+      restoreWidgets?.();
       restoreThoughtChain();
       node.innerHTML = "";
       originalChildren.forEach((child) => node.appendChild(child));

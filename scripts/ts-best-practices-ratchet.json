@@ -263,9 +263,6 @@
     "otherAs": 1,
     "nonNull": 2
   },
-  "packages/reader/src/ui/native-widget-schema.ts": {
-    "nonNull": 1
-  },
   "apps/extension/src/ui/panel-preload.ts": {
     "doubleAs": 1
   },

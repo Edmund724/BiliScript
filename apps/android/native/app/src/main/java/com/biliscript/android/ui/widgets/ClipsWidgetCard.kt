@@ -45,45 +45,6 @@ internal const val TAG_WIDGET_CLIP_ITEM_PREFIX = "widget_clip_item_"
 
 @Composable
 internal fun ClipsWidgetCard(
-    rawSource: String,
-    closed: Boolean,
-    modifier: Modifier = Modifier,
-    onJumpToTime: (Double) -> Unit = {}
-) {
-    val result = remember(rawSource, closed) {
-        parseNativeWidgetBlock(NativeWidgetKind.CLIPS, rawSource, closed)
-    }
-    when (result) {
-        is NativeWidgetParseResult.Streaming -> {
-            NativeWidgetStreamingSkeleton(
-                kind = NativeWidgetKind.CLIPS,
-                rawText = result.rawText,
-                modifier = modifier
-            )
-        }
-        is NativeWidgetParseResult.Invalid -> {
-            NativeWidgetFallbackCard(
-                kind = NativeWidgetKind.CLIPS,
-                lines = result.fallbackLines,
-                rawText = result.rawText,
-                modifier = modifier
-            )
-        }
-        is NativeWidgetParseResult.Ready -> {
-            val payload = result.payload as? NativeWidgetPayload.Clips
-            if (payload != null) {
-                ClipsWidgetCard(
-                    data = payload.data,
-                    modifier = modifier,
-                    onJumpToTime = onJumpToTime
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ClipsWidgetCard(
     data: NativeClipsData,
     modifier: Modifier = Modifier,
     onJumpToTime: (Double) -> Unit = {}
@@ -113,7 +74,7 @@ internal fun ClipsWidgetCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = data.title?.takeIf { it.isNotBlank() } ?: NativeWidgetKind.CLIPS.displayLabel(),
+                    text = data.title?.takeIf { it.isNotBlank() } ?: NativeWidgetKind.CLIPS.label,
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.textPrimary,
                     maxLines = 1,

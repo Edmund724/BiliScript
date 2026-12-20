@@ -50,7 +50,7 @@ export interface TokenStreamController {
   clearTailReveal: (node: HTMLElement) => void;
   initNodeCursor: (node: HTMLDivElement) => void;
   mountCursor: (node: HTMLDivElement) => void;
-  flushSyncInitial: (node: HTMLDivElement, initialRaw: string) => void;
+  flushSyncInitial: (node: HTMLDivElement, initialRaw: string, prepareCommit: (fragment: HTMLElement) => void) => void;
   resetStreamPreservingCursor: (node: HTMLElement) => void;
   detachStreamDom: (node: HTMLElement) => void;
 }
@@ -265,11 +265,11 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
     mountCursor(node);
   }
 
-  function flushSyncInitial(node: HTMLDivElement, initialRaw: string): void {
+  function flushSyncInitial(node: HTMLDivElement, initialRaw: string, prepareCommit: (fragment: HTMLElement) => void): void {
     const state = getState(node);
     state.cursor = createStreamCursor(resolveNodeDocument(node));
     const session = ensureContainers(node, state);
-    session.flush(initialRaw, { cursor: state.cursor });
+    session.flush(initialRaw, { cursor: state.cursor, prepareCommit });
   }
 
   function resetStreamPreservingCursor(node: HTMLElement): void {

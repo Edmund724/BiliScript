@@ -1,18 +1,22 @@
-import { repairTruncatedJson } from "@biliscript/core/ai/json-repair";
-import { escapeHtml } from "@biliscript/core/shared/string-utils";
+import { repairTruncatedJson } from "./json-repair.js";
+import { escapeHtml } from "../shared/string-utils.js";
 import {
   formatPlayerClock,
   MIN_AB_LOOP_SPAN_SECONDS,
   parsePlayerTimestamp
-} from "@biliscript/core/shared/video-player-control";
+} from "../shared/video-player-control.js";
 
 export type NativeWidgetKind = "clips" | "quiz" | "cards";
 
-export const NATIVE_WIDGET_FENCE_MAP: Readonly<Record<string, NativeWidgetKind>> = Object.freeze({
+const NATIVE_WIDGET_FENCE_MAP: Readonly<Record<string, NativeWidgetKind>> = Object.freeze({
   "biliscript-clips": "clips",
   "biliscript-quiz": "quiz",
   "biliscript-cards": "cards"
 });
+
+export function nativeWidgetKindForFence(language: string): NativeWidgetKind | undefined {
+  return Object.hasOwn(NATIVE_WIDGET_FENCE_MAP, language) ? NATIVE_WIDGET_FENCE_MAP[language] : undefined;
+}
 
 export interface NativeClipItem {
   id: string;
@@ -101,7 +105,7 @@ function escapeNewlinesInsideJsonStrings(source: string): string {
   let out = "";
   let inString = false;
   for (let i = 0; i < source.length; i += 1) {
-    const ch = source[i]!;
+    const ch = source.charAt(i);
     if (inString) {
       if (ch === "\\") {
         const next = source[i + 1];
@@ -182,7 +186,8 @@ function extractBalancedSlice(cleaned: string): string[] {
   return candidates;
 }
 
-export function parseTolerantNativeJson(
+function parseTolerantNativeJson(
+  kind: NativeWidgetKind,
   raw: string
 ): { ok: true; value: unknown; repaired: boolean } | { ok: false } {
   let cleaned = String(raw ?? "").replace(/^\uFEFF/, "").trim();
@@ -199,11 +204,8 @@ export function parseTolerantNativeJson(
 
   const candidates = extractBalancedSlice(cleaned);
   for (const candidate of candidates) {
-    const variants = [
-      candidate,
-      escapeNewlinesInsideJsonStrings(candidate),
-      normalizeSmartQuotes(escapeNewlinesInsideJsonStrings(candidate))
-    ];
+    const escaped = escapeNewlinesInsideJsonStrings(candidate);
+    const variants = new Set([candidate, escaped, normalizeSmartQuotes(escaped)]);
     for (const variant of variants) {
       const noTrailingComma = variant.replace(/,(\s*[}\]])/g, "$1");
       try {
@@ -211,7 +213,8 @@ export function parseTolerantNativeJson(
       } catch {
       }
       const trimmedTail = stripTrailingIncompleteFragment(noTrailingComma);
-      const repaired = repairTruncatedJson(trimmedTail).replace(/,(\s*[}\]])/g, "$1");
+      const repaired = repairTruncatedJson(trimmedTail, { dropIncompleteItem: kind === "quiz" })
+        .replace(/,(\s*[}\]])/g, "$1");
       try {
         return { ok: true, value: JSON.parse(repaired), repaired: true };
       } catch {
@@ -555,7 +558,7 @@ function collectFallbackFromValue(value: unknown, out: string[]): void {
   }
 }
 
-export function extractReadableFallbackLines(raw: string, parsedValue?: unknown): string[] {
+function extractReadableFallbackLines(raw: string, parsedValue?: unknown): string[] {
   const lines: string[] = [];
   if (parsedValue !== undefined) {
     collectFallbackFromValue(parsedValue, lines);
@@ -583,7 +586,7 @@ export function extractReadableFallbackLines(raw: string, parsedValue?: unknown)
 }
 
 export function parseNativeWidgetBlock(kind: NativeWidgetKind, rawText: string): NativeWidgetParseResult {
-  const parsed = parseTolerantNativeJson(rawText);
+  const parsed = parseTolerantNativeJson(kind, rawText);
   if (parsed.ok) {
     if (kind === "clips") {
       const data = normalizeClipsData(parsed.value);
@@ -627,11 +630,7 @@ function sanitizeAnkiTag(tag: string): string {
   return tag.trim().replace(/[\s\t\r\n]+/g, "_");
 }
 
-export function formatAnkiTsv(
-  data: NativeCardsData,
-  options: { videoTitle?: string; defaultTag?: string } = {}
-): string {
-  const defaultTag = sanitizeAnkiTag(options.defaultTag ?? "BiliScript");
+function formatAnkiTsv(data: NativeCardsData): string {
   const deckTag = data.deck ? sanitizeAnkiTag(data.deck) : "";
   const headerLines = ["#separator:tab", "#html:true", "#tags column:3"];
   const rows = data.cards.map((card) => {
@@ -641,10 +640,7 @@ export function formatAnkiTsv(
       card.timestamp !== undefined
         ? `${baseBackHtml}<br><small>[${formatPlayerClock(card.timestamp)}]</small>`
         : baseBackHtml;
-    const tagSet = new Set<string>();
-    if (defaultTag) {
-      tagSet.add(defaultTag);
-    }
+    const tagSet = new Set(["BiliScript"]);
     if (deckTag) {
       tagSet.add(deckTag);
     }
@@ -659,7 +655,7 @@ export function formatAnkiTsv(
   return [...headerLines, ...rows].join("\n") + "\n";
 }
 
-export function buildAnkiTsvFilename(data: NativeCardsData, videoTitle?: string): string {
+function buildAnkiTsvFilename(data: NativeCardsData, videoTitle?: string): string {
   const rawBase = String(data.deck || data.title || videoTitle || "biliscript-cards").trim();
   const safeBase = rawBase
     .replace(/[\\/:*?"<>|\x00-\x1f]+/g, "-")
@@ -668,4 +664,8 @@ export function buildAnkiTsvFilename(data: NativeCardsData, videoTitle?: string)
     .replace(/^-|-$/g, "")
     .slice(0, 60);
   return `${safeBase || "biliscript-cards"}-anki.tsv`;
+}
+
+export function buildAnkiExport(data: NativeCardsData, videoTitle?: string): { filename: string; content: string } {
+  return { filename: buildAnkiTsvFilename(data, videoTitle), content: formatAnkiTsv(data) };
 }

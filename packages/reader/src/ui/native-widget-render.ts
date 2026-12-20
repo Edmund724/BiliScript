@@ -26,15 +26,14 @@ import {
   NATIVE_WIDGET_SOURCE_SELECTOR
 } from "./markdown-block-constants.js";
 import {
-  buildAnkiTsvFilename,
-  formatAnkiTsv,
+  buildAnkiExport,
   parseNativeWidgetBlock,
   type NativeCardsData,
   type NativeClipsData,
   type NativeQuizData,
   type NativeQuizQuestion,
   type NativeWidgetKind
-} from "./native-widget-schema.js";
+} from "@biliscript/core/ai/native-widget-schema";
 
 const PLAY_ICON = renderUiIcon("play", { size: 13 });
 const STOP_ICON = renderUiIcon("stop", { size: 13 });
@@ -1040,9 +1039,8 @@ function renderCardsWidget(block: Element, data: NativeCardsData): void {
   exportBtn.addEventListener("click", () => {
     setAlertText(alertEl, "");
     try {
-      const tsv = formatAnkiTsv(data, { videoTitle: state.clip.title });
-      const filename = buildAnkiTsvFilename(data, state.clip.title);
-      triggerCrossDocTsvDownload(exportBtn, tsv, filename);
+      const { content, filename } = buildAnkiExport(data, state.clip.title);
+      triggerCrossDocTsvDownload(exportBtn, content, filename);
       const win = resolveNodeWindow(exportBtn);
       disposeWidgetBlock(block);
       setInnerHtmlPreservingOpenerRealm(exportIcon, CHECK_ICON);
@@ -1110,6 +1108,28 @@ function readSource(block: Element): string {
   }
   const pre = block.querySelector(NATIVE_WIDGET_SOURCE_SELECTOR);
   return pre?.textContent ?? "";
+}
+
+export function reuseNativeWidgets(previous: ParentNode, next: ParentNode): (() => void) | undefined {
+  const targets = next.querySelectorAll(NATIVE_WIDGET_BLOCK_SELECTOR);
+  if (!targets.length) return;
+  const originals = previous.querySelectorAll(NATIVE_WIDGET_BLOCK_SELECTOR);
+  const moved: Array<{ source: Element; anchor: Text }> = [];
+  targets.forEach((target, index) => {
+    const source = originals[index];
+    if (
+      source?.getAttribute(NATIVE_WIDGET_BLOCK_ATTR) === "done" &&
+      target.getAttribute(NATIVE_WIDGET_BLOCK_ATTR) === "pending" &&
+      readKind(source) === readKind(target) &&
+      readSource(source) === readSource(target)
+    ) {
+      const anchor = source.ownerDocument.createTextNode("");
+      source.replaceWith(anchor);
+      target.replaceWith(source);
+      moved.push({ source, anchor });
+    }
+  });
+  return () => moved.forEach(({ source, anchor }) => anchor.replaceWith(source));
 }
 
 function hydrateSingleBlock(block: Element): void {
