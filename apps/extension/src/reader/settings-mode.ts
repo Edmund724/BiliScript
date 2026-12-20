@@ -28,6 +28,12 @@ let settingsReturnFocus: HTMLElement | null = null;
 let settingsBackInterceptor: SettingsBackInterceptor | null = null;
 let settingsCloseListener: SettingsCloseListener | null = null;
 const settingsClosedObservers = new Set<SettingsCloseListener>();
+const settingsOpenedObservers = new Set<() => void>();
+
+export function onReaderSettingsOpened(listener: () => void): () => void {
+  settingsOpenedObservers.add(listener);
+  return () => { settingsOpenedObservers.delete(listener); };
+}
 
 export function onReaderSettingsClosed(listener: SettingsCloseListener): () => void {
   settingsClosedObservers.add(listener);
@@ -179,6 +185,7 @@ export function openReaderSettingsMode(): void {
   }
   const activeDoc = getActiveReaderDocument();
   if (!state.reader.readingSettingsExpanded) {
+    for (const listener of settingsOpenedObservers) listener();
     const activeElement = activeDoc.activeElement;
     settingsReturnFocus = isHtmlElement(activeElement) && activeElement !== activeDoc.body
       ? activeElement

@@ -4162,6 +4162,75 @@
     margin-top: var(--bs-gap-related);
   }
 
+  .chat-input-card[data-dictating] .chat-input-bar {
+    margin-top: 0;
+  }
+
+  .chat-input-card[data-dictating] :is(
+    .chat-input-editor,
+    .chat-tools-anchor,
+    .chat-model-anchor,
+    .chat-composer-strip,
+    .chat-dictate,
+    .chat-send-btn:not(.is-stop)
+  ),
+  .chat-dictation[hidden],
+  .chat-dictation [hidden] {
+    display: none;
+  }
+
+  .chat-dictation {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: center;
+    gap: var(--bs-gap-related);
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-text);
+  }
+
+  .chat-dictation-status {
+    flex: 1;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .chat-dictation-time {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chat-dictation-wave {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    color: var(--biliscript-reader-accent);
+  }
+
+  .chat-dictation .chat-dictation-confirm {
+    background: var(--chat-input-send-bg, var(--biliscript-reader-accent));
+    color: var(--chat-input-send-color, var(--biliscript-reader-on-fill));
+  }
+
+  .chat-dictation .chat-dictation-confirm:hover:not(:disabled) {
+    background: var(--biliscript-reader-accent);
+    color: var(--biliscript-reader-on-fill);
+  }
+
+  .chat-input-card[data-dictating="failed"] .chat-dictation button {
+    width: auto;
+    padding-inline: var(--biliscript-space-md);
+  }
+
+  .chat-input-card[data-dictating="failed"] .chat-dictation button svg {
+    display: none;
+  }
+
+  .chat-input-card[data-dictating="failed"] .chat-dictation button::after {
+    content: attr(title);
+    white-space: nowrap;
+  }
+
   .chat-model-anchor {
     position: relative;
     display: flex;
@@ -4292,17 +4361,11 @@
     stroke: none;
   }
 
-  .chat-send-btn:where(:not(.is-stop):not(.is-live):not(.is-connecting)) .chat-send-icon,
-  .chat-send-btn:where(.is-stop) .chat-stop-icon,
-  .chat-send-btn:where(.is-live) .chat-live-icon,
-  .chat-send-btn:where(.is-connecting) .chat-spinner-icon {
+  .chat-send-btn:where(:not(.is-stop)) .chat-send-icon,
+  .chat-send-btn:where(.is-stop) .chat-stop-icon {
     opacity: 1;
     transform: scale(1);
     filter: none;
-  }
-
-  .chat-send-btn.is-connecting .chat-spinner-icon {
-    animation: biliscript-live-spin 1s linear infinite;
   }
 
   .chat-model-panel {
@@ -6340,8 +6403,7 @@
     }
 
     .chat-context-notice .chat-notice-spinner,
-    .chat-subtitle-wait .chat-notice-spinner,
-    .chat-send-btn.is-connecting .chat-spinner-icon {
+    .chat-subtitle-wait .chat-notice-spinner {
       animation-duration: 6s;
     }
 
@@ -6905,11 +6967,6 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 
 @keyframes biliscript-chat-image-pending {
   to { opacity: 0.45; }
-}
-
-@keyframes biliscript-live-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
 }
 
 @keyframes biliscript-stream-reveal-opacity {

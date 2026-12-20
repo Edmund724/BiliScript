@@ -23,17 +23,9 @@ function setupComposer(overrides: Partial<ReaderChatComposerBaseDeps> = {}) {
     isTurnActive: vi.fn(() => false),
     stopActiveStream: vi.fn()
   };
-  let liveState: "idle" | "connecting" | "connected" | "failure" = "idle";
-  const onStartLive = vi.fn(() => {
-    liveState = "connecting";
-    composer.updateSendBtnState();
-  });
-
   const composer = createReaderChatComposer({
     els: { input, sendBtn },
     chatRuntime,
-    getLiveState: () => liveState,
-    onStartLive,
     ...overrides
   });
 
@@ -44,87 +36,44 @@ function setupComposer(overrides: Partial<ReaderChatComposerBaseDeps> = {}) {
     input,
     sendBtn,
     chatRuntime,
-    composer,
-    onStartLive,
-    setLiveState: (state: typeof liveState) => {
-      liveState = state;
-      composer.updateSendBtnState();
-    }
+    composer
   };
 }
 
 describe("createReaderChatComposer send/stop button logic", () => {
-  it("idle 空草稿：同一按钮显示可聚焦的麦克风，点击启动并在 connecting 防连点", () => {
-    const { input, sendBtn, onStartLive } = setupComposer();
-
-    expect(input.value).toBe("");
-    expect(sendBtn.classList.contains("is-live")).toBe(true);
-    expect(sendBtn.classList.contains("is-stop")).toBe(false);
-    expect(sendBtn.getAttribute("aria-label")).toBe("开启实时伴看");
-    expect(sendBtn.title).toBe("开启实时伴看");
-    expect(sendBtn.disabled).toBe(false);
-    expect(sendBtn.tabIndex).toBe(0);
-
-    sendBtn.focus();
-    expect(document.activeElement).toBe(sendBtn);
-    sendBtn.click();
-    expect(onStartLive).toHaveBeenCalledTimes(1);
-    expect(sendBtn.classList.contains("is-connecting")).toBe(true);
-    expect(sendBtn.getAttribute("aria-busy")).toBe("true");
-    expect(sendBtn.getAttribute("aria-label")).toBe("正在连接伴看…");
-    expect(sendBtn.disabled).toBe(true);
-
-    sendBtn.click();
-    expect(onStartLive).toHaveBeenCalledTimes(1);
-  });
-
-  it("输入框为空时按 Enter：不触发发送也不启动伴看", () => {
-    const { input, chatRuntime, onStartLive } = setupComposer();
+  it("输入框为空时按 Enter 不触发发送", () => {
+    const { input, chatRuntime } = setupComposer();
 
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(chatRuntime.sendTurn).not.toHaveBeenCalled();
-    expect(onStartLive).not.toHaveBeenCalled();
   });
 
-  it("输入框有文字时：切回发送键，点击触发 sendTurn 而不启动伴看", () => {
-    const { input, sendBtn, chatRuntime, onStartLive } = setupComposer();
+  it("输入框有文字时点击发送当前草稿", () => {
+    const { input, sendBtn, chatRuntime } = setupComposer();
 
     input.value = "你好，请解释这段视频";
     input.dispatchEvent(new Event("input", { bubbles: true }));
 
-    expect(sendBtn.classList.contains("is-live")).toBe(false);
     expect(sendBtn.getAttribute("aria-label")).toBe("发送");
     expect(sendBtn.disabled).toBe(false);
 
     sendBtn.click();
     expect(chatRuntime.sendTurn).toHaveBeenCalledWith("你好，请解释这段视频");
-    expect(onStartLive).not.toHaveBeenCalled();
   });
 
-  it("connected 与 failure 不显示启动键，回 idle 才恢复；状态切换不清草稿", () => {
-    const { input, sendBtn, setLiveState } = setupComposer();
-    input.value = "保留这段草稿";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-
-    setLiveState("connected");
-    expect(sendBtn.classList.contains("is-live")).toBe(false);
-    expect(sendBtn.getAttribute("aria-label")).toBe("发送");
-    expect(sendBtn.disabled).toBe(false);
-    expect(input.value).toBe("保留这段草稿");
-
-    input.value = "";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(sendBtn.classList.contains("is-live")).toBe(false);
+  it("听写锁定草稿时阻止快捷发送，仍可停止当前生成", async () => {
+    const { input, sendBtn, composer, chatRuntime } = setupComposer();
+    input.value = "原草稿";
+    input.readOnly = true;
+    composer.updateSendBtnState();
     expect(sendBtn.disabled).toBe(true);
-
-    setLiveState("failure");
-    expect(sendBtn.classList.contains("is-live")).toBe(false);
-    expect(sendBtn.getAttribute("aria-busy")).toBeNull();
-    expect(sendBtn.disabled).toBe(true);
-
-    setLiveState("idle");
-    expect(sendBtn.classList.contains("is-live")).toBe(true);
-    expect(sendBtn.disabled).toBe(false);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await expect(composer.sendViaInputBox("快捷提问")).resolves.toBe(false);
+    expect(chatRuntime.sendTurn).not.toHaveBeenCalled();
+    expect(input.value).toBe("原草稿");
+    composer.setStreamingUiState(true);
+    sendBtn.click();
+    expect(chatRuntime.stopActiveStream).toHaveBeenCalledTimes(1);
   });
 
   it("流式输出期间：发送键切为停止键形态，点击调用 stopActiveStream", () => {
@@ -133,7 +82,6 @@ describe("createReaderChatComposer send/stop button logic", () => {
     composer.setStreamingUiState(true);
 
     expect(sendBtn.classList.contains("is-stop")).toBe(true);
-    expect(sendBtn.classList.contains("is-live")).toBe(false);
     expect(sendBtn.getAttribute("aria-label")).toBe("停止");
     expect(sendBtn.getAttribute("title")).toBe("停止生成");
     expect(sendBtn.disabled).toBe(false);
@@ -143,10 +91,10 @@ describe("createReaderChatComposer send/stop button logic", () => {
 
     composer.setStreamingUiState(false);
     expect(sendBtn.classList.contains("is-stop")).toBe(false);
-    expect(sendBtn.getAttribute("aria-label")).toBe("开启实时伴看");
+    expect(sendBtn.getAttribute("aria-label")).toBe("发送");
   });
 
-  it("停止请求立即显示正在停止并防连点，终态后恢复空草稿麦克风", () => {
+  it("停止请求立即显示正在停止并防连点，终态后空草稿禁用发送", () => {
     const harness = setupComposer();
     const { sendBtn, composer, chatRuntime } = harness;
     chatRuntime.stopActiveStream.mockImplementation(() => composer.setStreamingUiState(true, { stopping: true }));
@@ -160,8 +108,8 @@ describe("createReaderChatComposer send/stop button logic", () => {
     expect(chatRuntime.stopActiveStream).toHaveBeenCalledTimes(1);
 
     composer.setStreamingUiState(false);
-    expect(sendBtn.getAttribute("aria-label")).toBe("开启实时伴看");
-    expect(sendBtn.disabled).toBe(false);
+    expect(sendBtn.getAttribute("aria-label")).toBe("发送");
+    expect(sendBtn.disabled).toBe(true);
   });
 
   it("停止在途期间保持 aria-busy=true 与禁用防连点，停止落地后清除 aria-busy", () => {
@@ -184,7 +132,7 @@ describe("createReaderChatComposer send/stop button logic", () => {
     expect(sendBtn.getAttribute("aria-busy")).toBe("true");
 
     composer.setStreamingUiState(false);
-    expect(sendBtn.disabled).toBe(false);
+    expect(sendBtn.disabled).toBe(true);
     expect(sendBtn.getAttribute("aria-busy")).toBeNull();
   });
 
@@ -288,7 +236,6 @@ describe("图片发送守卫", () => {
     input.value = "   ";
     input.dispatchEvent(new Event("input", { bubbles: true }));
 
-    expect(sendBtn.classList.contains("is-live")).toBe(false);
     expect(sendBtn.getAttribute("aria-label")).toBe("发送");
     expect(sendBtn.disabled).toBe(true);
     expect(sendBtn.title).toBe("图片需随文字一起发送");
@@ -405,7 +352,6 @@ describe("图片发送守卫", () => {
       expect(input.style.height).toBe("");
       expect(input.style.overflowY).toBe("");
       expect(sendBtn.disabled).toBe(false);
-      expect(sendBtn.classList.contains("is-live")).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -420,12 +366,9 @@ describe("图片发送守卫", () => {
     const sendBtn = host.querySelector<HTMLButtonElement>(".chat-send-btn")!;
     const sendIcon = sendBtn.querySelector(".chat-send-icon")!;
     const stopIcon = sendBtn.querySelector(".chat-stop-icon")!;
-    const liveIcon = sendBtn.querySelector(".chat-live-icon")!;
-    const spinnerIcon = sendBtn.querySelector(".chat-spinner-icon")!;
     expect(sendIcon).toBeTruthy();
     expect(stopIcon).toBeTruthy();
-    expect(liveIcon).toBeTruthy();
-    expect(spinnerIcon).toBeTruthy();
+    expect(host.querySelector(".chat-dictate")).toBeTruthy();
 
     const composer = createReaderChatComposer({
       els: { input, sendBtn },

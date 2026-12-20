@@ -55,6 +55,7 @@ declare namespace chrome {
 
     interface OnConnect {
       addListener(listener: (port: Port) => void): void;
+      removeListener(listener: (port: Port) => void): void;
     }
 
     interface OnMessage {
@@ -145,6 +146,8 @@ declare namespace chrome {
   }
 
   namespace tabs {
+    function connect(tabId: number, connectInfo: { name: string; frameId: number }): runtime.Port;
+
     interface Tab {
       id?: number;
       windowId?: number;

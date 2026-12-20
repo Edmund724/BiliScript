@@ -323,7 +323,7 @@ describe("对话页划词选区判定与悬浮胶囊交互", () => {
 });
 
 describe("发送门控、已发气泡展示、复制、编辑与重新生成", () => {
-  it("挂有引用且正文为空时禁用发送且不切实时伴看，配合 /技能 可直接发送", async () => {
+  it("挂有引用且正文为空时禁用发送，配合 /技能 可直接发送", async () => {
     const input = document.createElement("textarea");
     const sendBtn = document.createElement("button");
     const sendTurn = vi.fn(async () => "accepted" as const);
@@ -338,9 +338,6 @@ describe("发送门控、已发气泡展示、复制、编辑与重新生成", (
         isTurnActive: () => false,
         stopActiveStream: vi.fn()
       },
-      getLiveState: () => "idle",
-      onStartLive: vi.fn(),
-      canStartLive: () => true,
       hasInputQuote: () => hasQuote,
       hasAttachedSkill: () => hasSkill,
       onNotice
@@ -348,7 +345,6 @@ describe("发送门控、已发气泡展示、复制、编辑与重新生成", (
     composer.bind();
     composer.updateSendBtnState();
 
-    expect(sendBtn.classList.contains("is-live")).toBe(false);
     expect(sendBtn.disabled).toBe(true);
     expect(sendBtn.getAttribute("title")).toBe(QUOTE_TEXT_REQUIRED_NOTICE);
 
@@ -364,7 +360,7 @@ describe("发送门控、已发气泡展示、复制、编辑与重新生成", (
     hasSkill = false;
     hasQuote = false;
     composer.updateSendBtnState();
-    expect(sendBtn.classList.contains("is-live")).toBe(true);
+    expect(sendBtn.disabled).toBe(true);
   });
 
   it("用户消息渲染独立结构化引用块，复制仅复制追问正文，编辑保留引用且支持移除", async () => {

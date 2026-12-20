@@ -625,7 +625,7 @@ describe("Task 221-B 桌面原生侧边栏高阶跨上下文能力", () => {
       `;
       document.body.appendChild(liveStatusRoot);
 
-      const updateSendBtnState = vi.fn();
+      const syncMicrophone = vi.fn();
       const liveBridge = createChatLiveBridge({
         liveStatusRoot,
         getTimestampNavDeps: () => ({ seek: vi.fn(() => 0) }),
@@ -633,7 +633,7 @@ describe("Task 221-B 桌面原生侧边栏高阶跨上下文能力", () => {
         stopSpeech: vi.fn(),
         isTurnActive: () => false,
         stopActiveStream: vi.fn(),
-        updateSendBtnState,
+        syncMicrophone,
         hideHistoryPopover: vi.fn(),
         hideMoreMenu: vi.fn()
       });

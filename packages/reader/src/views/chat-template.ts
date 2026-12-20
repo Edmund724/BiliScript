@@ -75,15 +75,11 @@ export function buildChatEditorHtml(placeholder: string): string {
   `;
 }
 
-export function buildChatSendHtml(liveEnabled: boolean, showLiveIcon: boolean): string {
+export function buildChatSendHtml(): string {
   return `
-    <button id="${ids.readingChatSendBtn}" type="button" class="${liveEnabled ? "chat-send-btn is-live" : "chat-send-btn"}" aria-label="${liveEnabled ? "开启实时伴看" : "发送"}"${liveEnabled ? ' title="开启实时伴看"' : " disabled"}>
+    <button id="${ids.readingChatSendBtn}" type="button" class="chat-send-btn" aria-label="发送" disabled>
       ${renderUiIcon("arrowUp", { className: "chat-send-icon" })}
       ${renderUiIcon("stop", { className: "chat-stop-icon", fill: "currentColor" })}
-      ${showLiveIcon ? renderUiIcon("mic", { className: "chat-live-icon" }) : ""}
-      <svg class="chat-spinner-icon" viewBox="0 0 24 24" focusable="false" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="40 16" stroke-linecap="round"></circle>
-      </svg>
     </button>
   `;
 }

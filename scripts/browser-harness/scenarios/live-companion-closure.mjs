@@ -552,84 +552,66 @@ try {
     history.pushState({}, "", ${JSON.stringify(`${VIDEO_URL}&biliscript_reader=1`)});
     return { __biliscriptContentScriptLoaded: true, href: location.href };
   })()`);
-  await waitFor("输入框伴看入口就绪", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-view")?.classList.contains("open") && Boolean(document.getElementById("biliscript-reading-chat-input"))`), { timeoutMs: 45000 });
+  await waitFor("对话输入框就绪", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-view")?.classList.contains("open") && Boolean(document.getElementById("biliscript-reading-chat-input"))`), { timeoutMs: 45000 });
   await clickCenter(page, "#biliscript-reading-tab-chat");
-  const composerIdle = await waitFor("idle 空草稿麦克风", () => page.cdp.evaluate(`(() => {
-    const input = document.getElementById("biliscript-reading-chat-input");
-    const button = document.getElementById("biliscript-reading-chat-send-btn");
-    const status = document.getElementById("biliscript-reading-chat-live-status");
-    const rect = button?.getBoundingClientRect();
-    const icon = button?.querySelector(".chat-live-icon");
-    if (!input || !button || !rect || !icon) return null;
+  const composerIdle = await waitFor("空草稿显示语音输入", () => page.cdp.evaluate(`(() => {
+    const button = document.querySelector(".chat-dictate");
+    const send = document.getElementById("biliscript-reading-chat-send-btn");
+    if (!button?.getBoundingClientRect().width || !send) return null;
     return {
-      draft: input.value,
-      live: button.classList.contains("is-live"),
       label: button.getAttribute("aria-label"),
       disabled: button.disabled,
-      tabIndex: button.tabIndex,
-      rect: { width: rect.width, height: rect.height },
-      micDisplay: getComputedStyle(icon).display,
-      idleStatusHidden: status?.hidden === true,
-      legacyStartAction: Boolean(document.querySelector('[data-live-status-action="start"]'))
+      sendDisabled: send.disabled,
+      sendLabel: send.getAttribute("aria-label"),
+      idleStatusHidden: document.getElementById("biliscript-reading-chat-live-status")?.hidden
     };
-  })()`).then((value) => value?.live && value.rect.width > 0 && value.rect.height > 0 ? value : null), { timeoutMs: 45000 });
+  })()`), { timeoutMs: 45000 });
   await screenshot(page.cdp, path.join(OUT_DIR, "01-composer-idle-mic.png"));
   const socketsBeforeDraft = (await socketSummary(offscreen)).length;
-  const composerDraftText = "伴看入口切换保留草稿";
+  const composerDraftText = "伴看期间保留草稿";
   await fillField(page, "#biliscript-reading-chat-input", composerDraftText);
   const composerDraft = await page.cdp.evaluate(`(() => ({
     draft: document.getElementById("biliscript-reading-chat-input")?.value,
-    live: document.getElementById("biliscript-reading-chat-send-btn")?.classList.contains("is-live"),
-    label: document.getElementById("biliscript-reading-chat-send-btn")?.getAttribute("aria-label"),
-    livePressed: document.getElementById("biliscript-player-live-quick-action")?.getAttribute("aria-pressed")
+    mic: document.querySelector(".chat-dictate")?.disabled === false,
+    send: document.getElementById("biliscript-reading-chat-send-btn")?.disabled === false
   }))()`);
   results.composerLiveEntry = { idle: composerIdle, draft: composerDraft, socketDeltaWhileDraft: (await socketSummary(offscreen)).length - socketsBeforeDraft };
   check(
-    "V1a-composer-idle-mic-and-draft-switch",
-    composerIdle.draft === "" && composerIdle.label === "开启实时伴看" && !composerIdle.disabled && composerIdle.tabIndex === 0 && composerIdle.micDisplay !== "none" && composerIdle.idleStatusHidden && !composerIdle.legacyStartAction &&
-      composerDraft.draft === composerDraftText && !composerDraft.live && composerDraft.label === "发送" && composerDraft.livePressed === "false" && results.composerLiveEntry.socketDeltaWhileDraft === 0,
+    "V1a-separate-dictation-and-send",
+    composerIdle.label === "语音输入" && !composerIdle.disabled && composerIdle.sendDisabled && composerIdle.sendLabel === "发送" && composerIdle.idleStatusHidden &&
+      composerDraft.draft === composerDraftText && composerDraft.mic && composerDraft.send && results.composerLiveEntry.socketDeltaWhileDraft === 0,
     results.composerLiveEntry
   );
 
-  await fillField(page, "#biliscript-reading-chat-input", "");
+  const callsBeforeLive = (await readMediaTracking(page)).getUserMediaCalls;
   await offscreen.evaluate("globalThis.__fixtureLive.openDelay = 1000");
-  await page.cdp.evaluate(`document.getElementById("biliscript-reading-chat-send-btn").focus()`);
-  await pressKey(page, "Enter", "Enter", 13);
-  const composerConnecting = await waitFor("输入框伴看 connecting 防连点", () => page.cdp.evaluate(`(() => {
-    const button = document.getElementById("biliscript-reading-chat-send-btn");
-    return button?.classList.contains("is-connecting") && button.disabled && button.getAttribute("aria-busy") === "true" ? {
-      live: button.classList.contains("is-live"),
-      connecting: true,
-      disabled: button.disabled,
-      busy: button.getAttribute("aria-busy"),
-      label: button.getAttribute("aria-label")
-    } : null;
-  })()`), { timeoutMs: 5000, intervalMs: 20 });
-  await waitFor("首次键盘启动已请求媒体", async () => (await readMediaTracking(page)).getUserMediaCalls === 1, { timeoutMs: 5000, intervalMs: 20 });
-  const mediaCallsAtConnecting = (await readMediaTracking(page)).getUserMediaCalls;
-  await pressKey(page, "Enter", "Enter", 13);
-  await sleep(150);
-  const mediaCallsAfterSecondEnter = (await readMediaTracking(page)).getUserMediaCalls;
+  await clickCenter(page, "#biliscript-player-live-quick-action");
+  const composerConnecting = await waitFor("连接伴看时禁用语音输入", () => page.cdp.evaluate(`
+    document.getElementById("biliscript-reading-chat-live-status")?.dataset.state === "connecting" &&
+    document.querySelector(".chat-dictate")?.disabled === true
+  `), { timeoutMs: 5000, intervalMs: 20 });
   await screenshot(page.cdp, path.join(OUT_DIR, "01b-composer-connecting.png"));
   await offscreen.evaluate("globalThis.__fixtureLive.openDelay = 10");
   await waitConnected(page);
+  await clickCenter(page, ".chat-dictate");
   const composerConnected = await page.cdp.evaluate(`(() => ({
     readerOpen: document.getElementById("biliscript-reading-view")?.classList.contains("open") === true,
     draft: document.getElementById("biliscript-reading-chat-input")?.value,
-    live: document.getElementById("biliscript-reading-chat-send-btn")?.classList.contains("is-live"),
-    busy: document.getElementById("biliscript-reading-chat-send-btn")?.getAttribute("aria-busy"),
+    micDisabled: document.querySelector(".chat-dictate")?.disabled === true,
     overlayVisible: Boolean(document.getElementById("biliscript-fullscreen-live-overlay") && !document.getElementById("biliscript-fullscreen-live-overlay").hidden),
     livePressed: document.getElementById("biliscript-player-live-quick-action")?.getAttribute("aria-pressed")
   }))()`);
   results.composerLiveEntry.connecting = composerConnecting;
   results.composerLiveEntry.connected = composerConnected;
-  results.composerLiveEntry.getUserMediaCalls = { atConnecting: mediaCallsAtConnecting, afterSecondEnter: mediaCallsAfterSecondEnter };
+  results.composerLiveEntry.getUserMediaCalls = (await readMediaTracking(page)).getUserMediaCalls - callsBeforeLive;
   check(
-    "V1b-composer-keyboard-start-and-connecting-guard",
-    !composerConnecting.live && composerConnecting.label === "正在连接伴看…" && mediaCallsAtConnecting === 1 && mediaCallsAfterSecondEnter === mediaCallsAtConnecting &&
-      composerConnected.readerOpen && composerConnected.draft === "" && !composerConnected.live && composerConnected.busy === null && composerConnected.overlayVisible && composerConnected.livePressed === "true",
+    "V1b-player-live-disables-dictation",
+    composerConnecting && results.composerLiveEntry.getUserMediaCalls === 1 &&
+      composerConnected.readerOpen && composerConnected.draft === composerDraftText && composerConnected.micDisabled &&
+      composerConnected.overlayVisible && composerConnected.livePressed === "true",
     results.composerLiveEntry
   );
+  await fillField(page, "#biliscript-reading-chat-input", "");
   await screenshot(page.cdp, path.join(OUT_DIR, "01c-composer-connected.png"));
 
   await clickCenter(page, ".live-overlay-close-btn");

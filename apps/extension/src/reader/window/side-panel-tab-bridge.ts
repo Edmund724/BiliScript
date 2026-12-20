@@ -90,6 +90,7 @@ import { slot } from "../../subtitle/slot.js";
 import { isYoutubeBroadcastRestricted } from "../../youtube/broadcast-phase.js";
 import { advanceToNextVideo, canAdvanceToNextVideo } from "../player-next-video.js";
 import { notifyReaderPresenter, setAutoAsrOnOpenSuppressed } from "../event-bus.js";
+import { bindSidePanelMicrophone } from "./dictation-bridge.js";
 
 const PLAYBACK_UPDATE_THROTTLE_MS = 200;
 const LOOP_END_EPSILON_SEC = 0.05;
@@ -701,6 +702,7 @@ export function syncSidePanelTabBridgeOpenState(open: boolean): void {
 
   const scope = createDisposableContext();
   bridgeOpenScope = scope;
+  bindSidePanelMicrophone(scope.signal);
   const initialUrl = typeof location !== "undefined" ? location.href : "";
   const initialKey = clipState.currentClipSignature || computeCurrentClipSignature(initialUrl);
   lastPushedClipIdentity = `${initialUrl}|${initialKey}`;

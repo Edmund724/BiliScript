@@ -10,7 +10,7 @@ import {
   extractVideoId
 } from "../../bilibili/video-id-shared.js";
 import { isNativeSidePanelHost, supportsLiveCompanion } from "../../shared/runtime-capabilities.js";
-import { readLiveCredentialReady, watchLiveCredentialReady } from "../../shared/live-credential-ready.js";
+import { createChatDictation } from "./dictation.js";
 import {
   extractYoutubeVideoId,
   getSiteCapabilities
@@ -72,12 +72,13 @@ import { createChatSuggestionsSlot } from "./suggestions-slot.js";
 import { createReaderChatModelPanel } from "./model-panel.js";
 import { createChatSurfaceStack } from "@biliscript/reader/views/chat-popovers";
 import { createChatSetupFlow, MISSING_CHAT_KEY_TAG } from "./setup-flow.js";
-import { onReaderSettingsClosed } from "../settings-mode.js";
+import { onReaderSettingsClosed, onReaderSettingsOpened } from "../settings-mode.js";
 import { createChatLiveBridge } from "./live-bridge.js";
 import { createChatInputImages } from "@biliscript/reader/chat/chat-input-images";
 import {
   CUSTOM_SLASH_SKILLS_STORAGE_KEY,
   expandSlashSkillTurn,
+  matchLeadingSlashSkill,
   type SlashSkillMeta
 } from "../../chat/slash-skills.js";
 import {
@@ -376,7 +377,7 @@ const liveBridge = createChatLiveBridge({
   stopSpeech: () => chatDomain.stopSpeech(),
   isTurnActive: () => chatDomain.isTurnActive(),
   stopActiveStream: () => chatDomain.stopActiveStream(),
-  updateSendBtnState: () => composer.updateSendBtnState(),
+  syncMicrophone: () => dictation.sync(),
   hideHistoryPopover: () => surfaceStack.close("history", { focus: "none" }),
   hideMoreMenu: () => surfaceStack.close("more")
 });
@@ -521,17 +522,9 @@ const chatQuoteUi = createChatQuoteUi({
   onQuoteChange: () => composer.updateSendBtnState()
 });
 
-let liveCredentialReady = false;
-
 function isLiveCompanionAllowed(): boolean {
   return supportsLiveCompanion() && getSiteCapabilities(state.clip.site).supportsLiveCompanion;
 }
-
-function isLiveCompanionCredentialReady(): boolean {
-  return isLiveCompanionAllowed() && liveCredentialReady;
-}
-
-const composerLiveProps = liveBridge.getComposerLiveProps();
 
 const composer = createReaderChatComposer({
   els: {
@@ -645,19 +638,18 @@ const composer = createReaderChatComposer({
       chatQuoteUi.consumeQuote(consumedQuote);
     }
     slashSkillsUi.syncFromInput();
-  },
-  ...(composerLiveProps.onStartLive
-    ? {
-        getLiveState: () =>
-          isLiveCompanionAllowed() ? composerLiveProps.getLiveState() : "idle",
-        canStartLive: () => isLiveCompanionCredentialReady(),
-        onStartLive: () => {
-          if (isLiveCompanionCredentialReady()) {
-            composerLiveProps.onStartLive();
-          }
-        }
-      }
-    : {})
+  }
+});
+
+const dictation = createChatDictation({
+  input: els.input,
+  root: els.root,
+  isLive: () => isLiveCompanionAllowed() && liveBridge.isActive(),
+  stopSpeech: () => chatDomain.stopSpeech(),
+  onChange: () => composer.autosizeInput(),
+  showNotice: message => messagesNotice.show(message, 6000),
+  getSkillPrefix: () => matchLeadingSlashSkill(els.input.value, slashSkillsUi.getAllSkills())?.prefixEnd ?? 0,
+  getConversation: () => chatSessionState.currentConversationId || ""
 });
 
 const explainIntentController = createExplainIntentController({
@@ -766,6 +758,7 @@ const chatDomain = createChatTabDomain({
     },
     resetScrollFollow: () => scrollFollow.reset(),
     prepareForNewConversation: (opts) => {
+      dictation.close();
       clearPendingQuickActionRetry();
       setupFlow.invalidate();
       surfaceStack.closeAll("new-chat");
@@ -789,6 +782,7 @@ const chatDomain = createChatTabDomain({
       (lastObservedConversationId !== "" && currentId !== lastObservedConversationId);
     lastObservedConversationId = currentId;
     if (switchedAway) {
+      dictation.close();
       pendingQuote = null;
       chatQuoteUi.hidePop({ immediate: true });
       chatQuoteUi.clearQuote();
@@ -826,7 +820,10 @@ const chatDomain = createChatTabDomain({
   pageBvid: () => extractVideoId(resolveActiveVideoUrl()),
   startSubtitleFetch,
   subscribeStatusPhase: subscribeSubtitleStatusPhase,
-  onWaitingChange: (waiting) => composer.setSubtitleWaitUi(waiting),
+  onWaitingChange: (waiting) => {
+    dictation.setWaiting(waiting);
+    composer.setSubtitleWaitUi(waiting);
+  },
   hasPendingAutoResume: () => Boolean(pendingQuickActionRetry),
   startManualAsr,
   ensureOnDemandAsr: () => ensureOnDemandAsrSubtitle({ isStillActive: () => !sessionClosed }),
@@ -955,6 +952,7 @@ async function openBatchSummaryConversation(
   if (!verify()) {
     return false;
   }
+  dictation.close();
   const opened = await chatDomain.openConversation(conversationId);
   if (opened) {
     pendingQuote = null;
@@ -1321,6 +1319,7 @@ function activateSessionTriggers(): void {
   sessionTriggerScope = scope;
 
   scope.track(chatDomain.bindStatusBus());
+  scope.track(onReaderSettingsOpened(() => dictation.close()));
   ensureReaderPlayerSession();
   scope.track(nativeVideoState.subscribe(() => {
     syncChatNativeVideoUi();
@@ -1380,15 +1379,6 @@ function activateSessionTriggers(): void {
       chatDomain.scheduleLiveContextSync({ forceRefresh: false, preserveInput: true });
     }
   }));
-
-  if (isLiveCompanionAllowed()) {
-    scope.track(
-      watchLiveCredentialReady((ready) => {
-        liveCredentialReady = ready;
-        composer.updateSendBtnState();
-      })
-    );
-  }
 
   scope.track(watchStorageKeys(modelPanel.applyPreferenceChanges, {
     sync: ["aiSystemPrompt", "aiThinkingLevel", "chatThinkingLevel", "webSearchEnabled"]
@@ -1544,6 +1534,7 @@ function activateSessionTriggers(): void {
 
   let boundWin: Window | null = getActiveReaderWindow();
   const onWindowUnload = (): void => {
+    dictation.close();
     latestBatchSnapshot = null;
     batchController.closeSession();
     clearPendingQuickActionRetry();
@@ -1565,6 +1556,7 @@ function activateSessionTriggers(): void {
   boundWin.addEventListener("keydown", onWindowEscapeKey);
   boundWin.addEventListener("pagehide", onWindowUnload);
   const stopHostWatch = onActiveHostChange((ctx) => {
+    dictation.close();
     chatDomain.cancelScrollFollow();
     scrollFollow.reset();
     composer.cancelAnimations();
@@ -1613,12 +1605,7 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
     chatDomain.loadContextState({ deferRestore: true }),
     slashSkillsUi.reloadCustomSkills(),
     chatMcpMenu.reloadPrefs(),
-    isLiveCompanionAllowed() ? liveBridge.refreshTarget() : Promise.resolve(),
-    isLiveCompanionAllowed()
-      ? readLiveCredentialReady().then((ready) => {
-          liveCredentialReady = ready;
-        })
-      : Promise.resolve()
+    isLiveCompanionAllowed() ? liveBridge.refreshTarget() : Promise.resolve()
   ]);
   if (isStale()) {
     deactivateSessionTriggers();
@@ -1648,17 +1635,12 @@ async function restoreChatSession(): Promise<void> {
     void liveBridge.refreshTarget();
   }
   void chatMcpMenu.reloadPrefs();
-  const [ok, ready] = await Promise.all([
+  const [ok] = await Promise.all([
     chatDomain.loadContextState({ silent: true, deferRestore: true }).catch(() => false),
-    liveAllowed ? readLiveCredentialReady() : false,
     modelPanel.reload().catch(() => null)
   ]);
   if (isStale()) {
     return;
-  }
-  if (liveAllowed) {
-    liveCredentialReady = ready;
-    composer.updateSendBtnState();
   }
   if (!ok) {
     return;
@@ -1702,6 +1684,7 @@ export async function ensureChatTabActivated({ consumeIntent = true }: { consume
 }
 
 export async function openNoteDraftDrawer(): Promise<void> {
+  dictation.close();
   chatQuoteUi.hidePop({ immediate: true });
   await noteDraftDrawer.open();
 }
@@ -1715,6 +1698,7 @@ export function stopChatSpeech(): void {
 }
 
 export function deactivateChatTabOverlays(): void {
+  dictation.close();
   screenshotSession.cancel();
   chatQuoteUi.hidePop({ immediate: true });
   surfaceStack.closeAll("all");
@@ -1728,7 +1712,7 @@ export function closeChatSession(): void {
   sessionClosed = true;
   latestBatchSnapshot = null;
   batchController.closeSession();
-  liveCredentialReady = false;
+  dictation.close();
   initInFlight = null;
   quickActionGeneration += 1;
   clearPendingQuickActionRetry();
@@ -1865,12 +1849,14 @@ export async function startNewChatConversation(): Promise<void> {
 export async function openChatHistoryPopover(): Promise<void> {
   await ensureChatTabActivated({ consumeIntent: false });
   chatDomain.stopSpeech();
+  dictation.close();
   surfaceStack.open("history");
 }
 
 export async function startChatScreenshot(): Promise<void> {
   await ensureChatTabActivated({ consumeIntent: false });
   surfaceStack.closeAll("all");
+  dictation.close();
   await screenshotSession.start();
 }
 
@@ -1925,6 +1911,7 @@ function bindEvents(): void {
   }
   eventsBound = true;
   composer.bind();
+  composer.updateSendBtnState();
   batchUi.bind();
   slashSkillsUi.bind();
   atMentionsUi.bind();
@@ -1966,10 +1953,12 @@ function bindEvents(): void {
   });
   syncChatNativeVideoUi();
   els.historyBtn?.addEventListener("click", (event) => {
+    dictation.close();
     chatDomain.stopSpeech();
     surfaceStack.toggle("history", event);
   });
   els.moreNoteDraftBtn?.addEventListener("click", () => {
+    dictation.close();
     surfaceStack.close("more");
     void noteDraftDrawer.open();
   });

@@ -18,6 +18,7 @@ export interface ConfirmDialogOptions {
   danger?: boolean;
   mountHost?: HTMLElement;
   allowHostPortal?: boolean;
+  onTrustedConfirm?: () => void;
 }
 
 export type ConfirmDialogResult = "confirmed" | "cancelled" | "view-destroyed";
@@ -174,6 +175,10 @@ function attachConfirmDialogShell(
       ? event.target.closest<HTMLElement>("[data-confirm-dialog-action]")?.dataset.confirmDialogAction
       : undefined;
     if (action === "confirm") {
+      if (options.onTrustedConfirm) {
+        if (!event.isTrusted) return;
+        options.onTrustedConfirm();
+      }
       settle(generation, "confirmed");
     } else if (action === "cancel") {
       settle(generation, "cancelled");
