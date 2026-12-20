@@ -714,12 +714,16 @@ describe("概览点击 seek（章节/金句跳播）与金句复制", () => {
     bindOverviewDelegation();
   });
 
-  it("点击章节：seekReadingTarget 通道跳播（resumePlayback 语义）", () => {
+  it("点击章节正文保持当前播放位置，点击章节跳播按钮才播放对应片段", () => {
     const video = document.querySelector("video") as HTMLVideoElement;
     video.play = vi.fn(() => Promise.resolve()) as unknown as HTMLVideoElement["play"];
 
     const chapter = overviewBody().querySelector<HTMLElement>(".biliscript-reading-ov-chapter[data-seconds='120']")!;
-    chapter.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    chapter.querySelector<HTMLElement>(".biliscript-reading-ov-chapter-desc")!.click();
+    expect(video.currentTime).toBe(0);
+    expect(video.play).not.toHaveBeenCalled();
+
+    chapter.querySelector<HTMLButtonElement>(".biliscript-reading-ov-chapter-seek")!.click();
 
     expect(video.currentTime).toBe(120);
     expect(video.play).toHaveBeenCalledTimes(1);
@@ -803,24 +807,24 @@ describe("概览划词防误跳与金句键盘可达性", () => {
 
     const video = document.querySelector("video") as HTMLVideoElement;
     video.play = vi.fn(() => Promise.resolve()) as unknown as HTMLVideoElement["play"];
-    const chapter = overviewBody().querySelector<HTMLElement>(".biliscript-reading-ov-chapter[data-seconds='120']")!;
+    const seek = overviewBody().querySelector<HTMLButtonElement>(
+      ".biliscript-reading-ov-chapter[data-seconds='120'] .biliscript-reading-ov-chapter-seek"
+    )!;
 
     const selectionSpy = vi.spyOn(window, "getSelection").mockReturnValue({
       toString: () => "选中的概览文本"
     } as unknown as Selection);
-    chapter.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    seek.dispatchEvent(new Event("pointerdown", { bubbles: true }));
 
     selectionSpy.mockReturnValue({
       toString: () => ""
     } as unknown as Selection);
-    chapter.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    seek.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(video.currentTime).toBe(0);
     expect(video.play).not.toHaveBeenCalled();
 
-    chapter.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    chapter.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    seek.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    seek.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 
     await vi.waitFor(() => expect(video.currentTime).toBe(120));
     expect(video.play).toHaveBeenCalledTimes(1);
@@ -1225,6 +1229,100 @@ describe("重试/取消/失败期间的上一轮产物保留", () => {
     await vi.waitFor(() => expect(chapterTitles()).toContain("第二轮章节"));
     expect(chapterTitles()).not.toContain("开场");
   });
+
+  it("首稿等待热评时收到长目录，继续本次生成并切换为只列标题", async () => {
+    seedClip();
+    const pending = deferredRun();
+    runOverviewMock.mockReturnValue(pending.promise);
+    const run = reader.triggerReaderOverviewGeneration();
+    state.clip.hotComments = [{
+      uname: "观众",
+      like: 12,
+      message: "0:00 开场\n0:30 选题\n1:00 场景\n1:30 假设\n2:00 验证\n2:30 记录\n3:00 对比\n3:30 复盘\n4:00 提问\n4:30 结束"
+    }];
+    reader.renderReadingOverview();
+    expect(reader.getReaderOverviewSnapshot().phase).toBe("generating");
+    await vi.waitFor(() => expect(runOverviewMock).toHaveBeenCalledTimes(1));
+    expect(reader.getReaderOverviewSnapshot()).toMatchObject({ phase: "generating", titlesOnly: true });
+    pending.resolve(SAMPLE_ANALYSIS);
+    await run;
+    expect(overviewText()).toContain(SAMPLE_ANALYSIS.summary);
+  });
+
+  it("首稿按起点更新章节，重试清空预览，取消后不接收迟到的正文和成稿", async () => {
+    seedClip();
+    const pending = deferredRun();
+    runOverviewMock.mockReturnValue(pending.promise);
+    const run = reader.triggerReaderOverviewGeneration();
+    await vi.waitFor(() => expect(runOverviewMock).toHaveBeenCalledTimes(1));
+    const push = runOverviewMock.mock.calls[0][1].onSummaryDelta as NonNullable<
+      import("@biliscript/core/ai/analysis-orchestrate").RunOverviewAnalysisDeps["onSummaryDelta"]
+    >;
+    push("第一版", false, { chapter: SAMPLE_ANALYSIS.chapters[1]!, hasConclusion: true });
+    push("", false, { chapter: { ...SAMPLE_ANALYSIS.chapters[0]!, summary: "待修订" } });
+    push("", false, { chapter: SAMPLE_ANALYSIS.chapters[0]! });
+    await vi.waitFor(() => expect(overviewText()).toContain("为什么测试难写"));
+    expect(chapterTitles()).toEqual(["开场", "误区一"]);
+    expect(overviewText()).not.toContain("待修订");
+    expect(reader.getReaderOverviewSnapshot().analysis).toBeNull();
+    expect(document.getElementById(ids.readingOverviewExportBtn)?.hidden).toBe(true);
+
+    push("重新", true);
+    push("总结");
+    await vi.waitFor(() => expect(overviewText()).toContain("重新总结"));
+    expect(overviewText()).not.toContain("第一版");
+    expect(overviewText()).not.toContain("核心结论");
+    expect(chapterTitles()).toEqual([]);
+
+    reader.cancelReaderOverview();
+    push("迟到正文");
+    pending.resolve(SAMPLE_ANALYSIS);
+    await run;
+    expect(overviewText()).toContain("已取消概览生成");
+    expect(overviewText()).not.toContain("重新总结");
+    expect(overviewText()).not.toContain("迟到正文");
+    expect(overviewText()).not.toContain(SAMPLE_ANALYSIS.summary);
+  });
+
+  it("重新生成缺章或报错时，上次完整概览仍可阅读和导出", async () => {
+    seedClip();
+    runOverviewMock.mockResolvedValueOnce(SAMPLE_ANALYSIS).mockResolvedValueOnce({
+      summary: "不完整的新稿",
+      chapters: [{ from: 0, to: 300, title: "新章", summary: "", missingSummary: true }],
+      quotes: []
+    });
+    await reader.triggerReaderOverviewGeneration();
+    await reader.triggerReaderOverviewGeneration({ forceRefresh: true });
+    expect(overviewText()).toContain("已保留上次概览");
+    expect(overviewText()).toContain(SAMPLE_ANALYSIS.summary);
+    expect(overviewText()).not.toContain("不完整的新稿");
+    expect(document.getElementById(ids.readingOverviewExportBtn)?.hidden).toBe(false);
+
+    runOverviewMock.mockRejectedValueOnce(new Error("平台连接失败"));
+    await reader.triggerReaderOverviewGeneration({ forceRefresh: true });
+    expect(overviewText()).toContain("平台连接失败");
+    expect(overviewText()).toContain(SAMPLE_ANALYSIS.summary);
+    expect(document.getElementById(ids.readingOverviewExportBtn)?.hidden).toBe(false);
+  });
+
+  it("取消重生成后旧稿仍可导出，切换分 P 后不再沿用", async () => {
+    seedClip();
+    const pending = deferredRun();
+    runOverviewMock.mockResolvedValueOnce(SAMPLE_ANALYSIS).mockReturnValueOnce(pending.promise);
+    await reader.triggerReaderOverviewGeneration();
+    const run = reader.triggerReaderOverviewGeneration({ forceRefresh: true });
+    await vi.waitFor(() => expect(runOverviewMock).toHaveBeenCalledTimes(2));
+    reader.cancelReaderOverview();
+    expect(overviewText()).toContain(SAMPLE_ANALYSIS.summary);
+    expect(document.getElementById(ids.readingOverviewExportBtn)?.hidden).toBe(false);
+
+    state.clip.cid = "1001";
+    reader.renderReadingOverview();
+    pending.resolve(SAMPLE_ANALYSIS);
+    await run;
+    expect(overviewText()).not.toContain(SAMPLE_ANALYSIS.summary);
+    expect(document.getElementById(ids.readingOverviewExportBtn)?.hidden).toBe(true);
+  });
 });
 
 describe("手动生成开关与 AI 模块选择", () => {
@@ -1305,11 +1403,11 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
     expect(skeleton?.dataset.chapterSource).toBe("native");
     expect(skeleton?.querySelector(".biliscript-reading-ov-h")?.textContent).toBe("视频分段");
 
-    const cards = Array.from(overviewBody().querySelectorAll<HTMLButtonElement>(".biliscript-reading-ov-chapter"));
+    const cards = Array.from(overviewBody().querySelectorAll<HTMLElement>(".biliscript-reading-ov-chapter"));
     expect(cards).toHaveLength(3);
     expect(cards[0]?.classList.contains("is-active")).toBe(true);
 
-    cards[1]!.click();
+    cards[1]!.querySelector<HTMLButtonElement>(".biliscript-reading-ov-chapter-seek")!.click();
     expect(video.currentTime).toBe(45);
     const { syncReadingOverviewActiveChapter } = await import("../../apps/extension/src/reader/sync.js");
     syncReadingOverviewActiveChapter(60);

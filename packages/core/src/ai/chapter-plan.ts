@@ -5,10 +5,9 @@ import {
   OUTLINE_QUOTES_SYSTEM_PROMPT
 } from "./analysis-prompts.js";
 import { MAX_ANALYSIS_CHAPTERS, type AnalysisChapter, type OverviewAnalysis } from "./analysis-validate.js";
+import { isTitlesOnlyOutline } from "../shared/overview-sections.js";
 import type { AiContext } from "./types.js";
 import type { ChapterSource, ChapterSourceKind, OutlineChapter } from "../shared/chapter-outline.js";
-
-const MAX_OUTLINE_CHAPTERS_WITH_SUMMARIES = 9;
 
 export type ChapterPlanContext = Pick<AiContext, "title" | "author" | "videoDescription" | "videoDuration" | "summarizeAllChapters">;
 
@@ -51,9 +50,7 @@ export function resolveChapterPlan({
   const endSeconds = Math.max(Math.floor(Number(ctx.videoDuration) || 0), lastSeconds, 0);
   const givenChapters = chapterSource.chapters.filter((chapter) => chapter.seconds <= endSeconds);
   const hasGivenChapters = givenChapters.length > 0;
-  const titlesOnly =
-    !ctx.summarizeAllChapters && chapterSource.kind === "outline" &&
-    givenChapters.length > MAX_OUTLINE_CHAPTERS_WITH_SUMMARIES;
+  const titlesOnly = !ctx.summarizeAllChapters && isTitlesOnlyOutline(chapterSource.kind, givenChapters.length);
   const systemPrompt = !hasGivenChapters
     ? ANALYSIS_SYSTEM_PROMPT
     : titlesOnly

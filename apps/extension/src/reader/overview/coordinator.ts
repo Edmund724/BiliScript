@@ -7,6 +7,8 @@ import {
 } from "@biliscript/core/shared/community-notice";
 import {
   DEFAULT_OVERVIEW_GENERATION_CONFIG,
+  buildLocalOutlineChapters,
+  isTitlesOnlyOutline,
   hasAnyOverviewAiSection,
   normalizeOverviewAiSections,
   type OverviewAiSections,
@@ -26,7 +28,13 @@ import {
   shortsSwipeCoordinator,
   type ShortsSwipeCoordinator
 } from "../../youtube/shorts-swipe-coordinator.js";
-import type { OverviewAnalysis } from "../../ai/analysis.js";
+import {
+  isIncompleteOverview,
+  type AnalysisChapter,
+  type OverviewAnalysis
+} from "@biliscript/core/ai/analysis-validate";
+import type { RunOverviewAnalysisDeps } from "@biliscript/core/ai/analysis-orchestrate";
+import { scheduleMigratingFrame, type MigratingFrameHandle } from "@biliscript/reader/shared/cross-doc";
 import { formatNativeVideoRuntimeError } from "@biliscript/core/ai/native-video-error";
 import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
 import type {
@@ -187,6 +195,10 @@ type ReaderOverviewInternalState =
   | {
       phase: "generating";
       analysis: OverviewAnalysis | null;
+      preview?: OverviewAnalysis;
+      directory: AnalysisChapter[];
+      titlesOnly: boolean;
+      commentsBeforeFetch?: HotComment[];
       aiChapters: boolean;
       progressText: string;
       generatedFor: string;
@@ -231,6 +243,14 @@ interface ReaderOverviewInflightAbort {
 
 const WAIT_NOTE_THRESHOLD_MS = 10_000;
 
+function mergePreviewChapter(chapters: AnalysisChapter[], chapter: AnalysisChapter): AnalysisChapter[] {
+  const sorted = [...chapters.filter((item) => item.from !== chapter.from), chapter].sort((a, b) => a.from - b.from);
+  return sorted.map((item, index) => {
+    const next = sorted[index + 1];
+    return next && next.from < item.to ? { ...item, to: next.from } : item;
+  });
+}
+
 export function createOverviewCoordinator(
   deps: CreateOverviewCoordinatorDeps
 ): ReaderOverviewCoordinator {
@@ -244,7 +264,7 @@ export function createOverviewCoordinator(
   let inflightAbort: ReaderOverviewInflightAbort | null = null;
   let cancelPendingShortsDwell: (() => void) | null = null;
   let waitTicker: ReturnType<typeof setInterval> | null = null;
-  let cancelRequested = false;
+  let previewFrame: MigratingFrameHandle | null = null;
   let pendingManualOverview = false;
   let onDemandAsrInFlight: Promise<void> | null = null;
   let onDemandAsrAttemptedKey = "";
@@ -457,6 +477,17 @@ export function createOverviewCoordinator(
     return currentClipIdentity().coordinatorKey;
   }
 
+  function generationSource(sections: OverviewAiSections) {
+    const { coordinatorKey, chapterSource } = currentClipIdentity();
+    const directory = buildLocalOutlineChapters(chapterSource, deps.getClip().videoDuration, getClipBody());
+    return {
+      directory,
+      generatedFor: coordinatorKey,
+      aiChapters: sections.chapters && chapterSource.kind === "auto",
+      titlesOnly: isTitlesOnlyOutline(chapterSource.kind, directory.length)
+    };
+  }
+
   function buildOverviewContext(): AiContext {
     const clip = deps.getClip();
     const { externalBvid: bvid, cid, site } = currentClipIdentity(clip);
@@ -477,6 +508,7 @@ export function createOverviewCoordinator(
         : "";
     return {
       site,
+      readingOverview: "extension",
       ...(resolvedUrl ? { url: resolvedUrl } : {}),
       bvid,
       cid,
@@ -518,7 +550,7 @@ export function createOverviewCoordinator(
     phase: "empty" | "idle",
     opts?: { switchedFromNativeVideo?: boolean }
   ): void {
-    stopWaitTicker();
+    stopGeneratingUpdates();
     permissionRecovery.invalidate();
     if (phase === "empty") {
       overview = {
@@ -539,7 +571,7 @@ export function createOverviewCoordinator(
   }
 
   function clearOverviewToCancelled(errorText = ""): void {
-    stopWaitTicker();
+    stopGeneratingUpdates();
     permissionRecovery.invalidate();
     overview = {
       phase: "cancelled",
@@ -584,6 +616,11 @@ export function createOverviewCoordinator(
       return;
     }
     if (overview.generatedFor && overview.generatedFor !== currentOverviewKey()) {
+      if (
+        overview.phase === "generating" &&
+        overview.commentsBeforeFetch &&
+        currentClipIdentity({ ...deps.getClip(), hotComments: overview.commentsBeforeFetch }).coordinatorKey === overview.generatedFor
+      ) return;
       dropOverviewProduct();
     }
   }
@@ -604,7 +641,9 @@ export function createOverviewCoordinator(
     return progressText || waitingNoteText();
   }
 
-  function stopWaitTicker(): void {
+  function stopGeneratingUpdates(): void {
+    previewFrame?.cancel();
+    previewFrame = null;
     if (waitTicker !== null) {
       deps.clearInterval(waitTicker);
       waitTicker = null;
@@ -623,14 +662,14 @@ export function createOverviewCoordinator(
 
   function tickWaitNote(): void {
     if (overview.phase !== "generating") {
-      stopWaitTicker();
+      stopGeneratingUpdates();
       return;
     }
     renderGeneratingProgressIfOpen();
   }
 
   function startWaitTicker(): void {
-    stopWaitTicker();
+    stopGeneratingUpdates();
     waitTicker = deps.setInterval(tickWaitNote, 1000);
   }
 
@@ -650,7 +689,6 @@ export function createOverviewCoordinator(
       }
       return;
     }
-    cancelRequested = true;
     inflightAbort?.controller.abort();
     clearOverviewToCancelled();
     renderIfOpen();
@@ -712,22 +750,20 @@ export function createOverviewCoordinator(
       removeExternalAbortListener = () => externalAbortSignal.removeEventListener("abort", onExternalAbort);
     }
 
-    cancelRequested = false;
     taskEpoch += 1;
     permissionRecovery.invalidate();
     overview = {
       phase: "generating",
       analysis: overview.analysis,
-      aiChapters: sections.chapters && currentChapterSource().kind === "auto",
+      ...generationSource(sections),
       progressText: "",
-      generatedFor: clipKey,
       inflight: null
     };
     startWaitTicker();
     renderIfOpen();
     notifyOverviewChanged();
 
-    const run = startOverviewRun(clipKey, forceRefresh, targetSlot, sections);
+    const run = startOverviewRun(forceRefresh, targetSlot, sections);
     if (overview.phase === "generating") {
       overview.inflight = run;
     }
@@ -736,8 +772,8 @@ export function createOverviewCoordinator(
       removeExternalAbortListener = null;
       if (overview.phase === "generating" && overview.inflight === run) {
         overview.inflight = null;
+        stopGeneratingUpdates();
       }
-      stopWaitTicker();
     };
     void (async () => {
       try {
@@ -927,11 +963,13 @@ export function createOverviewCoordinator(
   }
 
   async function startOverviewRun(
-    clipKey: string,
     forceRefresh: boolean,
     slot: ReaderOverviewInflightAbort,
     sections: OverviewAiSections
   ): Promise<void> {
+    if (overview.phase !== "generating") return;
+    const generation = overview;
+    const isCurrent = () => inflightAbort === slot && overview === generation;
     const preClip = deps.getClip();
     const preSite = currentClipIdentity(preClip).site;
     if (typeof deps.ensureCommunitySignals === "function") {
@@ -946,6 +984,7 @@ export function createOverviewCoordinator(
         preCaps.supportsDanmaku &&
         (forceRefresh || !isReusableDanmakuDigest(preClip.danmakuDigest) || preClip.danmakuStatus !== "present");
       if (needHotComments || needDanmaku) {
+        if (needHotComments) generation.commentsBeforeFetch = preClip.hotComments;
         await deps
           .ensureCommunitySignals({
             site: preSite,
@@ -958,33 +997,59 @@ export function createOverviewCoordinator(
             refresh: forceRefresh
           })
           .catch(() => undefined);
-        if (inflightAbort !== slot || overview.generatedFor !== clipKey) {
-          return;
+        if (!isCurrent()) return;
+        syncOverviewPhaseToClip();
+        if (!isCurrent()) return;
+        delete generation.commentsBeforeFetch;
+        if (generation.generatedFor !== currentOverviewKey()) {
+          Object.assign(generation, generationSource(sections));
+          slot.key = generation.generatedFor;
+          renderIfOpen();
         }
       }
     }
+    const clipKey = generation.generatedFor;
     const context = buildOverviewContext();
     const wasNativeVideoRun = Boolean(context.nativeVideo?.enabled);
+    const preserveComplete = generation.analysis !== null && !isIncompleteOverview(generation.analysis);
+    const onSummaryDelta: RunOverviewAnalysisDeps["onSummaryDelta"] = (text, reset, detail) => {
+      if (!isCurrent()) return;
+      slot.lastActivityAt = deps.now();
+      const previous = reset ? undefined : generation.preview;
+      const chapters = previous?.chapters ?? [];
+      generation.preview = {
+        summary: (previous?.summary ?? "") + text,
+        chapters: detail?.chapter ? mergePreviewChapter(chapters, detail.chapter) : chapters,
+        quotes: [],
+        ...(previous?.hasConclusion || detail?.hasConclusion ? { hasConclusion: true } : {})
+      };
+      if (previewFrame || !deps.isReadingViewOpen()) return;
+      previewFrame = scheduleMigratingFrame(() => {
+        previewFrame = null;
+        if (isCurrent()) renderIfOpen();
+      });
+    };
     let resolvedPermissionOrigin: string | null = null;
     try {
       const { runOverviewAnalysis } = await deps.loadAnalysis();
       const provider = await deps.resolveProvider();
+      if (!isCurrent()) return;
       resolvedPermissionOrigin = toPermissionMatchPattern(provider?.baseUrl);
       const analysis = await runOverviewAnalysis(
         {
           provider,
           context,
           forceRefresh,
+          ...(preserveComplete ? { preserveComplete } : {}),
           sections,
           thinkingLevel: OVERVIEW_THINKING_LEVEL,
           signal: slot.controller.signal
         },
         {
+          ...(generation.analysis ? {} : { onSummaryDelta }),
           onProgress: (notice) => {
-            if (inflightAbort !== slot || overview.generatedFor !== clipKey || overview.phase !== "generating") {
-              return;
-            }
-            overview.progressText = String(notice || "");
+            if (!isCurrent()) return;
+            generation.progressText = String(notice || "");
             slot.lastActivityAt = deps.now();
             renderGeneratingProgressIfOpen();
           },
@@ -992,39 +1057,38 @@ export function createOverviewCoordinator(
             deps.confirm({ title: "确认生成全片概览", message, confirmText: "继续" })
         }
       );
-      if (inflightAbort !== slot || overview.generatedFor !== clipKey) {
-        return;
-      }
-      stopWaitTicker();
+      if (!isCurrent()) return;
+      stopGeneratingUpdates();
       permissionRecovery.invalidate();
-      const phase = overviewResultPhase(analysis);
-      overview = {
-        phase,
-        analysis,
-        aiChapters: overview.aiChapters,
-        generatedFor: clipKey
-      };
+      overview = preserveComplete && isIncompleteOverview(analysis)
+        ? {
+            phase: "error",
+            analysis: generation.analysis,
+            aiChapters: generation.aiChapters,
+            generatedFor: clipKey,
+            errorText: "本次生成的内容不完整，已保留上次概览，请重试。"
+          }
+        : {
+            phase: overviewResultPhase(analysis),
+            analysis,
+            aiChapters: generation.aiChapters,
+            generatedFor: clipKey
+          };
       renderIfOpen();
       notifyOverviewChanged();
     } catch (error) {
-      if (inflightAbort !== slot || overview.generatedFor !== clipKey) {
-        return;
-      }
+      if (!isCurrent()) return;
       if (isCancelledError(error) || isAbortedMarkerError(error) || isAbortNamedError(error)) {
-        if (cancelRequested || isCancelledError(error)) {
-          clearOverviewToCancelled(
-            isCancelledError(error) && !cancelRequested ? "费用确认已取消，未生成全片概览" : ""
-          );
-          renderIfOpen();
-          notifyOverviewChanged();
-          return;
+        if (isCancelledError(error) || generation.analysis) {
+          clearOverviewToCancelled(isCancelledError(error) ? "费用确认已取消，未生成全片概览" : "");
+        } else {
+          dropOverviewProduct();
         }
-        dropOverviewProduct();
         renderIfOpen();
         notifyOverviewChanged();
         return;
       }
-      stopWaitTicker();
+      stopGeneratingUpdates();
       const rawErrorText = getErrorMessage(error, "概览生成失败");
       const isSetupError = classifyOverviewSetupError(rawErrorText) !== null;
       const permissionDenied =
@@ -1108,9 +1172,8 @@ export function createOverviewCoordinator(
   function resetReaderOverviewState(): void {
     clearPendingShortsDwell();
     taskEpoch += 1;
-    stopWaitTicker();
+    stopGeneratingUpdates();
     permissionRecovery.invalidate();
-    cancelRequested = false;
     pendingManualOverview = false;
     onDemandAsrInFlight = null;
     onDemandAsrAttemptedKey = "";
@@ -1130,7 +1193,7 @@ export function createOverviewCoordinator(
       inflightAbort.controller.abort();
     }
     inflightAbort = null;
-    stopWaitTicker();
+    stopGeneratingUpdates();
     permissionRecovery.dispose();
     changeListeners.clear();
   }
@@ -1170,6 +1233,9 @@ export function createOverviewCoordinator(
           ...base,
           phase: "generating",
           analysis: overview.analysis,
+          ...(overview.preview ? { preview: overview.preview } : {}),
+          directory: overview.directory,
+          titlesOnly: overview.titlesOnly,
           progressText: overview.progressText,
           stripText: generatingStripText(overview.progressText)
         };

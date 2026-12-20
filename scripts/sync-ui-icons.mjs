@@ -19,6 +19,7 @@ const ICON_SOURCE_MAP = {
   check: "check",
   download: "download",
   play: "play",
+  lightbulb: "lightbulb",
   speaker: "volume-2",
   speakerOff: "volume-x",
   stop: "square",

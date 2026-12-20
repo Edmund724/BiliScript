@@ -447,6 +447,33 @@ describe("native video overview orchestration and cache reuse", () => {
     expect(cachedWithoutToggle?.summary).toBe("通过原生音画总结了整支公开 YouTube 视频。");
   });
 
+  it("扩展原生音画可展示结论，无字幕时将模型指定的引用保留为普通金句", async () => {
+    const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
+      input.onEvent?.({ type: "token", data: JSON.stringify({
+        hasConclusion: true,
+        summary: "音画结论",
+        chapters: [{ title: "演示", timestampSeconds: 0, summary: "逐步展示**原理**。" }],
+        keyQuotes: [{ quote: "未经字幕核验", timestampSeconds: 12, inline: true, verbatim: true }]
+      }) });
+      return { done: true as const, finishReason: "stop" };
+    });
+    const result = await analysisMod.runOverviewAnalysis({
+      provider: OFFICIAL_GEMINI_PROVIDER,
+      context: {
+        site: "youtube",
+        bvid: `yt~${VALID_VIDEO_ID}`,
+        cid: "yt",
+        url: CANONICAL_URL,
+        videoDuration: 180,
+        readingOverview: "extension",
+        nativeVideo: { enabled: true, videoUrl: CANONICAL_URL, durationSeconds: 180 }
+      }
+    }, { chatCompletion });
+    expect(chatCompletion).toHaveBeenCalledTimes(1);
+    expect(result.hasConclusion).toBe(true);
+    expect(result.quotes).toEqual([{ content: "未经字幕核验", from: 12 }]);
+  });
+
   it("overwrites the shared analysisFinalFamily cache slot on a subtitled video and does not inject transcript lines", async () => {
     const calls: ChatCompletionInput[] = [];
     const subtitleJson = JSON.stringify({

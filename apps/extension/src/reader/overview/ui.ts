@@ -3,7 +3,7 @@ import { activeById, getActiveReaderWindow } from "@biliscript/reader/shared/act
 import {
   isElementNode,
   isHtmlButton,
-  prefersActiveReducedMotion,
+  isTextNode,
   requireActiveById,
   resolveNodeDocument,
   resolveNodeWindow,
@@ -193,44 +193,82 @@ export function updateGeneratingStripText(text: string): boolean {
   return false;
 }
 
-const lastOverviewPhaseByBody = new WeakMap<HTMLElement, string>();
+function overviewKey(node: Element): string {
+  if (node.matches(".biliscript-reading-ov-chapter")) return "chapter:" + node.getAttribute("data-seconds");
+  return node.getAttribute("data-overview-section") ?? node.className;
+}
+
+function updateOverviewBlocks(parent: Element, next: ParentNode): void {
+  const incoming = Array.from(next.children);
+  const keys = new Set(incoming.map(overviewKey));
+  for (const child of Array.from(parent.children)) {
+    if (!keys.has(overviewKey(child))) child.remove();
+  }
+  let current = parent.firstElementChild;
+  for (const block of incoming) {
+    if (!current || overviewKey(current) !== overviewKey(block)) {
+      parent.insertBefore(block, current);
+      continue;
+    }
+    const previous = current;
+    current = previous.nextElementSibling;
+    if (previous.isEqualNode(block)) continue;
+    if (block.matches(".biliscript-reading-ov-chapter")) {
+      const to = block.getAttribute("data-to");
+      if (to !== null) previous.setAttribute("data-to", to);
+      updateOverviewBlocks(previous, block);
+    } else if (block.matches("[data-overview-section='chapters'], [data-overview-section='summary']")) {
+      previous.className = block.className;
+      for (const name of ["data-chapter-source", "data-chapter-skeleton"]) {
+        const value = block.getAttribute(name);
+        if (value !== null) previous.setAttribute(name, value);
+        else previous.removeAttribute(name);
+      }
+      updateOverviewBlocks(previous, block);
+    } else {
+      previous.replaceWith(block);
+    }
+  }
+  while (current) {
+    const extra = current;
+    current = extra.nextElementSibling;
+    extra.remove();
+  }
+}
+
+const lastOverview = new WeakMap<HTMLElement, ReaderOverviewSnapshot>();
+
+function appendPreviewText(body: HTMLElement, previous: ReaderOverviewSnapshot, next: ReaderOverviewSnapshot): boolean {
+  if (previous.phase !== "generating" || next.phase !== "generating" || !previous.preview || !next.preview ||
+      next.preview.chapters !== previous.preview.chapters || next.preview.hasConclusion !== previous.preview.hasConclusion ||
+      next.directory !== previous.directory || !next.preview.summary.startsWith(previous.preview.summary)) return false;
+  const text = body.querySelector(".biliscript-reading-ov-summary")?.firstChild;
+  const summary = next.preview.summary.trim();
+  if (!isTextNode(text) || !summary.startsWith(text.data)) return false;
+  text.appendData(summary.slice(text.length));
+  updateGeneratingStripText(next.stripText);
+  return true;
+}
 
 export function renderReadingOverview(snapshot: ReaderOverviewSnapshot): void {
   const sections = normalizeOverviewAiSections(snapshot.sections);
-  const hasAnyAi = hasAnyOverviewAiSection(sections);
-  syncOverviewNativeVideoBar(hasAnyAi ? snapshot.nativeVideo : undefined);
+  syncOverviewNativeVideoBar(hasAnyOverviewAiSection(sections) ? snapshot.nativeVideo : undefined);
   const body = activeById(ids.readingOverviewBody);
-  if (!body) {
-    return;
+  if (!body) return;
+  const previous = lastOverview.get(body);
+  lastOverview.set(body, snapshot);
+  if (previous && snapshot.generatedFor && snapshot.generatedFor === previous.generatedFor) {
+    if (appendPreviewText(body, previous, snapshot)) return;
+    const next = resolveNodeDocument(body).createElement("template");
+    next.innerHTML = buildOverviewBodyHtml(snapshot);
+    updateOverviewBlocks(body, next.content);
+  } else {
+    body.innerHTML = buildOverviewBodyHtml(snapshot);
   }
-  const prevPhase = lastOverviewPhaseByBody.get(body);
-  lastOverviewPhaseByBody.set(body, snapshot.phase);
-  body.innerHTML = buildOverviewBodyHtml(snapshot);
   bindScrollTopRecede(body);
   syncScrollTopRecedeState(body);
-  if (
-    prevPhase &&
-    prevPhase !== snapshot.phase &&
-    (snapshot.phase === "ready" || snapshot.phase === "partial") &&
-    !prefersActiveReducedMotion(body)
-  ) {
-    const target = body.querySelector<HTMLElement>(".biliscript-reading-ov-sections") ?? body;
-    if (typeof target.animate === "function") {
-      try {
-        target.animate(
-          [
-            { opacity: 0, transform: "translateY(6px)" },
-            { opacity: 1, transform: "translateY(0)" }
-          ],
-          { duration: 160, easing: "cubic-bezier(0.32, 0.72, 0, 1)" }
-        );
-      } catch {}
-    }
-  }
-  syncOverviewExportButton({
-    visible: snapshot.phase === "ready" || snapshot.phase === "partial"
-  });
-  syncReadingOverviewActiveChapter();
+  syncOverviewExportButton({ visible: Boolean(snapshot.analysis) });
+  syncReadingOverviewActiveChapter(undefined, true);
 }
 
 function buildNativeVideoActiveNoticeHtml(snapshot: ReaderOverviewSnapshot): string {
@@ -260,28 +298,32 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
         )
         .join("")
     : "";
-  const skeleton = resolveZeroTokenChapterSkeleton();
-  const skeletonHtml = skeleton ? buildChapterSkeletonSectionHtml(skeleton) : "";
+  const skeleton = snapshot.analysis || (snapshot.phase === "generating" && snapshot.directory)
+    ? null : resolveZeroTokenChapterSkeleton();
+  const skeletonHtml = () => skeleton ? buildChapterSkeletonSectionHtml(skeleton) : "";
+  const retained = () => snapshot.analysis && (snapshot.phase === "error" || snapshot.phase === "cancelled")
+    ? buildResultSectionsHtml({ ...snapshot, analysis: snapshot.analysis })
+    : skeletonHtml();
   switch (snapshot.phase) {
     case "empty":
       if (!hasAnyAi) {
-        return buildAllAiDisabledStripHtml() + (skeletonHtml || buildEmptyStateHtml(snapshot));
+        return buildAllAiDisabledStripHtml() + (skeletonHtml() || buildEmptyStateHtml(snapshot));
       }
-      return nativeNoticeStrip + buildEmptyStateHtml(snapshot) + skeletonHtml;
+      return nativeNoticeStrip + buildEmptyStateHtml(snapshot) + skeletonHtml();
     case "generating":
       return (
         nativeNoticeStrip +
         buildGeneratingStrip(snapshot) +
         (snapshot.analysis
           ? buildResultSectionsHtml({ ...snapshot, analysis: snapshot.analysis })
-          : skeletonHtml || buildGeneratingPlaceholderHtml())
+          : buildGeneratingPlaceholderHtml(snapshot.directory ?? skeleton?.chapters ?? [], sections, !!snapshot.titlesOnly, snapshot.preview))
       );
     case "partial":
       return nativeNoticeStrip + communityNoticeStrips + buildPartialStrip(snapshot) + buildResultSectionsHtml(snapshot);
     case "error":
-      return nativeNoticeStrip + buildErrorStrip(snapshot) + (snapshot.analysis ? "" : skeletonHtml);
+      return nativeNoticeStrip + buildErrorStrip(snapshot) + retained();
     case "cancelled":
-      return nativeNoticeStrip + buildCancelledStrip() + (snapshot.analysis ? "" : skeletonHtml);
+      return nativeNoticeStrip + buildCancelledStrip() + retained();
     case "ready":
       return nativeNoticeStrip + communityNoticeStrips + buildResultSectionsHtml(snapshot);
     case "idle":
@@ -562,11 +604,8 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
     return;
   }
 
-  const seekTarget = isElementNode(event.target)
-    ? event.target.closest<HTMLElement>(
-        ".biliscript-reading-ov-chapter, .biliscript-reading-ov-quote"
-      )
-    : null;
+  const seekTarget = eventTarget?.closest<HTMLElement>(".biliscript-reading-ov-quote")
+    ?? eventTarget?.closest(".biliscript-reading-ov-chapter-seek")?.closest<HTMLElement>(".biliscript-reading-ov-chapter");
   if (!seekTarget) {
     return;
   }

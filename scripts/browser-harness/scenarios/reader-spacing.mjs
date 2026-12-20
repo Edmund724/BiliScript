@@ -61,12 +61,16 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     document.querySelector(".biliscript-reading-overview").innerHTML = ReaderSpacing.buildResultSectionsHtml({
       phase: "ready", aiChapters: true,
       analysis: {
-        summary: "如何根据视频内容整理字幕、对照章节并记录重点。",
+        hasConclusion: true,
+        summary: "把笔记和视频时间戳放在一起，复习时就能直接回到原片，核对说话人的完整表述。",
         chapters: [
-          { from: 0, to: 65, title: "选择字幕轨道", summary: "切换双语字幕，核对原文和译文。" },
-          { from: 65, to: 120, title: "查看章节并整理笔记", summary: "从章节标题跳转到对应的播放位置。" }
+          { from: 0, to: 65, title: "怎样判断一条笔记是否值得保留", summary: "先用**自己的话**写下观点。\\n\\n如果省略一句话就会改变原意，再摘录这句原话。" },
+          { from: 65, to: 120, title: "一份读书笔记的三次修订", summary: "- 2024-03 初稿：记录书名和页码。\\n- 2024-05 二稿：补上视频中的例子。\\n- 2024-09 定稿：核对原话与时间。" }
         ],
-        quotes: [{ from: 80, content: "每条笔记都可以回到原视频。" }]
+        quotes: [
+          { from: 34, content: "读笔记的人也应该能找到原文。", verbatim: true },
+          { from: 80, content: "每条笔记都可以回到原视频。" }
+        ]
       }
     });
   })()`);
@@ -75,25 +79,40 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
   for (const width of [320, 340, 341, 540]) {
     await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 1024, deviceScaleFactor: 1, mobile: false });
     for (const scale of [1, 1.6]) {
-      const metric = await cdp.evaluate(`(() => {
+      const metric = await cdp.evaluate(`(async () => {
         const view = document.getElementById("biliscript-reading-view");
         view.style.width = "${width}px";
         view.style.setProperty("--biliscript-reader-font-scale", "${scale}");
+        await document.fonts.ready;
         const box = selector => view.querySelector(selector).getBoundingClientRect();
         const [first, second] = [...view.querySelectorAll(".biliscript-reading-ov-chapter")].map(el => el.getBoundingClientRect());
+        const description = box(".biliscript-reading-ov-chapter-desc");
+        const [lead, next] = [...view.querySelector(".biliscript-reading-ov-chapter-desc").children].map(el => el.getBoundingClientRect());
+        const timeline = box(".biliscript-reading-ov-timeline");
+        const inlineQuote = box(".biliscript-reading-ov-chapter .biliscript-reading-ov-quote");
+        const marks = [...view.querySelectorAll(".biliscript-reading-ov-quote-text")].map(node =>
+          ["::before", "::after"].map(side => getComputedStyle(node, side).content.replaceAll('"', '')).join("")
+        );
         const mcp = view.querySelector(".biliscript-agent-mcp-item");
         const scroll = view.querySelector(".biliscript-reading-overview");
         return {
           gutter: first.left - view.getBoundingClientRect().left,
-          detail: box(".biliscript-reading-ov-chapter-desc").top - box(".biliscript-reading-ov-chapter-title").bottom,
+          detail: description.top - box(".biliscript-reading-ov-chapter-seek").bottom,
+          fullWidth: Math.abs(description.width - first.width) < 1,
+          paragraph: next.top - lead.bottom,
+          quoteFits: inlineQuote.height > 0 && inlineQuote.top >= description.bottom && inlineQuote.bottom <= first.bottom,
+          marks,
+          timelineFits: timeline.height > 0 && timeline.left >= second.left && timeline.right <= second.right,
           item: second.top - first.bottom,
-          section: box(".biliscript-reading-ov-section:has(.biliscript-reading-ov-quote)").top - second.bottom,
+          section: box(".biliscript-reading-ov-section[data-overview-section='quotes']").top - second.bottom,
           collapsedGap: box(".biliscript-agent-mcp-tools-collapse").top - box(".biliscript-agent-mcp-top").bottom,
           overflow: Math.max(view.scrollWidth - view.clientWidth, scroll.scrollWidth - scroll.clientWidth,
             mcp.scrollWidth - mcp.clientWidth)
         };
       })()`);
-      const ok = metric.gutter === (width <= 340 ? 12 : 16) && metric.detail === 4 && metric.item === 12 &&
+      const ok = metric.gutter === (width <= 340 ? 12 : 16) && metric.detail === 4 && metric.item === 16 &&
+        metric.marks.join("") === "“”「」" &&
+        metric.fullWidth && metric.paragraph === 8 && metric.quoteFits && metric.timelineFits &&
         metric.section === 24 && metric.collapsedGap === 0 && metric.overflow === 0;
       checks.push({ width, scale, ok, ...metric });
       log(`${ok ? "PASS" : "FAIL"} ${width}px × ${scale} ${JSON.stringify(metric)}`);
@@ -101,6 +120,30 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     }
   }
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await cdp.evaluate(`(() => {
+    const view = document.getElementById("biliscript-reading-view");
+    view.querySelector(".biliscript-reading-settings-host").hidden = true;
+    view.style.setProperty("--biliscript-reader-font-scale", "1");
+    view.style.paddingBlock = "var(--biliscript-space-md)";
+  })()`);
+  await screenshot(cdp, path.join(out, "overview-flyme-light.png"));
+  const dark = await cdp.evaluate(`(async () => {
+    const view = document.getElementById("biliscript-reading-view");
+    const description = view.querySelector(".biliscript-reading-ov-chapter-desc");
+    const lightText = getComputedStyle(description).color;
+    view.dataset.theme = "dark";
+    view.dataset.palette = "editorial";
+    await document.fonts.ready;
+    await Promise.allSettled(view.getAnimations({ subtree: true })
+      .filter(animation => animation instanceof CSSTransition).map(animation => animation.finished));
+    return {
+      lightText, darkText: getComputedStyle(description).color,
+      width: view.clientWidth, overflow: view.scrollWidth - view.clientWidth
+    };
+  })()`);
+  checks.push({ theme: "editorial-dark", ok: dark.lightText !== dark.darkText && !dark.overflow, ...dark });
+  await screenshot(cdp, path.join(out, "overview-editorial-dark.png"));
+  await cdp.evaluate(`Object.assign(document.getElementById("biliscript-reading-view").dataset, { theme: "light", palette: "flyme" }); void 0`);
   await cdp.evaluate('ReaderSpacing.openQuoteShareModal({ content: "每条笔记都可以回到原视频。" })');
   for (const [width, scale] of [[320, 1], [320, 1.6], [540, 1], [540, 1.6]]) {
     const patterns = await cdp.evaluate(`(() => {

@@ -36,6 +36,9 @@ export type ReaderOverviewSnapshot<TNativeVideo> =
   | (ReaderOverviewSnapshotBase<TNativeVideo> & {
       readonly phase: "generating";
       readonly analysis: OverviewAnalysis | null;
+      readonly preview?: OverviewAnalysis;
+      readonly directory?: OverviewAnalysis["chapters"];
+      readonly titlesOnly?: boolean;
       readonly progressText: string;
       readonly stripText: string;
     })

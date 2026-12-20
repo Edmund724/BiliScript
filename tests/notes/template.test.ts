@@ -20,6 +20,20 @@ import {
 } from "../../apps/extension/src/notes/highlights-store.js";
 
 describe("notes/template 渲染器", () => {
+  it("多段正文与日期列表归入对应章节，章内原话仅按金句模板导出一次", () => {
+    const quote = { from: 21, content: "地球还在转。", verbatim: true };
+    const vars = buildNoteTemplateVariables({
+      meta: { title: "星空摄影", bvid: "BV1desc0001" },
+      overview: {
+        chapters: [{ from: 12, to: 90, title: "曝光", summary: "缩短**快门**时间。\n\n- 2024 初试：欠曝\n- 2025 再试：改善" }],
+        quotes: [quote]
+      }
+    });
+    const note = renderNoteTemplate("{{chapters}}\n\n{{quotes}}", vars);
+    expect(note).toContain("**曝光**\n\n  缩短**快门**时间。\n\n  - 2024 初试：欠曝\n  - 2025 再试：改善");
+    expect(note.match(/地球还在转。/g)).toHaveLength(1);
+  });
+
   it("支持 {{ai_note}} 完整拼装、site/video_id 元信息与无概览时避免简介重复污染", () => {
     expect(NOTE_TEMPLATE_VARIABLES_HELP).toContain("{{ai_note}}");
 

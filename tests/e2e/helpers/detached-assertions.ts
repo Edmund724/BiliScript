@@ -190,7 +190,7 @@ export function getFirstSubtitleItem(doc: Document, index = 1): HTMLElement | nu
 }
 
 export function getFirstOverviewChapter(doc: Document, index = 1): HTMLElement | null {
-  const items = Array.from(doc.querySelectorAll<HTMLElement>("#biliscript-reading-overview-body [data-seconds]"));
+  const items = Array.from(doc.querySelectorAll<HTMLElement>("#biliscript-reading-overview-body .biliscript-reading-ov-chapter-seek"));
   return items[index] ?? items[0] ?? null;
 }
 

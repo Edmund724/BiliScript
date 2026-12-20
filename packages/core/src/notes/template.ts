@@ -205,7 +205,11 @@ function formatChaptersMarkdown(
         const stamp = formatClock(from, { hours });
         const title = String(item.title || "").trim();
         const summary = String(item.summary || "").trim();
-        return summary ? `- \`${stamp}\` **${title}**：${summary}` : `- \`${stamp}\` **${title}**`;
+        const heading = `- \`${stamp}\` **${title}**`;
+        if (!summary) return heading;
+        if (!/\n|^[-•] /.test(summary)) return `${heading}：${summary}`;
+        const body = summary.replace(/\r\n/g, "\n").replace(/^• /gm, "- ").replace(/^(?=.)/gm, "  ");
+        return `${heading}\n\n${body}`;
       })
       .join("\n");
   }

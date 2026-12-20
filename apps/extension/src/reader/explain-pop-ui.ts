@@ -235,11 +235,9 @@ export function bindReadingExplainEvents(): void {
     const rawSeconds = anchorBlock.dataset.seconds;
     const parsedSeconds = rawSeconds !== undefined && rawSeconds !== "" ? Number(rawSeconds) : NaN;
     const from = Number.isFinite(parsedSeconds) && parsedSeconds >= 0 ? parsedSeconds : null;
-    const blockText =
-      anchorBlock.querySelector<HTMLElement>(".biliscript-reading-ov-quote-text")?.textContent?.trim() ||
-      anchorBlock.querySelector<HTMLElement>(".biliscript-reading-ov-chapter-copy")?.textContent?.trim() ||
-      anchorBlock.textContent?.trim() ||
-      text;
+    const blockText = Array.from(anchorBlock.querySelectorAll(
+      ":scope > .biliscript-reading-ov-quote-text, .biliscript-reading-ov-chapter-title, .biliscript-reading-ov-chapter-desc"
+    ), (part) => part.textContent?.trim()).join("\n") || anchorBlock.textContent?.trim() || text;
 
     return {
       anchorEl: anchorBlock,

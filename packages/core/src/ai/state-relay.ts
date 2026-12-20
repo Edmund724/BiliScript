@@ -11,7 +11,7 @@ import {
   normalizeL0SubtitleLines,
   parseL0SecondsValue
 } from "./l0-bm25.js";
-import { MAX_ANALYSIS_CHAPTERS, type AnalysisChapter, type AnalysisQuote } from "./analysis-validate.js";
+import { MAX_ANALYSIS_CHAPTERS, isSourceQuote, type AnalysisChapter, type AnalysisQuote } from "./analysis-validate.js";
 import type { ChapterPlan } from "./chapter-plan.js";
 import {
   LONG_VIDEO_DURATION_THRESHOLD_SECONDS,
@@ -76,7 +76,7 @@ export interface DecideOverviewRelayOptions extends BuildRelayWindowsOptions {
 export interface RawRelayStepData {
   nextStateCard: StateRelayCard;
   chapters: L1ChapterNode[];
-  quotes: L1QuoteRef[];
+  quotes: Array<L1QuoteRef & { inline?: true }>;
   windowSummary: string;
   usedFallbackParser?: boolean;
 }
@@ -819,6 +819,7 @@ function fallbackParseRelayText(
 
 export interface ParseStateRelayOutputContext {
   readingOverview?: boolean;
+  allowInline?: boolean;
   allLines: readonly L0SubtitleLine[];
   window: StateRelayWindow;
   previousStateCard: StateRelayCard | null;
@@ -968,7 +969,7 @@ export function parseStateRelayOutput(
     }
   }
 
-  const quotes: L1QuoteRef[] = [];
+  const quotes: RawRelayStepData["quotes"] = [];
   const seenQuoteKeys = new Set<string>();
   for (const rawQuote of envelope.rawQuotes.slice(0, MAX_RELAY_QUOTES)) {
     const backfilled = backfillQuoteFromL0(ctx.allLines, rawQuote, {
@@ -985,7 +986,9 @@ export function parseStateRelayOutput(
       continue;
     }
     seenQuoteKeys.add(dedupKey);
-    quotes.push(backfilled);
+    const inline = ctx.allowInline && isRecord(rawQuote) && rawQuote.inline === true &&
+      parseLineRangeFromRaw(rawQuote)?.startLine === backfilled.lineNumber;
+    quotes.push(inline ? { ...backfilled, inline: true } : backfilled);
   }
   quotes.sort((a, b) => a.from - b.from || a.lineNumber - b.lineNumber);
 
@@ -1041,7 +1044,7 @@ export function mergeRelayOutcomes(
 ): MergedRelayResult {
   const rawChapters: L1ChapterNode[] = [];
   const seenChapterFrom = new Set<number>();
-  const rawQuotes: L1QuoteRef[] = [];
+  const rawQuotes: RawRelayStepData["quotes"] = [];
   const seenQuoteKey = new Set<string>();
   let finalStateCard: StateRelayCard | null = null;
 
@@ -1146,9 +1149,11 @@ export function mergeRelayOutcomes(
     quoteLineNumbers: [...(chapterQuoteSets[idx] ?? [])].sort((a, b) => a - b)
   }));
 
-  const uiQuotes: AnalysisQuote[] = l1Quotes.map((q) => ({
+  const inlineIndex = sortedQuotes.findIndex(quote => quote.inline === true && isSourceQuote(quote, allLines));
+  const uiQuotes: AnalysisQuote[] = l1Quotes.map((q, index) => ({
     from: q.from,
-    content: q.content
+    content: q.content,
+    ...(index === inlineIndex ? { verbatim: true } : {})
   }));
 
   return {

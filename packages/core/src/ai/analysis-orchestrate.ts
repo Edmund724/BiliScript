@@ -23,7 +23,14 @@ import {
   segmentCacheKeyStringFields
 } from "./segment-cache-key-fields.js";
 import { estimateTokensFromChars } from "./usage-stats.js";
-import { MAX_ANALYSIS_CHAPTERS, selectSourceQuote, validateAnalysis, type AnalysisChapter, type OverviewAnalysis } from "./analysis-validate.js";
+import {
+  MAX_ANALYSIS_CHAPTERS,
+  isIncompleteOverview,
+  selectSourceQuote,
+  validateAnalysis,
+  type AnalysisChapter,
+  type OverviewAnalysis
+} from "./analysis-validate.js";
 import {
   formatCommunityCommentsForPrompt,
   formatCommunityDanmakuForPrompt
@@ -38,6 +45,7 @@ import {
   type OverviewAiSections
 } from "../shared/overview-sections.js";
 import {
+  INLINE_QUOTE_INSTRUCTION,
   buildAnalysisPrompt,
   buildNativeVideoAnalysisPrompt,
   buildStateRelayFinalSummaryPrompt,
@@ -76,7 +84,7 @@ import {
   type RawRelayStepData
 } from "./state-relay.js";
 import type { L0SubtitleLine, L1ChapterNode, L1QuoteRef, StateRelayCard } from "./long-video-hybrid-types.js";
-import type { AiContext, ChatMessage, ChatMessagePart, ProviderRequest, StreamChatEvent } from "./types.js";
+import type { AiContext, ChatMessage, ChatMessagePart, OverviewReading, ProviderRequest, StreamChatEvent } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import type { HttpStreamPort } from "../ports/http-stream.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
@@ -123,7 +131,7 @@ interface RelaySegmentCacheEntry extends OverviewAnalysis {
   relayVersion: 1;
   nextStateCard: StateRelayCard;
   l1Chapters: L1ChapterNode[];
-  l1Quotes: L1QuoteRef[];
+  l1Quotes: RawRelayStepData["quotes"];
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -237,6 +245,7 @@ export interface RunOverviewAnalysisArgs {
   signal?: AbortSignal | null;
   thinkingLevel?: ThinkingLevelInput;
   forceRefresh?: boolean;
+  preserveComplete?: boolean;
   sections?: Partial<OverviewAiSections>;
 }
 
@@ -264,7 +273,9 @@ type SummaryDeltaHandler = (text: string, reset?: boolean, detail?: {
   hasConclusion?: true;
 }) => void;
 
-function buildSummaryReporter(onDelta: SummaryDeltaHandler, reset: boolean, reading: boolean, maxSeconds: number) {
+type ReadingSections = Pick<OverviewAiSections, "summary" | "chapters">;
+
+function buildSummaryReporter(onDelta: SummaryDeltaHandler, reset: boolean, reading: ReadingSections | undefined, maxSeconds: number) {
   let inChapters = false;
   let chapter = "";
   let count = 0;
@@ -330,12 +341,12 @@ function buildSummaryReporter(onDelta: SummaryDeltaHandler, reset: boolean, read
       }
       if (ch === '"') {
         quoted = true;
-        if (phase === "value") phase = key === "summary" ? "summary" : "skip";
+        if (phase === "value") phase = key === "summary" && reading?.summary !== false ? "summary" : "skip";
         key = "";
       } else if (ch === ":" && phase === "colon") {
-        phase = reading && key === "hasConclusion" ? "boolean" : "value";
+        phase = reading?.summary && key === "hasConclusion" ? "boolean" : "value";
       } else {
-        if (reading && depth === 1 && phase === "value" && key === "chapters" && ch === "[") inChapters = true;
+        if (reading?.chapters && depth === 1 && phase === "value" && key === "chapters" && ch === "[") inChapters = true;
         if (inChapters && depth === 2 && ch === "]") inChapters = false;
         if (inChapters && depth === 2 && ch === "{" && count++ < MAX_ANALYSIS_CHAPTERS) chapter = "{";
         if (chapter && depth === 3 && ch === "}") {
@@ -370,7 +381,7 @@ async function requestStreamedAnalysisText({
   chatCompletionImpl,
   http,
   onTokenProgress,
-  reading = false,
+  reading,
   onSummaryDelta,
   onNotice
 }: {
@@ -385,7 +396,7 @@ async function requestStreamedAnalysisText({
   chatCompletionImpl: ChatCompletionFn;
   http?: HttpStreamPort;
   onTokenProgress?: (state: TokenProgressState) => void;
-  reading?: boolean;
+  reading?: ReadingSections;
   onSummaryDelta?: SummaryDeltaHandler;
   onNotice?: (notice: string) => void;
 }): Promise<string> {
@@ -509,7 +520,7 @@ function appendOverviewSectionsDirective(prompt: string, sections: OverviewAiSec
   }
   const skipped: string[] = [];
   if (!sections.summary) {
-    skipped.push('顶层 "summary" 留空字符串 ""');
+    skipped.push('顶层 "summary" 留空字符串 ""，省略 hasConclusion');
   }
   if (!sections.chapters) {
     skipped.push('"chapters" 返回空数组 []');
@@ -528,7 +539,7 @@ function selectOverviewSystemPrompt({
   includeComments = false,
   includeDanmaku = false
 }: {
-  reading: boolean;
+  reading: OverviewReading;
   chapterPlan: ChapterPlan;
   site: SiteId;
   sections: OverviewAiSections;
@@ -552,7 +563,7 @@ function selectRelaySystemPrompt({
   site,
   sections
 }: {
-  reading: boolean;
+  reading: OverviewReading;
   chapterPlan: ChapterPlan;
   site: SiteId;
   sections: OverviewAiSections;
@@ -590,6 +601,7 @@ function applyOverviewSections({
   };
   if (!sections.summary) {
     next.summaryFailed = false;
+    delete next.hasConclusion;
   }
   return next;
 }
@@ -711,7 +723,7 @@ async function readOverviewCache(
   if (direct) {
     return direct;
   }
-  if (ctx.readingOverview && isFullOverviewAiSections(sections)) {
+  if (ctx.readingOverview === true && isFullOverviewAiSections(sections)) {
     const previous = overviewSectionsCacheSuffix({ ...sections, quotes: false });
     return tryValidateCached(await cache.loadFinal(identity.finalKey + previous), false);
   }
@@ -789,7 +801,7 @@ async function persistL1IndexForOverview({
 }
 
 export function runOverviewAnalysis(
-  { provider, context, signal, thinkingLevel, forceRefresh = false, sections: rawSections }: RunOverviewAnalysisArgs,
+  { provider, context, signal, thinkingLevel, forceRefresh = false, preserveComplete = false, sections: rawSections }: RunOverviewAnalysisArgs,
   deps: RunOverviewAnalysisDeps = {}
 ): Promise<OverviewAnalysis> {
   const { ctx, site } = normalizeOverviewContext(context);
@@ -812,12 +824,15 @@ export function runOverviewAnalysis(
     ...(signal !== undefined ? { signal } : {}),
     ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
     forceRefresh,
+    preserveComplete,
     chatCompletionImpl: deps.chatCompletion ?? _chatCompletion,
     ...(deps.http !== undefined ? { http: deps.http } : {}),
     cache,
     ...(deps.askCostGuard !== undefined ? { askCostGuard: deps.askCostGuard } : {}),
     ...(deps.onProgress !== undefined ? { onProgress: deps.onProgress } : {}),
-    ...(sections.summary && deps.onSummaryDelta ? { onSummaryDelta: deps.onSummaryDelta } : {})
+    ...((sections.summary || (ctx.readingOverview && sections.chapters)) && deps.onSummaryDelta
+      ? { onSummaryDelta: deps.onSummaryDelta }
+      : {})
   });
   if (!forceRefresh) {
     inflightOverviews.set(effectiveFinalKey, promise);
@@ -840,6 +855,7 @@ interface ExecuteOverviewRunArgs {
   signal?: AbortSignal | null;
   thinkingLevel?: ThinkingLevelInput;
   forceRefresh: boolean;
+  preserveComplete: boolean;
   chatCompletionImpl: ChatCompletionFn;
   http?: HttpStreamPort;
   cache: OverviewArtifactCachePort;
@@ -849,12 +865,12 @@ interface ExecuteOverviewRunArgs {
 }
 
 function readOverviewResponse(text: string, suggestQuestions: boolean) {
-  if (!suggestQuestions) return { text, questions: [] };
   try {
     const parsed = parseLooseJson(text);
-    const questions = normalizeVideoQuestions(isRecord(parsed) ? parsed.questions : undefined);
+    const questions = suggestQuestions && isRecord(parsed) ? normalizeVideoQuestions(parsed.questions) : [];
     return { text, parsed, questions };
   } catch {
+    if (!suggestQuestions) return { text, questions: [] };
     const start = text.search(/,\s*"questions"\s*:/);
     return { text: start < 0 ? text : text.slice(0, start) + "}", questions: [] };
   }
@@ -869,6 +885,7 @@ async function executeOverviewRun({
   signal,
   thinkingLevel,
   forceRefresh,
+  preserveComplete,
   chatCompletionImpl,
   http,
   cache,
@@ -877,7 +894,7 @@ async function executeOverviewRun({
   onSummaryDelta
 }: ExecuteOverviewRunArgs): Promise<OverviewAnalysis> {
   const { body, signature, sectionSuffix, effectiveFinalKey } = identity;
-  const reading = ctx.readingOverview === true;
+  const reading = ctx.readingOverview ?? false;
   const suggestQuestions = ctx.suggestQuestions === true;
   const questionInstruction = suggestQuestions ? OVERVIEW_QUESTIONS : "";
   const guardOverviewCost = async (estimatedCalls: number, estimatedTokens: number): Promise<void> => {
@@ -931,6 +948,9 @@ async function executeOverviewRun({
   }
   const { normalizedItems, chapterPlan } = source;
   const l0Lines = normalizeL0SubtitleLines(normalizedItems);
+  const showChapterText = sections.chapters && !chapterPlan.titlesOnly;
+  const allowInline = reading === "extension" && showChapterText && sections.quotes && l0Lines.length > 0;
+  const inlineInstruction = allowInline ? "\n\n" + INLINE_QUOTE_INSTRUCTION : "";
   const caps = getSiteCapabilities(site);
   const communityContext =
     caps.supportsHotComments && Array.isArray(ctx.hotComments) && ctx.hotComments.length > 0
@@ -942,10 +962,15 @@ async function executeOverviewRun({
   const hasCommunityContext = hasCommentsContext || hasDanmakuContext;
 
   async function saveOverview(analysis: OverviewAnalysis, merged?: MergedRelayResult): Promise<OverviewAnalysis> {
-    if (reading) analysis.quotes = selectSourceQuote(analysis.quotes, l0Lines);
+    if (reading === true) analysis.quotes = selectSourceQuote(analysis.quotes, l0Lines);
+    if (reading === "extension" && showChapterText) analysis = flagMissingChapterSummaries(analysis);
     if (!hasRequestedOverviewContent(analysis, sections)) {
       throw makeEmptyAnalysisError();
     }
+    if (preserveComplete && showChapterText && !analysis.chapters.length) {
+      throw new Error("模型没有返回有效章节，已保留上次的完整概览。请重新生成。");
+    }
+    if (preserveComplete && isIncompleteOverview(analysis)) return analysis;
     await cache.saveFinal(effectiveFinalKey, analysis, {
       bvid: identity.bvid,
       cid: identity.cid,
@@ -970,7 +995,7 @@ async function executeOverviewRun({
     baseSystemPrompt: string,
     startSeconds: number
   ): Promise<OverviewAnalysis> {
-    const systemPrompt = baseSystemPrompt + questionInstruction;
+    const systemPrompt = baseSystemPrompt + inlineInstruction + questionInstruction;
     const mediaResolution = native ? nativeVideoRun.plan.mediaResolution : undefined;
     const mediaTokens = native ? estimateNativeVideoInputTokens(nativeVideoRun.plan, resolvedDuration) : 0;
     await guardOverviewCost(
@@ -982,7 +1007,7 @@ async function executeOverviewRun({
       : undefined;
     const tokenProgress = buildTokenProgressReporter(onProgress);
     const text = await requestStreamedAnalysisText({
-      reading,
+      ...(reading ? { reading: { summary: sections.summary, chapters: showChapterText } } : {}),
       provider,
       systemPrompt,
       built,
@@ -1002,7 +1027,8 @@ async function executeOverviewRun({
     const part = validateAnalysis(
       parsed,
       built.timing.maxTimestampSeconds,
-      chapterPlan.hasGivenChapters ? 0 : startSeconds
+      chapterPlan.hasGivenChapters ? 0 : startSeconds,
+      allowInline ? l0Lines : undefined
     );
     if (reading && isRecord(parsed) && parsed.hasConclusion === true && part.summary) part.hasConclusion = true;
     if (response.questions.length) part.questions = response.questions;
@@ -1021,6 +1047,7 @@ async function executeOverviewRun({
     });
     const systemPrompt = appendOverviewSectionsDirective(
       getNativeVideoOverviewSystemPrompt({
+        reading: reading === "extension",
         hasGivenChapters: chapterPlan.hasGivenChapters,
         titlesOnly: chapterPlan.titlesOnly,
         includeComments: hasCommunityContext
@@ -1065,14 +1092,15 @@ async function executeOverviewRun({
     estimateTokensFromChars(provider, relayDecision.totalChars)
   );
 
-  const relaySystemPrompt = selectRelaySystemPrompt({ reading, chapterPlan, site, sections });
+  const relaySystemPrompt = selectRelaySystemPrompt({ reading, chapterPlan, site, sections }) + inlineInstruction;
   function previewChapters(step: RawRelayStepData) {
-    if (!reading || !sections.chapters || !onSummaryDelta) return;
+    if (!reading || !showChapterText || !onSummaryDelta) return;
     for (const { from, to, title, coreThesis } of step.chapters) {
       if (coreThesis) onSummaryDelta("", false, { chapter: { from, to, title, summary: coreThesis } });
     }
   }
   const outlineSuffix = ctx.summarizeAllChapters && chapterPlan.kind === "outline" ? "_all_chapters" : "";
+  const readingSuffix = reading === "extension" ? "_reading" : "";
   const totalWindows = windows.length;
   const stepOutcomes: Array<{ ok: true; data: RawRelayStepData } | { ok: false; from: number; to: number; error: unknown }> = [];
   let previousStateCard: StateRelayCard | null = null;
@@ -1088,7 +1116,7 @@ async function executeOverviewRun({
     const segKey = buildAnalysisSegmentCacheKey({
       context: ctx,
       segmentIndex: win.windowIndex + 1,
-      signature: `${signature}${sectionSuffix}${outlineSuffix}`
+      signature: `${signature}${sectionSuffix}${outlineSuffix}${readingSuffix}`
     });
     try {
       const cachedSeg = await cache.loadSegment(segKey);
@@ -1130,7 +1158,8 @@ async function executeOverviewRun({
       });
 
       const stepData = parseStateRelayOutput(rawText, {
-        readingOverview: reading,
+        readingOverview: Boolean(reading),
+        allowInline,
         allLines: l0Lines,
         window: win,
         previousStateCard,
@@ -1215,11 +1244,19 @@ async function executeOverviewRun({
         ...(hasDanmakuContext ? { danmakuContext } : {})
       });
       const summaryText = await requestStreamedAnalysisText({
-        reading,
+        ...(reading ? { reading: { summary: true, chapters: false } } : {}),
         provider,
-        systemPrompt: getStateRelayFinalSummarySystemPrompt(site, hasCommentsContext, hasDanmakuContext, reading) + questionInstruction,
+        systemPrompt: getStateRelayFinalSummarySystemPrompt(site, hasCommentsContext, hasDanmakuContext, Boolean(reading)) + questionInstruction,
         built: summaryBuilt,
-        ...(onSummaryDelta ? { onSummaryDelta } : {}),
+        ...(onSummaryDelta ? {
+          onSummaryDelta: (text, reset, detail) => {
+            onSummaryDelta(text, reset, detail);
+            if (!reset || reading !== "extension" || !showChapterText) return;
+            for (const chapter of analysis.chapters) {
+              if (chapter.summary) onSummaryDelta("", false, { chapter });
+            }
+          }
+        } : {}),
         ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
         ...(signal !== undefined ? { signal } : {}),
         retries: 2,
@@ -1240,7 +1277,7 @@ async function executeOverviewRun({
         analysis.communitySupplement = parsedExtra.communitySupplement;
       }
       analysis.summary = parsedSummary || merged.finalStateCard?.rollingSummary || "";
-      analysis.summaryFailed = !analysis.summary;
+      analysis.summaryFailed = reading === "extension" ? !parsedSummary : !analysis.summary;
     } catch (error) {
       if (isAbortedMarkerError(error) || signal?.aborted) {
         throw error;

@@ -330,6 +330,94 @@ describe("双路径分派", () => {
   });
 });
 
+describe("扩展阅读概览", () => {
+  const subtitleBody = [
+    { from: 0, to: 5, content: "第一句" },
+    { from: 5, to: 10, content: "第二句" },
+    { from: 10, to: 15, content: "的后半句" }
+  ];
+  const chapter = { title: "演进", timestampSeconds: 0, summary: "**起点**\n\n- 2021 立项：试验" };
+  const payload = {
+    hasConclusion: true,
+    summary: "结论。",
+    chapters: [chapter],
+    keyQuotes: [
+      { quote: "第一句", timestampSeconds: 0 },
+      { quote: "第一句。", timestampSeconds: 0, inline: true },
+      { quote: "第二句的后半句", timestampSeconds: 5, inline: true },
+      { quote: "的后半句", timestampSeconds: 10, inline: true }
+    ]
+  };
+
+  it("一次请求保留所有金句，仅标记模型选出且连续字幕可核实的一条", async () => {
+    const context = makeContext({ subtitleBody, readingOverview: "extension" });
+    const { chatCompletion } = buildCompletionFake({ parts: { 1: payload } });
+    const result = await mod.runOverviewAnalysis({ provider: makeProvider(), context }, { chatCompletion });
+    expect(chatCompletion).toHaveBeenCalledTimes(1);
+    expect(result.hasConclusion).toBe(true);
+    expect(result.chapters[0].summary).toBe(chapter.summary);
+    expect(result.quotes).toEqual([
+      { from: 0, content: "第一句" },
+      { from: 0, content: "第一句。" },
+      { from: 5, content: "第二句的后半句", verbatim: true },
+      { from: 10, content: "的后半句" }
+    ]);
+    const subset = await mod.loadCachedOverviewAnalysis(context, { summary: false, quotes: false });
+    expect(subset).not.toHaveProperty("hasConclusion");
+    expect(subset?.quotes).toEqual([]);
+  });
+
+  it("仅开章节时仍逐章预览，忽略模型额外返回的简介、结论和金句", async () => {
+    const context = makeContext({ subtitleBody, readingOverview: "extension" });
+    const { chatCompletion } = buildCompletionFake({ parts: { 1: payload } });
+    const onSummaryDelta = vi.fn();
+    const result = await mod.runOverviewAnalysis(
+      { provider: makeProvider(), context, sections: { summary: false, quotes: false } },
+      { chatCompletion, onSummaryDelta }
+    );
+    expect(onSummaryDelta.mock.calls).toEqual([["", false, { chapter: result.chapters[0] }]]);
+    expect(result).toMatchObject({ summary: "", quotes: [] });
+    expect(result).not.toHaveProperty("hasConclusion");
+  });
+
+  it("分段从字幕行回填原文，收尾独立解析结论，重试复用已验证的分段", async () => {
+    const context = makeContext({
+      readingOverview: "extension",
+      videoDuration: 1825,
+      subtitleBody: [subtitleBody[0], { from: 1820, to: 1825, content: "末尾原话" }]
+    });
+    const { chatCompletion } = buildCompletionFake({ parts: {
+      1: { hasConclusion: true, summary: "全片结论", chapters: [chapter], keyQuotes: [{ startLine: 0, endLine: 0 }] },
+      2: {
+        chapters: [{ title: "结果", timestampSeconds: 1820, summary: "结果正文" }],
+        keyQuotes: [{ startLine: 1, endLine: 1, inline: true }]
+      }
+    } });
+    const args = { provider: makeProvider(), context };
+    const first = await mod.runOverviewAnalysis(args, { chatCompletion });
+    expect(chatCompletion).toHaveBeenCalledTimes(3);
+    expect(first.hasConclusion).toBe(true);
+    expect(first.chapters[0].summary).toBe(chapter.summary);
+    expect(first.quotes).toEqual([{ from: 0, content: "第一句" }, { from: 1820, content: "末尾原话", verbatim: true }]);
+    const retry = await mod.runOverviewAnalysis({ ...args, forceRefresh: true }, { chatCompletion });
+    expect(chatCompletion).toHaveBeenCalledTimes(4);
+    expect(retry.quotes).toEqual(first.quotes);
+  });
+
+  it("刷新结果缺少章节正文时返回缺失标记，保留原概览及问答索引", async () => {
+    const { readCachedClipOverviewArtifacts } = await import("../../apps/extension/src/ai/l1-chapter-index.js");
+    const context = makeContext({ subtitleBody, readingOverview: "extension" });
+    const args = { provider: makeProvider(), context };
+    const first = await mod.runOverviewAnalysis(args, buildCompletionFake({ parts: { 1: payload } }));
+    const next = buildCompletionFake({ parts: { 1: { summary: "刷新稿", chapters: [{ ...chapter, summary: "" }] } } });
+    const partial = await mod.runOverviewAnalysis({ ...args, forceRefresh: true, preserveComplete: true }, next);
+    expect(partial.chapters[0].missingSummary).toBe(true);
+    const cached = await readCachedClipOverviewArtifacts(context);
+    expect(cached.analysisFinal).toEqual(first);
+    expect(cached.l1Index?.globalSummary).toBe(first.summary);
+  });
+});
+
 describe("概览链平台身份穿线", () => {
   it("单次路径与分段路径都把 provider 上的 presetId 原样交给 chatCompletion", async () => {
     const { chatCompletion, calls } = buildCompletionFake();

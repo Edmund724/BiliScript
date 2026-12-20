@@ -29,6 +29,7 @@ const VIEWPORT = DEFAULT_VIEWPORT;
 const NARROW_VIEWPORT = { width: 420, height: 800, deviceScaleFactor: 1, mobile: false };
 const headed = process.argv.includes("--headed");
 const fixtureOnly = process.argv.includes("--fixture-only");
+const overviewOnly = process.argv.includes("--overview-only");
 
 const SCENARIOS = [
   { id: "Q1", slug: "01-baseline-flyme-light", title: "flyme 浅色基线，校验容器、操作按钮、纹样和相纸的圆角与间距" },
@@ -42,7 +43,7 @@ const SCENARIOS = [
   { id: "Q9", slug: "09-editorial-dark", title: "editorial 深色档：同契约" },
   { id: "Q10", slug: "10-narrow-viewport", title: "窄视口：不横向溢出、全部操作可到达，恢复后几何还原" },
   { id: "Q11", slug: "11-reduced-motion", title: "prefers-reduced-motion：host/close transition none、close active transform none" },
-  { id: "Q12", slug: "12-overview-playback", title: "概览：简介 → 章节 → 金句、完整标题、播放高亮与主题 token 一致且不自动滚动" }
+  { id: "Q12", slug: "12-overview-playback", title: "概览的章节定位、划词和原话分享" }
 ];
 
 let BUNDLES;
@@ -246,7 +247,7 @@ async function findContentScriptContext() {
   for (const contextId of contentScriptContexts) {
     try {
       const available = await evaluateInContentScript(
-        `typeof chrome === 'object' && typeof chrome.runtime?.getURL === 'function'`,
+        `typeof globalThis.__BILISCRIPT_RESOLVE_CHUNK__ === 'function' && typeof ${readerModule}?.renderReadingOverview === 'function'`,
         contextId
       );
       if (available) {
@@ -258,33 +259,69 @@ async function findContentScriptContext() {
   return null;
 }
 
-function renderOverviewExpression(quote) {
+function renderOverviewExpression(quote, completed = null) {
   return `(() => {
     const body = document.getElementById('biliscript-reading-overview-body');
     if (!body) return { ok: false, reason: 'overview-body-missing' };
     const apply = (mod) => {
-      mod.renderReadingOverview({
+      const snapshot = {
         phase: 'ready',
         analysis: {
+          hasConclusion: true,
           summary: '视频从模型幻觉的成因谈起，说明评分机制、语言本质与数据局限，并给出选择 AI 工具的判断标准。',
           chapters: [
-            { from: 0, to: 60, title: '机器幻觉的成因：评分机制与语言本质', summary: '训练机制鼓励作答，模型因此倾向于补全而不是承认未知。' },
+            { from: 0, to: 60, title: '机器幻觉的成因：评分机制与语言本质', summary: '**评分机制**会影响回答策略。\\n\\n如果猜错和放弃得分相同，猜测就有机会得分。' },
             { from: 60, to: 120, title: '幻觉无法彻底避免：商业价值与数据局限', summary: '仅靠已有数据无法推演所有事实，回答策略还受产品价值影响。' },
             { from: 120, to: 180, title: '如何选择 AI：接得上与对得齐', summary: '能力匹配实际需求，比单纯追求更强模型更重要。' },
             { from: 180, to: 240, title: '总结：理解边界再使用工具', summary: '把模型放在适合的位置，同时保留人的判断。' }
           ],
-          quotes: [${JSON.stringify(quote)}]
+          quotes: [${JSON.stringify({ ...quote, verbatim: true })}, { from: 128, content: "先明确需要解决的问题。" }]
         },
         aiChapters: true,
         progressText: '',
         errorText: '',
         stripText: '',
-        generatedFor: ''
-      });
+        generatedFor: 'overview-fixture'
+      };
+      const completed = ${JSON.stringify(completed)};
+      if (completed !== null) {
+        const { analysis } = snapshot;
+        snapshot.phase = 'generating';
+        snapshot.directory = analysis.chapters.map(item => ({ ...item, summary: '' }));
+        snapshot.preview = { ...analysis, chapters: analysis.chapters.slice(0, completed), quotes: [] };
+        snapshot.analysis = null;
+      }
+      mod.renderReadingOverview(snapshot);
       return !!body.querySelector('.biliscript-reading-ov-quote-share');
     };
     return { ok: apply(${readerModule}) };
   })()`;
+}
+
+async function routeOverviewFixture(cdp, sessionId) {
+  const { sampleAid: aid, sampleBvid: bvid, sampleCid: cid, sampleDuration: duration } = META;
+  const page = `<!doctype html><meta charset="utf-8"><title>模型幻觉与评分机制</title>
+    <div id="bilibili-player"><div class="bpx-player-container">
+      <video width="640" height="360" muted preload="none"></video>
+    </div></div>`;
+  const view = { code: 0, data: {
+    aid, bvid, cid, duration, title: "模型幻觉与评分机制", owner: { name: "示例" },
+    pages: [{ page: 1, part: "模型幻觉与评分机制", cid, duration }]
+  } };
+  cdp.on("Fetch.requestPaused", ({ requestId, request, resourceType }, owner) => {
+    if ((owner ?? null) !== (sessionId ?? null)) return;
+    const url = new URL(request.url);
+    const isDocument = resourceType === "Document";
+    const payload = url.pathname.startsWith("/x/web-interface/view") ? view
+      : url.pathname.endsWith("/v2") ? BUNDLES[bvid]
+      : BODIES[path.basename(url.pathname, ".json")] ?? { code: 0, data: {} };
+    return cdp.send("Fetch.fulfillRequest", {
+      requestId, responseCode: 200,
+      responseHeaders: [{ name: "Content-Type", value: isDocument ? "text/html; charset=utf-8" : "application/json" }],
+      body: Buffer.from(isDocument ? page : JSON.stringify(payload)).toString("base64")
+    }, sessionId);
+  });
+  await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] }, sessionId);
 }
 
 function fixturePatchExpression() {
@@ -365,6 +402,27 @@ async function mustClick(pageCdp, checkName, label, locateExpr, viewport) {
   return result;
 }
 
+async function dragSelectText(locateExpr) {
+  const { left, right, y } = await waitFor("正文可划词", () => pageCdp.evaluate(`(() => {
+    const el = ${locateExpr};
+    const rect = el.getBoundingClientRect();
+    const left = rect.left + 2, right = rect.right - 2, y = rect.top + rect.height / 2;
+    const hits = x => el.contains(document.elementFromPoint(x, y));
+    return rect.height > 0 && left < right && hits(left) && hits(right) && { left, right, y };
+  })()`));
+  await movePointer(pageCdp, left, y);
+  const mouse = (type, x, buttons) => pageCdp.send("Input.dispatchMouseEvent", {
+    type, x, y, buttons, button: "left", clickCount: 1
+  });
+  await mouse("mousePressed", left, 1);
+  await mouse("mouseMoved", right, 1);
+  await mouse("mouseReleased", right, 0);
+  return waitFor("概览划词工具栏", () => pageCdp.evaluate(`
+    !!document.querySelector('#biliscript-reading-explain-pop[data-source="overview"]:not([hidden])') &&
+    getSelection().toString().trim()
+  `));
+}
+
 async function sampleWhilePressed(pageCdp, x, y, sampleExpr, durationMs = 200) {
   await movePointer(pageCdp, x, y);
   await pageCdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: Math.round(x), y: Math.round(y), button: "left", buttons: 1, clickCount: 1 });
@@ -408,6 +466,7 @@ const evidence = {
   meta: {
     startedAt: new Date().toISOString(),
     scenario: NAME,
+    overviewOnly,
     dist: DEFAULT_DIST,
     viewport: VIEWPORT,
     narrowViewport: NARROW_VIEWPORT,
@@ -629,6 +688,7 @@ async function main() {
     pageCdp,
     browser,
     onReconnect: async (handle) => {
+      if (overviewOnly) return routeOverviewFixture(handle.cdp, handle.sessionId);
       if (!fixturePatchEnabled) return;
       try {
         await handle.cdp.evaluate(fixturePatchExpression(), { sessionId: handle.sessionId, timeoutMs: 30000 });
@@ -646,15 +706,20 @@ async function main() {
   const extensionId = idMatch ? idMatch[1] : null;
   check("extension-id-derived", extensionId !== null, { swUrl });
 
-  await pageCdp.send("Page.navigate", { url: SAMPLE.url });
-  const readerButton = `document.getElementById('biliscript-script-button')`;
-  await waitFor("阅读按钮可点击", async () => (await hitTestElement(pageCdp, "进入阅读模式", readerButton)).ok, { timeoutMs: 30000, intervalMs: 300 });
-  fixturePatchEnabled = true;
-  evidence.meta.patchResult = await installFixturePatch();
-  startFixtureKeepAlive();
-
-  const scriptBtn = await clickElement(pageCdp, "进入阅读模式", readerButton);
-  check("enter-reading-mode", scriptBtn.ok === true, scriptBtn);
+  await worker.evaluate("chrome.storage.sync.set({ timestampSeekAutoPlay: false, autoGenerateOverview: false })");
+  if (overviewOnly) {
+    await routeOverviewFixture(pageCdp);
+    await pageCdp.send("Page.navigate", { url: SAMPLE.url + "?biliscript_reader=1" });
+  } else {
+    await pageCdp.send("Page.navigate", { url: SAMPLE.url });
+    const readerButton = `document.getElementById('biliscript-script-button')`;
+    await waitFor("阅读按钮可点击", async () => (await hitTestElement(pageCdp, "进入阅读模式", readerButton)).ok, { timeoutMs: 30000, intervalMs: 300 });
+    fixturePatchEnabled = true;
+    evidence.meta.patchResult = await installFixturePatch();
+    startFixtureKeepAlive();
+    const scriptBtn = await clickElement(pageCdp, "进入阅读模式", readerButton);
+    check("enter-reading-mode", scriptBtn.ok === true, scriptBtn);
+  }
   await waitFor("阅读视图打开", async () =>
     pageCdp.evaluate(`(() => { const v = document.getElementById('biliscript-reading-view'); return !!v && v.classList.contains('open') && v.getAttribute('data-biliscript-reader-ready') !== '0'; })()`), { timeoutMs: 30000, intervalMs: 250 });
   await waitFor("fixture 字幕上屏", async () =>
@@ -676,91 +741,86 @@ async function main() {
 
   try {
     {
+      const keyword = `document.querySelector('.biliscript-reading-ov-emphasis')`;
+      const scroll = "document.getElementById('biliscript-reading-overview-body').scrollTop";
+      await evaluateInContentScript(renderOverviewExpression(QUOTE, 1));
+      checkEquals("Q12.pending-bodies", await pageCdp.evaluate(`
+        document.querySelectorAll('.biliscript-reading-ov-chapter .biliscript-reading-ov-lines').length
+      `), 3);
+      await pageCdp.evaluate(`Promise.allSettled(document.getElementById("biliscript-reading-view")
+        .getAnimations({ subtree: true }).filter(a => a.effect.getComputedTiming().endTime !== Infinity)
+        .map(a => a.finished)).then(() => true)`);
+      check("Q12.loading-screenshot", await shot("12-overview-loading", "第一章已生成，后续章节等待填充"));
+      await pageCdp.evaluate(`${keyword}.scrollIntoView({ block: "center", behavior: "instant" })`);
+      checkEquals("Q12.preview-selection", await dragSelectText(keyword), "评分机制");
+      const readingPosition = await pageCdp.evaluate(scroll);
+      await evaluateInContentScript(renderOverviewExpression(QUOTE, 2));
+      checkEquals("Q12.stream-position", await pageCdp.evaluate(scroll), readingPosition);
+      checkEquals("Q12.stream-selection", await pageCdp.evaluate("getSelection().toString().trim()"), "评分机制");
       const rendered = await evaluateInContentScript(renderOverviewExpression(QUOTE));
       check("Q12.overview-rendered", rendered?.ok === true, rendered);
-      const probe = await evaluateInContentScript(`(async () => {
-        const mod = ${readerModule};
+      checkEquals("Q12.ready-selection", await pageCdp.evaluate("getSelection().toString().trim()"), "评分机制");
+      await pressKey(pageCdp, "Escape", "Escape", 27);
+      await pageCdp.evaluate(`${keyword}.scrollIntoView({ block: "center", behavior: "instant" })`);
+      await mustClick(pageCdp, "Q12.clear-selection", "点击正文收起选区", keyword);
+      checkEquals("Q12.selection-cleared", await pageCdp.evaluate("getSelection().toString()"), "");
+      const chapter = '.biliscript-reading-ov-chapter[data-seconds="120"]';
+      const seek = `document.querySelector('${chapter} .biliscript-reading-ov-chapter-seek')`;
+      await pageCdp.evaluate(`${seek}.scrollIntoView({ block: "center", behavior: "instant" })`);
+      const before = await pageCdp.evaluate(scroll);
+      await mustClick(pageCdp, "Q12.chapter-seek", "章节标题", seek);
+      await movePointer(pageCdp, 2, 2);
+      await waitFor("章节跳转及播放高亮", () => pageCdp.evaluate(`
+        document.querySelector('${chapter}.is-active[aria-current="true"]') !== null &&
+        Math.abs(document.querySelector("video").currentTime - 120) < 0.1
+      `));
+      const probe = await pageCdp.evaluate(`(async () => {
         const body = document.getElementById('biliscript-reading-overview-body');
-        body.scrollTop = Math.min(40, body.scrollHeight);
-        const scrollBefore = body.scrollTop;
-        const view = document.getElementById('biliscript-reading-view');
-        const inputProbe = document.createElement('div');
-        inputProbe.className = 'biliscript-reading-chat';
-        inputProbe.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;';
-        inputProbe.innerHTML = '<div class="chat-input-card"><textarea></textarea></div>';
-        const inputCard = inputProbe.querySelector('.chat-input-card');
-        inputCard.style.transition = 'none';
-        view.appendChild(inputProbe);
-        const input = inputProbe.querySelector('textarea');
-        input.focus();
-        const inputComputed = getComputedStyle(inputCard);
-        const inputStyle = {
-          borderColor: inputComputed.borderTopColor,
-          backgroundColor: inputComputed.backgroundColor,
-          backgroundImage: inputComputed.backgroundImage,
-          boxShadow: inputComputed.boxShadow
-        };
-        input.blur();
-        inputProbe.remove();
-        mod.stopReadingViewSync();
-        mod.syncReadingViewPlayback(false, 125);
-        mod.stopReadingViewSync();
-        await new Promise(resolve => setTimeout(resolve, 400));
+        const first = body.querySelector('.biliscript-reading-ov-chapter');
         const active = body.querySelector('.biliscript-reading-ov-chapter.is-active');
-        const activeStyle = active ? getComputedStyle(active) : null;
-        const matchedRules = [];
-        if (active) {
-          for (const sheet of Array.from(document.styleSheets)) {
-            let rules;
-            try { rules = Array.from(sheet.cssRules || []); } catch { continue; }
-            for (const rule of rules) {
-              if (!rule.selectorText || !active.matches(rule.selectorText)) continue;
-              const cssText = rule.style?.cssText || '';
-              if (/border|background/.test(cssText)) matchedRules.push({ selector: rule.selectorText, cssText });
-            }
-          }
-        }
-        const result = {
-          matchedRules,
-          headings: Array.from(body.querySelectorAll('.biliscript-reading-ov-h')).map(node => (node.textContent || '').trim()),
-          summary: body.querySelector('.biliscript-reading-ov-summary')?.textContent || '',
-          firstTitle: body.querySelector('.biliscript-reading-ov-chapter-title')?.textContent || '',
-          splitTitleCount: body.querySelectorAll('.biliscript-reading-ov-chapter-subtitle').length,
-          activeSeconds: active?.dataset.seconds || null,
+        const summary = body.querySelector('.biliscript-reading-ov-conclusion');
+        const end = body.querySelector('[data-overview-section="quotes"]');
+        const header = node => node.querySelector('.biliscript-reading-ov-chapter-seek');
+        await Promise.allSettled(header(active).getAnimations().map(animation => animation.finished));
+        return {
+          ordered: Boolean(summary.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+            Boolean(active.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING),
+          summary: summary.textContent,
+          firstTitle: first.querySelector('.biliscript-reading-ov-chapter-title').textContent,
+          inline: first.querySelector('.biliscript-reading-ov-quote-copy').dataset.quote,
+          remaining: end.querySelectorAll('.biliscript-reading-ov-quote').length,
           activeCount: body.querySelectorAll('.biliscript-reading-ov-chapter.is-active').length,
-          ariaCurrent: active?.getAttribute('aria-current') || null,
-          activeStyle: activeStyle ? {
-            borderColor: activeStyle.borderTopColor,
-            backgroundColor: activeStyle.backgroundColor,
-            backgroundImage: activeStyle.backgroundImage,
-            boxShadow: activeStyle.boxShadow
-          } : null,
-          glowGutter: active ? {
-            left: active.getBoundingClientRect().left - body.getBoundingClientRect().left,
-            right: body.getBoundingClientRect().right - active.getBoundingClientRect().right
-          } : null,
-          inputStyle,
-          scrollBefore,
+          activeHeader: getComputedStyle(header(active)).backgroundColor,
+          inactiveHeader: getComputedStyle(header(first)).backgroundColor,
           scrollAfter: body.scrollTop
         };
-        mod.startReadingViewSync();
-        return result;
       })()`);
-      check("Q12.section-order", JSON.stringify(probe?.headings) === JSON.stringify(["章节AI 生成", "金句AI 精选"]), probe?.headings);
-      check("Q12.summary-present", (probe?.summary || "").includes("模型幻觉"), { summary: probe?.summary });
-      checkEquals("Q12.full-chapter-title", probe?.firstTitle, "机器幻觉的成因：评分机制与语言本质");
-      checkEquals("Q12.no-split-subtitle", probe?.splitTitleCount, 0);
-      checkEquals("Q12.playback-active-chapter", probe?.activeSeconds, "120");
-      checkEquals("Q12.single-active-chapter", probe?.activeCount, 1);
-      checkEquals("Q12.active-aria-current", probe?.ariaCurrent, "true");
-      check("Q12.active-border-matches-input", probe?.activeStyle?.borderColor === probe?.inputStyle?.borderColor, { active: probe?.activeStyle, input: probe?.inputStyle });
-      check("Q12.active-background-matches-input", probe?.activeStyle?.backgroundColor === probe?.inputStyle?.backgroundColor && probe?.activeStyle?.backgroundImage === probe?.inputStyle?.backgroundImage, { active: probe?.activeStyle, input: probe?.inputStyle });
-      check("Q12.active-ring-matches-input", probe?.activeStyle?.boxShadow === probe?.inputStyle?.boxShadow, { active: probe?.activeStyle, input: probe?.inputStyle });
-      check("Q12.active-glow-not-clipped", probe?.glowGutter?.left >= 12 && probe?.glowGutter?.right >= 12, probe?.glowGutter);
-      check("Q12.no-auto-scroll", probe?.scrollAfter === probe?.scrollBefore, { before: probe?.scrollBefore, after: probe?.scrollAfter });
-      await shot("12-overview-playback", "概览：简介、完整章节标题与播放高亮");
-      record("Q12", { title: SCENARIOS[11].title, rendered, probe });
+      check("Q12.section-order", probe.ordered, probe);
+      check("Q12.summary-present", probe.summary.includes("模型幻觉"), { summary: probe.summary });
+      checkEquals("Q12.full-chapter-title", probe.firstTitle, "机器幻觉的成因：评分机制与语言本质");
+      checkEquals("Q12.inline-copy-source", probe.inline, QUOTE.content);
+      checkEquals("Q12.remaining-quote-count", probe.remaining, 1);
+      checkEquals("Q12.single-active-chapter", probe.activeCount, 1);
+      check("Q12.active-heading-distinct", probe.activeHeader !== probe.inactiveHeader, probe);
+      checkEquals("Q12.no-auto-scroll", probe.scrollAfter, before);
+      await pageCdp.evaluate(`${scroll} = 0`);
+      check("Q12.playback-screenshot", await shot("12-overview-playback", "核心结论、章内原话和播放高亮"));
+
+      await mustClick(pageCdp, "Q12.body-click", "正文重点", keyword);
+      const selection = await dragSelectText(keyword);
+      checkEquals("Q12.selected-keyword", selection, "评分机制");
+      check("Q12.selection-screenshot", await shot("12-overview-selection", "章节正文划词工具栏"));
+      await pressKey(pageCdp, "Escape", "Escape", 27);
+      await mustClick(pageCdp, "Q12.inline-share", "分享章内原话",
+        `document.querySelector('.biliscript-reading-ov-chapter .biliscript-reading-ov-quote-share')`);
+      await waitFor("金句分享卡片显示", () => pageCdp.evaluate(JS.modalOpen));
+      checkEquals("Q12.shared-text", (await pageCdp.evaluate(JS.probe)).card.text, QUOTE.content);
+      await closeModalIfOpen("Q12");
+      const after = await pageCdp.evaluate('document.querySelector("video").currentTime');
+      check("Q12.read-and-share-without-seek", Math.abs(after - 120) < 0.1, { after });
+      record("Q12", { title: SCENARIOS[11].title, rendered, probe, selection });
     }
+    if (overviewOnly) return;
 
     {
       const q1 = {};

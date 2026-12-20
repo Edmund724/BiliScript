@@ -111,6 +111,10 @@ export function resolvePureVideoStorageIdentity(
   return resolveVideoStorageKey(explicitSite ?? "bilibili", cleanBvid, cleanCid);
 }
 
+export function isTitlesOnlyOutline(kind: ChapterSource["kind"], chapterCount: number): boolean {
+  return kind === "outline" && chapterCount > 9;
+}
+
 export function buildLocalOutlineChapters(
   chapterSource: ChapterSource,
   videoDuration: unknown,

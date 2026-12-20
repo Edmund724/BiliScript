@@ -546,8 +546,12 @@
     margin-top: var(--bs-gap-detail);
   }
 
-  .biliscript-reading-placeholder.is-generating .biliscript-reading-placeholder-copy {
-    font-size: var(--biliscript-font-size-md);
+  :scope#biliscript-reading-view .biliscript-reading-placeholder.is-generating {
+    margin-top: var(--bs-gap-group);
+    padding: 0;
+    background: transparent;
+    border: none;
+    box-shadow: none;
   }
 
   .biliscript-reading-main {
@@ -3192,6 +3196,12 @@
     display: none;
   }
 
+  .biliscript-reading-overview > :is(.biliscript-reading-ov-section, .biliscript-reading-ov-strip, .biliscript-reading-ov-track, .biliscript-reading-placeholder.is-generating) {
+    box-sizing: border-box;
+    max-width: 65ch;
+    margin-inline: auto;
+  }
+
   .biliscript-reading-ov-section {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -3310,59 +3320,195 @@
     -webkit-user-select: text;
   }
 
-  .biliscript-reading-ov-chapter {
-    width: 100%;
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: var(--bs-gap-item);
-    align-items: start;
-    border: 1px solid transparent;
-    background: var(--biliscript-reader-surface-2);
+  .biliscript-reading-ov-conclusion {
+    gap: var(--bs-gap-related);
+    padding: var(--biliscript-space-md) var(--biliscript-space-lg);
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape);
-    padding: var(--biliscript-space-sm) var(--biliscript-space-md);
-    text-align: left;
-    font-family: inherit;
-    color: inherit;
-    cursor: pointer;
-    transition: background 0.15s ease-out, border-color 0.15s ease-out, box-shadow 0.15s ease-out, transform 100ms ease-out;
+    background: var(--biliscript-reader-card);
+    box-shadow: var(--biliscript-reader-card-highlight);
   }
 
-  .biliscript-reading-ov-chapter.is-active,
-  .biliscript-reading-ov-chapter.is-active:hover {
-    border-color: color-mix(in oklab, var(--biliscript-reader-accent) 22%, transparent);
-    background: color-mix(in oklab, var(--biliscript-reader-accent) 7%, var(--biliscript-reader-surface-2));
-    box-shadow: none;
+  .biliscript-reading-ov-conclusion .biliscript-reading-ov-h {
+    align-items: center;
+    letter-spacing: normal;
+    color: var(--biliscript-reader-text);
   }
 
-  .biliscript-reading-ov-chapter-copy {
+  .biliscript-reading-ov-conclusion svg {
+    color: var(--biliscript-reader-accent);
+  }
+
+  .biliscript-reading-ov-section.is-preview {
+    min-height: 5em;
+    align-content: start;
+  }
+
+  .biliscript-reading-ov-lines {
     display: grid;
-    gap: var(--bs-gap-detail);
+    gap: var(--bs-gap-item);
+    padding-block: var(--biliscript-space-sm);
+  }
+
+  .biliscript-reading-ov-lines span {
+    height: 0.85em;
+    border-radius: var(--biliscript-radius-sm);
+    corner-shape: var(--biliscript-corner-shape);
+    background: color-mix(in oklab, var(--biliscript-reader-muted) 13%, transparent);
+  }
+
+  .biliscript-reading-ov-lines span:last-child {
+    width: 68%;
+  }
+
+  .biliscript-reading-ov-section[data-overview-section="chapters"] {
+    row-gap: var(--bs-gap-group);
+  }
+
+  .biliscript-reading-ov-chapter {
+    display: grid;
     min-width: 0;
-    user-select: text;
-    -webkit-user-select: text;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--bs-gap-detail);
+    margin: 0;
+    padding: 0;
+    color: var(--biliscript-reader-text);
+  }
+
+  .biliscript-reading-ov-chapter-seek,
+  .biliscript-reading-ov-quote-seek {
+    display: flex;
+    gap: var(--bs-gap-related);
+    align-items: baseline;
+    justify-self: start;
+    min-height: 32px;
+    max-width: calc(100% + 2 * var(--biliscript-space-xs));
+    margin-inline: calc(-1 * var(--biliscript-space-xs));
+    padding: var(--biliscript-space-xs);
+    border: 0;
+    border-radius: var(--biliscript-radius-md);
+    corner-shape: var(--biliscript-corner-shape);
+    background: transparent;
+    font: inherit;
+    line-height: 1.5;
+    text-align: start;
+    cursor: pointer;
+    transition: background var(--biliscript-reader-duration-fast) ease-out;
+  }
+
+  .biliscript-reading-overview .biliscript-reading-time {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    align-self: auto;
+    padding: 0;
+    gap: 0.15em;
+    background: transparent;
+    color: var(--biliscript-reader-accent);
+    font-family: var(--biliscript-reader-font-sans);
+    line-height: 1.5;
+  }
+
+  .biliscript-reading-ov-chapter.is-active .biliscript-reading-ov-chapter-seek {
+    background: var(--biliscript-reader-accent-soft);
+  }
+
+  .biliscript-reading-overview :is(.biliscript-reading-ov-chapter-seek, .biliscript-reading-ov-quote-seek):is(:hover, :focus-visible, :active) {
+    background: var(--biliscript-reader-fill-hover);
   }
 
   .biliscript-reading-ov-chapter-title {
     font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-md);
     font-size-adjust: from-font;
-    font-weight: 500;
+    font-weight: 650;
     line-height: 1.5;
     color: var(--biliscript-reader-text);
     text-wrap: pretty;
     overflow-wrap: anywhere;
-    word-break: break-word;
+    user-select: text;
+    -webkit-user-select: text;
   }
 
   .biliscript-reading-ov-chapter-desc {
+    display: grid;
+    gap: var(--bs-gap-related);
+    min-width: 0;
     font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-base);
     font-size-adjust: from-font;
-    line-height: 1.7;
-    color: var(--biliscript-reader-muted);
+    line-height: 1.75;
+    color: var(--biliscript-reader-text);
     overflow-wrap: anywhere;
-    word-break: break-word;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .biliscript-reading-ov-chapter-desc :is(p, ul, ol, li) {
+    font: inherit;
+    color: inherit;
+    margin: 0;
+    padding: 0;
+    max-width: 65ch;
+  }
+
+  .biliscript-reading-ov-chapter-desc ul {
+    padding-inline-start: 1.3em;
+    list-style: disc;
+  }
+
+  .biliscript-reading-ov-chapter-desc li + li {
+    margin-top: var(--bs-gap-detail);
+  }
+
+  .biliscript-reading-ov-emphasis {
+    color: inherit;
+    font-weight: 650;
+    box-shadow: inset 0 -0.45em color-mix(in oklab, var(--biliscript-reader-accent) 18%, transparent);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  .biliscript-reading-ov-chapter-desc .biliscript-reading-ov-timeline li {
+    position: relative;
+    list-style: none;
+    padding-inline-start: var(--biliscript-space-2xl);
+    margin-top: 0;
+  }
+
+  .biliscript-reading-ov-timeline li::before {
+    content: "";
+    position: absolute;
+    box-sizing: border-box;
+    inset: 0.45em auto auto var(--biliscript-space-xs);
+    width: var(--biliscript-space-sm);
+    height: var(--biliscript-space-sm);
+    border: 2px solid var(--biliscript-reader-accent);
+    border-radius: var(--biliscript-radius-pill);
+  }
+
+  .biliscript-reading-ov-timeline li:not(:last-child) {
+    padding-bottom: var(--biliscript-space-md);
+  }
+
+  .biliscript-reading-ov-timeline li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    inset: calc(0.45em + var(--biliscript-space-md)) auto 0 var(--biliscript-space-sm);
+    border-left: 1px dashed color-mix(in oklab, var(--biliscript-reader-accent) 48%, transparent);
+  }
+
+  .biliscript-reading-ov-timeline time {
+    display: block;
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .biliscript-reading-ov-timeline strong {
+    display: block;
+    color: inherit;
+    font-weight: 650;
   }
 
   .biliscript-reading-ov-chapter-desc.is-missing {
@@ -3372,24 +3518,13 @@
 
   .biliscript-reading-ov-quote {
     position: relative;
-    overflow: hidden;
-    width: 100%;
-    display: block;
-    border: 0;
-    background: var(--biliscript-reader-surface-2);
-    border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape);
-    padding: var(--biliscript-space-md) var(--biliscript-space-md) var(--biliscript-space-sm);
-    text-align: left;
-    font-family: inherit;
-    color: inherit;
+    padding-inline-start: var(--biliscript-space-md);
+    border-inline-start: 2px solid var(--biliscript-reader-border);
     cursor: pointer;
-    transition: background 0.15s ease-out, transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
-  .biliscript-reading-ov-chapter:hover,
-  .biliscript-reading-ov-quote:hover {
-    background: var(--biliscript-reader-surface-3);
+  .biliscript-reading-ov-chapter .biliscript-reading-ov-quote {
+    margin-top: var(--bs-gap-detail);
   }
 
   :is(
@@ -3401,75 +3536,57 @@
     .biliscript-reading-explain-btn,
     .biliscript-reading-chat-intent-cancel,
     .biliscript-reading-ov-regen-btn,
-    .biliscript-reading-ov-chapter,
-    .biliscript-reading-ov-quote
+    .biliscript-reading-ov-chapter-seek,
+    .biliscript-reading-ov-quote-seek
   ):active:not(:disabled) {
     transform: scale(var(--biliscript-reader-press-scale));
     transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
   }
 
-  .biliscript-reading-ov-quote::after {
-    content: "\201D";
-    position: absolute;
-    top: 2px;
-    right: 6px;
-    font-family: Georgia, "Times New Roman", serif;
-    font-size: 32px;
-    line-height: 1;
-    color: var(--biliscript-reader-quote-mark, rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.09));
-    pointer-events: none;
-    user-select: none;
-    z-index: 0;
-  }
-
   .biliscript-reading-ov-quote-text {
-    position: relative;
-    z-index: 1;
     display: block;
     font-family: var(--biliscript-reader-font-serif);
-    font-variant-numeric: lining-nums;
     font-size: var(--biliscript-font-size-md);
     font-size-adjust: from-font;
     line-height: 1.7;
-    color: var(--biliscript-reader-text);
+    color: var(--biliscript-reader-muted);
     overflow-wrap: anywhere;
-    word-break: break-word;
     user-select: text;
     -webkit-user-select: text;
   }
 
   .biliscript-reading-ov-quote-text::before {
     content: "「";
+    color: var(--biliscript-reader-faint);
   }
 
   .biliscript-reading-ov-quote-text::after {
     content: "」";
+    color: var(--biliscript-reader-faint);
+  }
+
+  .biliscript-reading-ov-quote.is-verbatim .biliscript-reading-ov-quote-text::before {
+    content: "“";
+  }
+
+  .biliscript-reading-ov-quote.is-verbatim .biliscript-reading-ov-quote-text::after {
+    content: "”";
   }
 
   .biliscript-reading-ov-quote-foot {
-    position: relative;
-    z-index: 1;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
-    gap: var(--bs-gap-related);
-    margin-top: var(--bs-gap-detail);
-  }
-
-  .biliscript-reading-ov-quote-seek {
-    display: inline-flex;
-    align-items: center;
+    justify-content: space-between;
     gap: var(--bs-gap-related);
   }
 
-  .biliscript-reading-ov-quote-play {
-    display: inline-flex;
-    color: var(--biliscript-reader-accent);
-  }
-
-  .biliscript-reading-ov-quote-play svg {
-    width: 14px;
-    height: 14px;
+  @media (pointer: coarse) {
+    .biliscript-reading-overview :is(.biliscript-reading-ov-chapter-seek, .biliscript-reading-ov-quote-seek, .biliscript-reading-ov-quote-copy, .biliscript-reading-ov-quote-share) {
+      min-inline-size: 44px;
+      min-block-size: 44px;
+      align-items: center;
+    }
   }
 
   .biliscript-reading-ov-quote-actions {
@@ -3523,8 +3640,8 @@
   .biliscript-reading-note-badge:focus-visible,
   .biliscript-reading-explain-card-close:focus-visible,
   .biliscript-reading-chat-intent-cancel:focus-visible,
-  .biliscript-reading-ov-chapter:focus-visible,
-  .biliscript-reading-ov-quote:focus-visible,
+  .biliscript-reading-ov-chapter-seek:focus-visible,
+  .biliscript-reading-ov-quote-seek:focus-visible,
   .biliscript-reading-ov-quote-copy:focus-visible,
   .biliscript-reading-ov-quote-share:focus-visible {
     outline: 2px solid var(--biliscript-reader-accent);
@@ -4071,8 +4188,8 @@
     .biliscript-reading-follow-btn:active,
     .biliscript-reading-explain-card-close:active,
     .biliscript-reading-chat-intent-cancel:active,
-    .biliscript-reading-ov-chapter:active,
-    .biliscript-reading-ov-quote:active,
+    .biliscript-reading-ov-chapter-seek:active,
+    .biliscript-reading-ov-quote-seek:active,
     .biliscript-reading-ov-quote-copy:active,
     .biliscript-reading-ov-quote-share:active,
     .biliscript-reading-ov-regen-btn:active,
@@ -4083,6 +4200,8 @@
     }
 
     .biliscript-reading-icon-btn,
+    .biliscript-reading-ov-chapter-seek,
+    .biliscript-reading-ov-quote-seek,
     .biliscript-reading-ov-quote-copy,
     .biliscript-reading-ov-quote-share,
     .biliscript-reading-tabs > .biliscript-seg-indicator,
@@ -4228,7 +4347,7 @@
 }
 
 :is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) {
-  & :is(.biliscript-reading-icon-btn, .biliscript-reading-ov-quote-copy, .biliscript-reading-ov-quote-share, .biliscript-quote-share-close, .biliscript-asr-billing-warning-action, .biliscript-reading-explain-card-close, .biliscript-md-graphic-copy, .biliscript-md-graphic-expand, .biliscript-nw-btn, .biliscript-reading-ov-chapter, .biliscript-reading-ov-quote) {
+  & :is(.biliscript-reading-icon-btn, .biliscript-reading-ov-quote-copy, .biliscript-reading-ov-quote-share, .biliscript-quote-share-close, .biliscript-asr-billing-warning-action, .biliscript-reading-explain-card-close, .biliscript-md-graphic-copy, .biliscript-md-graphic-expand, .biliscript-nw-btn, .biliscript-reading-ov-chapter-seek, .biliscript-reading-ov-quote-seek) {
     transition: none;
   }
 

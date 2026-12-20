@@ -1,3 +1,5 @@
+import type { SubtitleBodyItem } from "../shared/video-dto.js";
+
 export interface AnalysisChapter {
   from: number;
   to: number;
@@ -12,26 +14,28 @@ export interface AnalysisQuote {
   verbatim?: true;
 }
 
-export function selectSourceQuote(
-  candidates: AnalysisQuote[],
-  lines: readonly { from: number; content: string }[]
-): AnalysisQuote[] {
-  for (const { from, content } of candidates) {
-    const quote = content.replace(/\s/g, "");
-    if (!quote || quote.length > 120) continue;
-    let firstLength = 0;
-    let source = "";
-    for (const line of lines) {
-      if (line.from < from) continue;
-      if (line.from - from > 30) break;
-      source += line.content.replace(/\s/g, "");
-      if (Math.floor(line.from) === from) firstLength = source.length;
-      if (!firstLength) break;
-      const offset = source.indexOf(quote);
-      if (offset >= 0 && offset < firstLength) return [{ from, content, verbatim: true }];
-    }
+type SourceLines = readonly Pick<SubtitleBodyItem, "from" | "content">[];
+
+export function isSourceQuote({ from, content }: AnalysisQuote, lines: SourceLines): boolean {
+  const quote = content.replace(/\s/g, "");
+  if (!quote || quote.length > 120) return false;
+  let firstLength = 0;
+  let source = "";
+  for (const line of lines) {
+    if (line.from < from) continue;
+    if (line.from - from > 30) break;
+    source += line.content.replace(/\s/g, "");
+    if (Math.floor(line.from) === from) firstLength = source.length;
+    if (!firstLength) break;
+    const offset = source.indexOf(quote);
+    if (offset >= 0 && offset < firstLength) return true;
   }
-  return [];
+  return false;
+}
+
+export function selectSourceQuote(candidates: AnalysisQuote[], lines: SourceLines): AnalysisQuote[] {
+  const selected = candidates.find(quote => isSourceQuote(quote, lines));
+  return selected ? [{ ...selected, verbatim: true }] : [];
 }
 
 interface AnalysisFailureRange {
@@ -60,7 +64,16 @@ const MAX_COMMUNITY_SUPPLEMENT_CHARS = 240;
 const MAX_OVERVIEW_SUMMARY_CHARS = 2000;
 const MAX_CHAPTER_SUMMARY_CHARS = 600;
 
-export function validateAnalysis(analysis: unknown, maxSeconds: unknown, minSeconds: unknown = 0): OverviewAnalysis {
+export function isIncompleteOverview(analysis: OverviewAnalysis): boolean {
+  return Boolean(analysis.failedRanges?.length || analysis.summaryFailed || analysis.chapters.some(chapter => chapter.missingSummary));
+}
+
+export function validateAnalysis(
+  analysis: unknown,
+  maxSeconds: unknown,
+  minSeconds: unknown = 0,
+  inlineSources?: SourceLines
+): OverviewAnalysis {
   const max = Number(maxSeconds);
   const safeMax = Number.isFinite(max) && max > 0 ? max : Number.MAX_SAFE_INTEGER;
   const min = Number(minSeconds);
@@ -100,14 +113,20 @@ export function validateAnalysis(analysis: unknown, maxSeconds: unknown, minSeco
       };
     });
 
+  let hasExcerpt = false;
   const quotes = (Array.isArray(source.keyQuotes) ? source.keyQuotes : [])
     .slice(0, MAX_ANALYSIS_QUOTES)
     .map((raw) => {
-      const item = raw as { quote?: unknown; timestampSeconds?: unknown };
+      const item = raw as { quote?: unknown; timestampSeconds?: unknown; inline?: unknown };
       const from = safeSeconds(item?.timestampSeconds);
       const content = safeString(item?.quote, 3000);
       if (from === null || !content) return null;
-      return { from, content };
+      const quote: AnalysisQuote = { from, content };
+      if (!hasExcerpt && inlineSources && item.inline === true && isSourceQuote(quote, inlineSources)) {
+        quote.verbatim = true;
+        hasExcerpt = true;
+      }
+      return quote;
     })
     .filter((item): item is AnalysisQuote => item !== null)
     .sort((a, b) => a.from - b.from);

@@ -126,12 +126,13 @@ interface ActiveItemCache {
 export function syncReadingOverviewActiveChapter(
   currentTime: unknown = getSidePanelBridgeRuntime()?.getPlaybackState().currentTime ??
     state.reader.readingVideoEl?.currentTime ??
-    0
+    0,
+  chaptersChanged = false
 ): void {
   const seconds = Number(currentTime);
   const time = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
   const cached = lastActiveItems.overviewChapter;
-  if (cached.node?.isConnected && time >= cached.minTime && time < cached.maxTime) {
+  if (!chaptersChanged && cached.node?.isConnected && time >= cached.minTime && time < cached.maxTime) {
     return;
   }
 
