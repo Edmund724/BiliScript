@@ -293,12 +293,13 @@ internal fun VoiceSearchSettingsPanel(
                         onEditProvider = { id -> onEditProvider(ProviderFamily.ASR, id) },
                         onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.ASR, presetId) },
                         onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.ASR, item) },
-                        emptyHint = "添加语音识别平台后，可手动转写没有字幕的视频。"
+                        emptyHint = "添加语音识别平台后，可转写无字幕视频。"
                     )
 
                     SettingsGroupCard(title = "转写策略") {
                         SettingsPickerRow(
                             title = "默认语音转写平台",
+                            subtitle = "无字幕时，提问、请求总结、分享或复制字幕会自动上传音频到所选平台，可能产生费用。",
                             options = asrProviderOptions,
                             selected = settings.activeAsrProviderId,
                             valueBelowTitle = asrProviderOptions.firstOrNull { it.value == settings.activeAsrProviderId }

@@ -145,6 +145,7 @@ internal data class VideoClip(
     val noSubtitleReason: String? = null,
     val subtitleTracks: List<SubtitleTrack> = emptyList(),
     val subtitleBody: List<SubtitleCue> = emptyList(),
+    val chapters: List<OverviewChapter> = emptyList(),
     val rawClipJson: JSONObject = JSONObject()
 ) {
     companion object {
@@ -177,6 +178,7 @@ internal data class VideoClip(
                 noSubtitleReason = json.optNullableString("noSubtitleReason"),
                 subtitleTracks = SubtitleTrack.listFromJsonArray(tracksArray),
                 subtitleBody = SubtitleCue.listFromJsonArray(json.optJSONArray("subtitleBody")),
+                chapters = OverviewChapter.listFromJsonArray(json.optJSONArray("chapters")),
                 rawClipJson = json
             )
         }
@@ -268,6 +270,13 @@ internal data class OverviewChapter(
     val toSec: Double? = null
 ) {
     companion object {
+        fun listFromJsonArray(array: JSONArray?) = buildList {
+            if (array == null) return@buildList
+            for (index in 0 until array.length()) {
+                array.optJSONObject(index)?.let { add(fromJson(it)) }
+            }
+        }
+
         fun fromJson(json: JSONObject): OverviewChapter = OverviewChapter(
             title = json.optStringOrDefault("title", ""),
             timeSec = json.optDoubleOrNull("from")
@@ -306,14 +315,7 @@ internal data class OverviewAnalysisModel(
 ) {
     companion object {
         fun fromJson(json: JSONObject): OverviewAnalysisModel {
-            val chaptersArray = json.optJSONArray("chapters")
-            val chapters = buildList {
-                if (chaptersArray != null) {
-                    for (index in 0 until chaptersArray.length()) {
-                        chaptersArray.optJSONObject(index)?.let { add(OverviewChapter.fromJson(it)) }
-                    }
-                }
-            }
+            val chapters = OverviewChapter.listFromJsonArray(json.optJSONArray("chapters"))
             val quotesArray = json.optJSONArray("quotes") ?: json.optJSONArray("keyQuotes")
             val quotes = buildList {
                 if (quotesArray != null) {

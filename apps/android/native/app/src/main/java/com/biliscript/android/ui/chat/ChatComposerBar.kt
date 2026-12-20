@@ -121,6 +121,8 @@ internal data class ChatComposerDraft(
     val overrideProviderId: String? = null,
     val overrideModel: String? = null
 ) {
+    fun cleared() = copy(text = "", quote = null, images = emptyList(), attachments = emptyList())
+
     val hasPayload: Boolean
         get() = text.isNotBlank() ||
             quote != null ||

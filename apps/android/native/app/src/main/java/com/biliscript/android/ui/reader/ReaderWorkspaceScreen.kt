@@ -89,6 +89,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withResumed
+import com.biliscript.android.ui.share.SummaryDelivery
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.biliscript.android.ui.chat.ChatDrafts
 import com.biliscript.android.VideoOpening
@@ -331,7 +333,43 @@ internal fun ReaderWorkspaceScreen(
 
     val settings = uiState.settings
     val asrEligible = matchedSnapshot?.asrEligible == true
-    val asrSetup = if (asrEligible) rememberAsrSetup(store, settings.activeAsrProviderId) else null
+    val loaded by store.settingsLoaded.collectAsState()
+    val asrSetup = when {
+        !asrEligible -> null
+        !loaded -> AsrSetup.CHECKING
+        else -> rememberAsrSetup(store, settings.activeAsrProviderId)
+    }
+    val pending = uiState.pendingTranscription
+    val delivery = pending?.action as? AfterTranscription.Delivery
+    if (pending != null && delivery != null && matchedSnapshot != null) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val preference by store.videoOpening.collectAsState()
+        val dismiss = { activeController.dismissDelivery(pending) }
+        val subtitles = uiState.effectiveSubtitles
+        if (preference != delivery.opening) {
+            LaunchedEffect(pending) { dismiss() }
+        } else if (subtitles.isNotEmpty()) {
+            key(pending) {
+                SummaryDelivery(
+                    clip = matchedSnapshot.clip.copy(subtitleBody = subtitles),
+                    opening = delivery.opening,
+                    isCurrent = {
+                        activeController.state.value.pendingTranscription === pending &&
+                            store.videoOpening.value == delivery.opening
+                    },
+                    onCancel = dismiss,
+                    onDelivered = {
+                        dismiss()
+                        if (shareFocusChatMode) onExitVideo()
+                    }
+                )
+            }
+        } else {
+            LaunchedEffect(pending, asrSetup, lifecycle) {
+                lifecycle.withResumed { activeController.prepareDelivery(pending, asrSetup) }
+            }
+        }
+    }
     val openAsrSettings = { section: SettingsSection -> onOpenSettings(section.wireKey) }
     val openConversationHistory: () -> Unit = {
         activeController.refreshConversations()
@@ -407,6 +445,8 @@ internal fun ReaderWorkspaceScreen(
                     overview = {
                         OverviewPanel(
                             overview = uiState.effectiveOverview,
+                            sourceChapters = matchedSnapshot?.clip?.chapters.orEmpty(),
+                            waitingForChat = uiState.waitingForChat,
                             activeOverviewTask = uiState.activeOverviewTask,
                             overviewStream = activeController.overviewStream,
                             errorMessage = uiState.overviewError,
@@ -447,6 +487,7 @@ internal fun ReaderWorkspaceScreen(
                         ?.takeIf { it.rawClipJson.optBoolean("timestampsReliable", false) }
                         ?.durationSec?.takeIf { it > 0 },
                     activeChatTask = uiState.activeChatTask,
+                    transcription = uiState.activeAsrTask?.takeIf { uiState.waitingForChat }?.copy(progress = uiState.asrProgress),
                     chatStream = activeController.chatStream,
                     draft = uiState.currentChatDraft,
                     onDraftChange = activeController::updateChatDraft,

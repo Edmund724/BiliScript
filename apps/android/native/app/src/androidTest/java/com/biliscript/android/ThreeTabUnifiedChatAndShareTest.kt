@@ -851,6 +851,61 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     @Test
+    fun missingCaptionsTranscribeOnceAndResumeTheOriginalShareWithoutAnAiAccount() {
+        val server = AsrServer()
+        withIsolatedStore(server.client) { store, host ->
+            runBlocking {
+                host.configureAsr()
+                store.refreshSettings().getOrThrow()
+            }
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            val outgoing = interceptChooser {
+                composeRule.onNodeWithTag("home_video_input").performTextInput("BV1mAam6tEL8")
+                composeRule.onNodeWithTag("home_open_button").performClick()
+            }
+            val text = requireNotNull(outgoing.getStringExtra(Intent.EXTRA_TEXT))
+            assertTrue(text.contains("语音片段1"))
+            assertTrue(text.contains("长音轨"))
+            assertEquals(1, server.playRequests.get())
+            assertEquals(1, server.uploads.size)
+        }
+    }
+
+    @Test
+    fun copyModeResumesAfterTranscriptionWithoutSendingTheTextToAnAiProvider() {
+        val server = AsrServer()
+        val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+        withIsolatedStore(server.client) { store, host ->
+            runBlocking {
+                host.configureAsr()
+                store.refreshSettings().getOrThrow()
+                store.setVideoOpening(VideoOpening(VideoOpenMode.COPY))
+            }
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            try {
+                clipboard.setPrimaryClip(ClipData.newPlainText("初始内容", "等待转写"))
+                composeRule.onNodeWithTag("home_video_input").performTextInput("BV1mAam6tEL8")
+                composeRule.onNodeWithTag("home_open_button").performClick()
+                composeRule.waitUntil(20_000) {
+                    clipboard.primaryClip?.getItemAt(0)?.text?.contains("语音片段1") == true
+                }
+                assertTrue(clipboard.primaryClip!!.getItemAt(0).text.contains("请根据以上视频字幕"))
+                assertEquals(1, server.uploads.size)
+            } finally {
+                clipboard.clearPrimaryClip()
+            }
+        }
+    }
+
+    @Test
     fun missingCaptionsFallBackToCurrentPartWithoutReusingPreviousVideo() {
         val server = PublicVideoServer()
         withIsolatedStore(server.client) { store, _ ->

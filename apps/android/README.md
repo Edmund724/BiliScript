@@ -62,9 +62,11 @@ Android 17 复用同一份系统镜像，`medium_phone_37` 用于需要测试账
 
 在「设置 → 视频总结 → 视频打开方式」选择「转发到 AI App」「复制字幕和提示词」或「应用内打开」。默认转发并每次询问目标应用。升级时，已配置可用 AI 服务的用户沿用应用内打开。更改打开方式不影响已保存的服务和对话。长按视频列表项可临时在应用内打开，字幕页的「字幕选项」也提供复制和分享。
 
-转发和复制使用当前分 P 的原文字幕，包含时间戳、视频标题、UP 主、链接和末尾的摘要提示词。无需 API Key，也不会自动转写或调用应用内总结。超长内容可确认后改为分享完整 TXT 文件。目标应用是否接受文本、如何呈现输入框由该应用决定。若无法预填，可选择「复制并打开」后手动粘贴。摘要留在目标应用中。
+转发和复制使用当前分 P 的原文字幕，包含时间戳、视频标题、UP 主、链接和末尾的摘要提示词。已有字幕时无需 API Key。确认无字幕且已配置可用的转写平台时，转写后继续复制或分享，不调用应用内总结。超长内容可确认后改为分享完整 TXT 文件。目标应用是否接受文本、如何呈现输入框由该应用决定。若无法预填，可选择「复制并打开」后手动粘贴。摘要留在目标应用中。
 
 选择固定目标后，来自其他应用的视频分享和划词也可直接触发转发。选择时请核对应用图标和名称。要逐次确认接收方，请将目标应用改回「每次询问」。
+
+在应用内打开时，「对话」页可直接浏览原生分段或简介时间轴。自动总结只在已有字幕时启动。视频提问和手动请求总结需要字幕，确认无字幕时按需转写。转写会将当前分 P 的音频上传到所选平台，可能产生费用。未配置平台时可从字幕页进入设置。
 
 ### 快捷伴读
 
@@ -137,7 +139,7 @@ pnpm --dir apps/android test:instrument -- --install --classes 'ReaderHostTest#p
 
 短链解析只跟随 `b23.tv` 和 `bili2233.cn` 之间的 HTTPS 跳转。收到官方视频地址后，核心直接读取公开元信息接口，无需下载网页。普通 HTTP 请求仍按网络端口规则处理重定向。
 
-普通投稿未登录且播放器未返回可用字幕时，核心使用当前分 P 的 `aid` 和 `cid` 向 `/x/v2/dm/view` 补查一次。补查和对应的字幕正文请求不带 Cookie，保留播放器章节。补查明确返回空字幕列表时，可以登录后重新获取字幕，也可以手动转写。补查失败时可以重试，响应缺少字幕列表时只提示登录。充电受限、试看、番剧和课堂内容跳过补查。
+普通投稿未登录且播放器未返回可用字幕时，核心使用当前分 P 的 `aid` 和 `cid` 向 `/x/v2/dm/view` 补查一次。补查和对应的字幕正文请求不带 Cookie，保留播放器章节。补查明确返回空字幕列表时，可以登录后重新获取字幕，也可以按需转写。补查失败时可以重试，响应缺少字幕列表时只提示登录。充电受限、试看、番剧和课堂内容跳过补查。
 
 ### 前台服务与通知
 
@@ -176,6 +178,6 @@ try {
 - `state` 保存当前视频快照，`events` 分发事件。`subscribe` 先提供匹配的已有快照，再按 `clipKey` 接收更新。`ReaderEvent.json` 对齐[核心任务与事件契约](src/core-worker/host-contracts.ts)。
 - `dispatch("loadSubtitles", args)` 接收 JSON 数组 `[clipKey, trackId?]`，返回序列化的 `ReaderSubtitles`。轨道下载地址留在 worker 内。原生模块通过 `register` 注册命令，通过 `publish` 发布增量事件。只有 `open` 可以设置当前视频快照。
 - `snapshot.clip.subtitleFetchState` 为 `ready` 时可读取 `subtitleBody`。空轨为 `empty`，需要登录时 `noSubtitleReason` 为 `bili-login-required`。请求失败为 `error`，保留已有元信息和可解析的简介章节。
-- `snapshot.asrEligible` 表示可手动转写，匿名补查明确返回空列表时可与 `bili-login-required` 同时出现。未配置平台或缺少密钥时，字幕页提供设置入口。用户手动启动后，调用 `dispatch("startTask", args)` 获取音轨并转写，拒绝试看音轨。参数形如 `[{"kind":"asr","clipKey":"…","requestId":"…","providerId":"…","language":"zh"}]`。`providerId` 和 `language` 可省略，默认读取当前配置。
+- `snapshot.asrEligible` 表示允许转写，匿名补查明确返回空列表时可与 `bili-login-required` 同时出现。未配置平台或缺少密钥时，字幕页提供设置入口。手动转写或按需转写均调用 `dispatch("startTask", args)` 获取音轨并转写，拒绝试看音轨。参数形如 `[{"kind":"asr","clipKey":"…","requestId":"…","providerId":"…","language":"zh"}]`。`providerId` 和 `language` 可省略，默认读取当前配置。
 - `snapshot.activeTasks` 列出进行中的任务。`progress` 事件的 `preview.islands` 提供已转写的字幕片段。`asr-ready` 表示成稿已保存，可调用 `loadSubtitles(clipKey, "asr")` 重读。调用 `dispatch("cancelTask", args)` 时传入 `[{"clipKey":"…","requestId":"…"}]`，两个标识都匹配才能取消。取消和失败分别发送 `cancelled` 和 `failed`。
 - 同一阅读页重试语音转写时，仅清除上一次转写错误。其他任务当前显示的错误会保留，即使提示文字相同。旧请求迟到的失败事件按 `requestId` 过滤。

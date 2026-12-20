@@ -1,6 +1,7 @@
 package com.biliscript.android.ui.reader
 
 import androidx.compose.runtime.Immutable
+import com.biliscript.android.VideoOpening
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.ChatConversationRecord
@@ -23,6 +24,7 @@ import com.biliscript.android.ui.chat.ChatModelChoice
 import com.biliscript.android.ui.chat.GenerationStream
 import com.biliscript.android.ui.chat.ChatSessionEngine
 import com.biliscript.android.ui.chat.ChatTarget
+import com.biliscript.android.ui.chat.ChatTurn
 import com.biliscript.android.ui.chat.resolveModelChoices
 import com.biliscript.android.ui.navigation.ReaderRoute
 import kotlinx.coroutines.CancellationException
@@ -47,10 +49,16 @@ import java.util.UUID
 private fun ReaderSessionState.matchesChat(task: ActiveTaskItem): Boolean =
     task.kind == "chat" && !isNewConversation && (task.conversationId.isNullOrBlank() || task.conversationId == conversationId)
 
-private data class PendingOverviewRequest(
+internal sealed interface AfterTranscription {
+    data class Overview(val forceRefresh: Boolean, val costConfirmed: Boolean) : AfterTranscription
+    data class Question(val turn: ChatTurn) : AfterTranscription
+    data class Delivery(val opening: VideoOpening) : AfterTranscription
+}
+
+internal data class PendingTranscription(
     val clipKey: String,
-    val forceRefresh: Boolean,
-    val costConfirmed: Boolean
+    val action: AfterTranscription,
+    val requestId: String? = null
 )
 
 @Immutable
@@ -77,7 +85,7 @@ internal data class ReaderWorkspaceUiState(
     val translationError: String? = null,
     val overviewError: String? = null,
     val overviewCostGuardMessage: String? = null,
-    val chainingAsrForOverview: Boolean = false,
+    val pendingTranscription: PendingTranscription? = null,
     val aiProviderConfigured: Boolean = true,
     val aiModelChoices: List<ChatModelChoice> = emptyList(),
     val openAtOverview: Boolean = false,
@@ -92,6 +100,9 @@ internal data class ReaderWorkspaceUiState(
     val highlights: List<HighlightItem> = emptyList(),
     val activeConversationJson: String = ""
 ) {
+    val chainingAsrForOverview get() = pendingTranscription?.action is AfterTranscription.Overview
+    val waitingForChat get() = pendingTranscription?.action is AfterTranscription.Question
+
     val activeAsrTask: ActiveTaskItem?
         get() = activeTasks.firstOrNull { it.kind == "asr" }
 
@@ -107,8 +118,7 @@ internal data class ReaderWorkspaceUiState(
 
 /**
  * Headless state machine owning reader workspace orchestration across MainActivity and ShareActivity.
- * Keeps clip subscription, stale requestId filtering, subtitle translation, ASR->Overview
- * chaining and chat drafts/streaming out of Compose lifecycles.
+ * Keeps pending transcription actions and chat drafts independent of the visible reader tab.
  */
 internal class ReaderWorkspaceController(
     private val store: ReaderStore,
@@ -161,7 +171,7 @@ internal class ReaderWorkspaceController(
     private var overviewCostGuardMessage: String? = null
     private var latestOverviewRequestId: String? = null
     private var latestOverviewForceRefresh: Boolean = false
-    private var pendingOverviewAfterAsr: PendingOverviewRequest? = null
+    private var pendingTranscription by drafts::pendingTranscription
 
     private var aiProviderConfigured: Boolean? = null
     private var aiModelChoices: List<ChatModelChoice> = emptyList()
@@ -180,6 +190,7 @@ internal class ReaderWorkspaceController(
             lastConversationLoadKey = Triple(key, id, false)
             activeTasks = activeTasks.filterNot { it.kind == "chat" } + task
         },
+        deferTurn = ::deferVideoQuestion,
         onStartFailed = { id -> activeTasks = activeTasks.filterNot { it.requestId == id } },
         publish = ::publishState,
         prepareContext = { key ->
@@ -210,6 +221,8 @@ internal class ReaderWorkspaceController(
     val state: StateFlow<ReaderWorkspaceUiState> = _state.asStateFlow()
 
     init {
+        val restored = pendingTranscription
+        if (restored != null && restored.clipKey != session.clipKey) pendingTranscription = null
         if (!settingsLoaded) {
             scope.launch {
                 store.refreshSettings()
@@ -348,6 +361,7 @@ internal class ReaderWorkspaceController(
 
     fun selectVideoPage(page: VideoPageItem) {
         if (page.input.isBlank()) return
+        pendingTranscription = null
         openVideoJob?.cancel()
         openVideoJob = scope.launch {
             loadingVideo = true
@@ -430,17 +444,49 @@ internal class ReaderWorkspaceController(
         }
     }
 
-    fun startAsr() {
+    private fun deferVideoQuestion(turn: ChatTurn): Boolean {
+        val current = currentMatchedSnapshot() ?: return true
+        if (effectiveSubtitles(current).isNotEmpty()) return false
+        val provider = turn.draft.overrideProviderId ?: settings.defaultModel
+        chat.error = when {
+            !current.asrEligible -> "未获取到视频字幕，暂时无法提问。请在「字幕」页检查原因并重试。"
+            store.aiProviders.value.none { it.id == provider && it.chatAvailable } ->
+                "请先设置可用的 AI 模型，再发送问题。"
+            settings.activeAsrProviderId.isBlank() -> "视频没有可用字幕，请先设置语音转写。"
+            else -> null
+        }
+        if (chat.error == null) {
+            requestTranscription(AfterTranscription.Question(turn))
+        } else {
+            publishState()
+        }
+        return true
+    }
+
+    fun startAsr() = requestTranscription(null)
+
+    private fun requestTranscription(action: AfterTranscription?) {
         val current = currentMatchedSnapshot() ?: return
-        if (!current.asrEligible) return
-        if (activeTasks.any { it.kind == "asr" }) return
+        if (!current.asrEligible || effectiveSubtitles(current).isNotEmpty()) return
+        val pending = pendingTranscription
+        if (pending != null && (pending.requestId != null || pending.action != action)) return
+        val running = activeTasks.firstOrNull { it.kind == "asr" }
+        val requestId = running?.requestId ?: "asr-${UUID.randomUUID()}"
+        if (action != null) {
+            pendingTranscription = PendingTranscription(current.clipKey, action, requestId)
+            // 提问只请求一次回答，转写完成时不再附带触发自动总结。
+            if (action !is AfterTranscription.Delivery) drafts.attemptedOverviews.add(current.clipKey)
+        }
+        if (running != null) {
+            latestAsrRequestId = requestId
+            return publishState()
+        }
         onRequestNotificationPermission()
         // Retrying or starting ASR clears only the previous ASR error without disturbing other panels.
         asrError = null
         asrPreview = null
         asrFraction = null
         asrProgress = "正在启动语音转写..."
-        val requestId = "asr-${UUID.randomUUID()}"
         latestAsrRequestId = requestId
         val task = ActiveTaskItem(requestId = requestId, kind = "asr", progress = asrProgress)
         activeTasks = activeTasks.filterNot { it.kind == "asr" } + task
@@ -460,18 +506,71 @@ internal class ReaderWorkspaceController(
                     asrPreview = null
                     asrError = error.message?.takeIf { it.isNotBlank() }
                         ?: "无法启动语音转写，请在设置中检查语音识别平台配置。"
-                    if (pendingOverviewAfterAsr?.clipKey == current.clipKey) {
-                        pendingOverviewAfterAsr = null
-                        overviewError = asrError
-                    }
+                    finishTranscription(requestId, asrError)
                     publishState()
                 }
             }
         }
     }
 
+    private fun finishTranscription(requestId: String, error: String?) {
+        val pending = pendingTranscription?.takeIf { it.requestId == requestId } ?: return
+        pendingTranscription = null
+        when (pending.action) {
+            is AfterTranscription.Question -> chat.error = error
+            is AfterTranscription.Overview -> overviewError = error
+            is AfterTranscription.Delivery -> Unit
+        }
+    }
+
+    fun prepareDelivery(pending: PendingTranscription, setup: AsrSetup?) {
+        if (pending !== pendingTranscription || pending.requestId != null || setup == AsrSetup.CHECKING) return
+        val current = currentMatchedSnapshot() ?: return
+        if (current.clipKey != pending.clipKey || effectiveSubtitles(current).isNotEmpty()) return
+        if (current.asrEligible && setup == null) requestTranscription(pending.action)
+        else dismissDelivery(pending)
+    }
+
+    fun dismissDelivery(pending: PendingTranscription) {
+        if (pendingTranscription !== pending) return
+        pendingTranscription = null
+        publishState()
+    }
+
+    private fun resumeAfterTranscription(current: ReaderSnapshotModel) {
+        val pending = pendingTranscription ?: return
+        if (current.clipKey != pending.clipKey) {
+            pendingTranscription = null
+            return
+        }
+        if (current.clip.subtitleBody.isEmpty()) return
+        when (val action = pending.action) {
+            is AfterTranscription.Overview -> {
+                pendingTranscription = null
+                startOverviewTask(action.forceRefresh, action.costConfirmed, requestPermission = false)
+            }
+            is AfterTranscription.Question -> {
+                val turn = action.turn
+                if (session.conversationId != turn.target.conversationId) {
+                    pendingTranscription = null
+                    return
+                }
+                if (!chat.isLoaded(session.conversationId)) return
+                pendingTranscription = null
+                chat.submitReady(turn) {
+                    if (currentChatDraft() == turn.draft) drafts.chatByClip[current.clipKey] = it
+                }
+            }
+            is AfterTranscription.Delivery -> Unit
+        }
+    }
+
     fun cancelTask(requestId: String) {
         val clipKey = currentMatchedSnapshot()?.clipKey ?: return
+        if (pendingTranscription?.requestId == requestId) {
+            finishTranscription(requestId, null)
+            publishState()
+        }
         scope.launch {
             store.cancelTask(clipKey, requestId)
         }
@@ -492,18 +591,12 @@ internal class ReaderWorkspaceController(
             publishState()
             return
         }
-        if (effectiveSubtitles(current).isEmpty() && current.asrEligible) {
+        if (pendingTranscription != null) return
+        if (effectiveSubtitles(current).isEmpty()) {
+            if (!current.asrEligible) return
             overviewError = null
             overviewCostGuardMessage = null
-            pendingOverviewAfterAsr = PendingOverviewRequest(
-                clipKey = current.clipKey,
-                forceRefresh = forceRefresh,
-                costConfirmed = costConfirmed
-            )
-            publishState()
-            if (activeTasks.none { it.kind == "asr" }) {
-                startAsr()
-            }
+            requestTranscription(AfterTranscription.Overview(forceRefresh, costConfirmed))
             return
         }
         startOverviewTask(forceRefresh = forceRefresh, costConfirmed = costConfirmed)
@@ -522,9 +615,7 @@ internal class ReaderWorkspaceController(
     }
 
     fun cancelAsrChainForOverview() {
-        pendingOverviewAfterAsr = null
-        publishState()
-        activeTasks.firstOrNull { it.kind == "asr" }?.let { cancelTask(it.requestId) }
+        pendingTranscription?.requestId?.let(::cancelTask)
     }
 
     fun selectThinkingLevel(level: String) = chat.selectThinkingLevel(level)
@@ -536,7 +627,7 @@ internal class ReaderWorkspaceController(
 
     private fun chatTarget(): ChatTarget? {
         val snapshot = currentMatchedSnapshot() ?: return null
-        if (!chat.isLoaded(session.conversationId) || chat.requestId != null) return null
+        if (!chat.isLoaded(session.conversationId) || chat.requestId != null || pendingTranscription != null) return null
         return ChatTarget(snapshot.clipKey, session.conversationId, snapshot.clip, effectiveOverview(snapshot)?.rawJson)
     }
 
@@ -591,6 +682,7 @@ internal class ReaderWorkspaceController(
     }
 
     private fun resetConversation() {
+        if (pendingTranscription?.action is AfterTranscription.Question) pendingTranscription = null
         conversationLoadJob?.cancel()
         chat.reset()
         activeConversationJson = ""
@@ -849,6 +941,7 @@ internal class ReaderWorkspaceController(
                 publishState()
             } else {
                 reloadConversation(current.clipKey, targetConvId)
+                if (pendingTranscription?.action is AfterTranscription.Question) evaluateAutoPolicies()
                 publishState()
             }
             val listResult = store.listConversations(current.clipKey)
@@ -946,9 +1039,6 @@ internal class ReaderWorkspaceController(
                 asrPreview = null
                 asrError = null
                 activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "asr" }
-                val pendingOverview = pendingOverviewAfterAsr?.takeIf { it.clipKey == clipKey }
-                pendingOverviewAfterAsr = null
-                publishState()
                 subtitleLoadJob?.cancel()
                 subtitleLoadJob = scope.launch {
                     val result = store.loadSubtitles(clipKey, event.trackId ?: "asr")
@@ -957,16 +1047,8 @@ internal class ReaderWorkspaceController(
                         applySubtitleTrack(raw, fallbackBody = loadedSubtitles)
                         publishState()
                     }
-                    if (pendingOverview != null && store.snapshot.value?.clipKey == clipKey) {
-                        startOverviewTask(
-                            forceRefresh = pendingOverview.forceRefresh,
-                            costConfirmed = pendingOverview.costConfirmed,
-                            requestPermission = false
-                        )
-                    } else {
-                        evaluateAutoPolicies()
-                        publishState()
-                    }
+                    evaluateAutoPolicies()
+                    publishState()
                 }
                 return
             }
@@ -1045,9 +1127,7 @@ internal class ReaderWorkspaceController(
                     asrFraction = null
                     asrPreview = null
                     if (failure != null) asrError = failure.error
-                    if (pendingOverviewAfterAsr?.clipKey != clipKey) return
-                    pendingOverviewAfterAsr = null
-                    if (failure != null) overviewError = "语音转写失败，无法生成视频总结：${failure.error}"
+                    finishTranscription(requestId, failure?.error)
                 }
 
                 when {
@@ -1170,6 +1250,10 @@ internal class ReaderWorkspaceController(
         val current = currentMatchedSnapshot() ?: return
         if (!settingsLoaded || store.snapshot.value?.clipKey != current.clipKey) return
 
+        if (pendingTranscription != null) {
+            resumeAfterTranscription(current)
+            return
+        }
         val subtitles = effectiveSubtitles(current)
         val overview = effectiveOverview(current)
 
@@ -1178,7 +1262,6 @@ internal class ReaderWorkspaceController(
             aiProviderConfigured == true &&
             overview == null &&
             activeTasks.none { it.kind == "overview" || it.kind == "asr" } &&
-            pendingOverviewAfterAsr == null &&
             overviewError.isNullOrBlank() &&
             overviewCostGuardMessage.isNullOrBlank() &&
             subtitles.isNotEmpty() &&
@@ -1219,7 +1302,7 @@ internal class ReaderWorkspaceController(
         overviewCostGuardMessage = null
         latestOverviewRequestId = null
         latestOverviewForceRefresh = false
-        pendingOverviewAfterAsr = null
+        if (pendingTranscription?.clipKey == session.clipKey) pendingTranscription = null
 
         chat.reset()
         conversations = emptyList()
@@ -1259,6 +1342,8 @@ internal class ReaderWorkspaceController(
     private fun buildUiState(): ReaderWorkspaceUiState {
         val matched = currentMatchedSnapshot()
         val draft = currentChatDraft()
+        val pending = pendingTranscription?.takeIf { it.clipKey == matched?.clipKey }
+        val turn = (pending?.action as? AfterTranscription.Question)?.turn
         val subtitles = effectiveSubtitles(matched)
         val secondary = effectiveSecondary(matched)
         return ReaderWorkspaceUiState(
@@ -1286,19 +1371,19 @@ internal class ReaderWorkspaceController(
             translationError = translationError,
             overviewError = overviewError,
             overviewCostGuardMessage = overviewCostGuardMessage,
-            chainingAsrForOverview = pendingOverviewAfterAsr?.clipKey == matched?.clipKey && matched != null,
+            pendingTranscription = pending,
             aiProviderConfigured = aiProviderConfigured ?: true,
             aiModelChoices = aiModelChoices,
             openAtOverview = openAtOverview,
-            conversationReady = chat.isLoaded(session.conversationId),
-            chatMessages = chat.messages,
+            conversationReady = chat.isLoaded(session.conversationId) && (pending == null || turn != null),
+            chatMessages = turn?.messages ?: chat.messages,
             danmakuDigest = chat.conversation
                 ?.takeIf { it.contextKey == matched?.clipKey && it.id == session.conversationId }
                 ?.rawExtraJson?.optJSONObject("danmakuDigest")
                 ?: matched?.clip?.rawClipJson?.optJSONObject("danmakuDigest"),
             conversations = conversations,
             conversationsLoading = conversationsLoading,
-            currentChatDraft = draft,
+            currentChatDraft = if (turn?.clearDraft == true && draft == turn.draft) draft.cleared() else draft,
             chatError = chat.errorFor(draft),
             chatCostGuardMessage = chat.costGuard,
             highlights = highlights,

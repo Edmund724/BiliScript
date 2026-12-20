@@ -75,6 +75,7 @@ class ReaderWorkspaceControllerTest {
                 }
             }
             assertEquals("公开字幕", loaded.effectiveSubtitles.first().content)
+            assertEquals(listOf("开场", "讲解", "结尾"), loaded.matchedSnapshot!!.clip.chapters.map { it.title })
 
             controller.updateChatDraft(ChatComposerDraft(text = "追问要点"))
             controller.selectTab(READER_TAB_CHAT)
@@ -206,6 +207,107 @@ class ReaderWorkspaceControllerTest {
         } finally {
             controller.close()
             parentScope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
+    fun videoQuestionWaitsForFinalCaptionsAndKeepsItsDraftOnFailure(): Unit = runBlocking {
+        val server = AsrServer().apply { denyUpload = true }
+        val questions = mutableListOf<String>()
+        val client = server.client.newBuilder().apply {
+            interceptors().add(0) { chain ->
+                val request = chain.request()
+                if (request.url.host != "service.test") return@add chain.proceed(request)
+                val buffer = okio.Buffer()
+                request.body!!.writeTo(buffer)
+                questions.add(buffer.readUtf8())
+                request.reply(200, (sse("根据原文回答") + CHAT_DONE).toByteArray(), "Content-Type", "text/event-stream")
+            }
+        }.build()
+        val database = "question-asr-${UUID.randomUUID()}.db"
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        try {
+            host.configureAi()
+            host.configureAsr()
+            store.refreshSettings().getOrThrow()
+            val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
+            withTimeout(15_000) { reader.state.first { it.matchedSnapshot?.asrEligible == true && it.aiProviderConfigured } }
+            assertEquals(0, server.playRequests.get())
+            val draft = ChatComposerDraft(text = "视频讲了什么？")
+            reader.updateChatDraft(draft)
+            reader.sendChatMessage()
+            val failed = withTimeout(20_000) { reader.state.first { it.chatError != null } }
+            assertEquals(draft, failed.currentChatDraft)
+            assertTrue(failed.chatMessages.isEmpty())
+            assertTrue(questions.isEmpty())
+            server.denyUpload = false
+            reader.sendChatMessage()
+            reader.sendChatMessage()
+            assertEquals(draft.text, reader.state.value.chatMessages.single().content)
+            val next = ChatComposerDraft(text = "我还想问第二个问题")
+            reader.updateChatDraft(next)
+            val answered = withTimeout(20_000) {
+                reader.state.first { it.chatMessages.lastOrNull()?.role == "assistant" }
+            }
+            assertTrue(questions.single().contains("语音片段1"))
+            assertTrue(questions.single().contains(draft.text))
+            assertEquals(2, answered.chatMessages.size)
+            assertEquals(next, answered.currentChatDraft)
+            assertNull(answered.activeOverviewTask)
+            assertEquals(2, server.playRequests.get())
+        } finally {
+            scope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
+    fun cancelOrChangeConversationWhileWaitingNeverSendsTheQuestion(): Unit = runBlocking {
+        val server = AsrServer().apply { pauseHost = "api.groq.com" }
+        val questions = AtomicInteger()
+        val client = server.client.newBuilder().apply {
+            interceptors().add(0) { chain ->
+                val request = chain.request()
+                if (request.url.host != "service.test") return@add chain.proceed(request)
+                questions.incrementAndGet()
+                request.reply(200, (sse("意外回答") + CHAT_DONE).toByteArray(), "Content-Type", "text/event-stream")
+            }
+        }.build()
+        val database = "cancel-asr-${UUID.randomUUID()}.db"
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        try {
+            host.configureAi()
+            host.configureAsr()
+            store.refreshSettings().getOrThrow()
+            val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
+            withTimeout(15_000) { reader.state.first { it.matchedSnapshot?.asrEligible == true } }
+            val draft = ChatComposerDraft(text = "这段话什么意思？")
+            reader.updateChatDraft(draft)
+            reader.sendChatMessage()
+            withTimeout(20_000) { server.paused.await() }
+            reader.cancelTask(reader.state.value.activeAsrTask!!.requestId)
+            val stopped = withTimeout(15_000) { reader.state.first { it.activeAsrTask == null && !it.waitingForChat } }
+            assertEquals(draft, stopped.currentChatDraft)
+            assertTrue(stopped.chatMessages.isEmpty())
+            server.pauseHost = null
+            reader.sendChatMessage()
+            reader.startNewConversation()
+            val ready = withTimeout(20_000) { reader.state.first { it.effectiveSubtitles.isNotEmpty() } }
+            assertTrue(ready.chatMessages.isEmpty())
+            assertNull(ready.activeChatTask)
+            assertNull(ready.pendingTranscription)
+            assertEquals(0, questions.get())
+        } finally {
+            scope.cancel()
             store.close()
             host.close()
             deleteDatabaseAndKey(database)

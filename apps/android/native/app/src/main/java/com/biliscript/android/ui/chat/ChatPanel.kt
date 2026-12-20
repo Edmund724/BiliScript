@@ -70,6 +70,7 @@ internal data class ChatPanelInput(
     val attachmentLoader: TextAttachmentLoader? = null,
     val videoTitle: String = "",
     val activeChatTask: ActiveTaskItem? = null,
+    val transcription: ActiveTaskItem? = null,
     val chatStream: StateFlow<ActiveTaskItem?>? = null,
     val draft: ChatComposerDraft = ChatComposerDraft(),
     val onDraftChange: (ChatComposerDraft) -> Unit = {},
@@ -109,7 +110,7 @@ internal fun ChatPanel(
     val context = LocalContext.current
     val listState = rememberLazyListState()
 
-    val busy = input.activeChatTask != null
+    val busy = input.activeChatTask != null || input.transcription != null
     val stream = input.chatStream?.collectAsState()
     val previewId by remember(stream, input.activeChatTask) {
         derivedStateOf { (stream?.value ?: input.activeChatTask)?.requestId }
@@ -316,6 +317,16 @@ internal fun ChatPanel(
                         }
                     }
                 }
+                input.transcription?.let { task ->
+                    item(key = "chat_transcription") {
+                        Text(
+                            text = task.progress.ifBlank { "正在转写视频，完成后将发送问题…" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            modifier = Modifier.testTag("chat_transcription")
+                        )
+                    }
+                }
                 if (questions.isNotEmpty() && !showKeyboardQuestions) {
                     item(key = "chat_questions") {
                         ChatQuickPromptsColumn(questions, ::sendQuestion)
@@ -392,7 +403,7 @@ internal fun ChatPanel(
                 input.onDraftChange(next)
             },
             busy = busy || !input.conversationReady,
-            activeTaskRequestId = input.activeChatTask?.requestId,
+            activeTaskRequestId = input.activeChatTask?.requestId ?: input.transcription?.requestId,
             modelPicker = input.modelPicker,
             onThinkingLevelChange = input.onThinkingLevelChange,
             onSend = ::send,

@@ -21,12 +21,21 @@ internal data class ChatTarget(
     val displayedOverview: JSONObject? = null
 )
 
+internal data class ChatTurn(
+    val target: ChatTarget,
+    val draft: ChatComposerDraft,
+    val messages: List<ChatMessageRecord>,
+    val truncate: Boolean,
+    val clearDraft: Boolean
+)
+
 internal class ChatSessionEngine(
     private val store: ReaderStore,
     private val scope: CoroutineScope,
     private val isCurrent: (String, String) -> Boolean,
     private val onStarted: (String, ActiveTaskItem) -> Unit,
     private val publish: () -> Unit,
+    private val deferTurn: (ChatTurn) -> Boolean = { false },
     private val onStartFailed: (String) -> Unit = {},
     private val prepareContext: suspend (String) -> Unit = {}
 ) {
@@ -186,7 +195,14 @@ internal class ChatSessionEngine(
             publish()
             return
         }
-        consume?.invoke(draft.copy(text = "", quote = null, images = emptyList(), attachments = emptyList()))
+        val turn = ChatTurn(target, draft, next, truncate, clearDraft = consume != null)
+        if (deferTurn(turn)) return
+        submitReady(turn) { consume?.invoke(it) }
+    }
+
+    fun submitReady(turn: ChatTurn, consume: (ChatComposerDraft) -> Unit) {
+        val (target, draft, next, truncate, clearDraft) = turn
+        if (clearDraft) consume(draft.cleared())
         val id = target.conversationId.ifBlank { "conv-${UUID.randomUUID()}" }
         val existing = conversation?.takeIf { it.id == id && it.contextKey == target.key }
         val now = System.currentTimeMillis()

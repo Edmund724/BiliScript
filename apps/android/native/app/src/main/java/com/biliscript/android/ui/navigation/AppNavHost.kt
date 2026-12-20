@@ -208,7 +208,8 @@ internal fun AppNavHost(
                     input = input,
                     opening = preference,
                     isCurrent = { pendingInput == input && store.videoOpening.value == preference },
-                    onRead = { video ->
+                    onRead = { video, pending ->
+                        drafts.reader.pendingTranscription = pending
                         pendingInput = null
                         openInReader(video?.url ?: input, video?.clipKey.orEmpty(), fallback = true)
                     },

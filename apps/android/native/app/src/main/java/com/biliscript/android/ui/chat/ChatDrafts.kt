@@ -3,6 +3,7 @@ package com.biliscript.android.ui.chat
 import android.os.Bundle
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import com.biliscript.android.ui.reader.PendingTranscription
 import com.biliscript.android.ui.reader.ReaderSessionState
 
 internal class ReaderDrafts {
@@ -10,6 +11,7 @@ internal class ReaderDrafts {
     val subtitleQueries = mutableMapOf<String, String>()
     val attemptedOverviews = mutableSetOf<String>()
     var session: ReaderSessionState? = null
+    var pendingTranscription: PendingTranscription? = null
 }
 
 internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {

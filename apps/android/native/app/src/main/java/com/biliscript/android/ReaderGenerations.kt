@@ -101,6 +101,11 @@ internal class ReaderGenerations(
         } else {
             checkNotNull(available()).payload.getJSONObject("snapshot").getJSONObject("clip")
         }
+        if (kind == "chat" && !isGeneralChat) {
+            require((clip.optJSONArray("subtitleBody")?.length() ?: 0) > 0) {
+                "未获取到视频字幕，请先获取字幕或完成转写再提问。"
+            }
+        }
         val task = Generation(input, http.fork())
         return keepAlive.submit(input, clip, task::stop) { lease ->
             runtimeAccess.withLock {

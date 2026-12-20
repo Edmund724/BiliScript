@@ -132,7 +132,6 @@ function resolveSettings(config: Config): AndroidSettings {
     readerPalette: normalizeAndroidPalette(stored.readerPalette),
     defaultSubtitleExportFormat: normalizeSubtitleExportFormat(stored.downloadFormat),
     asrSiliconFlowPaidConfirmed: stored.asrSiliconFlowPaidConfirmed === true,
-    asrAutoFallback: "manual",
     overviewAiQuotes: false
   };
 }

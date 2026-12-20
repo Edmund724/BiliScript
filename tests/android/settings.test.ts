@@ -332,7 +332,7 @@ it("AI 测试通过协议适配器发送净化后的密钥，拒绝改址复用�
   expect(requests).toHaveLength(2);
 });
 
-it("Android 导入旧设置仍需手动转写，固定生成梗概与章节且不套用旧提示词", async () => {
+it("Android 导入旧设置仍按需转写，固定生成梗概与章节且不套用旧提示词", async () => {
   const { settings } = worker();
   await settings.importSettings(JSON.stringify({
     app: "biliscript", schemaVersion: 1, includesSecrets: false,
@@ -342,7 +342,7 @@ it("Android 导入旧设置仍需手动转写，固定生成梗概与章节且�
     }
   }));
   expect(await settings.getSettings()).toMatchObject({
-    asrAutoFallback: "manual", overviewAiSummary: true, overviewAiChapters: true, overviewAiQuotes: false,
+    asrAutoFallback: "on-demand", overviewAiSummary: true, overviewAiChapters: true, overviewAiQuotes: false,
     aiSystemPrompt: "", subtitleTranslateGlossary: "", subtitleSegmentationStrategy: "auto"
   });
 });

@@ -1,5 +1,7 @@
 package com.biliscript.android
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -9,6 +11,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -20,6 +24,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.android.ui.chat.ChatPanel
+import com.biliscript.android.ui.chat.ChatPanelInput
+import java.io.File
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
@@ -137,6 +145,75 @@ class OverviewPanelTest {
         // Force refresh triggers callback
         composeRule.onNodeWithTag("reader_overview_refresh").performScrollTo().performClick()
         assertEquals(1, refreshCount)
+    }
+
+    private fun captureOverview(name: String) {
+        if (InstrumentationRegistry.getArguments().getString("layoutScreenshots") != "true") return
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bitmap = composeRule.onNodeWithTag("reader_chat_panel").captureToImage().asAndroidBitmap()
+        File(context.cacheDir, "layout-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun sourceChaptersStayClickableAndStableThroughStreamingAndCompletion() {
+        val chapters = listOf(
+            OverviewChapter("日落时的颜色", 35.0),
+            OverviewChapter("光在大气中的路径", 112.0),
+            OverviewChapter("为什么云会变红", 190.0)
+        )
+        var task by mutableStateOf<ActiveTaskItem?>(ActiveTaskItem(requestId = "overview", kind = "overview"))
+        var result by mutableStateOf<OverviewAnalysisModel?>(null)
+        var jumped: Double? = null
+        composeRule.setContent {
+            BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                ChatPanel(
+                    ChatPanelInput(messages = emptyList(), overview = {
+                        OverviewPanel(
+                            overview = result, activeOverviewTask = task, sourceChapters = chapters,
+                            onGenerateOverview = {}, onCancelTask = {}, onJumpToBilibili = { jumped = it },
+                            errorMessage = null, aiProviderConfigured = task != null || result != null
+                        )
+                    }),
+                    modifier = Modifier.background(BiliScriptTheme.colors.canvas)
+                )
+            }
+        }
+        val jump = composeRule.onNodeWithTag("reader_overview_chapter_jump_0")
+        val second = composeRule.onNodeWithTag("reader_overview_chapter_jump_1")
+        val last = composeRule.onNodeWithTag("reader_overview_chapter_jump_2")
+        val initialTop = jump.fetchSemanticsNode().boundsInRoot.top
+        val secondTop = second.fetchSemanticsNode().boundsInRoot.top
+        val lastTop = last.fetchSemanticsNode().boundsInRoot.top
+        captureOverview("chapters-loading")
+        composeRule.runOnIdle { task = task!!.copy(partialText = "开始生成摘要") }
+        composeRule.onNodeWithText("开始生成摘要").assertIsDisplayed()
+        assertEquals(initialTop, jump.fetchSemanticsNode().boundsInRoot.top, 1f)
+        composeRule.runOnIdle {
+            task = null
+            result = OverviewAnalysisModel(
+                "太阳接近地平线时，阳光穿过的大气层更厚。蓝光在途中被大量散射，直射光里红光和橙光的比例随之增加。",
+                listOf(
+                    chapters[0].copy(summary = "太阳位置越低，直射光的颜色往往越暖。"),
+                    chapters[1].copy(summary = "蓝光比红光更容易被空气分子散射。光程越长，这种差异就越明显。"),
+                    chapters[2].copy(summary = "高处的云仍能被落日照亮，反射出偏红的阳光。")
+                )
+            )
+        }
+        composeRule.onNodeWithText("1. 日落时的颜色").assertIsDisplayed()
+        composeRule.onNodeWithText("太阳位置越低，直射光的颜色往往越暖。").assertIsDisplayed()
+        assertEquals(initialTop, jump.fetchSemanticsNode().boundsInRoot.top, 1f)
+        assertEquals(secondTop, second.fetchSemanticsNode().boundsInRoot.top, 1f)
+        assertEquals(lastTop, last.fetchSemanticsNode().boundsInRoot.top, 1f)
+        captureOverview("chapters-ready")
+        composeRule.runOnIdle {
+            result = null
+            task = ActiveTaskItem(requestId = "refresh", kind = "overview")
+        }
+        jump.performClick()
+        assertEquals(35.0, jumped)
+        composeRule.runOnIdle { task = null }
+        composeRule.onNodeWithTag("reader_overview_open_ai_settings").assertIsDisplayed()
+        composeRule.onNodeWithText("1. 日落时的颜色").assertIsDisplayed()
     }
 
     @Test

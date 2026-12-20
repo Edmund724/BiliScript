@@ -26,6 +26,8 @@ import com.biliscript.android.export.pinVideoTarget
 import com.biliscript.android.export.summaryText
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.reader.AfterTranscription
+import com.biliscript.android.ui.reader.PendingTranscription
 import com.biliscript.android.ui.settings.SettingsOption
 import com.biliscript.android.ui.settings.SettingsOptionPickerDialog
 import com.biliscript.android.ui.settings.rememberVideoTargets
@@ -42,7 +44,7 @@ internal fun VideoHandoff(
     input: String,
     opening: VideoOpening,
     isCurrent: () -> Boolean,
-    onRead: (VideoClip?) -> Unit,
+    onRead: (VideoClip?, PendingTranscription?) -> Unit,
     onCancel: () -> Unit,
     onDelivered: (VideoClip) -> Unit
 ) {
@@ -53,7 +55,14 @@ internal fun VideoHandoff(
         val result = store.readForShare(input)
         if (!isCurrent()) return@LaunchedEffect
         result.onSuccess {
-            if (it.subtitleBody.isEmpty()) onRead(it) else clip = it
+            if (it.subtitleBody.isNotEmpty()) {
+                clip = it
+                return@onSuccess
+            }
+            val pending = if (it.subtitleFetchState == "empty") {
+                PendingTranscription(it.clipKey, AfterTranscription.Delivery(opening))
+            } else null
+            onRead(it, pending)
         }.onFailure { failed = true }
     }
     val video = clip
@@ -63,7 +72,7 @@ internal fun VideoHandoff(
             opening = opening,
             isCurrent = isCurrent,
             onCancel = onCancel,
-            onRead = { onRead(video) },
+            onRead = { onRead(video, null) },
             onDelivered = { onDelivered(video) }
         )
         failed -> AlertDialog(
@@ -76,7 +85,7 @@ internal fun VideoHandoff(
                     attempt++
                 }) { Text("重试") }
             },
-            dismissButton = { TextButton(onClick = { onRead(null) }) { Text("打开字幕页") } }
+            dismissButton = { TextButton(onClick = { onRead(null, null) }) { Text("打开字幕页") } }
         )
         else -> AlertDialog(
             containerColor = BiliScriptTheme.colors.card,

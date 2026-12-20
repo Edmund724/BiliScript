@@ -191,6 +191,7 @@ class ShareActivity : ComponentActivity() {
             ) {
                 SyncSystemBars(isDark = BiliScriptTheme.isDark, protectsNavigationBar = true)
                 BiliRiskDialog(app.authManager.requests)
+                val drafts = viewModel<ChatDrafts>().reader
                 val requested = incomingLaunch.second
                 if (pendingOpen && requested != null) {
                     val current = opening ?: return@BiliScriptTheme
@@ -211,7 +212,8 @@ class ShareActivity : ComponentActivity() {
                                     pendingOpen && launchTarget.value.first == generation &&
                                         store.videoOpening.value == preference && !isFinishing
                                 },
-                                onRead = { video ->
+                                onRead = { video, pending ->
+                                    drafts.pendingTranscription = pending
                                     if (video == null) openSubtitles(requested)
                                     else openSubtitles(requested.copy(input = video.url, clipKey = video.clipKey))
                                 },
@@ -265,7 +267,6 @@ class ShareActivity : ComponentActivity() {
                         } else {
                             // Scope controller to valid share targets so invalid input never binds stale store snapshots.
                             val controllerScope = rememberCoroutineScope()
-                            val drafts = viewModel<ChatDrafts>().reader
                             val workspaceController = remember(store, drafts) {
                                 ReaderWorkspaceController(
                                     store = store,

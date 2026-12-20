@@ -147,6 +147,7 @@ internal class UnifiedChatController(
         video.value?.close()
         video.value = null
         drafts.reader.session = null
+        drafts.reader.pendingTranscription = null
         conversationLoadJob?.cancel()
         activeConversationId = id
         isNewConversation = id.isBlank()
