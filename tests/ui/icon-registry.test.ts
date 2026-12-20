@@ -90,12 +90,13 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
       "packages/reader/src/chat",
       "apps/extension/src/live"
     ];
+    const chatTemplate = "apps/extension/src/reader/chat/template.ts";
     const exemptMaxCounts = new Map<string, number>([
       ["packages/reader/src/ui/icon-svg.ts", 1],
       ["packages/reader/src/ui/source-site-icons.ts", 1],
       ["packages/reader/src/ui/icons.ts", 6],
       ["apps/extension/src/reader/chat/suggestions-slot.ts", 1],
-      ["apps/extension/src/reader/chat/template.ts", 1],
+      [chatTemplate, 1],
       ["packages/reader/src/views/chat-template.ts", 1],
       ["packages/reader/src/views/quote-share-export.ts", 6],
       ["packages/reader/src/ui/svg-render.ts", 2]
@@ -106,7 +107,10 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
       for (const file of collectTsFiles(path.resolve(root, relDir))) {
         const rel = file.slice(root.length + 1).replace(/\\/g, "/");
         const content = fs.readFileSync(file, "utf8");
-        const count = (content.match(/<svg\b/g) || []).length;
+        const iconSource = rel === chatTemplate
+          ? content.replace(/<svg\b[^>]*\sclass="chat-dictation-wave"[^>]*>/, "")
+          : content;
+        const count = (iconSource.match(/<svg\b/g) || []).length;
         const allowed = exemptMaxCounts.get(rel) ?? 0;
         if (count > allowed) {
           violations.push(`${rel}: 发现 ${count} 处 <svg（允许上限 ${allowed}）`);

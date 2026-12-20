@@ -9,7 +9,6 @@ import {
 const tokens = parseSenseVoiceTokens(__asrTokens());
 
 function decode(ids, chunkDurationSec) {
-  // 贪心解码只依赖各帧最大值的编号。仅展开本片出现过的词，保留空白符的 0 号位。
   const used = [...new Set([0, ...ids])];
   const alphabet = used.map(id => tokens[id]);
   const columns = new Map(used.map((id, i) => [id, i]));
