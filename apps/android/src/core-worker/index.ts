@@ -1,6 +1,6 @@
 import "./wintercg";
 import { buildAnkiExport, parseNativeWidgetBlock, type NativeWidgetKind } from "@biliscript/core/ai/native-widget-schema";
-import { buildSubtitleExport } from "@biliscript/core/subtitle/export";
+import { renderSubtitleBatch, subtitleFileName } from "@biliscript/core/subtitle/export";
 import { decodeUtf8TextAttachment, TextAttachmentRejectError } from "@biliscript/core/shared/text-attachment-reader";
 import { abortGeneration, generate } from "./ai";
 import { loadCommunity } from "./ai-tools";
@@ -30,7 +30,8 @@ let reader: ReturnType<typeof createPublicReader> | undefined;
 const biliscriptCore = {
   GENERAL_CHAT_CONTEXT_KEY,
   parseBiliTargetInput,
-  buildSubtitleExport,
+  renderSubtitleBatch,
+  subtitleFileName,
   buildAnkiExport,
   parseNativeWidgetBlock(kind: NativeWidgetKind, source: string) {
     const result = parseNativeWidgetBlock(kind, source);

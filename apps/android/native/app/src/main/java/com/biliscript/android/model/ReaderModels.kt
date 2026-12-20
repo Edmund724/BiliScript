@@ -21,6 +21,7 @@ import org.json.JSONObject
 internal const val GENERAL_CHAT_CONTEXT_KEY = "general"
 
 @Immutable
+@Serializable
 internal data class SubtitleCue(
     val from: Double,
     val to: Double,

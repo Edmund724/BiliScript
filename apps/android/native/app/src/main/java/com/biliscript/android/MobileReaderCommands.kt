@@ -2,8 +2,6 @@ package com.biliscript.android
 
 import android.content.ClipboardManager
 import android.content.Context
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -71,18 +69,25 @@ internal fun ReaderHost.registerMobileCommands(
         val key = JSONObject.quote(args.getString(0))
         evaluate("biliscriptCore.reader.history.remove($key).then(() => 'null')", "无法删除本地历史，请稍后重试。")
     }
+    register("subtitleFileName") { args ->
+        evaluateInput(
+            "biliscriptCore.subtitleFileName(JSON.parse(__winterInput()))",
+            "无法生成字幕文件名，请重新选择轨道。", args.getJSONObject(0).toString()
+        )
+    }
+    register("renderSubtitleBatch") { args ->
+        evaluateInput(
+            "biliscriptCore.renderSubtitleBatch(JSON.parse(__winterInput()))",
+            "无法生成字幕文件，请重新选择字幕轨道。", args.getString(0)
+        )
+    }
     for ((method, message) in mapOf(
         "parseNativeWidgetBlock" to "无法解析互动组件，请重试。",
         "buildAnkiExport" to "无法生成 Anki 文件，请重试。",
         "readTextAttachment" to "无法解析文本附件，请检查文件后重试。",
-        "buildSubtitleExport" to "无法生成字幕文件，请重新选择字幕轨道。"
     )) {
         register(method) { args ->
-            // 取消正在求值的 QuickJS 会丢失阅读器会话。切换格式时只丢弃过期的结果。
-            val input = args.toString()
-            withContext(NonCancellable) {
-                evaluateInput("JSON.stringify(biliscriptCore.$method(...JSON.parse(__winterInput())))", message, input)
-            }
+            evaluateInput("JSON.stringify(biliscriptCore.$method(...JSON.parse(__winterInput())))", message, args.toString())
         }
     }
     register("previewTransfer") { args ->

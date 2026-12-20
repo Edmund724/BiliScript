@@ -1,4 +1,4 @@
-import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
+import { formatClock, shouldUseHours, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { decodeVideoStorageBvid } from "../shared/site.js";
 import { formatTimestamp } from "../shared/string-utils.js";
 import { formatLocalDate } from "../shared/utils.js";
@@ -7,7 +7,8 @@ import type { NoteRenderSettings, SecondaryLineResolver, SubtitleBodyItemLike } 
 export function buildSrt(
   body: readonly SubtitleBodyItemLike[] | null | undefined,
   secondaryFor?: SecondaryLineResolver,
-  settings?: NoteRenderSettings
+  settings?: NoteRenderSettings,
+  offset = 0
 ): string {
   const translationFirst = settings?.bilingualDisplayOrder === "translation-first";
   return (body || [])
@@ -21,7 +22,7 @@ export function buildSrt(
           ? `${secondary}\n${text}`
           : `${text}\n${secondary}`
         : text;
-      return `${index + 1}\n${from} --> ${to}\n${cueBody}`;
+      return `${offset + index + 1}\n${from} --> ${to}\n${cueBody}`;
     })
     .join("\n\n");
 }
@@ -30,6 +31,7 @@ export type VttExportMode = "bilingual" | "secondary-only";
 
 export interface BuildVttOptions {
   mode?: VttExportMode;
+  continuation?: boolean;
 }
 
 export function buildVtt(
@@ -69,11 +71,15 @@ export function buildVtt(
   if (cues.length === 0) {
     return "";
   }
-  return `WEBVTT\n\n${cues.join("\n\n")}`;
+  return `${options?.continuation ? "" : "WEBVTT"}\n\n${cues.join("\n\n")}`;
 }
 
-export function buildTxt(body: readonly SubtitleBodyItemLike[] | null | undefined, settings?: NoteRenderSettings, secondaryFor?: SecondaryLineResolver): string {
-  const withHours = body?.some(item => shouldUseHoursForRange(item?.from, item?.to));
+export function buildTxt(
+  body: readonly SubtitleBodyItemLike[] | null | undefined,
+  settings?: NoteRenderSettings,
+  secondaryFor?: SecondaryLineResolver,
+  withHours = body?.some(item => shouldUseHoursForRange(item?.from, item?.to))
+): string {
   const translationFirst = settings?.bilingualDisplayOrder === "translation-first";
   return (body || [])
     .map((item) => {
@@ -93,7 +99,7 @@ export function buildTxt(body: readonly SubtitleBodyItemLike[] | null | undefine
     .join("\n");
 }
 
-export interface SubtitleExportInput extends NoteRenderSettings {
+interface SubtitleFileInfo {
   site: string;
   title: string;
   bvid: string;
@@ -101,6 +107,9 @@ export interface SubtitleExportInput extends NoteRenderSettings {
   language: string;
   extension: "srt" | "vtt" | "txt";
   includeDateInFilename: boolean;
+}
+
+export interface SubtitleExportInput extends SubtitleFileInfo, NoteRenderSettings {
   body: readonly SubtitleBodyItemLike[];
 }
 
@@ -109,7 +118,7 @@ function fileSegment(value: string): string {
     .replace(/\s+/g, " ").trim().replace(/^\.+|\.+$/g, "").trim();
 }
 
-function subtitleFileName(input: SubtitleExportInput): string {
+export function subtitleFileName(input: SubtitleFileInfo): string {
   const fallback = input.site === "youtube" ? "youtube-subtitle" : "bilibili-subtitle";
   const title = fileSegment(input.title) || fileSegment(decodeVideoStorageBvid(input.bvid)) || fallback;
   const date = input.includeDateInFilename ? (fileSegment(input.uploadDate) || formatLocalDate()) + "-" : "";
@@ -127,9 +136,34 @@ function subtitleFileName(input: SubtitleExportInput): string {
   return stem.slice(0, read).replace(/[. ]+$/, "") + suffix;
 }
 
+interface SubtitleBatch extends NoteRenderSettings {
+  extension: SubtitleFileInfo["extension"];
+  body: readonly SubtitleBodyItemLike[];
+  offset: number;
+  maxTime?: number;
+}
+
+export function renderSubtitleBatch(input: SubtitleBatch, secondaryFor?: SecondaryLineResolver): string {
+  const { body, offset, maxTime } = input;
+  switch (input.extension) {
+    case "srt": {
+      const text = buildSrt(body, secondaryFor, input, offset);
+      return offset > 0 && text ? "\n\n" + text : text;
+    }
+    case "vtt":
+      return buildVtt(body, secondaryFor, input, { continuation: offset > 0 });
+    case "txt": {
+      const text = buildTxt(body, input, secondaryFor, maxTime === undefined ? undefined : shouldUseHours(maxTime));
+      return offset > 0 && text ? "\n" + text : text;
+    }
+    default: {
+      const _exhaustive: never = input.extension;
+      throw new Error(`不支持字幕格式 ${String(_exhaustive)}，请重新选择导出格式。`);
+    }
+  }
+}
+
 export function buildSubtitleExport(input: SubtitleExportInput, secondaryFor?: SecondaryLineResolver) {
-  const text = input.extension === "txt"
-    ? buildTxt(input.body, input, secondaryFor)
-    : (input.extension === "vtt" ? buildVtt : buildSrt)(input.body, secondaryFor, input);
+  const text = renderSubtitleBatch({ ...input, offset: 0 }, secondaryFor);
   return text ? { text, fileName: subtitleFileName(input) } : null;
 }

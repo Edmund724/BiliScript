@@ -1468,8 +1468,7 @@ private fun SubtitleExportDialog(
     LaunchedEffect(exporter, clip, cues, language, selectedFormat) {
         dialogNotice = null
         try {
-            payload = exporter.buildExportPayload(clip, cues, selectedFormat, language)
-            if (payload == null) dialogNotice = "当前字幕没有可导出的正文，请选择其他轨道。"
+            payload = exporter.prepare(clip, cues, selectedFormat, language)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -1477,28 +1476,37 @@ private fun SubtitleExportDialog(
         }
     }
 
-    val safLauncher = rememberLauncherForActivityResult(ArtifactExporter.CreateDocumentWithMimeContract) { uri ->
-        val currentPayload = payload ?: return@rememberLauncherForActivityResult
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun export(success: String?, write: suspend () -> Result<*>) {
+        if (busy) return
+        busy = true
+        dialogNotice = null
         scope.launch {
-            busy = true
-            val result = ArtifactExporter.writeToSafUri(context, uri) {
-                currentPayload.text.toByteArray(Charsets.UTF_8)
-            }
-            busy = false
-            result
-                .onSuccess {
-                    onExportMessage("已保存字幕文件：${currentPayload.fileName}")
+            try {
+                write().onSuccess {
+                    success?.let(onExportMessage)
                     onDismiss()
+                }.onFailure { error ->
+                    dialogNotice = error.message?.takeIf { it.isNotBlank() } ?: "字幕导出失败，请重新选择保存位置。"
                 }
-                .onFailure { error ->
-                    dialogNotice = error.message?.takeIf { it.isNotBlank() } ?: "保存文件失败，请重试。"
-                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    var pendingDocument by remember { mutableStateOf<SubtitleExportPayload?>(null) }
+    val safLauncher = rememberLauncherForActivityResult(ArtifactExporter.CreateDocumentWithMimeContract) { uri ->
+        val file = pendingDocument
+        pendingDocument = null
+        if (uri != null && file != null) {
+            export("已保存字幕文件：${file.fileName}") {
+                ArtifactExporter.writeSafStream(context, uri, file.writeTo)
+            }
         }
     }
 
     AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissRequest = onDismiss,
         modifier = Modifier.testTag("subtitle_export_dialog"),
         shape = RoundedCornerShape(BiliScriptRadius.xl),
         containerColor = colors.elevated,
@@ -1562,21 +1570,11 @@ private fun SubtitleExportDialog(
                         },
                         onClick = {
                             val currentPayload = payload ?: return@BiliPrimaryButton
-                            scope.launch {
-                                busy = true
-                                val result = ArtifactExporter.shareTempFile(
-                                    context = context,
-                                    fileName = currentPayload.fileName,
-                                    mimeType = currentPayload.mimeType,
-                                    chooserTitle = "分享字幕文件",
-                                    bytesProvider = { currentPayload.text.toByteArray(Charsets.UTF_8) }
+                            export(null) {
+                                ArtifactExporter.shareStream(
+                                    context, currentPayload.fileName, currentPayload.mimeType,
+                                    chooserTitle = "分享字幕文件", write = currentPayload.writeTo
                                 )
-                                busy = false
-                                result
-                                    .onSuccess { onDismiss() }
-                                    .onFailure { error ->
-                                        dialogNotice = error.message?.takeIf { it.isNotBlank() } ?: "无法调起系统分享。"
-                                    }
                             }
                         },
                         modifier = Modifier
@@ -1593,23 +1591,10 @@ private fun SubtitleExportDialog(
                             enabled = payload != null && !busy,
                             onClick = {
                                 val currentPayload = payload ?: return@BiliSecondaryButton
-                                scope.launch {
-                                    busy = true
-                                    val result = ArtifactExporter.saveToDownloads(
-                                        context = context,
-                                        fileName = currentPayload.fileName,
-                                        mimeType = currentPayload.mimeType,
-                                        bytesProvider = { currentPayload.text.toByteArray(Charsets.UTF_8) }
+                                export("已存入下载目录：Downloads/BiliScript/${currentPayload.fileName}") {
+                                    ArtifactExporter.saveToDownloads(
+                                        context, currentPayload.fileName, currentPayload.mimeType, currentPayload.writeTo
                                     )
-                                    busy = false
-                                    result
-                                        .onSuccess {
-                                            onExportMessage("已存入下载目录：Downloads/BiliScript/${currentPayload.fileName}")
-                                            onDismiss()
-                                        }
-                                        .onFailure { error ->
-                                            dialogNotice = error.message ?: "存入下载目录失败。"
-                                        }
                                 }
                             },
                             modifier = Modifier
@@ -1622,11 +1607,13 @@ private fun SubtitleExportDialog(
                             enabled = payload != null && !busy,
                             onClick = {
                                 val currentPayload = payload ?: return@BiliSecondaryButton
+                                pendingDocument = currentPayload
                                 ArtifactExporter.launchSafCreateDocument(
                                     launcher = safLauncher,
                                     fileName = currentPayload.fileName,
                                     mimeType = currentPayload.mimeType
                                 ).onFailure { error ->
+                                    pendingDocument = null
                                     dialogNotice = error.message?.takeIf { it.isNotBlank() }
                                         ?: "当前环境无法打开系统文件选择器，请稍后重试。"
                                 }
@@ -1642,7 +1629,6 @@ private fun SubtitleExportDialog(
         confirmButton = {
             BiliSecondaryButton(
                 text = "取消",
-                enabled = !busy,
                 onClick = onDismiss
             )
         }

@@ -15,8 +15,11 @@ import androidx.core.content.FileProvider
 import com.biliscript.android.ui.navigation.findActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.OutputStream
 
 internal object ArtifactExporter {
     object CreateDocumentWithMimeContract : ActivityResultContract<Pair<String, String>, Uri?>() {
@@ -81,15 +84,19 @@ internal object ArtifactExporter {
         bytes: ByteArray,
         nowMillis: Long = System.currentTimeMillis()
     ): File {
+        val target = tempExportTarget(context, fileName, nowMillis)
+        target.writeBytes(bytes)
+        return target
+    }
+
+    private fun tempExportTarget(context: Context, fileName: String, nowMillis: Long): File {
         val exportsDir = File(context.cacheDir, EXPORTS_DIR_NAME)
         if (!exportsDir.exists() && !exportsDir.mkdirs()) {
             error("无法创建临时导出目录。")
         }
         cleanExpiredExports(exportsDir = exportsDir, nowMillis = nowMillis)
         val safeName = sanitizeExportFileName(fileName, fallback = "biliscript-export")
-        val target = File(exportsDir, safeName)
-        target.writeBytes(bytes)
-        return target
+        return File(exportsDir, safeName)
     }
 
     fun writeTempExportFile(
@@ -160,14 +167,30 @@ internal object ArtifactExporter {
         bytesProvider: suspend () -> ByteArray,
         nowMillis: Long = System.currentTimeMillis(),
         onDispatchIntent: ((File, Intent) -> Unit)? = null
+    ): Result<File> = shareStream(context, fileName, mimeType, chooserTitle, nowMillis, onDispatchIntent) {
+        it.write(bytesProvider())
+    }
+
+    suspend fun shareStream(
+        context: Context,
+        fileName: String,
+        mimeType: String,
+        chooserTitle: String,
+        nowMillis: Long = System.currentTimeMillis(),
+        onDispatchIntent: ((File, Intent) -> Unit)? = null,
+        write: suspend (OutputStream) -> Unit
     ): Result<File> = runCatching {
         val file = withContext(Dispatchers.IO) {
-            writeTempExportFile(
-                context = context,
-                fileName = fileName,
-                bytes = bytesProvider(),
-                nowMillis = nowMillis
-            )
+            val target = tempExportTarget(context, fileName, nowMillis)
+            val partial = File.createTempFile("export-", ".part", target.parentFile)
+            try {
+                partial.outputStream().use { write(it) }
+                currentCoroutineContext().ensureActive()
+                check(partial.renameTo(target)) { "无法保存分享文件，请检查可用存储空间。" }
+                target
+            } finally {
+                partial.delete()
+            }
         }
         val intent = createShareIntent(
             context = context,
@@ -187,7 +210,7 @@ internal object ArtifactExporter {
         context: Context,
         fileName: String,
         mimeType: String,
-        bytesProvider: suspend () -> ByteArray
+        write: suspend (OutputStream) -> Unit
     ): Result<Uri> = runCatching {
         withContext(Dispatchers.IO) {
             saveToMediaStore(
@@ -196,7 +219,7 @@ internal object ArtifactExporter {
                 relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$MEDIA_SUBDIR_NAME",
                 fileName = fileName,
                 mimeType = mimeType,
-                bytes = bytesProvider(),
+                write = write,
                 fallbackName = "biliscript-export",
                 failurePrefix = "无法保存到下载目录"
             ).getOrThrow()
@@ -210,13 +233,14 @@ internal object ArtifactExporter {
         bytesProvider: suspend () -> ByteArray
     ): Result<Uri> = runCatching {
         withContext(Dispatchers.IO) {
+            val bytes = bytesProvider()
             saveToMediaStore(
                 context = context,
                 collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 relativePath = "${Environment.DIRECTORY_PICTURES}/$MEDIA_SUBDIR_NAME",
                 fileName = fileName,
                 mimeType = mimeType,
-                bytes = bytesProvider(),
+                write = { it.write(bytes) },
                 fallbackName = "biliscript-quote.png",
                 failurePrefix = "无法保存到系统相册"
             ).getOrThrow()
@@ -230,15 +254,35 @@ internal object ArtifactExporter {
     ): Result<Unit> = runCatching {
         withContext(Dispatchers.IO) {
             val bytes = bytesProvider()
-            val stream = context.contentResolver.openOutputStream(uri, "wt")
-                ?: context.contentResolver.openOutputStream(uri)
-                ?: error("无法写入所选导出位置，请检查存储权限。")
-            stream.use { output ->
-                output.write(bytes)
-                output.flush()
+            openDocument(context, uri).use { it.write(bytes) }
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun writeSafStream(
+        context: Context,
+        uri: Uri,
+        write: suspend (OutputStream) -> Unit
+    ): Result<Unit> = runCatching {
+        withContext(Dispatchers.IO) {
+            // 文档提供方没有 MediaStore 的待发布状态，生成中断时不能截断用户选择的文件。
+            val partial = File.createTempFile("subtitle-", ".part", context.cacheDir)
+            try {
+                partial.outputStream().use { write(it) }
+                currentCoroutineContext().ensureActive()
+                partial.inputStream().use { input ->
+                    openDocument(context, uri).use { output -> input.copyTo(output) }
+                }
+                Unit
+            } finally {
+                partial.delete()
             }
         }
     }.onFailure { if (it is CancellationException) throw it }
+
+    private fun openDocument(context: Context, uri: Uri): OutputStream =
+        context.contentResolver.openOutputStream(uri, "wt")
+            ?: context.contentResolver.openOutputStream(uri)
+            ?: error("无法写入所选导出位置，请检查存储权限。")
 
     fun sanitizeExportFileName(raw: String, fallback: String): String {
         val cleaned = normalizeFileNameSegment(raw)
@@ -299,13 +343,13 @@ internal object ArtifactExporter {
         return out.toString()
     }
 
-    private fun saveToMediaStore(
+    private suspend fun saveToMediaStore(
         context: Context,
         collection: Uri,
         relativePath: String,
         fileName: String,
         mimeType: String,
-        bytes: ByteArray,
+        write: suspend (OutputStream) -> Unit,
         fallbackName: String,
         failurePrefix: String
     ): Result<Uri> = runCatching {
@@ -323,9 +367,10 @@ internal object ArtifactExporter {
             val stream = resolver.openOutputStream(uri)
                 ?: error("${failurePrefix}，无法打开目标写入流。")
             stream.use { output ->
-                output.write(bytes)
+                write(output)
                 output.flush()
             }
+            currentCoroutineContext().ensureActive()
             val publishValues = ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
             }

@@ -40,6 +40,7 @@ import com.biliscript.android.export.QuoteCardRenderer
 import com.biliscript.android.export.QuoteCardSpec
 import com.biliscript.android.export.SubtitleExportFormat
 import com.biliscript.android.export.SubtitleExporter
+import com.biliscript.android.export.SubtitleExportPayload
 import com.biliscript.android.model.ChatQuoteAttachment
 import com.biliscript.android.model.HighlightItem
 import com.biliscript.android.model.ReaderPalette
@@ -70,6 +71,8 @@ import com.biliscript.android.ui.theme.EditorialLightColors
 import com.biliscript.android.ui.theme.FlymeDarkColors
 import com.biliscript.android.ui.theme.FlymeLightColors
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.Call
@@ -84,7 +87,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.io.IOException
 import java.net.Proxy
 import java.util.TimeZone
@@ -137,6 +142,90 @@ class SubtitleAndQuoteExportTest {
         SubtitleCue(from = 125.0, to = 132.4, content = "最后导出金句卡与字幕文件")
     )
 
+    private suspend fun SubtitleExportPayload.text(): String {
+        val bytes = ByteArrayOutputStream()
+        writeTo(bytes)
+        return bytes.toString("UTF-8")
+    }
+
+    @Test
+    fun streamingExportPreservesHeadersSeparatorsAndWholeTrackClockAcrossEmptyBatches() = runBlocking {
+        val empty = List(1100) { SubtitleCue(0.0, 0.1, "  ") }
+        val main = empty + SubtitleCue(1.0, 2.0, "🙂") + empty + SubtitleCue(3601.0, 3602.0, "结束")
+        val clip = sampleClip()
+        assertEquals(
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n🙂\n\n01:00:01.000 --> 01:00:02.000\n结束",
+            exporter.prepare(clip, main, SubtitleExportFormat.VTT).text()
+        )
+        assertEquals(
+            "0:00:01 🙂\n1:00:01 结束",
+            exporter.prepare(clip, main, SubtitleExportFormat.TXT).text()
+        )
+    }
+
+    @Test
+    fun cancellingDuringSubtitleShareStopsWritingAndPreservesPreviousFile() = runBlocking {
+        val cues = List(2500) { SubtitleCue(it.toDouble(), it + 0.5, "字幕 $it") }
+        val file = exporter.prepare(sampleClip().copy(title = UUID.randomUUID().toString()), cues, SubtitleExportFormat.SRT)
+        val previous = ArtifactExporter.writeTempExportFile(context, file.fileName, "原文件")
+        val writes = AtomicInteger()
+        try {
+            val export = launch {
+                ArtifactExporter.shareStream(context, file.fileName, file.mimeType, "分享字幕", onDispatchIntent = { _, _ ->
+                    error("取消后仍调起分享")
+                }) { output ->
+                    file.writeTo(object : OutputStream() {
+                        override fun write(b: Int) = output.write(b)
+                        override fun write(b: ByteArray, off: Int, len: Int) {
+                            output.write(b, off, len)
+                            writes.incrementAndGet()
+                            this@launch.cancel()
+                        }
+                    })
+                }
+            }
+            export.join()
+            assertTrue(export.isCancelled)
+            assertEquals(1, writes.get())
+            assertEquals("原文件", previous.readText())
+        } finally {
+            previous.delete()
+        }
+    }
+
+    @Test
+    fun failedSubtitleGenerationLeavesSelectedDocumentIntactAndAllowsRetry() = runBlocking {
+        val document = File.createTempFile("subtitle-", ".vtt", context.cacheDir)
+        try {
+            val uri = Uri.fromFile(document)
+            document.writeText("保留原稿")
+            val failed = ArtifactExporter.writeSafStream(context, uri) { output ->
+                output.write("WEBVTT".toByteArray())
+                throw IOException("字幕不可用")
+            }
+            assertTrue(failed.isFailure)
+            assertEquals("保留原稿", document.readText())
+            val payload = exporter.prepare(sampleClip(), sampleCues(), SubtitleExportFormat.VTT)
+            ArtifactExporter.writeSafStream(context, uri, payload.writeTo).getOrThrow()
+            assertEquals(payload.text(), document.readText())
+        } finally {
+            document.delete()
+        }
+    }
+
+    @Test
+    fun downloadContainsTheCompleteStreamedSubtitleTrack() = runBlocking {
+        val clip = sampleClip().copy(title = UUID.randomUUID().toString())
+        val file = exporter.prepare(clip, sampleCues(), SubtitleExportFormat.TXT)
+        val uri = ArtifactExporter.saveToDownloads(context, file.fileName, file.mimeType, file.writeTo).getOrThrow()
+        try {
+            val actual = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            assertEquals(file.text(), actual)
+        } finally {
+            context.contentResolver.delete(uri, null, null)
+        }
+    }
+
     @Test
     fun subtitleExporterFormatsSrtVttTxtAndUsesExportedLanguage() = runBlocking {
         val clip = sampleClip()
@@ -152,45 +241,46 @@ class SubtitleAndQuoteExportTest {
         assertEquals(
             "1\n00:00:01,234 --> 00:00:05,678\n第一句字幕\n\n" +
                 "2\n01:01:01,500 --> 01:01:05,000\n跨越一小时的字幕",
-            exporter.buildExportPayload(clip, main, SubtitleExportFormat.SRT)!!.text
+            exporter.prepare(clip, main, SubtitleExportFormat.SRT).text()
         )
         assertEquals(
             "WEBVTT\n\n00:00:01.234 --> 00:00:05.678\nFirst subtitle line\n\n" +
                 "01:01:01.500 --> 01:01:05.000\nSubtitle past one hour",
-            exporter.buildExportPayload(clip, secondary, SubtitleExportFormat.VTT)!!.text
+            exporter.prepare(clip, secondary, SubtitleExportFormat.VTT).text()
         )
         assertEquals(
             "0:00:01 第一句字幕\n1:01:01 跨越一小时的字幕",
-            exporter.buildExportPayload(clip, main, SubtitleExportFormat.TXT)!!.text
+            exporter.prepare(clip, main, SubtitleExportFormat.TXT).text()
         )
 
         val plain = SubtitleExporter(
             (context.applicationContext as ReaderApplication).reader,
             includeDateInFilename = false,
             includeTimestampInBody = false
-        ).buildExportPayload(clip, main, SubtitleExportFormat.TXT)!!
+        ).prepare(clip, main, SubtitleExportFormat.TXT)
         assertEquals("深入浅出：Compose _ 字幕阅读.zh-CN.txt", plain.fileName)
-        assertEquals("第一句字幕\n跨越一小时的字幕", plain.text)
+        assertEquals("第一句字幕\n跨越一小时的字幕", plain.text())
 
-        val payload = exporter.buildExportPayload(
+        val payload = exporter.prepare(
             clip = clip,
             cues = secondary,
             format = SubtitleExportFormat.SRT,
             language = "en"
-        )!!
+        )
         assertEquals("2026-03-18-深入浅出：Compose _ 字幕阅读.en.srt", payload.fileName)
-        assertTrue(payload.text.contains("First subtitle line"))
-        assertFalse(payload.text.contains("第一句字幕"))
+        val exportedText = payload.text()
+        assertTrue(exportedText.contains("First subtitle line"))
+        assertFalse(exportedText.contains("第一句字幕"))
 
         // 150+ char video title truncates only the stem and never cuts off compound or single extensions
         val longTitle = "超长视频标题测试用于验证字幕导出文件名截断边界".repeat(7)
         assertTrue(longTitle.length >= 150)
         val longTitleClip = clip.copy(title = longTitle)
-        val longSrtPayload = exporter.buildExportPayload(
+        val longSrtPayload = exporter.prepare(
             clip = longTitleClip,
             cues = main,
             format = SubtitleExportFormat.SRT
-        )!!
+        )
         assertTrue("Filename length must be <= 120, got ${longSrtPayload.fileName.length}", longSrtPayload.fileName.length <= 120)
         assertTrue("Filename UTF-8 bytes must be <= 240", longSrtPayload.fileName.toByteArray(Charsets.UTF_8).size <= 240)
         assertTrue("Expected .zh-CN.srt preserved, got ${longSrtPayload.fileName}", longSrtPayload.fileName.endsWith(".zh-CN.srt"))
@@ -214,7 +304,7 @@ class SubtitleAndQuoteExportTest {
         val writtenLongFile = ArtifactExporter.writeTempExportFile(
             context = context,
             fileName = rawLongExportName,
-            text = longSrtPayload.text
+            text = longSrtPayload.text()
         )
         try {
             assertTrue(writtenLongFile.exists())
@@ -255,9 +345,8 @@ class SubtitleAndQuoteExportTest {
             )
         }
         val payload = runBlocking {
-            exporter.buildExportPayload(clip, largeMain, SubtitleExportFormat.SRT)!!
+            exporter.prepare(clip, largeMain, SubtitleExportFormat.SRT)
         }
-        assertTrue("Expected > 100k chars, got ${payload.text.length}", payload.text.length > 100_000)
 
         val now = 2_000_000_000_000L
         val exportsDir = File(context.cacheDir, ArtifactExporter.EXPORTS_DIR_NAME).apply { mkdirs() }
@@ -273,12 +362,12 @@ class SubtitleAndQuoteExportTest {
         var dispatchedFile: File? = null
         var dispatchedIntent: Intent? = null
         val exportedFile = runBlocking {
-            ArtifactExporter.shareTempFile(
+            ArtifactExporter.shareStream(
                 context = context,
                 fileName = payload.fileName,
                 mimeType = payload.mimeType,
                 chooserTitle = "分享字幕文件",
-                bytesProvider = { payload.text.toByteArray(Charsets.UTF_8) },
+                write = payload.writeTo,
                 nowMillis = now,
                 onDispatchIntent = { file, intent ->
                     dispatchedFile = file
@@ -291,7 +380,11 @@ class SubtitleAndQuoteExportTest {
             assertTrue("Fresh file should remain intact", freshFile.exists())
             assertTrue(exportedFile.exists())
             assertEquals(exportedFile, dispatchedFile)
-            assertEquals(payload.text, exportedFile.readText(Charsets.UTF_8))
+            val contents = exportedFile.readText(Charsets.UTF_8)
+            assertTrue(contents.length > 100_000)
+            assertEquals(2500, contents.split("\n\n").size)
+            assertTrue(contents.contains("\n\n501\n00:20:50,000 --> "))
+            assertTrue(contents.contains("\n\n2500\n01:44:07,500 --> "))
 
             val chooserIntent = dispatchedIntent!!
             assertEquals(Intent.ACTION_CHOOSER, chooserIntent.action)
