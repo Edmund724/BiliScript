@@ -93,7 +93,8 @@ internal fun DiagramSelection(
     index: Int,
     count: Int,
     timestamp: Double?,
-    onJumpToTime: ((Double) -> Unit)?,
+    seekLimit: Double?,
+    onJumpToTime: (Double) -> Unit,
     onSelect: (Int) -> Unit
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -108,7 +109,7 @@ internal fun DiagramSelection(
             textAlign = TextAlign.Center,
             style = tabularNumberStyle(MaterialTheme.typography.titleSmall)
         )
-        if (timestamp != null && onJumpToTime != null) WidgetTimestampPill(timestamp, onJumpToTime)
+        if (timestamp != null && seekLimit != null && timestamp <= seekLimit) WidgetTimestampPill(timestamp, onJumpToTime)
         if (count > 1) {
             BiliTouchIconButton(onClick = { onSelect(index + 1) }, contentDescription = "下一项", enabled = index < count - 1) {
                 Icon(Icons.Outlined.ChevronRight, null)

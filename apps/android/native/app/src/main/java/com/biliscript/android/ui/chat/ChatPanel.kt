@@ -94,7 +94,7 @@ internal data class ChatPanelInput(
     val onOpenUrl: ((String) -> Unit)? = null,
     val onRequestFullSheet: () -> Unit = {},
     val isVideoContext: Boolean = true,
-    val timestampsReliable: Boolean = true,
+    val diagramSeekLimit: Double? = null,
     val autoFocusInput: Boolean = false,
     val imeVisibleOverride: Boolean? = null
 )
@@ -310,7 +310,8 @@ internal fun ChatPanel(
                                     input.onDraftChange(input.draft.copy(quote = quote))
                                     input.onRequestFullSheet()
                                 },
-                                timestampsEnabled = input.isVideoContext && input.timestampsReliable
+                                isVideoContext = input.isVideoContext,
+                                diagramSeekLimit = input.diagramSeekLimit
                             )
                         }
                     }

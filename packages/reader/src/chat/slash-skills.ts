@@ -33,6 +33,7 @@ export interface MatchedLeadingSlashSkill {
 }
 
 export interface SlashSkillExpandContext {
+  isVideoContext?: boolean;
   site?: SiteId | unknown;
   supportsHotComments?: boolean;
   includeComments?: boolean;
@@ -239,10 +240,9 @@ export function buildBuiltinSlashSkillTemplate(
       ].join("\n");
     case "generative_ui":
       return [
-        `请围绕当前${platformVideo}的核心原理、数据结构、公式关系或流程演进，生成一个紧凑直观的交互式可视化图解：`,
-        "1. **优先输出可交互微件（`widget` 代码块）**：提供直观的交互控制（如参数滑块、模式切换、单步推演或 Canvas/SVG 动态演示），帮助观众通过操作理解机制；仅当内容本质上是纯静态解剖/架构/几何关系时改用 `svg` 代码块。",
-        "2. **紧凑内联布局与主题自适应**：面向 360–420px 窄栏设计，控制单行紧凑操作栏且避免外层冗余卡片框与内部纵向滚动条（目标总高 ≤ 420px，严禁 `100vh` / `height: 100%`）；零外部 CDN，全部使用面板语义 CSS 变量并监听 `themechange` 无损重绘。",
-        "3. **联动原片时间轴与精炼说明**：在微件关键阶段或案例节点中按需绑定 `biliscriptSeek(seconds)` 方便观众点击跳回原片对照；微件外仅补充 2–3 句操作指引与核心结论，不在微件内重复大段正文。"
+        `请围绕${ctx.isVideoContext === false ? "当前问题" : "当前" + platformVideo}，先点明结论，再按对话图解规范制作一幅紧凑的图解。`,
+        "数据分析优先用 `biliscript-chart`，原理、架构或流程推演优先用 `biliscript-flow`。纯静态关系用 `svg`，连续模拟或特殊交互才用 `widget` 并监听 themechange 保留选择。",
+        ...(ctx.isVideoContext === false ? [] : ["只有用户点击可靠的视频时间戳时才跳转。自由微件用 biliscriptSeek(seconds)。"])
       ].join("\n");
     default: {
       const _exhaustive: never = command;

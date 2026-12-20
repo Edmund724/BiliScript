@@ -61,7 +61,7 @@ class DiagramWidgetsTest {
         compose.setContent {
             BiliScriptTheme(theme.value, ReaderPalette.EDITORIAL) {
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                    MarkdownView(source.value, isStreaming = live.value, onJumpToTime = { jumps.add(it) })
+                    MarkdownView(source.value, isStreaming = live.value, diagramSeekLimit = 130.0, onJumpToTime = { jumps.add(it) })
                 }
             }
         }
@@ -103,7 +103,7 @@ class DiagramWidgetsTest {
             ChatPanelInput(
                 messages = listOf(ChatMessageRecord(id = "flow", role = "assistant", content = answer)),
                 isVideoContext = false,
-                timestampsReliable = true,
+                diagramSeekLimit = 180.0,
                 onJumpToTime = { jumps.add(it) }
             )
         )
@@ -116,9 +116,11 @@ class DiagramWidgetsTest {
         compose.onNodeWithText("直接读取缓存").assertExists()
         compose.onNodeWithContentDescription("浏览器 → 缓存").assertExists()
         compose.onNodeWithContentDescription("跳转到 02:05").assertDoesNotExist()
-        compose.runOnIdle { input.value = input.value.copy(isVideoContext = true, timestampsReliable = false) }
+        compose.runOnIdle { input.value = input.value.copy(isVideoContext = true, diagramSeekLimit = null) }
         compose.onNodeWithContentDescription("跳转到 02:05").assertDoesNotExist()
-        compose.runOnIdle { input.value = input.value.copy(timestampsReliable = true) }
+        compose.runOnIdle { input.value = input.value.copy(diagramSeekLimit = 90.0) }
+        compose.onNodeWithContentDescription("跳转到 02:05").assertDoesNotExist()
+        compose.runOnIdle { input.value = input.value.copy(diagramSeekLimit = 180.0) }
         assertTrue(jumps.isEmpty())
         compose.onNodeWithContentDescription("跳转到 02:05").performClick()
         assertEquals(listOf(125.0), jumps)

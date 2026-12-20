@@ -1,5 +1,8 @@
 import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
 import { createChatStreamRenderer } from "@biliscript/reader/chat/chat-stream-render";
+import { applyLiveContextSnapshot, applyContextSnapshot, resetChatSessionState } from "@biliscript/reader/chat/chat-state";
+import { installDesktopReaderWidgets } from "../../apps/extension/src/ui/desktop-widgets.js";
+import { resetWidgetBridgeForTests } from "../../apps/extension/src/ui/widget-render.js";
 import { hydrateMarkdownContent, renderMarkdown } from "@biliscript/reader/ui/markdown";
 import { setWidgetHost, widgetHost } from "@biliscript/reader/ui/widget-player";
 
@@ -44,9 +47,32 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetChatSessionState();
+  resetWidgetBridgeForTests();
   setWidgetHost(previousHost);
   vi.unstubAllGlobals();
   document.body.replaceChildren();
+});
+
+it("扩展仅在当前原片、可靠时间轴和视频时长内显示图表跳转", () => {
+  installDesktopReaderWidgets();
+  const clip = {
+    bvid: "BV1Q9HE6SEYx", cid: "123", videoDuration: 45,
+    subtitleBody: [{ from: 0, to: 40, content: "可靠时间轴" }]
+  };
+  applyLiveContextSnapshot(clip);
+  applyContextSnapshot(clip);
+  const visible = () => root().querySelectorAll(".biliscript-nw-ts-btn:not([hidden])");
+  display(fence("chart", chart));
+  expect(visible()).toHaveLength(1);
+  press(root().querySelectorAll('[role="slider"]').item(0), "End");
+  expect(visible()).toHaveLength(0);
+  applyContextSnapshot({ ...clip, timestampsReliable: false });
+  display(fence("chart", chart));
+  expect(visible()).toHaveLength(0);
+  applyContextSnapshot({ ...clip, cid: "456" });
+  display(fence("chart", chart));
+  expect(visible()).toHaveLength(0);
 });
 
 it("图表闭合即可选列，空项不连线，隐藏系列和步骤选择在流式结束后仍各自保留", async () => {

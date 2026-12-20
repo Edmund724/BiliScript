@@ -446,6 +446,10 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
     expect(systemText).not.toContain("当前用户正在看一个视频");
     expect(systemText).not.toContain("（暂无字幕）");
     expect(systemText).toContain("简洁作答");
+    expect(systemText).toContain("biliscript-chart");
+    expect(systemText).toContain("biliscript-flow");
+    expect(systemText).not.toContain("`widget`");
+    expect(systemText).not.toContain("biliscriptSeek");
 
     const toolNames: string[] = Array.isArray(payload.tools)
       ? payload.tools.map((t: { function?: { name?: string } }) => String(t.function?.name ?? ""))

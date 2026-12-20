@@ -243,7 +243,7 @@ export async function generate(
         };
     await runLadderChat({
       msg: {
-        context: chatContext,
+        context: { ...chatContext, supportsHtmlWidgets: false },
         prompt: user.content.trim() || "请分析附加内容。",
         images: user.images,
         attachments: user.attachments,

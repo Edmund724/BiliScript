@@ -90,6 +90,7 @@ internal fun MarkdownView(
     onOpenUrl: (String) -> Unit = {},
     selectable: Boolean = false,
     timestampsEnabled: Boolean = true,
+    diagramSeekLimit: Double? = null,
     citationUrls: List<String> = emptyList()
 ) {
     val parser = remember(isStreaming) { if (isStreaming) StreamingMarkdownParser() else null }
@@ -105,7 +106,7 @@ internal fun MarkdownView(
 
     val colors = BiliScriptTheme.colors
     val codeSize = MaterialTheme.typography.bodySmall.fontSize
-    val inlineStyle = remember(colors, codeSize, timestampsEnabled, citationUrls) {
+    val inlineStyle = remember(colors, codeSize, timestampsEnabled, diagramSeekLimit, citationUrls) {
         MarkdownInlineStyle(
             textColor = colors.textPrimary,
             accentColor = colors.accent,
@@ -114,6 +115,7 @@ internal fun MarkdownView(
             codeBackground = colors.surface2,
             codeFontSize = codeSize,
             timestampsEnabled = timestampsEnabled,
+            diagramSeekLimit = diagramSeekLimit.takeIf { timestampsEnabled },
             citationUrls = citationUrls
         )
     }
@@ -429,7 +431,7 @@ private fun MarkdownBlockView(
                     rawSource = block.rawSource,
                     closed = block.closed || !isStreaming,
                     videoTitle = videoTitle,
-                    timestampsEnabled = inlineStyle.timestampsEnabled,
+                    diagramSeekLimit = inlineStyle.diagramSeekLimit,
                     onJumpToTime = onJumpToTime
                 )
             }

@@ -74,6 +74,7 @@ internal class ReaderTranslations(
             snapshot.editClip()
                 .put("selectedSubtitleId", source.getString("track"))
                 .put("selectedSubtitleLang", source.optString("source"))
+                .put("timestampsReliable", source.getBoolean("timestampsReliable"))
                 .put("subtitleBody", source.getJSONArray("items"))
         }
 

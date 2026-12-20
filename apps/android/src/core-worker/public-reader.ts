@@ -16,6 +16,7 @@ import { avToBvid, buildCanonicalVideoUrl } from "@biliscript/core/bilibili/vide
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { isCid } from "@biliscript/core/shared/brand";
 import { isRecord } from "@biliscript/core/shared/record";
+import { hasReliableSubtitleTimestamps } from "@biliscript/core/shared/provenance";
 import { createDanmakuDigestCache } from "@biliscript/core/shared/danmaku-digest";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
@@ -117,6 +118,7 @@ function asrFields({ body, language, trackId }: Required<ReaderSubtitles>) {
   const resolved = resolveAsrMetadata(language, body);
   return {
     subtitleBody: body,
+    timestampsReliable: hasReliableSubtitleTimestamps(body),
     subtitleOptions: [createAsrPseudoTrack("语音转写", resolved.trackLan)],
     selectedSubtitleId: trackId,
     selectedSubtitleLang: resolved.language,
@@ -327,6 +329,7 @@ export function createPublicReader(
       clip.subtitleFetchState = loaded ? "ready" : "error";
       if (loaded) {
         clip.subtitleBody = segmentForReading(loaded.body, { kind: "native", track: loaded.track });
+        clip.timestampsReliable = hasReliableSubtitleTimestamps(clip.subtitleBody);
         clip.selectedSubtitleId = loaded.track.id;
         clip.selectedSubtitleLang = loaded.track.lan;
       }
@@ -398,13 +401,13 @@ export function createPublicReader(
 
   async function loadSubtitles(clipKey: string, trackId?: string): Promise<ReaderLoadedSubtitles> {
     const track = await loadSubtitleTrack(clipKey, trackId);
-    if (!track.trackId || !track.body.length) {
-      return track;
-    }
+    const timestampsReliable = hasReliableSubtitleTimestamps(track.body);
+    if (!track.trackId || !track.body.length) return { ...track, timestampsReliable };
     const restored = await translations.restore(clipKey, track.trackId, track.body, track.language);
-    return isReaderSubtitles(restored) && restored.body.length > 0
-      ? { ...track, secondary: restored }
-      : track;
+    return {
+      ...track, timestampsReliable,
+      ...(isReaderSubtitles(restored) && restored.body.length > 0 ? { secondary: restored } : {})
+    };
   }
 
   async function prepareTranslation(clipKey: string, trackId: string | null, targetLanguage: string) {
@@ -415,7 +418,8 @@ export function createPublicReader(
       parsedTarget && isSameLangFamily(language, parsedTarget)
         ? resolveTargetLang(language, parsedTarget)
         : targetLanguage;
-    return translations.prepare(clipKey, selected, body, language, effectiveTarget);
+    const source = await translations.prepare(clipKey, selected, body, language, effectiveTarget);
+    return { ...source, timestampsReliable: hasReliableSubtitleTimestamps(body) };
   }
 
   return { history, open, prepareOpen, finishOpen, readForShare, loadSubtitles, prepareTranslation, finishTranslation: translations.finish };

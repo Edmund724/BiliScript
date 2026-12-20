@@ -88,6 +88,7 @@ internal data class MarkdownInlineStyle(
     val codeBackground: Color,
     val codeFontSize: TextUnit = TextUnit.Unspecified,
     val timestampsEnabled: Boolean = true,
+    val diagramSeekLimit: Double? = null,
     val citationUrls: List<String> = emptyList(),
     val streamingTail: Boolean = false
 )

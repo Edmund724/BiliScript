@@ -42,6 +42,7 @@ export interface ReaderSubtitles {
 }
 
 export interface ReaderLoadedSubtitles extends ReaderSubtitles {
+  timestampsReliable: boolean;
   secondary?: ReaderSubtitles;
 }
 

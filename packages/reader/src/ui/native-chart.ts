@@ -97,20 +97,13 @@ function drawAxes(frame: HTMLElement, plot: HTMLElement, data: NativeChartData, 
   const doc = frame.ownerDocument;
   const scale = doc.createElement("div");
   scale.className = "biliscript-nw-scale";
-  const ticks = [data.min, data.max];
-  const span = data.max - data.min;
-  if (data.min < 0 && data.max > 0 && Math.min(-data.min, data.max) > span * 0.15) ticks.push(0);
-  for (const ratio of [0.25, 0.5, 0.75]) {
-    const value = data.min + span * ratio;
-    if (ticks.every((tick) => Math.abs(tick - value) > span * 0.15)) ticks.push(value);
-  }
-  for (const tick of ticks) {
+  for (const { value, label: text } of data.ticks) {
     const line = doc.createElement("span");
     line.className = "biliscript-nw-gridline";
-    line.style.top = `${y(tick)}%`;
-    line.classList.toggle("is-zero", tick === 0);
+    line.style.top = `${y(value)}%`;
+    line.classList.toggle("is-zero", value === 0);
     const label = doc.createElement("span");
-    label.textContent = String(Number(tick.toPrecision(6)));
+    label.textContent = text;
     label.style.top = line.style.top;
     scale.append(label);
     plot.append(line);

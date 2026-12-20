@@ -60,7 +60,7 @@ internal fun NativeWidgetCard(
     rawSource: String,
     closed: Boolean,
     videoTitle: String,
-    timestampsEnabled: Boolean,
+    diagramSeekLimit: Double?,
     onJumpToTime: (Double) -> Unit
 ) {
     if (!closed) {
@@ -90,8 +90,8 @@ internal fun NativeWidgetCard(
             is NativeWidgetResult.Clips -> ClipsWidgetCard(result.data, onJumpToTime = onJumpToTime)
             is NativeWidgetResult.Quiz -> QuizWidgetCard(result.data, onJumpToTime = onJumpToTime)
             is NativeWidgetResult.Cards -> CardsWidgetCard(result.data, videoTitle, onJumpToTime = onJumpToTime)
-            is NativeWidgetResult.Chart -> ChartWidgetCard(result.data, onJumpToTime.takeIf { timestampsEnabled })
-            is NativeWidgetResult.Flow -> FlowWidgetCard(result.data, onJumpToTime.takeIf { timestampsEnabled })
+            is NativeWidgetResult.Chart -> ChartWidgetCard(result.data, diagramSeekLimit, onJumpToTime)
+            is NativeWidgetResult.Flow -> FlowWidgetCard(result.data, diagramSeekLimit, onJumpToTime)
         }
     }
 }

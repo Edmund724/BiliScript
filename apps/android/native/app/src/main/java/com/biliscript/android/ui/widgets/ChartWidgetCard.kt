@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -40,28 +41,22 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliScriptTouchMin
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import java.math.BigDecimal
-import java.math.MathContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private fun Double.readout(): String {
     val number = BigDecimal.valueOf(this).stripTrailingZeros()
     return if (number.scale() in -8..8) number.toPlainString() else number.toString()
 }
 
-private fun Double.axisLabel(): String {
-    val full = readout()
-    if (full.length <= 7) return full
-    val compact = BigDecimal.valueOf(this).round(MathContext(3)).stripTrailingZeros()
-    return compact.toString().replace("E+", "e")
-}
-
 @Composable
-internal fun ChartWidgetCard(data: NativeChartData, onJumpToTime: ((Double) -> Unit)?) {
+internal fun ChartWidgetCard(data: NativeChartData, seekLimit: Double?, onJumpToTime: (Double) -> Unit) {
     val selected = rememberSaveable(data) { mutableIntStateOf(0) }
     var visible by rememberSaveable(data) { mutableIntStateOf((1 shl data.series.size) - 1) }
     val heading = listOfNotNull(
@@ -72,7 +67,7 @@ internal fun ChartWidgetCard(data: NativeChartData, onJumpToTime: ((Double) -> U
         ChartPlot(data, visible, selected, expanded)
         val index = selected.intValue
         DiagramSelection(
-            data.labels[index], index, data.labels.size, data.timestamps[index], onJumpToTime
+            data.labels[index], index, data.labels.size, data.timestamps[index], seekLimit, onJumpToTime
         ) { selected.intValue = it }
         data.series.forEachIndexed { slot, series ->
             val bit = 1 shl slot
@@ -114,9 +109,17 @@ private fun ChartPlot(data: NativeChartData, visible: Int, selected: MutableIntS
     val height = if (expanded) 312.dp else 164.dp
     val axisStyle = tabularNumberStyle(MaterialTheme.typography.labelSmall)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
-        Column(Modifier.height(height).widthIn(max = 96.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(data.max.axisLabel(), style = axisStyle, color = colors.textSecondary)
-            Text(data.min.axisLabel(), style = axisStyle, color = colors.textSecondary)
+        Box(Modifier.height(height).widthIn(max = 96.dp), contentAlignment = Alignment.CenterEnd) {
+            data.ticks.forEach { tick ->
+                Text(
+                    tick.label,
+                    modifier = Modifier.offset {
+                        IntOffset(0, (data.y(tick.value, height.toPx()) - height.toPx() / 2).roundToInt())
+                    },
+                    style = axisStyle, color = colors.textSecondary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Column(Modifier.weight(1f)) {
             fun select(x: Float, width: Int) {
@@ -139,13 +142,12 @@ private fun ChartPlot(data: NativeChartData, visible: Int, selected: MutableIntS
                             width = 1.5.dp.toPx(),
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
                         )
-                        val baseline = data.y(0.0, size.height)
                         onDrawBehind {
-                            repeat(5) { row ->
-                                val y = size.height * row / 4f
-                                drawLine(colors.border, Offset(0f, y), Offset(size.width, y))
+                            data.ticks.forEach { tick ->
+                                val y = data.y(tick.value, size.height)
+                                val color = if (tick.value == 0.0) colors.textFaint else colors.border
+                                drawLine(color, Offset(0f, y), Offset(size.width, y))
                             }
-                            drawLine(colors.textFaint, Offset(0f, baseline), Offset(size.width, baseline))
                             layers.forEach { layer -> layer.fill?.let { drawPath(it, layer.color) } }
                             val x = size.width * data.positions[selected.intValue].toFloat()
                             drawLine(colors.card, Offset(x, 0f), Offset(x, size.height), 3.dp.toPx())

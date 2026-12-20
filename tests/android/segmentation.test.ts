@@ -142,6 +142,7 @@ describe("Android 阅读器与桌面共享规则断句", () => {
 
     const autoLoaded = await reader.loadSubtitles(opened.clipKey, "asr");
     expect(autoLoaded.body).toEqual(expectedDesktopSegmented);
+    expect(autoLoaded.timestampsReliable).toBe(true);
   });
 
   it("B 站平台自动字幕（ai-en）在 auto 下自动应用规则断句", async () => {
@@ -164,6 +165,8 @@ describe("Android 阅读器与桌面共享规则断句", () => {
     await env.settings.saveSettings({ subtitleSegmentationStrategy: "off" });
     const offTrack = await reader.loadSubtitles(opened.clipKey, "ai-1");
     expect(offTrack.body).toEqual(opened.clip.subtitleBody);
+    expect(opened.clip.timestampsReliable).toBe(true);
+    expect(offTrack.timestampsReliable).toBe(true);
   });
 
   it("旧端断句设置不会改变自动断句或使译文缓存失效", async () => {

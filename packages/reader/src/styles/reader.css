@@ -2840,6 +2840,7 @@
     padding: var(--bs-gap-detail);
     border: 0;
     border-radius: var(--biliscript-radius-sm);
+    corner-shape: var(--biliscript-corner-shape);
     background: transparent;
     color: var(--biliscript-reader-text);
     font: inherit;
@@ -2883,6 +2884,7 @@
   .biliscript-nw-series[data-type="point"]::before {
     width: 10px;
     border-radius: var(--biliscript-radius-circle);
+    corner-shape: round;
   }
 
   .biliscript-nw-series > span:last-child {

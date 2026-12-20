@@ -143,11 +143,15 @@ describe("视频专用 /slash 技能核心、模板复用与本地存储", () =>
     expect(expanded.turnKind).toBe("user");
     expect(expanded.historyContent).toBe("/generative_ui 把梯度下降学习率做成滑块模拟");
     expect(expanded.outgoingPrompt).toContain("YouTube 视频");
+    expect(expanded.outgoingPrompt).toContain("biliscript-chart");
+    expect(expanded.outgoingPrompt).toContain("biliscript-flow");
     expect(expanded.outgoingPrompt).toContain("`widget`");
     expect(expanded.outgoingPrompt).toContain("`svg`");
     expect(expanded.outgoingPrompt).toContain("themechange");
     expect(expanded.outgoingPrompt).toContain("biliscriptSeek(seconds)");
     expect(expanded.outgoingPrompt).toContain("把梯度下降学习率做成滑块模拟");
+    const general = expandSlashSkillTurn(skill, "绘制函数", { isVideoContext: false });
+    expect(general.outgoingPrompt).not.toMatch(/视频|biliscriptSeek/);
   });
 
   it("前导 / 检测、过滤排序与 token 剥离符合预期", () => {

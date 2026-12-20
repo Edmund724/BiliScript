@@ -100,6 +100,10 @@ internal data class ChartSeries(
 
 @Serializable
 @Immutable
+internal data class ChartTick(val value: Double, val label: String)
+
+@Serializable
+@Immutable
 internal data class NativeChartData(
     val title: String,
     val unit: String,
@@ -109,6 +113,7 @@ internal data class NativeChartData(
     val timestamps: List<Double?>,
     val min: Double,
     val max: Double,
+    val ticks: List<ChartTick>,
     val barWidth: Double,
     val stacked: Boolean,
     val series: List<ChartSeries>

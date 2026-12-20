@@ -239,6 +239,7 @@ export interface AiContext {
   danmakuError?: string;
   summaryIncludeDanmaku?: boolean;
   isVideoContext?: boolean;
+  supportsHtmlWidgets?: boolean;
   signature?: string;
   compressedSummaryMarkdown?: string;
   staticDirectoryMarkdown?: string;

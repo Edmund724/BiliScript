@@ -374,6 +374,7 @@ internal class ReaderHost(
                 }
                 clip.put("selectedSubtitleId", track.opt("trackId"))
                     .put("selectedSubtitleLang", track.opt("language"))
+                    .put("timestampsReliable", track.getBoolean("timestampsReliable"))
                     .put("subtitleBody", body)
             }
         }

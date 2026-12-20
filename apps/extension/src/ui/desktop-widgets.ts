@@ -1,12 +1,25 @@
 import { setWidgetHost } from "@biliscript/reader/ui/widget-player";
+import { chatSessionState } from "@biliscript/reader/chat/chat-state";
+import { resolveStaticEvidenceProvenance } from "@biliscript/core/shared/provenance";
 import { jumpReadingTarget } from "../reader/sync.js";
 import { getActiveVideoPlayerController } from "../reader/video-player-controller.js";
 import { hydrateWidget, setWidgetSeekHandler } from "./lazy-widget.js";
 
+function canSeekDiagram(seconds: number): boolean {
+  const { contextData, currentContextKey, liveContextKey } = chatSessionState;
+  if (!contextData || contextData.isVideoContext === false || !currentContextKey || currentContextKey !== liveContextKey) return false;
+  const duration = contextData.videoDuration;
+  if (duration && duration > 0 && seconds > duration) return false;
+  return resolveStaticEvidenceProvenance(contextData).timestampsReliable;
+}
+
 export function installDesktopReaderWidgets(): void {
-  setWidgetSeekHandler(jumpReadingTarget);
+  setWidgetSeekHandler(seconds => {
+    if (canSeekDiagram(seconds)) void jumpReadingTarget(seconds);
+  });
   setWidgetHost({
     hydrateWidget,
+    canSeekDiagram,
     getController: getActiveVideoPlayerController,
     seek: jumpReadingTarget
   });

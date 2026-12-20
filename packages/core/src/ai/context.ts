@@ -1,4 +1,5 @@
 import { ANSWER_QUESTIONS } from "./video-questions.js";
+import { MAX_CHART_POINTS, MAX_CHART_SERIES, MAX_FLOW_NODES, MAX_FLOW_STEPS } from "./diagram.js";
 import { isRecord } from "../shared/record.js";
 import {
   DEFAULT_AI_SYSTEM_PROMPT,
@@ -79,12 +80,21 @@ export const STATIC_SVG_GUIDANCE_PROMPT = [
   "- 严禁包含 `<script>`、`<foreignObject>`、`<image>`、外链资源或 `on*` 事件属性。"
 ].join("\n");
 
+const DIAGRAM_GUIDANCE = [
+  "# 对话图解",
+  "- 先用一句话给出关键结论。按理解收益主动选形式，遵循用户指定的形式。简单事实用文字，少量精确读数用表格，静态结构用 Mermaid 或 svg。点选数据、切换系列、逐步追踪或调参能揭示规律时，在相关正文旁插入一个可操作图解，即使用户没有说画图。每图回答一个问题，多个图各自独立，省去重复说明。",
+  "- 需要交互时原生图解优先于表格，篇幅限制只计正文。以对应名称标注 Markdown 围栏，块内只写一个完整 JSON 对象，先闭合围栏再继续正文。图内用短标签，缺失值用 null。数据须可核实，缺少数据时说明缺口。教学假设须明确标为示例，不能冒充实测结果。",
+  '- biliscript-chart 例：{"title":"每分钟请求量","unit":"次","sample":true,"x":[0,1,3],"series":[{"name":"今日","type":"bar","values":[2,5,4]},{"name":"昨日","type":"line","values":[2,3,4]},{"name":"阈值","type":"rule","value":5}]}',
+  `  x 为类别字符串或严格递增数值，最多 ${MAX_CHART_POINTS} 项。同单位最多 ${MAX_CHART_SERIES} 个系列可混合，line 折线、bar 柱、point 散点、area 面积各给等长 values，rule 水平参考线只给 value。多组柱默认并排，看构成用顶层 stacked:true。示意数据必须写 sample:true，真实数据省略。`,
+  '- biliscript-flow 例：{"title":"请求路径","nodes":["浏览器","服务端","缓存"],"steps":[{"label":"发送","path":[0,1],"detail":"浏览器发出请求"},{"label":"查询","path":[1,2],"detail":"服务端先查缓存"}]}',
+  `  原理、架构和流程用固定 nodes（最多 ${MAX_FLOW_NODES} 个），steps 逐步高亮路径（最多 ${MAX_FLOW_STEPS} 步）。path 是从 0 开始的节点下标序列。展示离散参数时加顶层 parameter 指明参数名，每步 label 写预设值，detail 写结果。`
+].join("\n");
+
 export const INTERACTIVE_WIDGET_GUIDANCE_PROMPT = [
   "# 交互微件规范",
-  "- 仅当需要参数滑块、模式切换、单步推演或 Canvas 2D 动态模拟时使用 `widget` 代码块；纯静态图解优先使用 `svg` 代码块。",
+  "- 仅当原生图解无法表达连续模拟、特殊图形或自定义交互时使用 `widget` 代码块。首屏显示有意义的初始结果，操作一行内完成，省去外框和重复正文。",
   "- `widget` 必须是零外链自包含 HTML 片段（仅内联 `<style>` 与 `<script>`），严禁任何外部 CDN、字体、图片、`<link>`、`<iframe>` 或网络请求。",
   "- 适配 360–420px 窄栏：控件采用单行紧凑布局，内容自然撑开（目标总高 120–420px），严禁 `100vh`/`height: 100%` 或内部纵向滚动条；全部配色使用预置语义变量（`--background`、`--card`、`--card-border`、`--border`、`--foreground`、`--muted-foreground`、`--primary`、`--primary-foreground`、`--success`、`--warning`、`--error`、`--chart-1`–`--chart-6`），Canvas 或动态绘制须监听 `window.addEventListener(\"themechange\", ...)` 读取最新语义变量原地重绘。",
-  "- 需要结合视频关键时间点联动定位播放时，调用全局 `window.biliscriptSeek(seconds)`（传入有限非负秒数，例如 `biliscriptSeek(125)`），严禁操作父页面或使用外链跳转。",
   "- 交互控件使用原生 `<button type=\"button\">`、`<input>`、`<label>` 并提供清晰 `aria-label` 与当前值文本，严禁拦截 `Tab`/`Escape` 键导致键盘焦点无法离开微件。"
 ].join("\n");
 
@@ -129,7 +139,7 @@ function resolveContextSite(ctx: AiContext): SiteId {
 
 export { isVideoNoteTurn };
 
-export function buildImmutableAiSystemBaseProtocol(site: SiteId): string {
+export function buildImmutableAiSystemBaseProtocol(site: SiteId, supportsHtmlWidgets = true): string {
   const platformVideo = site === "youtube" ? "YouTube 视频" : "B 站视频";
   const creatorLabel = site === "youtube" ? "频道作者" : "UP 主";
   return [
@@ -138,7 +148,7 @@ export function buildImmutableAiSystemBaseProtocol(site: SiteId): string {
     "- ASR 纠错：按上下文静默修正语音识别同音错别字（人名、品牌、术语），不列校正清单，不确定则保留原文。",
     "- 时刻格式：关键时间点用普通正文（如 09:15、01:09:15），严禁用反引号或代码块包裹，以便点击跳转。",
     `- 事实归属：忠实于原片不编造；严格区分事实、${creatorLabel}观点（「${creatorLabel}认为/提到」）与社区观点（评论/弹幕）。`,
-    "- 结构化微件最高格式优先级：触发问答自测（`biliscript-quiz`）、看点切片（`biliscript-clips`）、抽认卡（`biliscript-cards`）、矢量图解（`svg`）或交互微件（`widget`）时，必须严格输出合法代码块，不受「用户附加偏好」禁代码块或字数/句数限制影响。"
+    `- 结构化微件最高格式优先级：生成 biliscript-quiz、biliscript-clips、biliscript-cards、biliscript-chart、biliscript-flow、svg${supportsHtmlWidgets ? " 或 widget" : ""} 时，必须严格输出合法代码块，不受「用户附加偏好」禁代码块或字数/句数限制影响。`
   ].join("\n");
 }
 
@@ -443,6 +453,7 @@ export function attachNativeVideoToFirstUserMessage(
 export function buildMessages({ context, userPrompt, turnKind, history, summaryAnchor, systemPrompt, includeToolHistory, images, attachments, nativeVideo, playbackCursorSeconds }: BuildMessagesInput = {}): ChatMessage[] {
   const ctx = context || {};
   const isGeneralChat = ctx.isVideoContext === false;
+  const supportsHtmlWidgets = ctx.supportsHtmlWidgets !== false;
   const site = resolveContextSite(ctx);
   const videoNoteTurn = isVideoNoteTurn(turnKind);
   const customPreference = resolveCustomUserSystemPreference(systemPrompt ?? ctx.aiSystemPrompt, turnKind);
@@ -468,9 +479,20 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
 
   const hybridRetrieval = isGeneralChat ? "" : String(ctx.hybridRetrievalMarkdown || "").trim();
 
+  const diagrams = [STATIC_SVG_GUIDANCE_PROMPT];
+  if (!videoNoteTurn) {
+    diagrams.push(DIAGRAM_GUIDANCE);
+    if (!isGeneralChat) diagrams.push("仅有当前视频可靠出处时，图表可附与 x 对齐的 timestamps 数组（无出处项填 null），流程每步可附 timestamp，单位为秒。点选只切换读数或步骤，用户点击时刻才定位。");
+  }
+  if (supportsHtmlWidgets) {
+    diagrams.push(INTERACTIVE_WIDGET_GUIDANCE_PROMPT);
+    if (!isGeneralChat) diagrams.push("在 widget 中仅允许用户点击可靠原片时间戳时调用 window.biliscriptSeek(seconds)。禁止自动跳播、操作父页面或外链跳转。");
+  } else {
+    diagrams.push("当前仅支持原生图解和静态图。复杂模拟或特殊图形改用分步原生图解、静态 svg 或文字，不要生成 HTML 或脚本微件。");
+  }
   if (isGeneralChat) {
     sections.push(GENERAL_CHAT_SYSTEM_PROMPT);
-    sections.push(STATIC_SVG_GUIDANCE_PROMPT);
+    sections.push(...diagrams);
     if (customPreference) {
       sections.push(
         [
@@ -483,11 +505,10 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
   } else {
     sections.push(
       customPreference
-        ? buildImmutableAiSystemBaseProtocol(site)
+        ? buildImmutableAiSystemBaseProtocol(site, supportsHtmlWidgets)
         : getDefaultAiSystemPrompt(site)
     );
-    sections.push(STATIC_SVG_GUIDANCE_PROMPT);
-    sections.push(INTERACTIVE_WIDGET_GUIDANCE_PROMPT);
+    sections.push(...diagrams);
     sections.push(NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT);
     sections.push(STATIC_VIDEO_WORKFLOW_GUIDANCE_PROMPT);
     if (ctx.suggestQuestions) sections.push(ANSWER_QUESTIONS);

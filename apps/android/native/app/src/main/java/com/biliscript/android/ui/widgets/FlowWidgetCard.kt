@@ -36,13 +36,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
-internal fun FlowWidgetCard(data: NativeFlowData, onJumpToTime: ((Double) -> Unit)?) {
+internal fun FlowWidgetCard(data: NativeFlowData, seekLimit: Double?, onJumpToTime: (Double) -> Unit) {
     var index by rememberSaveable(data) { mutableIntStateOf(0) }
     DiagramCard(data.title.ifBlank { NativeWidgetKind.FLOW.label }) { expanded ->
         val step = data.steps[index]
         val colors = BiliScriptTheme.colors
         val label = if (data.parameter.isBlank()) step.label else "${data.parameter} · ${step.label}"
-        DiagramSelection(label, index, data.steps.size, step.timestamp, onJumpToTime) { index = it }
+        DiagramSelection(label, index, data.steps.size, step.timestamp, seekLimit, onJumpToTime) { index = it }
         if (data.parameter.isNotBlank() && data.steps.size > 1) {
             BiliSlider(
                 value = index.toFloat(),

@@ -443,7 +443,9 @@ internal fun ReaderWorkspaceScreen(
                     conversationReady = uiState.conversationReady,
                     messages = uiState.chatMessages,
                     videoTitle = matchedSnapshot?.clip?.title.orEmpty(),
-                    timestampsReliable = matchedSnapshot?.clip?.rawClipJson?.optBoolean("timestampsReliable", false) == true,
+                    diagramSeekLimit = matchedSnapshot?.clip
+                        ?.takeIf { it.rawClipJson.optBoolean("timestampsReliable", false) }
+                        ?.durationSec?.takeIf { it > 0 },
                     activeChatTask = uiState.activeChatTask,
                     chatStream = activeController.chatStream,
                     draft = uiState.currentChatDraft,

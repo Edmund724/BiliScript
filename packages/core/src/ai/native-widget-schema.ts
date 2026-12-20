@@ -1,4 +1,6 @@
 import { repairTruncatedJson } from "./json-repair.js";
+import { normalizeChartData, normalizeFlowData, type NativeChartData, type NativeFlowData } from "./diagram.js";
+export type { NativeChartData, NativeChartSeries, NativeFlowData, NativeFlowStep } from "./diagram.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import {
   formatPlayerClock,
@@ -6,12 +8,14 @@ import {
   parsePlayerTimestamp
 } from "../shared/video-player-control.js";
 
-export type NativeWidgetKind = "clips" | "quiz" | "cards";
+export type NativeWidgetKind = NativeWidgetParsedData["kind"];
 
 const NATIVE_WIDGET_FENCE_MAP: Readonly<Record<string, NativeWidgetKind>> = Object.freeze({
   "biliscript-clips": "clips",
   "biliscript-quiz": "quiz",
-  "biliscript-cards": "cards"
+  "biliscript-cards": "cards",
+  "biliscript-chart": "chart",
+  "biliscript-flow": "flow"
 });
 
 export function nativeWidgetKindForFence(language: string): NativeWidgetKind | undefined {
@@ -62,6 +66,8 @@ export interface NativeCardsData {
 }
 
 export type NativeWidgetParsedData =
+  | { kind: "chart"; data: NativeChartData; repaired: boolean }
+  | { kind: "flow"; data: NativeFlowData; repaired: boolean }
   | { kind: "clips"; data: NativeClipsData; repaired: boolean }
   | { kind: "quiz"; data: NativeQuizData; repaired: boolean }
   | { kind: "cards"; data: NativeCardsData; repaired: boolean };
@@ -586,6 +592,36 @@ function extractReadableFallbackLines(raw: string, parsedValue?: unknown): strin
 }
 
 export function parseNativeWidgetBlock(kind: NativeWidgetKind, rawText: string): NativeWidgetParseResult {
+  if (kind === "chart" || kind === "flow") {
+    let value: unknown;
+    if (rawText.length <= 64 * 1024) {
+      try {
+        value = JSON.parse(rawText);
+      } catch {
+      }
+    }
+    if (kind === "chart") {
+      const data = normalizeChartData(value);
+      if (data) return { ok: true, kind, data, repaired: false };
+    } else {
+      const data = normalizeFlowData(value);
+      if (data) return { ok: true, kind, data, repaired: false };
+    }
+    const lines: string[] = [];
+    if (isPlainRecord(value)) {
+      const title = cleanSingleLine(value.title, 80);
+      if (title) lines.push(title);
+      if (kind === "flow" && Array.isArray(value.steps)) {
+        for (const step of value.steps.slice(0, MAX_FALLBACK_LINES)) {
+          if (!isPlainRecord(step)) continue;
+          const text = [cleanSingleLine(step.label, 60), cleanSingleLine(step.detail, 240)].filter(Boolean).join(" · ");
+          if (text) lines.push(text);
+        }
+      }
+    }
+    lines.push(kind === "chart" ? "图表数据不完整，请让助手用表格重列数据。" : "图解数据不完整，请让助手按步骤重述。");
+    return { ok: false, kind, lines, rawText };
+  }
   const parsed = parseTolerantNativeJson(kind, rawText);
   if (parsed.ok) {
     if (kind === "clips") {
