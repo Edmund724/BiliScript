@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMessages } from "@biliscript/core/ai/context";
 import { planConversationCompaction } from "@biliscript/core/ai/compaction";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
+import chatCases from "../fixtures/cross-platform/chat.json";
 import {
   TEXT_ATTACHMENT_MAX_BYTES,
   TEXT_ATTACHMENT_MAX_COUNT,
   computeChatTextAttachmentId,
+  formatAttachmentByteSize,
   type TextAttachmentPart
 } from "@biliscript/core/shared/text-attachments";
 import {
@@ -33,6 +35,10 @@ import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../apps/extension/src/shared/messaging-protocol.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import { resetModuleState } from "../setup.js";
+
+it.each(Object.entries(chatCases.attachmentSizes))("两端附件大小显示一致，%s 字节", (bytes, label) => {
+  expect(formatAttachmentByteSize(Number(bytes))).toBe(label);
+});
 
 const SAMPLE_IMAGE = { mime: "image/webp", data: "QUJDREVGR0hJSktMTU5PUA==" };
 

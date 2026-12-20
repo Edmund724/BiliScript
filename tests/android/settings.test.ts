@@ -432,6 +432,34 @@ it("统一配置保存在 local:androidConfig，校验外观、字体缩放、�
   expect(exported).not.toHaveProperty("bilingualDisplayOrder");
 });
 
+it("旧版手机的单轨设置可继续使用，随后导入的完整偏好优先", async () => {
+  const { settings, storage } = worker();
+  await storage.set("local", ANDROID_CONFIG_STORAGE_KEY, { settings: { defaultSubtitleExportFormat: "vtt" } });
+  expect((await settings.getSettings()).defaultSubtitleExportFormat).toBe("vtt");
+  expect(JSON.parse(await settings.exportSettings()).settings.downloadFormat).toBe("vtt");
+  await settings.importSettings(JSON.stringify({
+    app: "biliscript", schemaVersion: 1, settings: { downloadFormat: "txt-bilingual" }
+  }));
+  expect(JSON.parse(await settings.exportSettings()).settings.downloadFormat).toBe("txt-bilingual");
+});
+
+it.each([
+  ["srt-bilingual", "srt"],
+  ["txt-bilingual", "txt"],
+  ["vtt-bilingual", "vtt"],
+  ["vtt-secondary", "vtt"]
+] as const)("导入 %s 后手机仍按单轨导出，只有主动选格式才覆盖原偏好", async (downloadFormat, local) => {
+  const { settings } = worker();
+  await settings.saveSettings({ defaultSubtitleExportFormat: "txt" });
+  await settings.importSettings(JSON.stringify({ app: "biliscript", schemaVersion: 1, settings: { downloadFormat } }));
+  expect((await settings.getSettings()).defaultSubtitleExportFormat).toBe(local);
+  expect(JSON.parse(await settings.exportSettings()).settings.downloadFormat).toBe(downloadFormat);
+  await settings.saveSettings({ includeTimestampInBody: false });
+  expect(JSON.parse(await settings.exportSettings()).settings.downloadFormat).toBe(downloadFormat);
+  await settings.saveSettings({ defaultSubtitleExportFormat: local });
+  expect(JSON.parse(await settings.exportSettings()).settings.downloadFormat).toBe(local);
+});
+
 it("旧技能仅随备份合并和导出，不进入手机设置", async () => {
   const { settings } = worker();
   await settings.importSettings(JSON.stringify({

@@ -72,6 +72,7 @@ android {
     compileSdk = rootProject.extra["compileSdkVersion"] as Int
     buildToolsVersion = "36.0.0"
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/native-widgets").path)
+    sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/cross-platform").path)
 
     defaultConfig {
         applicationId = "com.biliscript.android"

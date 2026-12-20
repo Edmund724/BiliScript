@@ -84,7 +84,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
-import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.settings.SettingsSection
 import com.biliscript.android.ui.theme.BiliLazyColumn
@@ -122,7 +121,6 @@ internal fun UnifiedChatTab(
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
     val keyboard = LocalSoftwareKeyboardController.current
     val uiState by controller.state.collectAsState()
-    val providers by store.aiProviders.collectAsState()
     val workspace by controller.videoWorkspace.collectAsState()
     val session = workspace?.state?.collectAsState()?.value?.session
 
@@ -353,11 +351,12 @@ internal fun UnifiedChatTab(
                         )
                     }
 
+                    val modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.currentDraft, uiState.settings)
                     ChatPanel(
                         input = ChatPanelInput(
                             attachmentLoader = rememberTextAttachmentLoader(store, uiState.settings.options.textAttachments),
                             messages = uiState.messages,
-                            onConfigureAi = if (isAiProviderConfigured(providers, uiState.settings)) null else {
+                            onConfigureAi = if (modelPicker.active != null) null else {
                                 { onOpenSettings(SettingsSection.AI_PROVIDERS.wireKey) }
                             },
                             conversationReady = uiState.conversationReady,
@@ -365,7 +364,7 @@ internal fun UnifiedChatTab(
                             chatStream = controller.chatStream,
                             draft = uiState.currentDraft,
                             onDraftChange = controller::updateDraft,
-                            modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.currentDraft, uiState.settings),
+                            modelPicker = modelPicker,
                             onThinkingLevelChange = controller::selectThinkingLevel,
                             errorMessage = uiState.errorMessage,
                             costGuardMessage = uiState.costGuardMessage,

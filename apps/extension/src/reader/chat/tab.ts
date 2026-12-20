@@ -71,7 +71,7 @@ import { resolveCurrentVideoNoteContext } from "../../notes/video-notes-tool-exe
 import { createChatSuggestionsSlot } from "./suggestions-slot.js";
 import { createReaderChatModelPanel } from "./model-panel.js";
 import { createChatSurfaceStack } from "@biliscript/reader/views/chat-popovers";
-import { createChatSetupFlow } from "./setup-flow.js";
+import { createChatSetupFlow, MISSING_CHAT_KEY_TAG } from "./setup-flow.js";
 import { onReaderSettingsClosed } from "../settings-mode.js";
 import { createChatLiveBridge } from "./live-bridge.js";
 import { createChatInputImages } from "@biliscript/reader/chat/chat-input-images";
@@ -1241,7 +1241,8 @@ const modelPanel = createReaderChatModelPanel({
   webSearchPill: els.webSearchPill,
   storage: chrome.storage.local,
   hidePanel: () => surfaceStack.close("model", { restoreFocus: true }),
-  onSelect: () => {
+  onSelect: (value) => {
+    if (value) messagesNotice.clear(MISSING_CHAT_KEY_TAG);
     refreshChatNativeVideoEligibility();
   },
   openSettings: () => {
@@ -2065,6 +2066,7 @@ async function refreshProvidersAfterExternalChange(): Promise<void> {
     ? ""
     : String(modelPanel.getSelectedValue() || "").trim();
   await modelPanel.reload(previousProviderId ? { preferredProviderId: previousProviderId } : {});
+  if (modelPanel.getSelectedValue()) messagesNotice.clear(MISSING_CHAT_KEY_TAG);
   if (!els.modelPanel.hidden) {
     modelPanel.renderPanel();
   }

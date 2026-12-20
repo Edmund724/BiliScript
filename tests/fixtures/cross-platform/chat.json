@@ -1,0 +1,13 @@
+{
+  "defaultProvider": { "id": "primary", "name": "平台甲", "model": "vendor-future-1" },
+  "otherProvider": { "id": "other", "name": "平台乙", "model": "other-chat" },
+  "preference": { "level": "high", "label": "高" },
+  "attachmentSizes": {
+    "1023": "1023 B",
+    "1024": "1 KB",
+    "1280": "1.3 KB",
+    "102911": "100 KB",
+    "102912": "101 KB",
+    "204800": "200 KB"
+  }
+}

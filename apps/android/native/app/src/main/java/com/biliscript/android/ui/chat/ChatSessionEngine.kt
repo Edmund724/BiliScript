@@ -4,6 +4,7 @@ import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.store.ReaderStore
 import java.util.UUID
@@ -54,6 +55,7 @@ internal class ChatSessionEngine(
     var conversation: ChatConversationRecord? = null
     val messages get() = conversation?.messages.orEmpty()
     var error: String? = null
+    private var blockedProviderId: String? = null
     var costGuard: String? = null
         private set
     private var pending: Request? = null
@@ -73,6 +75,7 @@ internal class ChatSessionEngine(
 
     fun reset() {
         conversation = null
+        blockedProviderId = null
         preview.replace(null)
         error = null
         dismissCostGuard()
@@ -106,6 +109,18 @@ internal class ChatSessionEngine(
         dismissCostGuard()
     }
 
+    private fun providerMissingKey(draft: ChatComposerDraft): ProviderItem? {
+        val id = draft.overrideProviderId ?: store.settings.value.defaultModel
+        return store.aiProviders.value.firstOrNull { it.id == id && it.defaultAvailable && !it.chatAvailable }
+    }
+
+    fun errorFor(draft: ChatComposerDraft): String? {
+        val id = blockedProviderId ?: return error
+        val provider = providerMissingKey(draft)?.takeIf { it.id == id } ?: return error
+        val action = if (store.aiProviders.value.any { it.chatAvailable }) "补充密钥或手动选择其他模型" else "前往设置补充密钥"
+        return "${provider.name}未配置密钥，请$action。"
+    }
+
     fun send(target: ChatTarget, draft: ChatComposerDraft, quickPrompt: String?, consume: (ChatComposerDraft) -> Unit) {
         val input = if (quickPrompt == null) draft else ChatComposerDraft(text = quickPrompt)
         if (!input.hasPayload) return
@@ -125,10 +140,7 @@ internal class ChatSessionEngine(
             attachments = input.attachments,
             quote = quote
         )
-        if (quickPrompt == null) {
-            consume(draft.copy(text = "", quote = null, images = emptyList(), attachments = emptyList()))
-        }
-        submit(target, draft, messages + user, truncate = false)
+        submit(target, draft, messages + user, truncate = false, consume = consume.takeIf { quickPrompt == null })
     }
 
     fun edit(
@@ -146,13 +158,13 @@ internal class ChatSessionEngine(
             content = message.quote?.toPromptPrefix().orEmpty() + body,
             userInput = text.takeIf { it.isNotEmpty() }
         )
-        submit(target, draft, messages.take(index) + edited, truncate = true)
+        submit(target, draft, messages.take(index) + edited, truncate = true, consume = null)
     }
 
     fun regenerate(target: ChatTarget, draft: ChatComposerDraft, message: ChatMessageRecord) {
         val end = messages.indexOfFirst { it.id == message.id }.takeIf { it >= 0 } ?: messages.size
         val index = (end - 1 downTo 0).firstOrNull { messages[it].role == "user" } ?: return
-        submit(target, draft, messages.take(index + 1), truncate = true)
+        submit(target, draft, messages.take(index + 1), truncate = true, consume = null)
     }
 
     private fun attachmentPrompt(target: ChatTarget) = if (target.key == GENERAL_CHAT_CONTEXT_KEY) {
@@ -161,7 +173,20 @@ internal class ChatSessionEngine(
         "请结合视频内容分析我附加的文件或图片。"
     }
 
-    private fun submit(target: ChatTarget, draft: ChatComposerDraft, next: List<ChatMessageRecord>, truncate: Boolean) {
+    private fun submit(
+        target: ChatTarget,
+        draft: ChatComposerDraft,
+        next: List<ChatMessageRecord>,
+        truncate: Boolean,
+        consume: ((ChatComposerDraft) -> Unit)?
+    ) {
+        blockedProviderId = providerMissingKey(draft)?.id
+        if (blockedProviderId != null) {
+            error = null
+            publish()
+            return
+        }
+        consume?.invoke(draft.copy(text = "", quote = null, images = emptyList(), attachments = emptyList()))
         val id = target.conversationId.ifBlank { "conv-${UUID.randomUUID()}" }
         val existing = conversation?.takeIf { it.id == id && it.contextKey == target.key }
         val now = System.currentTimeMillis()

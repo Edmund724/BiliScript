@@ -12,6 +12,7 @@ import com.biliscript.android.model.TextAttachmentLimits
 import com.biliscript.android.store.ReaderStore
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -101,7 +102,7 @@ internal class TextAttachmentLoader(
             if (safe < 1024L) return "$safe B"
             val kb = safe.toDouble() / 1024.0
             return if (kb >= 100.0) {
-                "${kb.toInt()} KB"
+                "${kb.roundToLong()} KB"
             } else {
                 val formatted = String.format(Locale.US, "%.1f", kb).removeSuffix(".0")
                 "$formatted KB"

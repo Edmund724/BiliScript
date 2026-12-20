@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import chatCases from "../fixtures/cross-platform/chat.json";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
@@ -343,6 +344,59 @@ describe("发送前无平台：草稿与图片附件原位保留", () => {
 });
 
 describe("已选平台缺 Key：错误回合直达该记录，不自动重发", () => {
+  const { defaultProvider, otherProvider } = chatCases;
+
+  async function activateMissingDefault() {
+    providersPayload = [
+      { ...defaultProvider, enabled: true, requiresKey: true, hasSavedKey: false },
+      { ...otherProvider, enabled: true, requiresKey: true, hasSavedKey: true }
+    ];
+    settingsPayload = { defaultModel: defaultProvider.id, defaultAiModel: defaultProvider.model };
+    await activateChat();
+  }
+
+  it("默认平台缺密钥时保留草稿，只有手选另一平台后才向它发送", async () => {
+    await activateMissingDefault();
+    const chip = document.getElementById(ids.readingChatModelChip)!;
+    expect(chip.textContent).toContain(defaultProvider.name);
+    inputEl().value = "保留草稿";
+    sendEnter();
+    await vi.waitFor(() => expect(noticeText()).toContain("密钥"));
+    expect(ports).toHaveLength(0);
+    expect(inputEl().value).toBe("保留草稿");
+    clickElement(chip);
+    clickElement(document.querySelector(".chat-model-option:not([data-follow-default])"));
+    expect(chip.textContent).toContain(otherProvider.name);
+    await vi.waitFor(() => expect(noticeText()).not.toContain("密钥"));
+    sendEnter();
+    await waitFor(() => ports.length === 1 && ports[0].postMessage.mock.calls.length === 1);
+    expect(ports[0].postMessage.mock.calls[0][0]).toMatchObject({
+      providerId: otherProvider.id, model: otherProvider.model, prompt: "保留草稿"
+    });
+  });
+
+  it("补充密钥定位默认平台，用户确认后向原平台发送", async () => {
+    await activateMissingDefault();
+    inputEl().value = "发给原平台";
+    sendEnter();
+    await vi.waitFor(() => expect(noticeText()).toContain("密钥"));
+    clickElement(messagesEl().querySelector(".chat-context-notice a"));
+    await vi.waitFor(() => expect(setupMock.openReaderAiSetup).toHaveBeenCalledTimes(1));
+    const [errorClass, session, target] = capturedSetupSession();
+    expect(errorClass).toBe("missing-key");
+    expect(target).toEqual({ providerId: defaultProvider.id });
+    providersPayload[0].hasSavedKey = true;
+    session.onAfterSave();
+    await vi.waitFor(() => expect(noticeText()).toContain("平台已就绪"));
+    expect(ports).toHaveLength(0);
+    expect(inputEl().value).toBe("发给原平台");
+    sendEnter();
+    await waitFor(() => ports.length === 1 && ports[0].postMessage.mock.calls.length === 1);
+    expect(ports[0].postMessage.mock.calls[0][0]).toMatchObject({
+      providerId: defaultProvider.id, model: defaultProvider.model, prompt: "发给原平台"
+    });
+  });
+
   it("部分回复后的缺 Key 错误给直达动作；保存后保留错误回合与历史身份、不重发", async () => {
     providersPayload = [{ id: "p1", name: "平台一", model: "模型一", enabled: true }];
     settingsPayload = { defaultModel: "p1" };

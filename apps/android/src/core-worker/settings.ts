@@ -36,7 +36,7 @@ import { listModels, testProvider } from "./provider-probes";
 import { resolveDefaultModel, resolveGenerationModel, families, family, keyFor, keys, listPresets, normalize, publicRows, type Family, type Providers } from "./providers";
 import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
 
-type StoredSettings = Partial<AndroidSettings>;
+type StoredSettings = Partial<Omit<AndroidSettings, "defaultSubtitleExportFormat">>;
 
 type Config = Providers & {
   settings: StoredSettings;
@@ -59,8 +59,13 @@ function normalizeSubtitleExportFormat(value: unknown): AndroidSubtitleExportFor
 
 async function read(storage: StoragePort): Promise<Config> {
   const stored = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as Partial<Config> | undefined;
+  const settings = { ...stored?.settings };
+  if ("defaultSubtitleExportFormat" in settings) {
+    settings.downloadFormat = normalizeSubtitleExportFormat(settings.defaultSubtitleExportFormat);
+    delete settings.defaultSubtitleExportFormat;
+  }
   return {
-    settings: stored?.settings && typeof stored.settings === "object" ? { ...stored.settings } : {},
+    settings,
     slashSkills: normalizeCustomSlashSkills(stored?.slashSkills),
     ai: Array.isArray(stored?.ai) ? [...stored.ai] : [],
     asr: Array.isArray(stored?.asr) ? [...stored.asr] : [],
@@ -71,6 +76,7 @@ async function read(storage: StoragePort): Promise<Config> {
 type SettingValidators = { [K in keyof StoredSettings]: (raw: unknown) => Exclude<StoredSettings[K], undefined> };
 
 const backupFields = {
+  downloadFormat: validators.normalizeDownloadFormat,
   includeDateInFilename: validators.booleanField(DEFAULT_SETTINGS.includeDateInFilename),
   includeTimestampInBody: validators.booleanField(DEFAULT_SETTINGS.includeTimestampInBody),
   readerTheme: normalizeAndroidTheme,
@@ -100,8 +106,7 @@ const backupKeys = Object.keys(backupFields) as (keyof typeof backupFields)[];
 
 const fields = {
   ...backupFields,
-  onboarded: validators.booleanField(false),
-  defaultSubtitleExportFormat: normalizeSubtitleExportFormat
+  onboarded: validators.booleanField(false)
 } satisfies SettingValidators;
 
 function settingsPatch(raw: Record<string, unknown>): StoredSettings {
@@ -110,8 +115,8 @@ function settingsPatch(raw: Record<string, unknown>): StoredSettings {
       .filter(([key]) => Object.hasOwn(raw, key))
       .map(([key, validate]) => [key, validate(raw[key])])
   );
-  if (!Object.hasOwn(raw, "defaultSubtitleExportFormat") && Object.hasOwn(raw, "downloadFormat")) {
-    patch.defaultSubtitleExportFormat = normalizeSubtitleExportFormat(raw.downloadFormat);
+  if (Object.hasOwn(raw, "defaultSubtitleExportFormat")) {
+    patch.downloadFormat = normalizeSubtitleExportFormat(raw.defaultSubtitleExportFormat);
   }
   return patch;
 }
@@ -125,7 +130,7 @@ function resolveSettings(config: Config): AndroidSettings {
     onboarded: stored.onboarded === true,
     readerTheme: normalizeAndroidTheme(stored.readerTheme),
     readerPalette: normalizeAndroidPalette(stored.readerPalette),
-    defaultSubtitleExportFormat: normalizeSubtitleExportFormat(stored.defaultSubtitleExportFormat ?? stored.downloadFormat),
+    defaultSubtitleExportFormat: normalizeSubtitleExportFormat(stored.downloadFormat),
     asrSiliconFlowPaidConfirmed: stored.asrSiliconFlowPaidConfirmed === true,
     asrAutoFallback: "manual",
     overviewAiQuotes: false
@@ -284,10 +289,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
         schemaVersion: CONFIG_BACKUP_SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
         includesSecrets: false,
-        settings: {
-          downloadFormat: current.defaultSubtitleExportFormat,
-          ...Object.fromEntries(backupKeys.map(key => [key, current[key]]))
-        },
+        settings: Object.fromEntries(backupKeys.map(key => [key, current[key]])),
         providers: {
           ai: config.ai.map(item => ({ ...item, apiKey: "" })),
           asr: config.asr.map(item => ({ ...item, apiKey: "" })),

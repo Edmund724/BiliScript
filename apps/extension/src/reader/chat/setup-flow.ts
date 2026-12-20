@@ -11,6 +11,7 @@ export const CHAT_SETUP_MISSING_KEY_NOTICE = "该平台 API Key 未配置，配�
 export const CHAT_SETUP_NO_MODEL_NOTICE = "当前 AI 平台未配置可用模型，配置后请重新发送。";
 export const CHAT_SETUP_NO_PROVIDER_NOTICE = "当前 AI 平台配置已失效或未配置，请前往设置。";
 export const CHAT_SETUP_ACTION_LABEL = "前往设置";
+export const MISSING_CHAT_KEY_TAG = "chat-missing-key";
 
 export type ChatSetupMode = "blocked" | "error";
 
@@ -44,6 +45,9 @@ export function createChatSetupFlow(deps: CreateChatSetupFlowDeps): ChatSetupFlo
   let chatSetupViewHold = false;
 
   function setupStateHtml(): string {
+    if (deps.resolveSetupTarget().errorClass === "missing-key") {
+      return `当前平台未配置密钥，<a href="#" id="${ids.readingChatOpenSettings}">前往设置</a>`;
+    }
     if (chatSessionState.providers.length > 0 && !deps.hasSelectableModels()) {
       return `当前 AI 平台还没有配置可用模型，<a href="#" id="${ids.readingChatOpenSettings}">前往设置</a>`;
     }
@@ -113,13 +117,15 @@ export function createChatSetupFlow(deps: CreateChatSetupFlowDeps): ChatSetupFlo
       resolvedClass = target.errorClass;
       resolvedProviderId = target.providerId;
     }
+    const canSwitch = resolvedClass === "missing-key" && !chatSessionState.selectedModelValue && deps.hasSelectableModels();
     const message =
-      resolvedClass === "missing-key"
-        ? CHAT_SETUP_MISSING_KEY_NOTICE
+      canSwitch ? "当前平台未配置密钥，请补充密钥或手动选择其他模型。"
+        : resolvedClass === "missing-key" ? CHAT_SETUP_MISSING_KEY_NOTICE
         : resolvedClass === "no-model"
           ? CHAT_SETUP_NO_MODEL_NOTICE
           : CHAT_SETUP_NO_PROVIDER_NOTICE;
     deps.showNotice(message, 0, {
+      ...(canSwitch ? { tag: MISSING_CHAT_KEY_TAG } : {}),
       action: {
         label: CHAT_SETUP_ACTION_LABEL,
         onClick: () => beginSetup(resolvedClass, { providerId: resolvedProviderId, mode: "error" })

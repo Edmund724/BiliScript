@@ -1258,6 +1258,7 @@ internal class ReaderWorkspaceController(
 
     private fun buildUiState(): ReaderWorkspaceUiState {
         val matched = currentMatchedSnapshot()
+        val draft = currentChatDraft()
         val subtitles = effectiveSubtitles(matched)
         val secondary = effectiveSecondary(matched)
         return ReaderWorkspaceUiState(
@@ -1297,8 +1298,8 @@ internal class ReaderWorkspaceController(
                 ?: matched?.clip?.rawClipJson?.optJSONObject("danmakuDigest"),
             conversations = conversations,
             conversationsLoading = conversationsLoading,
-            currentChatDraft = currentChatDraft(),
-            chatError = chat.error,
+            currentChatDraft = draft,
+            chatError = chat.errorFor(draft),
             chatCostGuardMessage = chat.costGuard,
             highlights = highlights,
             activeConversationJson = activeConversationJson

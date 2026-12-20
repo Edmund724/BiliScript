@@ -64,6 +64,7 @@ import com.biliscript.android.model.VideoPageItem
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
+import com.biliscript.android.ui.chat.TextAttachmentLoader
 import com.biliscript.android.ui.me.MeTabContent
 import com.biliscript.android.ui.navigation.AppNavHost
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
@@ -94,6 +95,78 @@ class ThreeTabUnifiedChatAndShareTest {
     val composeRule = createComposeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val chatCases by lazy {
+        InstrumentationRegistry.getInstrumentation().context.assets.open("chat.json")
+            .bufferedReader().use { JSONObject(it.readText()) }
+    }
+
+    private fun chatProvider(field: String): ProviderInput {
+        val item = chatCases.getJSONObject(field)
+        return ProviderInput(
+            id = item.getString("id"), name = item.getString("name"), baseUrl = "https://sample.test/v1",
+            models = listOf(item.getString("model"))
+        )
+    }
+
+    @Test
+    fun attachmentSizesMatchExtensionAtRoundingBoundaries() {
+        val sizes = chatCases.getJSONObject("attachmentSizes")
+        val bytes = sizes.keys().asSequence().toList()
+        assertEquals(bytes.map(sizes::getString), bytes.map { TextAttachmentLoader.formatByteSize(it.toLong()) })
+    }
+
+    @Test
+    fun missingDefaultKeyKeepsDraftUntilAnotherModelIsChosen() {
+        withIsolatedStore { store, _ ->
+            val primary = chatProvider("defaultProvider")
+            val other = chatProvider("otherProvider").copy(apiKey = UUID.randomUUID().toString())
+            runBlocking {
+                store.saveProviders(ProviderFamily.AI, listOf(primary, other)).getOrThrow()
+                store.updateSettings(JSONObject().put("defaultModel", primary.id)).getOrThrow()
+            }
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store = store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            composeRule.onNodeWithTag("main_tab_chat").performClick()
+            composeRule.onNodeWithTag("reader_chat_input").performTextInput("保留草稿")
+            composeRule.onNodeWithTag("reader_chat_send").performClick()
+            composeRule.onNodeWithTag("reader_chat_input").assertTextContains("保留草稿")
+            composeRule.onNodeWithText("平台甲未配置密钥，请补充密钥或手动选择其他模型。").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_model_selector").performClick()
+            composeRule.onNodeWithTag("chat_model_option_${other.models.single()}").performClick()
+            composeRule.onNodeWithTag("chat_model_selector").assertTextContains(other.models.single())
+            composeRule.onNodeWithTag("chat_error_banner").assertDoesNotExist()
+            composeRule.onNodeWithText("配置 API Key 后即可在应用内对话。").assertDoesNotExist()
+            assertEquals(primary.id, store.settings.value.defaultModel)
+        }
+    }
+
+    @Test
+    fun unknownModelShowsPreferenceWithoutSelectingAnEffectiveLevel() {
+        withIsolatedStore { store, _ ->
+            val preference = chatCases.getJSONObject("preference")
+            runBlocking {
+                store.saveProviders(ProviderFamily.AI, listOf(chatProvider("defaultProvider"))).getOrThrow()
+                store.updateSettings(JSONObject().put("aiThinkingLevel", preference.getString("level"))).getOrThrow()
+            }
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store = store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            composeRule.onNodeWithTag("main_tab_me").performClick()
+            composeRule.onNodeWithTag("me_item_settings").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_entry_ai").performScrollTo().performClick()
+            val label = preference.getString("label")
+            waitForThinkingText(label)
+            composeRule.onNodeWithTag("settings_thinking_level_picker").performScrollTo().assertTextContains(label).performClick()
+            composeRule.onNode(hasText("默认") and isSelected()).assertDoesNotExist()
+            composeRule.onNodeWithText("默认").performClick()
+            composeRule.waitUntil(5000) { store.settings.value.aiThinkingLevel == "default" }
+        }
+    }
 
     private fun withIsolatedStore(
         httpClient: OkHttpClient? = null,

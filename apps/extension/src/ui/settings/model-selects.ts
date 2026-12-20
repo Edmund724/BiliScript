@@ -296,7 +296,11 @@ function renderGlobalThinking(elements: SettingsElements): void {
   select.innerHTML = view.entries.map(entry =>
     `<option value="${escapeHtml(entry.level)}">${escapeHtml(entry.label)}</option>`
   ).join("");
-  const value = view.entries.find(entry => entry.effective)?.level ?? "default";
+  const value = view.entries.find(entry => entry.effective)?.level ?? "";
+  const defaultOption = select.options[0];
+  if (!value && provider && model && defaultOption) {
+    defaultOption.dataset.triggerLabel = view.label;
+  }
   select.disabled = !provider || !model;
   select.value = value;
   rebuildCustomSelectOptions(select);

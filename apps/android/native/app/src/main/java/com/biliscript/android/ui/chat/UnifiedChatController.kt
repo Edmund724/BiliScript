@@ -390,7 +390,7 @@ internal class UnifiedChatController(
         conversationReady = chat.isLoaded(activeConversationId),
         currentDraft = draft,
         activeChatTask = chatStream.value,
-        errorMessage = chat.error,
+        errorMessage = chat.errorFor(draft),
         costGuardMessage = chat.costGuard
     )
 }

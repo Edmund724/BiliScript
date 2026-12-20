@@ -48,6 +48,7 @@ import {
 import {
   applyProviderPrefs,
   chatSessionState,
+  defaultProviderMissingKey,
   setAiThinkingLevel,
   setSelectedModelValue,
   setWebSearchEnabled as setWebSearchEnabledState,
@@ -235,6 +236,8 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   }
 
   function resolveSetupTarget(): ChatSetupTarget {
+    const missing = !selectedValue && defaultProviderMissingKey();
+    if (missing) return { errorClass: "missing-key", providerId: missing.id };
     if (chatSessionState.providers.length > 0 && !hasSelectableModels()) {
       const providerId = resolveMissingModelProviderId();
       const provider = chatSessionState.providers.find(item => item.id === providerId);
@@ -277,6 +280,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   }
 
   function resolveDefaultOptionValue(groups: ProviderGroup[]): string {
+    if (defaultProviderMissingKey()) return "";
     const selected = resolveModelChoice(groups, {
       providerId: chatSessionState.aiPrefs.defaultModel,
       model: chatSessionState.aiPrefs.defaultAiModel
@@ -318,7 +322,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     let resolvedStored = resolveOptionValue(storedSelectedProviderId, groups, optionValues);
     if (normalizeStoredDefault && !legacyDefaultNormalized && !trimmedPreferred) {
       legacyDefaultNormalized = true;
-      if (storedSelectedProviderId && resolvedStored === defaultOptionValue) {
+      if (resolvedStored && resolvedStored === defaultOptionValue) {
         setSelectedProvider("");
         resolvedStored = "";
       }
@@ -415,9 +419,11 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   function renderChip(): void {
     const groups = syncCatalogFromState();
     chip.disabled = false;
-    if (!groups.length) {
-      const { errorClass } = resolveSetupTarget();
-      chipModel.textContent = errorClass === "missing-key" ? "未配置密钥" : errorClass === "no-model" ? "未配置模型" : "未配置平台";
+    if (!groups.length || !selectedValue) {
+      const { errorClass, providerId } = resolveSetupTarget();
+      const provider = chatSessionState.providers.find(item => item.id === providerId);
+      chipModel.textContent = errorClass === "missing-key" ? `${provider?.name || providerId}·未配置密钥`
+        : errorClass === "no-model" ? "未配置模型" : "未配置平台";
       chipLevel.textContent = "";
       updateChipWidth();
       return;
@@ -529,13 +535,15 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       settingsBtn?.focus({ preventScroll: true });
       return;
     }
-    thinkingRow.hidden = false;
+    thinkingRow.hidden = !selectedValue;
     const current = selectedValue;
     const defaultParsed = parseModelOptionValue(resolveDefaultOptionValue(groups));
     const defaultGroup = groups.find(
       (item) => item.providerId === defaultParsed.providerId && item.models.includes(defaultParsed.model)
     );
-    const defaultLabel = defaultGroup ? formatProviderModelLabel(defaultGroup.label, defaultParsed.model) : "";
+    const missing = defaultProviderMissingKey();
+    const defaultLabel = missing ? `${missing.name || missing.id}（未配置密钥）`
+      : defaultGroup ? formatProviderModelLabel(defaultGroup.label, defaultParsed.model) : "";
     const parts: string[] = [
       buildOptionButtonHtml(
         `跟随默认模型${defaultLabel ? ` · ${defaultLabel}` : ""}`,
@@ -776,12 +784,12 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   }
 
   function renderThinkingPicker(view: ThinkingView): void {
-    const groups = syncCatalogFromState();
+    syncCatalogFromState();
     committedView = view;
     const entries = view.entries;
     chipLevelLabel = view.label;
     thinkingRowValue.textContent = view.label;
-    thinkingRow.hidden = groups.length === 0;
+    thinkingRow.hidden = !selectedValue;
 
     if (entries.length === 0) {
       syncUltraBurst(false);

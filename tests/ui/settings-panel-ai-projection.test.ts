@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import chatCases from "../fixtures/cross-platform/chat.json";
 import { installSettingsPanelBus, type BusMessage } from "../helpers/settings-panel-bus.js";
 import { renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { flushMicrotasks, resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
@@ -88,6 +89,22 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
     expect(host.querySelector("#aiActiveDefaultSummary")).toBeNull();
     expect(host.querySelector("#aiChatSelectionSummary")).toBeNull();
     expect(host.querySelector("#subtitleTranslateFollowHint")).toBeNull();
+  });
+
+  it("未知模型显示全局偏好，不勾选生效档位，仍可改回默认", async () => {
+    const { defaultProvider, preference } = chatCases;
+    aiProvidersReply = { ok: true, providers: [{ ...defaultProvider, enabled: true, presetId: "custom" }] };
+    settingsReply = { defaultModel: defaultProvider.id, defaultAiModel: defaultProvider.model, aiThinkingLevel: preference.level };
+    installBus();
+    const host = await mountPanel();
+    const select = host.querySelector<HTMLSelectElement>("#aiThinkingLevel")!;
+    const shell = select.closest(".custom-select-wrapper")!;
+    await waitForFast(() => expect(shell.querySelector(".custom-select-value")?.textContent).toBe(preference.label));
+    expect(shell.querySelector('[aria-selected="true"]')).toBeNull();
+    expect(Array.from(select.options, option => option.value)).toEqual(["default"]);
+    select.value = "default";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => expect(shell.querySelector(".custom-select-value")?.textContent).toBe("默认"));
   });
 
   it("全局思考强度随默认模型更新，保存时不改聊天覆盖值", async () => {

@@ -1,6 +1,7 @@
 import type { AiContext, DanmakuDigest } from "@biliscript/core/ai/types";
 import { buildContextKey } from "@biliscript/core/ai/conversation";
 import type { ThinkingLevelValue } from "@biliscript/core/ai/thinking-levels";
+import { hasChatCredential } from "@biliscript/core/shared/selected-provider";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
 import { clearSessionToolApprovals } from "./tool-approval-state.js";
 import type { ConversationId } from "@biliscript/core/shared/brand";
@@ -116,6 +117,12 @@ const chatSessionStateMutable: ChatSessionStateWritable = createInitialChatSessi
 export const chatSessionState: ChatSessionState = chatSessionStateMutable;
 
 export const chatSessionStateForTests = chatSessionStateMutable;
+
+export function defaultProviderMissingKey(): ChatSessionProvider | undefined {
+  return chatSessionState.providers.find(provider =>
+    provider.id === chatSessionState.aiPrefs.defaultModel && !hasChatCredential(provider)
+  );
+}
 
 export interface ConversationIdentityInput {
   id?: ConversationId | "";

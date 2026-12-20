@@ -43,6 +43,7 @@ import { resolveAiConversationContext, resolveAiConversationPageRef } from "../a
 import {
   applyLiveContextToMain,
   chatSessionState,
+  defaultProviderMissingKey,
   detachConversationIdentity
 } from "@biliscript/reader/chat/chat-state";
 import {
@@ -359,6 +360,11 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   }
 
   function showSetupBlockedState(): void {
+    const missing = defaultProviderMissingKey();
+    if (missing && deps.view.hasSelectableModels() && deps.ui.onSetupRequired) {
+      deps.ui.onSetupRequired("missing-key", missing.id);
+      return;
+    }
     resetConversationView(deps.view.getSetupStateHtml());
     deps.view.focusSetupAction?.();
     deps.ui.inputNotice.show("请先配置平台与模型，点击下方「前往设置」", 4000);
