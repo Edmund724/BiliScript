@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -131,7 +132,6 @@ class OverviewPanelTest {
             composeRule.onAllNodesWithTag(TAG_RICH_MEDIA_SKELETON).fetchSemanticsNodes().isEmpty()
         }
 
-        // Chapter 44dp+ timestamp pill triggers jump
         composeRule.onNodeWithTag("reader_overview_chapter_jump_0").performScrollTo()
             .assertIsDisplayed()
             .assertHeightIsAtLeast(44.dp)
@@ -201,7 +201,8 @@ class OverviewPanelTest {
                 )
             )
         }
-        composeRule.onNodeWithText("1. 日落时的颜色").assertIsDisplayed()
+        composeRule.onNodeWithText("日落时的颜色").assertIsDisplayed()
+        composeRule.onNodeWithText("核心结论").assertDoesNotExist()
         composeRule.onNodeWithText("太阳位置越低，直射光的颜色往往越暖。").assertIsDisplayed()
         val summary = composeRule.onNodeWithTag("reader_overview_summary_text_0").fetchSemanticsNode().boundsInRoot
         val short = composeRule.onNodeWithTag("reader_overview_chapter_0_text_0").fetchSemanticsNode().boundsInRoot
@@ -222,7 +223,79 @@ class OverviewPanelTest {
         assertEquals(35.0, jumped)
         composeRule.runOnIdle { task = null }
         composeRule.onNodeWithTag("reader_overview_open_ai_settings").assertIsDisplayed()
-        composeRule.onNodeWithText("1. 日落时的颜色").assertIsDisplayed()
+        composeRule.onNodeWithText("日落时的颜色").assertIsDisplayed()
+    }
+
+    @Test
+    fun conclusionTimelineAndVerifiedExcerptStayReadableAcrossRefresh() {
+        val result = OverviewAnalysisModel.fromJson(JSONObject("""
+            {
+              "hasConclusion":true,
+              "summary":"拍到清晰的星空，关键在于控制曝光时间。快门开得太久，星点会被拉成长线，多拍几张再叠加可以保留更多细节。",
+              "chapters":[
+                {"from":0,"title":"让星星保持点状","summary":"脚架只能固定相机。随着地球自转，**星星在画面中的位置**仍然会变。镜头焦距越长，留给单次曝光的时间越短。"},
+                {"from":75,"title":"三次拍摄，逐步改善画质","summary":"- 2024-01 第一次试拍：长时间曝光让星点拖出了尾巴。\n- 2024-03 缩短快门：星点清晰了，暗处却多了噪点。\n- 2024-05 多张叠加：先对齐星点，再用多张照片降低噪点。"},
+                {"from":186,"title":"现场检查","summary":"- 放大画面，检查**星点边缘**。\n- 观察直方图，避免暗部细节丢失。"}
+              ],
+              "quotes":[{"from":48,"content":"未经核对的转述"},{"from":53,"content":"相机停下来了，地球还在转。","verbatim":true}]
+            }
+        """))
+        var ready by mutableStateOf<OverviewAnalysisModel?>(null)
+        var task by mutableStateOf<ActiveTaskItem?>(ActiveTaskItem(
+            "first", "overview", partialText = result.summary, hasConclusion = true,
+            partialChapters = result.chapters.take(1)
+        ))
+        var dark by mutableStateOf(false)
+        var error by mutableStateOf<String?>(null)
+        var jumped: Double? = null
+        composeRule.setContent {
+            BiliScriptTheme(if (dark) ReaderThemeMode.DARK else ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                ChatPanel(
+                    ChatPanelInput(messages = emptyList(), overview = {
+                        OverviewPanel(
+                            overview = ready, activeOverviewTask = task,
+                            sourceChapters = result.chapters.map { it.copy(summary = "") },
+                            onGenerateOverview = {}, onCancelTask = {}, onJumpToBilibili = { jumped = it },
+                            errorMessage = error
+                        )
+                    }),
+                    modifier = Modifier.background(BiliScriptTheme.colors.canvas)
+                )
+            }
+        }
+        composeRule.onNodeWithText("核心结论").assertIsDisplayed()
+        composeRule.onNodeWithText("星星在画面中的位置", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("**", substring = true).assertDoesNotExist()
+        val firstHeading = composeRule.onNodeWithTag("reader_overview_chapter_jump_0")
+        val previewTop = firstHeading.fetchSemanticsNode().boundsInRoot.top
+        captureOverview("article-stream")
+        composeRule.runOnIdle { ready = result; task = null }
+        composeRule.onNodeWithText("第一次试拍").assertIsDisplayed()
+        composeRule.onNodeWithText("未经核对的转述", substring = true).assertDoesNotExist()
+        assertEquals(previewTop, firstHeading.fetchSemanticsNode().boundsInRoot.top, 1f)
+        captureOverview("article")
+        composeRule.runOnIdle { dark = true }
+        captureOverview("article-dark")
+        composeRule.runOnIdle { dark = false }
+        val time = composeRule.onNodeWithText("0:53")
+        time.performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeBy(android.view.ViewConfiguration.getTapTimeout().toLong())
+        captureOverview("article-pressed")
+        time.performTouchInput { up() }
+        assertEquals(53.0, jumped)
+        composeRule.runOnIdle { task = ActiveTaskItem("refresh", "overview", partialText = "未完成的新稿") }
+        composeRule.onNodeWithText(result.summary).assertIsDisplayed()
+        composeRule.onNodeWithText("未完成的新稿").assertDoesNotExist()
+        composeRule.runOnIdle { task = null; error = "生成失败，请重试" }
+        composeRule.onNodeWithText(result.summary).assertIsDisplayed()
+        composeRule.onNodeWithText("生成失败，请重试").assertIsDisplayed()
+        composeRule.runOnIdle {
+            ready = result.copy(chapters = listOf(result.chapters[1].copy(
+                summary = "- 2024-01 试拍：画面拖影。\n- 2024-02 调整：缩短快门。"
+            )))
+        }
+        composeRule.onNodeWithTag("reader_overview_timeline").assertDoesNotExist()
+        composeRule.onNodeWithText("2024-01 试拍：画面拖影。").assertIsDisplayed()
     }
 
     @Test

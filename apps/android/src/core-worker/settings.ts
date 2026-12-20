@@ -131,8 +131,7 @@ function resolveSettings(config: Config): AndroidSettings {
     readerTheme: normalizeAndroidTheme(stored.readerTheme),
     readerPalette: normalizeAndroidPalette(stored.readerPalette),
     defaultSubtitleExportFormat: normalizeSubtitleExportFormat(stored.downloadFormat),
-    asrSiliconFlowPaidConfirmed: stored.asrSiliconFlowPaidConfirmed === true,
-    overviewAiQuotes: false
+    asrSiliconFlowPaidConfirmed: stored.asrSiliconFlowPaidConfirmed === true
   };
 }
 

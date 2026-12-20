@@ -29,10 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -43,10 +40,6 @@ import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.OverviewChapter
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
-import com.biliscript.android.ui.richmedia.RichMediaBlockCard
-import com.biliscript.android.ui.richmedia.RichMediaSegment
-import com.biliscript.android.ui.richmedia.parseInlineMathToAnnotatedString
-import com.biliscript.android.ui.richmedia.splitRichMediaSegments
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptSpacing
@@ -58,9 +51,8 @@ import com.biliscript.android.ui.theme.rememberBiliReducedMotionEnabled
 import com.biliscript.android.ui.theme.tabularNumberStyle
 import kotlinx.coroutines.flow.StateFlow
 
-private const val SUMMARY_LINES = 2
+private const val SUMMARY_LINES = 3
 private const val CHAPTER_LINES = 2
-private val paragraphBreak = Regex("""\n(?:[ \t]*\n)+""")
 private const val GENERATING_SUMMARY = "正在生成总结…"
 
 internal fun isAiConfigMissingError(error: String?): Boolean {
@@ -104,7 +96,6 @@ internal fun OverviewPanel(
     onOpenAiSettings: () -> Unit = {}
 ) {
     val colors = BiliScriptTheme.colors
-    val haptic = LocalHapticFeedback.current
 
     if (!costGuardMessage.isNullOrBlank()) {
         BiliConfirmDialog(
@@ -118,6 +109,12 @@ internal fun OverviewPanel(
 
     val isChainingAsr = chainingAsrForOverview && activeAsrTask != null
     val isBusy = activeOverviewTask != null || isChainingAsr
+    val loading = isBusy && overview == null
+    val preview = if (loading) overviewStream?.collectAsState()?.value ?: activeOverviewTask else null
+    val cancel = {
+        if (isChainingAsr) onCancelAsrChain()
+        else if (activeOverviewTask != null) onCancelTask(activeOverviewTask.requestId)
+    }
     val missingAiConfig = !aiProviderConfigured || isAiConfigMissingError(errorMessage)
     val resize = if (rememberBiliReducedMotionEnabled()) Modifier else Modifier.animateContentSize(tween(200))
     val canGenerate = hasSubtitles || asrEligible
@@ -129,18 +126,12 @@ internal fun OverviewPanel(
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group)
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().then(resize).heightIn(min = if (isBusy) summaryHeight else 0.dp),
+            modifier = Modifier.fillMaxWidth().then(resize).heightIn(min = if (loading) summaryHeight else 0.dp),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
         ) summary@{
             if (waitingForChat && overview == null) return@summary
-            if (isBusy) {
-                OverviewProgress(
-                    activeOverviewTask, overviewStream, isChainingAsr, asrProgress,
-                    onCancel = {
-                        if (isChainingAsr) onCancelAsrChain()
-                        else activeOverviewTask?.let { onCancelTask(it.requestId) }
-                    }
-                )
+            if (loading) {
+                OverviewProgress(preview, isChainingAsr, asrProgress, cancel)
                 return@summary
             }
 
@@ -203,14 +194,23 @@ internal fun OverviewPanel(
             }
 
             if (overview.summary.isNotBlank()) {
-                OverviewText(
-                    overview.summary, "summary",
-                    modifier = Modifier.fillMaxWidth().testTag("reader_overview_summary_section")
-                )
+                OverviewIntro(overview.summary, overview.hasConclusion, streaming = false)
             }
         }
 
-        val chapters = overview?.chapters?.takeIf { it.isNotEmpty() } ?: sourceChapters
+        val partial = preview?.partialChapters.orEmpty()
+        val chapters = overview?.chapters?.takeIf { it.isNotEmpty() } ?: remember(sourceChapters, partial) {
+            if (partial.isEmpty()) sourceChapters
+            else if (sourceChapters.isEmpty()) partial.distinctBy { it.timeSec }.sortedBy { it.timeSec }
+            else {
+                val byTime = partial.associateBy { it.timeSec.toLong() }
+                sourceChapters.map { original ->
+                    byTime[original.timeSec.toLong()]?.let { original.copy(summary = it.summary) } ?: original
+                }
+            }
+        }
+        val quote = overview?.quotes?.firstOrNull { it.verbatim && it.timeSec != null }
+        val quoteIndex = quote?.timeSec?.let { time -> chapters.indexOfLast { it.timeSec <= time } }
         if (chapters.isNotEmpty()) {
             Column(
                 modifier = Modifier.fillMaxWidth().testTag("reader_overview_chapters_section"),
@@ -220,49 +220,44 @@ internal fun OverviewPanel(
             ) {
                 chapters.forEachIndexed { index, chapter ->
                     Column(
-                        modifier = Modifier.fillMaxWidth().testTag("reader_overview_chapter_$index"),
+                        modifier = Modifier.fillMaxWidth().then(resize).testTag("reader_overview_chapter_$index"),
                         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                         ) {
-                            OverviewTimestampPill(
-                                seconds = chapter.timeSec,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onJumpToBilibili(chapter.timeSec)
-                                },
+                            OverviewTime(
+                                chapter.timeSec, onJumpToBilibili,
                                 modifier = Modifier.testTag("reader_overview_chapter_jump_$index")
                             )
                             Text(
-                                text = "${index + 1}. ${chapter.title}",
-                                style = MaterialTheme.typography.titleMedium,
+                                text = chapter.title,
+                                style = BiliScriptTheme.typography.strongTitle,
                                 color = colors.textPrimary,
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        if (isBusy || chapter.summary.isNotBlank()) {
-                            Column(Modifier.fillMaxWidth().then(resize)) {
-                                if (chapter.summary.isBlank()) {
-                                    OverviewPlaceholder(chapterStyle, CHAPTER_LINES)
-                                } else {
-                                    OverviewText(chapter.summary, "chapter_$index", style = chapterStyle, color = colors.textSecondary)
-                                }
-                            }
+                        if (chapter.summary.isNotBlank()) {
+                            OverviewText(chapter.summary, "chapter_$index", style = chapterStyle)
+                        } else if (loading) {
+                            Column(Modifier.fillMaxWidth()) { OverviewPlaceholder(chapterStyle, CHAPTER_LINES) }
+                        }
+                        if (quoteIndex == index && quote?.timeSec != null) {
+                            OverviewExcerpt(quote.content, quote.timeSec, onJumpToBilibili)
                         }
                     }
                 }
             }
         }
-        if (isBusy || overview == null) return@Column
+        if (overview == null) return@Column
         if (overview.communitySupplement.isNotEmpty()) {
             BiliSectionHeader(
                 title = "社区补充",
                 modifier = Modifier.testTag("reader_overview_community_section")
             )
-            overview.communitySupplement.forEach { entry ->
-                RichMediaInlineTextBlock(entry, MaterialTheme.typography.bodyMedium, colors.textSecondary)
+            overview.communitySupplement.forEachIndexed { index, entry ->
+                OverviewText(entry, "community_$index", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
             }
         }
         if (overview.summary.isBlank() && chapters.isEmpty()) {
@@ -272,7 +267,15 @@ internal fun OverviewPanel(
                 color = colors.textSecondary
             )
         }
-        if (canGenerate && !missingAiConfig) {
+        if (isBusy) {
+            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (isChainingAsr) "正在转写视频…" else "正在重新生成总结…",
+                    color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium
+                )
+                OverviewStop(isChainingAsr, cancel)
+            }
+        } else if (canGenerate && !missingAiConfig) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail),
@@ -302,22 +305,21 @@ internal fun OverviewPanel(
 
 @Composable
 private fun OverviewProgress(
-    activeOverviewTask: ActiveTaskItem?,
-    overviewStream: StateFlow<ActiveTaskItem?>?,
+    preview: ActiveTaskItem?,
     isChainingAsr: Boolean,
     asrProgress: String,
     onCancel: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    val preview = overviewStream?.collectAsState()?.value ?: activeOverviewTask
     val text = preview?.partialText.orEmpty()
     val style = MaterialTheme.typography.bodyLarge
-    Row(
-        modifier = Modifier.fillMaxWidth().testTag("reader_overview_progress"),
-        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
-    ) {
-        Column(Modifier.weight(1f)) {
-            if (text.isBlank()) {
+    Column(Modifier.fillMaxWidth().testTag("reader_overview_progress")) {
+        if (text.isNotBlank()) {
+            OverviewIntro(text, preview?.hasConclusion == true, streaming = true, onCancel = onCancel)
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Row(
                     modifier = Modifier.heightIn(min = with(LocalDensity.current) { style.lineHeight.toDp() }),
                     verticalAlignment = Alignment.CenterVertically,
@@ -341,18 +343,21 @@ private fun OverviewProgress(
                     )
                 }
                 OverviewPlaceholder(style, SUMMARY_LINES - 1)
-            } else {
-                OverviewText(text, "stream", streaming = true)
             }
+            OverviewStop(isChainingAsr, onCancel)
         }
-        BiliTouchIconButton(
-            contentDescription = if (isChainingAsr) "停止转写并取消总结" else "停止生成总结",
-            tint = colors.textSecondary,
-            onClick = onCancel,
-            modifier = Modifier.testTag("reader_overview_cancel")
-        ) {
-            Icon(Icons.Outlined.StopCircle, contentDescription = null, modifier = Modifier.size(26.dp))
-        }
+    }
+}
+
+@Composable
+internal fun OverviewStop(isChainingAsr: Boolean, onCancel: () -> Unit) {
+    BiliTouchIconButton(
+        contentDescription = if (isChainingAsr) "停止转写并取消总结" else "停止生成总结",
+        tint = BiliScriptTheme.colors.textSecondary,
+        onClick = onCancel,
+        modifier = Modifier.testTag("reader_overview_cancel")
+    ) {
+        Icon(Icons.Outlined.StopCircle, contentDescription = null, modifier = Modifier.size(26.dp))
     }
 }
 
@@ -367,41 +372,6 @@ private fun OverviewPlaceholder(style: TextStyle, lines: Int) {
                     .height(line * 0.48f)
                     .background(fill, CircleShape)
             )
-        }
-    }
-}
-
-@Composable
-private fun OverviewText(
-    text: String,
-    tag: String,
-    modifier: Modifier = Modifier,
-    streaming: Boolean = false,
-    style: TextStyle = MaterialTheme.typography.bodyLarge,
-    color: Color = BiliScriptTheme.colors.textPrimary
-) {
-    val segments = remember(text, streaming) {
-        splitRichMediaSegments(text, isStreaming = streaming).flatMap { segment ->
-            when (segment) {
-                is RichMediaSegment.Text -> segment.content.trim().split(paragraphBreak).map { RichMediaSegment.Text(it) }
-                is RichMediaSegment.Block -> listOf(segment)
-            }
-        }
-    }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
-        segments.forEachIndexed { index, segment ->
-            when (segment) {
-                is RichMediaSegment.Text -> RichMediaInlineTextBlock(
-                    text = segment.content,
-                    style = style,
-                    color = color,
-                    modifier = Modifier.testTag("reader_overview_${tag}_text_$index")
-                )
-                is RichMediaSegment.Block -> RichMediaBlockCard(
-                    spec = segment.spec,
-                    modifier = Modifier.fillMaxWidth().testTag("reader_overview_${tag}_block_$index")
-                )
-            }
         }
     }
 }
@@ -438,28 +408,4 @@ internal fun OverviewTimestampPill(
             )
         }
     }
-}
-
-@Composable
-internal fun RichMediaInlineTextBlock(
-    text: String,
-    style: TextStyle,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    val colors = BiliScriptTheme.colors
-    val annotated = remember(text, color, colors.accent, style.fontSize) {
-        parseInlineMathToAnnotatedString(
-            text = text,
-            baseColor = color,
-            accentColor = colors.accent,
-            codeFontSize = style.fontSize
-        )
-    }
-    Text(
-        text = annotated,
-        style = style,
-        color = color,
-        modifier = modifier
-    )
 }

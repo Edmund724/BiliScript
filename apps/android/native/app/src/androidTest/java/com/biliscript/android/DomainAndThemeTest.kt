@@ -60,6 +60,7 @@ import com.biliscript.android.model.ProviderTestResult
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderThemeMode
+import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.store.WindowCoordinator
@@ -210,13 +211,20 @@ class DomainAndThemeTest {
                 generation.accept(delta)
                 stream.appendOverview(ReaderUiEvent.fromReaderEvent(ReaderEvent(delta)) as ReaderUiEvent.OverviewDelta)
             }
-            push(generation.event("overview-delta").put("text", "旧摘要"))
+            push(generation.event("overview-delta").put("text", "旧摘要").put("hasConclusion", true)
+                .put("chapter", JSONObject().put("title", "旧章").put("from", 32)))
+            val resumed = ActiveTaskItem.fromJson(generation.preview(mutableMapOf()))
+            assertEquals("旧章", resumed.partialChapters.single().title)
+            assertTrue(resumed.hasConclusion)
             push(generation.event("overview-delta").put("text", "未刷新片段"))
             push(generation.event("overview-delta").put("text", "新").put("reset", true))
             push(generation.event("overview-delta").put("text", "摘要"))
             stream.flush()
             assertEquals("新摘要", generation.preview(mutableMapOf()).getString("partialText"))
             assertEquals("新摘要", stream.state.value?.partialText)
+            assertTrue(stream.state.value!!.partialChapters.isEmpty())
+            assertFalse(stream.state.value!!.hasConclusion)
+            assertTrue(ActiveTaskItem.fromJson(generation.preview(mutableMapOf())).partialChapters.isEmpty())
             stream.replace(null)
         }
     }

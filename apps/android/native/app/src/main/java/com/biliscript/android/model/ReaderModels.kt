@@ -191,6 +191,8 @@ internal data class ActiveTaskItem(
     val kind: String,
     val progress: String = "",
     val partialText: String = "",
+    val partialChapters: List<OverviewChapter> = emptyList(),
+    val hasConclusion: Boolean = false,
     val partialThinking: String = "",
     val conversationId: String? = null,
     val partialToolSteps: List<ChatToolStep> = emptyList(),
@@ -204,6 +206,8 @@ internal data class ActiveTaskItem(
             kind = json.optStringOrDefault("kind", ""),
             progress = json.optStringOrDefault("progress", ""),
             partialText = json.optStringOrDefault("partialText", ""),
+            partialChapters = OverviewChapter.listFromJsonArray(json.optJSONArray("partialChapters")),
+            hasConclusion = json.optBoolean("hasConclusion"),
             partialThinking = json.optStringOrDefault("partialThinking", ""),
             conversationId = json.optNullableString("conversationId"),
             chatNotice = json.optNullableString("chatNotice"),
@@ -292,10 +296,12 @@ internal data class OverviewChapter(
 @Immutable
 internal data class OverviewQuote(
     val content: String,
-    val timeSec: Double? = null
+    val timeSec: Double? = null,
+    val verbatim: Boolean = false
 ) {
     companion object {
         fun fromJson(json: JSONObject): OverviewQuote = OverviewQuote(
+            verbatim = json.optBoolean("verbatim"),
             content = json.optStringOrDefault("content", json.optStringOrDefault("quote", "")),
             timeSec = json.optDoubleOrNull("from")
                 ?: json.optDoubleOrNull("timeSec")
@@ -311,7 +317,8 @@ internal data class OverviewAnalysisModel(
     val quotes: List<OverviewQuote> = emptyList(),
     val communitySupplement: List<String> = emptyList(),
     val rawJson: JSONObject = JSONObject(),
-    val questions: List<String> = emptyList()
+    val questions: List<String> = emptyList(),
+    val hasConclusion: Boolean = false
 ) {
     companion object {
         fun fromJson(json: JSONObject): OverviewAnalysisModel {
@@ -343,6 +350,7 @@ internal data class OverviewAnalysisModel(
                 }
             }
             return OverviewAnalysisModel(
+                hasConclusion = json.optBoolean("hasConclusion"),
                 summary = json.optStringOrDefault("summary", ""),
                 chapters = chapters,
                 quotes = quotes,
@@ -627,7 +635,9 @@ internal sealed interface ReaderUiEvent {
         override val clipKey: String,
         override val requestId: String,
         val text: String,
-        val reset: Boolean
+        val reset: Boolean,
+        val chapter: OverviewChapter? = null,
+        val hasConclusion: Boolean = false
     ) : ReaderUiEvent
 
     @Immutable
@@ -715,7 +725,9 @@ internal sealed interface ReaderUiEvent {
                     clipKey = clipKey,
                     requestId = requestId,
                     text = payload.optStringOrDefault("text", ""),
-                    reset = payload.optBoolean("reset")
+                    reset = payload.optBoolean("reset"),
+                    chapter = payload.optJSONObject("chapter")?.let(OverviewChapter::fromJson),
+                    hasConclusion = payload.optBoolean("hasConclusion")
                 )
                 "overview-ready" -> {
                     val analysisJson = payload.optJSONObject("analysis") ?: JSONObject()

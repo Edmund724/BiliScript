@@ -342,7 +342,7 @@ it("Android 导入旧设置仍按需转写，固定生成梗概与章节且不�
     }
   }));
   expect(await settings.getSettings()).toMatchObject({
-    asrAutoFallback: "on-demand", overviewAiSummary: true, overviewAiChapters: true, overviewAiQuotes: false,
+    asrAutoFallback: "on-demand", overviewAiSummary: true, overviewAiChapters: true, overviewAiQuotes: true,
     aiSystemPrompt: "", subtitleTranslateGlossary: "", subtitleSegmentationStrategy: "auto"
   });
 });

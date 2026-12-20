@@ -69,8 +69,17 @@ internal class GenerationStream(private val scope: CoroutineScope) {
     fun appendOverview(event: ReaderUiEvent.OverviewDelta) {
         if (preview.value == null) replace(ActiveTaskItem(event.requestId, "overview"))
         if (preview.value?.requestId != event.requestId) return
-        if (event.reset) replace(preview.value?.copy(partialText = ""))
+        if (event.reset) replace(preview.value?.copy(partialText = "", partialChapters = emptyList(), hasConclusion = false))
         text.append(event.text)
+        if (event.chapter != null || event.hasConclusion) {
+            flush()
+            val task = preview.value ?: return
+            preview.value = task.copy(
+                partialChapters = event.chapter?.let { task.partialChapters + it } ?: task.partialChapters,
+                hasConclusion = task.hasConclusion || event.hasConclusion
+            )
+            return
+        }
         scheduleFrame()
     }
 

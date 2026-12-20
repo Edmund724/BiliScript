@@ -245,6 +245,7 @@ export interface AiContext {
   staticDirectoryMarkdown?: string;
   displayedOverview?: string;
   suggestQuestions?: boolean;
+  readingOverview?: boolean;
   summarizeAllChapters?: boolean;
   hybridRetrievalMarkdown?: string;
   frameContextNote?: string;

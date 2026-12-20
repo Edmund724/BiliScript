@@ -818,6 +818,7 @@ function fallbackParseRelayText(
 }
 
 export interface ParseStateRelayOutputContext {
+  readingOverview?: boolean;
   allLines: readonly L0SubtitleLine[];
   window: StateRelayWindow;
   previousStateCard: StateRelayCard | null;
@@ -922,7 +923,9 @@ export function parseStateRelayOutput(
       }
 
       const explicitTo = parseSecondsField(item, ["to", "endSeconds", "endTimestampSeconds", "endTime"]);
-      const coreThesis = clampText(item.summary ?? item.coreThesis ?? item.thesis ?? item.description ?? "", 600);
+      const coreThesis = truncateWithEllipsis(item.summary ?? item.coreThesis ?? item.thesis ?? item.description ?? "", 600, {
+        singleLine: !ctx.readingOverview
+      });
       const keyEntities = parseStringArray(
         item.keyEntities ?? item.entities ?? item.keywords ?? item.terms,
         6,

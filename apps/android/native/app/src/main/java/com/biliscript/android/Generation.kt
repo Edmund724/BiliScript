@@ -25,6 +25,8 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
     var offset = 0L
         private set
     private val text = StringBuilder()
+    private val chapters = mutableListOf<JSONObject>()
+    private var hasConclusion = false
     private val thinking = StringBuilder()
     private val toolSteps = mutableListOf<JSONObject>()
     private val toolTurnMessages = mutableListOf<JSONObject>()
@@ -49,6 +51,7 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
         }
         return JSONObject().put("kind", kind).put("requestId", id).put("conversationId", conversationId)
             .put("progress", progress).put("partialText", text.toString()).put("partialThinking", thinking.toString())
+            .put("partialChapters", JSONArray(chapters)).put("hasConclusion", hasConclusion)
             .put("partialToolSteps", stepsArray).put("chatNotice", chatNotice)
             .put("processStartedAtMs", processStartedAtMs).put("processElapsedMs", processElapsedMs)
     }
@@ -90,7 +93,13 @@ internal class Generation(val input: JSONObject, val network: NativeHttp) {
         when (update.getString("type")) {
             "progress" -> progress = update.getString("message")
             "overview-delta" -> {
-                if (update.optBoolean("reset")) text.clear()
+                if (update.optBoolean("reset")) {
+                    text.clear()
+                    chapters.clear()
+                    hasConclusion = false
+                }
+                if (update.optBoolean("hasConclusion")) hasConclusion = true
+                update.optJSONObject("chapter")?.let(chapters::add)
                 text.append(update.getString("text"))
             }
             "overview-ready" -> return false

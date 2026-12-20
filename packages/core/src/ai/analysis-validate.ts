@@ -9,6 +9,29 @@ export interface AnalysisChapter {
 export interface AnalysisQuote {
   from: number;
   content: string;
+  verbatim?: true;
+}
+
+export function selectSourceQuote(
+  candidates: AnalysisQuote[],
+  lines: readonly { from: number; content: string }[]
+): AnalysisQuote[] {
+  for (const { from, content } of candidates) {
+    const quote = content.replace(/\s/g, "");
+    if (!quote || quote.length > 120) continue;
+    let firstLength = 0;
+    let source = "";
+    for (const line of lines) {
+      if (line.from < from) continue;
+      if (line.from - from > 30) break;
+      source += line.content.replace(/\s/g, "");
+      if (Math.floor(line.from) === from) firstLength = source.length;
+      if (!firstLength) break;
+      const offset = source.indexOf(quote);
+      if (offset >= 0 && offset < firstLength) return [{ from, content, verbatim: true }];
+    }
+  }
+  return [];
 }
 
 interface AnalysisFailureRange {
@@ -19,6 +42,7 @@ interface AnalysisFailureRange {
 export type OverviewAnalysisSource = "subtitle" | "native-media";
 
 export interface OverviewAnalysis {
+  hasConclusion?: true;
   questions?: string[];
   summary: string;
   chapters: AnalysisChapter[];

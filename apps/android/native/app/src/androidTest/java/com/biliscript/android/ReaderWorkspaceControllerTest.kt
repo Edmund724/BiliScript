@@ -479,18 +479,21 @@ class ReaderWorkspaceControllerTest {
             assertTrue(waiting.effectiveSubtitles.isNotEmpty())
             assertNotNull("自动总结请求已发出，页面应显示进度", waiting.activeOverviewTask)
             pipe.sink.buffer().use { stream ->
-                val analysis = """{"summary":"电池续航测试","chapters":[{"timestampSeconds":0,"title":"续航","summary":"续航十小时"}]}"""
+                val analysis = """{"hasConclusion":true,"summary":"电池续航测试","chapters":[{"timestampSeconds":0,"title":"续航","summary":"续航十小时"}]}"""
                 stream.writeUtf8(sse(analysis)).flush()
                 val preview = withTimeout(15_000L) {
-                    reader.overviewStream.first { it?.partialText == "电池续航测试" }
+                    reader.overviewStream.first { it?.partialChapters?.singleOrNull()?.summary == "续航十小时" }
                 }
                 assertEquals(reader.state.value.activeOverviewTask?.requestId, preview!!.requestId)
+                assertTrue(preview.hasConclusion)
+                assertEquals("电池续航测试", preview.partialText)
                 stream.writeUtf8(CHAT_DONE)
             }
             val done = withTimeout(15_000L) {
                 reader.state.first { it.effectiveOverview != null && it.activeOverviewTask == null }
             }
             assertEquals("电池续航测试", done.effectiveOverview!!.summary)
+            assertTrue(done.effectiveOverview!!.hasConclusion)
         } finally {
             pipe.cancel()
             scope.cancel()

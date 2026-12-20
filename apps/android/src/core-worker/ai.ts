@@ -162,6 +162,7 @@ export async function generate(
           ...clip,
           suggestQuestions: true,
           summarizeAllChapters: true,
+          readingOverview: true,
           hotComments: comments?.comments ?? [],
           danmakuDigest: danmaku?.digest ?? null
         },
@@ -175,8 +176,8 @@ export async function generate(
         cache,
         askCostGuard: confirmCost,
         onProgress: message => emit({ clipKey, requestId, type: "progress", message: redact(message) }),
-        onSummaryDelta: (text, reset) => emit({
-          clipKey, requestId, type: "overview-delta", text, ...(reset ? { reset } : {})
+        onSummaryDelta: (text, reset, detail) => emit({
+          clipKey, requestId, type: "overview-delta", text, ...detail, ...(reset ? { reset } : {})
         })
       });
       if (danmaku?.digest) onDanmakuDigest?.(JSON.stringify(danmaku.digest));

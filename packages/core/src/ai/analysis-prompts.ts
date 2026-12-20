@@ -86,6 +86,32 @@ const OVERVIEW_INTRO_BLOCK = `⚠️ 关于顶层 summary ⚠️
 const CHAPTER_SUMMARY_BLOCK = `每章的 summary 用一句话说明本章具体讲了什么，尽量不超过 60 字。
 补充标题没有说清的内容，不要只是换一种说法重复标题。`;
 
+const READING_INTRO = `先输出布尔值 hasConclusion，再输出顶层 summary（约 60～100 字）。只有视频本身明确得出结论才填 true，直接写结论和最关键依据。
+没有明确结论时填 false，用自然的简体中文客观概述。不要虚构立场，不要加标题、固定标签、引导提问或重复开场。`;
+
+const READING_CHAPTERS = `每章 summary 按信息量写 1～3 个自然段，简单章节一句话即可。不要复述标题，不要凑字。段落间用空行，列举并列观点时每行以「- 」开头。
+每章最多用 **短语** 强调两处关键概念，可不强调。不要整句加粗。仅当字幕提供至少三个有明确日期的连续演进事件时，将该章相应内容写成连续的日期列表，每行格式为「- YYYY-MM 事件标题：简短说明」。日期可仅用 YYYY 或精确到 YYYY-MM-DD，按时间先后排列，不补猜日期，不把播放时间当日期，正文不重复列表。`;
+
+const READING_QUOTE = "通常 keyQuotes 为空数组。仅当一句原话本身极有表达价值，且概括会损失含义时才引用。全片最多一处，逐字取自连续字幕，仅使用实际起始时间，不得改写或引用评论。";
+
+const READING_RELAY = `${READING_CHAPTERS}\n${READING_QUOTE}\n仅提供本窗口内的原始行号范围，已选过则不再选。`;
+
+function overviewWriting(site: unknown, reading: boolean): string {
+  if (reading) {
+    const quote = READING_QUOTE + '如引用，元素格式为 { "quote": "字幕原文", "timestampSeconds": 起始秒数 }。';
+    return [READING_INTRO, READING_CHAPTERS, quote].join("\n\n");
+  }
+  return `- 金句，附上它们在字幕中的时间戳。数量按时长掌握：每小时的字幕约 3-5 条，不足 1 小时按 1 小时算。
+
+${OVERVIEW_INTRO_BLOCK}
+
+${CHAPTER_SUMMARY_BLOCK}
+
+${buildAsrCorrectionBlock(site)}`;
+}
+
+const READING_SUMMARY_FIELDS = '"hasConclusion": false, "summary": "客观概述或明确结论"';
+
 function buildChapterOutlineBlock(site: SiteId | unknown = "bilibili"): string {
   const { outlineSourceLabel } = getAnalysisSiteLabels(site);
   return `⚠️ 关于「现成章节目录」⚠️
@@ -97,20 +123,14 @@ function buildChapterOutlineBlock(site: SiteId | unknown = "bilibili"): string {
 前情回顾（分段路径）里的时间戳依然不能用：目录时间戳早于本段起点时，那一章归上一段管。`;
 }
 
-function buildAnalysisSystemPrompt(site: SiteId | unknown = "bilibili"): string {
+function buildAnalysisSystemPrompt(site: SiteId | unknown = "bilibili", reading = false): string {
   const { videoLabel } = getAnalysisSiteLabels(site);
   return `你是我的内容助理。我在看一个 ${videoLabel}，请阅读下面的字幕，产出一份结构化概览：简介 + 章节 + 金句。
 
 你需要给出：
 - 顶层 summary：本次字幕的总体简介。
 - 覆盖**本次给到的全部字幕**的章节。章节数量由你判断——在话题真正发生转折的地方分章，该多则多、该少则少。唯一的硬性要求是覆盖度：章节必须贯穿这段字幕的整条时间线，**最后一个章节的时间戳必须晚于用户消息中给出的「后段门槛」**（用户消息给出「现成章节目录」时除外：以目录为准）。不要只覆盖前半段，也不要把章节全挤在开头。
-- 金句，附上它们在字幕中的时间戳。数量按时长掌握：每小时的字幕约 3-5 条，不足 1 小时按 1 小时算。
-
-${OVERVIEW_INTRO_BLOCK}
-
-${CHAPTER_SUMMARY_BLOCK}
-
-${buildAsrCorrectionBlock(site)}
+${overviewWriting(site, reading)}
 
 ${TIMESTAMP_TEACHING_BLOCK}
 
@@ -133,13 +153,13 @@ ${buildChapterOutlineBlock(site)}
 
 输出 JSON（不要加 markdown 代码围栏）：
 {
-  "summary": "本次字幕的简介（2～3 句，约 80～150 字）",
+  ${reading ? READING_SUMMARY_FIELDS : '"summary": "本次字幕的简介（2～3 句，约 80～150 字）"'},
   "chapters": [
     {"title": "章节标题", "timestamp": "0:00", "timestampSeconds": 0, "summary": "这一段讲了什么"}
   ],
-  "keyQuotes": [
+  "keyQuotes": ${reading ? "[]" : `[
     {"quote": "整理后的原话", "timestamp": "2:30", "timestampSeconds": 150}
-  ]
+  ]`}
 }
 
 务必注意：
@@ -150,20 +170,14 @@ ${buildChapterOutlineBlock(site)}
 - 所有文字用简体中文输出`;
 }
 
-function buildGivenChaptersSystemPrompt(site: SiteId | unknown = "bilibili"): string {
+function buildGivenChaptersSystemPrompt(site: SiteId | unknown = "bilibili", reading = false): string {
   const { videoLabel } = getAnalysisSiteLabels(site);
   return `你是我的内容助理。我在看一个 ${videoLabel}，请阅读下面的字幕，为给定的章节目录补写每章大意，并挑选金句。
 
 你需要给出：
 - 顶层 summary：本次字幕的总体简介。
 - 严格按用户消息里给出的「现成章节目录」产出章节：目录里的每个时间戳 = 一章的起点，标题也用目录里的标题，不得增删章节、不得改动任何时间戳；你只为每章补写 summary（这一段讲了什么），依据是目录时间戳之间的字幕内容。
-- 金句，附上它们在字幕中的时间戳。数量按时长掌握：每小时的字幕约 3-5 条，不足 1 小时按 1 小时算。
-
-${OVERVIEW_INTRO_BLOCK}
-
-${CHAPTER_SUMMARY_BLOCK}
-
-${buildAsrCorrectionBlock(site)}
+${overviewWriting(site, reading)}
 
 ${TIMESTAMP_TEACHING_BLOCK}
 
@@ -185,13 +199,13 @@ ${buildChapterOutlineBlock(site)}
 
 输出 JSON（不要加 markdown 代码围栏）：
 {
-  "summary": "本次字幕的简介（2～3 句，约 80～150 字）",
+  ${reading ? READING_SUMMARY_FIELDS : '"summary": "本次字幕的简介（2～3 句，约 80～150 字）"'},
   "chapters": [
     {"title": "章节标题", "timestamp": "0:00", "timestampSeconds": 0, "summary": "这一段讲了什么"}
   ],
-  "keyQuotes": [
+  "keyQuotes": ${reading ? "[]" : `[
     {"quote": "整理后的原话", "timestamp": "2:30", "timestampSeconds": 150}
-  ]
+  ]`}
 }
 
 务必注意：
@@ -281,12 +295,14 @@ export function buildOverviewCommunityDirective(
 }
 
 export function getOverviewSystemPrompt({
+  reading = false,
   site = "bilibili",
   hasGivenChapters = false,
   titlesOnly = false,
   includeComments = false,
   includeDanmaku = false
 }: {
+  reading?: boolean;
   site?: SiteId;
   hasGivenChapters?: boolean;
   titlesOnly?: boolean;
@@ -294,10 +310,10 @@ export function getOverviewSystemPrompt({
   includeDanmaku?: boolean;
 } = {}): string {
   const base = !hasGivenChapters
-    ? buildAnalysisSystemPrompt(site)
+    ? buildAnalysisSystemPrompt(site, reading)
     : titlesOnly
       ? buildOutlineQuotesSystemPrompt(site)
-      : buildGivenChaptersSystemPrompt(site);
+      : buildGivenChaptersSystemPrompt(site, reading);
   const directive = buildOverviewCommunityDirective(site, { includeComments, includeDanmaku });
   return directive ? `${base}\n\n${directive}` : base;
 }
@@ -647,16 +663,16 @@ const STATE_RELAY_CARD_BLOCK = `关于「滑动状态卡（nextStateCard）」�
   - confirmedEntities：本段及此前确认统一的关键术语、人名、简称（最多 8 个）
   - activeTopic：若本段结尾话题仍在延续，记录 { "title": "话题", "timestampSeconds": 起点秒数, "thesisDraft": "一句话草稿" }；已闭合则省略`;
 
-function buildStateRelaySystemPrompt(site: SiteId | unknown = "bilibili"): string {
+function buildStateRelaySystemPrompt(site: SiteId | unknown = "bilibili", reading = false): string {
   const { videoLabel } = getAnalysisSiteLabels(site);
   return `你是我的内容助理。正在对一个超长 ${videoLabel}执行滑动状态卡接力分段扫描。
 
 请基于本窗口字幕（以及可选的前序状态卡与前情只读字幕）完成：
-1. 本段章节节点（chapters）：在话题真正转折处分章，尽量覆盖本段完整时间线；每章输出 title、timestampSeconds、summary（≤60字一句话核心论点）、keyEntities（2-5个关键实体/术语词）。
+1. 本段章节节点（chapters）：在话题真正转折处分章，尽量覆盖本段完整时间线；每章输出 title、timestampSeconds、summary${reading ? "" : "（≤60字一句话核心论点）"}、keyEntities（2-5个关键实体/术语词）。
 2. 本段高光金句行号区间（keyQuotes）：输出 startLine、endLine、timestampSeconds 与可选 hint。
 3. 更新后的滑动状态卡（nextStateCard）。
 
-${STATE_RELAY_QUOTE_LINE_BLOCK}
+${reading ? READING_RELAY : STATE_RELAY_QUOTE_LINE_BLOCK}
 
 ${STATE_RELAY_CARD_BLOCK}
 
@@ -678,16 +694,16 @@ ${STATE_RELAY_CARD_BLOCK}
 所有文字用简体中文输出，时间戳与行号必须真实存在于本窗口字幕中。`;
 }
 
-function buildStateRelayGivenChaptersSystemPrompt(site: SiteId | unknown = "bilibili"): string {
+function buildStateRelayGivenChaptersSystemPrompt(site: SiteId | unknown = "bilibili", reading = false): string {
   const { videoLabel } = getAnalysisSiteLabels(site);
   return `你是我的内容助理。正在对一个超长 ${videoLabel}执行滑动状态卡接力分段扫描，并已提供现成章节目录。
 
 请基于本窗口字幕完成：
-1. 仅针对落在当前窗口时间区间内的给定目录章节，照抄其标题与时间戳并补写 summary（≤60字）与 keyEntities（2-5个关键实体词）；不在本窗口的目录章不要输出。
+1. 仅针对落在当前窗口时间区间内的给定目录章节，照抄其标题与时间戳并补写 summary${reading ? "" : "（≤60字）"}与 keyEntities（2-5个关键实体词）；不在本窗口的目录章不要输出。
 2. 本段高光金句行号区间（keyQuotes）：输出 startLine、endLine、timestampSeconds 与可选 hint。
 3. 更新后的滑动状态卡（nextStateCard）。
 
-${STATE_RELAY_QUOTE_LINE_BLOCK}
+${reading ? READING_RELAY : STATE_RELAY_QUOTE_LINE_BLOCK}
 
 ${STATE_RELAY_CARD_BLOCK}
 
@@ -741,20 +757,22 @@ export const STATE_RELAY_GIVEN_CHAPTERS_SYSTEM_PROMPT = buildStateRelayGivenChap
 export const STATE_RELAY_OUTLINE_QUOTES_SYSTEM_PROMPT = buildStateRelayOutlineQuotesSystemPrompt("bilibili");
 
 export function getStateRelaySystemPrompt({
+  reading = false,
   site = "bilibili",
   hasGivenChapters = false,
   titlesOnly = false
 }: {
+  reading?: boolean;
   site?: SiteId;
   hasGivenChapters?: boolean;
   titlesOnly?: boolean;
 } = {}): string {
   if (!hasGivenChapters) {
-    return buildStateRelaySystemPrompt(site);
+    return buildStateRelaySystemPrompt(site, reading);
   }
   return titlesOnly
     ? buildStateRelayOutlineQuotesSystemPrompt(site)
-    : buildStateRelayGivenChaptersSystemPrompt(site);
+    : buildStateRelayGivenChaptersSystemPrompt(site, reading);
 }
 
 export const STATE_RELAY_FINAL_SUMMARY_SYSTEM_PROMPT = `你是我的内容助理。请仅根据全片 L1 章节目录节点与最终主线状态卡，提炼全片总体脉络简介。
@@ -770,12 +788,14 @@ export const STATE_RELAY_FINAL_SUMMARY_SYSTEM_PROMPT = `你是我的内容助理
 export function getStateRelayFinalSummarySystemPrompt(
   site: SiteId | unknown = "bilibili",
   includeComments = false,
-  includeDanmaku = false
+  includeDanmaku = false,
+  reading = false
 ): string {
   const directive = buildOverviewCommunityDirective(site, { includeComments, includeDanmaku });
-  return directive
-    ? `${STATE_RELAY_FINAL_SUMMARY_SYSTEM_PROMPT}\n\n${directive}`
+  const prompt = reading
+    ? `仅依据全片章节目录与主线状态卡写全片总结。\n${READING_INTRO}\n输出 JSON：{${READING_SUMMARY_FIELDS}}`
     : STATE_RELAY_FINAL_SUMMARY_SYSTEM_PROMPT;
+  return directive ? `${prompt}\n\n${directive}` : prompt;
 }
 
 export interface BuildStateRelayStepPromptInput {
