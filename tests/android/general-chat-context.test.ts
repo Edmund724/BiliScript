@@ -118,6 +118,27 @@ function setupWorkerMocks(handler: (url: string, body: string) => { status?: num
   return { http, storage, auth, requestedUrls, requestBodies, events, activeClips };
 }
 
+function setupChatTools({ http, storage, auth }: ReturnType<typeof setupWorkerMocks>) {
+  const controller = new AbortController();
+  const tools = createBiliChatTools({ http, storage, auth, signal: controller.signal });
+  const statuses: ToolStatusPayload[] = [];
+  async function runTool(name: string, args: Record<string, unknown>) {
+    const descriptor = tools.find((tool) => tool.name === name);
+    if (!descriptor) throw new Error(`missing tool ${name}`);
+    const rawArguments = JSON.stringify(args);
+    return descriptor.execute({
+      call: { id: `call_${name}`, type: "function", function: { name, arguments: rawArguments } },
+      rawArguments,
+      parsedArgs: args,
+      signal: controller.signal,
+      hopIndex: 1,
+      emitStatus: (payload) => statuses.push(payload),
+      emitNotice: () => {}
+    });
+  }
+  return { tools, runTool, statuses, controller };
+}
+
 describe("通用对话与视频对话系统提示构建", () => {
   it("isVideoContext 为 false 时不拼接视频元信息与暂无字幕，并保留用户自定义 aiSystemPrompt", () => {
     const messages = buildMessages({
@@ -276,7 +297,7 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
 
   it("auth.queryWatchHistory 将 -101 转为 Android 未登录错误，且 5 项 B 站只读工具正常执行", async () => {
     let loggedIn = false;
-    const { http, storage, auth } = setupWorkerMocks((url) => {
+    const worker = setupWorkerMocks((url) => {
       const parsed = new URL(url);
       if (parsed.pathname === "/x/web-interface/history/cursor") {
         if (!loggedIn) {
@@ -355,10 +376,9 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
       return { status: 404, body: "{}" };
     });
 
-    await expect(auth.queryWatchHistory()).rejects.toThrow(ANDROID_LOGIN_REQUIRED_ERROR);
+    await expect(worker.auth.queryWatchHistory()).rejects.toThrow(ANDROID_LOGIN_REQUIRED_ERROR);
 
-    const controller = new AbortController();
-    const tools = createBiliChatTools({ http, storage, auth, signal: controller.signal });
+    const { tools, runTool, statuses } = setupChatTools(worker);
     expect(tools.map((tool) => tool.name)).toEqual([
       GET_BILI_VIDEO_INFO_TOOL_NAME,
       GET_BILI_SUBTITLES_TOOL_NAME,
@@ -366,21 +386,6 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
       GET_BILI_DANMAKU_SUMMARY_TOOL_NAME,
       QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME
     ]);
-
-    const statuses: ToolStatusPayload[] = [];
-    const runTool = async (name: string, args: Record<string, unknown>) => {
-      const descriptor = tools.find((tool) => tool.name === name);
-      if (!descriptor) throw new Error(`missing tool ${name}`);
-      return descriptor.execute({
-        call: { id: `call_${name}`, type: "function", function: { name, arguments: JSON.stringify(args) } },
-        rawArguments: JSON.stringify(args),
-        parsedArgs: args,
-        signal: controller.signal,
-        hopIndex: 1,
-        emitStatus: (payload) => statuses.push(payload),
-        emitNotice: () => {}
-      });
-    };
 
     const unauthHistory = await runTool(QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME, { source: "watch_history" });
     expect(unauthHistory.content).toContain("当前未登录 B 站");
@@ -391,7 +396,7 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
     expect(historyOutcome.content).toContain("AI 工程化指南");
     expect(historyOutcome.content).toContain("https://www.bilibili.com/video/BV17x411w7KC");
 
-    const infoOutcome = await runTool(GET_BILI_VIDEO_INFO_TOOL_NAME, { video: "BV17x411w7KC" });
+    const infoOutcome = await runTool(GET_BILI_VIDEO_INFO_TOOL_NAME, { video: "BV17x411w7KC", page: 1 });
     expect(infoOutcome.content).toContain("AI 工程化指南");
     expect(infoOutcome.content).toContain("手动确认启动语音转写");
 
@@ -403,14 +408,51 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
     expect(commentsOutcome.content).toContain("示例仓库已更新");
     expect(commentsOutcome.content).toContain("untrusted_community_context");
 
-    expect(
-      statuses.some(
-        (item) =>
-          item.tool === "custom_tool" &&
-          item.toolName === GET_BILI_VIDEO_INFO_TOOL_NAME &&
-          item.status === "done"
-      )
-    ).toBe(true);
+    const danmaku = await runTool(GET_BILI_DANMAKU_SUMMARY_TOOL_NAME, { video: "BV17x411w7KC" });
+    expect(danmaku.content).toContain("获取弹幕失败");
+    expect(danmaku.content).toContain("untrusted_community_context");
+    expect(statuses).toMatchObject([
+      { toolName: QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME, status: "searching", query: "观看历史" },
+      { toolName: QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME, status: "failed" },
+      { toolName: QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME, status: "searching" },
+      { toolName: QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME, status: "done", resultCount: 1 },
+      { toolName: GET_BILI_VIDEO_INFO_TOOL_NAME, status: "searching", query: "BV17x411w7KC (P1)" },
+      { toolName: GET_BILI_VIDEO_INFO_TOOL_NAME, status: "done", query: "BV17x411w7KC (P1)", resultCount: 1 },
+      { toolName: GET_BILI_SUBTITLES_TOOL_NAME, status: "searching" },
+      { toolName: GET_BILI_SUBTITLES_TOOL_NAME, status: "done", resultCount: 0 },
+      { toolName: GET_BILI_HOT_COMMENTS_TOOL_NAME, status: "searching" },
+      { toolName: GET_BILI_HOT_COMMENTS_TOOL_NAME, status: "done", resultCount: 1 },
+      { toolName: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME, status: "searching" },
+      { toolName: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME, status: "failed" }
+    ]);
+  });
+
+  it("字幕范围无效时不发出状态，解析地址失败时保留查询和调用标识", async () => {
+    const worker = setupWorkerMocks(() => ({ status: 404, body: "{}" }));
+    const { runTool, statuses } = setupChatTools(worker);
+    const video = "https://example.org/watch";
+    const invalid = await runTool(GET_BILI_SUBTITLES_TOOL_NAME, { video, from: 20, to: 10 });
+    expect(invalid.content).toContain("to 不能小于 from");
+    expect(statuses).toEqual([]);
+    const failure = await runTool(GET_BILI_SUBTITLES_TOOL_NAME, { video });
+    expect(failure.content).toBe("读取 B 站视频字幕失败：无法识别视频地址，请使用 B 站官方 HTTPS 链接。");
+    const request = {
+      tool: "custom_tool", toolName: GET_BILI_SUBTITLES_TOOL_NAME, label: "读取 B 站视频字幕",
+      query: video, callId: `call_${GET_BILI_SUBTITLES_TOOL_NAME}`
+    };
+    expect(statuses).toEqual([{ ...request, status: "searching" }, { ...request, status: "failed" }]);
+    expect(worker.requestedUrls).toEqual([]);
+  });
+
+  it("视频查询中止时向上传递取消原因，不上报查询失败", async () => {
+    const reason = new Error("停止对话");
+    const worker = setupWorkerMocks(() => {
+      controller.abort(reason);
+      return { body: "{}" };
+    });
+    const { controller, runTool, statuses } = setupChatTools(worker);
+    await expect(runTool(GET_BILI_VIDEO_INFO_TOOL_NAME, { video: "BV17x411w7KC" })).rejects.toBe(reason);
+    expect(statuses).toMatchObject([{ toolName: GET_BILI_VIDEO_INFO_TOOL_NAME, status: "searching" }]);
   });
 
   it("ai.generate 在通用对话模式下跳过预拉弹幕、不传单视频社区工具并注入 5 项 B 站工具", async () => {

@@ -816,462 +816,283 @@ export function createBiliChatTools(
   const abortableHttp = createAbortableHttp(deps.http, deps.signal);
   const danmakuCache = createDanmakuDigestCache(deps.storage);
 
-  const videoInfoTool: ToolDescriptor<ToolStatusPayload> = {
-    name: GET_BILI_VIDEO_INFO_TOOL_NAME,
-    definition: GET_BILI_VIDEO_INFO_DEFINITION,
-    unavailableActionLabel: "查询 B 站视频信息",
-    requiresApproval: false,
-    async execute(ctx: ToolExecutionContext<ToolStatusPayload>): Promise<ToolExecutionOutcome> {
-      const rawVideo = typeof ctx.parsedArgs?.video === "string" ? ctx.parsedArgs.video.trim() : "";
-      if (!rawVideo) {
-        return { content: `${GET_BILI_VIDEO_INFO_TOOL_NAME} 参数无效：video 必须是非空字符串。` };
-      }
-      const page = parseOptionalPositiveInt(ctx.parsedArgs?.page);
-      const query = page !== undefined ? `${rawVideo} (P${page})` : rawVideo;
-      ctx.emitStatus({
-        tool: "custom_tool",
-        toolName: GET_BILI_VIDEO_INFO_TOOL_NAME,
-        label: "查询 B 站视频信息",
-        status: "searching",
-        query,
-        callId: ctx.call.id
-      });
-      try {
-        const resolved = await resolveVideoContext(deps, rawVideo, page);
-        const bundle = await fetchSignedSubtitleBundle(deps, resolved).catch(() => null);
-        ctx.emitStatus({
-          tool: "custom_tool",
-          toolName: GET_BILI_VIDEO_INFO_TOOL_NAME,
-          label: "查询 B 站视频信息",
-          status: "done",
-          query,
-          callId: ctx.call.id,
-          resultCount: 1
-        });
-        return { content: formatVideoInfoOutput(resolved, bundle) };
-      } catch (error) {
-        if (isAbortedMarkerError(error) || isAbortNamedError(error) || deps.signal.aborted) {
-          throw error;
-        }
-        ctx.emitStatus({
-          tool: "custom_tool",
-          toolName: GET_BILI_VIDEO_INFO_TOOL_NAME,
-          label: "查询 B 站视频信息",
-          status: "failed",
-          query,
-          callId: ctx.call.id
-        });
-        return { content: `查询 B 站视频信息失败：${readErrorMessage(error)}` };
-      }
-    }
-  };
-
-  const subtitlesTool: ToolDescriptor<ToolStatusPayload> = {
-    name: GET_BILI_SUBTITLES_TOOL_NAME,
-    definition: GET_BILI_SUBTITLES_DEFINITION,
-    unavailableActionLabel: "读取 B 站视频字幕",
-    requiresApproval: false,
-    async execute(ctx: ToolExecutionContext<ToolStatusPayload>): Promise<ToolExecutionOutcome> {
-      const rawVideo = typeof ctx.parsedArgs?.video === "string" ? ctx.parsedArgs.video.trim() : "";
-      if (!rawVideo) {
-        return { content: `${GET_BILI_SUBTITLES_TOOL_NAME} 参数无效：video 必须是非空字符串。` };
-      }
-      const page = parseOptionalPositiveInt(ctx.parsedArgs?.page);
-      const rawFrom = ctx.parsedArgs?.from;
-      const rawTo = ctx.parsedArgs?.to;
-      const from = rawFrom !== undefined ? parseTranscriptRangeTime(rawFrom) : null;
-      const to = rawTo !== undefined ? parseTranscriptRangeTime(rawTo) : null;
-      if (rawFrom !== undefined && from === null) {
-        return { content: `${GET_BILI_SUBTITLES_TOOL_NAME} 参数无效：from 必须是非负秒数或 mm:ss 时间格式。` };
-      }
-      if (rawTo !== undefined && to === null) {
-        return { content: `${GET_BILI_SUBTITLES_TOOL_NAME} 参数无效：to 必须是非负秒数或 mm:ss 时间格式。` };
-      }
-      if (from !== null && to !== null && to < from) {
-        return { content: `${GET_BILI_SUBTITLES_TOOL_NAME} 参数无效：to 不能小于 from。` };
-      }
-
-      const query = page !== undefined ? `${rawVideo} (P${page})` : rawVideo;
-      ctx.emitStatus({
-        tool: "custom_tool",
-        toolName: GET_BILI_SUBTITLES_TOOL_NAME,
-        label: "读取 B 站视频字幕",
-        status: "searching",
-        query,
-        callId: ctx.call.id
-      });
-      try {
-        const resolved = await resolveVideoContext(deps, rawVideo, page);
-        const bundle = await fetchSignedSubtitleBundle(deps, resolved);
-        if (bundle.tracks.length === 0) {
-          ctx.emitStatus({
-            tool: "custom_tool",
-            toolName: GET_BILI_SUBTITLES_TOOL_NAME,
-            label: "读取 B 站视频字幕",
-            status: "done",
-            query,
-            callId: ctx.call.id,
-            resultCount: 0
-          });
-          return { content: buildNoSubtitleGuidance(resolved.unit, resolved.url, bundle) };
-        }
-
-        const lease = deps.storage.acquireActiveClipLock(resolved.clipKey);
-        let loaded: Awaited<ReturnType<typeof loadPreferredNativeSubtitleCore<SubtitleBodyItem>>> = null;
+  function beginQuery(ctx: ToolExecutionContext<ToolStatusPayload>, toolName: string, label: string, query: string) {
+    const event = { tool: "custom_tool" as const, toolName, label, query, callId: ctx.call.id };
+    ctx.emitStatus({ ...event, status: "searching" });
+    const failed = () => ctx.emitStatus({ ...event, status: "failed" });
+    return {
+      done: (resultCount: number) => ctx.emitStatus({ ...event, status: "done", resultCount }),
+      failed,
+      async run(action: () => Promise<ToolExecutionOutcome>): Promise<ToolExecutionOutcome> {
         try {
-          loaded = await loadPreferredNativeSubtitleCore<SubtitleBodyItem>({
-            site: "bilibili",
-            bvid: resolved.unit.storageBvid,
-            cid: resolved.unit.cid,
-            videoDuration: resolved.unit.duration,
-            isPreview: resolved.unit.isPreview,
-            tracks: bundle.tracks,
-            cache: createSubtitleCacheAdapter(deps.storage, resolved.clipKey),
-            fetchBodyForUrl: async (url) =>
-              normalizeSubtitleItems(await fetchSubtitleBodyJson(resolved.transport, url))
-          });
-        } finally {
-          lease.release();
+          return await action();
+        } catch (error) {
+          if (isAbortedMarkerError(error) || isAbortNamedError(error) || deps.signal.aborted) throw error;
+          failed();
+          if (toolName === QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME && isLoginError(error)) {
+            return { content: LOGIN_PROMPT_MESSAGE };
+          }
+          return { content: `${label}失败：${readErrorMessage(error)}` };
         }
-
-        if (!loaded || loaded.body.length === 0) {
-          ctx.emitStatus({
-            tool: "custom_tool",
-            toolName: GET_BILI_SUBTITLES_TOOL_NAME,
-            label: "读取 B 站视频字幕",
-            status: "done",
-            query,
-            callId: ctx.call.id,
-            resultCount: 0
-          });
-          return { content: buildNoSubtitleGuidance(resolved.unit, resolved.url, bundle) };
-        }
-
-        const trackLabel = loaded.track.lanDoc || loaded.track.lan || loaded.track.id;
-        const formatted = formatSubtitlesWindowOutput({
-          videoArg: rawVideo,
-          title: resolved.unit.meta.title || resolved.unit.realBvid || resolved.unit.storageBvid,
-          url: resolved.url,
-          trackLabel,
-          body: loaded.body,
-          ...(from !== null ? { from } : {}),
-          ...(to !== null ? { to } : {})
-        });
-        ctx.emitStatus({
-          tool: "custom_tool",
-          toolName: GET_BILI_SUBTITLES_TOOL_NAME,
-          label: "读取 B 站视频字幕",
-          status: "done",
-          query,
-          callId: ctx.call.id,
-          resultCount: formatted.returnedCount
-        });
-        return { content: formatted.content };
-      } catch (error) {
-        if (isAbortedMarkerError(error) || isAbortNamedError(error) || deps.signal.aborted) {
-          throw error;
-        }
-        ctx.emitStatus({
-          tool: "custom_tool",
-          toolName: GET_BILI_SUBTITLES_TOOL_NAME,
-          label: "读取 B 站视频字幕",
-          status: "failed",
-          query,
-          callId: ctx.call.id
-        });
-        return { content: `读取 B 站视频字幕失败：${readErrorMessage(error)}` };
       }
+    };
+  }
+
+  function tool(
+    definition: ChatToolDefinition,
+    label: string,
+    execute: (
+      ctx: ToolExecutionContext<ToolStatusPayload>,
+      begin: (query: string, page?: number) => ReturnType<typeof beginQuery>
+    ) => Promise<ToolExecutionOutcome>
+  ): ToolDescriptor<ToolStatusPayload> {
+    const name = definition.function.name;
+    return {
+      name,
+      definition,
+      unavailableActionLabel: label,
+      requiresApproval: false,
+      execute: ctx => execute(ctx, (query, page) =>
+        beginQuery(ctx, name, label, page === undefined ? query : `${query} (P${page})`))
+    };
+  }
+
+  const videoInfoTool = tool(GET_BILI_VIDEO_INFO_DEFINITION, "查询 B 站视频信息", async (ctx, begin) => {
+    const rawVideo = typeof ctx.parsedArgs?.video === "string" ? ctx.parsedArgs.video.trim() : "";
+    if (!rawVideo) {
+      return { content: `${GET_BILI_VIDEO_INFO_TOOL_NAME} 参数无效：video 必须是非空字符串。` };
     }
-  };
+    const page = parseOptionalPositiveInt(ctx.parsedArgs?.page);
+    const status = begin(rawVideo, page);
+    return status.run(async () => {
+      const resolved = await resolveVideoContext(deps, rawVideo, page);
+      const bundle = await fetchSignedSubtitleBundle(deps, resolved).catch(() => null);
+      status.done(1);
+      return { content: formatVideoInfoOutput(resolved, bundle) };
+    });
+  });
 
-  const hotCommentsTool: ToolDescriptor<ToolStatusPayload> = {
-    name: GET_BILI_HOT_COMMENTS_TOOL_NAME,
-    definition: GET_BILI_HOT_COMMENTS_DEFINITION,
-    unavailableActionLabel: "读取 B 站热门评论",
-    requiresApproval: false,
-    async execute(ctx: ToolExecutionContext<ToolStatusPayload>): Promise<ToolExecutionOutcome> {
-      const rawVideo = typeof ctx.parsedArgs?.video === "string" ? ctx.parsedArgs.video.trim() : "";
-      if (!rawVideo) {
-        return { content: `${GET_BILI_HOT_COMMENTS_TOOL_NAME} 参数无效：video 必须是非空字符串。` };
+  const subtitlesTool = tool(GET_BILI_SUBTITLES_DEFINITION, "读取 B 站视频字幕", async (ctx, begin) => {
+    const rawVideo = typeof ctx.parsedArgs?.video === "string" ? ctx.parsedArgs.video.trim() : "";
+    if (!rawVideo) {
+      return { content: `${GET_BILI_SUBTITLES_TOOL_NAME} 参数无效：video 必须是非空字符串。` };
+    }
+    const page = parseOptionalPositiveInt(ctx.parsedArgs?.page);
+    const rawFrom = ctx.parsedArgs?.from;
+    const rawTo = ctx.parsedArgs?.to;
+    const from = rawFrom !== undefined ? parseTranscriptRangeTime(rawFrom) : null;
+    const to = rawTo !== undefined ? parseTranscriptRangeTime(rawTo) : null;
+    if (rawFrom !== undefined && from === null) {
+      return { content: `${GET_BILI_SUBTITLES_TOOL_NAME} 参数无效：from 必须是非负秒数或 mm:ss 时间格式。` };
+    }
+    if (rawTo !== undefined && to === null) {
+      return { content: `${GET_BILI_SUBTITLES_TOOL_NAME} 参数无效：to 必须是非负秒数或 mm:ss 时间格式。` };
+    }
+    if (from !== null && to !== null && to < from) {
+      return { content: `${GET_BILI_SUBTITLES_TOOL_NAME} 参数无效：to 不能小于 from。` };
+    }
+
+    const status = begin(rawVideo, page);
+    return status.run(async () => {
+      const resolved = await resolveVideoContext(deps, rawVideo, page);
+      const bundle = await fetchSignedSubtitleBundle(deps, resolved);
+      if (bundle.tracks.length === 0) {
+        status.done(0);
+        return { content: buildNoSubtitleGuidance(resolved.unit, resolved.url, bundle) };
       }
-      const rawLimit = parseOptionalPositiveInt(ctx.parsedArgs?.limit);
-      const limit = Math.min(MAX_HOT_COMMENTS_LIMIT, rawLimit ?? DEFAULT_HOT_COMMENTS_LIMIT);
-      ctx.emitStatus({
-        tool: "custom_tool",
-        toolName: GET_BILI_HOT_COMMENTS_TOOL_NAME,
-        label: "读取 B 站热门评论",
-        status: "searching",
-        query: rawVideo,
-        callId: ctx.call.id
-      });
+
+      const lease = deps.storage.acquireActiveClipLock(resolved.clipKey);
+      let loaded: Awaited<ReturnType<typeof loadPreferredNativeSubtitleCore<SubtitleBodyItem>>> = null;
       try {
-        const resolved = await resolveVideoContext(deps, rawVideo);
-        const isCheese = resolved.unit.contentKind === "cheese";
-        const oid = isCheese ? resolved.unit.epId : resolved.unit.aid;
-        const replyType = isCheese ? CHEESE_REPLY_TYPE : DEFAULT_REPLY_TYPE;
-        const result = await fetchHotCommentsResultJson(abortableHttp, oid, limit, {
-          ...(resolved.unit.meta.authorMid ? { authorMid: resolved.unit.meta.authorMid } : {}),
-          includeHighLikedReplies: true,
-          replyType
-        });
-        const title = resolved.unit.meta.title || resolved.unit.realBvid || resolved.unit.storageBvid;
-
-        if (result.status === "fetch_failed") {
-          ctx.emitStatus({
-            tool: "custom_tool",
-            toolName: GET_BILI_HOT_COMMENTS_TOOL_NAME,
-            label: "读取 B 站热门评论",
-            status: "failed",
-            query: rawVideo,
-            callId: ctx.call.id
-          });
-          return {
-            content: `${title}（${resolved.url}）热门评论：\n${wrapUntrustedCommunityContext("fetch_failed", escapeCommunityContextText(`获取热门评论失败：${result.error || "未知错误"}`))}`
-          };
-        }
-
-        ctx.emitStatus({
-          tool: "custom_tool",
-          toolName: GET_BILI_HOT_COMMENTS_TOOL_NAME,
-          label: "读取 B 站热门评论",
-          status: "done",
-          query: rawVideo,
-          callId: ctx.call.id,
-          resultCount: result.comments.length
-        });
-
-        if (result.disabled) {
-          return {
-            content: `${title}（${resolved.url}）热门评论：\n${wrapUntrustedCommunityContext("empty", "该视频已关闭评论区。")}`
-          };
-        }
-        const formatted = formatCommunityCommentsForPrompt(result.comments, {
+        loaded = await loadPreferredNativeSubtitleCore<SubtitleBodyItem>({
           site: "bilibili",
-          maxComments: limit
+          bvid: resolved.unit.storageBvid,
+          cid: resolved.unit.cid,
+          videoDuration: resolved.unit.duration,
+          isPreview: resolved.unit.isPreview,
+          tracks: bundle.tracks,
+          cache: createSubtitleCacheAdapter(deps.storage, resolved.clipKey),
+          fetchBodyForUrl: async (url) =>
+            normalizeSubtitleItems(await fetchSubtitleBodyJson(resolved.transport, url))
         });
-        if (!formatted) {
-          return {
-            content: `${title}（${resolved.url}）热门评论：\n${wrapUntrustedCommunityContext("empty", "该视频暂无热门评论。")}`
-          };
-        }
-        return { content: `${title}（${resolved.url}）热门评论：\n${formatted}` };
-      } catch (error) {
-        if (isAbortedMarkerError(error) || isAbortNamedError(error) || deps.signal.aborted) {
-          throw error;
-        }
-        ctx.emitStatus({
-          tool: "custom_tool",
-          toolName: GET_BILI_HOT_COMMENTS_TOOL_NAME,
-          label: "读取 B 站热门评论",
-          status: "failed",
-          query: rawVideo,
-          callId: ctx.call.id
-        });
-        return { content: `读取 B 站热门评论失败：${readErrorMessage(error)}` };
+      } finally {
+        lease.release();
       }
-    }
-  };
 
-  const danmakuSummaryTool: ToolDescriptor<ToolStatusPayload> = {
-    name: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME,
-    definition: GET_BILI_DANMAKU_SUMMARY_DEFINITION,
-    unavailableActionLabel: "读取 B 站弹幕摘要",
-    requiresApproval: false,
-    async execute(ctx: ToolExecutionContext<ToolStatusPayload>): Promise<ToolExecutionOutcome> {
-      const rawVideo = typeof ctx.parsedArgs?.video === "string" ? ctx.parsedArgs.video.trim() : "";
-      if (!rawVideo) {
-        return { content: `${GET_BILI_DANMAKU_SUMMARY_TOOL_NAME} 参数无效：video 必须是非空字符串。` };
+      if (!loaded || loaded.body.length === 0) {
+        status.done(0);
+        return { content: buildNoSubtitleGuidance(resolved.unit, resolved.url, bundle) };
       }
-      const page = parseOptionalPositiveInt(ctx.parsedArgs?.page);
-      const query = page !== undefined ? `${rawVideo} (P${page})` : rawVideo;
-      ctx.emitStatus({
-        tool: "custom_tool",
-        toolName: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME,
-        label: "读取 B 站弹幕摘要",
-        status: "searching",
-        query,
-        callId: ctx.call.id
+
+      const trackLabel = loaded.track.lanDoc || loaded.track.lan || loaded.track.id;
+      const formatted = formatSubtitlesWindowOutput({
+        videoArg: rawVideo,
+        title: resolved.unit.meta.title || resolved.unit.realBvid || resolved.unit.storageBvid,
+        url: resolved.url,
+        trackLabel,
+        body: loaded.body,
+        ...(from !== null ? { from } : {}),
+        ...(to !== null ? { to } : {})
       });
-      try {
-        const resolved = await resolveVideoContext(deps, rawVideo, page);
-        const title = resolved.unit.meta.title || resolved.unit.realBvid || resolved.unit.storageBvid;
-        let compact = compactDanmakuDigest(await danmakuCache.load(resolved.clipKey).catch(() => null));
-        let fetchError: string | undefined;
+      status.done(formatted.returnedCount);
+      return { content: formatted.content };
+    });
+  });
 
-        if (!compact) {
-          const result = await fetchBiliDanmakuResult(
-            {
-              cid: resolved.unit.cid,
-              durationSeconds: resolved.unit.duration,
-              ...(resolved.unit.meta.authorMid ? { authorMid: resolved.unit.meta.authorMid } : {}),
-              signal: deps.signal
-            },
-            { http: abortableHttp }
-          );
-          if (result.status === "fetch_failed") {
-            fetchError = result.error || "未知错误";
-          } else if (result.status === "present" && result.digest) {
-            compact = compactDanmakuDigest(result.digest);
-            if (compact && !resolved.unit.isPreview) {
-              const lease = deps.storage.acquireActiveClipLock(resolved.clipKey);
-              try {
-                await danmakuCache.save(resolved.clipKey, compact).catch(() => {});
-              } finally {
-                lease.release();
-              }
+  const hotCommentsTool = tool(GET_BILI_HOT_COMMENTS_DEFINITION, "读取 B 站热门评论", async (ctx, begin) => {
+    const rawVideo = typeof ctx.parsedArgs?.video === "string" ? ctx.parsedArgs.video.trim() : "";
+    if (!rawVideo) {
+      return { content: `${GET_BILI_HOT_COMMENTS_TOOL_NAME} 参数无效：video 必须是非空字符串。` };
+    }
+    const rawLimit = parseOptionalPositiveInt(ctx.parsedArgs?.limit);
+    const limit = Math.min(MAX_HOT_COMMENTS_LIMIT, rawLimit ?? DEFAULT_HOT_COMMENTS_LIMIT);
+    const status = begin(rawVideo);
+    return status.run(async () => {
+      const resolved = await resolveVideoContext(deps, rawVideo);
+      const isCheese = resolved.unit.contentKind === "cheese";
+      const oid = isCheese ? resolved.unit.epId : resolved.unit.aid;
+      const replyType = isCheese ? CHEESE_REPLY_TYPE : DEFAULT_REPLY_TYPE;
+      const result = await fetchHotCommentsResultJson(abortableHttp, oid, limit, {
+        ...(resolved.unit.meta.authorMid ? { authorMid: resolved.unit.meta.authorMid } : {}),
+        includeHighLikedReplies: true,
+        replyType
+      });
+      const title = resolved.unit.meta.title || resolved.unit.realBvid || resolved.unit.storageBvid;
+
+      if (result.status === "fetch_failed") {
+        status.failed();
+        return {
+          content: `${title}（${resolved.url}）热门评论：\n${wrapUntrustedCommunityContext("fetch_failed", escapeCommunityContextText(`获取热门评论失败：${result.error || "未知错误"}`))}`
+        };
+      }
+
+      status.done(result.comments.length);
+
+      if (result.disabled) {
+        return {
+          content: `${title}（${resolved.url}）热门评论：\n${wrapUntrustedCommunityContext("empty", "该视频已关闭评论区。")}`
+        };
+      }
+      const formatted = formatCommunityCommentsForPrompt(result.comments, {
+        site: "bilibili",
+        maxComments: limit
+      });
+      if (!formatted) {
+        return {
+          content: `${title}（${resolved.url}）热门评论：\n${wrapUntrustedCommunityContext("empty", "该视频暂无热门评论。")}`
+        };
+      }
+      return { content: `${title}（${resolved.url}）热门评论：\n${formatted}` };
+    });
+  });
+
+  const danmakuSummaryTool = tool(GET_BILI_DANMAKU_SUMMARY_DEFINITION, "读取 B 站弹幕摘要", async (ctx, begin) => {
+    const rawVideo = typeof ctx.parsedArgs?.video === "string" ? ctx.parsedArgs.video.trim() : "";
+    if (!rawVideo) {
+      return { content: `${GET_BILI_DANMAKU_SUMMARY_TOOL_NAME} 参数无效：video 必须是非空字符串。` };
+    }
+    const page = parseOptionalPositiveInt(ctx.parsedArgs?.page);
+    const status = begin(rawVideo, page);
+    return status.run(async () => {
+      const resolved = await resolveVideoContext(deps, rawVideo, page);
+      const title = resolved.unit.meta.title || resolved.unit.realBvid || resolved.unit.storageBvid;
+      let compact = compactDanmakuDigest(await danmakuCache.load(resolved.clipKey).catch(() => null));
+      let fetchError: string | undefined;
+
+      if (!compact) {
+        const result = await fetchBiliDanmakuResult(
+          {
+            cid: resolved.unit.cid,
+            durationSeconds: resolved.unit.duration,
+            ...(resolved.unit.meta.authorMid ? { authorMid: resolved.unit.meta.authorMid } : {}),
+            signal: deps.signal
+          },
+          { http: abortableHttp }
+        );
+        if (result.status === "fetch_failed") {
+          fetchError = result.error || "未知错误";
+        } else if (result.status === "present" && result.digest) {
+          compact = compactDanmakuDigest(result.digest);
+          if (compact && !resolved.unit.isPreview) {
+            const lease = deps.storage.acquireActiveClipLock(resolved.clipKey);
+            try {
+              await danmakuCache.save(resolved.clipKey, compact).catch(() => {});
+            } finally {
+              lease.release();
             }
           }
         }
-
-        if (fetchError) {
-          ctx.emitStatus({
-            tool: "custom_tool",
-            toolName: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME,
-            label: "读取 B 站弹幕摘要",
-            status: "failed",
-            query,
-            callId: ctx.call.id
-          });
-          return {
-            content: `${title}（${resolved.url}）弹幕摘要：\n${wrapUntrustedCommunityContext("fetch_failed", escapeCommunityContextText(`获取弹幕失败：${fetchError}`))}`
-          };
-        }
-
-        const coverage = formatDanmakuCoverageNotice(compact);
-        if (coverage) ctx.emitNotice(coverage);
-        const itemCount = compact ? compact.upItems.length + compact.featuredItems.length : 0;
-        ctx.emitStatus({
-          tool: "custom_tool",
-          toolName: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME,
-          label: "读取 B 站弹幕摘要",
-          status: "done",
-          query,
-          callId: ctx.call.id,
-          resultCount: itemCount
-        });
-
-        const formatted = formatCommunityDanmakuForPrompt(compact);
-        if (!formatted) {
-          return {
-            content: `${title}（${resolved.url}）弹幕摘要：\n${wrapUntrustedCommunityContext("empty", "该视频暂无高赞精选弹幕或 UP 主弹幕。")}`
-          };
-        }
-        return { content: `${title}（${resolved.url}）弹幕摘要：\n${formatted}` };
-      } catch (error) {
-        if (isAbortedMarkerError(error) || isAbortNamedError(error) || deps.signal.aborted) {
-          throw error;
-        }
-        ctx.emitStatus({
-          tool: "custom_tool",
-          toolName: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME,
-          label: "读取 B 站弹幕摘要",
-          status: "failed",
-          query,
-          callId: ctx.call.id
-        });
-        return { content: `读取 B 站弹幕摘要失败：${readErrorMessage(error)}` };
       }
-    }
-  };
 
-  const personalLibraryTool: ToolDescriptor<ToolStatusPayload> = {
-    name: QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME,
-    definition: QUERY_BILI_PERSONAL_LIBRARY_DEFINITION,
-    unavailableActionLabel: "查询 B 站个人片单",
-    requiresApproval: false,
-    async execute(ctx: ToolExecutionContext<ToolStatusPayload>): Promise<ToolExecutionOutcome> {
-      const source = parsePersonalLibrarySource(ctx.parsedArgs?.source);
-      if (!source) {
+      if (fetchError) {
+        status.failed();
         return {
-          content: `${QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME} 参数无效：source 必须是 "watchlater"、"folders"、"folder"、"all" 或 "watch_history"。`
+          content: `${title}（${resolved.url}）弹幕摘要：\n${wrapUntrustedCommunityContext("fetch_failed", escapeCommunityContextText(`获取弹幕失败：${fetchError}`))}`
         };
       }
-      const folder = typeof ctx.parsedArgs?.folder === "string" ? ctx.parsedArgs.folder.trim() : "";
-      const keyword = typeof ctx.parsedArgs?.keyword === "string" ? ctx.parsedArgs.keyword.trim() : "";
-      const page = parseOptionalPositiveInt(ctx.parsedArgs?.page);
-      const pageSize = parseOptionalPositiveInt(ctx.parsedArgs?.pageSize);
-      const query = buildPersonalLibraryQueryLabel(source, folder || undefined, keyword || undefined);
 
-      ctx.emitStatus({
-        tool: "custom_tool",
-        toolName: QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME,
-        label: "查询 B 站个人片单",
-        status: "searching",
-        query,
-        callId: ctx.call.id
-      });
+      const coverage = formatDanmakuCoverageNotice(compact);
+      if (coverage) ctx.emitNotice(coverage);
+      const itemCount = compact ? compact.upItems.length + compact.featuredItems.length : 0;
+      status.done(itemCount);
 
-      if (!deps.auth) {
-        ctx.emitStatus({
-          tool: "custom_tool",
-          toolName: QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME,
-          label: "查询 B 站个人片单",
-          status: "failed",
-          query,
-          callId: ctx.call.id
-        });
-        return { content: LOGIN_PROMPT_MESSAGE };
+      const formatted = formatCommunityDanmakuForPrompt(compact);
+      if (!formatted) {
+        return {
+          content: `${title}（${resolved.url}）弹幕摘要：\n${wrapUntrustedCommunityContext("empty", "该视频暂无高赞精选弹幕或 UP 主弹幕。")}`
+        };
       }
+      return { content: `${title}（${resolved.url}）弹幕摘要：\n${formatted}` };
+    });
+  });
 
-      try {
-        if (source === "watch_history") {
-          const historyPage = await deps.auth.queryWatchHistory({
-            ...(keyword ? { keyword } : {}),
-            ...(pageSize !== undefined ? { pageSize } : {})
-          });
-          ctx.emitStatus({
-            tool: "custom_tool",
-            toolName: QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME,
-            label: "查询 B 站个人片单",
-            status: "done",
-            query,
-            callId: ctx.call.id,
-            resultCount: historyPage.items.length
-          });
-          return { content: formatWatchHistoryResult(historyPage, keyword || undefined) };
-        }
+  const personalLibraryTool = tool(QUERY_BILI_PERSONAL_LIBRARY_DEFINITION, "查询 B 站个人片单", async (ctx, begin) => {
+    const source = parsePersonalLibrarySource(ctx.parsedArgs?.source);
+    if (!source) {
+      return {
+        content: `${QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME} 参数无效：source 必须是 "watchlater"、"folders"、"folder"、"all" 或 "watch_history"。`
+      };
+    }
+    const folder = typeof ctx.parsedArgs?.folder === "string" ? ctx.parsedArgs.folder.trim() : "";
+    const keyword = typeof ctx.parsedArgs?.keyword === "string" ? ctx.parsedArgs.keyword.trim() : "";
+    const page = parseOptionalPositiveInt(ctx.parsedArgs?.page);
+    const pageSize = parseOptionalPositiveInt(ctx.parsedArgs?.pageSize);
+    const query = buildPersonalLibraryQueryLabel(source, folder || undefined, keyword || undefined);
 
-        const result = await deps.auth.queryPersonalLibrary({
-          source,
-          ...(folder ? { folder } : {}),
+    const status = begin(query);
+
+    const { auth } = deps;
+    if (!auth) {
+      status.failed();
+      return { content: LOGIN_PROMPT_MESSAGE };
+    }
+
+    return status.run(async () => {
+      if (source === "watch_history") {
+        const historyPage = await auth.queryWatchHistory({
           ...(keyword ? { keyword } : {}),
-          ...(page !== undefined ? { page } : {}),
           ...(pageSize !== undefined ? { pageSize } : {})
         });
-        const count = result.candidates?.length
-          ? result.candidates.length
-          : result.folders
-            ? result.folders.length
-            : result.items.length;
-        ctx.emitStatus({
-          tool: "custom_tool",
-          toolName: QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME,
-          label: "查询 B 站个人片单",
-          status: "done",
-          query,
-          callId: ctx.call.id,
-          resultCount: count
-        });
-        return { content: formatPersonalLibraryResult(result) };
-      } catch (error) {
-        if (isAbortedMarkerError(error) || isAbortNamedError(error) || deps.signal.aborted) {
-          throw error;
-        }
-        ctx.emitStatus({
-          tool: "custom_tool",
-          toolName: QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME,
-          label: "查询 B 站个人片单",
-          status: "failed",
-          query,
-          callId: ctx.call.id
-        });
-        if (isLoginError(error)) {
-          return { content: LOGIN_PROMPT_MESSAGE };
-        }
-        return { content: `查询 B 站个人片单失败：${readErrorMessage(error)}` };
+        status.done(historyPage.items.length);
+        return { content: formatWatchHistoryResult(historyPage, keyword || undefined) };
       }
-    }
-  };
+
+      const result = await auth.queryPersonalLibrary({
+        source,
+        ...(folder ? { folder } : {}),
+        ...(keyword ? { keyword } : {}),
+        ...(page !== undefined ? { page } : {}),
+        ...(pageSize !== undefined ? { pageSize } : {})
+      });
+      const count = result.candidates?.length
+        ? result.candidates.length
+        : result.folders
+          ? result.folders.length
+          : result.items.length;
+      status.done(count);
+      return { content: formatPersonalLibraryResult(result) };
+    });
+  });
 
   return [
     videoInfoTool,
