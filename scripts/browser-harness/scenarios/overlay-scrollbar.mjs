@@ -109,6 +109,10 @@ await withBrowser({ loadExtension: false }, async ctx => {
     const [chatBar, menuBar, longBar, codeBar] = await run("[chat,menu,settings,code].map(bar)");
     check("纵横条不占空间且靠边", [chatBar, menuBar, longBar, codeBar].every(m => m.gutter === 0 && Math.abs(m.gap) <= 1 && m.hit), [chatBar,menuBar,longBar,codeBar]);
     check("菜单上限与长列表下限", menuBar.length === menuBar.track / 2 && longBar.length === 24, { menuBar, longBar });
+    await run('document.documentElement.style.scrollbarColor = "#606060 transparent"');
+    const hostGutters = await run("[chat, menu, settings, code].map(el => bar(el).gutter)");
+    check("继承宿主滚动条配色时原生条仍不占位", hostGutters.every(width => width === 0), hostGutters);
+    await run('document.documentElement.style.removeProperty("scrollbar-color")');
     await screenshot(cdp, path.join(out, "idle.png"));
     await pointer("mouseMoved", chatBar.x - 8, chatBar.y + 6);
     await until("靠边加粗", 'bar(chat).scale === "1"');

@@ -7,11 +7,9 @@
   display: none !important;
 }
 
-@supports (-moz-appearance: none) {
-  [data-biliscript-scrollarea],
-  #biliscript-reading-view .chat-input-backdrop {
-    scrollbar-width: none !important;
-  }
+[data-biliscript-scrollarea],
+#biliscript-reading-view .chat-input-backdrop {
+  scrollbar-width: none !important;
 }
 
 span[data-biliscript-rail] {
