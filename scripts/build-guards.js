@@ -1,6 +1,8 @@
 const path = require("path");
 
 const BUILD_TARGET = "chrome120";
+const FIREFOX_READER_SHORTCUT = "Alt+R";
+const RESIDENT_BYTE_LIMIT = Object.freeze({ chromium: 61440, firefox: 63488 });
 const BUILD_TARGETS = Object.freeze({
   chromium: "chrome120",
   firefox: "firefox153",
@@ -26,6 +28,7 @@ function getTargetDefine(platform = "chromium") {
   getEsbuildTarget(platform);
   return {
     __BILISCRIPT_TARGET__: JSON.stringify(platform),
+    ...(platform === "firefox" ? { __BILISCRIPT_READER_SHORTCUT__: JSON.stringify(FIREFOX_READER_SHORTCUT) } : {}),
   };
 }
 
@@ -164,6 +167,8 @@ module.exports = {
   diffDualInstanceAllowlist,
   BUILD_TARGET,
   BUILD_TARGETS,
+  FIREFOX_READER_SHORTCUT,
+  RESIDENT_BYTE_LIMIT,
   resolveTargetPlatform,
   getEsbuildTarget,
   getTargetDefine,

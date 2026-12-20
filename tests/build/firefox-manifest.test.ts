@@ -157,14 +157,14 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(JSON.stringify(chromiumManifest)).toBe(snapshot);
   });
 
-  it("Firefox sidePanel 纯净剥离守卫准确识别 side-panel 产物、manifest 权限与 background 引用", () => {
+  it("Firefox 复用侧栏资源并使用 sidebar_action，禁止残留 Chromium 的侧栏权限和 API", () => {
     const derived = deriveFirefoxManifest(chromiumManifest, {
       presets: PRESETS,
       asrPresets: ASR_PROVIDER_PRESETS,
     });
     expect(
       findFirefoxSidePanelViolations({
-        relativeFiles: ["manifest.json", "onboarding.html", "entry/background.js"],
+        relativeFiles: ["side-panel.html", "entry/side-panel-entry.js", "entry/styles/side-panel.css"],
         manifest: derived,
         backgroundText: "const ok = true;",
       })
@@ -172,23 +172,20 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
 
     expect(
       findFirefoxSidePanelViolations({
-        relativeFiles: [
-          "manifest.json",
-          "side-panel.html",
-          "entry/side-panel-entry.js",
-          "entry/styles/side-panel.css",
-        ],
+        relativeFiles: ["manifest.json"],
         manifest: {
           ...derived,
+          sidebar_action: undefined,
           permissions: [...derived.permissions, "sidePanel"],
           side_panel: { default_path: "side-panel.html" },
         },
         backgroundText: "chrome.sidePanel.open({ tabId: 1 });",
       })
     ).toEqual([
-      "asset:side-panel.html",
-      "asset:entry/side-panel-entry.js",
-      "asset:entry/styles/side-panel.css",
+      "missing:side-panel.html",
+      "missing:entry/side-panel-entry.js",
+      "missing:entry/styles/side-panel.css",
+      "manifest:sidebar_action",
       "manifest:permissions:sidePanel",
       "manifest:side_panel",
       "background:.sidePanel",
@@ -295,7 +292,13 @@ describe("构建目标解析（scripts/build-guards.js）", () => {
     expect(getEsbuildTarget("chromium")).toBe("chrome120");
     expect(getEsbuildTarget("firefox")).toBe("firefox153");
     expect(getTargetDefine("chromium")).toEqual({ __BILISCRIPT_TARGET__: '"chromium"' });
-    expect(getTargetDefine("firefox")).toEqual({ __BILISCRIPT_TARGET__: '"firefox"' });
+    const firefox = deriveFirefoxManifest(chromiumManifest);
+    const shortcut = firefox.commands?.["toggle-reader"]?.suggested_key.default;
+    expect(shortcut).toBe("Alt+R");
+    expect(getTargetDefine("firefox")).toEqual({
+      __BILISCRIPT_TARGET__: '"firefox"',
+      __BILISCRIPT_READER_SHORTCUT__: JSON.stringify(shortcut)
+    });
     expect(() => resolveTargetPlatform(["node", "scripts/build.js", "--target=safari"])).toThrow();
     expect(() => getTargetDefine("safari")).toThrow();
   });

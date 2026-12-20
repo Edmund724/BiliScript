@@ -137,9 +137,7 @@ function init(): void {
   }
 
   bindRuntimeEvents();
-  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-    initSidePanelPageState();
-  }
+  initSidePanelPageState();
   bindSettingsWatcher();
   registerContentCapabilities({
     async saveSettings(patch) {
@@ -192,13 +190,8 @@ function init(): void {
     try {
       const settings = await getSettings();
       state.setSettings(settings);
-      const sidePanelModeActive =
-        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-        supportsBrowserSidePanel() &&
-        Boolean(settings.readerSplitLayout);
-      if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-        syncSidePanelModePreference(sidePanelModeActive);
-      }
+      const sidePanelModeActive = supportsBrowserSidePanel() && Boolean(settings.readerSplitLayout);
+      syncSidePanelModePreference(sidePanelModeActive);
       const currentCaps = getSiteCapabilities(state.clip.site);
       if (currentCaps.supportsExtraPlaybackRates && settings.enableExtraPlaybackRates) {
         playbackRateFeature.start();

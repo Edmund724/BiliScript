@@ -77,10 +77,7 @@ export function supportsLiveCompanion(): boolean {
 }
 
 export function supportsBrowserSidePanel(): boolean {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    return false;
-  }
-  return !isFirefoxRuntime();
+  return !isFirefoxRuntime() || Boolean(chrome.runtime.getManifest?.()?.sidebar_action?.default_panel);
 }
 
 export function isNativeSidePanelHost(

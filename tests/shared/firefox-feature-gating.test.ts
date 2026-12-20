@@ -15,6 +15,10 @@ function stubRuntimeScheme(scheme: "moz-extension" | "chrome-extension"): void {
     ...currentChrome,
     runtime: {
       ...runtime,
+      getManifest: () => ({
+        version: "0.0.0",
+        ...(scheme === "moz-extension" ? { sidebar_action: { default_panel: "side-panel.html" } } : {})
+      }),
       getURL: vi.fn((path = "") => `${scheme}://test-ext/${path}`)
     }
   });
@@ -91,13 +95,13 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
     expect(caps.isFirefoxRuntime()).toBe(true);
     expect(caps.supportsTtsSpeech()).toBe(false);
     expect(caps.supportsLiveCompanion()).toBe(false);
-    expect(caps.supportsBrowserSidePanel()).toBe(false);
+    expect(caps.supportsBrowserSidePanel()).toBe(true);
     expect(caps.getRuntimeCapabilities()).toEqual({
       ...desktop,
       isFirefox: true,
       supportsTts: false,
       supportsLiveCompanion: false,
-      supportsBrowserSidePanel: false
+      supportsBrowserSidePanel: true
     });
 
     vi.stubGlobal("speechSynthesis", {
@@ -107,13 +111,13 @@ describe("平台能力判据纯函数（shared/runtime-capabilities）", () => {
     expect(caps.hasWebSpeechApi()).toBe(true);
     expect(caps.supportsTtsSpeech()).toBe(true);
     expect(caps.supportsLiveCompanion()).toBe(false);
-    expect(caps.supportsBrowserSidePanel()).toBe(false);
+    expect(caps.supportsBrowserSidePanel()).toBe(true);
     expect(caps.getRuntimeCapabilities()).toEqual({
       ...desktop,
       isFirefox: true,
       supportsTts: true,
       supportsLiveCompanion: false,
-      supportsBrowserSidePanel: false
+      supportsBrowserSidePanel: true
     });
   });
 

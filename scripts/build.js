@@ -46,7 +46,6 @@ const jsEntries = [
 const cssEntries = [path.join(extensionRoot, "entry/styles"), path.join(root, "packages/reader/src/styles")]
   .flatMap((dir) => fs.readdirSync(dir)
     .filter((name) => name.endsWith(".css"))
-    .filter((name) => !(targetPlatform === "firefox" && name === "side-panel.css"))
     .sort()
     .map((name) => ({ in: path.join(dir, name), out: `entry/styles/${path.basename(name, ".css")}` })));
 
@@ -56,7 +55,8 @@ const copyFiles = [
   "entry/offscreen.html",
   "entry/permission-grant.html",
   "entry/credential-transfer.html",
-  ...(targetPlatform === "chromium" ? ["side-panel.html", "entry/widget-sandbox.html"] : []),
+  "side-panel.html",
+  ...(targetPlatform === "chromium" ? ["entry/widget-sandbox.html"] : []),
   "entry/theme-init.js",
 ];
 
@@ -776,11 +776,10 @@ const SIDE_PANEL_FORBIDDEN_HEAVY_SOURCES = [
 ];
 
 function assertSidePanelBundleSlim() {
-  if (targetPlatform !== "chromium") return;
   const entryPath = path.join(distDir, "entry", "side-panel-entry.js");
   const mapPath = `${entryPath}.map`;
   if (!fs.existsSync(entryPath) || !fs.existsSync(mapPath)) {
-    console.error("build.js: Chromium 产物缺少 dist/entry/side-panel-entry.js 或 sourcemap");
+    console.error("build.js: 侧栏产物缺少 entry/side-panel-entry.js 或 sourcemap");
     process.exit(1);
   }
   const text = fs.readFileSync(entryPath, "utf8");
@@ -808,11 +807,11 @@ function assertSidePanelBundleSlim() {
 
 function findFirefoxSidePanelViolations({ relativeFiles = [], manifest = null, backgroundText = "" } = {}) {
   const violations = [];
-  for (const rawFile of relativeFiles) {
-    const normalized = String(rawFile || "").replace(/\\/g, "/");
-    if (normalized && /side-panel/i.test(normalized)) {
-      violations.push(`asset:${normalized}`);
-    }
+  for (const file of ["side-panel.html", "entry/side-panel-entry.js", "entry/styles/side-panel.css"]) {
+    if (!relativeFiles.includes(file)) violations.push(`missing:${file}`);
+  }
+  if (manifest?.sidebar_action?.default_panel !== "side-panel.html" || manifest.sidebar_action.open_at_install !== false) {
+    violations.push("manifest:sidebar_action");
   }
   if (manifest && typeof manifest === "object") {
     if (Array.isArray(manifest.permissions) && manifest.permissions.includes("sidePanel")) {
@@ -828,7 +827,7 @@ function findFirefoxSidePanelViolations({ relativeFiles = [], manifest = null, b
   return violations;
 }
 
-function assertFirefoxNoSidePanel() {
+function assertFirefoxSidebar() {
   if (targetPlatform !== "firefox") return;
   const relativeFiles = [];
   (function walk(dir) {
@@ -848,7 +847,7 @@ function assertFirefoxNoSidePanel() {
   });
   if (violations.length > 0) {
     console.error(
-      "build.js: dist-firefox/ 违反 sidePanel 纯净剥离守卫：\n" +
+      "build.js: dist-firefox/ 侧栏配置异常：\n" +
         violations.map((v) => `  - ${v}`).join("\n")
     );
     process.exit(1);
@@ -1035,7 +1034,7 @@ function printOffscreenSplitReport(result) {
   return { entryRaw, entryMin, chunkRaw, chunkMin, chunkCount };
 }
 
-const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 6150000 : 7000000;
+const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 6300000 : 7000000;
 
 function printDistSummary() {
   const files = [];
@@ -1096,7 +1095,7 @@ async function main() {
     cssOptions(),
     onboardingOptions(),
     youtubeMainScriptsOptions(),
-    ...(targetPlatform === "chromium" ? [sidePanelOptions()] : []),
+    sidePanelOptions(),
   ];
   let jsResult, offscreenResult, cssResult, onboardingResult, youtubeMainResult, sidePanelResult;
   let esbuildContexts = null;
@@ -1139,7 +1138,7 @@ async function main() {
   assertBackgroundStaticGraphSlim();
   assertSidePanelBundleSlim();
   assertFirefoxBackgroundNoOffscreenApi();
-  assertFirefoxNoSidePanel();
+  assertFirefoxSidebar();
   assertBackgroundNoDynamicImport(jsResult.metafile);
   assertLadderChunkSlim(offscreenResult.metafile);
 

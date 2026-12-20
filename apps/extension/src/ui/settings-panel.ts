@@ -54,6 +54,7 @@ import {
   mountOfflineAsrModelPanel,
   type OfflineAsrModelPanelController
 } from "./offline-asr-model-panel.js";
+import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 import { mountOcrModelPanel } from "../ocr/model-panel.js";
 import {
   createProviderSettingsHost,
@@ -293,6 +294,18 @@ function applySiteSettingsGating(
 
   const sidePanelRow = toggleRow(elements.readerSplitLayout);
   setElementGated(sidePanelRow, !sidePanelAvailable);
+  if (sidePanelAvailable && isFirefoxRuntime() && !elements.readerSplitLayout.hasAttribute("aria-describedby")) {
+    const label = sidePanelRow?.querySelector(".biliscript-toggle-text");
+    if (label) {
+      const hint = label.ownerDocument.createElement("small");
+      hint.id = "biliscript-firefox-sidebar-hint";
+      hint.className = "biliscript-set-hint";
+      hint.style.display = "block";
+      hint.textContent = "侧栏收起时，网页按钮会打开页内浮层。要打开侧栏，请点击工具栏中的 BiliScript 图标。";
+      label.appendChild(hint);
+      elements.readerSplitLayout.setAttribute("aria-describedby", hint.id);
+    }
+  }
   if (!sidePanelAvailable) {
     setElementGated(elements.sidePanelOverlayOnlyHint, true);
     setElementGated(elements.autoOpenReaderSidePanelHint, true);

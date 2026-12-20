@@ -94,6 +94,7 @@ beforeEach(() => {
 afterEach(() => {
   closeScriptHost();
   transitionReaderShell("closed");
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -176,7 +177,31 @@ describe("Chromium 浏览器侧边栏模式设置与关联控件联动", () => {
   });
 });
 
-describe("Firefox 浏览器侧边栏门控隐藏与云同步原值保护", () => {
+describe("Firefox 浏览器侧边栏设置", () => {
+  it("启用 Firefox 侧栏时保存偏好并保留当前浮层", async () => {
+    mockFirefoxExtensionRuntime();
+    vi.stubGlobal("chrome", {
+      ...chrome,
+      runtime: {
+        ...chrome.runtime,
+        getManifest: () => ({ version: "0.0.0", sidebar_action: { default_panel: "side-panel.html" } })
+      }
+    });
+    const { host, sent } = await mountPanel({ readerSplitLayout: false });
+    const toggle = requireElement<HTMLInputElement>(host, "#readerSplitLayout");
+    expect(toggle.closest<HTMLElement>(".biliscript-toggle-row")?.hidden).toBe(false);
+    toggle.click();
+    await waitForFast(() => {
+      expect(sent).toContainEqual(expect.objectContaining({
+        type: "save-settings",
+        settings: { readerSplitLayout: true }
+      }));
+    });
+    expect(sent.some(message => message.type === "side-panel-open-request")).toBe(false);
+  });
+});
+
+describe("Firefox 清单未声明侧栏时保护原有偏好", () => {
   it("隐藏侧边栏开关，即使同步存储 readerSplitLayout 为 true 也不置灰页内独立窗口控件且不展示侧边栏提示", async () => {
     const listeners: StorageChangedListener[] = [];
     vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {

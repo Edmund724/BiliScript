@@ -99,7 +99,7 @@ import { createContentChunkHandlers } from "../core/content-chunk-handlers.js";
 import { createScreenshotCaptureHandler } from "../core/screenshot-capture-handlers.js";
 import { createYoutubeScriptingHandlers } from "../core/youtube-scripting-handlers.js";
 import {
-  createNoopSidePanelController,
+  getBrowserSidePanel,
   createSidePanelController
 } from "../core/side-panel-controller.js";
 import {
@@ -311,39 +311,37 @@ function handleAgentBridgeHostRequest(
   );
 }
 
-const sidePanelController =
-  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-    ? createNoopSidePanelController()
-    : createSidePanelController({
-        getSidePanel: () => chrome.sidePanel,
-        readSettings: async () => getSettingsSnapshot(),
-        queryAllTabs: async () =>
-          typeof chrome.tabs?.query === "function" ? chrome.tabs.query({}) : [],
-        notifyTabStateChanged: async (tabId, open) => {
-          await sendMessageToTab(tabId, { type: "side-panel-state-changed", open });
-        },
-        persistSidePanelMode: async (enabled) => {
-          await saveSettingsWithInvalidate({ readerSplitLayout: enabled });
-        },
-        restoreOverlayInTab: async (tabId, migration) => {
-          await sendMessageToTab(tabId, {
-            type: "reader-enter",
-            ...(migration ? { migration } : {})
-          });
-        },
-        clearUnsupportedPageFeedback,
-        fallbackActionClick: async (tab) => {
-          await triggerReaderEntryInTab({
-            mode: "enter",
-            tabId: tab.id ?? 0,
-            ...(tab.url !== undefined ? { url: tab.url } : {})
-          });
-        },
-        fallbackCommand: async (command, commandTab) => {
-          await handleCommand(command, commandTab);
-        },
-        logWarn
-      });
+const sidePanelController = createSidePanelController({
+  getSidePanel: getBrowserSidePanel,
+  readSettings: async () => getSettingsSnapshot(),
+  queryAllTabs: async () =>
+    typeof chrome.tabs?.query === "function" ? chrome.tabs.query({}) : [],
+  notifyTabStateChanged: async (tabId, open) => {
+    const reply = await sendMessageToTab(tabId, { type: "side-panel-state-changed", open });
+    return reply?.ok ? reply.migration : undefined;
+  },
+  persistSidePanelMode: async (enabled) => {
+    await saveSettingsWithInvalidate({ readerSplitLayout: enabled });
+  },
+  restoreOverlayInTab: async (tabId, migration) => {
+    await sendMessageToTab(tabId, {
+      type: "reader-enter",
+      ...(migration ? { migration } : {})
+    });
+  },
+  clearUnsupportedPageFeedback,
+  fallbackActionClick: async (tab) => {
+    await triggerReaderEntryInTab({
+      mode: "enter",
+      tabId: tab.id ?? 0,
+      ...(tab.url !== undefined ? { url: tab.url } : {})
+    });
+  },
+  fallbackCommand: async (command, commandTab) => {
+    await handleCommand(command, commandTab);
+  },
+  logWarn
+});
 
 const handleSaveSettings = createSaveSettingsHandler({
   saveSettingsWithInvalidate,
@@ -979,20 +977,20 @@ if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "fi
   chrome.sidePanel?.onClosed?.addListener((info) => {
     sidePanelController.handlePanelClosed(info);
   });
-  watchStorageKeys(
-    (changes) => {
-      if ("readerSplitLayout" in changes) {
-        sidePanelController.setModeEnabled(changes.readerSplitLayout?.newValue === true);
-      }
-      if ("shortcuts" in changes) {
-        void getSettingsSnapshot()
-          .then((settings) => sidePanelController.updateShortcutOverrides(settings.shortcuts))
-          .catch(() => {});
-      }
-    },
-    { sync: ["readerSplitLayout", "shortcuts"] }
-  );
 }
+watchStorageKeys(
+  (changes) => {
+    if ("readerSplitLayout" in changes) {
+      sidePanelController.setModeEnabled(changes.readerSplitLayout?.newValue === true);
+    }
+    if ("shortcuts" in changes) {
+      void getSettingsSnapshot()
+        .then((settings) => sidePanelController.updateShortcutOverrides(settings.shortcuts))
+        .catch(() => {});
+    }
+  },
+  { sync: ["readerSplitLayout", "shortcuts"] }
+);
 if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
   attachLiveRoomPermissionListeners(() => {
     void agentBridge.sync();
@@ -1009,8 +1007,8 @@ chrome.runtime.onStartup.addListener(() => {
   void agentBridge.sync();
   if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
     void syncLiveRoomContentScriptRegistration();
-    void sidePanelController.initialize();
   }
+  void sidePanelController.initialize();
   syncVideoCacheQuotaFromSettings();
   void ensureIndexTranslateSessionRule().catch((error) => {
     logWarn("[BILISCRIPT] ensureIndexTranslateSessionRule onStartup failed", error);
@@ -1026,8 +1024,8 @@ void ytTempTab.reapZombieTabs();
 void agentBridge.sync();
 if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
   void syncLiveRoomContentScriptRegistration();
-  void sidePanelController.initialize();
 }
+void sidePanelController.initialize();
 syncVideoCacheQuotaFromSettings();
 void migrateLegacyLocalStorageToIdb().catch((error) => {
   logWarn("[BILISCRIPT] legacy storage migration on cold start failed", error);

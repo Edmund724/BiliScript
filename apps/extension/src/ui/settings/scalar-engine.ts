@@ -44,7 +44,7 @@ import {
   writeThemeSnapshot
 } from "../../shared/host-theme.js";
 import { contentEventBus } from "../../shared/content-event-bus.js";
-import { isNativeSidePanelHost, supportsBrowserSidePanel } from "../../shared/runtime-capabilities.js";
+import { isFirefoxRuntime, isNativeSidePanelHost, supportsBrowserSidePanel } from "../../shared/runtime-capabilities.js";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import type { SaveSettingsResponse } from "../../shared/messaging-protocol.js";
 import { stripReaderModeUrl } from "../../bilibili/video-id-shared.js";
@@ -250,6 +250,7 @@ const persistReaderSplitLayoutField: ScalarFieldPersist = (patch) => {
   const next = patch.readerSplitLayout === true;
   if (
     next &&
+    !isFirefoxRuntime() &&
     supportsBrowserSidePanel() &&
     !isNativeSidePanelHost() &&
     (isReaderViewOpen() || getReaderShellState() === "entering")
@@ -282,12 +283,16 @@ const persistReaderSplitLayoutField: ScalarFieldPersist = (patch) => {
     const tabId = hostHandle?.tabId || bridge?.tabId || 0;
     if (tabId > 0) {
       const windowId = hostHandle?.windowId;
-      return sendRuntimeMessage({
+      const request = sendRuntimeMessage({
         type: "side-panel-migrate-to-overlay",
         tabId,
         ...(windowId !== undefined ? { windowId } : {}),
         migration
-      }).then((resp) => {
+      });
+      if (isFirefoxRuntime()) {
+        void browser.sidebarAction.close().catch(() => {});
+      }
+      return request.then((resp) => {
         if (!resp?.ok) {
           return { ok: false, error: resp?.error || "切换页内覆盖模式失败，请重试。" };
         }

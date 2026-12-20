@@ -217,7 +217,7 @@ export type SidePanelStateChangedMessage = {
 };
 
 export type SidePanelStateChangedResponse =
-  | { ok: true }
+  | { ok: true; migration?: SidePanelMigrationSnapshot }
   | { ok: false; error?: string };
 
 export type SidePanelBridgeGetContextMessage = {

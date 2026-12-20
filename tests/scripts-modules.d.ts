@@ -444,6 +444,8 @@ declare module "*/scripts/firefox-manifest.js" {
 
   export interface DerivedFirefoxManifest {
     minimum_chrome_version?: string;
+    commands?: Record<string, { suggested_key: { default: string } }>;
+    sidebar_action: { default_panel: string; default_title: string; open_at_install: boolean };
     permissions: string[];
     optional_permissions?: string[];
     host_permissions: string[];

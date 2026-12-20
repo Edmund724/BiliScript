@@ -56,7 +56,7 @@ import type {
   SidePanelBridgeContentMessage
 } from "../shared/messaging-protocol.js";
 import { registerContentScriptDispatcher } from "../shared/messaging.js";
-import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
+import { isFirefoxRuntime, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import {
   isBrowserSidePanelModeEnabled,
   isSidePanelOpenForTab,
@@ -66,18 +66,9 @@ import {
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 
 type SidePanelTabBridgeModule = typeof import("../reader/window/side-panel-tab-bridge.js");
-const sidePanelTabBridgeLoader =
-  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-    ? null
-    : createLazyLoader<SidePanelTabBridgeModule>(() => import("../reader/window/side-panel-tab-bridge.js"));
+const sidePanelTabBridgeLoader = createLazyLoader<SidePanelTabBridgeModule>(() => import("../reader/window/side-panel-tab-bridge.js"));
 
 function syncSidePanelBridgeForOpenState(open: boolean): void {
-  if (
-    (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") ||
-    !sidePanelTabBridgeLoader
-  ) {
-    return;
-  }
   if (open) {
     void sidePanelTabBridgeLoader
       .load()
@@ -97,13 +88,11 @@ export function bindRuntimeEvents() {
   }
   uiState.setRuntimeEventsBound(true);
 
-  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-    contentEventBus.on("side-panel:state-changed", ({ open }) => {
-      syncSidePanelBridgeForOpenState(Boolean(open));
-    });
-    if (isSidePanelOpenForTab()) {
-      syncSidePanelBridgeForOpenState(true);
-    }
+  contentEventBus.on("side-panel:state-changed", ({ open }) => {
+    syncSidePanelBridgeForOpenState(Boolean(open));
+  });
+  if (isSidePanelOpenForTab()) {
+    syncSidePanelBridgeForOpenState(true);
   }
 
   registerContentScriptDispatcher(dispatchContentScriptMessage);
@@ -198,14 +187,6 @@ function handleSidePanelBridgeMessage<K extends SidePanelBridgeContentMessage["t
   sendResponse: ContentScriptReply<K>,
   run: (mod: SidePanelTabBridgeModule) => Promise<ResponseOf<Msg<K>>> | ResponseOf<Msg<K>>
 ): boolean {
-  if (
-    (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") ||
-    !sidePanelTabBridgeLoader
-  ) {
-    return runAsyncMessage(sendResponse, () =>
-      Promise.reject(new Error("当前浏览器不支持原生侧边栏。"))
-    );
-  }
   return runAsyncMessage(sendResponse, async () => run(await sidePanelTabBridgeLoader.load()));
 }
 
@@ -278,6 +259,14 @@ const sidePanelContentMessageHandlers = {
       !isNativeSidePanelHost() &&
       (isReaderViewOpen() || getReaderShellState() === "entering" || isReaderMode())
     ) {
+      if (isFirefoxRuntime() && isReaderViewOpen()) {
+        return runAsyncMessage(sendResponse, async () => {
+          const shell = await ensureReaderShell();
+          const migration = shell.captureReaderMigrationSnapshot();
+          await shell.closeOverlayForSidePanelMigration();
+          return { ok: true, migration };
+        });
+      }
       void ensureReaderShell()
         .then((shell) => shell.closeOverlayForSidePanelMigration())
         .catch((error) => logWarn("[BILISCRIPT] close overlay on side-panel open failed", error));
@@ -337,9 +326,7 @@ const sidePanelContentMessageHandlers = {
 } satisfies { [K in SidePanelContentMessageType]: ContentScriptHandler<K> };
 
 const contentMessageHandlerTable: Partial<{ [K in ContentScriptMessageType]: ContentScriptHandler<K> }> =
-  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-    ? baseContentMessageHandlers
-    : { ...baseContentMessageHandlers, ...sidePanelContentMessageHandlers };
+  { ...baseContentMessageHandlers, ...sidePanelContentMessageHandlers };
 
 export function dispatchContentScriptMessage(rawMessage: unknown, sendResponse: SendResponse): boolean {
   if (!rawMessage || typeof rawMessage !== "object" || !("type" in rawMessage)) {
