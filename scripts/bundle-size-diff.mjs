@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { getDistDirName } from "./build-guards.js";
+import { getDistDirName, RESIDENT_BYTE_LIMIT } from "./build-guards.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,7 +38,7 @@ const BUNDLE_ALIASES = {
 
 export function getBundleLimits(target = "chromium") {
   return {
-    "content-resident.iife.js": target === "firefox" ? 57344 : 61440,
+    "content-resident.iife.js": RESIDENT_BYTE_LIMIT[target],
     "background.js": 368640,
     "chunks/g-core.iife.js": target === "firefox" ? 133000 : 167000,
   };

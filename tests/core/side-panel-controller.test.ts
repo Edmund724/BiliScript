@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  createNoopSidePanelController,
   createSidePanelController,
   type SidePanelApiAdapter,
   type SidePanelSettingsSnapshot,
@@ -87,7 +86,7 @@ function createHarness(options?: {
   queryAllTabsOverride?: () => Promise<SidePanelTabRef[]>;
 }) {
   const calls: string[] = [];
-  const sidePanel: SidePanelApiAdapter = {
+  const sidePanel = {
     setOptions: vi.fn(async (opts: chrome.sidePanel.PanelOptions) => {
       calls.push(`setOptions:${JSON.stringify(opts)}`);
     }),
@@ -97,7 +96,7 @@ function createHarness(options?: {
     open: vi.fn(async (opts: chrome.sidePanel.OpenOptions) => {
       calls.push(`open:${JSON.stringify(opts)}`);
     })
-  };
+  } satisfies SidePanelApiAdapter;
   const hasOverride = options !== undefined && "sidePanelOverride" in options;
   const activeSidePanel = hasOverride ? options.sidePanelOverride : sidePanel;
 
@@ -586,24 +585,6 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
     await vi.waitFor(() => {
       expect(reply).toHaveBeenCalledWith({ ok: true });
     });
-  });
-
-  it("Noop 控制器在 Firefox 下安全降级不抛错", async () => {
-    const noop = createNoopSidePanelController();
-    await expect(noop.initialize()).resolves.toBeUndefined();
-    expect(noop.isModeEnabled()).toBe(false);
-    expect(noop.handleActionClick({ id: 1, url: BILI_VIDEO_A })).toBe(false);
-    expect(noop.handleCommand("toggle-reader", { id: 1, url: BILI_VIDEO_A })).toBe("fallback");
-    const openReply = vi.fn();
-    expect(
-      noop.handleOpenRequest({ type: "side-panel-open-request" }, { tab: { id: 1 } }, openReply)
-    ).toBe("answered");
-    expect(openReply).toHaveBeenCalledWith({ ok: false, error: "当前浏览器不支持原生侧边栏。" });
-    const queryReply = vi.fn();
-    expect(
-      noop.handleQueryState({ type: "side-panel-query-state" }, { tab: { id: 1 } }, queryReply)
-    ).toBe("answered");
-    expect(queryReply).toHaveBeenCalledWith({ ok: true, enabled: false, open: false });
   });
 
   it("SW 冷唤醒：attachPort 收到 side-panel-hello 等待 initPromise 落定，true 时不误关并通知状态，false 时才关闭", async () => {

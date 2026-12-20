@@ -12,12 +12,13 @@ import {
   isBrowserSidePanelModeEnabled,
   isSidePanelOpenForTab
 } from "../shared/side-panel-page-state.js";
-import { isExtensionContextInvalidated } from "../shared/runtime-capabilities.js";
+import { isExtensionContextInvalidated, isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import { normalizeShowVideoPageReaderButton } from "@biliscript/core/settings/validators";
 import { state, isReaderViewOpen } from "@biliscript/reader/state/page-state";
 import {
   getShortcutBinding,
+  isDefaultChromeCommandCombo,
   isEditableKeyboardTarget,
   isShortcutRecordingActive,
   matchShortcutEvent
@@ -332,7 +333,7 @@ function syncScriptButton(): void {
   if (!isYoutubeSiteActive()) {
     unwatchYoutubeTheme();
   }
-  if (isSidePanelOpenForTab()) {
+  if (isSidePanelOpenForTab() && !isFirefoxRuntime()) {
     brokenTicks = 0;
     setTickInterval(PAUSED_INTERVAL_MS);
     removeScriptButton();
@@ -841,8 +842,10 @@ function bindPageEntryShortcuts(): void {
     if (!isSupportedVideoPage() && !isReaderViewOpen()) {
       return;
     }
+    const browserCommands = isFirefoxRuntime() && state.settings.readerSplitLayout;
     const toggleCombo = getShortcutBinding(state.settings, "toggleReader");
     if (toggleCombo && matchShortcutEvent(event, toggleCombo)) {
+      if (browserCommands && isDefaultChromeCommandCombo("toggleReader", toggleCombo)) return;
       event.preventDefault();
       event.stopPropagation();
       if (isBrowserSidePanelModeEnabled()) {
@@ -868,6 +871,7 @@ function bindPageEntryShortcuts(): void {
     }
     const overviewCombo = getShortcutBinding(state.settings, "generateOverview");
     if (overviewCombo && matchShortcutEvent(event, overviewCombo)) {
+      if (browserCommands && isDefaultChromeCommandCombo("generateOverview", overviewCombo)) return;
       event.preventDefault();
       event.stopPropagation();
       if (isBrowserSidePanelModeEnabled()) {

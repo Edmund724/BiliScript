@@ -10,7 +10,7 @@ import {
   onActiveHostChange
 } from "@biliscript/reader/shared/active-host";
 import { isElementNode, isNode } from "@biliscript/reader/shared/cross-doc";
-import { getRuntimeCapabilities, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
+import { getRuntimeCapabilities, isFirefoxRuntime, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import { detectActiveSite, getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
@@ -685,11 +685,10 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
     if (isEditableKeyboardTarget(event.target) || hasReaderSettingsOverlayOpen()) {
       return;
     }
+    const browserCommands = isNativeSidePanelHost() || (isFirefoxRuntime() && state.settings.readerSplitLayout && !isReaderDetached());
     if (shortcuts.matches(event, "toggleReader")) {
+      if (browserCommands && isDefaultChromeCommandCombo("toggleReader", shortcuts.bindings.toggleReader)) return;
       if (isNativeSidePanelHost()) {
-        if (isDefaultChromeCommandCombo("toggleReader", shortcuts.bindings.toggleReader)) {
-          return;
-        }
         event.preventDefault();
         event.stopPropagation();
         window.close();
@@ -704,7 +703,7 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
     }
     if (shortcuts.matches(event, "generateOverview")) {
       if (
-        isNativeSidePanelHost() &&
+        browserCommands &&
         isDefaultChromeCommandCombo("generateOverview", shortcuts.bindings.generateOverview)
       ) {
         return;

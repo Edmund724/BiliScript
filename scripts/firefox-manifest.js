@@ -1,4 +1,5 @@
 const path = require("path");
+const { FIREFOX_READER_SHORTCUT } = require("./build-guards.js");
 
 const DEFAULT_PRESETS_PATH = path.join(__dirname, "..", "packages", "core", "src", "settings", "presets.ts");
 const LIVE_MATCH_PATTERN = "https://live.bilibili.com/*";
@@ -111,6 +112,14 @@ function deriveFirefoxManifest(chromiumManifest, { presets, asrPresets } = {}) {
 
   delete derived.minimum_chrome_version;
   delete derived.side_panel;
+  if (derived.commands?.["toggle-reader"]) {
+    derived.commands["toggle-reader"].suggested_key = { default: FIREFOX_READER_SHORTCUT };
+  }
+  derived.sidebar_action = {
+    default_title: "BiliScript",
+    default_panel: "side-panel.html",
+    open_at_install: false,
+  };
   delete derived.sandbox;
   delete derived.cross_origin_opener_policy;
   delete derived.cross_origin_embedder_policy;

@@ -9,6 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
+import { checkLocalSrt } from "./local-srt.mjs";
+import { checkFirefoxSidebar } from "./sidebar.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -140,6 +142,7 @@ function derTag(tag, content) {
 
 function derInt(value) {
   let buf = typeof value === "number" ? Buffer.from(value === 0 ? [0] : value.toString(16).padStart(value.toString(16).length + (value.toString(16).length % 2), "0"), "hex") : Buffer.from(value);
+  while (buf.length > 1 && buf[0] === 0) buf = buf.subarray(1);
   if (buf[0] & 0x80) {
     buf = Buffer.concat([Buffer.from([0x00]), buf]);
   }
@@ -1086,6 +1089,8 @@ export async function runDetachedReaderSmoke({
       { overviewState, deepseekCalls }
     );
     await findAndClick(client, "#biliscript-reading-tab-subtitle", "F1b-back-to-subtitle-tab");
+    stepTag = "F1c-local-srt";
+    await checkLocalSrt({ client, findAndClick, waitFor, record, profileDir });
 
     stepTag = "F2-click-detach";
     await findAndClick(client, "#biliscript-reading-detach-btn", "F2-detach-btn");
@@ -1279,7 +1284,9 @@ export async function runDetachedReaderSmoke({
     stepTag = "F6-video-pip";
     const videoPip = await checkVideoPip(client);
     record("fx-video-pip", videoPip.web === videoPip.browser && videoPip.restored, videoPip);
-    const allOk = checks.length === 7 && checks.every((c) => c.ok);
+    stepTag = "F7-sidebar";
+    await checkFirefoxSidebar({ client, findAndClick, waitFor, record, videoUrl: TEST_VIDEO_URL, otherVideoUrl: `https://www.bilibili.com/video/${PIP_BVID}/` });
+    const allOk = checks.length === 10 && checks.every((c) => c.ok);
     return {
       ok: allOk,
       status: allOk ? "passed" : "failed",
@@ -1359,7 +1366,7 @@ async function runCli() {
         "  FIREFOX_BIN  Override Firefox executable path",
         "",
         "Exit codes:",
-        "  0  All detached reader and PiP checks passed",
+        "  0  All reader, SRT, PiP and sidebar checks passed",
         "  1  Missing dist-firefox build, invalid FIREFOX_BIN, or assertion/runtime failure",
         "  2  Firefox executable not found on this machine (skipped)"
       ].join("\n")

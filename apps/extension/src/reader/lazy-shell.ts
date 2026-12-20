@@ -19,6 +19,7 @@ interface ReaderShellDomain {
   redockReaderShell(): Promise<boolean>;
   switchDetachedWindowMode(nextMode: DetachedWindowMode): Promise<boolean>;
   applyReaderMigrationSnapshot(snapshot: SidePanelMigrationSnapshot): Promise<void>;
+  captureReaderMigrationSnapshot(): SidePanelMigrationSnapshot;
   closeOverlayForSidePanelMigration(): Promise<void>;
 }
 

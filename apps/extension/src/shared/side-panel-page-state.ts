@@ -3,6 +3,7 @@ import { contentEventBus } from "./content-event-bus.js";
 import { sendRuntimeMessage } from "./messaging.js";
 import {
   isExtensionContextInvalidated,
+  isFirefoxRuntime,
   supportsBrowserSidePanel
 } from "./runtime-capabilities.js";
 import { watchStorageKeys } from "./watch-storage-keys.js";
@@ -49,7 +50,6 @@ function clearPendingReconcile(slot: SidePanelPageStateSlot): void {
 
 function reconcileSidePanelStateFromBackground(slot: SidePanelPageStateSlot): void {
   if (
-    (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") ||
     globalThis[SIDE_PANEL_PAGE_STATE_SLOT_KEY] !== slot ||
     isExtensionContextInvalidated()
   ) {
@@ -66,7 +66,7 @@ function reconcileSidePanelStateFromBackground(slot: SidePanelPageStateSlot): vo
         slot.preferenceKnown = true;
       }
       if (typeof resp.open === "boolean") {
-        const nextOpen = resp.open && isBrowserSidePanelModeEnabled();
+        const nextOpen = resp.open && slot.readerSplitLayout;
         if (slot.sidePanelOpen !== nextOpen) {
           slot.sidePanelOpen = nextOpen;
           slot.syncOpenReconcileListeners?.();
@@ -78,26 +78,15 @@ function reconcileSidePanelStateFromBackground(slot: SidePanelPageStateSlot): vo
 }
 
 export function isBrowserSidePanelModeEnabled(): boolean {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    return false;
-  }
-  if (!supportsBrowserSidePanel()) {
-    return false;
-  }
-  return getSlot().readerSplitLayout === true;
+  const slot = getSlot();
+  return slot.readerSplitLayout && (!isFirefoxRuntime() || slot.sidePanelOpen);
 }
 
 export function isSidePanelOpenForTab(): boolean {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    return false;
-  }
-  return isBrowserSidePanelModeEnabled() && getSlot().sidePanelOpen === true;
+  return getSlot().readerSplitLayout && getSlot().sidePanelOpen;
 }
 
 export function syncSidePanelModePreference(enabled: boolean): void {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    return;
-  }
   const slot = getSlot();
   const next = supportsBrowserSidePanel() && Boolean(enabled);
   const wasOpen = slot.sidePanelOpen;
@@ -113,9 +102,6 @@ export function syncSidePanelModePreference(enabled: boolean): void {
 }
 
 export function setSidePanelOpenForTab(open: boolean): void {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    return;
-  }
   const slot = getSlot();
   clearPendingReconcile(slot);
   slot.sidePanelOpen = Boolean(open);
@@ -123,9 +109,6 @@ export function setSidePanelOpenForTab(open: boolean): void {
 }
 
 export function scheduleSidePanelStateReconcile(delayMs = RECONCILE_SETTLE_DELAY_MS): void {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    return;
-  }
   if (!isSidePanelOpenForTab() || isExtensionContextInvalidated()) {
     return;
   }
@@ -149,9 +132,6 @@ export function scheduleSidePanelStateReconcile(delayMs = RECONCILE_SETTLE_DELAY
 }
 
 export function initSidePanelPageState(): void {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    return;
-  }
   const slot = getSlot();
   if (slot.initialized) {
     return;
@@ -218,7 +198,7 @@ export function initSidePanelPageState(): void {
       detachAllDomListeners();
       return;
     }
-    if (event.persisted && isBrowserSidePanelModeEnabled()) {
+    if (event.persisted && slot.readerSplitLayout) {
       reconcileSidePanelStateFromBackground(slot);
     }
   };

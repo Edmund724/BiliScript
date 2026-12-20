@@ -18,7 +18,7 @@ export type ShortcutActionId = (typeof SHORTCUT_ACTION_IDS)[number];
 export type ShortcutBindings = Record<ShortcutActionId, string>;
 
 export const DEFAULT_SHORTCUTS: Readonly<ShortcutBindings> = Object.freeze({
-  toggleReader: "Alt+B",
+  toggleReader: typeof __BILISCRIPT_READER_SHORTCUT__ === "string" ? __BILISCRIPT_READER_SHORTCUT__ : "Alt+B",
   generateOverview: "Alt+G",
   commandPalette: "Mod+K",
   subtitleSearch: "Mod+F",

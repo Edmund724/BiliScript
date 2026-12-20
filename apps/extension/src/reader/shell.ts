@@ -86,6 +86,7 @@ import {
 export { isReaderShellIntact };
 export {
   applyReaderMigrationSnapshot,
+  captureReaderMigrationSnapshot,
   closeOverlayForSidePanelMigration
 } from "./window/side-panel-migration.js";
 

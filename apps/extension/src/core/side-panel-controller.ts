@@ -22,7 +22,8 @@ import {
 export interface SidePanelApiAdapter {
   setOptions(options: chrome.sidePanel.PanelOptions): Promise<void>;
   getOptions?(options: chrome.sidePanel.GetPanelOptions): Promise<chrome.sidePanel.PanelOptions>;
-  setPanelBehavior(behavior: chrome.sidePanel.PanelBehavior): Promise<void>;
+  closeOnGesture?(): Promise<void>;
+  setPanelBehavior?(behavior: chrome.sidePanel.PanelBehavior): Promise<void>;
   open(options: chrome.sidePanel.OpenOptions): Promise<void>;
 }
 
@@ -42,7 +43,7 @@ export interface SidePanelControllerDeps {
   getSidePanel: () => SidePanelApiAdapter | undefined;
   readSettings: () => Promise<SidePanelSettingsSnapshot | null>;
   queryAllTabs: () => Promise<SidePanelTabRef[]>;
-  notifyTabStateChanged: (tabId: number, open: boolean) => Promise<void>;
+  notifyTabStateChanged: (tabId: number, open: boolean) => Promise<void | SidePanelMigrationSnapshot>;
   persistSidePanelMode?: (enabled: boolean) => Promise<void>;
   restoreOverlayInTab?: (tabId: number, migration?: SidePanelMigrationSnapshot) => Promise<void>;
   clearUnsupportedPageFeedback?: (tabId: number) => Promise<void>;
@@ -160,40 +161,18 @@ function isSidePanelClientMessage(value: unknown): value is SidePanelPortClientM
   );
 }
 
-export function createNoopSidePanelController(): SidePanelController {
-  return {
-    async initialize() {},
-    isModeEnabled: () => false,
-    isPanelOpen: () => false,
-    setModeEnabled() {},
-    updateShortcutOverrides() {},
-    async reconcileAllTabs() {},
-    handleTabUpdated() {},
-    handleTabRemoved() {},
-    handlePanelClosed() {},
-    handleActionClick: () => false,
-    handleCommand: () => "fallback",
-    handleOpenRequest(_message, _sender, sendResponse) {
-      sendResponse({ ok: false, error: "当前浏览器不支持原生侧边栏。" });
-      return "answered";
-    },
-    handleToggleRequest(_message, _sender, sendResponse) {
-      sendResponse({ ok: false, error: "当前浏览器不支持原生侧边栏。" });
-      return "answered";
-    },
-    handleMigrateToOverlay(_message, _sender, sendResponse) {
-      sendResponse({ ok: false, error: "当前浏览器不支持原生侧边栏。" });
-      return "answered";
-    },
-    handleQueryState(_message, _sender, sendResponse) {
-      sendResponse({ ok: true, enabled: false, open: false });
-      return "answered";
-    },
-    handleTabEvent(_message, _sender, sendResponse) {
-      sendResponse({ ok: true, delivered: false });
-    },
-    attachPort: () => false
-  };
+export function getBrowserSidePanel(): SidePanelApiAdapter | undefined {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return {
+      async setOptions({ tabId, enabled, path }) {
+        if (tabId === undefined) return;
+        await browser.sidebarAction.setPanel({ tabId, panel: enabled ? `/${path}?tabId=${tabId}` : null });
+      },
+      open: () => browser.sidebarAction.open(),
+      closeOnGesture: () => browser.sidebarAction.close()
+    };
+  }
+  return chrome.sidePanel;
 }
 
 export function createSidePanelController(deps: SidePanelControllerDeps): SidePanelController {
@@ -217,7 +196,6 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       if (
         api &&
         typeof api.setOptions === "function" &&
-        typeof api.setPanelBehavior === "function" &&
         typeof api.open === "function"
       ) {
         return api;
@@ -233,7 +211,13 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
   }
 
   function sendTabStateNotification(tabId: number, open: boolean): void {
-    void deps.notifyTabStateChanged(tabId, open).catch(() => {});
+    const port = openPanelPorts.get(tabId);
+    const restore = open && port && pendingIntents.get(tabId)?.action === "open";
+    void deps.notifyTabStateChanged(tabId, open).then((migration) => {
+      if (restore && migration && openPanelPorts.get(tabId) === port) {
+        deliverIntentToOpenPort(tabId, { action: "hydrate-migration", migration });
+      }
+    }).catch(() => {});
   }
 
   function applyGlobalDisabled(api: SidePanelApiAdapter): Promise<void> {
@@ -397,7 +381,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     const run = (async () => {
       const setupTask = api
         ? Promise.allSettled([
-            Promise.resolve(api.setPanelBehavior({ openPanelOnActionClick: false })).catch((error) => {
+            Promise.resolve(api.setPanelBehavior?.({ openPanelOnActionClick: false })).catch((error) => {
               warn("[BILISCRIPT] sidePanel setPanelBehavior failed", error);
             }),
             applyGlobalDisabled(api)
@@ -512,10 +496,18 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     sendTabStateNotification(tabId, false);
   }
 
+  function closeFromBrowserAction(api: SidePanelApiAdapter, port: chrome.runtime.Port): void {
+    if (api.closeOnGesture) {
+      void api.closeOnGesture().catch((error) => warn("[BILISCRIPT] sidebarAction.close failed", error));
+      return;
+    }
+    postHostMessage(port, { type: "side-panel-close", reason: "toggle" });
+  }
+
   function executeActionClick(api: SidePanelApiAdapter, tabId: number, tabUrl: string | undefined): void {
     const openPort = openPanelPorts.get(tabId);
     if (openPort) {
-      postHostMessage(openPort, { type: "side-panel-close", reason: "toggle" });
+      closeFromBrowserAction(api, openPort);
     } else {
       void openPanelSync(api, tabId, {
         action: "open",
@@ -574,7 +566,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     if (spec.commandKind === "toggle") {
       const openPort = openPanelPorts.get(tabId);
       if (openPort) {
-        postHostMessage(openPort, { type: "side-panel-close", reason: "toggle" });
+        closeFromBrowserAction(api, openPort);
       } else {
         void openPanelSync(api, tabId, {
           action: "open",

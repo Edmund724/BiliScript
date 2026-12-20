@@ -1,3 +1,9 @@
+declare namespace browser.sidebarAction {
+  function setPanel(details: { tabId: number; panel: string | null }): Promise<void>;
+  function open(): Promise<void>;
+  function close(): Promise<void>;
+}
+
 declare namespace chrome {
   namespace runtime {
     interface LastError {
@@ -7,6 +13,7 @@ declare namespace chrome {
     interface Manifest {
       version: string;
       host_permissions?: string[];
+      sidebar_action?: { default_panel: string };
     }
 
     interface MessageSender {

@@ -3,6 +3,7 @@ const path = require("path");
 const { Script } = require("node:vm");
 const { build, context } = require("esbuild");
 const {
+  RESIDENT_BYTE_LIMIT,
   createLocalImportGuard,
   sourcesFromMap,
   diffDualInstanceAllowlist,
@@ -193,7 +194,7 @@ const ALL_GROUPS = {
     entries: [
       "ui/ui-renderer.ts",
       "reader/shell.ts",
-      ...(targetPlatform !== "firefox" ? ["reader/window/side-panel-tab-bridge.ts"] : []),
+      "reader/window/side-panel-tab-bridge.ts",
       "reader/presentation.ts",
       "reader/index.ts",
       "reader/overview/coordinator.ts",
@@ -1196,7 +1197,7 @@ function computeCoreExportsMap({ coreModules, buttonsSet, subtitleSet, appSet, o
     ...onbSet,
     ...liveSet,
     "entry/onboarding-entry.ts",
-    ...(targetPlatform !== "firefox" ? ["entry/side-panel-entry.ts"] : []),
+    "entry/side-panel-entry.ts",
   ]);
   const consumerFiles = [...allConsumerFiles].filter((m) => !coreSet.has(m));
   const exportsMap = collectNamedImportsForTargets({
@@ -1511,7 +1512,7 @@ function printReport(groupResults) {
   console.log(`Group chunks total: ${groupsTotalBytes} bytes across ${Object.keys(groupResults).length} file(s)`);
   console.log(`Resident total: ${residentBytes} bytes`);
 
-  const MAX_RESIDENT_BYTES = targetPlatform === "firefox" ? 57344 : 61440;
+  const MAX_RESIDENT_BYTES = RESIDENT_BYTE_LIMIT[targetPlatform];
   if (residentBytes > MAX_RESIDENT_BYTES) {
     const msg = `build-content.js: Content 常驻体积超限！当前 ${residentBytes} B > 预算上限 ${MAX_RESIDENT_BYTES} B`;
     if (enforceSizeBudget) {
