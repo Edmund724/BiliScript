@@ -1067,6 +1067,33 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     expect(lastStatus(host).dataset.error).toBe("false");
   });
 
+  it("切换自定义翻译来源失败时，来源和模型一同回退到刚保存的翻译模型", async () => {
+    installMessageBus({
+      "ai-providers-list": () => ({
+        ok: true,
+        providers: [{ id: "p1", name: "Provider One", enabled: true, models: ["m1"] }]
+      }),
+      "save-settings": vi.fn()
+        .mockReturnValueOnce({ ok: true })
+        .mockReturnValue({ ok: false, error: "切换来源失败" })
+    });
+    const host = await mountPanel();
+    const source = host.querySelector<HTMLSelectElement>("#subtitleTranslateSource")!;
+    const model = host.querySelector<HTMLSelectElement>("#subtitleTranslateModel")!;
+    const saved = buildModelOptionValue("bilibili-index-translate", "Index-Translate-9B");
+    model.value = saved;
+    model.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => expect(lastStatus(host).textContent).toBe("已保存"));
+
+    source.value = "custom";
+    source.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => expect(lastStatus(host).textContent).toBe("切换来源失败"));
+    expect(source.value).toBe("bilibili-index-translate");
+    expect(model.value).toBe(saved);
+    expect(state.settings.subtitleTranslateProviderId).toBe("bilibili-index-translate");
+    expect(state.settings.subtitleTranslateModel).toBe("Index-Translate-9B");
+  });
+
   it("data-retention（videoCacheMaxMb）快速 A -> B 切换时，前序请求 A 延迟失败不覆盖后序成功值 B", async () => {
     const pendingSaves: Array<{
       settings: Record<string, unknown>;

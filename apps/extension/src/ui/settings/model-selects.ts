@@ -46,6 +46,13 @@ import {
 
 import { buildEnabledModelSelectGroups, renderModelOptionHtml, renderProviderModelSelect } from "@biliscript/reader/ui/settings/model-selects";
 
+const MODEL_SELECTION_KEYS = {
+  aiDefaultModel: ["defaultModel", "defaultAiModel"],
+  subtitleTranslateModel: ["subtitleTranslateProviderId", "subtitleTranslateModel"]
+} as const;
+
+type ModelSelect = keyof typeof MODEL_SELECTION_KEYS;
+
 interface ModelSelection {
   readonly providerId: string;
   readonly model: string;
@@ -62,16 +69,17 @@ function getModelSelectChannel(el: HTMLElement): OptimisticSettingChannel<ModelS
   return channel;
 }
 
-function syncModelSelectCommitted(
-  el: HTMLElement | null,
-  providerId: unknown,
-  model: unknown
-): void {
-  if (!el) return;
-  getModelSelectChannel(el).hydrate({
-    providerId: String(providerId || "").trim(),
-    model: String(model || "").trim()
-  });
+function readModelSelection(target: ModelSelect, settings: KnownSettingsPatch): ModelSelection {
+  const [providerKey, modelKey] = MODEL_SELECTION_KEYS[target];
+  return {
+    providerId: String(settings[providerKey] || "").trim(),
+    model: String(settings[modelKey] || "").trim()
+  };
+}
+
+function syncModelSelectCommitted(target: ModelSelect, elements: SettingsElements, settings: KnownSettingsPatch): void {
+  const select = elements[target];
+  if (select) getModelSelectChannel(select).hydrate(readModelSelection(target, settings));
 }
 
 export interface ModelSelectBindDeps {
@@ -355,12 +363,8 @@ export function renderAiModelSelects({
   settings,
   syncSummaries
 }: RenderAiModelSelectsParams): void {
-  syncModelSelectCommitted(elements.aiDefaultModel, settings.defaultModel, settings.defaultAiModel);
-  syncModelSelectCommitted(
-    elements.subtitleTranslateModel,
-    settings.subtitleTranslateProviderId,
-    settings.subtitleTranslateModel
-  );
+  syncModelSelectCommitted("aiDefaultModel", elements, settings);
+  syncModelSelectCommitted("subtitleTranslateModel", elements, settings);
   renderProviderModelSelect(elements.aiDefaultModel, providers, settings.defaultModel, settings.defaultAiModel);
   const control = elements.aiThinkingLevel && globalControls.get(elements.aiThinkingLevel);
   if (control) {
@@ -375,84 +379,23 @@ export function renderAiModelSelects({
   syncSummaries?.(elements);
 }
 
-function readModelSelectionBaseline(
-  providerKey: "defaultModel" | "subtitleTranslateProviderId",
-  modelKey: "defaultAiModel" | "subtitleTranslateModel"
-): ModelSelection {
-  return {
-    providerId: String(state.settings?.[providerKey] || "").trim(),
-    model: String(state.settings?.[modelKey] || "").trim()
-  };
-}
-
-function buildModelSelectionPatch(
-  providerKey: "defaultModel" | "subtitleTranslateProviderId",
-  modelKey: "defaultAiModel" | "subtitleTranslateModel",
-  selection: ModelSelection
-): KnownSettingsPatch {
-  return {
-    ...buildSingleSettingPatch(providerKey, selection.providerId),
-    ...buildSingleSettingPatch(modelKey, selection.model)
-  };
-}
-
 function bindProviderModelSelect(
-  selectEl: HTMLSelectElement | null,
-  providerKey: "defaultModel" | "subtitleTranslateProviderId",
-  modelKey: "defaultAiModel" | "subtitleTranslateModel",
-  elements: SettingsElements,
-  deps: ModelSelectBindDeps,
-  onRollback?: (providers: ProviderRowItem[], prevProviderId: string, prevModel: string) => void
-): void {
-  if (!selectEl) return;
-  const channel = getModelSelectChannel(selectEl);
-  const readBaseline = (): ModelSelection => readModelSelectionBaseline(providerKey, modelKey);
-  selectEl.addEventListener("change", () => {
-    const { providerId, model } = parseModelOptionValue(selectEl.value || "");
-    if (!providerId || !model) return;
-    const next: ModelSelection = { providerId, model };
-    const patch = buildModelSelectionPatch(providerKey, modelKey, next);
-    void channel.commit({
-      elements,
-      readBaseline,
-      next,
-      patch,
-      savePatch: deps.savePatch,
-      applyOptimistic: () => {
-        state.patchSettings(patch);
-        if (providerKey === "defaultModel") renderGlobalThinking(elements);
-        deps.syncSummaries(elements);
-      },
-      applyRollback: (baseline, isCurrent) => {
-        state.patchSettings(buildModelSelectionPatch(providerKey, modelKey, baseline));
-        void deps.loadAiProviders().then((providers) => {
-          if (!isCurrent()) return;
-          if (onRollback) {
-            onRollback(providers, baseline.providerId, baseline.model);
-          } else {
-            renderProviderModelSelect(selectEl, providers, baseline.providerId, baseline.model);
-            renderGlobalThinking(elements);
-          }
-          deps.syncSummaries(elements);
-        });
-      }
-    });
-  });
-}
-
-function bindSubtitleTranslateSourceSelect(
+  target: ModelSelect,
   elements: SettingsElements,
   deps: ModelSelectBindDeps
 ): void {
-  const channel = getModelSelectChannel(elements.subtitleTranslateModel);
-  const readBaseline = (): ModelSelection =>
-    readModelSelectionBaseline("subtitleTranslateProviderId", "subtitleTranslateModel");
-  const commitSubtitleTranslateSelection = (
-    next: ModelSelection,
-    applyUi: () => void,
-    cachedProviders?: ProviderRowItem[]
-  ): void => {
-    const patch = buildModelSelectionPatch("subtitleTranslateProviderId", "subtitleTranslateModel", next);
+  const selectEl = elements[target];
+  if (!selectEl) return;
+  const channel = getModelSelectChannel(selectEl);
+  const [providerKey, modelKey] = MODEL_SELECTION_KEYS[target];
+  const readBaseline = () => readModelSelection(target, state.settings);
+  const patchFor = ({ providerId, model }: ModelSelection): KnownSettingsPatch => ({
+    ...buildSingleSettingPatch(providerKey, providerId),
+    ...buildSingleSettingPatch(modelKey, model)
+  });
+
+  function commitSelection(next: ModelSelection, applyUi?: () => void, cachedProviders?: ProviderRowItem[]): void {
+    const patch = patchFor(next);
     void channel.commit({
       elements,
       readBaseline,
@@ -460,37 +403,41 @@ function bindSubtitleTranslateSourceSelect(
       patch,
       savePatch: deps.savePatch,
       applyOptimistic: () => {
-        applyUi();
+        applyUi?.();
         state.patchSettings(patch);
+        if (target === "aiDefaultModel") renderGlobalThinking(elements);
         deps.syncSummaries(elements);
       },
       applyRollback: (baseline, isCurrent) => {
-        const prevPatch = buildModelSelectionPatch(
-          "subtitleTranslateProviderId",
-          "subtitleTranslateModel",
-          baseline
-        );
-        state.patchSettings(prevPatch);
-        if (cachedProviders) {
+        const previous = patchFor(baseline);
+        state.patchSettings(previous);
+        const restore = (providers: ProviderRowItem[]) => {
           if (!isCurrent()) return;
-          renderSubtitleTranslateSelects(elements, cachedProviders, prevPatch);
+          if (target === "aiDefaultModel") {
+            renderProviderModelSelect(selectEl, providers, baseline.providerId, baseline.model);
+            renderGlobalThinking(elements);
+          } else {
+            renderSubtitleTranslateSelects(elements, providers, previous);
+          }
           deps.syncSummaries(elements);
-          return;
-        }
-        void deps.loadAiProviders().then((providers) => {
-          if (!isCurrent()) return;
-          renderSubtitleTranslateSelects(elements, providers, prevPatch);
-          deps.syncSummaries(elements);
-        });
+        };
+        if (cachedProviders) restore(cachedProviders);
+        else void deps.loadAiProviders().then(restore);
       }
     });
-  };
+  }
 
+  selectEl.addEventListener("change", () => {
+    const next = parseModelOptionValue(selectEl.value);
+    if (next.providerId && next.model) commitSelection(next);
+  });
+
+  if (target !== "subtitleTranslateModel") return;
   elements.subtitleTranslateSource.addEventListener("change", () => {
     const source = elements.subtitleTranslateSource.value;
 
     if (source === INDEX_TRANSLATE_PROVIDER_ID) {
-      commitSubtitleTranslateSelection(
+      commitSelection(
         { providerId: INDEX_TRANSLATE_PROVIDER_ID, model: INDEX_TRANSLATE_DEFAULT_MODEL },
         () => {
           setSiliconFlowKeyRowVisible(elements, false);
@@ -502,7 +449,7 @@ function bindSubtitleTranslateSourceSelect(
     }
 
     if (source === CHROME_TRANSLATOR_PROVIDER_ID) {
-      commitSubtitleTranslateSelection(
+      commitSelection(
         { providerId: CHROME_TRANSLATOR_PROVIDER_ID, model: CHROME_TRANSLATOR_DEFAULT_MODEL },
         () => {
           setSiliconFlowKeyRowVisible(elements, false);
@@ -514,7 +461,7 @@ function bindSubtitleTranslateSourceSelect(
     }
 
     if (source === SILICONFLOW_TRANSLATE_PROVIDER_ID) {
-      commitSubtitleTranslateSelection(
+      commitSelection(
         { providerId: SILICONFLOW_TRANSLATE_PROVIDER_ID, model: SILICONFLOW_TRANSLATE_DEFAULT_MODEL },
         () => {
           setSubtitleTranslateModelRowVisible(elements, true);
@@ -553,7 +500,7 @@ function bindSubtitleTranslateSourceSelect(
         return;
       }
       const chosenModel = resolveCatalogModel(chosenGroup.provider);
-      commitSubtitleTranslateSelection(
+      commitSelection(
         { providerId: chosenGroup.providerId, model: chosenModel },
         () => {
           renderProviderModelSelect(
@@ -633,20 +580,7 @@ export function bindModelSelectEvents(
   deps: ModelSelectBindDeps
 ): void {
   bindGlobalThinking(elements, deps);
-  bindProviderModelSelect(elements.aiDefaultModel, "defaultModel", "defaultAiModel", elements, deps);
-  bindSubtitleTranslateSourceSelect(elements, deps);
+  bindProviderModelSelect("aiDefaultModel", elements, deps);
+  bindProviderModelSelect("subtitleTranslateModel", elements, deps);
   bindSiliconFlowTranslateKeySave(elements, deps);
-  bindProviderModelSelect(
-    elements.subtitleTranslateModel,
-    "subtitleTranslateProviderId",
-    "subtitleTranslateModel",
-    elements,
-    deps,
-    (providers, prevProviderId, prevModel) => {
-      renderSubtitleTranslateSelects(elements, providers, {
-        subtitleTranslateProviderId: prevProviderId,
-        subtitleTranslateModel: prevModel
-      });
-    }
-  );
 }
