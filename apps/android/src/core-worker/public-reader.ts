@@ -5,11 +5,9 @@ import { BILI_DM_VIEW_URL, buildBiliJsonRequest, type JsonTransport } from "@bil
 import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
   fetchBiliTargetUnit,
-  fetchSubtitleBodyJson,
   fetchSubtitleBundle,
   fetchVideoMetaByAid,
   resolveBiliSubtitleAccessBlocker,
-  type ResolvedBiliTargetUnit,
   type SubtitleTrack
 } from "@biliscript/core/bilibili/video-api";
 import { avToBvid, buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
@@ -20,7 +18,6 @@ import { hasReliableSubtitleTimestamps } from "@biliscript/core/shared/provenanc
 import { createDanmakuDigestCache } from "@biliscript/core/shared/danmaku-digest";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
-import { loadPreferredNativeSubtitleCore, type SubtitleBodyCacheAdapter } from "@biliscript/core/subtitle/body";
 import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";
 import { parseSubtitleCacheKey, SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
 import { segmentSubtitles } from "@biliscript/core/subtitle/segmentation";
@@ -38,17 +35,14 @@ import {
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import {
   extractAsrLangFromTrackKey,
-  isAsrVariantSourceKey,
-  subtitleSourceKey
+  isAsrVariantSourceKey
 } from "@biliscript/core/subtitle/source-key";
 import type { ReaderLoadedSubtitles, ReaderSubtitles } from "./host-contracts";
 import type { AndroidHttpPort } from "./http";
+import { createSubtitleCacheAdapter, loadNativeSubtitles, type NativeSubtitleSource } from "./native-subtitles";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 
-interface ActiveClip {
-  clipKey: string;
-  unit: ResolvedBiliTargetUnit;
-  transport: JsonTransport;
+interface ActiveClip extends NativeSubtitleSource {
   tracks: SubtitleTrack[] | null;
 }
 
@@ -62,20 +56,6 @@ async function resolveInput(http: AndroidHttpPort, input: string) {
     throw new Error("无法识别视频地址，请使用 B 站官方 HTTPS 链接。");
   }
   return parseBiliTargetInput(target.href);
-}
-
-function subtitleCache(storage: StoragePort, clipKey: string): SubtitleBodyCacheAdapter<SubtitleBodyItem> {
-  return {
-    getCacheKey: ({ bvid, cid, identity }) =>
-      `${SUBTITLE_CACHE_KEY_PREFIX}${bvid}_${cid}_${subtitleSourceKey(identity)}`,
-    async load(key) {
-      const items = normalizeSubtitleItems(await storage.get("cache", key));
-      if (items.length) await storage.touchCacheEntry(key);
-      return items;
-    },
-    save: (key, body) => storage.writeCacheEntry(key, body, { family: SUBTITLE_CACHE_KEY_PREFIX, clipKey }),
-    clear: (key) => storage.remove("cache", key)
-  };
 }
 
 function subtitleListState(payload: unknown) {
@@ -167,7 +147,7 @@ export async function saveAsr(
   const body = normalizeSubtitleItems(result.body);
   if (!body.length) throw new Error("未识别到有效字幕，请检查音轨和转写语言。");
   const key = `${SUBTITLE_CACHE_KEY_PREFIX}${clip.bvid}_${clip.cid}_${result.sourceKey}`;
-  await subtitleCache(storage, clipKey).save(key, body);
+  await createSubtitleCacheAdapter(storage, clipKey).save(key, body);
   return asrFields(asrReadingTrack(body, result.language));
 }
 
@@ -179,7 +159,7 @@ async function readAsr(storage: StoragePort, { clipKey, unit }: ActiveClip) {
   for (const { key } of latest) {
     const parsed = parseSubtitleCacheKey(key);
     if (parsed?.kind !== "raw" || !isAsrVariantSourceKey(parsed.trackKey)) continue;
-    const body = await subtitleCache(storage, clipKey).load(key);
+    const body = await createSubtitleCacheAdapter(storage, clipKey).load(key);
     if (body?.length) return asrReadingTrack(body, extractAsrLangFromTrackKey(parsed.trackKey));
   }
   return null;
@@ -240,25 +220,12 @@ export function createPublicReader(
   const history = createHistory(storage);
   const danmakuCache = createDanmakuDigestCache(storage);
 
-  async function readTrack({ clipKey, unit, tracks, transport }: ActiveClip, trackId?: string) {
+  async function readTrack(source: ActiveClip, trackId?: string) {
+    const { tracks } = source;
     if (!tracks) throw new Error("未能获取字幕列表，请重新打开视频。");
     const candidates = trackId === undefined ? tracks : tracks.filter(track => track.id === trackId);
     if (trackId !== undefined && !candidates.length) throw new Error("字幕轨道不存在，请重新选择。");
-    const lease = storage.acquireActiveClipLock(clipKey);
-    try {
-      return await loadPreferredNativeSubtitleCore({
-        site: "bilibili",
-        bvid: unit.storageBvid,
-        cid: unit.cid,
-        videoDuration: unit.duration,
-        isPreview: unit.isPreview,
-        tracks: candidates,
-        cache: subtitleCache(storage, clipKey),
-        fetchBodyForUrl: async url => normalizeSubtitleItems(await fetchSubtitleBodyJson(transport, url))
-      });
-    } finally {
-      lease.release();
-    }
+    return loadNativeSubtitles(storage, source, candidates);
   }
 
   async function readVideo(input: string) {

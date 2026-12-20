@@ -15,6 +15,7 @@ import {
 } from "../../apps/android/src/core-worker/bili-chat-tools";
 import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "../../apps/android/src/core-worker/history";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
+import { createPublicReader } from "../../apps/android/src/core-worker/public-reader";
 import { createStoragePort } from "../../apps/android/src/core-worker/storage";
 
 afterEach(() => {
@@ -453,6 +454,39 @@ describe("Android Core Worker 通用对话历史与 B 站只读工具", () => {
     const { controller, runTool, statuses } = setupChatTools(worker);
     await expect(runTool(GET_BILI_VIDEO_INFO_TOOL_NAME, { video: "BV17x411w7KC" })).rejects.toBe(reason);
     expect(statuses).toMatchObject([{ toolName: GET_BILI_VIDEO_INFO_TOOL_NAME, status: "searching" }]);
+  });
+
+  it("聊天按时间截取字幕后，阅读器复用整轨缓存，两次加载均释放视频锁", async () => {
+    const video = "BV17x411w7KC";
+    const body = [{ from: 0, to: 3, content: "片头" }, { from: 5, to: 9, content: "正文" }];
+    const responses = new Map<string, unknown>([
+      ["/x/web-interface/view", { code: 0, data: { aid: 42, bvid: video, pages: [{ page: 1, cid: 101, duration: 10 }] } }],
+      ["/x/tag/archive/tags", { code: 0, data: [] }],
+      ["/x/player/wbi/v2", { code: 0, data: { subtitle: { subtitles: [
+        { id_str: "11", lan: "zh-CN", lan_doc: "中文", subtitle_url: "//aisubtitle.hdslb.com/zh" }
+      ] } } }],
+      ["/zh", { body }]
+    ]);
+    const locks = new Map<string, string[]>();
+    const worker = setupWorkerMocks(url => {
+      const path = new URL(url).pathname;
+      locks.set(path, [...worker.activeClips]);
+      return { body: JSON.stringify(responses.get(path) ?? {}) };
+    });
+    const { runTool, statuses } = setupChatTools(worker);
+    const result = await runTool(GET_BILI_SUBTITLES_TOOL_NAME, { video, from: 5 });
+    expect(result.content).toContain("正文");
+    expect(result.content).not.toContain("片头");
+    expect(statuses).toMatchObject([{ status: "searching" }, { status: "done", resultCount: 1 }]);
+    expect(worker.activeClips).toEqual([]);
+
+    const reader = createPublicReader(worker.http, worker.storage);
+    const { clip, clipKey } = await reader.open(video);
+    expect(locks.get("/zh")).toEqual([clipKey]);
+    expect(clip.selectedSubtitleId).toBe("11");
+    expect(clip.subtitleBody).toMatchObject(body);
+    expect(worker.requestedUrls.filter(url => new URL(url).pathname === "/zh")).toHaveLength(1);
+    expect(worker.activeClips).toEqual([]);
   });
 
   it("ai.generate 在通用对话模式下跳过预拉弹幕、不传单视频社区工具并注入 5 项 B 站工具", async () => {

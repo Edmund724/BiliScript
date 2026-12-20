@@ -25,7 +25,6 @@ import {
 import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
   fetchBiliTargetUnit,
-  fetchSubtitleBodyJson,
   fetchSubtitleBundle,
   resolveBiliSubtitleAccessBlocker,
   type ResolvedBiliTargetUnit,
@@ -52,15 +51,9 @@ import { compactDanmakuDigest, createDanmakuDigestCache } from "@biliscript/core
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
-import {
-  loadPreferredNativeSubtitleCore,
-  type SubtitleBodyCacheAdapter
-} from "@biliscript/core/subtitle/body";
-import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
 import { sortSubtitleBodyByFrom } from "@biliscript/core/subtitle/selection";
-import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
-import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { ANDROID_LOGIN_REQUIRED_ERROR } from "./auth";
+import { loadNativeSubtitles, type NativeSubtitleSource } from "./native-subtitles";
 
 export const GET_BILI_VIDEO_INFO_TOOL_NAME = "get_bilibili_video_info";
 export const GET_BILI_SUBTITLES_TOOL_NAME = "get_bilibili_subtitles";
@@ -97,11 +90,8 @@ export interface CreateBiliChatToolsDeps {
   signal: AbortSignal;
 }
 
-interface ResolvedVideoContext {
-  unit: ResolvedBiliTargetUnit;
+interface ResolvedVideoContext extends NativeSubtitleSource {
   url: string;
-  clipKey: string;
-  transport: JsonTransport;
 }
 
 function readErrorMessage(error: unknown): string {
@@ -188,24 +178,6 @@ function createBiliTransport(
     if (response.ok) return response.json();
     await response.cancel();
     throw new Error(`B 站请求失败，HTTP ${response.status}`);
-  };
-}
-
-function createSubtitleCacheAdapter(
-  storage: StoragePort,
-  clipKey: string
-): SubtitleBodyCacheAdapter<SubtitleBodyItem> {
-  return {
-    getCacheKey: ({ bvid, cid, identity }) =>
-      `${SUBTITLE_CACHE_KEY_PREFIX}${bvid}_${cid}_${subtitleSourceKey(identity)}`,
-    async load(key) {
-      const items = normalizeSubtitleItems(await storage.get("cache", key));
-      if (items.length) await storage.touchCacheEntry(key);
-      return items;
-    },
-    save: (key, body) =>
-      storage.writeCacheEntry(key, body, { family: SUBTITLE_CACHE_KEY_PREFIX, clipKey }),
-    clear: (key) => storage.remove("cache", key)
   };
 }
 
@@ -901,23 +873,7 @@ export function createBiliChatTools(
         return { content: buildNoSubtitleGuidance(resolved.unit, resolved.url, bundle) };
       }
 
-      const lease = deps.storage.acquireActiveClipLock(resolved.clipKey);
-      let loaded: Awaited<ReturnType<typeof loadPreferredNativeSubtitleCore<SubtitleBodyItem>>> = null;
-      try {
-        loaded = await loadPreferredNativeSubtitleCore<SubtitleBodyItem>({
-          site: "bilibili",
-          bvid: resolved.unit.storageBvid,
-          cid: resolved.unit.cid,
-          videoDuration: resolved.unit.duration,
-          isPreview: resolved.unit.isPreview,
-          tracks: bundle.tracks,
-          cache: createSubtitleCacheAdapter(deps.storage, resolved.clipKey),
-          fetchBodyForUrl: async (url) =>
-            normalizeSubtitleItems(await fetchSubtitleBodyJson(resolved.transport, url))
-        });
-      } finally {
-        lease.release();
-      }
+      const loaded = await loadNativeSubtitles(deps.storage, resolved, bundle.tracks);
 
       if (!loaded || loaded.body.length === 0) {
         status.done(0);
