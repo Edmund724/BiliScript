@@ -7,7 +7,7 @@ const FIREFOX_REMOVED_WAR_RESOURCES = new Set([
   "entry/chunks/pcm-capture-worklet.mjs",
   "entry/widget-sandbox.html",
 ]);
-const FIREFOX_EXTENSION_PAGES_CSP = "script-src 'self'";
+const FIREFOX_EXTENSION_PAGES_CSP = "script-src 'self' 'wasm-unsafe-eval'";
 
 const FIREFOX_GECKO_SETTINGS = Object.freeze({
   id: "biliscript@edmund724.github.io",

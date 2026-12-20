@@ -258,24 +258,22 @@ describe("Chromium Silero VAD v5 ONNX 推理封装（asr/silero-vad）", () => {
     }
   });
 
-  it("Firefox 构建守卫同时拦截 .wasm、.onnx 与 entry/ort/ 产物", async () => {
+  it("Firefox 语音包允许 Silero VAD 与许可证，拒绝随包分发 SenseVoice 和其他模型", async () => {
     const buildJs = (await import(toFileUrl(resolve(ROOT, "scripts/build.js")))) as {
       findFirefoxWasmViolations: (files: string[]) => string[];
-      SILERO_VAD_MODEL_FILENAME: string;
     };
 
-    expect(buildJs.SILERO_VAD_MODEL_FILENAME).toBe("silero_vad.onnx");
     expect(
       buildJs.findFirefoxWasmViolations([
         "entry/background.js",
-        "entry/ort/silero_vad.onnx",
-        "assets/custom.onnx",
-        "entry/ort/ort-wasm-simd-threaded.wasm"
+        "entry\\ort\\silero_vad.onnx",
+        "entry/ort/silero_vad.LICENSE.md",
+        "entry/ort/model_quant.onnx",
+        "assets/custom.onnx"
       ])
     ).toEqual([
-      "entry/ort/silero_vad.onnx",
-      "assets/custom.onnx",
-      "entry/ort/ort-wasm-simd-threaded.wasm"
+      "entry/ort/model_quant.onnx",
+      "assets/custom.onnx"
     ]);
   });
 });

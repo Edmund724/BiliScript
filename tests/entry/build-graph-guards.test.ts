@@ -253,10 +253,10 @@ describe("Content Script 禁止 new ReadableStream 守卫（build-content.js）"
   });
 });
 
-describe("Firefox 无 WASM/ORT 产物守卫与 SW 离线 ASR 禁区（scripts/build.js）", () => {
+describe("Firefox 离线语音构建清单与后台静态依赖限制", () => {
   type FindFirefoxWasmViolations = (files: string[]) => string[];
 
-  it("findFirefoxWasmViolations 检出 .wasm 与 entry/ort/ 产物，放行常规脚本与样式", async () => {
+  it("仅放行指定路径的 ONNX 运行时，拦截额外的 WASM 和目录内脚本", async () => {
     const mod: Record<string, unknown> = await import(toFileUrl("scripts/build.js"));
     const findFirefoxWasmViolations = resolveExportedFn<FindFirefoxWasmViolations>(
       mod,
@@ -268,35 +268,29 @@ describe("Firefox 无 WASM/ORT 产物守卫与 SW 离线 ASR 禁区（scripts/bu
         "manifest.json",
         "entry/background.js",
         "entry/offscreen.js",
-        "entry/styles/reader.css"
+        "entry/styles/reader.css",
+        "entry/ort/ort.wasm.bundle.min.mjs",
+        "entry/ort/ort-wasm-simd-threaded.wasm",
+        "entry/ort/ort-wasm-simd-threaded.mjs"
       ])
     ).toEqual([]);
 
     expect(
       findFirefoxWasmViolations([
         "manifest.json",
-        "entry/ort",
-        "entry/ort/ort-wasm-simd-threaded.wasm",
-        "entry/ort/ort-wasm-simd-threaded.mjs",
-        "assets/foo.wasm"
+        "entry/ort/extra.mjs",
+        "entry/ort/custom.wasm",
+        "assets/ort-wasm-simd-threaded.wasm"
       ])
     ).toEqual([
-      "entry/ort",
-      "entry/ort/ort-wasm-simd-threaded.wasm",
-      "entry/ort/ort-wasm-simd-threaded.mjs",
-      "assets/foo.wasm"
+      "entry/ort/extra.mjs",
+      "entry/ort/custom.wasm",
+      "assets/ort-wasm-simd-threaded.wasm"
     ]);
 
-    const ortAssets = mod.ORT_WASM_ASSETS;
-    expect(ortAssets).toEqual([
-      "ort.wasm.bundle.min.mjs",
-      "ort-wasm-simd-threaded.wasm",
-      "ort-wasm-simd-threaded.mjs"
-    ]);
     expect(mod.ORT_WASM_MAX_BYTES).toBeLessThanOrEqual(18000000);
 
     const buildJs = readFileSync(resolve(ROOT, "scripts/build.js"), "utf8");
-    expect(buildJs).toContain("assertFirefoxNoWasmAssets()");
     expect(buildJs).toContain("onnxruntime-web");
     expect(buildJs).toContain("onnx-runtime-manager");
     expect(buildJs).toContain("offline-model-downloader");
