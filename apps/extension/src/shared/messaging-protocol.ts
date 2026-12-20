@@ -888,6 +888,14 @@ export type AsrProvidersDeleteMessage = {
 export type AsrProvidersDeleteResponse =
   | { ok: true; providers: AsrProviderListEntry[] }
   | { ok: false; error?: string };
+export type DictationSourceMessage = { type: "dictation-source"; confirmKey?: string };
+export type DictationSourceResponse =
+  | { ok: true; key: string; notice: string; maxSeconds: number; confirmed: boolean; missingOrigins: string[] }
+  | { ok: false; error: string };
+export type DictationRuntimeMessage = { type: "dictation-runtime"; key: string };
+export type DictationRuntimeResponse =
+  | { ok: true; provider: AsrProvider & { apiKey: string }; tencentFlashExhaustedMonth: string }
+  | { ok: false; error: string };
 export type GetAsrRuntimeConfigMessage = { type: "get-asr-runtime-config" };
 export type GetAsrRuntimeConfigResponse =
   | {
@@ -1307,6 +1315,8 @@ export type BackgroundMessage =
   | AsrProvidersListMessage
   | AsrProvidersSaveMessage
   | AsrProvidersDeleteMessage
+  | DictationSourceMessage
+  | DictationRuntimeMessage
   | GetAsrRuntimeConfigMessage
   | TencentAsrFlashQuotaMessage
   | OfflineAsrModelMessage
@@ -1825,6 +1835,15 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   >({
     reply: "async",
     shape: hasOptProviderId
+  }),
+  "dictation-source": registerBackgroundMessage<DictationSourceMessage, DictationSourceResponse>({
+    reply: "async",
+    shape: (message) => message.confirmKey === undefined || isNonEmptyStr(message.confirmKey)
+  }),
+  "dictation-runtime": registerBackgroundMessage<DictationRuntimeMessage, DictationRuntimeResponse>({
+    reply: "async",
+    sender: "offscreen",
+    shape: (message) => isNonEmptyStr(message.key)
   }),
   "get-asr-runtime-config": registerBackgroundMessage<
     GetAsrRuntimeConfigMessage,

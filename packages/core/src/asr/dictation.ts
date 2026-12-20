@@ -6,7 +6,7 @@ import { readAsrFailureSummary, type AsrTranscribeArgs } from "./protocol.js";
 import { hasValidTencentCredentials } from "./tencent-credentials.js";
 import { VAD_SAMPLE_RATE } from "./vad-segmenter.js";
 
-const MAX_SECONDS = 120;
+export const DICTATION_MAX_SECONDS = 120;
 type Provider = AsrTranscribeArgs["provider"];
 
 class DictationError extends Error {}
@@ -21,6 +21,10 @@ function available(provider: Provider, offlineAvailable: boolean): boolean {
       return Boolean(provider.model && (provider.presetId === "local-whisper" || provider.apiKey.trim()));
     case "dashscope-paraformer":
     case "deepseek-asr": return Boolean(provider.apiKey.trim());
+    default: {
+      const _exhaustive: never = provider.type;
+      return _exhaustive;
+    }
   }
 }
 
@@ -56,8 +60,13 @@ export function describeDictation(provider: AsrProvider) {
     case "dashscope-paraformer":
     case "openai-transcriptions":
       notice = `录音将发送至${name}（${origin}）转写，可能产生费用。`;
+      break;
+    default: {
+      const _exhaustive: never = type;
+      return _exhaustive;
+    }
   }
-  return { key, notice, maxSeconds: MAX_SECONDS };
+  return { key, notice, maxSeconds: DICTATION_MAX_SECONDS };
 }
 
 export function dictationArgs(
@@ -68,8 +77,8 @@ export function dictationArgs(
     throw new DictationError("语音识别服务已变更，请重新确认后录音。");
   }
   const samples = pcm instanceof Float32Array ? pcm.length : pcm.byteLength / Int16Array.BYTES_PER_ELEMENT;
-  if (!Number.isInteger(samples) || !samples || samples > MAX_SECONDS * VAD_SAMPLE_RATE) {
-    throw new DictationError(`录音不完整或超过 ${MAX_SECONDS} 秒，请重新录音。`);
+  if (!Number.isInteger(samples) || !samples || samples > DICTATION_MAX_SECONDS * VAD_SAMPLE_RATE) {
+    throw new DictationError(`录音不完整或超过 ${DICTATION_MAX_SECONDS} 秒，请重新录音。`);
   }
   const wav = pcm instanceof Float32Array
     ? encodeWavBytes(pcm, VAD_SAMPLE_RATE)

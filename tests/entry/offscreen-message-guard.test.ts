@@ -1,9 +1,9 @@
 import { createMemoryStorageArea } from "../helpers/memory-storage-area.js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { sendMessageToTab } from "../../apps/extension/src/shared/tab-utils.js";
 import { SEARCH_CACHE_KEY } from "../../apps/extension/src/search/search-cache.js";
-import type { MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
+import type { DictationSourceResponse, MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
 
 vi.mock("../../apps/extension/src/shared/tab-utils.js", () => ({
   sendMessageToTab: vi.fn(async () => ({ ok: true })),
@@ -73,6 +73,36 @@ async function importBackground() {
 
 beforeEach(() => {
   vi.mocked(sendMessageToTab).mockClear();
+});
+
+describe("语音输入的来源授权", () => {
+  it("内容脚本只能看到转写目标，授权仅对已确认的目标和仍获准的域名生效", async () => {
+    const listener = await importBackground();
+    const contains = vi.fn(async () => true);
+    vi.stubGlobal("chrome", { ...chrome, permissions: { ...chrome.permissions, contains } });
+    syncFixture.aiProviders = [{
+      id: "ai", presetId: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1",
+      models: ["deepseek-chat"], requiresKey: true, enabled: true
+    }];
+    localFixture.aiProviderKeys = { ai: "fixture-credential" };
+    const tab = TAB_SENDER(7);
+    const offscreen = { url: "chrome-extension://test/entry/offscreen.html" };
+    const send = (message: object, sender = tab) => new Promise(resolve => listener(message, sender, resolve));
+    const source = await send({ type: "dictation-source" }) as DictationSourceResponse;
+    expect(source).toMatchObject({ ok: true, confirmed: false, notice: expect.stringContaining("DeepSeek") });
+    expect(JSON.stringify(source)).not.toContain("fixture-credential");
+    assert(source.ok);
+    const { key } = source;
+    const runtime = { type: "dictation-runtime", key };
+    await expect(send(runtime, offscreen)).resolves.toMatchObject({ ok: false });
+    await expect(send({ type: "dictation-source", confirmKey: key })).resolves.toMatchObject({ confirmed: true });
+    await expect(send(runtime)).resolves.toMatchObject({ ok: false });
+    await expect(send(runtime, offscreen)).resolves.toMatchObject({ ok: true, provider: { apiKey: "fixture-credential" } });
+    contains.mockResolvedValue(false);
+    await expect(send(runtime, offscreen)).resolves.toMatchObject({ ok: false });
+    await expect(send({ type: "dictation-source" })).resolves.toMatchObject({ confirmed: false });
+    await expect(send({ type: "dictation-source", confirmKey: key })).resolves.toMatchObject({ ok: false });
+  });
 });
 
 describe("查询缓存消息族：来源守卫（spec §5 / §10 第 39 行）", () => {

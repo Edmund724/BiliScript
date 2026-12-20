@@ -30,6 +30,8 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "subtitle-translate-siliconflow-key-status": "async",
   "subtitle-translate-siliconflow-key-save": "async",
   "asr-providers-list": "async",
+  "dictation-source": "async",
+  "dictation-runtime": "async",
   "asr-providers-save": "async",
   "asr-providers-delete": "async",
   "get-asr-runtime-config": "async",
@@ -98,6 +100,8 @@ const SHAPE_REGISTERED_TYPES = [
   "content-style-read",
   "content-style-remove",
   "cross-video-tab",
+  "dictation-runtime",
+  "dictation-source",
   "download-note-artifact",
   "ensure-offscreen-chat",
   "fetch-json",
@@ -169,6 +173,7 @@ describe("SW 消息注册表：键集与回包口径", () => {
 describe("SW 消息注册表：来源登记与 offscreen 名单派生", () => {
   it("offscreen 专属名单由注册表派生：与协议约定一致、顺序稳定", () => {
     expect([...OFFSCREEN_ONLY_MESSAGE_TYPES]).toEqual([
+      "dictation-runtime",
       "get-asr-runtime-config",
       "segment-cache",
       "offscreen-asr-active",

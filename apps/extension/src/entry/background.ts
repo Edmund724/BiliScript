@@ -112,12 +112,11 @@ import {
   reapAllBiliMediaSessionRules
 } from "../core/offscreen-host.js";
 import { attachChatSpeechPort } from "../chat/chat-speech-bg.js";
-import { handleAsrDecodePrepare, handleAsrDecodeCleanup, handleOffscreenRequestClose } from "../asr/offscreen-bridge.bg.js";
-import { ASR_TASK_PREPARE, ASR_TASK_CLEANUP } from "../asr/protocol.js";
 import {
-  OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE,
-  isOfflineAsrModelResponse
-} from "../asr/offline-model-protocol.js";
+  handleAsrDecodePrepare, handleAsrDecodeCleanup, handleOffscreenRequestClose, requestOfflineAsrModel
+} from "../asr/offscreen-bridge.bg.js";
+import { ASR_TASK_PREPARE, ASR_TASK_CLEANUP } from "../asr/protocol.js";
+import { handleDictationSource, handleDictationRuntime } from "../asr/dictation-source.bg.js";
 import { createMessageRouter } from "../core/message-router.js";
 import {
   type AgentBridgeEnabledChangedBroadcast,
@@ -711,23 +710,7 @@ function handleOfflineAsrModel(
   _sender: MessageSender,
   sendResponse: Reply<"offline-asr-model">
 ): void {
-  withOkResponse(
-    (async () => {
-      await ensureOffscreenDocument();
-      const raw: unknown = await chrome.runtime.sendMessage({
-        type: OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE,
-        op: message.op,
-        ...(message.modelId !== undefined ? { modelId: message.modelId } : {}),
-        ...(message.sourceId !== undefined ? { sourceId: message.sourceId } : {}),
-        ...(message.allowFallback !== undefined ? { allowFallback: message.allowFallback } : {})
-      });
-      if (isOfflineAsrModelResponse(raw)) {
-        return raw;
-      }
-      return { ok: false as const, error: "离线语音模型服务响应异常" };
-    })(),
-    sendResponse
-  );
+  withOkResponse(requestOfflineAsrModel(message), sendResponse);
 }
 
 function handleGetDebugLogGate(_message: Msg<"get-debug-log-gate">, _sender: MessageSender, sendResponse: Reply<"get-debug-log-gate">): void {
@@ -788,6 +771,8 @@ const messageHandlerTable = {
   "asr-providers-list": asrProviderHandlers.list,
   "asr-providers-save": asrProviderHandlers.save,
   "asr-providers-delete": asrProviderHandlers.remove,
+  "dictation-source": handleDictationSource,
+  "dictation-runtime": handleDictationRuntime,
   "get-asr-runtime-config": handleGetAsrRuntimeConfig,
   "tencent-asr-flash-quota": handleTencentAsrFlashQuota,
   "offline-asr-model": handleOfflineAsrModel,

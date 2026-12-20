@@ -12,6 +12,13 @@ import {
 } from "../asr/protocol.js";
 import type { AsrDecodePort } from "../asr/protocol.js";
 import type { SileroVadRunner } from "../asr/silero-vad.js";
+import { dictationArgs, dictationFailure, dictationText } from "@biliscript/core/asr/dictation";
+import { buildChunkPlan } from "@biliscript/core/asr/chunker";
+import { streamAsrAudioChunks } from "@biliscript/core/asr/vad-pipeline";
+import { mergeChunkResults } from "@biliscript/core/asr/pipeline";
+import type { AsrChunkRecord } from "@biliscript/core/asr/protocol";
+import { joinSubtitleText } from "@biliscript/core/subtitle/text-classification";
+import type { OfflineAsrEngine } from "../asr/offline-asr-engine.js";
 import { transcribe as transcribeOpenAi } from "@biliscript/core/asr/adapters/openai-transcriptions";
 import { transcribe as transcribeDeepSeek } from "@biliscript/core/asr/adapters/deepseek-asr";
 import { transcribeDashScopeParaformer } from "@biliscript/core/asr/adapters/dashscope-paraformer";
@@ -30,7 +37,7 @@ import { checkHostPermissionFromOffscreen, type HostPermissionResult } from "../
 import { base64ToBytes } from "@biliscript/core/shared/bytes";
 import { getErrorMessage, withTimeout } from "@biliscript/core/shared/error-helpers";
 import { createBrowserHttpStreamPort } from "../shared/browser-http-stream.js";
-import { safePostMessage } from "../shared/messaging.js";
+import { safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { extractMediaHost } from "@biliscript/core/bilibili/media-cdn";
 import {
   isAsrProviderType,
@@ -227,6 +234,56 @@ export function createAsrDecodeHandler(deps: CreateAsrDecodeHandlerDeps) {
     openAudioSource,
     createAudioDecoder: createWebAudioDecoder
   });
+}
+
+async function dictateOffline(engine: OfflineAsrEngine, pcm: Float32Array, signal: AbortSignal) {
+  const records: AsrChunkRecord[] = [];
+  await streamAsrAudioChunks([pcm], {
+    mode: "fixed",
+    plan: buildChunkPlan("builtin-offline"),
+    skipWavEncode: true,
+    decodeSegment: async () => pcm,
+    async onChunk({ index, startSec, durationSec, overlapLeadSec, pcm16k }) {
+      signal.throwIfAborted();
+      if (!pcm16k) throw new Error("缺少录音数据");
+      const { text, segments } = await engine.transcribeChunk(pcm16k, { language: "auto", signal });
+      records.push({
+        index, startSec, durationSec, overlapLeadSec,
+        result: { text, segments: segments.map(({ from, to, content }) => ({ start: from, end: to, text: content })) }
+      });
+    }
+  });
+  const text = mergeChunkResults(records).reduce((out, item) => joinSubtitleText(out, item.content), "");
+  return dictationText({ text });
+}
+
+export async function handleDictation(
+  raw: unknown, signal: AbortSignal, loadOfflineRuntime: () => Promise<OffscreenOfflineAsrRuntime>
+) {
+  if (!isRecord(raw) || typeof raw.key !== "string" || typeof raw.pcmBase64 !== "string") {
+    return { ok: false, error: "无法读取录音，请重新录音。" };
+  }
+  try {
+    signal.throwIfAborted();
+    const source = await sendRuntimeMessagePromise({ type: "dictation-runtime", key: raw.key });
+    if (!source.ok) return source;
+    signal.throwIfAborted();
+    const { provider, tencentFlashExhaustedMonth } = source;
+    const pcm = new Float32Array(base64ToBytes(raw.pcmBase64).buffer);
+    const args = dictationArgs(provider, raw.key, pcm, signal);
+    if (provider.type === "builtin-offline") {
+      const engine = (await loadOfflineRuntime()).resolveEngine(provider.model);
+      if (!engine || !await engine.isModelInstalled()) {
+        return { ok: false, error: "本机离线语音模型不可用，请在语音识别设置中下载模型。" };
+      }
+      return { ok: true, text: await dictateOffline(engine, pcm, signal) };
+    }
+    if (provider.type === "tencent-asr") setTencentFlashExhaustedMonthMemory(tencentFlashExhaustedMonth);
+    const result = await ASR_ADAPTERS[provider.type](args);
+    return { ok: true, text: dictationText(result) };
+  } catch (error) {
+    return { ok: false, error: dictationFailure(error) };
+  }
 }
 
 interface StreamAudioYield {

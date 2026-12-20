@@ -235,6 +235,7 @@ describe("消息 router：注册表外类型的回包口径", () => {
 describe("消息 router：来源名单单源（注册表 sender 标签派生）", () => {
   it("OFFSCREEN_ONLY_MESSAGE_TYPES 导出且与协议约定一致", () => {
     expect([...OFFSCREEN_ONLY_MESSAGE_TYPES]).toEqual([
+      "dictation-runtime",
       "get-asr-runtime-config",
       "segment-cache",
       "offscreen-asr-active",
