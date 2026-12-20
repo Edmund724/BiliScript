@@ -686,7 +686,7 @@ function extractElementId(res) {
   );
 }
 
-async function findAndClick(client, selector, label) {
+export async function findAndClick(client, selector, label) {
   await waitFor(
     `element ${label}`,
     async () => {

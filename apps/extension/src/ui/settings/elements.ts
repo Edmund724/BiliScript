@@ -1,6 +1,6 @@
 import { state } from "@biliscript/reader/state/page-state";
 import { getRuntimeCapabilities } from "../../shared/runtime-capabilities.js";
-import { supportsOcr } from "../../ocr/protocol.js";
+import { supportsLocalTrackSite } from "../../ocr/protocol.js";
 import { detectActiveSite, getSiteCapabilities, type SiteCapabilities } from "@biliscript/reader/shared/site";
 import { SETTINGS_PANEL_DOM_IDS, type SettingsPanelDomId } from "@biliscript/reader/ui/settings/dom-ids";
 
@@ -27,7 +27,7 @@ export function resolveSettingsCapabilities(): SettingsCapabilities {
     sidePanelAvailable: runtimeCaps.supportsBrowserSidePanel,
     liveAvailable: runtimeCaps.supportsLiveCompanion && siteCaps.supportsLiveCompanion,
     asrAvailable: siteCaps.supportsAsr,
-    ocrAvailable: supportsOcr(site),
+    ocrAvailable: supportsLocalTrackSite(site),
     agentAvailable: siteCaps.supportsAgentBridge,
     playerQuickAiAvailable: siteCaps.supportsPlayerQuickAiButton,
     watchLaterRemoveAvailable: runtimeCaps.hasEmbeddedPlayer && siteCaps.supportsWatchLaterRemoveButton

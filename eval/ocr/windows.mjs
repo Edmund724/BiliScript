@@ -28,7 +28,7 @@ for (const name of ["ort.wasm.bundle.min.mjs", "ort-wasm-simd-threaded.mjs", "or
   files.set("/" + name, await readFile(join(REPO_ROOT, "dist/entry/ort", name)));
 }
 
-async function scan() {
+async function scan(packed) {
   const { BufferSource, Input, MP4, VideoSampleSink, scanOcr, createOnnxRuntimeManager } = await import("/scan.mjs");
   const runtime = createOnnxRuntimeManager({
     ortLoader: () => import("/ort.wasm.bundle.min.mjs"), getWasmPaths: () => location.origin + "/"
@@ -39,6 +39,16 @@ async function scan() {
     alphabet: await (await fetch("/alphabet")).json()
   };
   const inputs = [];
+  const formats = {};
+  const rgbFormats = ["BGRX", "RGBA", "BGRA", "RGBX"];
+  let frames = 0;
+  async function packedFrame(frame) {
+    const format = rgbFormats[frames++ % rgbFormats.length];
+    const { width: codedWidth, height: codedHeight } = frame.visibleRect;
+    const pixels = new Uint8Array(codedWidth * codedHeight * 4);
+    await frame.copyTo(pixels, { format });
+    return new VideoFrame(pixels, { format, codedWidth, codedHeight, timestamp: frame.timestamp });
+  }
   const calls = [];
   const choices = [];
   const preview = [];
@@ -57,14 +67,24 @@ async function scan() {
         let index = 0;
         for await (const sample of sinks[offset / 30].samplesAtTimestamps(times.map(t => t - offset))) {
           const frame = sample.toVideoFrame();
-          try { await visit(frame, times[index++]); }
-          finally { frame.close(); sample.close(); }
+          let converted;
+          try {
+            if (packed) converted = await packedFrame(frame);
+            const video = converted ?? frame;
+            formats[video.format] = (formats[video.format] ?? 0) + 1;
+            await visit(video, times[index++]);
+          } finally {
+            converted?.close();
+            frame.close();
+            sample.close();
+          }
         }
       },
       async choose(from) { choices.push(from); return null; },
       preview: batch => preview.push(...batch), progress() {}
     });
-    return { calls, choices, lines, previewMatches: JSON.stringify(lines) === JSON.stringify(preview) };
+    if (packed && !rgbFormats.every(format => formats[format])) throw Error("未覆盖所有 RGB 帧格式");
+    return { calls, choices, lines, formats, previewMatches: JSON.stringify(lines) === JSON.stringify(preview) };
   } finally {
     for (const input of inputs) input.dispose();
     await runtime.releaseAll();
@@ -88,7 +108,7 @@ try {
     ctx.cdps = [cdp];
     await cdp.send("Page.navigate", { url: "http://127.0.0.1:" + server.address().port });
     await waitFor("样片服务器", () => cdp.evaluate('document.title === "OCR windows"'));
-    const result = await cdp.evaluate(`(${scan})()`, { timeoutMs: 120000 });
+    const result = await cdp.evaluate(`(${scan})(${process.argv.includes("--packed")})`, { timeoutMs: 120000 });
     const boundaries = JSON.parse(await readFile(join(data, "validation/boundaries.json"), "utf8")).P;
     const labels = (await readFile(join(data, "validation/truth.tsv"), "utf8")).split(/\r?\n/)
       .filter(row => row.startsWith("P\t")).map(row => row.split("\t")[3]);
@@ -107,7 +127,7 @@ try {
     await writeFile(join(out, "report.json"), JSON.stringify({
       browser: ctx.browser.version.Browser, ...result, frames, expected, matched
     }, null, 2));
-    console.log({ out, frames, choices, lines: lines?.length, matched, previewMatches });
+    console.log({ out, frames, formats: result.formats, choices, lines: lines?.length, matched, previewMatches });
     if (!previewMatches || frames[1] >= frames[0] || choices.length !== 1 || choices[0] !== 60 ||
         matched !== expected.length || lines?.length !== matched) process.exitCode = 1;
   });

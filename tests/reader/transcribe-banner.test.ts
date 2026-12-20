@@ -101,7 +101,7 @@ describe("字幕状态相位总线（shared/subtitle-status-bus）", () => {
 
 describe("无字幕视频的本地字幕入口", () => {
   it.each([
-    ["moz-extension", "asr-disabled", ["导入 SRT"]],
+    ["moz-extension", "asr-disabled", ["识别画面字幕", "导入 SRT"]],
     ["chrome-extension", "asr-disabled", ["识别画面字幕", "导入 SRT"]],
     ["moz-extension", "upower-exclusive", []]
   ] as const)("%s 遇到 %s 时只显示可用的本地字幕操作", (scheme, reason, expected) => {

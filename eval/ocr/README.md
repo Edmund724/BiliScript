@@ -10,6 +10,7 @@
 pnpm build
 node eval/ocr/frames.mjs
 node eval/ocr/windows.mjs
+node eval/ocr/windows.mjs --packed
 pnpm harness:scenario ocr-subtitles
 pnpm harness:scenario ocr-subtitles -- --review
 pnpm harness:scenario ocr-subtitles -- --srt --empty
@@ -40,6 +41,19 @@ $frames = Get-ChildItem eval/out/ocr/frames/*/report.json | Sort-Object FullName
 $scan = Get-ChildItem eval/out/ocr/extension/*/evidence.json | Sort-Object FullName -Descending | Where-Object { (Get-Content -Raw -LiteralPath $_.FullName | ConvertFrom-Json).lines } | Select-Object -First 1
 python -B -X utf8 eval/ocr/score_extension.py $frames.FullName $scan.FullName
 ```
+
+### Firefox 整片识别
+
+在仓库根目录执行以下命令。常规 Firefox 冒烟检查模型初始状态和字幕菜单，只有指定 `--ocr` 才下载模型、读取公开投稿。
+
+```powershell
+pnpm build:firefox
+pnpm smoke:firefox -- --core-only --ocr
+```
+
+临时 Firefox 配置将事件页空闲阈值设为 8 秒，预授权魔搭下载域名，保留默认关闭的画面识别开关。脚本在 `BV1mAam6tEL8` 的字幕菜单中开启识别，下载并校验模型，扫描开始后取消、重试。检查预览、短句时间、暂停状态、重载后全部文字与起点、开关和模型状态，以及任务前后的会话规则 ID。此测试不覆盖原生权限弹窗。视频内容或返回的清晰度变化导致需要人工框选时，应核对失败时的进度和选区。
+
+结果保存到 `firefox/<运行时间>/evidence.json`。可用上面的 `score_extension.py` 对照相同标注。计时从重试开始，Firefox 未统计视频流量，`mediaBytes` 为 `null`。在 Edge 中运行 `windows.mjs --packed` 会把同一套 T、R、S 样片轮流转为 BGRX、RGBA、BGRA、RGBX 帧，沿用原有定位、文字、时间轴和预览检查。默认运行保留解码器原始格式。
 
 ## 回放
 

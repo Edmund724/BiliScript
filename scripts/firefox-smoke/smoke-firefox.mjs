@@ -569,8 +569,14 @@ async function runExtensionChecksInContent(client, expectedVersion) {
           ok: offline?.model === "sensevoice-small-int8" && !offline.requiresKey &&
             speech?.ok === true && speech.status?.phase === "not-installed" &&
             speech.status.modelId === offline.model && speech.status.installedBytes === 0 &&
-            speech.status.wasmThreads === 1 && picture?.ok === false,
-          detail: { speech, picture }
+            speech.status.wasmThreads === 1,
+          detail: { speech }
+        });
+        results.push({
+          name: "offline-ocr-ready-for-download",
+          ok: picture?.ok === true && picture.status?.phase === "not-installed" &&
+            picture.status.modelId === "pp-ocrv6-tiny" && picture.status.installedBytes === 0,
+          detail: { picture }
         });
       }
 
@@ -738,11 +744,12 @@ async function main(argv = process.argv.slice(2)) {
   if (args.has("--help") || args.has("-h")) {
     console.log(
       [
-        "Usage: node scripts/firefox-smoke/smoke-firefox.mjs [--headed] [--core-only]",
+        "Usage: node scripts/firefox-smoke/smoke-firefox.mjs [--headed] [--core-only] [--ocr]",
         "",
         "Options:",
         "  --headed     Launch Firefox with a visible window (default: headless)",
         "  --core-only  Run only the core extension checks (skip detached-reader and YouTube checks)",
+        "  --ocr        Also download the OCR model and scan a public Bilibili video in the temporary profile",
         "  -h, --help   Show this help message",
         "",
         "Environment:",
@@ -787,6 +794,10 @@ async function main(argv = process.argv.slice(2)) {
   const marionettePort = await allocateFreePort();
   const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "biliscript-fx-smoke-"));
   writeTempProfilePrefs(profileDir, marionettePort);
+  if (args.has("--ocr")) {
+    fs.appendFileSync(path.join(profileDir, "user.js"),
+      'user_pref("media.autoplay.default", 5);\nuser_pref("media.volume_scale", "0.0");\nuser_pref("extensions.background.idle.timeout", 8000);\n');
+  }
 
   const firefoxArgs = [
     "--marionette",
@@ -866,6 +877,12 @@ async function main(argv = process.argv.slice(2)) {
 
     evidence.status = allPassed ? "passed" : "failed";
     writeEvidence(evidence);
+
+    if (args.has("--ocr") && allPassed) {
+      const { checkOcr } = await import("./ocr.mjs");
+      evidence.ocr = await checkOcr(client, policyInfo, browserVersion, log);
+      writeEvidence(evidence);
+    }
 
     try {
       await client.send("WebDriver:DeleteSession", {}, 5000);

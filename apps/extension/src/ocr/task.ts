@@ -13,7 +13,7 @@ import { ASR_TASK_CLEANUP, ASR_TASK_PREPARE } from "../asr/protocol.js";
 import { contentFetchJson } from "../bilibili/content-transport.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { consumeRuntimeLastError, sendOffloadMessage, sendRuntimeMessage } from "../shared/messaging.js";
-import { OCR_PORT, isOcrEvent, isOcrUrl, supportsLocalTracks, supportsOcr, type OcrChoice, type OcrRegion, type OcrStart, type OcrTarget } from "./protocol.js";
+import { OCR_PORT, isOcrEvent, isOcrUrl, supportsLocalTracks, supportsLocalTrackSite, type OcrChoice, type OcrRegion, type OcrStart, type OcrTarget } from "./protocol.js";
 
 type OcrOutcome = "done" | "skip" | "pass";
 type Phase =
@@ -55,10 +55,6 @@ export function canUseLocalTracks() {
   return supportsLocalTracks(clip) && Boolean(clip.bvid && clip.cid) &&
     (clip.subtitleFetchState === "ready" ||
       (clip.subtitleFetchState === "empty" && canTriggerOnDemandAsrReason(clip.noSubtitleReason)));
-}
-
-export function canReadOcr() {
-  return supportsOcr(state.clip.site) && canUseLocalTracks();
 }
 
 export function cancelOcr() {
@@ -217,11 +213,11 @@ export function startOcr(manual: boolean, target: OcrTarget): Promise<OcrOutcome
 
 export async function beforeSpeech(trigger: "auto" | "on-demand"): Promise<OcrOutcome> {
   const { clip, settings } = state;
-  if (!supportsOcr(clip.site) || clip.contentKind !== "ugc") return "pass";
+  if (!supportsLocalTrackSite(clip.site) || clip.contentKind !== "ugc") return "pass";
   if (active) return active.promise;
   if (!settings.ocrEnabled) return "pass";
   if (clip.isPreview || !clip.bvid || !clip.cid || clip.subtitles.length || clip.subtitleBody.length) return "skip";
-  if (trigger === "on-demand" && !canReadOcr()) return "skip";
+  if (trigger === "on-demand" && !canUseLocalTracks()) return "skip";
   if (phase.kind === "miss") return "pass";
   if (phase.kind !== "idle") return "skip";
   if (trigger === "auto" && !shouldAutoTranscribeOnVideoOpen(settings.asrAutoFallback) && !isReadingSubtitleBodyVisible()) return "skip";
@@ -229,7 +225,7 @@ export async function beforeSpeech(trigger: "auto" | "on-demand"): Promise<OcrOu
 }
 
 export function onSubtitlePanelOpen() {
-  if (isReadingSubtitleBodyVisible() && canReadOcr() && state.settings.ocrEnabled &&
+  if (isReadingSubtitleBodyVisible() && canUseLocalTracks() && state.settings.ocrEnabled &&
     phase.kind === "idle" && !active && state.clip.subtitleFetchState === "empty" && !state.clip.subtitles.length) {
     void beforeSpeech("on-demand");
   }

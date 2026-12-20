@@ -15,7 +15,6 @@ import {
 } from "../ai/subtitle-translate-config.js";
 import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import { supportsBrowserSidePanel } from "../shared/runtime-capabilities.js";
-import { supportsOcr } from "../ocr/protocol.js";
 import {
   booleanField,
   normalizeDownloadFormat,
@@ -426,10 +425,9 @@ export async function readMergedSettings(timeoutMs: number): Promise<Settings> {
 
 export function stripUnsupportedRuntimeSettingsPatch<T extends Partial<KnownSettings>>(
   patch: T
-): Omit<T, "readerSplitLayout" | "ocrEnabled"> | T {
+): Omit<T, "readerSplitLayout"> | T {
   const supported = { ...patch };
   if (!supportsBrowserSidePanel()) delete supported.readerSplitLayout;
-  if (!supportsOcr("bilibili")) delete supported.ocrEnabled;
   return supported;
 }
 

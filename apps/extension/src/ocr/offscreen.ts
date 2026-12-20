@@ -77,7 +77,12 @@ function previewFrame(frame: VideoFrame): string {
   return canvas.toDataURL("image/jpeg", 0.86);
 }
 
-export function attachOcr(port: chrome.runtime.Port, runtime: OnnxRuntimeManager, signal: AbortSignal) {
+export function attachOcr(
+  port: chrome.runtime.Port,
+  runtime: OnnxRuntimeManager,
+  signal: AbortSignal,
+  withActivity: (run: () => Promise<void>) => Promise<void>
+) {
   let started = false;
   let answer: ((region: OcrRegion | null) => void) | undefined;
   const send = (message: OcrEvent) => {
@@ -130,7 +135,7 @@ export function attachOcr(port: chrome.runtime.Port, runtime: OnnxRuntimeManager
       answer = undefined;
     } else if (!started && isStart(message)) {
       started = true;
-      void run(message).catch(() => {
+      void withActivity(() => run(message)).catch(() => {
         if (!signal.aborted) send({ kind: "failed" });
       });
     }

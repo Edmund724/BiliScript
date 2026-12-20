@@ -35,7 +35,7 @@ BiliScript 是一个自带 API Key（bring-your-own-key）的浏览器扩展。�
 
 无字幕视频默认使用「按需自动」。打开视频时不会仅因缺少字幕而启动转写。发起总结、对话、概览或使用 AI 字幕时，如果需要字幕，扩展会尝试获取音轨并转写。选择「全部自动」后，打开无字幕视频即可触发转写。选择「从不自动」后，仍可手动发起。升级时，原先关闭自动转写的设置迁移为「按需自动」，原先开启的设置迁移为「全部自动」。使用付费服务可能产生费用。防盗链所需的 Referer / Origin 请求头由 `declarativeNetRequest` 会话规则在转写任务期间临时注入（域名精确匹配、规则仅存内存），任务结束即清除，规则状态不落盘。
 
-### 画面字幕识别（Chrome / Edge）
+### 画面字幕识别
 
 画面识别默认关闭。开关随浏览器设置同步，每台设备需单独确认下载约 6.3 MB 的 PP-OCRv6 tiny 权重和字典。默认从魔搭的 PaddlePaddle 仓库下载，申请 `modelscope.cn` 及其子域名的可选权限。下载失败时，已获授权的 Hugging Face 备用源可自动接续，否则需手动切换并授权 `huggingface.co` 和 `hf.co` 及其分发子域名。两个源使用相同的 SHA-256 校验值。文件在本机校验后存入扩展专用文件系统，可从设置中删除。
 
@@ -125,7 +125,7 @@ BiliScript 使用浏览器扩展存储，不使用任何云端服务：
 - `unlimitedStorage`：声明本地 IndexedDB 字幕仓库（单仓库双阈值：最多 100 个分 P / 150 MB）及 `chrome.storage.local` 摘要 / 概览缓存不受浏览器常规配额驱逐影响，避免长课程字幕与总结产物被系统清理；
 - `tabs`：安装或更新时检查已打开标签页的网址，在支持的视频页加载扩展。打开侧边栏或使用本地 Agent 桥接时，定位对应的视频标签页以同步阅读内容、打开视频或跳转播放。首次安装或主动打开新手引导时显示扩展引导页；
 - `scripting`：在 B 站视频页注入并协调页面内 Digest 面板、联动播放器跳转、识别当前视频标签页；
-- `offscreen`（仅 Chromium）用于音视频解码、本机画面字幕识别与 AI / ASR 流式请求。Firefox 版本在后台 Event Page 中以隐藏 `iframe` 承载已有任务，不提供画面字幕识别。
+- `offscreen`（仅 Chromium）用于音视频解码、本机画面字幕识别与 AI / ASR 流式请求。Firefox 版本在后台 Event Page 中以隐藏 `iframe` 执行这些任务。
 - `tts`（仅 Chromium）：仅在用户点击朗读按钮后朗读 AI 回答，优先使用自然语音与在线语音，不可用或失败时回退到浏览器提供的本地语音（桌面端 Firefox 通过浏览器内置 Web Speech API 实现语音朗读，不声明该权限）；
 - `declarativeNetRequest` 在语音转写和画面字幕识别期间为 B 站媒体分发请求设置临时 Referer / Origin，任务结束时清除。内置免 Key 字幕翻译使用此权限为 `index-translate.bilibili.com` 请求设置 `User-Agent` / `Origin`。
 - `sidePanel`（仅 Chromium）：用于提供 Chrome / Edge 浏览器原生侧边栏文摘模式，仅在受支持的 B 站与 YouTube 视频页启用并响应用户点击或快捷键打开（桌面端 Firefox 使用 `sidebar_action`，无需声明该权限）；

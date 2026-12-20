@@ -18,9 +18,16 @@ interface ScanOptions {
   target: OcrTarget;
 }
 
+function limitedRangeLuma709(red: number, green: number, blue: number) {
+  return 16 + ((47 * red + 157 * green + 16 * blue + 128) >> 8);
+}
+
 async function edges(frame: VideoFrame, focus: Box) {
   const visible = frame.visibleRect;
-  if (!visible || (frame.format !== "I420" && frame.format !== "NV12")) {
+  const format = frame.format;
+  const bgr = format === "BGRX" || format === "BGRA";
+  const rgb = format === "RGBX" || format === "RGBA";
+  if (!visible || (!bgr && !rgb && format !== "I420" && format !== "NV12")) {
     throw new Error("当前视频的像素格式不支持 OCR，请改用语音转写");
   }
   const sx = visible.width / IMAGE_WIDTH;
@@ -34,14 +41,29 @@ async function edges(frame: VideoFrame, focus: Box) {
   const step = Math.max(1, Math.round(sx));
   if (rect.width <= 2 * step || rect.height <= 2 * step) throw new Error("OCR 字幕框过小，请扩大选区后重试");
   const pixels = new Uint8Array(frame.allocationSize({ rect }));
-  const [luma] = await frame.copyTo(pixels, { rect });
-  if (!luma) throw new Error("读取视频亮度失败，请更换清晰度后重试");
+  const [layout] = await frame.copyTo(pixels, { rect });
+  if (!layout) throw new Error("读取视频亮度失败，请更换清晰度后重试");
+  let { offset, stride } = layout;
+  if (bgr || rgb) {
+    const red = bgr ? 2 : 0;
+    const blue = bgr ? 0 : 2;
+    for (let y = 0; y < rect.height; y += step) {
+      for (let x = 0; x < rect.width; x += step) {
+        const p = offset + y * stride + 4 * x;
+        pixels[y * rect.width + x] = limitedRangeLuma709(
+          Number(pixels[p + red]), Number(pixels[p + 1]), Number(pixels[p + blue])
+        );
+      }
+    }
+    offset = 0;
+    stride = rect.width;
+  }
   const mask = new Uint8Array(Math.ceil(rect.width / step) * Math.ceil(rect.height / step));
   let j = 0;
   for (let r = step; r < rect.height - step; r += step) {
     for (let c = step; c < rect.width - step; c += step) {
-      const i = luma.offset + r * luma.stride + c;
-      const dy = step * luma.stride;
+      const i = offset + r * stride + c;
+      const dy = step * stride;
       mask[j++] = Number(Math.abs(Number(pixels[i - step]) - Number(pixels[i + step])) > 70 ||
         Math.abs(Number(pixels[i - dy]) - Number(pixels[i + dy])) > 70);
     }

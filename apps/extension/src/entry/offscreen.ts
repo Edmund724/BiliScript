@@ -177,7 +177,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
             asrHandlerLoader.load(),
             import("../agent-bridge/offscreen-asr.js")
           ]);
-          const items = await withAsrActivity(() => runAgentBridgeOffscreenAsr(
+          const items = await withRecognitionActivity(() => runAgentBridgeOffscreenAsr(
             {
               bvid: message.bvid,
               ...(message.realBvid !== undefined ? { realBvid: message.realBvid } : {}),
@@ -275,7 +275,7 @@ const lifetime = createOffscreenLifetime({
   }
 });
 
-async function withAsrActivity<T>(run: () => Promise<T>): Promise<T> {
+async function withRecognitionActivity<T>(run: () => Promise<T>): Promise<T> {
   if (typeof __BILISCRIPT_TARGET__ !== "string" || __BILISCRIPT_TARGET__ !== "firefox") {
     return run();
   }
@@ -348,7 +348,7 @@ const offlineAsrRuntimeLoader = createLazyLoader(async () => {
     onnxRuntimeManagerLoader.load()
   ]);
   return createOffscreenOfflineAsrRuntime({
-    withTask: (run, options) => lifetime.withTask(() => withAsrActivity(run), options),
+    withTask: (run, options) => lifetime.withTask(() => withRecognitionActivity(run), options),
     runtimeManager
   });
 });
@@ -399,8 +399,7 @@ const mcpGatewayLoader = createLazyLoader(async () => {
 });
 
 chrome.runtime.onConnect.addListener((port) => {
-  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    port.name === OCR_PORT) {
+  if (port.name === OCR_PORT) {
     lifetime.trackPort(port);
     const task = new AbortController();
     port.onDisconnect.addListener(() => {
@@ -410,7 +409,7 @@ chrome.runtime.onConnect.addListener((port) => {
     void (async () => {
       try {
         const [ocr, runtime] = await Promise.all([import("../ocr/offscreen.js"), onnxRuntimeManagerLoader.load()]);
-        if (!task.signal.aborted) ocr.attachOcr(port, runtime, task.signal);
+        if (!task.signal.aborted) ocr.attachOcr(port, runtime, task.signal, withRecognitionActivity);
       } catch {
         safePostMessage(port, { kind: "failed" });
       }
@@ -611,7 +610,7 @@ async function dispatchAsrTask(
     lifetime.noteAsrTerminal(port);
     return;
   }
-  await withAsrActivity(() => handlers[kind](task, port));
+  await withRecognitionActivity(() => handlers[kind](task, port));
 }
 
 async function requestSelfClose(request: OffscreenCloseRequest): Promise<void> {

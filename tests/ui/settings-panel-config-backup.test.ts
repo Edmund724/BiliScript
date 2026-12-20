@@ -1141,7 +1141,7 @@ describe("配置备份与迁移：跨存储域（sync + local）失败快照原�
     }
   });
 
-  it("配置导入恢复通用偏好，Firefox 合并和覆盖均保留本机隐藏的侧栏与画面字幕同步值", async () => {
+  it("Firefox 合并和覆盖配置均恢复画面字幕偏好，保留本机隐藏的侧栏同步值", async () => {
     const { exportConfigBackup, importConfigBackup, parseAndValidateConfigBackup } = await import(
       "../../apps/extension/src/core/config-backup.js"
     );
@@ -1189,7 +1189,7 @@ describe("配置备份与迁移：跨存储域（sync + local）失败快照原�
     expect(ffMerged.settings.readerSplitLayout).toBe(true);
     expect(ffMergeSync.data.showVideoPageReaderButton).toBe(false);
     expect(ffMergeSync.data.readerSplitLayout).toBe(true);
-    expect(ffMergeSync.data.ocrEnabled).toBe(false);
+    expect(ffMergeSync.data.ocrEnabled).toBe(true);
 
     const ffOverwriteSync = createMemoryStorage({
       readerSplitLayout: true,
@@ -1205,6 +1205,6 @@ describe("配置备份与迁移：跨存储域（sync + local）失败快照原�
     expect(ffOverwritten.settings.readerSplitLayout).toBe(true);
     expect(ffOverwriteSync.data.showVideoPageReaderButton).toBe(false);
     expect(ffOverwriteSync.data.readerSplitLayout).toBe(true);
-    expect(ffOverwriteSync.data.ocrEnabled).toBe(false);
+    expect(ffOverwriteSync.data.ocrEnabled).toBe(true);
   });
 });

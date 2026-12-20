@@ -10,7 +10,7 @@ import { notifyReaderPresenter } from "../reader/event-bus.js";
 import { loadRawSubtitleTrack, saveRawSubtitleTrack, type SubtitlePageRecord } from "../subtitle/cache.js";
 import { acceptSubtitle } from "../subtitle/commit.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
-import { supportsLocalTracks, supportsOcr } from "./protocol.js";
+import { supportsLocalTracks } from "./protocol.js";
 
 function localTrack(origin: LocalSubtitleOrigin, revision: string, lan: string): SubtitleTrack {
   const lanDoc = origin === "ocr" ? "画面字幕" : "本地 SRT";
@@ -22,7 +22,6 @@ export function cachedLocalTracks(page: SubtitlePageRecord | null): SubtitleTrac
   const tracks: SubtitleTrack[] = [];
   for (const { kind, trackKey, items, lang } of Object.values(page.rawTracks)) {
     if (!isLocalSubtitleOrigin(kind) || !trackKey.startsWith(localSourcePrefix(kind))) continue;
-    if (kind === "ocr" && !supportsOcr(clipState.site)) continue;
     const check = validateSubtitleByDuration(items, clipState.videoDuration);
     if (!check.ok && check.reason !== "too-short") continue;
     tracks.push(localTrack(kind, trackKey.slice(localSourcePrefix(kind).length), lang || "und"));
@@ -80,7 +79,6 @@ export async function saveLocalTrack(args: {
 }): Promise<void> {
   const { bvid, cid, body, origin } = args;
   if (!supportsLocalTracks(clipState) || bvid !== clipState.bvid || cid !== clipState.cid) throw makeStaleRunError();
-  if (origin === "ocr" && !supportsOcr(clipState.site)) throw makeStaleRunError();
   if (!body.length || body.some((line) => !line.content.trim() || !(line.to > line.from))) {
     throw new Error("字幕内容或时间轴无效，请检查后重试。");
   }

@@ -35,7 +35,7 @@ async function selectSrtFile(client, findAndClick, file) {
   });
   await setFilePickerDismissed(client, true);
   try {
-    await findAndClick(client, menu + " button:only-child", "导入 SRT");
+    await findAndClick(client, menu + " button:last-child", "导入 SRT");
     const picker = await client.send("WebDriver:FindElement", { using: "css selector", value: "#srt-picker" });
     await client.send("WebDriver:ElementSendKeys", { id: picker.value["element-6066-11e4-a52e-4f735466cecf"], text: file });
   } finally {
@@ -59,7 +59,7 @@ async function editRow(client, findAndClick, index) {
 export async function checkLocalSrt({ client, findAndClick, waitFor, record, profileDir }) {
   await findAndClick(client, selector, "打开字幕轨菜单");
   const buttons = await client.executeSync(`return Array.from(document.querySelectorAll(arguments[0]), el => el.textContent);`, [menu + " button"]);
-  assert.deepEqual(buttons, ["导入 SRT"], "Firefox 本地字幕菜单仅提供导入，不显示画面识别");
+  assert.deepEqual(buttons, ["识别画面字幕", "导入 SRT"], "Firefox 本地字幕菜单同时提供画面识别和 SRT 导入");
   const file = path.join(profileDir, "subtitle.srt");
   await writeFile(file, "1\n00:00:00,000 --> 00:00:03,000\n本地字幕第一句\n\n2\n00:00:05,000 --> 00:00:08,000\n本地字幕第二句");
   await selectSrtFile(client, findAndClick, file);

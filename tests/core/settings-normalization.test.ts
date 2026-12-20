@@ -456,7 +456,7 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
     expect(persisted.defaultAiModel).toBe("deepseek-chat");
   });
 
-  it("Firefox 初始化时保留云同步的侧栏与画面字幕偏好", async () => {
+  it("Firefox 初始化时恢复画面字幕偏好，保留云同步的侧栏偏好", async () => {
     vi.stubGlobal("chrome", {
       ...globalThis.chrome,
       runtime: {
@@ -477,7 +477,7 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
     await onInstalledListener();
     const persisted = syncSetMock.mock.calls[0][0];
     expect(Object.prototype.hasOwnProperty.call(persisted, "readerSplitLayout")).toBe(false);
-    expect(persisted).not.toHaveProperty("ocrEnabled");
+    expect(persisted.ocrEnabled).toBe(true);
   });
 });
 
@@ -1054,7 +1054,7 @@ describe("showVideoPageReaderButton 归一化与 Firefox readerSplitLayout 云�
     expect(buildDefaultPreferencePatch().showVideoPageReaderButton).toBe(true);
   });
 
-  it("Firefox 保存设置时保留云同步的侧栏与画面字幕偏好", async () => {
+  it("Firefox 可以保存画面字幕偏好，跳过侧栏偏好", async () => {
     vi.stubGlobal("chrome", {
       ...globalThis.chrome,
       runtime: {
@@ -1067,10 +1067,10 @@ describe("showVideoPageReaderButton 归一化与 Firefox readerSplitLayout 云�
     syncSetMock.mockClear();
     await saveSettings({ readerTheme: "dark", readerSplitLayout: false, ocrEnabled: false });
     expect(syncSetMock).toHaveBeenCalledTimes(1);
-    expect(syncSetMock.mock.calls[0][0]).toEqual({ readerTheme: "dark" });
+    expect(syncSetMock.mock.calls[0][0]).toEqual({ readerTheme: "dark", ocrEnabled: false });
 
     syncSetMock.mockClear();
-    await saveSettings({ readerSplitLayout: false, ocrEnabled: false });
+    await saveSettings({ readerSplitLayout: false });
     expect(syncSetMock).not.toHaveBeenCalled();
   });
 });
