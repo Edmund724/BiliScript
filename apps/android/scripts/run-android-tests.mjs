@@ -687,7 +687,8 @@ async function runTests(adb, transport, options, signal) {
   }
 
   const scriptDir = dirname(fileURLToPath(import.meta.url));
-  const apkRoot = resolve(scriptDir, "..", "native", "app", "build", "outputs", "apk");
+  const evaluateAsr = process.env.BILISCRIPT_ASR_EVAL === "1";
+  const apkRoot = resolve(scriptDir, "..", "native", "app", "build", evaluateAsr ? "asr-eval" : ".", "outputs", "apk");
   if (options.install) {
     const apks = [
       join(apkRoot, "debug", "app-debug.apk"),
@@ -775,7 +776,10 @@ async function runTests(adb, transport, options, signal) {
     lineBuffer += chunk;
     const lines = lineBuffer.split("\n");
     lineBuffer = lines.pop() ?? "";
-    for (const line of lines) parser.feedLine(line);
+    for (const line of lines) {
+      if (evaluateAsr && line.startsWith("INSTRUMENTATION_STATUS: asrEval=")) process.stdout.write(line + "\n");
+      parser.feedLine(line);
+    }
   });
 
   let stderrText = "";

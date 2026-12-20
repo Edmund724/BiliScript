@@ -1,5 +1,7 @@
 # 本地语音转写评测
 
+[Android 原生推理对照](android/README.md)使用同一份语料和权重，逐片核对模型输入，并比较两种输出缓冲方式的耗时与内存。
+
 [SenseVoice Small int8 基线报告](baseline.md)使用 AISHELL-1 的人工转写文本。评测从 16 kHz 单声道 PCM 开始，调用扩展的[离屏转写会话](../../apps/extension/src/entry/offscreen-asr-session.ts)和[字幕合并](../../packages/core/src/asr/pipeline.ts)。Node 提供本地文件、音频源和消息端口。推理使用扩展安装的 ONNX Runtime Web，无需浏览器、API Key 或云端转写服务。
 
 ## 复测
