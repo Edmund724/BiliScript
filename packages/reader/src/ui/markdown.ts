@@ -69,7 +69,9 @@ const WIDGET_FENCE_LANG = "widget";
 const NATIVE_WIDGET_STREAMING_LABELS: Readonly<Record<NativeWidgetKind, string>> = Object.freeze({
   clips: "正在生成看点连播单",
   quiz: "正在生成自测题卡",
-  cards: "正在生成知识抽认卡"
+  cards: "正在生成知识抽认卡",
+  chart: "正在生成图表",
+  flow: "正在生成流程图"
 });
 
 interface CodeFence {

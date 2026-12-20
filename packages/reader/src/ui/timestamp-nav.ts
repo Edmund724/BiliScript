@@ -366,7 +366,7 @@ export function linkifyAssistantTimestamps(root: Node | null | undefined, deps: 
       continue;
     }
     const parent = current.parentElement;
-    if (!parent || parent.closest("a, code, pre, button")) {
+    if (!parent || parent.closest("a, code, pre, button, .biliscript-nw-diagram")) {
       continue;
     }
     TIMESTAMP_CITATION_PATTERN.lastIndex = 0;
