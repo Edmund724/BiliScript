@@ -294,12 +294,6 @@ const mermaidSlimAlias = {
 
 const liveCompanionSessionSource = path.join(extensionRoot, "live", "live-companion-session.ts");
 const liveCompanionFirefoxStubSource = path.join(extensionRoot, "live", "live-companion-firefox-stub.ts");
-const videoPipSubtitleTrackSource = path.join(extensionRoot, "live", "video-pip-subtitle-track.ts");
-const videoPipSubtitleTrackFirefoxStubSource = path.join(
-  extensionRoot,
-  "live",
-  "video-pip-subtitle-track-firefox-stub.ts"
-);
 const firefoxOfflineAsrStubSources = new Set([
   path.join(extensionRoot, "reader", "subtitle", "offline-asr-banner.ts"),
   path.join(extensionRoot, "ui", "offline-asr-model-panel.ts"),
@@ -310,7 +304,7 @@ const firefoxLiveCompanionStubPlugin = {
   name: "firefox-live-companion-stub",
   setup(buildApi) {
     buildApi.onResolve(
-      { filter: /live-companion-session|video-pip-subtitle-track|offline-asr-banner|offline-asr-model-panel|offline-model-registry|offline-model-protocol/ },
+      { filter: /live-companion-session|offline-asr-banner|offline-asr-model-panel|offline-model-registry|offline-model-protocol/ },
       (args) => {
         const resolved = path.resolve(args.resolveDir, args.path);
         const candidates = [resolved];
@@ -318,9 +312,6 @@ const firefoxLiveCompanionStubPlugin = {
         else if (!resolved.endsWith(".ts")) candidates.push(resolved + ".ts");
         if (candidates.includes(liveCompanionSessionSource)) {
           return { path: liveCompanionFirefoxStubSource };
-        }
-        if (candidates.includes(videoPipSubtitleTrackSource)) {
-          return { path: videoPipSubtitleTrackFirefoxStubSource };
         }
         const matchedOffline = candidates.find((candidate) =>
           firefoxOfflineAsrStubSources.has(candidate)
