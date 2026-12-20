@@ -20,7 +20,7 @@ function normalizeMetaPath(rawPath) {
 
 function metaInputToModuleId(rawInputPath) {
   const norm = normalizeMetaPath(rawInputPath);
-  if (!norm || norm.endsWith("-entry.ts") || norm.includes("b2-probe") || norm.includes(":")) {
+  if (!norm || /(?:^|\/)(?:g-[^/]+|content-resident)-entry\.ts$/.test(norm) || norm.includes("b2-probe") || norm.includes(":")) {
     return null;
   }
   if (norm.startsWith(EXTENSION_SRC_META_PREFIX)) {
