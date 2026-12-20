@@ -1257,39 +1257,22 @@ export function createMarkdownStreamSession(
     const toCut = cut < 0 ? 0 : cut;
     const fromCut = committedCut < 0 ? 0 : committedCut;
 
-    if (needStableCommit) {
-      if (opts?.shouldYield?.()) {
-        return (async () => {
-          await opts.yieldToMain?.();
-          if (opts?.isStale?.()) {
-            return;
-          }
-          commitStable(toCut, fromCut, lines, tailText, opts);
-          stableCut = cut;
-          if (opts?.shouldYield?.()) {
-            await opts.yieldToMain?.();
-            if (opts?.isStale?.()) {
-              return;
-            }
-          }
-          renderTail(tailText, opts?.cursor);
-        })();
+    const renderFrame = (): void | Promise<void> => {
+      if (needStableCommit) {
+        commitStable(toCut, fromCut, lines, tailText, opts);
+        stableCut = cut;
       }
-      commitStable(toCut, fromCut, lines, tailText, opts);
-      stableCut = cut;
-    }
+      renderTail(tailText, opts?.cursor);
+      if (needStableCommit && opts?.shouldYield?.()) {
+        return opts.yieldToMain?.();
+      }
+    };
 
-    if (opts?.shouldYield?.()) {
-      return (async () => {
-        await opts.yieldToMain?.();
-        if (opts?.isStale?.()) {
-          return;
-        }
-        renderTail(tailText, opts?.cursor);
-      })();
-    }
-
-    renderTail(tailText, opts?.cursor);
+    if (!opts?.shouldYield?.()) return renderFrame();
+    return (async () => {
+      await opts.yieldToMain?.();
+      if (!opts.isStale?.()) await renderFrame();
+    })();
   }
 
   function reset(): void {

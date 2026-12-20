@@ -138,6 +138,25 @@ afterEach(() => {
 });
 
 describe("三类原生微件流式骨架态与视口懒水合", () => {
+  it("渲染预算耗尽时不同时展示已闭合组件和它的流式骨架", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const stable = document.createElement("div");
+    const tail = document.createElement("div");
+    const session = createMarkdownStreamSession(stable, tail);
+    session.flush("```biliscript-quiz\n" + widgetCases.quiz);
+    expect(tail.querySelector(".biliscript-md-graphic-skeleton")).not.toBeNull();
+    const snapshots: number[] = [];
+    await session.flush("\n```", {
+      shouldYield: () => stable.hasChildNodes(),
+      yieldToMain: async () => {
+        snapshots.push(stable.querySelectorAll(".biliscript-md-native").length + tail.querySelectorAll(".biliscript-md-native").length);
+      }
+    });
+    expect(snapshots).toEqual([1]);
+    expect(stable.querySelectorAll(".biliscript-nw-quiz-opt")).toHaveLength(2);
+    expect(tail.querySelector(".biliscript-md-graphic-skeleton")).toBeNull();
+  });
+
   it("闭围栏后立即作答，追加正文和结束时保留成绩及各自的卡面", async () => {
     vi.stubGlobal("IntersectionObserver", undefined);
     const messages = document.createElement("div");
