@@ -5,6 +5,11 @@ import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -90,9 +95,13 @@ internal class HttpExchange : Closeable {
         }
     }
 
-    override fun close() {
+    fun cancelCall() {
         cancelled = true
         call?.cancel()
+    }
+
+    override fun close() {
+        cancelCall()
         synchronized(this) {
             response?.close()
             response = null
@@ -113,6 +122,22 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
     private var nextId = 0L
     private var closed = false
     private val localConnectionFailed = AtomicBoolean()
+    private var request: Job? = null
+
+    // 共享引擎一次只执行一个命令。调用方取消时中止本次网络请求，留给 JS 执行 finally 的机会。
+    suspend fun <T> runSessionCommand(block: suspend () -> T): T {
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
+        val owner = Job(caller.job)
+        request = owner
+        try {
+            return withContext(NonCancellable) { block() }
+        } finally {
+            request = null
+            owner.complete()
+            caller.ensureActive()
+        }
+    }
 
     fun fork() = NativeHttp(network)
 
@@ -139,6 +164,7 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
                         is ByteArray -> body
                         else -> throw IllegalArgumentException()
                     }
+                    if (exchange.cancelled) throw IOException()
                     http.network.prepareRequest(options)
                     if (exchange.cancelled) throw IOException()
                     try {
@@ -165,7 +191,9 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
     private fun reserve(): String {
         check(!closed) { "HTTP 端口已关闭" }
         val id = (++nextId).toString()
-        active[id] = HttpExchange()
+        val exchange = HttpExchange()
+        request?.invokeOnCompletion { cause -> if (cause != null) exchange.cancelCall() }
+        active[id] = exchange
         return id
     }
 

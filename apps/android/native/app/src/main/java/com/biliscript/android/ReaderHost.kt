@@ -12,6 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -122,13 +124,11 @@ internal class ReaderHost(
     private val asrTasks = ConcurrentHashMap<String, AsrTask>()
     private val asrRuntimes = AsrTask.runtimes(application, storage)
     private var closed = false
-    private val runtime = CoreRuntime(application, storage) {
-        http.bind(this)
-    }
     private val navigation = Mutex()
     private val runtimeAccess = Mutex()
     private val commands = ConcurrentHashMap<String, ReaderCommand>()
     private val current = MutableStateFlow<ReaderEvent?>(null)
+    private val runtime = CoreRuntime(application, storage, session = CoreRuntime.Session(http) { current.value = null })
     private val updates = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 1)
 
     private val translations = ReaderTranslations(
@@ -195,12 +195,7 @@ internal class ReaderHost(
 
     internal suspend fun evaluateCore(script: String): String = runtimeAccess.withLock {
         check(!closed) { "阅读器已关闭，请重新打开应用。" }
-        try {
-            runtime.evaluate(script)
-        } catch (cancelled: CancellationException) {
-            current.value = null
-            throw cancelled
-        }
+        runtime.evaluate(script)
     }
 
     suspend fun dispatch(method: String, args: JSONArray): String {
@@ -246,16 +241,34 @@ internal class ReaderHost(
     suspend fun open(input: String): ReaderEvent = navigation.withLock {
         val event = runtimeAccess.withLock {
             check(!closed) { "阅读器已关闭，请重新打开应用。" }
-            readSnapshot(input)
+            val (clipKey, snapshot) = try {
+                readSnapshot(input).also { currentCoroutineContext().ensureActive() }
+            } catch (error: CancellationException) {
+                withContext(NonCancellable) {
+                    evaluate("biliscriptCore.reader.finishOpen(null), 'null'", "无法释放视频信息，请重新打开。")
+                }
+                throw error
+            }
+            // JS 的字幕轨来源与原生快照必须一起切换。
+            withContext(NonCancellable) {
+                evaluate("biliscriptCore.reader.finishOpen(${JSONObject.quote(clipKey)}), 'null'", "无法切换视频，请重新打开。")
+                synchronized(asrTasks) {
+                    updateActiveAsr(clipKey, snapshot)
+                    ReaderEvent(JSONObject()
+                        .put("type", "snapshot")
+                        .put("clipKey", clipKey)
+                        .put("snapshot", snapshot)).also { current.value = it }
+                }
+            }
         }
         // 快照按视频切换顺序发送，等待订阅者时允许其回调字幕命令。
         updates.emit(event)
         event
     }
 
-    private suspend fun readSnapshot(input: String): ReaderEvent {
+    private suspend fun readSnapshot(input: String): Pair<String, JSONObject> {
         val result = JSONObject(evaluate(
-            "biliscriptCore.reader.open(${JSONObject.quote(input)}).then(JSON.stringify)",
+            "biliscriptCore.reader.prepareOpen(${JSONObject.quote(input)}).then(JSON.stringify)",
             "无法读取 B 站视频信息，请检查视频链接、访问权限和网络连接。"
         ))
         val clipKey = result.getString("clipKey")
@@ -267,13 +280,7 @@ internal class ReaderHost(
             .put("conversationId", result.opt("conversationId"))
             .put("overview", result.get("overview"))
             .put("highlights", result.optJSONArray("highlights") ?: JSONArray())
-        return synchronized(asrTasks) {
-            updateActiveAsr(clipKey, snapshot)
-            ReaderEvent(JSONObject()
-                .put("type", "snapshot")
-                .put("clipKey", clipKey)
-                .put("snapshot", snapshot)).also { current.value = it }
-        }
+        return clipKey to snapshot
     }
 
     private fun updateActiveAsr(clipKey: String, snapshot: JSONObject) {
@@ -375,7 +382,6 @@ internal class ReaderHost(
     private suspend fun evaluate(expression: String, message: String, json: String? = null): String = try {
         runtime.evaluate(expression, json)
     } catch (cancelled: CancellationException) {
-        current.value = null
         throw cancelled
     } catch (_: Exception) {
         error(message)

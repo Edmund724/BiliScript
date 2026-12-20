@@ -5,9 +5,11 @@ import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -103,10 +106,18 @@ internal class ReaderGenerations(
             runtimeAccess.withLock {
                 available()
                 val args = JSONArray().put(input).put(clip)
-                val mode = evaluate(
-                    "biliscriptCore.reader.history.begin(...JSON.parse(__winterInput())).then(mode => mode ?? '')",
-                    "无法读取对话，请检查设备存储后重试。", args.toString()
-                )
+                val mode = try {
+                    evaluate(
+                        "biliscriptCore.reader.history.begin(...JSON.parse(__winterInput())).then(mode => mode ?? '')",
+                        "无法读取对话，请检查设备存储后重试。", args.toString()
+                    )
+                } catch (cancelled: CancellationException) {
+                    // begin 可能已取得缓存锁，但任务尚未交给后台执行。
+                    withContext(NonCancellable) {
+                        finish(JSONArray().put(key).put(kind).put(JSONObject.NULL))
+                    }
+                    throw cancelled
+                }
                 input.put("transcriptMode", mode.ifEmpty { null })
                 task.job = scope.launch(start = CoroutineStart.LAZY) {
                     publish(run(task, clip, lease))
@@ -116,6 +127,11 @@ internal class ReaderGenerations(
             }
         }
     }
+
+    private suspend fun finish(args: JSONArray) = evaluate(
+        "biliscriptCore.reader.history.finish(...JSON.parse(__winterInput())).then(() => 'null')",
+        "无法保存生成结果，请检查存储空间。", args.toString()
+    )
 
     suspend fun cancel(input: JSONObject): Boolean {
         val key = input.getString("clipKey")
@@ -179,10 +195,7 @@ internal class ReaderGenerations(
                     .put(result)
                     .put(task.input.opt("transcriptMode"))
                     .put(task.input.opt("danmakuDigest"))
-                evaluate(
-                    "biliscriptCore.reader.history.finish(...JSON.parse(__winterInput())).then(() => 'null')",
-                    "无法保存生成结果，请检查存储空间。", args.toString()
-                )
+                finish(args)
                 if (result != null) {
                     if (task.kind == "chat") current.updateSnapshot(task.key, "conversationId", task.conversationId)
                     else current.updateSnapshot(task.key) { snapshot ->

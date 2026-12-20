@@ -233,6 +233,7 @@ export function createPublicReader(
   signWbiUrl?: (url: string) => Promise<string>
 ) {
   let active: ActiveClip | undefined;
+  let prepared: ActiveClip | undefined;
   const translations = createTranslationStore(storage, http);
   const history = createHistory(storage);
   const danmakuCache = createDanmakuDigestCache(storage);
@@ -344,11 +345,10 @@ export function createPublicReader(
     return { clipKey, clip };
   }
 
-  async function open(input: string) {
+  async function prepareOpen(input: string) {
     const { source, clip, asrEligible } = await readVideo(input);
     const { unit, clipKey } = source;
     const { meta, storageBvid } = unit;
-    active = source;
     const pages = meta.pages.map(({ page, part, epId }) => ({
       title: part || `第${page}集`,
       input: unit.contentKind === "ugc"
@@ -363,7 +363,23 @@ export function createPublicReader(
       clip.danmakuDigest = cachedDanmaku;
       clip.danmakuStatus = "present";
     }
-    return { clipKey, clip, asrEligible, pages, secondary, ...await history.record(clipKey, clip) };
+    const snapshot = { clipKey, clip, asrEligible, pages, secondary, ...await history.record(clipKey, clip) };
+    prepared = source;
+    return snapshot;
+  }
+
+  function finishOpen(clipKey: string | null) {
+    const source = prepared;
+    prepared = undefined;
+    if (clipKey === null) return;
+    if (source?.clipKey !== clipKey) throw new Error("视频已切换，请重新打开。");
+    active = source;
+  }
+
+  async function open(input: string) {
+    const snapshot = await prepareOpen(input);
+    finishOpen(snapshot.clipKey);
+    return snapshot;
   }
 
   async function loadSubtitleTrack(clipKey: string, trackId?: string): Promise<ReaderSubtitles> {
@@ -402,5 +418,5 @@ export function createPublicReader(
     return translations.prepare(clipKey, selected, body, language, effectiveTarget);
   }
 
-  return { history, open, readForShare, loadSubtitles, prepareTranslation, finishTranslation: translations.finish };
+  return { history, open, prepareOpen, finishOpen, readForShare, loadSubtitles, prepareTranslation, finishTranslation: translations.finish };
 }

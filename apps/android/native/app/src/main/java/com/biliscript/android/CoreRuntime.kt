@@ -25,8 +25,11 @@ internal class CoreRuntime(
     context: Context,
     private val storage: NativeStorage? = null,
     private val isolatedTasks: Boolean = false,
+    private val session: Session? = null,
     private val bind: QuickJs.() -> Unit = {}
 ) {
+    class Session(val http: NativeHttp, val invalidate: () -> Unit)
+
     private companion object {
         private var source: String? = null
 
@@ -56,26 +59,32 @@ internal class CoreRuntime(
         return withContext(dispatcher) {
             mutex.withLock {
                 check(!closed) { "QuickJS 运行时已关闭" }
-                val js = engine ?: start().also { engine = it }
-                try {
-                    input = json
-                    // quickjs-kt drains jobs but converts the Promise itself to a diagnostic string.
-                    js.evaluate<Any?>("void __winterEvaluate(() => (\n$script\n)).then(__winterResolve)")
-                    if (isolatedTasks) {
-                        storage?.unbind(js)
-                        js.evaluate<Any?>("__winterStart()")
-                    }
-                    checkNotNull(result) { "QuickJS 表达式未返回字符串" }
-                } catch (error: CancellationException) {
-                    wake?.cancel()
-                    engine = null
-                    dispose(js)
-                    throw error
-                } finally {
-                    input = null
-                    result = null
-                }
+                if (session == null) execute(script, json)
+                else session.http.runSessionCommand { execute(script, json) }
             }
+        }
+    }
+
+    private suspend fun execute(script: String, json: String?): String {
+        val js = engine ?: start().also { engine = it }
+        try {
+            input = json
+            // quickjs-kt drains jobs but converts the Promise itself to a diagnostic string.
+            js.evaluate<Any?>("void __winterEvaluate(() => (\n$script\n)).then(__winterResolve)")
+            if (isolatedTasks) {
+                storage?.unbind(js)
+                js.evaluate<Any?>("__winterStart()")
+            }
+            return checkNotNull(result) { "QuickJS 表达式未返回字符串" }
+        } catch (error: CancellationException) {
+            wake?.cancel()
+            engine = null
+            session?.invalidate?.invoke()
+            dispose(js)
+            throw error
+        } finally {
+            input = null
+            result = null
         }
     }
 
@@ -87,6 +96,7 @@ internal class CoreRuntime(
             js.installWinterBindings()
             js.installTimers()
             storage?.bind(js)
+            session?.http?.bind(js)
             js.bind()
             js.evaluate<Any?>(worker(assets), filename = "biliscript-core.js")
             return js

@@ -102,15 +102,25 @@ internal class ReaderTranslations(
         require(current.value?.clipKey == key) { "当前视频已切换，请重新打开视频。" }
         check(!active.containsKey(key)) { "视频正在翻译，请等待完成或先停止翻译。" }
         val args = JSONArray().put(key).put(input.opt("trackId")).put(target)
-        val source = evaluate(
-            "biliscriptCore.reader.prepareTranslation(...JSON.parse(__winterInput())).then(JSON.stringify)",
-            "无法准备翻译，请检查字幕轨、目标语言和翻译平台设置。", args.toString()
-        )
+        val source = try {
+            evaluate(
+                "biliscriptCore.reader.prepareTranslation(...JSON.parse(__winterInput())).then(JSON.stringify)",
+                "无法准备翻译，请检查字幕轨、目标语言和翻译平台设置。", args.toString()
+            )
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) { finishTranslation(key, null) }
+            throw cancelled
+        }
         val task = Task(key, id, JSONObject(source), http.fork())
         active[key] = task
         task.job = scope.launch(start = CoroutineStart.UNDISPATCHED) { run(task) }
         "null"
     }
+
+    private suspend fun finishTranslation(key: String, result: JSONObject?) = evaluate(
+        "biliscriptCore.reader.finishTranslation(...JSON.parse(__winterInput())).then(() => 'null')",
+        "无法保存译文，请检查设备存储空间。", JSONArray().put(key).put(result).toString()
+    )
 
     suspend fun cancel(input: JSONObject): String {
         val task = runtimeAccess.withLock { active[input.getString("clipKey")] } ?: return "null"
@@ -148,12 +158,8 @@ internal class ReaderTranslations(
         }
         withContext(NonCancellable) {
             runtimeAccess.withLock {
-                val args = JSONArray().put(task.clipKey).put(result)
                 try {
-                    evaluate(
-                        "biliscriptCore.reader.finishTranslation(...JSON.parse(__winterInput())).then(() => 'null')",
-                        "无法保存译文，请检查设备存储空间。", args.toString()
-                    )
+                    finishTranslation(task.clipKey, result)
                 } catch (_: Exception) {
                     terminal.put("type", "failed").put("error", "无法保存译文，请检查设备存储空间后重试。")
                     terminal.remove("subtitles")

@@ -9,8 +9,11 @@ import java.security.KeyStore
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -338,6 +341,71 @@ class ReaderHostTest {
         assertEquals("11", JSONObject(loadSubtitles(PRIMARY_KEY)).getString("trackId"))
         assertEquals(1, server.chineseReads.get())
         assertTrue(runCatching { dispatch("storage", JSONArray()) }.isFailure)
+    }
+
+    @Test
+    fun cancellingQueuedOptionsKeepsTheActiveSubtitleTrack() = withBlockedRequest("aid=42") { reader, entered, release ->
+        val share = async { reader.readForShare("av42") }
+        entered.await()
+        val languages = launch(start = CoroutineStart.UNDISPATCHED) {
+            reader.dispatch("getTranslationLanguageView", JSONArray().put("zh-CN").put("en"))
+        }
+        val thinking = launch(start = CoroutineStart.UNDISPATCHED) {
+            reader.dispatch("getThinkingView", JSONArray().put(JSONObject().put("model", "custom").put("level", "default")))
+        }
+        languages.cancelAndJoin()
+        thinking.cancelAndJoin()
+        release.countDown()
+        assertEquals(PRIMARY_KEY, share.await().clipKey)
+    }
+
+    @Test
+    fun cancellingActiveShareAbortsOnlyItsHttpCall() = withBlockedRequest("aid=42") { reader, entered, release ->
+        val share = launch { reader.readForShare("av42") }
+        val call = entered.await()
+        share.cancel()
+        assertTrue(call.isCanceled())
+        release.countDown()
+        share.join()
+    }
+
+    @Test
+    fun cancelledNavigationDoesNotReplaceThePreviousClip() = withBlockedRequest("cid=102") { reader, entered, release ->
+        val next = launch { reader.open("https://www.bilibili.com/video/$VIDEO?p=2") }
+        entered.await()
+        next.cancel()
+        release.countDown()
+        next.join()
+    }
+
+    private fun withBlockedRequest(
+        query: String,
+        action: suspend CoroutineScope.(ReaderHost, CompletableDeferred<okhttp3.Call>, CountDownLatch) -> Unit
+    ) {
+        val entered = CompletableDeferred<okhttp3.Call>()
+        val release = CountDownLatch(1)
+        val client = server.client.newBuilder().apply {
+            interceptors().add(0, okhttp3.Interceptor { chain ->
+                val url = chain.request().url
+                if (url.query == query || "cid=${url.queryParameter("cid")}" == query) {
+                    entered.complete(chain.call())
+                    check(release.await(15, TimeUnit.SECONDS))
+                }
+                chain.proceed(chain.request())
+            })
+        }.build()
+        exercise(client) {
+            val original = open(VIDEO)
+            withTimeout(10_000) {
+                try {
+                    action(this@exercise, entered, release)
+                } finally {
+                    release.countDown()
+                }
+            }
+            assertEquals(original, state.value)
+            assertEquals("12", JSONObject(loadSubtitles(PRIMARY_KEY, "12")).getString("trackId"))
+        }
     }
 
     @Test

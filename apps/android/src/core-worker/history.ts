@@ -211,6 +211,7 @@ export function createHistory(storage: StoragePort) {
   ) {
     const key = kind === "chat" ? clipKey : overviewFamily + clipKey;
     const job = pending.get(key);
+    if (!job && result === null) return;
     if (!job) throw new Error("生成任务已失效，请重试。");
     pending.delete(key);
     try {
