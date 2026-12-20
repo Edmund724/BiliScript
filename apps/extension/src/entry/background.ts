@@ -1,6 +1,5 @@
 import { VIDEO_TAGS_TIMEOUT_MS } from "@biliscript/core/bilibili/gateway-core";
 import { PRESETS, ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
-import { isBuiltinOfflineAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
 import { clearLegacySessionData, ONBOARDING_PAGE_PATH, reinjectOpenSupportedTabs, runOnInstalled } from "./on-installed.js";
@@ -119,7 +118,6 @@ import {
   OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE,
   isOfflineAsrModelResponse
 } from "../asr/offline-model-protocol.js";
-import { supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
 import { createMessageRouter } from "../core/message-router.js";
 import {
   type AgentBridgeEnabledChangedBroadcast,
@@ -575,13 +573,7 @@ const handleSearchCache = createSearchCacheHandler();
 const handleSearchHealth = createSearchHealthHandler();
 
 function handleAsrPresetsList(_message: Msg<"asr-presets-list">, _sender: MessageSender, sendResponse: Reply<"asr-presets-list">): void {
-  const presets =
-    typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-      ? ASR_PROVIDER_PRESETS.slice()
-      : supportsBuiltinOfflineAsr()
-        ? ASR_PROVIDER_PRESETS.slice()
-        : ASR_PROVIDER_PRESETS.filter((preset) => !isBuiltinOfflineAsrProvider(preset));
-  sendResponse({ ok: true, presets });
+  sendResponse({ ok: true, presets: ASR_PROVIDER_PRESETS.slice() });
 }
 
 async function withAsrAiCredentialState(
@@ -719,29 +711,23 @@ function handleOfflineAsrModel(
   _sender: MessageSender,
   sendResponse: Reply<"offline-asr-model">
 ): void {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    sendResponse({ ok: false, error: "当前浏览器不支持内置离线语音模型" });
-  } else if (!supportsBuiltinOfflineAsr()) {
-    sendResponse({ ok: false, error: "当前浏览器不支持内置离线语音模型" });
-  } else {
-    withOkResponse(
-      (async () => {
-        await ensureOffscreenDocument();
-        const raw: unknown = await chrome.runtime.sendMessage({
-          type: OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE,
-          op: message.op,
-          ...(message.modelId !== undefined ? { modelId: message.modelId } : {}),
-          ...(message.sourceId !== undefined ? { sourceId: message.sourceId } : {}),
-          ...(message.allowFallback !== undefined ? { allowFallback: message.allowFallback } : {})
-        });
-        if (isOfflineAsrModelResponse(raw)) {
-          return raw;
-        }
-        return { ok: false as const, error: "离线语音模型服务响应异常" };
-      })(),
-      sendResponse
-    );
-  }
+  withOkResponse(
+    (async () => {
+      await ensureOffscreenDocument();
+      const raw: unknown = await chrome.runtime.sendMessage({
+        type: OFFSCREEN_OFFLINE_ASR_MODEL_MESSAGE_TYPE,
+        op: message.op,
+        ...(message.modelId !== undefined ? { modelId: message.modelId } : {}),
+        ...(message.sourceId !== undefined ? { sourceId: message.sourceId } : {}),
+        ...(message.allowFallback !== undefined ? { allowFallback: message.allowFallback } : {})
+      });
+      if (isOfflineAsrModelResponse(raw)) {
+        return raw;
+      }
+      return { ok: false as const, error: "离线语音模型服务响应异常" };
+    })(),
+    sendResponse
+  );
 }
 
 function handleGetDebugLogGate(_message: Msg<"get-debug-log-gate">, _sender: MessageSender, sendResponse: Reply<"get-debug-log-gate">): void {
@@ -821,6 +807,7 @@ const messageHandlerTable = {
   "segment-cache": handleSegmentCache,
   "subtitle-cache": handleSubtitleCache,
   "offload-task": handleOffloadTask,
+  "offscreen-asr-active": (_message, _sender, reply) => reply({ ok: true }),
   "offscreen-request-close": handleOffscreenRequestCloseMsg,
   "get-debug-log-gate": handleGetDebugLogGate,
   "open-onboarding": (_message, _sender, reply) => openSettingsPage(ONBOARDING_PAGE_PATH, reply),

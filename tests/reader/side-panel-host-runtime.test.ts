@@ -188,7 +188,6 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
     expect(panelCaps.supportsDetachedWindow).toBe(false);
     expect(panelCaps.supportsPanelClose).toBe(false);
     expect(panelCaps.supportsTts).toBe(true);
-    expect(panelCaps.supportsBuiltinOfflineAsr).toBe(true);
     expect(panelCaps.supportsHoverExplain).toBe(true);
     expect(panelCaps.supportsMcp).toBe(true);
     expect(panelCaps.supportsBatchSummary).toBe(true);

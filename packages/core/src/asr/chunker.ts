@@ -79,10 +79,7 @@ export function buildChunkPlan(providerType: string): AudioChunkPlan {
   if (providerType === "deepseek-asr") {
     return { firstChunkSeconds: 25, chunkSeconds: 25 };
   }
-  if (
-    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    providerType === "builtin-offline"
-  ) {
+  if (providerType === "builtin-offline") {
     return { firstChunkSeconds: 10, chunkSeconds: 15 };
   }
   return { firstChunkSeconds: 0, chunkSeconds: 0 };

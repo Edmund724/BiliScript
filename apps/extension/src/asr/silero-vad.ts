@@ -36,9 +36,6 @@ function defaultGetSileroVadModelUrl(): string {
 }
 
 async function defaultLoadSileroVadModelBytes(getModelUrl: () => string): Promise<Uint8Array> {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    throw new Error("当前浏览器不支持 Silero VAD ONNX 运行时");
-  }
   const url = getModelUrl();
   const response = await fetch(url);
   if (!response.ok) {
@@ -127,9 +124,6 @@ export function createSileroVadRunner(deps: SileroVadRunnerDeps = {}): SileroVad
   }
 
   async function ensureSession(): Promise<OnnxSessionHandle> {
-    if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-      throw new Error("当前浏览器不支持 Silero VAD ONNX 运行时");
-    }
     if (currentSession && runtimeManager.hasActiveSession(SILERO_VAD_MODEL_ID)) {
       return currentSession;
     }

@@ -167,9 +167,6 @@ export function isOnnxRuntimeModuleLike(value: unknown): value is OnnxRuntimeMod
 }
 
 async function defaultOrtLoader(): Promise<OnnxRuntimeModuleLike> {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    throw new Error("当前浏览器不支持内置离线语音运行时");
-  }
   const loaded: unknown = await import(defaultGetOrtUrl(ORT_WASM_BUNDLE_PATH));
   if (isOnnxRuntimeModuleLike(loaded)) return loaded;
   if (isRecord(loaded) && isOnnxRuntimeModuleLike(loaded.default)) return loaded.default;

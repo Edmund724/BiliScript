@@ -179,7 +179,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("builtin-offline 编辑器与 Firefox 隐藏门控", () => {
+describe("builtin-offline 编辑器与 Firefox 预设", () => {
   it("编辑器选中 builtin-offline 时隐藏 API 地址与 API Key，保留名称/模型/说明与测试按钮，测试不申请域名权限也不触发下载", async () => {
     document.body.innerHTML = `<div id="biliscript-reading-view"></div>`;
     const sendMessageSpy = vi.spyOn(chrome.runtime, "sendMessage");
@@ -245,7 +245,7 @@ describe("builtin-offline 编辑器与 Firefox 隐藏门控", () => {
     );
   });
 
-  it("Firefox 运行时下设置页隐藏 builtin-offline 预设选项", async () => {
+  it("Firefox 设置页提供 builtin-offline 预设选项", async () => {
     setRuntimeOrigin("moz-extension://firefox-ext/");
     document.body.innerHTML = `
       <div id="biliscript-reading-view">
@@ -285,7 +285,7 @@ describe("builtin-offline 编辑器与 Firefox 隐藏门控", () => {
     const presetSelect = document.querySelector<HTMLSelectElement>(".provider-editor-preset");
     expect(presetSelect).not.toBeNull();
     const values = Array.from(presetSelect?.options ?? []).map((opt) => opt.value);
-    expect(values).not.toContain(BUILTIN_OFFLINE_ASR_PRESET_ID);
+    expect(values).toContain(BUILTIN_OFFLINE_ASR_PRESET_ID);
     host.dispose();
   });
 });

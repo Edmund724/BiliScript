@@ -356,10 +356,7 @@ const localAsrExecutionAdapter: AsrExecutionAdapter = {
       return;
     }
     if (result === "skip") {
-      if (
-        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-        state.clip.noSubtitleReason === "asr-offline-model-required"
-      ) {
+      if (state.clip.noSubtitleReason === "asr-offline-model-required") {
         return;
       }
       throw createAsrNotConfiguredError(

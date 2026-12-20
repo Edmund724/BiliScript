@@ -44,8 +44,7 @@ export function isAsrProviderType(value: unknown): value is AsrProviderType {
     value === "deepseek-asr" ||
     value === "dashscope-paraformer" ||
     value === "tencent-asr" ||
-    (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-      value === "builtin-offline")
+    value === "builtin-offline"
   );
 }
 
@@ -112,9 +111,6 @@ export function isOpenRouterAsrProvider(
 export function isBuiltinOfflineAsrProvider(
   provider: { type?: unknown; presetId?: unknown; id?: unknown } | null | undefined
 ): boolean {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    return false;
-  }
   return (
     provider?.type === "builtin-offline" ||
     provider?.presetId === BUILTIN_OFFLINE_ASR_PRESET_ID ||
@@ -205,10 +201,7 @@ export function resolveAsrConcurrency(
   provider: Pick<AsrProvider, "type" | "presetId" | "baseUrl">
 ): number {
   if (provider.type === BCUT_ASR_PRESET_ID) return 1;
-  if (
-    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    isBuiltinOfflineAsrProvider(provider)
-  ) {
+  if (isBuiltinOfflineAsrProvider(provider)) {
     return 1;
   }
   const byPresetId = presetConcurrencyById(String(provider.presetId || "").trim());
@@ -262,9 +255,6 @@ export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProvider
     };
   }
   if (type === "builtin-offline") {
-    if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-      return null;
-    }
     return {
       presetId: String(rawPresetId || BUILTIN_OFFLINE_ASR_PRESET_ID).trim() || BUILTIN_OFFLINE_ASR_PRESET_ID,
       name: String(rawName || "浏览器内置离线").trim() || "浏览器内置离线",

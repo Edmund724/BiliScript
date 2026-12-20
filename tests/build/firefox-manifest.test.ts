@@ -237,7 +237,7 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     });
   });
 
-  it("显式声明 extension_pages CSP 为 script-src 'self'，绝不透传 Chromium 的 wasm-unsafe-eval 并解除 Firefox MV3 默认 upgrade-insecure-requests", () => {
+  it("Firefox 扩展页仅允许同源脚本和 WASM，保留本地服务连接与模型下载的可选权限", () => {
     const chromiumCsp = (chromiumManifest as { content_security_policy?: { extension_pages?: string; sandbox?: string } })
       .content_security_policy;
     expect(chromiumCsp?.extension_pages).toBe("script-src 'self' 'wasm-unsafe-eval'; object-src 'self'");
@@ -253,9 +253,7 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(derived.content_security_policy).toEqual({
       extension_pages: FIREFOX_EXTENSION_PAGES_CSP,
     });
-    expect(derived.content_security_policy.extension_pages).toBe("script-src 'self'");
-    expect(derived.content_security_policy.extension_pages).not.toContain("wasm-unsafe-eval");
-    expect(derived.content_security_policy.extension_pages).not.toContain("upgrade-insecure-requests");
+    expect(derived.content_security_policy.extension_pages).toBe("script-src 'self' 'wasm-unsafe-eval'");
     expect(
       (chromiumManifest as { cross_origin_opener_policy?: { value?: string } }).cross_origin_opener_policy
     ).toEqual({ value: "same-origin" });

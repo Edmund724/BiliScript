@@ -556,6 +556,24 @@ async function runExtensionChecksInContent(client, expectedVersion) {
         });
       }
 
+      {
+        const presets = await browser.runtime.sendMessage({ type: "asr-presets-list" });
+        const offline = presets.presets.find((p) => p.type === "builtin-offline");
+        const modelStatus = (modelId) => browser.runtime.sendMessage({
+          type: "offline-asr-model", op: "status", modelId
+        });
+        const speech = await modelStatus(offline?.model);
+        const picture = await modelStatus("pp-ocrv6-tiny");
+        results.push({
+          name: "offline-speech-ready-for-download",
+          ok: offline?.model === "sensevoice-small-int8" && !offline.requiresKey &&
+            speech?.ok === true && speech.status?.phase === "not-installed" &&
+            speech.status.modelId === offline.model && speech.status.installedBytes === 0 &&
+            speech.status.wasmThreads === 1 && picture?.ok === false,
+          detail: { speech, picture }
+        });
+      }
+
       return { ok: true, results };
     })().then(done, (err) => done({ ok: false, error: String(err?.message || err), stack: String(err?.stack || "") }));
     `,
@@ -724,7 +742,7 @@ async function main(argv = process.argv.slice(2)) {
         "",
         "Options:",
         "  --headed     Launch Firefox with a visible window (default: headless)",
-        "  --core-only  Run only the 5 core extension checks (skip detached-reader and YouTube checks)",
+        "  --core-only  Run only the core extension checks (skip detached-reader and YouTube checks)",
         "  -h, --help   Show this help message",
         "",
         "Environment:",

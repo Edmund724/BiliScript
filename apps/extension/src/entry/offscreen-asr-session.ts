@@ -254,10 +254,7 @@ export function createAsrProbeSession(ports: AsrProbeSessionPorts) {
     };
     try {
       const type = String(task.type || "").trim();
-      if (
-        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-        type === "builtin-offline"
-      ) {
+      if (type === "builtin-offline") {
         if (!loadOfflineRuntime) {
           reply({ ok: false, error: "当前浏览器不支持内置离线语音模型" });
           return;
@@ -448,10 +445,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       let offlineEngine: OfflineAsrEngine | null = null;
       let adapter: AsrAdapterFn | undefined;
 
-      if (
-        !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-        provider.type === "builtin-offline"
-      ) {
+      if (provider.type === "builtin-offline") {
         if (!loadOfflineRuntime) {
           throw new Error("当前浏览器不支持内置离线语音转写");
         }
@@ -490,10 +484,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       let vadModeActive = directVadMode;
 
       const createVadScorer = async (): Promise<VadFrameScorer> => {
-        if (
-          !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-          loadSileroVadRunner
-        ) {
+        if (loadSileroVadRunner) {
           try {
             const runner = await loadSileroVadRunner();
             return await runner.createScorer({ signal: abortController.signal });
@@ -525,10 +516,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       const engine = createTranscriptionEngine({
         transcribe: async (chunk, { onProgress }) => {
           try {
-            if (
-              !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-              offlineEngine
-            ) {
+            if (offlineEngine) {
               onProgress();
               if (!chunk.pcm16k) {
                 throw new Error("离线音频分片数据缺失");
@@ -578,10 +566,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
         isAborted: () => aborted || abortState.fatal,
         ...(directVadMode ? vadScheduling : { concurrency: baseConcurrency }),
         ...(isBcut ? { retries: 0, maxPendingChunks: 1 } : {}),
-        ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-        offlineEngine
-          ? { retries: 0 }
-          : {}),
+        ...(offlineEngine ? { retries: 0 } : {}),
         onRateLimitDowngrade: () => {
           safePostMessage(port, {
             type: ASR_MSG_PROGRESS,
@@ -710,10 +695,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
                     }
                   }
                 : { mode: "fixed", plan: chunkPlan }),
-          ...(!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-          offlineEngine
-            ? { skipWavEncode: true }
-            : {}),
+          ...(offlineEngine ? { skipWavEncode: true } : {}),
           decodeSegment: decodeSeg,
           onChunk: (chunk) =>
             vadModeActive || isBcut || task.retryChunks ? enqueueWithBackpressure(chunk) : enqueueChunk(chunk),

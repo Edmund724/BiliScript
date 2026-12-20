@@ -3,7 +3,6 @@ export interface RuntimeCapabilities {
   readonly hasEmbeddedPlayer: boolean;
   readonly supportsTts: boolean;
   readonly supportsLiveCompanion: boolean;
-  readonly supportsBuiltinOfflineAsr: boolean;
   readonly supportsHoverExplain: boolean;
   readonly supportsPanelResize: boolean;
   readonly supportsPanelClose?: boolean;
@@ -77,13 +76,6 @@ export function supportsLiveCompanion(): boolean {
   return !isFirefoxRuntime();
 }
 
-export function supportsBuiltinOfflineAsr(): boolean {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    return false;
-  }
-  return !isFirefoxRuntime();
-}
-
 export function supportsBrowserSidePanel(): boolean {
   return !isFirefoxRuntime() || Boolean(chrome.runtime.getManifest?.()?.sidebar_action?.default_panel);
 }
@@ -117,7 +109,6 @@ export function getRuntimeCapabilities(): RuntimeCapabilities {
     supportsVideoFrames: true,
     supportsBatchSummary: true,
     supportsTts: supportsTtsSpeech(),
-    supportsLiveCompanion: !isFirefox,
-    supportsBuiltinOfflineAsr: supportsBuiltinOfflineAsr()
+    supportsLiveCompanion: !isFirefox
   };
 }

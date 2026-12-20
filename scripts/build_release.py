@@ -16,7 +16,8 @@ FIREFOX_GECKO_ID = "biliscript@edmund724.github.io"
 
 MAX_CHROMIUM_ZIP_BYTES = 12_500_000
 MAX_CHROMIUM_CORE_ZIP_BYTES = 2_100_000
-MAX_FIREFOX_ZIP_BYTES = 1_950_000
+MAX_FIREFOX_ZIP_BYTES = 8_500_000
+MAX_FIREFOX_CORE_ZIP_BYTES = 1_950_000
 
 SOURCE_INCLUDED_ROOT_FILES = {
     "BUILD_AMO.md",
@@ -30,6 +31,7 @@ SOURCE_INCLUDED_ROOT_FILES = {
 }
 SOURCE_INCLUDED_DIR_PREFIXES = ("apps/extension/", "packages/core/", "packages/reader/")
 SOURCE_INCLUDED_FILES = {
+    "assets/biliscript-logo.svg",
     "scripts/b2-shared-closure.js",
     "scripts/build.js",
     "scripts/build-content.js",
@@ -41,6 +43,8 @@ SOURCE_INCLUDED_FILES = {
     "scripts/vendor-d3-slim.mjs",
     "scripts/vendor-iconify-stub.mjs",
     "scripts/vendor-lodash-root-stub.mjs",
+    "vendor/silero_vad.onnx",
+    "vendor/silero_vad.LICENSE.md",
 }
 SOURCE_EXCLUDED_PREFIXES = ("apps/android/", "apps/extension/src/entry/chunks/")
 SOURCE_EXCLUDED_FILES = {
@@ -195,27 +199,23 @@ def build_source_zip(version: str) -> tuple[Path, int]:
 
     return zip_path, len(source_files)
 
-def assert_zip_budget(zip_path: Path, max_bytes: int, label: str):
+def assert_zip_budget(zip_path: Path, max_bytes: int, max_core_bytes: int, label: str) -> int:
     zip_size = zip_path.stat().st_size
     if zip_size > max_bytes:
         raise SystemExit(
             f"{label} ZIP size guard failed: {zip_size} bytes exceeds budget {max_bytes} bytes"
         )
 
-def sum_chromium_core_zip_bytes(zip_path: Path) -> int:
     with zipfile.ZipFile(zip_path, "r") as archive:
-        return sum(
+        core_bytes = sum(
             info.compress_size
             for info in archive.infolist()
             if not info.filename.startswith("entry/ort/")
         )
-
-def assert_chromium_core_zip_budget(zip_path: Path, max_bytes: int) -> int:
-    core_bytes = sum_chromium_core_zip_bytes(zip_path)
-    if core_bytes > max_bytes:
+    if core_bytes > max_core_bytes:
         raise SystemExit(
-            f"Chromium core ZIP size guard failed (excluding entry/ort/): "
-            f"{core_bytes} bytes exceeds budget {max_bytes} bytes"
+            f"{label} core ZIP size guard failed (excluding entry/ort/): "
+            f"{core_bytes} bytes exceeds budget {max_core_bytes} bytes"
         )
     return core_bytes
 
@@ -248,9 +248,8 @@ def main():
         version,
         "chromium",
     )
-    assert_zip_budget(chromium_zip, MAX_CHROMIUM_ZIP_BYTES, "Chromium")
-    chromium_core_bytes = assert_chromium_core_zip_budget(
-        chromium_zip, MAX_CHROMIUM_CORE_ZIP_BYTES
+    chromium_core_bytes = assert_zip_budget(
+        chromium_zip, MAX_CHROMIUM_ZIP_BYTES, MAX_CHROMIUM_CORE_ZIP_BYTES, "Chromium"
     )
 
     print("Building dist-firefox/ (Firefox target) ...", flush=True)
@@ -261,7 +260,9 @@ def main():
         version,
         "firefox",
     )
-    assert_zip_budget(firefox_zip, MAX_FIREFOX_ZIP_BYTES, "Firefox")
+    firefox_core_bytes = assert_zip_budget(
+        firefox_zip, MAX_FIREFOX_ZIP_BYTES, MAX_FIREFOX_CORE_ZIP_BYTES, "Firefox"
+    )
 
     print("Building AMO Source archive ...", flush=True)
     source_zip, source_count = build_source_zip(version)
@@ -271,7 +272,10 @@ def main():
         f"- Chromium: {chromium_zip} ({chromium_zip.stat().st_size} bytes, "
         f"core {chromium_core_bytes} bytes)"
     )
-    print(f"- Firefox:  {firefox_zip} ({firefox_zip.stat().st_size} bytes)")
+    print(
+        f"- Firefox:  {firefox_zip} ({firefox_zip.stat().st_size} bytes, "
+        f"core {firefox_core_bytes} bytes)"
+    )
     print(f"- Source:   {source_zip} ({source_zip.stat().st_size} bytes, {source_count} files)")
 
 if __name__ == "__main__":

@@ -1098,9 +1098,7 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
     subtitleList.scrollTop = 0;
     syncSubtitleScrollExitLiteState(subtitleList, 0);
     syncScrollTopRecedeState(subtitleList);
-    if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-      void syncOfflineAsrBanner();
-    }
+    void syncOfflineAsrBanner();
     return;
   }
 
@@ -1301,9 +1299,7 @@ export function syncTranscribeStatus(options?: SyncTranscribeStatusOptions): voi
   }
   if (options?.syncAuxiliaryBanners !== false) {
     void syncSiliconFlowPreBillingBanner();
-    if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-      void syncOfflineAsrBanner();
-    }
+    void syncOfflineAsrBanner();
   }
   const subtitleList = activeById(ids.readingSubtitleList);
   if (!subtitleList) {
@@ -1344,9 +1340,7 @@ export function bindTranscribeStatusBus(): void {
     return;
   }
   bannerStatusBound = true;
-  if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-    bindOfflineAsrBannerBus();
-  }
+  bindOfflineAsrBannerBus();
   subscribeSubtitleStatusPhase(() => {
     if (state.reader.readingViewOpen) {
       syncTranscribeStatus();
@@ -1356,9 +1350,7 @@ export function bindTranscribeStatusBus(): void {
     () => {
       if (state.reader.readingViewOpen) {
         void syncSiliconFlowPreBillingBanner();
-        if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
-          void syncOfflineAsrBanner();
-        }
+        void syncOfflineAsrBanner();
       }
     },
     {

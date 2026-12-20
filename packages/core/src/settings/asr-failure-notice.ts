@@ -208,10 +208,7 @@ function isStandardReason(reason: unknown): reason is StandardReason {
 }
 
 function lookupCopyEntry(reason: unknown): CopyEntry | null {
-  if (
-    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    reason === "asr-offline-model-required"
-  ) {
+  if (reason === "asr-offline-model-required") {
     return OFFLINE_MODEL_REQUIRED_ENTRY;
   }
   return isStandardReason(reason) ? COPY_TABLE[reason] : null;

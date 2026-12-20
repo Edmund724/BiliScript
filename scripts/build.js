@@ -46,7 +46,6 @@ const jsEntries = [
 const cssEntries = [path.join(extensionRoot, "entry/styles"), path.join(root, "packages/reader/src/styles")]
   .flatMap((dir) => fs.readdirSync(dir)
     .filter((name) => name.endsWith(".css"))
-    .filter((name) => !(targetPlatform === "firefox" && name === "offline-asr.css"))
     .sort()
     .map((name) => ({ in: path.join(dir, name), out: `entry/styles/${path.basename(name, ".css")}` })));
 
@@ -65,13 +64,13 @@ const copyDirs = ["icons", "assets", "_locales"];
 
 const BACKGROUND_JS_MAX_KB = 384;
 const ORT_DIST_DIR = path.join(extensionDir, "node_modules", "onnxruntime-web", "dist");
-const ORT_WASM_ASSETS = [
-  "ort.wasm.bundle.min.mjs",
-  "ort-wasm-simd-threaded.wasm",
-  "ort-wasm-simd-threaded.mjs",
-];
-const SILERO_VAD_MODEL_FILENAME = "silero_vad.onnx";
-const SILERO_VAD_MODEL_SRC = path.join(root, "vendor", SILERO_VAD_MODEL_FILENAME);
+const ORT_ASSETS = new Map([
+  ["ort.wasm.bundle.min.mjs", ORT_DIST_DIR],
+  ["ort-wasm-simd-threaded.wasm", ORT_DIST_DIR],
+  ["ort-wasm-simd-threaded.mjs", ORT_DIST_DIR],
+  ["silero_vad.onnx", path.join(root, "vendor")],
+  ["silero_vad.LICENSE.md", path.join(root, "vendor")],
+]);
 const ORT_WASM_MAX_BYTES = 18000000;
 
 const localImportGuard = createLocalImportGuard(extensionRoot, workspaceSourceRoots);
@@ -115,22 +114,16 @@ function writeTargetManifest() {
 }
 
 function copyOrtWasmAssets() {
-  if (targetPlatform !== "chromium") return;
   const destDir = path.join(distDir, "entry", "ort");
   fs.mkdirSync(destDir, { recursive: true });
-  for (const filename of ORT_WASM_ASSETS) {
-    const src = path.join(ORT_DIST_DIR, filename);
+  for (const [filename, sourceDir] of ORT_ASSETS) {
+    const src = path.join(sourceDir, filename);
     if (!fs.existsSync(src)) {
-      console.error(`build.js: missing onnxruntime-web asset: ${src}`);
+      console.error(`build.js: missing offline speech asset: ${src}`);
       process.exit(1);
     }
     fs.copyFileSync(src, path.join(destDir, filename));
   }
-  if (!fs.existsSync(SILERO_VAD_MODEL_SRC)) {
-    console.error(`build.js: missing Silero VAD ONNX model: ${SILERO_VAD_MODEL_SRC}`);
-    process.exit(1);
-  }
-  fs.copyFileSync(SILERO_VAD_MODEL_SRC, path.join(destDir, SILERO_VAD_MODEL_FILENAME));
 }
 
 function copyStaticAssets() {
@@ -146,11 +139,6 @@ function copyStaticAssets() {
     }
     const dest = path.join(distDir, rel);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    if (targetPlatform === "firefox" && rel === "side-panel.html") {
-      const html = fs.readFileSync(src, "utf8").replace(/^.*offline-asr\.css.*\r?\n/m, "");
-      fs.writeFileSync(dest, html, "utf8");
-      continue;
-    }
     fs.copyFileSync(src, dest);
   }
   for (const dir of copyDirs) {
@@ -750,40 +738,24 @@ function assertFirefoxBackgroundNoOffscreenApi() {
 
 function findFirefoxWasmViolations(relativeFiles) {
   const violations = [];
+  const prefix = "entry/ort/";
   for (const rawFile of relativeFiles || []) {
     const normalized = String(rawFile || "").replace(/\\/g, "/");
-    if (!normalized) continue;
-    if (
-      normalized.endsWith(".wasm") ||
-      normalized.endsWith(".onnx") ||
-      normalized === "entry/ort" ||
-      normalized.startsWith("entry/ort/")
-    ) {
+    if (normalized.startsWith(prefix) && ORT_ASSETS.has(normalized.slice(prefix.length))) continue;
+    if (/\.(wasm|onnx)$/i.test(normalized) || normalized.startsWith(prefix)) {
       violations.push(normalized);
     }
   }
   return violations;
 }
 
-function assertFirefoxNoWasmAssets() {
+function assertFirefoxWasmAssets(files) {
   if (targetPlatform !== "firefox") return;
-  const relativeFiles = [];
-  (function walk(dir) {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      const rel = path.relative(distDir, full).split(path.sep).join("/");
-      if (entry.isDirectory()) {
-        if (rel === "entry/ort") relativeFiles.push(rel);
-        walk(full);
-      } else {
-        relativeFiles.push(rel);
-      }
-    }
-  })(distDir);
+  const relativeFiles = files.map((file) => path.relative(distDir, file));
   const violations = findFirefoxWasmViolations(relativeFiles);
   if (violations.length > 0) {
     console.error(
-      "build.js: dist-firefox/ 不得包含 .wasm、.onnx 或 entry/ort/ 产物：\n" +
+      "build.js: dist-firefox/ 包含离线语音清单以外的 WASM、模型或 entry/ort/ 文件：\n" +
         violations.map((file) => `  - ${file}`).join("\n")
     );
     process.exit(1);
@@ -1073,6 +1045,7 @@ function printDistSummary() {
       else files.push(full);
     }
   })(distDir);
+  assertFirefoxWasmAssets(files);
   const total = files.reduce((sum, f) => sum + fs.statSync(f).size, 0);
   const runtimeFiles = files.filter((f) => !f.endsWith(".map"));
   const ortPrefix = `entry${path.sep}ort${path.sep}`;
@@ -1094,15 +1067,15 @@ function printDistSummary() {
   console.log(`runtime files (no .map): ${runtimeFiles.length}, runtime bytes: ${runtimeTotal} B (${(runtimeTotal / 1024).toFixed(1)} KB)`);
 
   if (coreRuntimeTotal > DIST_RUNTIME_MAX_BYTES) {
-    const msg = `build.js: dist 运行时体积超限！当前 ${coreRuntimeTotal} B > 预算上限 ${DIST_RUNTIME_MAX_BYTES} B`;
+    const msg = `build.js: ${distDirName} 运行时体积超限！当前 ${coreRuntimeTotal} B > 预算上限 ${DIST_RUNTIME_MAX_BYTES} B`;
     if (enforceSizeBudget) {
       console.error(msg);
       process.exit(1);
     }
     console.warn(`${msg}（仅提示；发版前 --check-budget 强校验）`);
   }
-  if (targetPlatform === "chromium" && ortTotal > ORT_WASM_MAX_BYTES) {
-    const msg = `build.js: dist/entry/ort 运行时体积超限！当前 ${ortTotal} B > 预算上限 ${ORT_WASM_MAX_BYTES} B`;
+  if (ortTotal > ORT_WASM_MAX_BYTES) {
+    const msg = `build.js: ${distDirName}/entry/ort 运行时体积超限！当前 ${ortTotal} B > 预算上限 ${ORT_WASM_MAX_BYTES} B`;
     if (enforceSizeBudget) {
       console.error(msg);
       process.exit(1);
@@ -1165,7 +1138,6 @@ async function main() {
   assertBackgroundStaticGraphSlim();
   assertSidePanelBundleSlim();
   assertFirefoxBackgroundNoOffscreenApi();
-  assertFirefoxNoWasmAssets();
   assertFirefoxSidebar();
   assertBackgroundNoDynamicImport(jsResult.metafile);
   assertLadderChunkSlim(offscreenResult.metafile);
@@ -1236,7 +1208,5 @@ module.exports = {
   findBackgroundDynamicImports,
   findFirefoxWasmViolations,
   findFirefoxSidePanelViolations,
-  ORT_WASM_ASSETS,
-  SILERO_VAD_MODEL_FILENAME,
   ORT_WASM_MAX_BYTES,
 };

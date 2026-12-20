@@ -54,7 +54,7 @@ import {
   mountOfflineAsrModelPanel,
   type OfflineAsrModelPanelController
 } from "./offline-asr-model-panel.js";
-import { isFirefoxRuntime, supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
+import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 import { mountOcrModelPanel } from "../ocr/model-panel.js";
 import {
   createProviderSettingsHost,
@@ -603,11 +603,7 @@ function enterVoiceSearchLiveSegment(segment: VoiceSearchLiveSegment): void {
     void ctx.liveRoomPermission.refresh();
   }
 
-  if (
-    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    segment === "asr" && capabilities.asrAvailable &&
-    supportsBuiltinOfflineAsr()
-  ) {
+  if (segment === "asr" && capabilities.asrAvailable) {
     if (capabilities.ocrAvailable) {
       ctx.ocrModel?.dispose();
       ctx.ocrModel = mountOcrModelPanel(elements.ocrModelHost);

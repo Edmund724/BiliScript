@@ -41,14 +41,13 @@ import { PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "@biliscript/c
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
 import { testAiProviderConnection } from "../ai/provider-test.js";
 import {
-  isBuiltinOfflineAsrProvider,
   normalizeAsrProvider,
   resolveActiveAsrProviderId
 } from "@biliscript/core/asr/asr-provider-normalize";
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { isFirefoxRuntime, supportsBuiltinOfflineAsr } from "../shared/runtime-capabilities.js";
+import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import type { AsrProviderListEntry, ProviderListEntry } from "../shared/messaging-protocol.js";
 import { normalizeProviderModels, resolveCatalogModel } from "@biliscript/core/shared/selected-provider";
@@ -393,12 +392,7 @@ function resolveAiPreset(presetId: string): AiProviderPreset {
 }
 
 function resolveAsrPreset(presetId: string): AsrProviderPreset {
-  const presets =
-    typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-      ? ASR_PROVIDER_PRESETS
-      : supportsBuiltinOfflineAsr()
-        ? ASR_PROVIDER_PRESETS
-        : ASR_PROVIDER_PRESETS.filter((p) => !isBuiltinOfflineAsrProvider(p));
+  const presets = ASR_PROVIDER_PRESETS;
   const preset =
     presets.find((p) => p.id === presetId) ??
     presets.find((p) => p.id === DEFAULT_ASR_PRESET_ID) ??
@@ -754,12 +748,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     initCustomSelect(aiProtocolSelect, "custom-select-wrapper");
   }
 
-  const asrPresetsForUi =
-    (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") || supportsBuiltinOfflineAsr()
-      ? ASR_PROVIDER_PRESETS
-      : ASR_PROVIDER_PRESETS.filter((p) => !isBuiltinOfflineAsrProvider(p));
   if (asrPresetSelect) {
-    asrPresetSelect.innerHTML = asrPresetsForUi.map(
+    asrPresetSelect.innerHTML = ASR_PROVIDER_PRESETS.map(
       (preset) => `<option value="${preset.id}">${formatAsrPresetOptionLabel(preset)}</option>`
     ).join("");
     setCustomSelectValue(asrPresetSelect, DEFAULT_ASR_PRESET_ID);
@@ -1454,7 +1444,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       fetchedAsrModelsKey = "";
       const presetId = String(preferredAsr.presetId || DEFAULT_ASR_PRESET_ID);
       if (asrPresetSelect) {
-        setCustomSelectValue(asrPresetSelect, asrPresetsForUi.some((p) => p.id === presetId) ? presetId : "custom");
+        setCustomSelectValue(asrPresetSelect, ASR_PROVIDER_PRESETS.some((p) => p.id === presetId) ? presetId : "custom");
       }
       if (asrBaseUrlInput) asrBaseUrlInput.value = String(preferredAsr.baseUrl || "");
       if (asrModelInput) asrModelInput.value = String(preferredAsr.model || resolveAsrPreset(presetId).model);

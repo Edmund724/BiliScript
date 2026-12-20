@@ -59,14 +59,14 @@
 无字幕语音转写优先推荐以下免 Key 或带免费额度的内置预设：
 
 - **阿里云百炼（默认推荐 · 国内直连）**：前往 [阿里云百炼 API-KEY 页](https://bailian.console.aliyun.com/?tab=model#/api-key) 创建**华北2（北京）地域**通用 API Key，享每月 10 小时免费额度（`paraformer-v2`）。请在百炼控制台主动开启默认关闭的 **「免费额度用完即停」** 开关，避免超额扣费。
-- **浏览器内置离线（SenseVoice · 免 Key，预设第 2 位，仅 Chrome / Edge）**：无需注册账号、无需 API Key，也不需要自建后端进程。首次转写前按需下载约 230 MB 的量化模型（`sensevoice-small-int8`，优先走 ModelScope 国内直连源，支持切换 HuggingFace 备用源）并缓存于浏览器本地；基于多线程 WASM CPU 推理并在空闲 3 分钟后自动释放内存；支持中/粤/英/日/韩与句级时间戳，永久离线免费。**仅限 Chromium 浏览器（Chrome / Edge）**，桌面端 Firefox 隐藏该预设，请继续使用云端平台或自建服务。
+- **浏览器内置离线（SenseVoice · 免 Key，预设第 2 位）**。首次使用时，点击下载约 230 MB 的量化模型（`sensevoice-small-int8`）。默认从 ModelScope 下载，也可切换到 Hugging Face。模型保存在本机，支持中、粤、英、日、韩及句级时间戳。Chrome / Edge 可使用多线程，桌面端 Firefox 使用单线程。模型空闲后自动释放内存，下载的文件会保留。
 - **Groq（推荐 · 需国外网络）**：前往 [Groq Console](https://console.groq.com/keys) 创建 `gsk_` API Key，需国外网络环境，享每日 8 小时免费额度 / 20 RPM，支持 `whisper-large-v3-turbo` 与 `whisper-large-v3`。
 - **腾讯云 ASR（国内直连）**：前往 [腾讯云 API 密钥管理](https://console.cloud.tencent.com/cam/capi) 创建子账号 `SecretId` / `SecretKey` 并开通语音识别服务（详见 [腾讯云 ASR 图文配置教程](./tencent-asr.md)），享每月 10 小时标准版免费通用引擎（`16k_zh` / `16k_zh-PY` / `16k_en`），可选填 `AppID` 额外开启每月 5 小时极速版免费额度，无需自备 COS。
 - **OpenRouter（需国外网络 · 免费模型）**：前往 [OpenRouter Keys](https://openrouter.ai/keys) 创建 `sk-or-v1-` API Key，需国外网络环境，内置 `fish-audio/transcribe-2-pro:free` 免费语音转写模型（受平台限流约束；OpenRouter 音频接口预检要求账户余额与 Key 额度至少 $0.50，免费模型本身不扣费）。
 
 **选型建议**：
 - **追求速度与低本地占用**：优先选云端免费平台——国内网络首选 **阿里云百炼** 或 **腾讯云 ASR**（均每月 10h 免费），具备国外网络环境且高频转写长视频首选 **Groq**（每日 8h 免费）。
-- **不想注册 Key / 注重音频纯本地不出网 / 离线使用（Chrome / Edge）**：首选第 2 位预设 **浏览器内置离线（SenseVoice · 免 Key）**；若本机已有 GPU 且需要更大参数量模型（如 `whisper-large-v3`），再考虑自建「本地 Whisper 服务」。
+- **不想注册 Key / 注重音频纯本地不出网 / 离线使用（Chrome / Edge / 桌面端 Firefox）**：首选第 2 位预设 **浏览器内置离线（SenseVoice · 免 Key）**；若本机已有 GPU 且需要更大参数量模型（如 `whisper-large-v3`），再考虑自建「本地 Whisper 服务」。
 
 浏览器扩展和 Android 均可在语音识别平台中选择 **必剪（免 Key · 实验性）**。音频会上传至必剪云端，无需提供 API Key 或 B 站登录凭据。浏览器首次使用时请授权必剪接口和音频上传域名。长音频按 5 分钟分段串行转写，连续使用可能触发风控。遇到 412 会停止转写，请稍后重试或手动切换平台。
 
@@ -76,7 +76,7 @@
 | :--- | :--- | :--- | :--- |
 | **阿里云百炼** `paraformer-v2` | `verified` | 每月 10h 免费 | **默认推荐**，国内直连，带句级时间戳（3 并发）；需北京地域 Key 并建议开启「用完即停」 |
 | **必剪** | `experimental` | 免 Key | 云端识别，提供句级时间戳，连续使用可能触发风控 |
-| **浏览器内置离线** `sensevoice-small-int8` | `verified` | 永久离线免费（免 Key） | **仅 Chrome / Edge**；首次按需下载约 230 MB，多线程 WASM CPU 推理，空闲 3 分钟释放内存，支持中/粤/英/日/韩与句级时间戳 |
+| **浏览器内置离线** `sensevoice-small-int8` | `verified` | 永久离线免费（免 Key） | 首次按需下载约 230 MB，在本机使用 WASM 推理，支持中/粤/英/日/韩与句级时间戳 |
 | **Groq** `whisper-large-v3-turbo` / `whisper-large-v3` | `verified` | 每日 8h 免费 | **推荐（需国外网络）**，带句级时间戳，20 RPM |
 | **腾讯云 ASR** `16k_zh` / `16k_zh-PY` / `16k_en` | `verified` | 每月 10h 免费（可选填 AppID + 极速版 5h） | 国内直连，带句级时间戳，`SecretId` + `SecretKey` 鉴权，无需自备 COS |
 | **OpenRouter** `fish-audio/transcribe-2-pro:free` | `compatible` | 免费模型（需 ≥ $0.50 余额预检，不扣费） | 需国外网络，受平台限流约束；账户余额与 Key 额度均需 ≥ $0.50 |
@@ -136,7 +136,7 @@
 
 支持 **Chrome / Edge 120 及以上** 与 **桌面端 Firefox 153 及以上**（不支持移动端 Firefox）。
 
-Firefox 版支持文摘阅读、双轨翻译、概览、AI 对话、批量总结、语音朗读、金句导出、本地 Agent 桥接、云端或自建语音转写、置顶阅读窗口和视频画中画双语字幕。B 站普通投稿可导入和校对本地 SRT。画面字幕识别、浏览器内置离线语音识别和实时音画伴看仅在 Chromium 提供。
+Firefox 版支持文摘阅读、双轨翻译、概览、AI 对话、批量总结、语音朗读、金句导出、本地 Agent 桥接、内置离线、云端或自建语音转写、置顶阅读窗口和视频画中画双语字幕。B 站普通投稿可导入和校对本地 SRT。画面字幕识别和实时音画伴看仅在 Chromium 提供。
 
 Firefox 开启「浏览器侧边栏模式」后，点击工具栏中的 BiliScript 图标或按 `Alt+R` 打开侧栏。侧栏收起时，网页上的「文摘」会打开页内浮层。侧栏已打开时，网页按钮会复用当前侧栏。
 

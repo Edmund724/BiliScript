@@ -279,6 +279,5 @@ describe("常驻内容包与后台静态隔离守卫及发版预算接线", () =
     expect(buildJsText).toContain("shouldEnforceSizeBudget");
     expect(buildReleaseText).toContain('"--check-budget"');
     expect(buildReleaseText).toContain("assert_zip_budget");
-    expect(buildReleaseText).toContain("assert_chromium_core_zip_budget");
   });
 });

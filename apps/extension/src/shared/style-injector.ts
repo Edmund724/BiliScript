@@ -562,9 +562,6 @@ export async function ensureScreenshotOverlayStyles(): Promise<void> {
 const OFFLINE_ASR_STYLE_PATH = "entry/styles/offline-asr.css";
 
 export function ensureOfflineAsrStyles(): void {
-  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-    return;
-  }
   ensureMirrorRuntime();
   void mountStyles([OFFLINE_ASR_STYLE_PATH]);
 }

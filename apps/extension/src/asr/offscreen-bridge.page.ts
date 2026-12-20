@@ -89,9 +89,6 @@ function parseAsrProbeResultMessage(raw: unknown): AsrProbeResultMessage | null 
     return null;
   }
   if (raw.ok) {
-    if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-      return { type: ASR_MSG_PROBE_RESULT, ok: true };
-    }
     const backend = raw.backend === "wasm" ? raw.backend : undefined;
     return {
       type: ASR_MSG_PROBE_RESULT,
@@ -334,15 +331,11 @@ function waitProbeResult(
       if (!msg) return;
       settled = true;
       if (msg.ok) {
-        if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
-          resolve({ ok: true });
-        } else {
-          resolve({
-            ok: true,
-            ...(msg.message !== undefined ? { message: msg.message } : {}),
-            ...(msg.backend !== undefined ? { backend: msg.backend } : {})
-          });
-        }
+        resolve({
+          ok: true,
+          ...(msg.message !== undefined ? { message: msg.message } : {}),
+          ...(msg.backend !== undefined ? { backend: msg.backend } : {})
+        });
       } else {
         resolve({ ok: false, error: msg.error || "转写请求失败" });
       }

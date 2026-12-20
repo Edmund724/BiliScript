@@ -1057,6 +1057,9 @@ export type OffloadTaskResponse =
 
 export type OffscreenCloseReason = "asr-idle" | "media-idle" | "light-idle" | "no-bilibili-tabs";
 
+export type OffscreenAsrActiveMessage = { type: "offscreen-asr-active" };
+export type OffscreenAsrActiveResponse = { ok: true } | { ok: false; error?: string };
+
 export type OffscreenRequestCloseMessage = {
   type: "offscreen-request-close";
   reason?: OffscreenCloseReason;
@@ -1322,6 +1325,7 @@ export type BackgroundMessage =
   | SegmentCacheMessage
   | SubtitleCacheMessage
   | OffloadTaskMessage
+  | OffscreenAsrActiveMessage
   | OffscreenRequestCloseMessage
   | GetDebugLogGateMessage
   | OpenOnboardingMessage
@@ -1945,6 +1949,10 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
       message.taskType === "asr-decode-prepare"
       || (message.taskType === "asr-decode-cleanup" && isOptFinite(message.ruleId))
   }),
+  "offscreen-asr-active": registerBackgroundMessage<
+    OffscreenAsrActiveMessage,
+    OffscreenAsrActiveResponse
+  >({ reply: "sync", sender: "offscreen" }),
   "offscreen-request-close": registerBackgroundMessage<
     OffscreenRequestCloseMessage,
     OffscreenRequestCloseResponse

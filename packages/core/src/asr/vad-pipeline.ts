@@ -343,9 +343,7 @@ class AsrAudioStream {
   constructor(segments: Iterable<unknown> | AsyncIterable<unknown>, options: StreamAsrAudioChunksOptions) {
     this.iterator = toAsyncIterator(segments);
     this.options = options;
-    this.skipWavEncode =
-      !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-      Boolean(options.skipWavEncode);
+    this.skipWavEncode = Boolean(options.skipWavEncode);
   }
 
   async pull(): Promise<boolean> {
