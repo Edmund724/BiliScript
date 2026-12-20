@@ -1,4 +1,5 @@
 import { state } from "../state/page-state.js";
+import { renderNativeDiagram } from "./native-diagram.js";
 import {
   widgetHost,
   type VideoPlayerController,
@@ -27,6 +28,7 @@ import {
 } from "./markdown-block-constants.js";
 import {
   buildAnkiExport,
+  nativeWidgetKindForFence,
   parseNativeWidgetBlock,
   type NativeCardsData,
   type NativeClipsData,
@@ -1098,7 +1100,7 @@ function renderFallbackWidget(block: Element, lines: readonly string[]): void {
 
 function readKind(block: Element): NativeWidgetKind | null {
   const kind = block.getAttribute(NATIVE_WIDGET_KIND_ATTR);
-  return kind === "clips" || kind === "quiz" || kind === "cards" ? kind : null;
+  return nativeWidgetKindForFence(`biliscript-${kind}`) ?? null;
 }
 
 function readSource(block: Element): string {
@@ -1152,8 +1154,10 @@ function hydrateSingleBlock(block: Element): void {
       renderClipsWidget(block, parsed.data);
     } else if (parsed.kind === "quiz") {
       renderQuizWidget(block, parsed.data);
-    } else {
+    } else if (parsed.kind === "cards") {
       renderCardsWidget(block, parsed.data);
+    } else {
+      renderNativeDiagram(block, parsed.data, seekAndPlayVideo);
     }
     block.setAttribute(NATIVE_WIDGET_BLOCK_ATTR, "done");
   } catch {
