@@ -45,6 +45,8 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +57,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +83,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -86,7 +91,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -215,6 +222,8 @@ private fun ThinkingOptions(thinking: ThinkingView, onSelect: (ThinkingEntry) ->
 
 @Composable
 internal fun ChatComposerBar(
+    voice: ChatDictation?,
+    editor: MutableState<TextFieldValue>,
     attachmentLoader: TextAttachmentLoader?,
     draft: ChatComposerDraft,
     onDraftChange: (ChatComposerDraft) -> Unit,
@@ -236,7 +245,19 @@ internal fun ChatComposerBar(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val field = editor.value.takeIf { it.text == draft.text }
+        ?: TextFieldValue(draft.text, TextRange(draft.text.length))
+    SideEffect { editor.value = field }
+    var restoreKeyboard by remember { mutableStateOf(false) }
+    LaunchedEffect(restoreKeyboard) {
+        if (restoreKeyboard) {
+            restoreKeyboard = false
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
     var autoFocusConsumed by remember { mutableStateOf(false) }
 
     LaunchedEffect(autoFocus) {
@@ -405,9 +426,14 @@ internal fun ChatComposerBar(
                 }
 
                 val placeholderText = if (isVideoContext) "问问这个视频" else "输入问题"
-                BasicTextField(
-                    value = draft.text,
-                    onValueChange = { next -> onDraftChange(draft.copy(text = next)) },
+                if (voice != null && voice.active) {
+                    DictationControls(voice)
+                } else BasicTextField(
+                    value = field,
+                    onValueChange = { next ->
+                        editor.value = next
+                        if (next.text != draft.text) onDraftChange(draft.copy(text = next.text))
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 32.dp)
@@ -447,7 +473,6 @@ internal fun ChatComposerBar(
                     }
                 )
 
-                // Bottom toolbar row inside the composer card: [+]  ...  [Model Level v] [↑]
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -696,7 +721,30 @@ internal fun ChatComposerBar(
                         }
                     }
 
-                    // Right circular Send / Stop button matching web .chat-send-btn
+                    if (voice != null && (!voice.active || voice.state is DictationState.Ready)) {
+                        val ready = voice.state is DictationState.Ready
+                        BiliTouchIconButton(
+                            contentDescription = if (ready) "切换到键盘" else "语音输入",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.testTag("chat_dictation_toggle"),
+                            onClick = {
+                                if (ready) {
+                                    voice.cancel()
+                                    restoreKeyboard = true
+                                } else {
+                                    focusManager.clearFocus()
+                                    keyboard?.hide()
+                                    voice.enter(field)
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (ready) Icons.Outlined.Keyboard else Icons.Outlined.Mic,
+                                contentDescription = null,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
                     if (busy && activeTaskRequestId != null) {
                         IconControl(
                             label = "停止生成",

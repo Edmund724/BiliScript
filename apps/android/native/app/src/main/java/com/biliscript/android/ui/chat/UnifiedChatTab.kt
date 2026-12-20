@@ -352,7 +352,13 @@ internal fun UnifiedChatTab(
                     }
 
                     val modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.currentDraft, uiState.settings)
+                    val conversationId = uiState.activeConversationId
                     ChatPanel(
+                        dictationTarget = DictationTarget(store.host, conversationId) {
+                            controller.state.value.takeIf {
+                                controller.videoWorkspace.value == null && it.activeConversationId == conversationId
+                            }?.currentDraft
+                        },
                         input = ChatPanelInput(
                             attachmentLoader = rememberTextAttachmentLoader(store, uiState.settings.options.textAttachments),
                             messages = uiState.messages,

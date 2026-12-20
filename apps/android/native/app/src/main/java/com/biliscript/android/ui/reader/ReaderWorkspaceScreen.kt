@@ -106,6 +106,7 @@ import com.biliscript.android.ui.chat.UnifiedChatTopBar
 import com.biliscript.android.ui.chat.ChatHistorySubpage
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
+import com.biliscript.android.ui.chat.DictationTarget
 import com.biliscript.android.ui.chat.rememberChatModelPicker
 import com.biliscript.android.ui.navigation.LocalBottomOverlayPadding
 import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
@@ -438,7 +439,14 @@ internal fun ReaderWorkspaceScreen(
             )
         },
         chatContent = {
+            val conversationId = uiState.session.conversationId
+            val clipKey = uiState.session.clipKey
             ChatPanel(
+                dictationTarget = DictationTarget(store.host, conversationId) {
+                    activeController.state.value.takeIf {
+                        it.session.clipKey == clipKey && it.session.conversationId == conversationId
+                    }?.currentChatDraft
+                },
                 modifier = Modifier.padding(bottom = LocalBottomOverlayPadding.current),
                 input = ChatPanelInput(
                     attachmentLoader = rememberTextAttachmentLoader(store, settings.options.textAttachments),
