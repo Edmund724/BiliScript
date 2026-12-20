@@ -3556,21 +3556,13 @@
   }
 
   .biliscript-reading-ov-quote-text::before {
-    content: "「";
+    content: "“";
     color: var(--biliscript-reader-faint);
   }
 
   .biliscript-reading-ov-quote-text::after {
-    content: "」";
-    color: var(--biliscript-reader-faint);
-  }
-
-  .biliscript-reading-ov-quote.is-verbatim .biliscript-reading-ov-quote-text::before {
-    content: "“";
-  }
-
-  .biliscript-reading-ov-quote.is-verbatim .biliscript-reading-ov-quote-text::after {
     content: "”";
+    color: var(--biliscript-reader-faint);
   }
 
   .biliscript-reading-ov-quote-foot {

@@ -230,7 +230,7 @@ function quoteHtml(item: AnalysisQuote, withHours: boolean): string {
   const from = Number(item.from) || 0;
   const content = escapeHtml(item.content.trim());
   return `
-    <div class="biliscript-reading-ov-quote${item.verbatim ? " is-verbatim" : ""}" data-seconds="${from}">
+    <div class="biliscript-reading-ov-quote" data-seconds="${from}">
       <span class="biliscript-reading-ov-quote-text">${content}</span>
       <div class="biliscript-reading-ov-quote-foot">
         <button type="button" class="biliscript-reading-ov-quote-seek">${timeHtml(from, withHours)}</button>

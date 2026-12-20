@@ -111,7 +111,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
         };
       })()`);
       const ok = metric.gutter === (width <= 340 ? 12 : 16) && metric.detail === 4 && metric.item === 16 &&
-        metric.marks.join("") === "“”「」" &&
+        metric.marks.length === 2 && metric.marks.every(pair => pair === "“”") &&
         metric.fullWidth && metric.paragraph === 8 && metric.quoteFits && metric.timelineFits &&
         metric.section === 24 && metric.collapsedGap === 0 && metric.overflow === 0;
       checks.push({ width, scale, ok, ...metric });
