@@ -1,7 +1,8 @@
 import type { OnnxRuntimeManager } from "../asr/onnx-runtime-manager.js";
 import type { OcrTarget } from "./protocol.js";
 import { assemble, joinWindow, SAMPLE_SECONDS, type OcrLine } from "./engine-lines.js";
-import { createRecognizer, IMAGE_HEIGHT, IMAGE_WIDTH, type Box, type OcrModel, type Reading, type Recognizer } from "./engine-recognizer.js";
+import { createRecognizer, IMAGE_HEIGHT, IMAGE_WIDTH, type Box, type OcrModel, type Reading } from "./engine-recognizer.js";
+import { createFirefoxWorkers } from "./firefox-workers.js";
 import {
   canInherit, locate, manualRegion, matchesRegion, probe, readRegion, type Region, type RegionChange
 } from "./engine-region.js";
@@ -17,6 +18,10 @@ interface ScanOptions {
   progress: (seconds: number) => void;
   target: OcrTarget;
 }
+
+export type FrameReader = (
+  frame: VideoFrame, area: Region | null, change: boolean, receive: (lines: Reading[]) => void
+) => Promise<void>;
 
 function limitedRangeLuma709(red: number, green: number, blue: number) {
   return 16 + ((47 * red + 157 * green + 16 * blue + 128) >> 8);
@@ -96,7 +101,7 @@ async function readAll(options: ScanOptions, times: number[], visit: Parameters<
   if (index !== times.length) throw new Error("OCR 视频采样不完整，请重新识别");
 }
 
-function trackRegion(reader: Recognizer, area: Region, from: number, to: number) {
+function trackRegion(reader: FrameReader, area: Region, from: number, to: number) {
   const ticks: (Reading[] | null)[] = [];
   let anchor: Uint8Array | undefined;
   let last = from;
@@ -116,13 +121,14 @@ function trackRegion(reader: Recognizer, area: Region, from: number, to: number)
     }
     anchor = mask;
     last = time;
-    ticks.push(await readRegion(reader, frame, area, change));
+    const index = ticks.push(null) - 1;
+    await reader(frame, area, change, lines => { ticks[index] = lines; });
   }
   return { visit, finish: () => assemble(ticks, area, from, to) };
 }
 
 async function scanWindow(
-  options: ScanOptions, reader: Recognizer, from: number, to: number, area: Region | RegionChange, probes: number[]
+  options: ScanOptions, reader: FrameReader, from: number, to: number, area: Region | RegionChange, probes: number[]
 ) {
   const times = Array.from({ length: Math.ceil((to - from) / SAMPLE_SECONDS) }, (_, i) => from + i * SAMPLE_SECONDS);
   const first = area.kind === "change"
@@ -148,7 +154,7 @@ interface WindowResult {
 }
 
 async function inspectWindow(
-  options: ScanOptions, reader: Recognizer, from: number, to: number, previous: Region | undefined
+  options: ScanOptions, reader: FrameReader, from: number, to: number, previous: Region | undefined
 ): Promise<WindowResult | null> {
   const times = Array.from({ length: 12 }, (_, i) => {
     const offset = (i + 0.5) * (to - from) / 12;
@@ -156,9 +162,8 @@ async function inspectWindow(
   });
   if (from > 0 || options.target !== "choose") {
     const readings = new Map<number, Reading[]>();
-    const collect = (points: number[]) => readAll(options, points, async (frame, time) => {
-      readings.set(time, await probe(reader, frame));
-    });
+    const collect = (points: number[]) => readAll(options, points, (frame, time) =>
+      reader(frame, null, false, lines => readings.set(time, lines)));
     const samplesAt = (points: number[]) => points.map(t => readings.get(t) ?? []);
     if (previous && to - from >= 3) {
       const check = times.filter((_, i) => Math.min(i, times.length - 1 - i) % 2 === 0);
@@ -191,7 +196,7 @@ async function inspectWindow(
 }
 
 async function scanSelection(
-  options: ScanOptions, reader: Recognizer, from: number, to: number, times: number[]
+  options: ScanOptions, reader: FrameReader, from: number, to: number, times: number[]
 ): Promise<WindowResult> {
   let emptySelection = false;
   for (;;) {
@@ -209,7 +214,30 @@ export async function scanOcr(options: ScanOptions): Promise<OcrLine[] | null> {
   const { duration, signal } = options;
   signal.throwIfAborted();
   if (!Number.isFinite(duration) || duration <= 0) throw new Error("视频时长无效，请刷新页面后重新识别");
-  const reader = createRecognizer(options.runtime, options.model, signal);
+  let local: ReturnType<typeof createRecognizer> | undefined;
+  const serial: FrameReader = async (frame, area, change, receive) => {
+    local ??= createRecognizer(options.runtime, options.model, signal);
+    receive(area ? await readRegion(local, frame, area, change) : await probe(local, frame));
+  };
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    const pool = createFirefoxWorkers(options.model, signal, serial);
+    try {
+      return await scan({
+        ...options,
+        async read(times, visit) {
+          await options.read(times, visit);
+          await pool.flush();
+        }
+      }, pool.submit);
+    } finally {
+      pool.dispose();
+    }
+  }
+  return scan(options, serial);
+}
+
+async function scan(options: ScanOptions, reader: FrameReader): Promise<OcrLine[] | null> {
+  const { duration, signal } = options;
   if (typeof options.target === "object") {
     const { from, to } = options.target;
     if (from >= duration || to > duration + SAMPLE_SECONDS) throw new Error("视频时间轴已改变，请重新识别画面字幕");
@@ -229,8 +257,9 @@ export async function scanOcr(options: ScanOptions): Promise<OcrLine[] | null> {
     if (from === 0 && lines === null && duration >= 60) {
       const times = Array.from({ length: 12 }, (_, i) => to + (duration - to) * (i + 0.5) / 12);
       const samples: Reading[][] = [];
-      await readAll(options, times, async frame => {
-        samples.push(await probe(reader, frame));
+      await readAll(options, times, frame => {
+        const index = samples.push([]) - 1;
+        return reader(frame, null, false, lines => { samples[index] = lines; });
       });
       if (locate(samples) === "miss") return null;
     }
