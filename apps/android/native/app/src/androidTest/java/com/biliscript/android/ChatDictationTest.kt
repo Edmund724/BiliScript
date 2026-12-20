@@ -35,7 +35,6 @@ import java.security.KeyStore
 import java.util.UUID
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -172,8 +171,9 @@ class ChatDictationTest {
         server.pauseHost = "api.groq.com"
         open()
         dictate()
-        val call = runBlocking { withTimeout(15_000) { server.paused.await() } }
-        compose.onNodeWithText("正在转写").assertExists()
+        waitForText("正在转写")
+        compose.waitUntil(15_000) { server.paused.isCompleted }
+        val call = runBlocking { server.paused.await() }
         compose.runOnIdle { conversation = "next" }
         waitForTag("reader_chat_input")
         compose.waitUntil(15_000) { call.isCanceled() }

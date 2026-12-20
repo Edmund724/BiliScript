@@ -80,6 +80,8 @@ async function createHarnessDist() {
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   manifest.host_permissions = [...new Set([
     ...(manifest.host_permissions || []),
+    dictationService + "/*",
+    "https://live.bilibili.com/*",
     "https://api.mosi.cn/*",
     "wss://api.mosi.cn/*",
     "https://generativelanguage.googleapis.com/*",
@@ -143,6 +145,9 @@ function installWorkerFixtures(handle) {
         payload = playerResponse(request.searchParams.get("cid") === String(Number(VIDEO_CID) + 1) ? 2 : 1);
       } else if (url.includes(`walkthrough-fixture/${VIDEO_BVID}-zh.json`)) {
         payload = subtitleBody;
+      } else if (url === dictationService + "/v1/audio/transcriptions") {
+        dictationUploads++;
+        payload = { text: dictationUploads === 1 ? "" : "Compose" };
       } else if (url.includes("/chat/completions")) {
         const body = JSON.parse(params.request.postData || "{}");
         const prompt = JSON.stringify(body.messages || []);
@@ -377,6 +382,34 @@ async function evaluateInContentScript(page, expression) {
   }, { timeoutMs: 45000 });
 }
 
+async function openReader(page, url) {
+  await evaluateInContentScript(page, `(() => {
+    if (!globalThis.__BILISCRIPT_CONTENT_SCRIPT_LOADED__) return null;
+    history.pushState({}, "", ${JSON.stringify(`${url}&biliscript_reader=1`)});
+    return { __biliscriptContentScriptLoaded: true };
+  })()`);
+  await waitFor("对话输入框就绪", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-view")?.classList.contains("open") && Boolean(document.getElementById("biliscript-reading-chat-input"))`), { timeoutMs: 45000 });
+  await clickCenter(page, "#biliscript-reading-tab-chat");
+}
+
+async function liveHistory(page) {
+  const result = await evaluateInContentScript(page, `(async () => {
+    if (!globalThis.__BILISCRIPT_CONTENT_SCRIPT_LOADED__) return null;
+    const response = await chrome.runtime.sendMessage({ type: "subtitle-cache", op: "list-conversations" });
+    return {
+      __biliscriptContentScriptLoaded: true,
+      entries: response.conversations.filter(entry => entry.kind === "live-text-tool")
+    };
+  })()`);
+  return result.entries;
+}
+
+async function waitForLiveRecord(page, description, callId) {
+  return waitFor(description, async () => (await liveHistory(page)).some(entry =>
+    entry.records.some(record => record.callId === callId && record.status === "completed")
+  ), { timeoutMs: 45000 });
+}
+
 async function installMediaTracking(page) {
   const expression = `(() => {
     const loaded = Boolean(globalThis.__BILISCRIPT_CONTENT_SCRIPT_LOADED__);
@@ -442,6 +475,81 @@ async function fillField(page, selector, text) {
 async function pressKey(page, key, code, vk) {
   await page.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, code, key, ...(key === "Enter" ? { text: "\r" } : {}) });
   await page.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, code, key });
+}
+
+let dictationUploads = 0;
+const dictationService = "https://voice.test.invalid";
+
+async function verifyDictation(page, worker) {
+  const { cdp } = page;
+  const input = "#biliscript-reading-chat-input";
+  const mic = ".chat-dictate";
+  const field = 'document.querySelector("#biliscript-reading-chat-input")';
+  const ready = () => cdp.evaluate(`!document.querySelector("[data-dictating]") && !${field}.readOnly`);
+  await clickCenter(page, mic);
+  await waitFor("未配置时提示免密钥必剪服务", () => cdp.evaluate(`document.querySelector(".confirm-dialog")?.innerText.includes("必剪")`));
+  await clickCenter(page, ".confirm-dialog-cancel");
+  await waitFor("拒绝后恢复编辑", ready);
+  check("D0-keyless-offer-without-recording", (await readMediaTracking(page)).getUserMediaCalls === 0 && dictationUploads === 0);
+  await worker.evaluate(`(async () => {
+    await chrome.storage.local.set({ asrProviderKeys: { dictation: "fixture" } });
+    await chrome.storage.sync.set({
+      activeAsrProviderId: "dictation",
+      asrProviders: [{
+        id: "dictation", name: "测试听写", type: "openai-transcriptions", presetId: "custom",
+        baseUrl: "${dictationService}/v1", model: "speech", enabled: true
+      }]
+    });
+  })()`);
+  await fillField(page, input, "解释 这里 的问题");
+  await cdp.evaluate(`(async () => {
+    const canvas = document.createElement("canvas");
+    const video = document.querySelector("video");
+    video.srcObject = canvas.captureStream();
+    canvas.getContext("2d").fillRect(0, 0, canvas.width, canvas.height);
+    await video.play();
+  })()`);
+  await cdp.evaluate(`${field}.setSelectionRange(3, 5)`);
+  await clickCenter(page, mic);
+  await waitFor("提示录音去向", () => cdp.evaluate(`document.querySelector(".confirm-dialog-confirm") && document.body.innerText.includes("voice.test.invalid")`));
+  const beforeConsent = await readMediaTracking(page);
+  check("D1-no-microphone-before-consent", beforeConsent.getUserMediaCalls === 0 && dictationUploads === 0);
+  await clickCenter(page, ".confirm-dialog-confirm");
+  const recording = () => cdp.evaluate(`Boolean(document.querySelector('[data-dictating="recording"] .chat-dictation-wave path[d]'))`);
+  await waitFor("录音波形", recording);
+  check("D2a-recording-pauses-video", await cdp.evaluate(`document.querySelector("video").paused`));
+  await pressKey(page, "Escape", "Escape", 27);
+  await waitFor("取消录音后恢复草稿", ready);
+  await waitFor("取消录音后恢复播放", () => cdp.evaluate(`!document.querySelector("video").paused`));
+  const cancelled = await readMediaTracking(page);
+  check("D2-cancel-keeps-draft-no-upload", cancelled.media.length === 1 && cancelled.media[0].stopped &&
+    dictationUploads === 0 && await cdp.evaluate(`${field}.value === "解释 这里 的问题"`));
+  await cdp.evaluate(`${field}.setSelectionRange(3, 5)`);
+  await clickCenter(page, mic);
+  await waitFor("再次录音无需授权", recording);
+  await cdp.evaluate(`(async () => {
+    const video = document.querySelector("video");
+    await video.play();
+    video.pause();
+  })()`);
+  await waitFor("录音计时开始", () => cdp.evaluate(`/00:0[1-9]/.test(document.querySelector(".chat-dictation-time")?.textContent)`));
+  await screenshot(cdp, path.join(OUT_DIR, "dictation-recording.png"));
+  await clickCenter(page, ".chat-dictation-confirm");
+  await waitFor("空结果允许重试", () => cdp.evaluate(`Boolean(document.querySelector('[data-dictating="failed"]'))`));
+  check("D3-empty-transcript-keeps-draft", dictationUploads === 1 && await cdp.evaluate(`${field}.value === "解释 这里 的问题"`));
+  await clickCenter(page, ".chat-dictation-confirm");
+  await waitFor("重试成功后恢复编辑", ready);
+  const finished = await readMediaTracking(page);
+  const draft = await cdp.evaluate(`${field}.value`);
+  check("D4-retry-replaces-only-selection", draft === "解释 Compose 的问题" && dictationUploads === 2 &&
+    finished.getUserMediaCalls === 2 && finished.media.every(item => item.stopped), { draft, dictationUploads });
+  await screenshot(cdp, path.join(OUT_DIR, "dictation-draft.png"));
+  check("D5-manual-pause-preserved", await cdp.evaluate(`document.querySelector("video").paused`));
+  await cdp.evaluate(`(() => {
+    const video = document.querySelector("video");
+    video.srcObject.getTracks().forEach(track => track.stop());
+    video.srcObject = null;
+  })()`);
 }
 
 async function waitConnected(page) {
@@ -548,12 +656,7 @@ try {
   }, { timeoutMs: 45000 });
   results.initialMediaTracking = await installMediaTracking(page);
   await page.cdp.evaluate("document.querySelector('video')?.pause()");
-  await evaluateInContentScript(page, `(() => {
-    history.pushState({}, "", ${JSON.stringify(`${VIDEO_URL}&biliscript_reader=1`)});
-    return { __biliscriptContentScriptLoaded: true, href: location.href };
-  })()`);
-  await waitFor("对话输入框就绪", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-view")?.classList.contains("open") && Boolean(document.getElementById("biliscript-reading-chat-input"))`), { timeoutMs: 45000 });
-  await clickCenter(page, "#biliscript-reading-tab-chat");
+  await openReader(page, VIDEO_URL);
   const composerIdle = await waitFor("空草稿显示语音输入", () => page.cdp.evaluate(`(() => {
     const button = document.querySelector(".chat-dictate");
     const send = document.getElementById("biliscript-reading-chat-send-btn");
@@ -567,6 +670,7 @@ try {
     };
   })()`), { timeoutMs: 45000 });
   await screenshot(page.cdp, path.join(OUT_DIR, "01-composer-idle-mic.png"));
+  await verifyDictation(page, worker);
   const socketsBeforeDraft = (await socketSummary(offscreen)).length;
   const composerDraftText = "伴看期间保留草稿";
   await fillField(page, "#biliscript-reading-chat-input", composerDraftText);
@@ -626,8 +730,12 @@ try {
   check("V2a-network-failure-and-retry", results.networkRetry.sockets.length >= 3 && results.networkRetry.sockets.at(-1)?.closed === false, results.networkRetry);
 
   await clickCenter(page, ".live-overlay-close-btn");
-  await worker.evaluate("chrome.storage.local.set({ liveProviderKeys: {} })");
+  await offscreen.evaluate("globalThis.__fixtureLive.failNext = true");
   await clickCenter(page, "#biliscript-player-live-quick-action");
+  await waitFor("重试前显示网络失败卡", () => page.cdp.evaluate(`document.querySelector(".live-overlay-failure-card")?.dataset.failureKind === "network" && !document.querySelector(".live-overlay-failure-card")?.hidden`));
+  await worker.evaluate("chrome.storage.local.set({ liveProviderKeys: {} })");
+  await waitFor("清除密钥后隐藏播放器入口", () => page.cdp.evaluate(`!document.getElementById("biliscript-player-live-quick-action")`));
+  await clickCenter(page, ".live-overlay-retry-btn");
   await waitFor("缺 Key 失败卡", () => page.cdp.evaluate(`document.querySelector(".live-overlay-failure-card")?.dataset.failureKind === "key-missing" && !document.querySelector(".live-overlay-failure-card")?.hidden`));
   await screenshot(page.cdp, path.join(OUT_DIR, "03-key-missing.png"));
   await clickCenter(page, ".live-overlay-settings-btn");
@@ -825,9 +933,7 @@ try {
   await screenshot(page.cdp, path.join(OUT_DIR, "08-part-two-connected.png"));
 
   await clickCenter(page, ".live-overlay-min-btn");
-  await clickCenter(page, "#biliscript-player-ai-quick-action");
-  await waitFor("打开文本对话", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-view")?.classList.contains("open") && document.getElementById("biliscript-reading-chat-input")`));
-  await clickCenter(page, "#biliscript-reading-tab-chat");
+  await openReader(page, VIDEO_URL_P2);
   await clickCenter(page, '[data-live-status-action="restore"]');
   await offscreen.evaluate(`globalThis.__fixtureLive.sockets.at(-1).emit({ type: "session.delegation.created", data: { delegation: { id: "closure-open-1" }, objective: "检索全片字幕并回答：核心论点是什么", context: [] } })`);
   await waitFor("面板内文本模型调用完成", () => page.cdp.evaluate(`(() => {
@@ -844,7 +950,7 @@ try {
     return view && !view.classList.contains("open") && !view.classList.contains("closing");
   })()`));
   await offscreen.evaluate(`globalThis.__fixtureLive.sockets.at(-1).emit({ type: "session.delegation.created", data: { delegation: { id: "closure-closed-1" }, objective: "检索分 P 字幕并回答：第二条论据是什么", context: [] } })`);
-  await waitFor("面板关闭后台调用完成", () => worker.evaluate(`chrome.storage.local.get("biliscript_ai_conversations_v1").then((value) => (value.biliscript_ai_conversations_v1 || []).some((entry) => entry.kind === "live-text-tool" && entry.records?.some((record) => record.callId === "closure-closed-1" && record.status === "completed")))`), { timeoutMs: 45000 });
+  await waitForLiveRecord(page, "面板关闭后台调用完成", "closure-closed-1");
   results.closedPanelDelegation = await page.cdp.evaluate(`(() => ({
     readerOpen: document.getElementById("biliscript-reading-view")?.classList.contains("open") === true,
     recordsHidden: document.querySelector(".chat-live-tool-records")?.hidden,
@@ -860,7 +966,7 @@ try {
   });
   await waitFor("文本调用前全屏", () => page.cdp.evaluate(`Boolean(document.fullscreenElement)`));
   await offscreen.evaluate(`globalThis.__fixtureLive.sockets.at(-1).emit({ type: "session.delegation.created", data: { delegation: { id: "closure-fullscreen-1" }, objective: "检索分 P 字幕并回答：第三条论据是什么", context: [] } })`);
-  await waitFor("全屏后台调用完成", () => worker.evaluate(`chrome.storage.local.get("biliscript_ai_conversations_v1").then((value) => (value.biliscript_ai_conversations_v1 || []).some((entry) => entry.kind === "live-text-tool" && entry.records?.some((record) => record.callId === "closure-fullscreen-1" && record.status === "completed")))`), { timeoutMs: 45000 });
+  await waitForLiveRecord(page, "全屏后台调用完成", "closure-fullscreen-1");
   results.fullscreenDelegation = await page.cdp.evaluate(`(() => ({
     fullscreen: Boolean(document.fullscreenElement),
     readerOpen: document.getElementById("biliscript-reading-view")?.classList.contains("open") === true
@@ -873,7 +979,7 @@ try {
   await clickCenter(page, "#biliscript-reading-settings-btn");
   await clickCenter(page, "#biliscript-reading-tab-chat");
 
-  results.persistedLiveHistory = await worker.evaluate(`chrome.storage.local.get("biliscript_ai_conversations_v1").then((value) => (value.biliscript_ai_conversations_v1 || []).filter((entry) => entry.kind === "live-text-tool"))`);
+  results.persistedLiveHistory = await liveHistory(page);
   const beforeReloadTimeOrigin = await page.cdp.evaluate("performance.timeOrigin");
   await page.cdp.send("Page.reload", { ignoreCache: true });
   await waitFor("刷新后新文档恢复对话", () => page.cdp.evaluate(`performance.timeOrigin !== ${beforeReloadTimeOrigin} && document.getElementById("biliscript-reading-view")?.classList.contains("open") && Boolean(document.getElementById("biliscript-reading-chat-input"))`), { timeoutMs: 45000 });
@@ -901,7 +1007,7 @@ try {
   check("V6-live-history-survives-refresh-separate-from-chat", results.refreshedLiveHistory.records === 3 && !results.refreshedLiveHistory.normalChatContainsTool && results.refreshedLiveHistory.livePressed === "false" && !results.refreshedLiveHistory.overlayVisible, results.refreshedLiveHistory);
   await screenshot(page.cdp, path.join(OUT_DIR, "11-refreshed-live-history.png"));
 
-  await worker.evaluate("chrome.storage.sync.set({ liveProviders: [] })");
+  const roomProviders = await worker.evaluate('chrome.storage.sync.get(["liveProviders", "activeLiveProviderId"])');
   await page.cdp.send("Browser.setPermission", {
     permission: { name: "microphone" },
     setting: "granted",
@@ -909,29 +1015,20 @@ try {
   });
   await page.cdp.send("Page.navigate", { url: "https://live.bilibili.com/1001" });
   await waitFor("直播间伴看按钮", () => page.cdp.evaluate(`Boolean(document.querySelector(".biliscript-live-room-toggle"))`), { timeoutMs: 45000 });
+  await worker.evaluate("chrome.storage.sync.set({ liveProviders: [] })");
+  await waitFor("清空伴看平台后隐藏直播间入口", () => page.cdp.evaluate(`!document.querySelector(".biliscript-live-room-toggle")`));
   results.liveRoomIsolation = await page.cdp.evaluate(`(() => ({
     readerExists: Boolean(document.getElementById("biliscript-reading-view")),
     chatInputExists: Boolean(document.getElementById("biliscript-reading-chat-input")),
+    dictationExists: Boolean(document.querySelector(".chat-dictate")),
     subtitleTabExists: Boolean(document.getElementById("biliscript-reading-tab-subtitle")),
     overviewTabExists: Boolean(document.getElementById("biliscript-reading-tab-overview"))
   }))()`);
-  await clickCenter(page, ".biliscript-live-room-toggle");
-  await waitFor("直播间未配置失败卡", () => page.cdp.evaluate(`document.querySelector(".live-overlay-failure-card")?.dataset.failureKind === "provider-unconfigured" && !document.querySelector(".live-overlay-failure-card")?.hidden`));
-  await clickCenter(page, ".live-overlay-settings-btn");
-  await waitFor("直播间未配置设置", () => page.cdp.evaluate(`document.getElementById("biliscript-live-room-settings")?.open === true`));
-  results.liveRoomUnconfigured = { isolation: results.liveRoomIsolation, settingsOpen: true };
-  check("R1-live-room-unconfigured-settings-and-isolation", Object.values(results.liveRoomIsolation).every((value) => value === false), results.liveRoomUnconfigured);
+  check("R1-live-room-unconfigured-hidden-and-isolated", Object.values(results.liveRoomIsolation).every((value) => value === false), results.liveRoomIsolation);
   await screenshot(page.cdp, path.join(OUT_DIR, "12-live-room-unconfigured.png"));
 
-  await worker.evaluate(`chrome.storage.sync.set({
-    liveProviders: [
-      { id: "moss-fixture", presetId: "moss-live", type: "moss-live", name: "MOSS fixture", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", enabled: true },
-      { id: "gemini-fixture", presetId: "gemini-live", type: "gemini-live", name: "Gemini fixture", baseUrl: "https://generativelanguage.googleapis.com", model: "gemini-3.8-live", enabled: true }
-    ],
-    activeLiveProviderId: "moss-fixture"
-  })`);
-  await waitFor("直播间平台列表恢复", () => page.cdp.evaluate(`document.querySelectorAll("#biliscript-live-room-settings .live-provider-row").length === 2`));
-  await clickCenter(page, ".biliscript-live-room-settings-close");
+  await worker.evaluate(`chrome.storage.sync.set(${JSON.stringify(roomProviders)})`);
+  await waitFor("直播间伴看入口恢复", () => page.cdp.evaluate(`Boolean(document.querySelector(".biliscript-live-room-toggle"))`));
   await clickCenter(page, ".biliscript-live-room-toggle");
   await waitConnected(page);
   await clickCenter(page, ".live-overlay-header-settings-btn");
