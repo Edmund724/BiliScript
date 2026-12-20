@@ -26,7 +26,8 @@ interface Group {
 }
 
 function normalize(text: string) {
-  return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return text.normalize("NFKC").toLowerCase().replace(/\s/gu, "").replaceAll("−", "-")
+    .replace(/(?<!\d)\.|\.(?!\d)|[^\p{L}\p{N}.%+-]/gu, "");
 }
 
 function matchesFragments(whole: string, parts: string[]) {
@@ -65,14 +66,41 @@ function editDistance(a: string, b: string) {
   return Number(row[b.length]);
 }
 
-function sameLine(group: Group, vote: Vote, index: number) {
-  const gap = index - group.end;
+function hasSignificantChange(a: string, b: string) {
+  const tokens = /[\p{N}.%+-]+|[a-z]+|[不没无未非否别勿莫]/gu;
+  if (a.match(tokens)?.join("|") !== b.match(tokens)?.join("|")) return true;
+  const numerals = /[零〇一二两三四五六七八九十百千万亿]+/gu;
+  const left = a.match(numerals);
+  const right = b.match(numerals);
+  return left !== null && right !== null && left.join("|") !== right.join("|");
+}
+
+function isLatinNoise(a: string, b: string) {
+  if (a.replaceAll("l", "i") === b.replaceAll("l", "i")) return true;
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  return long.length === short.length + 1 && long.startsWith(short) && /\p{Script=Han}[a-z]$/u.test(long);
+}
+
+function sameLine(group: Group, next: Group) {
+  const gap = next.start - group.end;
   if (gap > 2) return false;
+  const previous = chooseVote(group);
+  const vote = chooseVote(next);
+  if (previous.normalized === vote.normalized) return true;
   const a = group.last.key;
-  const b = vote.key;
+  const b = next.last.key;
+  const stable = group.last.stable && next.last.stable;
+  if (!stable && a !== b && (previous.normalized.startsWith(vote.normalized) ||
+      vote.normalized.startsWith(previous.normalized))) return true;
+  const confirmed = group.votes.length > 1 && next.votes.length > 1;
+  const clear = previous.stable && vote.stable && Math.min(previous.confidence, vote.confidence) >= CONFIDENCE;
+  if ((confirmed || clear) && hasSignificantChange(previous.normalized, vote.normalized)) {
+    const isolated = (group.votes.length === 1) !== (next.votes.length === 1);
+    return isolated && isLatinNoise(previous.normalized, vote.normalized);
+  }
   const edits = editDistance(a, b);
   if (edits <= 0.25 * Math.max(a.length, b.length)) return true;
-  if (group.last.stable && vote.stable) return false;
+  if (stable) return false;
   return a.startsWith(b) || b.startsWith(a) || (gap === 1 && Math.min(a.length, b.length) >= 6 && edits <= 2);
 }
 
@@ -117,9 +145,9 @@ function appendLine(lines: OcrLine[], line: OcrLine, whole: string) {
 }
 
 export function assemble(ticks: (Reading[] | null)[], area: Region, from: number, to: number): OcrLine[] {
-  const groups: Group[] = [];
+  const runs: Group[] = [];
   ticks.forEach((readings, i) => {
-    const group = groups.at(-1);
+    const group = runs.at(-1);
     if (readings === null) {
       if (group && group.end === i - 1) group.end = i;
       return;
@@ -136,14 +164,26 @@ export function assemble(ticks: (Reading[] | null)[], area: Region, from: number
         Math.abs(box.height - area.height) <= 0.3 * area.height &&
         Math.abs(box.x + box.width / 2 - area.center) < 0.7 * area.height)
     };
-    if (!group || !sameLine(group, vote, i)) {
-      groups.push({ start: i, end: i, votes: [vote], last: vote });
+    if (!group || i - group.end > 2 || group.last.normalized !== vote.normalized) {
+      runs.push({ start: i, end: i, votes: [vote], last: vote });
       return;
     }
     group.end = i;
     group.votes.push(vote);
     group.last = vote;
   });
+
+  const groups: Group[] = [];
+  for (const run of runs) {
+    const group = groups.at(-1);
+    if (!group || !sameLine(group, run)) {
+      groups.push(run);
+      continue;
+    }
+    group.end = run.end;
+    group.votes.push(...run.votes);
+    group.last = run.last;
+  }
 
   const boundary = (i: number) => i === 0 ? from : i >= ticks.length ? to : from + (i - 0.5) * SAMPLE_SECONDS;
   const lines: OcrLine[] = [];

@@ -62,6 +62,57 @@ describe("画面字幕定位与合句", () => {
     expect(assemble([first, line("上海北京"), first], region, 0, 0.375)).toHaveLength(3);
   });
 
+  it.each([
+    ["第1步", "第2步"],
+    ["今天涨了10%", "今天涨了20%"],
+    ["今天涨了1.5%", "今天涨了15%"],
+    ["现在是第二章", "现在是第三章"],
+    ["打开CPU", "打开GPU"],
+    ["现在可以打开", "现在不可以打开"],
+    ["这项功能已经启用", "这项功能还未启用"]
+  ])("保留连续确认的换句「%s」和「%s」", (first, next) => {
+    const ticks = [line(first), null, line(first), null, line(next), null, line(next), null];
+    expect(assemble(ticks, region, 0, 1)).toEqual([
+      { from: 0, to: 0.4375, content: first },
+      { from: 0.4375, to: 1, content: next }
+    ]);
+  });
+
+  it("保留只出现一帧的清晰数字和否定变化", () => {
+    const first = line("现在有10个");
+    const next = line("现在有20个");
+    const last = line("现在没有20个");
+    expect(assemble([first, first, next, last, last], region, 0, 0.625)).toEqual([
+      { from: 0, to: 0.1875, content: "现在有10个" },
+      { from: 0.1875, to: 0.3125, content: "现在有20个" },
+      { from: 0.3125, to: 0.625, content: "现在没有20个" }
+    ]);
+  });
+
+  it("全半角和大小写不触发换句，单帧低置信误读不截断原句", () => {
+    const first = line("打开ＣＰＵ１");
+    const ticks = [first, line("打开 cpu 1"), line("打开GPU2", 264, 0.7), null, first];
+    expect(assemble(ticks, region, 0, 0.625)).toEqual([{ from: 0, to: 0.625, content: "打开ＣＰＵ１" }]);
+  });
+
+  it("保留清晰的单字母选项切换", () => {
+    const first = line("请选择A");
+    expect(assemble([first, first, line("请选择B")], region, 0, 0.375)).toEqual([
+      { from: 0, to: 0.1875, content: "请选择A" },
+      { from: 0.1875, to: 0.375, content: "请选择B" }
+    ]);
+  });
+
+  it("行首缺字和窄框截断不拆出新的数词或否定句", () => {
+    const full = line("一定会是这样来走");
+    const narrow = [{ text: "过去敢", score: 0.98, box: { x: 220, y: 264, width: 66, height: 22 } }];
+    const next = line("过去敢想而不敢为的");
+    expect(assemble([full, full, line("定会是这样来走"), narrow, narrow, next, next], region, 0, 0.875)).toEqual([
+      { from: 0, to: 0.3125, content: "一定会是这样来走" },
+      { from: 0.3125, to: 0.875, content: "过去敢想而不敢为的" }
+    ]);
+  });
+
   it("单框带有整句和错序副本时，用紧接的完整句确认", () => {
     const duplicate = line("今天我们一起来揭秘天价卡牌起来揭秘天价卡牌今天我们一");
     const full = line("今天我们一起来揭秘天价卡牌");
