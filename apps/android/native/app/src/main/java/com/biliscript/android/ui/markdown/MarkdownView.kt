@@ -391,6 +391,14 @@ private fun MarkdownBlockView(
         }
 
         is MarkdownBlock.CodeBlock -> {
+            if (block.language == "widget") {
+                Text(
+                    "此图解需要浏览器扩展，请让助手改用分步图解或静态图。",
+                    style = typography.bodySmall,
+                    color = colors.textSecondary
+                )
+                return
+            }
             CodeBlockView(
                 language = block.language,
                 code = block.code,
@@ -421,6 +429,7 @@ private fun MarkdownBlockView(
                     rawSource = block.rawSource,
                     closed = block.closed || !isStreaming,
                     videoTitle = videoTitle,
+                    timestampsEnabled = inlineStyle.timestampsEnabled,
                     onJumpToTime = onJumpToTime
                 )
             }

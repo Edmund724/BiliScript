@@ -280,7 +280,7 @@ internal fun ChatAssistantMessageView(
     onQuoteSelection: (ChatQuoteAttachment) -> Unit,
     onCopyFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier,
-    isVideoContext: Boolean
+    timestampsEnabled: Boolean
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
@@ -344,7 +344,7 @@ internal fun ChatAssistantMessageView(
                 videoTitle = videoTitle,
                 onJumpToTime = onJumpToTime,
                 onOpenUrl = onOpenUrl,
-                timestampsEnabled = isVideoContext,
+                timestampsEnabled = timestampsEnabled,
                 citationUrls = citationUrls,
                 selectable = true
             )

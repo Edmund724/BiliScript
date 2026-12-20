@@ -14,7 +14,9 @@ import kotlin.math.floor
 internal enum class NativeWidgetKind(val wireName: String, val label: String) {
     CLIPS("clips", "精选片段"),
     QUIZ("quiz", "互动测验"),
-    CARDS("cards", "知识闪卡");
+    CARDS("cards", "知识闪卡"),
+    CHART("chart", "交互图表"),
+    FLOW("flow", "流程图解");
 
     companion object {
         fun fromFenceLanguage(language: String): NativeWidgetKind? =
@@ -80,6 +82,57 @@ internal data class NativeCardsData(
 )
 
 @Serializable
+internal enum class ChartMark {
+    @SerialName("line") LINE,
+    @SerialName("bar") BAR,
+    @SerialName("point") POINT,
+    @SerialName("area") AREA,
+    @SerialName("rule") RULE
+}
+
+@Serializable
+@Immutable
+internal data class ChartSeries(
+    val type: ChartMark,
+    val name: String,
+    val values: List<Double?>
+)
+
+@Serializable
+@Immutable
+internal data class NativeChartData(
+    val title: String,
+    val unit: String,
+    val sample: Boolean,
+    val labels: List<String>,
+    val positions: List<Double>,
+    val timestamps: List<Double?>,
+    val min: Double,
+    val max: Double,
+    val barWidth: Double,
+    val stacked: Boolean,
+    val series: List<ChartSeries>
+)
+
+@Serializable
+@Immutable
+internal data class FlowStep(
+    val label: String,
+    val detail: String,
+    val path: List<Int>,
+    val timestamp: Double? = null
+)
+
+@Serializable
+@Immutable
+internal data class NativeFlowData(
+    val title: String,
+    val parameter: String,
+    val nodes: List<String>,
+    val steps: List<FlowStep>
+)
+
+@Serializable
 internal sealed interface NativeWidgetResult {
     @Serializable
     @SerialName("clips")
@@ -92,6 +145,14 @@ internal sealed interface NativeWidgetResult {
     @Serializable
     @SerialName("cards")
     data class Cards(val data: NativeCardsData) : NativeWidgetResult
+
+    @Serializable
+    @SerialName("chart")
+    data class Chart(val data: NativeChartData) : NativeWidgetResult
+
+    @Serializable
+    @SerialName("flow")
+    data class Flow(val data: NativeFlowData) : NativeWidgetResult
 
     @Serializable
     @SerialName("invalid")
