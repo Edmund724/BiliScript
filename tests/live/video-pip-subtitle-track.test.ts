@@ -466,6 +466,36 @@ describe("VideoPipSubtitleCoordinator（原生视频画中画字幕会话协调�
     expect(managed.removeCueCalls).toBe(removeCallsAfterInit);
   });
 
+  it.each([
+    { change: "修订正文", tail: [{ from: 4, to: 6, content: "Revised" }] },
+    { change: "修改起点", tail: [{ from: 3, to: 6, content: "Second" }] },
+    { change: "修改终点", tail: [{ from: 4, to: 7, content: "Second" }] },
+    { change: "删去末句", tail: [] }
+  ])("主轨$change 时复用 TextTrack 并重建所有字幕条目", ({ tail }) => {
+    const { video, tracks } = createPipMockVideo();
+    setDocumentPipState(true, video);
+    const first = { from: 0, to: 2, content: "First" };
+    const harness = createCoordinatorHarness({
+      video,
+      snapshot: { state: "connected", sessionKind: "native-single" },
+      activePrimaryItems: [first, { from: 4, to: 6, content: "Second" }]
+    });
+    track(harness.coordinator);
+    const managed = tracks[0]!;
+    const initial = managed.getCueSnapshot();
+    expect(initial).toHaveLength(2);
+
+    const next = [first, ...tail];
+    harness.setActiveItems(next, null);
+    harness.coordinator.sync();
+
+    expect(tracks).toHaveLength(1);
+    const revised = managed.getCueSnapshot();
+    expect(revised[0]).not.toBe(initial[0]);
+    expect(revised.map(cue => [cue.startTime, cue.endTime, cue.text]))
+      .toEqual(next.map(item => [item.from, item.to, item.content]));
+  });
+
   it("processing-switch 切入 reader-secondary 外部跟随并在面板译文就绪与关闭时实时同步", async () => {
     const hostTrack = createMockTextTrack("captions", "Host CC", "en", "showing");
     const { video, tracks } = createPipMockVideo([hostTrack]);

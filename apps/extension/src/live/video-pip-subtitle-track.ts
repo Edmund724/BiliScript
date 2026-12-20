@@ -155,24 +155,18 @@ export function isVideoPipSubtitleSupported(options: VideoPipSupportOptions = {}
   return typeof ctor === "function";
 }
 
-function formatVideoPipCueText(params: {
-  original: string;
-  translation: string;
-  sessionKind: InterpretSessionKind;
-  translationSkipped?: boolean;
-  targetLang: LiveInterpretTargetLang;
-  displayMode: InterpretSubtitleDisplayMode;
-  displayOrder: BilingualDisplayOrder;
-}): string {
-  const original = params.original.trim();
-  const translation = params.translation.trim();
-  if (params.sessionKind === "native-single" || params.translationSkipped === true) {
+function formatVideoPipCueText(
+  source: VideoPipSubtitleCueSource,
+  original: string,
+  translation: string
+): string {
+  if (source.sessionKind === "native-single" || source.translationSkipped === true) {
     return original;
   }
-  const lines = resolveInterpretSubtitleLines(original, params.targetLang, params.displayMode);
+  const lines = resolveInterpretSubtitleLines(original, source.targetLang, source.displayMode);
   if (lines.showOriginal && lines.showTranslation) {
     if (translation) {
-      return params.displayOrder === "translation-first"
+      return source.displayOrder === "translation-first"
         ? `${translation}\n${original}`
         : `${original}\n${translation}`;
     }
@@ -201,28 +195,11 @@ function normalizePrimaryItems(items: readonly SubtitleBodyItem[]): NormalizedPr
   return out;
 }
 
-function isSamePrimaryStructure(
+function canReusePrimaryCues(
   prev: readonly NormalizedPrimaryCue[],
   next: readonly NormalizedPrimaryCue[]
 ): boolean {
-  if (prev.length !== next.length) {
-    return false;
-  }
-  for (let i = 0; i < prev.length; i += 1) {
-    const a = prev[i];
-    const b = next[i];
-    if (!a || !b || a.from !== b.from || a.to !== b.to || a.original !== b.original) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function isPrimaryPrefixExtension(
-  prev: readonly NormalizedPrimaryCue[],
-  next: readonly NormalizedPrimaryCue[]
-): boolean {
-  if (prev.length === 0 || next.length <= prev.length) {
+  if (prev.length === 0 || next.length < prev.length) {
     return false;
   }
   for (let i = 0; i < prev.length; i += 1) {
@@ -502,70 +479,28 @@ function createVideoPipSubtitleTrackController(
       return;
     }
 
-    const sameStructure = activeManagedTrack === track && isSamePrimaryStructure(renderedPrimary, normalized);
-    const prefixExtension =
-      !sameStructure &&
-      activeManagedTrack === track &&
-      isPrimaryPrefixExtension(renderedPrimary, normalized);
-
-    if (sameStructure || prefixExtension) {
-      for (let i = 0; i < normalized.length; i += 1) {
-        const item = normalized[i];
-        if (!item) continue;
-        const translation = alignment ? (alignment.query({ from: item.from, to: item.to }) ?? "") : "";
-        const nextText = formatVideoPipCueText({
-          original: item.original,
-          translation,
-          sessionKind: source.sessionKind,
-          ...(source.translationSkipped !== undefined
-            ? { translationSkipped: source.translationSkipped }
-            : {}),
-          targetLang: source.targetLang,
-          displayMode: source.displayMode,
-          displayOrder: source.displayOrder
-        });
-        const existingCue = cueByPrimaryIndex.get(i);
-        if (existingCue) {
-          if (nextText) {
-            if (existingCue.text !== nextText) {
-              existingCue.text = nextText;
-            }
-          } else {
-            try {
-              track.removeCue(existingCue);
-            } catch {
-            }
-            cueByPrimaryIndex.delete(i);
-          }
-        } else if (nextText) {
-          const cue = new vttCueCtor(item.from, item.to, nextText);
-          track.addCue(cue);
-          cueByPrimaryIndex.set(i, cue);
-        }
-      }
-      renderedPrimary = normalized;
-      activeManagedTrack = track;
-      return;
+    if (activeManagedTrack !== track || !canReusePrimaryCues(renderedPrimary, normalized)) {
+      clearTrackCues(track);
+      resetRenderedCueState();
     }
 
-    clearTrackCues(track);
-    resetRenderedCueState();
     for (let i = 0; i < normalized.length; i += 1) {
       const item = normalized[i];
       if (!item) continue;
-      const translation = alignment ? (alignment.query({ from: item.from, to: item.to }) ?? "") : "";
-      const text = formatVideoPipCueText({
-        original: item.original,
-        translation,
-        sessionKind: source.sessionKind,
-        ...(source.translationSkipped !== undefined
-          ? { translationSkipped: source.translationSkipped }
-          : {}),
-        targetLang: source.targetLang,
-        displayMode: source.displayMode,
-        displayOrder: source.displayOrder
-      });
+      const translation = alignment?.query(item) ?? "";
+      const text = formatVideoPipCueText(source, item.original, translation.trim());
+      const existingCue = cueByPrimaryIndex.get(i);
       if (!text) {
+        if (!existingCue) continue;
+        try {
+          track.removeCue(existingCue);
+        } catch {
+        }
+        cueByPrimaryIndex.delete(i);
+        continue;
+      }
+      if (existingCue) {
+        if (existingCue.text !== text) existingCue.text = text;
         continue;
       }
       const cue = new vttCueCtor(item.from, item.to, text);
