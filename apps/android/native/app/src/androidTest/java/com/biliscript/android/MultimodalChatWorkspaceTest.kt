@@ -21,7 +21,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -31,6 +33,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -41,11 +44,10 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.model.ActiveTaskItem
@@ -76,9 +78,13 @@ import com.biliscript.android.ui.chat.ChatModelChoice
 import com.biliscript.android.ui.chat.ChatModelPicker
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
+import com.biliscript.android.ui.chat.ChatSpeech
+import com.biliscript.android.ui.chat.ChatSpeechEngine
 import com.biliscript.android.ui.chat.GenerationStream
 import com.biliscript.android.ui.chat.ImageWebpCompressor
 import com.biliscript.android.ui.chat.TextAttachmentLoader
+import com.biliscript.android.ui.chat.speechTextFromMarkdown
+import com.biliscript.android.ui.chat.splitSpeechText
 import com.biliscript.android.ui.reader.OverviewPanel
 import com.biliscript.android.ui.reader.READER_TAB_CHAT
 import com.biliscript.android.ui.reader.ReaderWorkspaceContent
@@ -90,10 +96,49 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+
+private class FakeChatSpeechEngine : ChatSpeechEngine {
+    val spoken = mutableListOf<List<String>>()
+    var stopped = 0
+    var released = 0
+    var pendingDone: (() -> Unit)? = null
+    var pendingError: (() -> Unit)? = null
+
+    override fun speak(chunks: List<String>, onDone: () -> Unit, onError: () -> Unit) {
+        spoken.add(chunks)
+        pendingDone = onDone
+        pendingError = onError
+    }
+
+    override fun stop() {
+        stopped += 1
+        pendingDone = null
+        pendingError = null
+    }
+
+    override fun release() {
+        released += 1
+    }
+
+    fun finish() {
+        val done = pendingDone
+        pendingDone = null
+        pendingError = null
+        done?.invoke()
+    }
+
+    fun fail() {
+        val error = pendingError
+        pendingDone = null
+        pendingError = null
+        error?.invoke()
+    }
+}
 
 @RunWith(AndroidJUnit4::class)
 class MultimodalChatWorkspaceTest {
@@ -476,14 +521,21 @@ class MultimodalChatWorkspaceTest {
         assertTrue(copiedText.contains("核心总结"))
         assertFalse(copiedText.contains("## "))
 
-        composeRule.onNodeWithTag("chat_msg_partial_select_a-1").performScrollTo().performClick()
-        composeRule.onNodeWithTag("chat_partial_selection_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_partial_selection_field").performTextInputSelection(TextRange(3, 15))
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("chat_partial_quote_button").performClick()
+        composeRule.onNodeWithTag("chat_msg_partial_select_a-1").assertDoesNotExist()
+        composeRule.onNodeWithTag("chat_msg_body_a-1").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithTag("chat_msg_menu_copy_a-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_msg_menu_select_a-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_msg_menu_regenerate_a-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_msg_menu_read_a-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_msg_menu_select_a-1").performClick()
+        composeRule.onNodeWithTag("chat_selection_toolbar").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_selection_copy").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_selection_quote").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_selection_read").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_selection_quote").performClick()
         composeRule.waitForIdle()
         assertNotNull(draftState.quote)
-        assertEquals(assistantMd.substring(3, 15).trim(), draftState.quote!!.text)
+        assertTrue(draftState.quote!!.text.contains("核心总结"))
         composeRule.onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
     }
 
@@ -622,6 +674,167 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("chat_tools_button").performClick()
         composeRule.onNodeWithTag("chat_attach_image_button").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_attach_file_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun chatLongPressMenusSelectionToolbarReadAndDisabledItemsWork() {
+        val engine = FakeChatSpeechEngine()
+        var draft by mutableStateOf(ChatComposerDraft())
+        var fullSheetCount = 0
+        var regeneratedId: String? = null
+        val messages = listOf(
+            ChatMessageRecord(id = "u1", role = "user", content = "请总结要点", userInput = "请总结要点"),
+            ChatMessageRecord(
+                id = "a1",
+                role = "assistant",
+                content = "## 核心总结\n\n请重点看 **01:15** 的架构演进。\n\n```kotlin\nval answer = 42\n```"
+            ),
+            ChatMessageRecord(id = "u2", role = "user", content = "", userInput = "")
+        )
+
+        composeRule.setContent {
+            BiliScriptTheme(mode = ReaderThemeMode.LIGHT, palette = ReaderPalette.EDITORIAL) {
+                Box(modifier = Modifier.size(width = 410.dp, height = 780.dp)) {
+                    ChatPanel(
+                        input = ChatPanelInput(
+                            messages = messages,
+                            draft = draft,
+                            onDraftChange = { draft = it },
+                            onRequestFullSheet = { fullSheetCount += 1 },
+                            onRegenerate = { regeneratedId = it.id }
+                        ),
+                        speechEngineFactory = { engine }
+                    )
+                }
+            }
+        }
+
+        // Single click does not open the input menu; long press does.
+        composeRule.onNodeWithTag("chat_msg_user_menu_u1").performClick()
+        composeRule.onNodeWithTag("chat_user_copy_u1").assertDoesNotExist()
+        composeRule.onNodeWithTag("chat_msg_user_menu_u1").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("chat_user_copy_u1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_user_select_u1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_msg_edit_u1").assertIsDisplayed()
+        composeRule.onNodeWithText("分享").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("chat_user_select_u1").performClick()
+        composeRule.onNodeWithTag("chat_user_selection_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_user_selection_field").assertIsDisplayed()
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_user_selection_dialog").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("chat_msg_body_a1").performScrollTo()
+        composeRule.onNodeWithTag("chat_msg_partial_select_a1").assertDoesNotExist()
+        composeRule.onNodeWithTag("chat_msg_read_a1").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("chat_msg_body_a1").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithTag("chat_msg_menu_copy_a1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_msg_menu_select_a1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_msg_menu_regenerate_a1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_msg_menu_read_a1").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("chat_msg_menu_copy_a1").performClick()
+        composeRule.waitForIdle()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        assertTrue(copied.contains("核心总结"))
+        assertFalse(copied.contains("##"))
+
+        composeRule.onNodeWithTag("chat_msg_body_a1").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithTag("chat_msg_menu_select_a1").performClick()
+        composeRule.onNodeWithTag("chat_selection_toolbar").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_selection_copy").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_selection_quote").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_selection_read").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_selection_read").performClick()
+        composeRule.waitForIdle()
+        assertTrue(engine.spoken.isNotEmpty())
+        assertTrue(engine.spoken.last().joinToString("").contains("核心总结"))
+        composeRule.onNodeWithTag("chat_selection_toolbar").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("停止朗读").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_msg_read_a1").performClick()
+        composeRule.waitForIdle()
+        assertNull(engine.pendingDone)
+        composeRule.onNodeWithContentDescription("朗读回答").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("chat_msg_body_a1").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithTag("chat_msg_menu_read_a1").performClick()
+        composeRule.waitForIdle()
+        val spokenWhole = engine.spoken.last().joinToString("")
+        assertTrue(spokenWhole.contains("代码块，已跳过"))
+        assertFalse(spokenWhole.contains("val answer"))
+        assertFalse(spokenWhole.contains("01:15"))
+        composeRule.onNodeWithContentDescription("停止朗读").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("chat_msg_body_a1").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithTag("chat_msg_menu_regenerate_a1").performClick()
+        composeRule.waitForIdle()
+        assertEquals("a1", regeneratedId)
+        composeRule.onNodeWithContentDescription("朗读回答").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("chat_msg_body_a1").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithTag("chat_msg_menu_select_a1").performClick()
+        composeRule.onNodeWithTag("chat_selection_quote").performClick()
+        composeRule.waitForIdle()
+        assertNotNull(draft.quote)
+        assertEquals("assistant", draft.quote?.sourceRole)
+        assertTrue(draft.quote!!.text.contains("核心总结"))
+        assertEquals(1, fullSheetCount)
+
+        composeRule.onNodeWithTag("chat_msg_user_menu_u2").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithTag("chat_user_copy_u2").assertIsNotEnabled()
+        composeRule.onNodeWithTag("chat_user_select_u2").assertIsNotEnabled()
+        composeRule.onNodeWithTag("chat_msg_edit_u2").assertIsEnabled()
+    }
+
+    @Test
+    fun chatSpeechTextAndControllerBehaveDeterministically() {
+        val text = speechTextFromMarkdown(
+            "## 标题\n\n请参考 [官方文档](https://example.com) 与 **01:15** [3]。\n\n```kotlin\nval x = 1\n```\n\n尾段。"
+        )
+        assertTrue(text.contains("标题"))
+        assertTrue(text.contains("官方文档"))
+        assertTrue(text.contains("代码块，已跳过"))
+        assertFalse(text.contains("##"))
+        assertFalse(text.contains("01:15"))
+        assertFalse(text.contains("[3]"))
+        assertFalse(text.contains("val x"))
+
+        val chunks = splitSpeechText("第一句。".repeat(200), maxChunkChars = 100)
+        assertTrue(chunks.size > 1)
+        assertTrue(chunks.all { it.length <= 100 })
+
+        val engine = FakeChatSpeechEngine()
+        val speech = ChatSpeech(engine)
+        speech.toggle("a1", "第一段。")
+        assertEquals("a1", speech.activeMessageId)
+        assertEquals(1, engine.spoken.size)
+        engine.finish()
+        assertNull(speech.activeMessageId)
+
+        speech.toggle("a1", "第一段。")
+        assertEquals("a1", speech.activeMessageId)
+        speech.toggle("a1", "第一段。")
+        assertNull(speech.activeMessageId)
+        assertTrue(engine.stopped > 0)
+
+        speech.speak("a2", "第二条")
+        speech.speak("a3", "第三条")
+        assertEquals("a3", speech.activeMessageId)
+        assertTrue(engine.stopped > 0)
+        engine.fail()
+        assertNull(speech.activeMessageId)
+        assertEquals("当前设备无法朗读", speech.errorMessage)
+        speech.clearError()
+        assertNull(speech.errorMessage)
+
+        speech.speak("a4", "   ")
+        assertNull(speech.activeMessageId)
+        assertEquals("当前设备无法朗读", speech.errorMessage)
+        speech.release()
+        assertEquals(1, engine.released)
     }
 
     @Test

@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,7 +27,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -34,6 +38,8 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -43,28 +49,47 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.PopupPositionProvider
 import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatSearchSourceItem
@@ -73,6 +98,8 @@ import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.model.stripMarkdownToPlainText
 import com.biliscript.android.ui.markdown.MarkdownView
 import com.biliscript.android.ui.theme.biliHorizontalScroll
+import com.biliscript.android.ui.theme.biliSurfaceBorder
+import com.biliscript.android.ui.theme.biliSurfaceShadow
 import com.biliscript.android.ui.theme.biliVerticalScroll
 import com.biliscript.android.ui.theme.BiliPrimaryButton
 import com.biliscript.android.ui.theme.BiliScriptRadius
@@ -103,10 +130,20 @@ internal fun ChatUserMessageView(
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var editing by remember(message.id) { mutableStateOf(false) }
     var editDraft by remember(message.id) { mutableStateOf(message.displayUserText()) }
     var menuOpen by remember(message.id) { mutableStateOf(false) }
+    var showSelection by remember(message.id) { mutableStateOf(false) }
     val displayText = remember(message) { message.displayUserText() }
+    val hasText = displayText.isNotBlank()
+
+    if (showSelection) {
+        UserSelectionDialog(
+            text = displayText,
+            onDismiss = { showSelection = false }
+        )
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -165,10 +202,12 @@ internal fun ChatUserMessageView(
                     .clip(bubbleShape)
                     .combinedClickable(
                         role = Role.Button,
-                        onClickLabel = "提问操作",
                         onLongClickLabel = "提问操作",
-                        onLongClick = { menuOpen = true },
-                        onClick = { menuOpen = true }
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            menuOpen = true
+                        },
+                        onClick = {}
                     )
                     .testTag("chat_msg_user_menu_${message.id}"),
                 shape = bubbleShape,
@@ -237,19 +276,40 @@ internal fun ChatUserMessageView(
                 preferEndAligned = true,
                 onDismissRequest = { menuOpen = false }
             ) {
-                if (displayText.isNotBlank()) {
-                    DropdownMenuItem(
-                        text = { Text("复制提问", color = colors.textPrimary) },
-                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = colors.textSecondary) },
-                        onClick = {
-                            menuOpen = false
-                            copyPlainToClipboard(context, "提问内容", displayText)
-                        },
-                        modifier = Modifier.testTag("chat_user_copy_${message.id}")
-                    )
-                }
                 DropdownMenuItem(
-                    text = { Text("编辑重发", color = if (busy) colors.textFaint else colors.textPrimary) },
+                    text = { Text("复制", color = if (hasText) colors.textPrimary else colors.textFaint) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Outlined.ContentCopy,
+                            null,
+                            tint = if (hasText) colors.textSecondary else colors.textFaint
+                        )
+                    },
+                    enabled = hasText,
+                    onClick = {
+                        menuOpen = false
+                        copyPlainToClipboard(context, "提问内容", displayText)
+                    },
+                    modifier = Modifier.testTag("chat_user_copy_${message.id}")
+                )
+                DropdownMenuItem(
+                    text = { Text("选择文本", color = if (hasText) colors.textPrimary else colors.textFaint) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Outlined.TextFields,
+                            null,
+                            tint = if (hasText) colors.textSecondary else colors.textFaint
+                        )
+                    },
+                    enabled = hasText,
+                    onClick = {
+                        menuOpen = false
+                        showSelection = true
+                    },
+                    modifier = Modifier.testTag("chat_user_select_${message.id}")
+                )
+                DropdownMenuItem(
+                    text = { Text("修改", color = if (busy) colors.textFaint else colors.textPrimary) },
                     leadingIcon = { Icon(Icons.Outlined.Edit, null, tint = colors.textSecondary) },
                     enabled = !busy,
                     onClick = {
@@ -278,6 +338,13 @@ internal fun ChatAssistantMessageView(
     onShowSources: (List<ChatSearchSourceItem>) -> Unit,
     onRegenerate: (ChatMessageRecord) -> Unit,
     onQuoteSelection: (ChatQuoteAttachment) -> Unit,
+    isReading: Boolean,
+    onToggleRead: () -> Unit,
+    onReadSelection: (String) -> Unit,
+    selectionActive: Boolean,
+    onEnterSelection: () -> Unit,
+    onExitSelection: () -> Unit,
+    onSelectionBoundsChanged: (Rect?) -> Unit,
     onCopyFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     isVideoContext: Boolean,
@@ -285,37 +352,16 @@ internal fun ChatAssistantMessageView(
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var showCopyMenu by remember(message.id) { mutableStateOf(false) }
     var copiedLabel by remember(message.id) { mutableStateOf<String?>(null) }
-    var showPartialSelect by remember(message.id) { mutableStateOf(false) }
+    var menuOpen by remember(message.id) { mutableStateOf(false) }
 
     LaunchedEffect(copiedLabel) {
         if (copiedLabel != null) {
             delay(1600L)
             copiedLabel = null
         }
-    }
-    if (showPartialSelect) {
-        PartialSelectionDialog(
-            sourceText = message.content,
-            onCopySelection = { selected ->
-                copyPlainToClipboard(context, "AI 回复片段", selected)
-                onCopyFeedback(selected)
-                copiedLabel = "已复制"
-                showPartialSelect = false
-            },
-            onQuoteSelection = { selected ->
-                onQuoteSelection(
-                    ChatQuoteAttachment(
-                        text = selected,
-                        sourceLabel = "引用 AI 回复",
-                        sourceRole = "assistant"
-                    )
-                )
-                showPartialSelect = false
-            },
-            onDismiss = { showPartialSelect = false }
-        )
     }
 
     Column(
@@ -339,17 +385,140 @@ internal fun ChatAssistantMessageView(
             val citationUrls = remember(message.toolSteps) {
                 message.toolSteps.flatMap { step -> step.sources.map { it.url } }
             }
-            MarkdownView(
-                markdown = text,
-                isStreaming = isStreaming,
-                videoTitle = videoTitle,
-                onJumpToTime = onJumpToTime,
-                onOpenUrl = onOpenUrl,
-                timestampsEnabled = isVideoContext,
-                diagramSeekLimit = diagramSeekLimit,
-                citationUrls = citationUrls,
-                selectable = true
-            )
+            if (selectionActive) {
+                AssistantSelectionContent(
+                    markdown = text,
+                    isStreaming = isStreaming,
+                    videoTitle = videoTitle,
+                    onJumpToTime = onJumpToTime,
+                    onOpenUrl = onOpenUrl,
+                    timestampsEnabled = isVideoContext,
+                    diagramSeekLimit = diagramSeekLimit,
+                    citationUrls = citationUrls,
+                    onCopy = { selected ->
+                        copyPlainToClipboard(context, "AI 回复片段", selected)
+                        onCopyFeedback(selected)
+                        copiedLabel = "已复制"
+                        onExitSelection()
+                    },
+                    onQuote = { selected ->
+                        onQuoteSelection(
+                            ChatQuoteAttachment(
+                                text = selected,
+                                sourceLabel = "引用 AI 回复",
+                                sourceRole = "assistant"
+                            )
+                        )
+                        onExitSelection()
+                    },
+                    onRead = { selected ->
+                        onReadSelection(selected)
+                        onExitSelection()
+                    },
+                    onExit = onExitSelection,
+                    onBoundsChanged = onSelectionBoundsChanged,
+                    modifier = Modifier.testTag("chat_msg_body_${message.id}")
+                )
+            } else {
+                val longPressModifier = if (isStreaming) {
+                    Modifier
+                } else {
+                    Modifier.pointerInput(isStreaming) {
+                        detectTapGestures(
+                            onLongPress = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuOpen = true
+                            }
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(longPressModifier)
+                        .testTag("chat_msg_body_${message.id}")
+                ) {
+                    MarkdownView(
+                        markdown = text,
+                        isStreaming = isStreaming,
+                        videoTitle = videoTitle,
+                        onJumpToTime = onJumpToTime,
+                        onOpenUrl = onOpenUrl,
+                        timestampsEnabled = isVideoContext,
+                        diagramSeekLimit = diagramSeekLimit,
+                        citationUrls = citationUrls
+                    )
+                }
+                if (!isStreaming) {
+                    val hasText = message.content.isNotBlank()
+                    ChatFloatingMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("复制", color = if (hasText) colors.textPrimary else colors.textFaint) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.ContentCopy,
+                                    null,
+                                    tint = if (hasText) colors.textSecondary else colors.textFaint
+                                )
+                            },
+                            enabled = hasText,
+                            onClick = {
+                                menuOpen = false
+                                val plain = stripMarkdownToPlainText(message.content)
+                                copyPlainToClipboard(context, "纯文本回复", plain)
+                                onCopyFeedback(plain)
+                                copiedLabel = "已复制"
+                            },
+                            modifier = Modifier.testTag("chat_msg_menu_copy_${message.id}")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("选择文本", color = if (hasText) colors.textPrimary else colors.textFaint) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.TextFields,
+                                    null,
+                                    tint = if (hasText) colors.textSecondary else colors.textFaint
+                                )
+                            },
+                            enabled = hasText,
+                            onClick = {
+                                menuOpen = false
+                                onEnterSelection()
+                            },
+                            modifier = Modifier.testTag("chat_msg_menu_select_${message.id}")
+                        )
+                        HorizontalDivider(color = colors.border)
+                        DropdownMenuItem(
+                            text = { Text("重新生成", color = if (busy) colors.textFaint else colors.textPrimary) },
+                            leadingIcon = { Icon(Icons.Outlined.Refresh, null, tint = colors.textSecondary) },
+                            enabled = !busy,
+                            onClick = {
+                                menuOpen = false
+                                onRegenerate(message)
+                            },
+                            modifier = Modifier.testTag("chat_msg_menu_regenerate_${message.id}")
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (isReading) "停止朗读" else "朗读", color = colors.textPrimary) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (isReading) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onToggleRead()
+                            },
+                            modifier = Modifier.testTag("chat_msg_menu_read_${message.id}")
+                        )
+                    }
+                }
+            }
         }
 
         if (message.stopped) {
@@ -425,12 +594,17 @@ internal fun ChatAssistantMessageView(
                     }
 
                     BiliTouchIconButton(
-                        onClick = { showPartialSelect = true },
-                        contentDescription = "划选引用",
-                        tint = colors.textFaint,
-                        modifier = Modifier.testTag("chat_msg_partial_select_${message.id}")
+                        onClick = onToggleRead,
+                        contentDescription = if (isReading) "停止朗读" else "朗读回答",
+                        active = isReading,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.testTag("chat_msg_read_${message.id}")
                     ) {
-                        Icon(Icons.Outlined.FormatQuote, contentDescription = null, modifier = Modifier.size(22.dp))
+                        Icon(
+                            imageVector = if (isReading) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
 
                     BiliTouchIconButton(
@@ -451,6 +625,196 @@ internal fun ChatAssistantMessageView(
                 ChatSourcesButton(message.toolSteps, onShowSources)
             }
         }
+    }
+}
+
+private data class SelectionToolbarAnchor(
+    val centerX: Float,
+    val top: Float,
+    val bottom: Float
+)
+
+@Composable
+private fun AssistantSelectionContent(
+    markdown: String,
+    isStreaming: Boolean,
+    videoTitle: String,
+    onJumpToTime: (Double) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    timestampsEnabled: Boolean,
+    diagramSeekLimit: Double?,
+    citationUrls: List<String>,
+    onCopy: (String) -> Unit,
+    onQuote: (String) -> Unit,
+    onRead: (String) -> Unit,
+    onExit: () -> Unit,
+    onBoundsChanged: (Rect?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val selectionState = rememberSelectionState()
+    var containerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var hadSelection by remember { mutableStateOf(false) }
+    val selectedText = selectionState.selectedTexts.joinToString("\n") { it.text }.trim()
+
+    LaunchedEffect(selectionState) {
+        var frames = 0
+        while (selectionState.getSelectableTexts().isEmpty() && frames < 30) {
+            withFrameNanos { }
+            frames += 1
+        }
+        if (selectionState.getSelectableTexts().isNotEmpty()) {
+            selectionState.selectAll()
+        }
+    }
+    LaunchedEffect(selectedText) {
+        if (selectedText.isNotEmpty()) hadSelection = true
+    }
+    LaunchedEffect(selectedText, hadSelection) {
+        if (hadSelection && selectedText.isEmpty()) {
+            onExit()
+        }
+    }
+
+    val coordinates = containerCoordinates
+    val bodyBounds = if (coordinates != null && coordinates.isAttached) {
+        val origin = coordinates.localToWindow(Offset.Zero)
+        Rect(origin.x, origin.y, origin.x + coordinates.size.width, origin.y + coordinates.size.height)
+    } else {
+        null
+    }
+    SideEffect { onBoundsChanged(bodyBounds) }
+    DisposableEffect(Unit) {
+        onDispose { onBoundsChanged(null) }
+    }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        SelectionContainer(
+            state = selectionState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { containerCoordinates = it }
+        ) {
+            MarkdownView(
+                markdown = markdown,
+                isStreaming = isStreaming,
+                videoTitle = videoTitle,
+                onJumpToTime = onJumpToTime,
+                onOpenUrl = onOpenUrl,
+                timestampsEnabled = timestampsEnabled,
+                diagramSeekLimit = diagramSeekLimit,
+                citationUrls = citationUrls
+            )
+        }
+
+        if (selectedText.isNotEmpty() && bodyBounds != null) {
+            SelectionToolbarPopup(
+                anchor = SelectionToolbarAnchor(
+                    centerX = bodyBounds.center.x,
+                    top = bodyBounds.top,
+                    bottom = bodyBounds.top
+                ),
+                onCopy = { onCopy(selectedText) },
+                onQuote = { onQuote(selectedText) },
+                onRead = { onRead(selectedText) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectionToolbarPopup(
+    anchor: SelectionToolbarAnchor,
+    onCopy: () -> Unit,
+    onQuote: () -> Unit,
+    onRead: () -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    val density = LocalDensity.current
+    val marginPx = with(density) { 8.dp.toPx() }
+    val gapPx = with(density) { 8.dp.toPx() }
+    val positionProvider = remember(anchor, marginPx, gapPx) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val margin = marginPx.toInt()
+                val maxLeft = (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)
+                val x = (anchor.centerX - popupContentSize.width / 2f).toInt().coerceIn(margin, maxLeft)
+                val above = (anchor.top - gapPx - popupContentSize.height).toInt()
+                val below = (anchor.bottom + gapPx).toInt()
+                val desiredY = if (above >= margin) above else below
+                val maxTop = (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin)
+                val y = desiredY.coerceIn(margin, maxTop)
+                return IntOffset(x, y)
+            }
+        }
+    }
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = {},
+        properties = PopupProperties(
+            focusable = false,
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        )
+    ) {
+        Surface(
+            modifier = Modifier
+                .biliSurfaceShadow(cornerRadius = 18.dp, elevated = true)
+                .testTag("chat_selection_toolbar"),
+            shape = RoundedCornerShape(18.dp),
+            color = colors.elevated,
+            border = biliSurfaceBorder(colors = colors),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = BiliScriptSpacing.detail, vertical = BiliScriptSpacing.detail),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+            ) {
+                SelectionToolbarAction(Icons.Outlined.ContentCopy, "复制", "chat_selection_copy", onCopy)
+                SelectionToolbarAction(Icons.Outlined.FormatQuote, "引用", "chat_selection_quote", onQuote)
+                SelectionToolbarAction(Icons.AutoMirrored.Outlined.VolumeUp, "朗读", "chat_selection_read", onRead)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionToolbarAction(
+    imageVector: ImageVector,
+    label: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    Column(
+        modifier = Modifier
+            .widthIn(min = 60.dp)
+            .heightIn(min = BiliScriptTouchMin)
+            .clip(RoundedCornerShape(BiliScriptRadius.sm))
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .testTag(testTag)
+            .padding(horizontal = BiliScriptSpacing.related, vertical = BiliScriptSpacing.detail),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail, Alignment.CenterVertically)
+    ) {
+        Icon(
+            imageVector = imageVector,
+            contentDescription = null,
+            tint = colors.textPrimary,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textPrimary,
+            maxLines = 1
+        )
     }
 }
 
@@ -591,113 +955,60 @@ internal fun ChatTextAttachmentPill(
 }
 
 @Composable
-internal fun PartialSelectionDialog(
-    sourceText: String,
-    onCopySelection: (String) -> Unit,
-    onQuoteSelection: (String) -> Unit,
+internal fun UserSelectionDialog(
+    text: String,
     onDismiss: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    var fieldValue by remember(sourceText) {
+    var fieldValue by remember(text) {
         mutableStateOf(
             TextFieldValue(
-                text = sourceText,
-                selection = TextRange(0, sourceText.length)
+                text = text,
+                selection = TextRange(0, text.length)
             )
         )
-    }
-    val selectedText = remember(fieldValue) {
-        val start = minOf(fieldValue.selection.start, fieldValue.selection.end).coerceIn(0, sourceText.length)
-        val end = maxOf(fieldValue.selection.start, fieldValue.selection.end).coerceIn(0, sourceText.length)
-        if (end > start) sourceText.substring(start, end).trim() else ""
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("chat_partial_selection_dialog"),
+        modifier = Modifier.testTag("chat_user_selection_dialog"),
         shape = RoundedCornerShape(BiliScriptRadius.xl),
         containerColor = colors.elevated,
         titleContentColor = colors.textPrimary,
         textContentColor = colors.textSecondary,
         tonalElevation = 0.dp,
         title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "划选引用片段",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary
-                )
-                Text(
-                    text = "已选 ${selectedText.length} 字",
-                    style = tabularNumberStyle(MaterialTheme.typography.labelMedium),
-                    color = colors.accent,
-                    modifier = Modifier.testTag("chat_partial_selection_count")
-                )
-            }
+            Text(
+                text = "选择文本",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.textPrimary
+            )
         },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 120.dp, max = 320.dp)
+                    .clip(RoundedCornerShape(BiliScriptRadius.md))
+                    .background(colors.surface2)
+                    .biliVerticalScroll()
+                    .padding(BiliScriptSpacing.item)
             ) {
-                Text(
-                    text = "拖动选择手柄调整区间，随后复制或引用追问。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-                Box(
+                BasicTextField(
+                    value = fieldValue,
+                    onValueChange = { next ->
+                        fieldValue = fieldValue.copy(selection = next.selection)
+                    },
+                    readOnly = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(colors.accent),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = 300.dp)
-                        .clip(RoundedCornerShape(BiliScriptRadius.md))
-                        .background(colors.surface2)
-                        .biliVerticalScroll()
-                        .padding(BiliScriptSpacing.item)
-                ) {
-                    BasicTextField(
-                        value = fieldValue,
-                        onValueChange = { next ->
-                            fieldValue = fieldValue.copy(selection = next.selection)
-                        },
-                        readOnly = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                        cursorBrush = SolidColor(colors.accent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("chat_partial_selection_field")
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BiliSecondaryButton(
-                    text = "复制所选片段",
-                    enabled = selectedText.isNotEmpty(),
-                    onClick = { onCopySelection(selectedText) },
-                    modifier = Modifier.testTag("chat_partial_copy_button")
-                )
-                BiliPrimaryButton(
-                    text = "引用追问",
-                    enabled = selectedText.isNotEmpty(),
-                    onClick = { onQuoteSelection(selectedText) },
-                    modifier = Modifier.testTag("chat_partial_quote_button")
+                        .testTag("chat_user_selection_field")
                 )
             }
         },
-        dismissButton = {
-            BiliSecondaryButton(
-                text = "取消",
-                onClick = onDismiss
-            )
-        }
+        confirmButton = {}
     )
 }
 

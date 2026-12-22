@@ -1,13 +1,16 @@
 package com.biliscript.android.ui.chat
 
-import android.view.KeyEvent
-import com.biliscript.android.ui.navigation.CtrlShortcut
-
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.view.KeyEvent
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +45,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -54,6 +62,7 @@ import com.biliscript.android.model.ChatImageAttachment
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.ui.markdown.isSafeMarkdownUrl
+import com.biliscript.android.ui.navigation.CtrlShortcut
 import com.biliscript.android.ui.theme.BiliLazyColumn
 import com.biliscript.android.ui.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.BiliSecondaryButton
@@ -106,11 +115,17 @@ internal data class ChatPanelInput(
 internal fun ChatPanel(
     input: ChatPanelInput,
     modifier: Modifier = Modifier,
-    dictationTarget: DictationTarget? = null
+    dictationTarget: DictationTarget? = null,
+    speechEngineFactory: ((Context) -> ChatSpeechEngine)? = null
 ) {
     val colors = BiliScriptTheme.colors
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    val conversationKey = dictationTarget?.conversationId
+    val speech = rememberChatSpeech(conversationKey, speechEngineFactory)
+    var selectingMessageId by remember(conversationKey) { mutableStateOf<String?>(null) }
+    var selectingBodyBounds by remember(conversationKey) { mutableStateOf<Rect?>(null) }
+    var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     val editor = remember(dictationTarget?.conversationId) { mutableStateOf(TextFieldValue()) }
     val voice = dictationTarget?.let { target ->
@@ -151,8 +166,15 @@ internal fun ChatPanel(
         follow.resume()
     }
 
+    fun exitSelection() {
+        selectingMessageId = null
+        selectingBodyBounds = null
+    }
+
     fun newConversation() {
         voice?.cancel()
+        speech.stop()
+        exitSelection()
         attachmentWarning = null
         resumeConversation()
         input.onNewConversation()
@@ -172,6 +194,24 @@ internal fun ChatPanel(
 
     CtrlShortcut(KeyEvent.KEYCODE_N, "新建对话", ::newConversation)
     if (!busy && input.draft.hasPayload) CtrlShortcut(KeyEvent.KEYCODE_ENTER, "发送提问", ::send)
+    BackHandler(enabled = selectingMessageId != null) { exitSelection() }
+
+    val speechError = speech.errorMessage
+    LaunchedEffect(speechError) {
+        if (!speechError.isNullOrBlank()) {
+            Toast.makeText(context, speechError, Toast.LENGTH_SHORT).show()
+            speech.clearError()
+        }
+    }
+    val activeSpeechId = speech.activeMessageId
+    LaunchedEffect(displayMessages, activeSpeechId) {
+        if (activeSpeechId != null && displayMessages.none { it.id == activeSpeechId }) {
+            speech.stop()
+        }
+    }
+    LaunchedEffect(selectingMessageId) {
+        if (selectingMessageId == null) selectingBodyBounds = null
+    }
 
     val openUrlHandler: (String) -> Unit = remember(input.onOpenUrl, context) {
         input.onOpenUrl ?: { url ->
@@ -219,6 +259,32 @@ internal fun ChatPanel(
         modifier = modifier
             .fillMaxSize()
             .testTag("reader_chat_panel")
+            .onGloballyPositioned { rootCoordinates = it }
+            .pointerInput(selectingMessageId != null) {
+                if (selectingMessageId == null) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var moved = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (!moved) {
+                                val bounds = selectingBodyBounds
+                                val root = rootCoordinates
+                                val insideBody = bounds != null && root != null && root.isAttached &&
+                                    bounds.contains(root.localToWindow(change.position))
+                                if (!insideBody) exitSelection()
+                            }
+                            break
+                        }
+                        val dx = change.position.x - down.position.x
+                        val dy = change.position.y - down.position.y
+                        val slop = viewConfiguration.touchSlop
+                        if (dx * dx + dy * dy > slop * slop) moved = true
+                    }
+                }
+            }
     ) {
         Box(
             modifier = Modifier
@@ -314,12 +380,33 @@ internal fun ChatPanel(
                                 onOpenUrl = openUrlHandler,
                                 onShowSources = { selectedSources = ChatSourcesSelection(it, preview?.requestId) },
                                 onRegenerate = { target ->
+                                    speech.stop()
+                                    exitSelection()
                                     resumeConversation()
                                     input.onRegenerate(target)
                                 },
                                 onQuoteSelection = { quote ->
                                     input.onDraftChange(input.draft.copy(quote = quote))
                                     input.onRequestFullSheet()
+                                },
+                                isReading = speech.activeMessageId == message.id,
+                                onToggleRead = {
+                                    speech.toggle(message.id, speechTextFromMarkdown(message.content))
+                                },
+                                onReadSelection = { selected ->
+                                    speech.speak(message.id, selected)
+                                },
+                                selectionActive = selectingMessageId == message.id,
+                                onEnterSelection = {
+                                    if (preview == null && message.content.isNotBlank()) {
+                                        selectingMessageId = message.id
+                                    }
+                                },
+                                onExitSelection = {
+                                    if (selectingMessageId == message.id) exitSelection()
+                                },
+                                onSelectionBoundsChanged = { bounds ->
+                                    if (selectingMessageId == message.id) selectingBodyBounds = bounds
                                 },
                                 isVideoContext = input.isVideoContext,
                                 diagramSeekLimit = input.diagramSeekLimit
