@@ -93,10 +93,6 @@ const entryFields: Record<TransferKind, readonly string[]> = {
   translation: ["kind", "apiKey"]
 };
 
-export function transferEntryFields(kind: TransferKind): readonly string[] {
-  return entryFields[kind];
-}
-
 function isTransferKind(value: unknown): value is TransferKind {
   return value === "ai" || value === "asr" || value === "search" || value === "translation";
 }
