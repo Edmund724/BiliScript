@@ -27,7 +27,21 @@ function limitedRangeLuma709(red: number, green: number, blue: number) {
   return 16 + ((47 * red + 157 * green + 16 * blue + 128) >> 8);
 }
 
-async function edges(frame: VideoFrame, focus: Box) {
+function createCropReader() {
+  let context: OffscreenCanvasRenderingContext2D | null = null;
+  return (frame: VideoFrame, visible: DOMRectReadOnly, { x, y, width, height }: Box) => {
+    if (visible.x || visible.y || visible.width !== frame.displayWidth || visible.height !== frame.displayHeight ||
+        ("rotation" in frame && frame.rotation) || ("flip" in frame && frame.flip)) return null;
+    if (!context || context.canvas.width !== width || context.canvas.height !== height) {
+      context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
+    }
+    if (!context) return null;
+    context.drawImage(frame, -x, -y);
+    return new Uint8Array(context.getImageData(0, 0, width, height).data.buffer);
+  };
+}
+
+async function edges(frame: VideoFrame, focus: Box, readCrop: ReturnType<typeof createCropReader> | undefined) {
   const visible = frame.visibleRect;
   const format = frame.format;
   const bgr = format === "BGRX" || format === "BGRA";
@@ -45,13 +59,14 @@ async function edges(frame: VideoFrame, focus: Box) {
   };
   const step = Math.max(1, Math.round(sx));
   if (rect.width <= 2 * step || rect.height <= 2 * step) throw new Error("OCR 字幕框过小，请扩大选区后重试");
-  const pixels = new Uint8Array(frame.allocationSize({ rect }));
-  const [layout] = await frame.copyTo(pixels, { rect });
+  const rgba = format === "BGRX" ? readCrop?.(frame, visible, rect) : null;
+  const pixels = rgba ?? new Uint8Array(frame.allocationSize({ rect }));
+  const layout = rgba ? { offset: 0, stride: rect.width * 4 } : (await frame.copyTo(pixels, { rect }))[0];
   if (!layout) throw new Error("读取视频亮度失败，请更换清晰度后重试");
   let { offset, stride } = layout;
   if (bgr || rgb) {
-    const red = bgr ? 2 : 0;
-    const blue = bgr ? 0 : 2;
+    const red = bgr && !rgba ? 2 : 0;
+    const blue = 2 - red;
     for (let y = 0; y < rect.height; y += step) {
       for (let x = 0; x < rect.width; x += step) {
         const p = offset + y * stride + 4 * x;
@@ -103,12 +118,14 @@ async function readAll(options: ScanOptions, times: number[], visit: Parameters<
 
 function trackRegion(reader: FrameReader, area: Region, from: number, to: number) {
   const ticks: (Reading[] | null)[] = [];
+  const readCrop = typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+    ? createCropReader() : undefined;
   let anchor: Uint8Array | undefined;
   let last = from;
   let confirm = false;
   async function visit(frame: VideoFrame, time: number) {
     if (time < from || time >= to) return;
-    const mask = await edges(frame, area.focus);
+    const mask = await edges(frame, area.focus, readCrop);
     const change = !anchor || changed(mask, anchor);
     const delay = time - last;
     if (change) {
