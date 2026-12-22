@@ -150,6 +150,7 @@ export interface InterpretVideoPort {
 }
 
 export interface InterpretOverlayPort {
+  setSubtitleCue?: (cueKey: string | null) => void;
   setSubtitle: (original: string, translation: string, expectedGeneration?: number) => void;
   clear: () => void;
   clearForSeek?: () => void;
@@ -323,6 +324,7 @@ export function createInterpretSessionController(
   let needsTranslatedCacheInvalidation = false;
   let lastOverlayOriginal: string | null = null;
   let lastOverlayTranslation: string | null = null;
+  let lastOverlayCueKey: string | null = null;
   let playerSecondarySlot: {
     state: "idle" | "loading" | "ready" | "error";
     id: string;
@@ -754,12 +756,24 @@ export function createInterpretSessionController(
     scheduler?.notifyPlay();
   }
 
-  function emitSubtitleIfChanged(original: string, translation: string, expectedGeneration = generation): void {
-    if (lastOverlayOriginal === original && lastOverlayTranslation === translation) {
+  function emitSubtitleIfChanged(
+    original: string,
+    translation: string,
+    cueKey: string | null,
+    expectedGeneration = generation
+  ): void {
+    const nextCueKey = original || translation ? cueKey : null;
+    if (
+      lastOverlayOriginal === original &&
+      lastOverlayTranslation === translation &&
+      lastOverlayCueKey === nextCueKey
+    ) {
       return;
     }
     lastOverlayOriginal = original;
     lastOverlayTranslation = translation;
+    lastOverlayCueKey = nextCueKey;
+    overlay?.setSubtitleCue?.(nextCueKey);
     setSubtitle(original, translation, expectedGeneration);
   }
 
@@ -824,6 +838,7 @@ export function createInterpretSessionController(
     clearSubtitlesOnSeek();
     lastOverlayOriginal = null;
     lastOverlayTranslation = null;
+    lastOverlayCueKey = null;
     setSubtitle("", "", generation);
     const video = boundVideo || getVideoElement();
     if (!video) return;
@@ -894,24 +909,42 @@ export function createInterpretSessionController(
     const originalText = activePrimary ? String(activePrimary.content || "").trim() : "";
 
     let translationText = "";
+    let secondaryCueKey: string | null = null;
     if (activeSessionKind === "native-single" || asrTranslationSkipped) {
       translationText = "";
     } else if (activeSessionKind === "native-pair") {
       const secondaryBody = playerSecondarySlot.body;
       const secondaryIdx = findActiveSubtitleIndexInItems(secondaryBody, currentTime);
-      translationText =
-        secondaryIdx >= 0 && secondaryIdx < secondaryBody.length
-          ? String(secondaryBody[secondaryIdx]?.content || "").trim()
-          : "";
+      const activeSecondary =
+        secondaryIdx >= 0 && secondaryIdx < secondaryBody.length ? secondaryBody[secondaryIdx] : null;
+      translationText = activeSecondary ? String(activeSecondary.content || "").trim() : "";
+      secondaryCueKey = activeSecondary
+        ? `secondary:${secondaryIdx}:${activeSecondary.from}:${activeSecondary.to}`
+        : null;
     } else if (activeTrackSession) {
+      if (!activePrimary) {
+        const secondaryBody = activeTrackSession.getSecondaryItems();
+        const secondaryIdx = findActiveSubtitleIndexInItems(secondaryBody, currentTime);
+        const activeSecondary =
+          secondaryIdx >= 0 && secondaryIdx < secondaryBody.length
+            ? secondaryBody[secondaryIdx]
+            : null;
+        secondaryCueKey = activeSecondary
+          ? `secondary:${secondaryIdx}:${activeSecondary.from}:${activeSecondary.to}`
+          : null;
+      }
       translationText = activeTrackSession.querySecondaryLine(
         currentTime,
         activePrimary ? { from: activePrimary.from, to: activePrimary.to } : null
       );
     }
+    const primaryCueKey = activePrimary
+      ? `primary:${primaryIdx}:${activePrimary.from}:${activePrimary.to}`
+      : null;
+    const cueKey = primaryCueKey ?? secondaryCueKey;
 
     if (originalText || translationText) {
-      emitSubtitleIfChanged(originalText, translationText, expectedGeneration);
+      emitSubtitleIfChanged(originalText, translationText, cueKey, expectedGeneration);
       return;
     }
 
@@ -923,7 +956,7 @@ export function createInterpretSessionController(
         showNotice(asrTranslationSkipped ? "正在转写字幕..." : "正在转写并翻译字幕...", 2000);
       }
     }
-    emitSubtitleIfChanged("", "", expectedGeneration);
+    emitSubtitleIfChanged("", "", null, expectedGeneration);
   }
 
   function syncAsrPseudoTrack(label = activeAsrLabel, trackLan = activeAsrTrackLan): void {
@@ -1436,6 +1469,7 @@ export function createInterpretSessionController(
     asrUpgradeInFlight = false;
     lastOverlayOriginal = null;
     lastOverlayTranslation = null;
+    lastOverlayCueKey = null;
     clearPlayerSecondarySlot();
   }
 
@@ -1447,6 +1481,7 @@ export function createInterpretSessionController(
     clearSubtitles();
     lastOverlayOriginal = null;
     lastOverlayTranslation = null;
+    lastOverlayCueKey = null;
     setSubtitle("", "", generation);
     resetBuffers();
     updateState("idle");
@@ -2227,6 +2262,7 @@ export function createInterpretSessionController(
         clearSubtitles();
         lastOverlayOriginal = null;
         lastOverlayTranslation = null;
+        lastOverlayCueKey = null;
         setSubtitle("", "", generation);
       }
     }

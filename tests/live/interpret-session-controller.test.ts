@@ -106,6 +106,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
 
     const showNotice = vi.fn();
     const setSubtitle = vi.fn();
+    const setSubtitleCue = vi.fn();
     const clear = vi.fn();
     const clearForSeek = vi.fn();
     const syncAppearance = vi.fn();
@@ -166,6 +167,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
     const controller = createInterpretSessionController({
       video: { getElement: () => video },
       overlay: {
+        setSubtitleCue,
         setSubtitle,
         clear,
         clearForSeek,
@@ -209,6 +211,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       },
       showNotice,
       setSubtitle,
+      setSubtitleCue,
       clear,
       clearForSeek,
       syncAppearance,
@@ -1042,6 +1045,98 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       await controller.flush();
       await controller.applyMode("off");
       expect(setSubtitle).not.toHaveBeenCalledWith("P0-first", "流式译文1-预载", expect.any(Number));
+    });
+
+    it("同一 cue 流式文本更新复用 cue 边界，相邻 cue 文本完全相同仍触发新边界", async () => {
+      clipState.setSubtitleBody([
+        { from: 0, to: 10, content: "Same line" },
+        { from: 12, to: 20, content: "Same line" }
+      ]);
+      clipState.setSubtitleFetchState("ready");
+
+      const chunkResolvers = new Map<number, (result: TranslateSubtitleTrackResult) => void>();
+      const cueEmitters = new Map<number, OnCueReady>();
+
+      const { controller, startTranslate, video, setSubtitle, setSubtitleCue } = setupTest({
+        currentTime: 5,
+        translateTrack: ({ items, onCueReady }) => {
+          const chunkIdx = Math.floor((items[0]?.from || 0) / 60);
+          if (onCueReady) cueEmitters.set(chunkIdx, onCueReady);
+          return new Promise<TranslateSubtitleTrackResult>((resolve) => {
+            chunkResolvers.set(chunkIdx, resolve);
+          });
+        }
+      });
+
+      await startTranslate("zh", "bilingual");
+      await vi.waitFor(() => expect(cueEmitters.has(0)).toBe(true));
+      expect(setSubtitleCue).toHaveBeenLastCalledWith("primary:0:0:10");
+      setSubtitle.mockClear();
+      setSubtitleCue.mockClear();
+
+      cueEmitters.get(0)!({
+        startIndex: 0,
+        endIndex: 0,
+        from: 0,
+        to: 10,
+        text: "Same line",
+        translation: "同一译文"
+      });
+      expect(setSubtitleCue).toHaveBeenLastCalledWith("primary:0:0:10");
+      expect(setSubtitle).toHaveBeenLastCalledWith(
+        "Same line",
+        "同一译文",
+        expect.any(Number)
+      );
+
+      setSubtitle.mockClear();
+      setSubtitleCue.mockClear();
+      cueEmitters.get(0)!({
+        startIndex: 0,
+        endIndex: 0,
+        from: 0,
+        to: 10,
+        text: "Same line",
+        translation: "同一译文增补"
+      });
+      expect(setSubtitleCue).toHaveBeenLastCalledWith("primary:0:0:10");
+      expect(setSubtitle).toHaveBeenLastCalledWith(
+        "Same line",
+        "同一译文增补",
+        expect.any(Number)
+      );
+
+      setSubtitle.mockClear();
+      setSubtitleCue.mockClear();
+      cueEmitters.get(0)!({
+        startIndex: 1,
+        endIndex: 1,
+        from: 12,
+        to: 20,
+        text: "Same line",
+        translation: "同一译文增补"
+      });
+      expect(setSubtitle).not.toHaveBeenCalled();
+      expect(setSubtitleCue).not.toHaveBeenCalled();
+
+      setSubtitle.mockClear();
+      setSubtitleCue.mockClear();
+      video.currentTime = 13;
+      video.dispatchEvent(new Event("timeupdate"));
+      expect(setSubtitleCue).toHaveBeenLastCalledWith("primary:1:12:20");
+      expect(setSubtitle).toHaveBeenLastCalledWith(
+        "Same line",
+        "同一译文增补",
+        expect.any(Number)
+      );
+
+      chunkResolvers.get(0)?.(
+        asTrackResult([
+          { from: 0, to: 10, content: "同一译文增补" },
+          { from: 12, to: 20, content: "同一译文增补" }
+        ])
+      );
+      await controller.applyMode("off");
     });
 
     it("会话 applyMode('off') 推进代次后，迟到的流式 onCueReady 回调被拦截，不污染浮层或副轨槽", async () => {

@@ -190,6 +190,7 @@ export { resolveInterpretSubtitleLines, type InterpretSubtitleLines };
 
 export interface InterpretSubtitleOverlayDeps {
   getPlayerHost: () => HTMLElement | null;
+  getSourceLan?: () => string;
   getTargetLang: () => LiveInterpretTargetLang;
   getDisplayMode: () => InterpretSubtitleDisplayMode;
   getSessionKind?: () => InterpretSessionKind;
@@ -391,6 +392,7 @@ export interface InterpretSubtitleOverlay {
   clearForSeek(): void;
   unmount(): void;
   showNotice(message: string, autoHideMs?: number): void;
+  setSubtitleCue(cueKey: string | null): void;
   setSubtitle(original: string, translation: string, expectedGeneration?: number): void;
   setSessionGeneration(generation: number): void;
   syncAppearance(): void;
@@ -420,6 +422,9 @@ export function createInterpretSubtitleOverlay(
   let activeSessionGeneration = 0;
   let lastOriginal = "";
   let lastTranslation = "";
+  let pendingCueKey: string | null | undefined;
+  let activeCueKey: string | null = null;
+  let cueFadePending = false;
   let savedPositionRatio: number | null = null;
   let positionRatioLoaded = false;
   let positionRatioRequested = false;
@@ -817,7 +822,11 @@ export function createInterpretSubtitleOverlay(
     return root;
   }
 
-  function applySubtitlePresentation(original: string, translation: string): void {
+  function applySubtitlePresentation(
+    original: string,
+    translation: string,
+    cueKey?: string | null
+  ): void {
     if (!containerEl || !rootEl || !originalEl || !translationEl) return;
     const order = deps.getDisplayOrder?.() || "original-first";
     const expectedFirst = order === "translation-first" ? translationEl : originalEl;
@@ -830,7 +839,11 @@ export function createInterpretSubtitleOverlay(
       deps.getSessionKind?.() === "native-single" || deps.isTranslationSkipped?.() === true;
     const lines = isSourceOnly
       ? { showOriginal: true, showTranslation: false }
-      : resolveInterpretSubtitleLines(original, deps.getTargetLang(), deps.getDisplayMode());
+      : resolveInterpretSubtitleLines(
+          deps.getSourceLan?.() || "",
+          deps.getTargetLang(),
+          deps.getDisplayMode()
+        );
     const showOriginal = lines.showOriginal && Boolean(original.trim());
     const showTranslation = lines.showTranslation && Boolean(translation.trim());
     const nextRootHidden = !showOriginal && !showTranslation;
@@ -885,15 +898,35 @@ export function createInterpretSubtitleOverlay(
       rootEl.setAttribute("data-fade-transition", fadeAttr);
     }
 
-    const prevTextChanged =
-      originalEl.textContent !== original || translationEl.textContent !== translation;
     if (originalEl.textContent !== original) originalEl.textContent = original;
     if (translationEl.textContent !== translation) translationEl.textContent = translation;
     if (originalEl.hidden !== !showOriginal) originalEl.hidden = !showOriginal;
     if (translationEl.hidden !== !showTranslation) translationEl.hidden = !showTranslation;
     if (rootEl.hidden !== nextRootHidden) rootEl.hidden = nextRootHidden;
     if (containerEl.hidden !== nextRootHidden) containerEl.hidden = nextRootHidden;
-    if (fadeAttr === "true" && prevTextChanged && !nextRootHidden) {
+
+    let shouldFade = false;
+    if (cueKey !== undefined) {
+      const cueChanged = cueKey !== activeCueKey;
+      activeCueKey = cueKey;
+      if (fadeAttr !== "true") {
+        cueFadePending = false;
+      } else if (cueChanged) {
+        if (!nextRootHidden) {
+          shouldFade = true;
+          cueFadePending = false;
+        } else {
+          cueFadePending = cueKey !== null;
+        }
+      } else if (cueFadePending && !nextRootHidden) {
+        shouldFade = true;
+        cueFadePending = false;
+      }
+    } else if (!nextRootHidden) {
+      cueFadePending = false;
+    }
+
+    if (shouldFade) {
       rootEl.classList.remove("is-fading-in");
       void rootEl.offsetWidth;
       rootEl.classList.add("is-fading-in");
@@ -903,12 +936,16 @@ export function createInterpretSubtitleOverlay(
   function clearCurrent(): void {
     lastOriginal = "";
     lastTranslation = "";
+    pendingCueKey = undefined;
+    activeCueKey = null;
+    cueFadePending = false;
     if (originalEl && originalEl.textContent !== "") originalEl.textContent = "";
     if (translationEl && translationEl.textContent !== "") translationEl.textContent = "";
     if (originalEl && !originalEl.hidden) originalEl.hidden = true;
     if (translationEl && !translationEl.hidden) translationEl.hidden = true;
     if (rootEl && !rootEl.hidden) rootEl.hidden = true;
     if (containerEl && !containerEl.hidden) containerEl.hidden = true;
+    rootEl?.classList.remove("is-fading-in");
   }
 
   function clear(): void {
@@ -926,6 +963,9 @@ export function createInterpretSubtitleOverlay(
     frozenBottomPx = null;
     lastOriginal = "";
     lastTranslation = "";
+    pendingCueKey = undefined;
+    activeCueKey = null;
+    cueFadePending = false;
     if (rootEl) {
       rootEl.removeEventListener("pointerenter", onPointerEnter);
       rootEl.removeEventListener("pointerleave", onPointerLeave);
@@ -942,11 +982,17 @@ export function createInterpretSubtitleOverlay(
     noticeHost.show(message, autoHideMs);
   }
 
+  function setSubtitleCue(cueKey: string | null): void {
+    pendingCueKey = cueKey;
+  }
+
   function setSubtitle(
     original: string,
     translation: string,
     expectedGeneration?: number
   ): void {
+    const cueKey = pendingCueKey;
+    pendingCueKey = undefined;
     if (expectedGeneration !== undefined && expectedGeneration !== activeSessionGeneration) {
       return;
     }
@@ -961,12 +1007,16 @@ export function createInterpretSubtitleOverlay(
     }
     const root = ensureMounted();
     if (!root || !originalEl || !translationEl) return;
-    applySubtitlePresentation(original, translation);
+    applySubtitlePresentation(original, translation, cueKey);
     syncPosition();
   }
 
   function setSessionGeneration(generation: number): void {
+    if (activeSessionGeneration === generation) return;
     activeSessionGeneration = generation;
+    pendingCueKey = undefined;
+    activeCueKey = null;
+    cueFadePending = false;
   }
 
   function syncAppearance(): void {
@@ -993,6 +1043,7 @@ export function createInterpretSubtitleOverlay(
     clearForSeek,
     unmount,
     showNotice,
+    setSubtitleCue,
     setSubtitle,
     setSessionGeneration,
     syncAppearance,
@@ -2073,6 +2124,22 @@ function scheduleDebouncedSyncSettingsSave(patch: Record<string, unknown>): void
   }, SYNC_SETTINGS_SAVE_DEBOUNCE_MS);
 }
 
+function getSelectedTrackSourceLan(): string {
+  const selectedId = String(state.clip.selectedSubtitleId || "").trim();
+  const selectedUrl = String(state.clip.selectedSubtitleUrl || "").trim();
+  if (!selectedId && !selectedUrl) return "";
+  const track = (state.clip.subtitles || []).find((item) => {
+    if (selectedId && String(item?.id || "") === selectedId) return true;
+    return Boolean(selectedUrl && String(item?.subtitleUrl || "") === selectedUrl);
+  });
+  return String(track?.lan || "").trim();
+}
+
+function resolveInterpretSourceLan(): string {
+  const snapshotSourceLan = String(interpretController?.getSnapshot().sourceLan || "").trim();
+  return snapshotSourceLan || getSelectedTrackSourceLan();
+}
+
 function shouldShowInterpret(): boolean {
   if (state.settings?.enableEnhancedPlayerSubtitles === false) {
     return false;
@@ -2089,6 +2156,7 @@ function shouldShowInterpret(): boolean {
 const interpretSubtitleOverlay = createInterpretSubtitleOverlay({
   getPlayerHost: findVideoPlayerHost,
   noticeHost: sharedPlayerNotice,
+  getSourceLan: resolveInterpretSourceLan,
   getTargetLang: () =>
     interpretController?.getSnapshot().targetLang || state.settings?.liveInterpretTargetLang || "zh",
   getDisplayMode: () =>
@@ -2145,6 +2213,7 @@ function ensureVideoPipCoordinator(): VideoPipSubtitleCoordinator {
       getClipSubtitleState: () => ({
         subtitleFetchState: state.clip.subtitleFetchState,
         selectedSubtitleId: String(state.clip.selectedSubtitleId || "").trim(),
+        selectedSubtitleLan: getSelectedTrackSourceLan(),
         subtitleBody: Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [],
         secondarySubtitleBody: Array.isArray(state.clip.secondarySubtitle?.body)
           ? state.clip.secondarySubtitle.body
@@ -2423,6 +2492,7 @@ function ensureInterpretController(): InterpretSessionController {
         getElement: getActivePlayerVideoElement
       },
       overlay: {
+        setSubtitleCue: interpretSubtitleOverlay.setSubtitleCue,
         setSubtitle: (original, translation, expectedGeneration) =>
           interpretSubtitleOverlay.setSubtitle(original, translation, expectedGeneration),
         clear: interpretSubtitleOverlay.unmount,

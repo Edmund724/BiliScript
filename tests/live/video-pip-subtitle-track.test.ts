@@ -397,6 +397,60 @@ describe("VideoPipSubtitleCoordinator（原生视频画中画字幕会话协调�
     ]);
   });
 
+  it("自动模式按会话源语言稳定 PiP 原文行，日语假名/汉字交替与前缀增长不翻转", () => {
+    const { video, tracks } = createPipMockVideo();
+    setDocumentPipState(true, video);
+    const harness = createCoordinatorHarness({
+      video,
+      snapshot: {
+        state: "connected",
+        sessionKind: "cc-translate",
+        sourceLan: "ja-JP",
+        targetLang: "zh",
+        displayMode: "auto"
+      },
+      activePrimaryItems: [
+        { from: 1, to: 4, content: "こんにちは" },
+        { from: 5, to: 8, content: "日本語字幕" }
+      ],
+      activeSecondaryItems: [
+        { from: 1, to: 4, content: "你好" },
+        { from: 5, to: 8, content: "日语字幕" }
+      ],
+      settings: { liveInterpretDisplayMode: "auto" }
+    });
+    track(harness.coordinator);
+
+    const managed = tracks[0]!;
+    expect(managed.getCueSnapshot().map((c) => c.text)).toEqual([
+      "こんにちは\n你好",
+      "日本語字幕\n日语字幕"
+    ]);
+
+    harness.setActiveItems(
+      [
+        { from: 1, to: 4, content: "こんにちは世界" },
+        { from: 5, to: 8, content: "日本語字幕" }
+      ],
+      [
+        { from: 1, to: 4, content: "你好" },
+        { from: 5, to: 8, content: "日语字幕" }
+      ]
+    );
+    harness.coordinator.sync();
+    expect(managed.getCueSnapshot().map((c) => c.text)).toEqual([
+      "こんにちは世界\n你好",
+      "日本語字幕\n日语字幕"
+    ]);
+
+    harness.setSnapshot({ sourceLan: "" });
+    harness.coordinator.sync();
+    expect(managed.getCueSnapshot().map((c) => c.text)).toEqual([
+      "こんにちは世界\n你好",
+      "日本語字幕\n日语字幕"
+    ]);
+  });
+
   it("流式翻译分批到达与 ASR 前缀追加时原地热更新 VTTCue.text 且零整轨重建", () => {
     const { video, tracks } = createPipMockVideo();
     const harness = createCoordinatorHarness({
