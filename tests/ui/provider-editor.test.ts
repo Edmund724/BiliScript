@@ -1160,7 +1160,9 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
     expect(granted?.baseUrls).toEqual([
       "https://asr.example.com/v1",
       "https://*.oss-cn-beijing.aliyuncs.com/*",
-      "https://*.oss-cn-wulanchabu.aliyuncs.com/*"
+      "https://*.oss-cn-wulanchabu.aliyuncs.com/*",
+      "https://dashscope.aliyuncs.com/*",
+      "wss://dashscope.aliyuncs.com/*"
     ]);
   });
 
@@ -1889,7 +1891,9 @@ describe("ASR 平台选用状态自动维护", () => {
     expect(originReq?.baseUrls).toEqual([
       "https://proxy.example.com/dashscope",
       "https://*.oss-cn-beijing.aliyuncs.com/*",
-      "https://*.oss-cn-wulanchabu.aliyuncs.com/*"
+      "https://*.oss-cn-wulanchabu.aliyuncs.com/*",
+      "https://dashscope.aliyuncs.com/*",
+      "wss://dashscope.aliyuncs.com/*"
     ]);
   });
 });

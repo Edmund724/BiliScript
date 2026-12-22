@@ -246,7 +246,9 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
     expect(sent.find((message) => message.type === "request-provider-origins")?.baseUrls).toEqual([
       "https://asr.example.com/v1",
       "https://*.oss-cn-beijing.aliyuncs.com/*",
-      "https://*.oss-cn-wulanchabu.aliyuncs.com/*"
+      "https://*.oss-cn-wulanchabu.aliyuncs.com/*",
+      "https://dashscope.aliyuncs.com/*",
+      "wss://dashscope.aliyuncs.com/*"
     ]);
     expect(testAsrConnection).not.toHaveBeenCalled();
 

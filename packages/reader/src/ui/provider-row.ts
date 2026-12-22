@@ -34,6 +34,10 @@ export interface ProviderRowItem {
   liveGeminiNativeSearch?: boolean;
   voiceId?: string;
   supportsTimestamps?: boolean;
+  streamingUrl?: string;
+  streamingModel?: string;
+  streamingLanguage?: string;
+  streamingProtocol?: string;
 }
 
 export interface ProviderRowPreset {
@@ -50,6 +54,11 @@ export interface ProviderRowPreset {
   access?: SearchProviderAccess;
   protocol?: string;
   protocolBaseUrls?: Record<string, string>;
+  streamingUrl?: string;
+  streamingModel?: string;
+  streamingLanguage?: string;
+  streamingProtocol?: string;
+  supportsStreaming?: boolean;
 }
 
 export type ProviderRowShowStatus = (
@@ -334,7 +343,8 @@ export function createProviderRow({
           ? "saved"
           : preset?.access === "keyless" ||
               preset?.type === "builtin-offline" || item.type === "builtin-offline" ||
-              preset?.type === "bcut-asr" || item.type === "bcut-asr"
+              preset?.type === "bcut-asr" || item.type === "bcut-asr" ||
+              preset?.type === "custom-streaming" || item.type === "custom-streaming"
             ? "keyless"
             : "missing";
       const keyStateTitle = credentialStatus

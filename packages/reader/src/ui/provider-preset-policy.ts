@@ -12,6 +12,7 @@ import {
   BCUT_ASR_MODEL_ID,
   BCUT_ASR_PRESET_ID,
   BUILTIN_OFFLINE_ASR_MODEL_ID,
+  CUSTOM_STREAMING_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
   TENCENT_ASR_AUTO_ENGINE,
   TENCENT_ASR_FREE_ENGINES,
@@ -27,12 +28,15 @@ export type ProviderModelMode = "editable" | "hidden" | "readonly-offline" | "te
 
 export type ProviderLiveFeatures = "none" | "moss-voice" | "gemini-native-search";
 
+export type ProviderAsrStreamingMode = "none" | "preset" | "custom";
+
 export interface ProviderPresetDescriptor {
   readonly id?: string;
   readonly presetId?: string;
   readonly type?: string;
   readonly model?: string;
   readonly credentialMode?: string;
+  readonly supportsStreaming?: boolean;
 }
 
 export interface ProviderPresetPolicy {
@@ -41,6 +45,7 @@ export interface ProviderPresetPolicy {
   readonly fixedBaseUrl: string | null;
   readonly modelMode: ProviderModelMode;
   readonly liveFeatures: ProviderLiveFeatures;
+  readonly asrStreaming: ProviderAsrStreamingMode;
   readonly isBuiltinOffline: boolean;
   readonly showPresetNote: boolean;
   readonly normalizeModel: (model: string | null | undefined, options?: { trim?: boolean }) => string;
@@ -55,6 +60,7 @@ export interface ProviderCredentialDraftInput {
 
 export interface ProviderPermissionOriginTarget {
   readonly baseUrl: string;
+  readonly streamingUrl?: string;
   readonly model?: string;
   readonly presetId?: string;
   readonly type?: string;
@@ -105,6 +111,15 @@ export function resolveProviderPresetPolicy(
   const isDeepSeekAsr = kind === "asr" && isDeepSeekAsrProvider(preset);
   const isBcut = kind === "asr" && (preset?.type === BCUT_ASR_PRESET_ID || presetId === BCUT_ASR_PRESET_ID);
   const isTencentAsr = kind === "asr" && isTencentAsrDescriptor(preset);
+  const isCustomStreaming =
+    kind === "asr" &&
+    (preset?.type === "custom-streaming" || presetId === CUSTOM_STREAMING_ASR_PRESET_ID);
+  const isStreamingPreset =
+    kind === "asr" &&
+    !isCustomStreaming &&
+    (preset?.supportsStreaming === true ||
+      preset?.type === "tencent-asr" ||
+      preset?.type === "dashscope-paraformer");
   const isLinkedAiCredential = usesAiCredentialReference(kind, presetId) || isDeepSeekAsr;
 
   const credentialMode: ProviderCredentialMode = isBuiltinOffline || isBcut
@@ -115,7 +130,7 @@ export function resolveProviderPresetPolicy(
         ? "tencent-secret-pair"
         : "api-key";
 
-  const fixedBaseUrl: string | null = isBuiltinOffline
+  const fixedBaseUrl: string | null = isBuiltinOffline || isCustomStreaming
     ? ""
     : isDeepSeekAsr
       ? DEEPSEEK_ASR_BASE_URL
@@ -123,7 +138,7 @@ export function resolveProviderPresetPolicy(
 
   const modelMode: ProviderModelMode = isBuiltinOffline
     ? "readonly-offline"
-    : isDeepSeekAsr || isBcut
+    : isDeepSeekAsr || isBcut || isCustomStreaming
       ? "hidden"
       : isTencentAsr
         ? "tencent-engine"
@@ -137,6 +152,12 @@ export function resolveProviderPresetPolicy(
         : isMossLiveDescriptor(preset)
           ? "moss-voice"
           : "none";
+
+  const asrStreaming: ProviderAsrStreamingMode = isCustomStreaming
+    ? "custom"
+    : isStreamingPreset
+      ? "preset"
+      : "none";
 
   const defaultOfflineModel = preset?.model || BUILTIN_OFFLINE_ASR_MODEL_ID;
   const normalizeModel = (model: string | null | undefined, options?: { trim?: boolean }): string => {
@@ -153,8 +174,9 @@ export function resolveProviderPresetPolicy(
     fixedBaseUrl,
     modelMode,
     liveFeatures,
+    asrStreaming,
     isBuiltinOffline,
-    showPresetNote: isDeepSeekAsr || isBuiltinOffline || isBcut,
+    showPresetNote: isDeepSeekAsr || isBuiltinOffline || isBcut || isCustomStreaming,
     normalizeModel
   };
 }

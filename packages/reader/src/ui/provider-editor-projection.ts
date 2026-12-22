@@ -1,14 +1,19 @@
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
+  ASR_CUSTOM_STREAMING_PROTOCOL_OPTIONS,
+  ASR_STREAMING_LANGUAGE_OPTIONS,
   SILICONFLOW_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_BADGE_LABEL,
   SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_AUTO_ENGINE,
   TENCENT_ASR_UI_ENGINES,
+  normalizeAsrStreamingLanguage,
   presetBaseUrlForProtocol,
   resolveAsrPresetModelAnnotation,
+  type AsrStreamingProtocol,
   type TencentAsrEngineSetting
 } from "@biliscript/core/settings/presets";
+import { validateStreamingUrl } from "@biliscript/core/asr/streaming";
 import { resolvePresetCredentialMeta } from "./preset-credentials.js";
 import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "@biliscript/core/ai/protocol-adapter";
 import { buildModelPickerField } from "./model-picker.js";
@@ -39,6 +44,10 @@ export interface EditorDraft {
   model: string;
   liveGeminiNativeSearch?: boolean;
   voiceId?: string;
+  streamingUrl?: string;
+  streamingModel?: string;
+  streamingLanguage?: string;
+  streamingProtocol?: string;
 }
 
 export type EditorDraftView = Readonly<Omit<EditorDraft, "models">> & { readonly models: readonly string[] };
@@ -101,6 +110,7 @@ export interface FieldProjection {
   placeholder?: string;
   required?: boolean;
   hidden?: boolean;
+  readOnly?: boolean;
   text?: string;
   checked?: boolean;
   linkHidden?: boolean;
@@ -113,6 +123,10 @@ export type ProjectionFieldKey =
   | "protocol"
   | "name"
   | "baseUrl"
+  | "streamingUrl"
+  | "streamingModel"
+  | "streamingLanguage"
+  | "streamingProtocol"
   | "apiKey"
   | "tencentSecretId"
   | "tencentSecretKey"
@@ -125,7 +139,16 @@ export type ProjectionFieldKey =
   | "catalogEmpty"
   | "liveGeminiNativeSearch";
 
-export type DraftInputKey = "name" | "baseUrl" | "apiKey" | "secretId" | "secretKey" | "appId" | "model";
+export type DraftInputKey =
+  | "name"
+  | "baseUrl"
+  | "streamingUrl"
+  | "streamingModel"
+  | "apiKey"
+  | "secretId"
+  | "secretKey"
+  | "appId"
+  | "model";
 
 interface ProjectionScope {
   ctx: ProjectionContext;
@@ -206,6 +229,42 @@ function voiceOptionsHtml(scope: ProjectionScope, selected: string): string {
         `<option value="${escapeHtml(voice.id)}" ${voice.id === current ? "selected" : ""}>${escapeHtml(voice.name)}</option>`
     )
   ].join("");
+}
+
+function streamingLanguageOptionsHtml(selected: string): string {
+  const current = normalizeAsrStreamingLanguage(selected);
+  return ASR_STREAMING_LANGUAGE_OPTIONS.map(
+    (option) =>
+      `<option value="${escapeHtml(option.value)}" ${option.value === current ? "selected" : ""}>${escapeHtml(option.label)}</option>`
+  ).join("");
+}
+
+function normalizeCustomStreamingProtocol(value: unknown): AsrStreamingProtocol {
+  return value === "pcm-json" ? "pcm-json" : "openai-realtime";
+}
+
+function customStreamingProtocolOptionsHtml(selected: string): string {
+  const current = normalizeCustomStreamingProtocol(selected);
+  return ASR_CUSTOM_STREAMING_PROTOCOL_OPTIONS.map(
+    (option) =>
+      `<option value="${escapeHtml(option.value)}" ${option.value === current ? "selected" : ""}>${escapeHtml(option.label)}</option>`
+  ).join("");
+}
+
+function streamingModelLabel(scope: ProjectionScope): string {
+  return scope.preset?.type === "tencent-asr" ? "流式识别引擎" : "流式模型";
+}
+
+function streamingModelPlaceholder(scope: ProjectionScope): string {
+  if (scope.preset?.type === "tencent-asr") return "如 16k_zh";
+  if (scope.preset?.type === "dashscope-paraformer") return "如 paraformer-realtime-v2";
+  return "如 gpt-4o-transcribe";
+}
+
+function streamingModelValue(scope: ProjectionScope, draft: EditorDraftView): string {
+  const value = draft.streamingModel;
+  if (typeof value === "string") return value;
+  return String(scope.preset?.streamingModel || "");
 }
 
 const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
@@ -302,6 +361,128 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       input.required = projection.required !== false;
       const nextValue = projection.value ?? "";
       if (input.value !== nextValue) input.value = nextValue;
+    }
+  },
+
+  streamingUrl: {
+    input: { draftKey: "streamingUrl", selector: ".provider-editor-streaming-url" },
+    project: (scope, draft) => {
+      if (scope.policy.asrStreaming === "none") {
+        return { hidden: true, required: false, readOnly: true, value: "" };
+      }
+      if (scope.policy.asrStreaming === "custom") {
+        return { value: draft.streamingUrl ?? "", hidden: false, required: true, readOnly: false };
+      }
+      return {
+        value: String(scope.preset?.streamingUrl || draft.streamingUrl || ""),
+        hidden: false,
+        required: false,
+        readOnly: true
+      };
+    },
+    html: (projection) =>
+      fieldBlock(
+        "流式 WebSocket 地址",
+        `<input class="provider-editor-streaming-url" id="provider-editor-streaming-url" type="text"${projection.required ? " required" : ""}${projection.readOnly ? " readonly" : ""} placeholder="wss://example.com/realtime（回环地址可用 ws://）" value="${inputValue(projection)}" />`,
+        "provider-editor-streaming-url",
+        "provider-editor-error-streaming-url",
+        projection.hidden === true
+      ),
+    apply: (dialog, projection) => {
+      const input = dialog.querySelector<HTMLInputElement>(".provider-editor-streaming-url");
+      if (!input) return;
+      const field = input.closest<HTMLElement>(".provider-editor-field");
+      if (field) field.hidden = projection.hidden === true;
+      input.required = projection.required === true;
+      input.readOnly = projection.readOnly === true;
+      const nextValue = projection.value ?? "";
+      if (input.value !== nextValue) input.value = nextValue;
+    }
+  },
+
+  streamingModel: {
+    input: { draftKey: "streamingModel", selector: ".provider-editor-streaming-model" },
+    project: (scope, draft) => {
+      if (scope.policy.asrStreaming === "none") {
+        return { hidden: true, required: false, value: "" };
+      }
+      const required =
+        scope.policy.asrStreaming === "custom" &&
+        normalizeCustomStreamingProtocol(draft.streamingProtocol) === "openai-realtime";
+      return {
+        value: streamingModelValue(scope, draft),
+        placeholder: streamingModelPlaceholder(scope),
+        hidden: false,
+        required
+      };
+    },
+    html: (projection, scope) =>
+      fieldBlock(
+        streamingModelLabel(scope),
+        `<input class="provider-editor-streaming-model" id="provider-editor-streaming-model" type="text"${projection.required ? " required" : ""} placeholder="${escapeHtml(projection.placeholder ?? "")}" value="${inputValue(projection)}" />`,
+        "provider-editor-streaming-model",
+        "provider-editor-error-streaming-model",
+        projection.hidden === true
+      ),
+    apply: (dialog, projection, scope) => {
+      const input = dialog.querySelector<HTMLInputElement>(".provider-editor-streaming-model");
+      if (!input) return;
+      const field = input.closest<HTMLElement>(".provider-editor-field");
+      if (field) {
+        field.hidden = projection.hidden === true;
+        const label = field.querySelector<HTMLLabelElement>(".provider-editor-label");
+        if (label) label.textContent = streamingModelLabel(scope);
+      }
+      input.required = projection.required === true;
+      input.placeholder = projection.placeholder ?? "";
+      const nextValue = projection.value ?? "";
+      if (input.value !== nextValue) input.value = nextValue;
+    }
+  },
+
+  streamingLanguage: {
+    project: (scope, draft) => {
+      if (scope.policy.asrStreaming === "none") return { hidden: true };
+      return {
+        hidden: false,
+        value: normalizeAsrStreamingLanguage(draft.streamingLanguage ?? scope.preset?.streamingLanguage)
+      };
+    },
+    html: (projection) =>
+      `<div class="provider-editor-field provider-editor-field-streaming-language"${projection.hidden ? " hidden" : ""}>
+          <label class="provider-editor-label" for="provider-editor-streaming-language">流式语言</label>
+          <select class="provider-editor-streaming-language" id="provider-editor-streaming-language">${streamingLanguageOptionsHtml(projection.value ?? "zh")}</select>
+        </div>`,
+    apply: (dialog, projection) => {
+      const field = dialog.querySelector<HTMLElement>(".provider-editor-field-streaming-language");
+      if (field) field.hidden = projection.hidden === true;
+      const select = dialog.querySelector<HTMLSelectElement>(".provider-editor-streaming-language");
+      if (select && projection.value !== undefined) {
+        setCustomSelectValue(select, normalizeAsrStreamingLanguage(projection.value));
+      }
+    }
+  },
+
+  streamingProtocol: {
+    project: (scope, draft) => {
+      if (scope.policy.asrStreaming !== "custom") return { hidden: true, value: "" };
+      return {
+        hidden: false,
+        value: normalizeCustomStreamingProtocol(draft.streamingProtocol)
+      };
+    },
+    html: (projection) =>
+      `<div class="provider-editor-field provider-editor-field-streaming-protocol"${projection.hidden ? " hidden" : ""}>
+          <label class="provider-editor-label" for="provider-editor-streaming-protocol">流式协议</label>
+          <select class="provider-editor-streaming-protocol" id="provider-editor-streaming-protocol">${customStreamingProtocolOptionsHtml(projection.value ?? "openai-realtime")}</select>
+        </div>`,
+    apply: (dialog, projection) => {
+      const field = dialog.querySelector<HTMLElement>(".provider-editor-field-streaming-protocol");
+      if (field) field.hidden = projection.hidden === true;
+      const select = dialog.querySelector<HTMLSelectElement>(".provider-editor-streaming-protocol");
+      if (select && projection.value !== undefined) {
+        setCustomSelectValue(select, normalizeCustomStreamingProtocol(projection.value));
+      }
     }
   },
 
@@ -691,9 +872,11 @@ export const DRAFT_INPUT_FIELDS: readonly { key: DraftInputKey; selector: string
 
 export type EditorFieldKey =
   | "baseUrl"
+  | "streamingUrl"
   | "apiKey"
   | "tencentSecretId"
   | "tencentSecretKey"
+  | "streamingModel"
   | "model"
   | "models";
 
@@ -704,6 +887,10 @@ export interface EditorFieldIssue {
 
 const VALIDATION_FIELD_DOM: Record<EditorFieldKey, { control: string; error: string }> = {
   baseUrl: { control: ".provider-editor-baseurl", error: "provider-editor-error-baseurl" },
+  streamingUrl: {
+    control: ".provider-editor-streaming-url",
+    error: "provider-editor-error-streaming-url"
+  },
   apiKey: { control: ".provider-editor-apikey", error: "provider-editor-error-apikey" },
   tencentSecretId: {
     control: ".provider-editor-tencent-secret-id",
@@ -713,15 +900,21 @@ const VALIDATION_FIELD_DOM: Record<EditorFieldKey, { control: string; error: str
     control: ".provider-editor-tencent-secret-key",
     error: "provider-editor-error-tencent-secret-key"
   },
+  streamingModel: {
+    control: ".provider-editor-streaming-model",
+    error: "provider-editor-error-streaming-model"
+  },
   model: { control: ".provider-editor-model", error: "provider-editor-error-model" },
   models: { control: '[data-provider-editor-action="add-model"]', error: "provider-editor-error-models" }
 };
 
 export const VALIDATION_FIELD_ORDER: readonly EditorFieldKey[] = [
   "baseUrl",
+  "streamingUrl",
   "apiKey",
   "tencentSecretId",
   "tencentSecretKey",
+  "streamingModel",
   "model",
   "models"
 ];
@@ -767,6 +960,18 @@ export function issueForEditorField({
     }
     return null;
   }
+  if (field === "streamingUrl") {
+    if (ctx.kind !== "asr") return null;
+    const projection = projectEditorFields(draft, ctx).streamingUrl;
+    if (projection.hidden) return null;
+    const policy = resolveProviderPresetPolicy(ctx.kind, preset);
+    if (policy.asrStreaming === "preset") return null;
+    const validation = validateStreamingUrl(draft.streamingUrl ?? "");
+    if (!validation.ok) {
+      return { field, message: validation.error || "WebSocket 地址无效" };
+    }
+    return null;
+  }
   if (field === "apiKey") {
     const projection = projectEditorFields(draft, ctx).apiKey;
     if (projection.hidden) return null;
@@ -798,6 +1003,15 @@ export function issueForEditorField({
         return { field, message: KEY_RECONFIRM_MESSAGE };
       }
       return { field, message: "请填写腾讯云 SecretKey" };
+    }
+    return null;
+  }
+  if (field === "streamingModel") {
+    if (ctx.kind !== "asr") return null;
+    const projection = projectEditorFields(draft, ctx).streamingModel;
+    if (projection.hidden) return null;
+    if (projection.required && !String(draft.streamingModel ?? "").trim()) {
+      return { field, message: "请填写流式模型名" };
     }
     return null;
   }

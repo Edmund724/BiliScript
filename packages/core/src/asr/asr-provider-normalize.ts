@@ -7,6 +7,8 @@ import {
   BCUT_ASR_PRESET_ID,
   BUILTIN_OFFLINE_ASR_MODEL_ID,
   BUILTIN_OFFLINE_ASR_PRESET_ID,
+  CUSTOM_STREAMING_ASR_NAME,
+  CUSTOM_STREAMING_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_PRESET_ID,
@@ -18,6 +20,12 @@ import {
   TENCENT_ASR_PRESET_ID,
   normalizeBaseUrl
 } from "../settings/presets.js";
+import {
+  resolveStreamingDefaults,
+  supportsStreamingAsrType,
+  type AsrStreamingLanguage,
+  type AsrStreamingProtocol
+} from "./streaming.js";
 import {
   isSiliconFlowAsrProvider,
   isSiliconFlowXingChenBillingTarget
@@ -35,7 +43,8 @@ export type AsrProviderType =
   | "deepseek-asr"
   | "dashscope-paraformer"
   | "tencent-asr"
-  | "builtin-offline";
+  | "builtin-offline"
+  | "custom-streaming";
 
 export function isAsrProviderType(value: unknown): value is AsrProviderType {
   return (
@@ -44,7 +53,8 @@ export function isAsrProviderType(value: unknown): value is AsrProviderType {
     value === "deepseek-asr" ||
     value === "dashscope-paraformer" ||
     value === "tencent-asr" ||
-    value === "builtin-offline"
+    value === "builtin-offline" ||
+    value === "custom-streaming"
   );
 }
 
@@ -190,6 +200,28 @@ export interface AsrProvider {
   enabled: boolean;
   apiKey?: string;
   language?: string;
+  streamingUrl?: string;
+  streamingModel?: string;
+  streamingLanguage?: AsrStreamingLanguage;
+  streamingProtocol?: AsrStreamingProtocol;
+  supportsBatch?: boolean;
+  supportsStreaming?: boolean;
+}
+
+export function isCustomStreamingAsrProvider(
+  provider: { type?: unknown; presetId?: unknown; id?: unknown } | null | undefined
+): boolean {
+  return (
+    provider?.type === "custom-streaming" ||
+    provider?.presetId === CUSTOM_STREAMING_ASR_PRESET_ID ||
+    provider?.id === CUSTOM_STREAMING_ASR_PRESET_ID
+  );
+}
+
+export function canUseProviderForLiveStreaming(
+  provider: { type?: unknown } | null | undefined
+): boolean {
+  return supportsStreamingAsrType(provider?.type);
 }
 
 function presetConcurrencyById(presetId: string): number | undefined {
@@ -201,6 +233,7 @@ export function resolveAsrConcurrency(
   provider: Pick<AsrProvider, "type" | "presetId" | "baseUrl">
 ): number {
   if (provider.type === BCUT_ASR_PRESET_ID) return 1;
+  if (provider.type === "custom-streaming") return 1;
   if (isBuiltinOfflineAsrProvider(provider)) {
     return 1;
   }
@@ -223,14 +256,16 @@ const DEFAULT_ASR_PRESET_ID: Record<ConfigurableAsrProviderType, string> = {
   "deepseek-asr": DEEPSEEK_ASR_PRESET_ID,
   "dashscope-paraformer": BAILIAN_ASR_PRESET_ID,
   "tencent-asr": TENCENT_ASR_PRESET_ID,
-  "openai-transcriptions": "custom"
+  "openai-transcriptions": "custom",
+  "custom-streaming": CUSTOM_STREAMING_ASR_PRESET_ID
 };
 
 const DEFAULT_ASR_NAME: Record<ConfigurableAsrProviderType, string> = {
   "deepseek-asr": "DeepSeek",
   "dashscope-paraformer": "阿里云百炼",
   "tencent-asr": "腾讯云 ASR",
-  "openai-transcriptions": "自定义"
+  "openai-transcriptions": "自定义",
+  "custom-streaming": CUSTOM_STREAMING_ASR_NAME
 };
 
 export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProviderFields | null {
@@ -267,9 +302,10 @@ export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProvider
   }
   const isDeepSeek = type === "deepseek-asr";
   const isTencent = type === "tencent-asr";
+  const isCustomStreaming = type === "custom-streaming";
   const defaultPresetId = DEFAULT_ASR_PRESET_ID[type];
   const defaultName = DEFAULT_ASR_NAME[type];
-  const rawNormalizedModel = isDeepSeek ? "" : String(rawModel || "").trim();
+  const rawNormalizedModel = isDeepSeek || isCustomStreaming ? "" : String(rawModel || "").trim();
   const normalizedModel =
     isTencent && !rawNormalizedModel ? TENCENT_ASR_AUTO_ENGINE : rawNormalizedModel;
   const knownTimestampless = isKnownTimestamplessAsrModel({
@@ -277,15 +313,29 @@ export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProvider
     presetId: rawPresetId,
     model: normalizedModel
   });
-  return {
+  const base = {
     presetId: String(rawPresetId || defaultPresetId).trim() || defaultPresetId,
     name: String(rawName || defaultName).trim() || defaultName,
     type,
-    baseUrl: isDeepSeek ? DEEPSEEK_ASR_BASE_URL : normalizeBaseUrl(rawBaseUrl),
+    baseUrl: isDeepSeek
+      ? DEEPSEEK_ASR_BASE_URL
+      : isCustomStreaming
+        ? ""
+        : normalizeBaseUrl(rawBaseUrl),
     model: normalizedModel,
     supportsTimestamps: knownTimestampless ? false : rawSupportsTimestamps !== false,
     enabled: rawEnabled !== false
   };
+  if (!supportsStreamingAsrType(type)) {
+    return base;
+  }
+  const streaming = resolveStreamingDefaults(type, {
+    ...("streamingUrl" in item ? { streamingUrl: item.streamingUrl } : {}),
+    ...("streamingModel" in item ? { streamingModel: item.streamingModel } : {}),
+    ...("streamingLanguage" in item ? { streamingLanguage: item.streamingLanguage } : {}),
+    ...("streamingProtocol" in item ? { streamingProtocol: item.streamingProtocol } : {})
+  });
+  return { ...base, ...streaming };
 }
 
 export function normalizeAsrProvider(item: unknown): AsrProvider | null {

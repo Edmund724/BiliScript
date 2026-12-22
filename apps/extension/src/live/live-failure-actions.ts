@@ -1,6 +1,6 @@
 import type { LiveFailureKind } from "./live-session-tracker.js";
 
-export type LiveSettingsTarget = "live" | "gemini-key";
+export type LiveSettingsTarget = "live" | "gemini-key" | "asr-settings";
 
 export interface LiveFailureActions {
   kind: LiveFailureKind;

@@ -29,6 +29,22 @@ describe("视频页伴看设置入口", () => {
     });
   });
 
+  it("直播字幕切换平台目标 asr-settings 交给阅读壳", async () => {
+    const enterReaderShell = vi.fn(async () => {});
+    vi.doMock("../../apps/extension/src/reader/lazy-shell.js", () => ({
+      ensureReaderShell: async () => ({ enterReaderShell })
+    }));
+    const session = await import("../../apps/extension/src/live/live-companion-session.js");
+
+    await session.openLiveCompanionSettings("asr-settings");
+
+    expect(enterReaderShell).toHaveBeenCalledWith({
+      readerUrl: "",
+      intent: "open",
+      settingsTarget: "asr-settings"
+    });
+  });
+
   it("浏览器全屏中先退出全屏，再打开可见的阅读设置", async () => {
     const fullscreenHost = document.createElement("div");
     Object.defineProperty(document, "fullscreenElement", { configurable: true, value: fullscreenHost });

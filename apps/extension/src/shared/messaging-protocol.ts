@@ -907,6 +907,8 @@ export type GetAsrRuntimeConfigResponse =
       asrAutoFallback: AsrAutoFallbackMode;
       asrSiliconFlowPreBillingDismissed?: boolean;
       asrSiliconFlowPaidConfirmed?: boolean;
+      liveCaptionPlatformId?: string;
+      liveCaptionCloudConfirmedProviderId?: string;
       tencentFlashExhaustedMonth?: string;
     }
   | { ok: false; error?: string };
@@ -1525,6 +1527,12 @@ export type OffscreenAsrPortMessage =
         model?: string;
         apiKey?: string;
         language?: string;
+        presetId?: string;
+        streaming?: boolean;
+        streamingUrl?: string;
+        streamingModel?: string;
+        streamingLanguage?: string;
+        streamingProtocol?: string;
       };
     };
 

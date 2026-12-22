@@ -3,7 +3,8 @@ import {
   BUILTIN_OFFLINE_ASR_PRESET_ID,
   DEFAULT_SEARCH_PROVIDER_PRESET,
   SILICONFLOW_ASR_PRESET_ID,
-  SILICONFLOW_SENSEVOICE_BADGE_LABEL
+  SILICONFLOW_SENSEVOICE_BADGE_LABEL,
+  normalizeAsrStreamingLanguage
 } from "@biliscript/core/settings/presets";
 import { isKnownTimestamplessAsrModel } from "@biliscript/core/asr/asr-provider-normalize";
 import { SMART_SEARCH_ACTIVE_ID } from "@biliscript/core/settings/search-mode";
@@ -40,6 +41,10 @@ export interface EditorUpsertFields {
   protocol: AiProtocol;
   liveGeminiNativeSearch?: boolean;
   voiceId?: string;
+  streamingUrl?: string;
+  streamingModel?: string;
+  streamingLanguage?: string;
+  streamingProtocol?: string;
 }
 
 export interface FamilyEditorDeclaration {
@@ -121,6 +126,9 @@ const ASR_FAMILY: FamilyRowDeclaration = {
   displayName: (item, preset) => String(item.name || preset?.name || "自定义"),
   displayModel: (item, preset) => {
     if (item.type === "bcut-asr" || preset?.type === "bcut-asr") return "";
+    if (item.type === "custom-streaming" || preset?.type === "custom-streaming") {
+      return String(item.streamingModel || preset?.streamingModel || item.streamingUrl || "");
+    }
     if (isDeepSeekAsrPreset(preset) || isDeepSeekAsrPreset(item)) {
       return String(item.statusNote || "");
     }
@@ -152,7 +160,19 @@ const ASR_FAMILY: FamilyRowDeclaration = {
     modelSource: "input",
     usesProtocol: false,
     supportsPlatformTest: true,
-    serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model }) => {
+    serializeUpsert: ({
+      id,
+      preset,
+      name,
+      baseUrl,
+      apiKey,
+      hasSavedKey,
+      model,
+      streamingUrl,
+      streamingModel,
+      streamingLanguage,
+      streamingProtocol
+    }) => {
       const policy = resolveProviderPresetPolicy("asr", preset);
       if (policy.isBuiltinOffline) {
         return {
@@ -177,6 +197,21 @@ const ASR_FAMILY: FamilyRowDeclaration = {
         presetId: preset?.id || "custom",
         model: resolvedModel
       });
+      const streamingActive = policy.asrStreaming !== "none";
+      const resolvedStreamingUrl =
+        policy.asrStreaming === "preset"
+          ? String(preset?.streamingUrl || streamingUrl || "")
+          : String(streamingUrl || "").trim();
+      const resolvedStreamingModel =
+        policy.asrStreaming === "preset"
+          ? String(streamingModel || preset?.streamingModel || "").trim()
+          : String(streamingModel || "").trim();
+      const resolvedStreamingProtocol =
+        policy.asrStreaming === "preset"
+          ? String(preset?.streamingProtocol || streamingProtocol || "")
+          : streamingProtocol === "pcm-json"
+            ? "pcm-json"
+            : "openai-realtime";
       return {
         upsert: {
           id,
@@ -189,7 +224,17 @@ const ASR_FAMILY: FamilyRowDeclaration = {
             ? false
             : preset?.supportsTimestamps !== false,
           apiKey: omitCredential ? "" : apiKey,
-          hasSavedKey: policy.credentialMode === "none" ? false : hasSavedKey
+          hasSavedKey: policy.credentialMode === "none" ? false : hasSavedKey,
+          ...(streamingActive
+            ? {
+                streamingUrl: resolvedStreamingUrl,
+                streamingModel: resolvedStreamingModel,
+                streamingLanguage: normalizeAsrStreamingLanguage(
+                  streamingLanguage ?? preset?.streamingLanguage
+                ),
+                streamingProtocol: resolvedStreamingProtocol
+              }
+            : {})
         }
       };
     }

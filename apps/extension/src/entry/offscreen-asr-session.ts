@@ -71,6 +71,8 @@ import {
 } from "@biliscript/core/asr/asr-provider-normalize";
 import type { OfflineAsrEngine } from "../asr/offline-asr-engine.js";
 import type { OffscreenOfflineAsrRuntime } from "../asr/offscreen-offline-asr-runtime.js";
+import { resolveStreamingProbeTarget } from "../asr/streaming-target.js";
+import { testStreamingTargetConnection } from "../asr/streaming-probe.js";
 
 const ASR_ABORT_SENTINEL = Object.freeze({ asrAborted: true });
 const VAD_MAX_QUEUED_CHUNKS = 16;
@@ -178,6 +180,9 @@ export function resolveAsrProvider(
   if (!activeProvider) {
     throw makeAsrSkipError("没有激活的语音识别平台", "no-asr-config");
   }
+  if (activeProvider.type === "custom-streaming") {
+    throw makeAsrSkipError("自定义流式端点仅支持直播字幕，不能用于批量转写", "no-asr-config");
+  }
   const provider: AsrProvider & { apiKey: string } = {
     ...activeProvider,
     apiKey: String(config.activeKey || ""),
@@ -230,7 +235,12 @@ function parseAsrProbeTask(raw: unknown): AsrProbeTask {
     ...(typeof raw.baseUrl === "string" ? { baseUrl: raw.baseUrl } : {}),
     ...(typeof raw.model === "string" ? { model: raw.model } : {}),
     ...(typeof raw.apiKey === "string" ? { apiKey: raw.apiKey } : {}),
-    ...(typeof raw.language === "string" ? { language: raw.language } : {})
+    ...(typeof raw.language === "string" ? { language: raw.language } : {}),
+    ...(raw.streaming === true ? { streaming: true } : {}),
+    ...(typeof raw.streamingUrl === "string" ? { streamingUrl: raw.streamingUrl } : {}),
+    ...(typeof raw.streamingModel === "string" ? { streamingModel: raw.streamingModel } : {}),
+    ...(typeof raw.streamingLanguage === "string" ? { streamingLanguage: raw.streamingLanguage } : {}),
+    ...(typeof raw.streamingProtocol === "string" ? { streamingProtocol: raw.streamingProtocol } : {})
   };
 }
 
@@ -279,6 +289,42 @@ export function createAsrProbeSession(ports: AsrProbeSessionPorts) {
           backend: selfTestResult.backend,
           message: formatOfflineSelfTestMessage(threads)
         });
+        return;
+      }
+      if (task.streaming === true) {
+        const resolved = resolveStreamingProbeTarget(task);
+        if (!resolved.ok) {
+          reply({ ok: false, error: resolved.error });
+          return;
+        }
+        const target = resolved.target;
+        const probeProvider: AsrProvider & { apiKey: string } = {
+          id: ASR_PROBE_PROVIDER_ID,
+          presetId: target.presetId,
+          name: "probe",
+          type: target.type,
+          baseUrl: String(task.baseUrl || "").trim(),
+          model: String(task.model || "").trim(),
+          supportsTimestamps: true,
+          enabled: true,
+          apiKey: String(task.apiKey || "").trim(),
+          streamingUrl: target.streamingUrl,
+          streamingModel: target.streamingModel,
+          streamingLanguage: target.streamingLanguage,
+          streamingProtocol: target.streamingProtocol,
+          supportsBatch: true,
+          supportsStreaming: true
+        };
+        const probePermission = await ports.checkPermissions(probeProvider);
+        if (disconnected) return;
+        if (!probePermission.granted) {
+          const failure = resolveAsrPermissionFailure(probePermission, probeProvider);
+          reply({ ok: false, error: failure.message, kind: failure.kind });
+          return;
+        }
+        const result = await testStreamingTargetConnection(target, abortController.signal);
+        if (disconnected) return;
+        reply(result);
         return;
       }
       if (!isAsrProviderType(type) || type === "builtin-offline") {

@@ -353,3 +353,82 @@ describe("testAsrConnection 委派：草稿入参原样交给 offscreen 真链�
     expect(probeClient.probeAsrProviderViaOffscreen).not.toHaveBeenCalled();
   });
 });
+
+describe("testAsrConnection 流式测试连接", () => {
+  it("自定义流式端点：透传流式字段与独立语言，不要求批量模型", async () => {
+    const { testAsrConnection } = await loadModule();
+    const resp = await testAsrConnection({
+      streaming: true,
+      presetId: "custom-streaming",
+      type: "custom-streaming",
+      baseUrl: "",
+      model: "",
+      streamingUrl: "ws://localhost:8080/asr",
+      streamingModel: "",
+      streamingLanguage: "en",
+      streamingProtocol: "pcm-json",
+      apiKey: ""
+    });
+    expect(resp).toEqual({ ok: true });
+    expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenCalledWith({
+      presetId: "custom-streaming",
+      type: "custom-streaming",
+      baseUrl: "",
+      model: "",
+      apiKey: "",
+      language: "en",
+      streaming: true,
+      streamingUrl: "ws://localhost:8080/asr",
+      streamingModel: "",
+      streamingLanguage: "en",
+      streamingProtocol: "pcm-json"
+    });
+  });
+
+  it("腾讯流式测试连接合并已存凭据并透传流式引擎", async () => {
+    localStorage.asrProviderKeys = {
+      asr_tx: JSON.stringify({ secretId: "old-id", secretKey: "old-key", appId: "1250000000" })
+    };
+    const { testAsrConnection } = await loadModule();
+    const resp = await testAsrConnection({
+      id: "asr_tx",
+      streaming: true,
+      presetId: "tencent-asr",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "auto",
+      streamingUrl: "wss://asr.cloud.tencent.com/asr/v2",
+      streamingModel: "16k_zh",
+      streamingLanguage: "zh",
+      streamingProtocol: "tencent-realtime"
+    });
+    expect(resp).toEqual({ ok: true });
+    expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenCalledWith({
+      presetId: "tencent-asr",
+      type: "tencent-asr",
+      baseUrl: "https://asr.tencentcloudapi.com",
+      model: "auto",
+      apiKey: JSON.stringify({ secretId: "old-id", secretKey: "old-key", appId: "1250000000" }),
+      language: "zh",
+      streaming: true,
+      streamingUrl: "wss://asr.cloud.tencent.com/asr/v2",
+      streamingModel: "16k_zh",
+      streamingLanguage: "zh",
+      streamingProtocol: "tencent-realtime"
+    });
+  });
+
+  it("非流式平台拒绝流式测试连接，不连探针端口", async () => {
+    const { testAsrConnection } = await loadModule();
+    const resp = await testAsrConnection({
+      streaming: true,
+      presetId: "custom",
+      type: "openai-transcriptions",
+      baseUrl: "https://example.com/v1",
+      model: "whisper-1",
+      apiKey: "sk-1"
+    });
+    expect(resp).toEqual({ ok: false, error: "该平台不支持流式测试连接" });
+    expect(probeClient.probeAsrProviderViaOffscreen).not.toHaveBeenCalled();
+  });
+});

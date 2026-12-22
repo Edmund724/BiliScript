@@ -92,7 +92,9 @@ Chrome、Edge 和桌面端 Firefox 的内置 SenseVoice 在本机转写，不向
 
 ### B 站直播字幕
 
-手动开启直播字幕后，扩展读取当前直播播放器的原声，即使播放器静音也会继续识别。字幕使用设备上的 SenseVoice 模型，不调用麦克风，不保存音频文件，也不把音频和字幕发给识别服务。回看内容只在内存中保留最近 30 秒，暂停播放、切到后台、换房或关闭后清空。单独开启实时伴看时，其音视频共享遵循伴看设置。
+手动开启直播字幕后，扩展读取当前直播播放器的原声，即使播放器静音也会继续识别。不调用麦克风，不保存音频文件。回看内容只在内存中保留最近 30 秒，暂停播放、切到后台、换房或关闭后清空。单独开启实时伴看时，其音视频共享遵循伴看设置。
+
+默认使用设备上的 SenseVoice 模型，音频和字幕不上传识别服务。也可在「语音识别」设置的「直播字幕」分组选择已配置的流式平台：腾讯云实时语音识别、阿里云百炼实时语音识别或自定义流式端点。选择后，扩展会将直播音频以 16 kHz PCM 连续上传至所选平台，由平台断句并返回 interim/final 字幕；云端预设首次选用时需确认计费与额度提示。自定义流式端点只支持直播字幕，非回环地址强制 `wss://`，仅回环地址允许 `ws://`；其鉴权由自定义 API Key 通过扩展 `declarativeNetRequest` 会话规则临时添加 Bearer 头，URL 不携带密钥。流式平台设置页的「测试连接」只完成 WebSocket 握手与会话就绪，不发送音频。扩展不会在平台失败时静默切换到其他平台；瞬断自动重连最多 2 次且不补录。
 
 ### 语音朗读
 
@@ -136,7 +138,7 @@ BiliScript 使用浏览器扩展存储，不使用任何云端服务：
 - `offscreen`（仅 Chromium）用于音视频解码、本机画面字幕识别与 AI / ASR 流式请求。Firefox 版本在后台 Event Page 中以隐藏 `iframe` 执行这些任务。
 - `tts`（仅 Chromium）用于响应用户主动发起的系统语音朗读与试听。桌面端 Firefox 使用 Web Speech API，无需此权限。
 - 百炼 Sambert 通过离屏页连接北京地域的加密 WebSocket。扩展按需申请目标域的 HTTPS 和 WSS 权限，使用 `declarativeNetRequest` 在扩展发起握手时临时添加鉴权头。Azure 资源和自定义朗读接口按所填地址申请权限。
-- `declarativeNetRequest` 在语音转写和画面字幕识别期间为 B 站媒体分发请求设置临时 Referer / Origin，任务结束时清除。内置免 Key 字幕翻译使用此权限为 `index-translate.bilibili.com` 请求设置 `User-Agent` / `Origin`。
+- `declarativeNetRequest` 在语音转写和画面字幕识别期间为 B 站媒体分发请求设置临时 Referer / Origin，任务结束时清除；外接流式语音识别期间为所选自定义端点或百炼实时接口的 WebSocket 握手临时注入 Authorization 头，会话结束或测试完成后清除。内置免 Key 字幕翻译使用此权限为 `index-translate.bilibili.com` 请求设置 `User-Agent` / `Origin`。
 - `sidePanel`（仅 Chromium）：用于提供 Chrome / Edge 浏览器原生侧边栏文摘模式，仅在受支持的 B 站与 YouTube 视频页启用并响应用户点击或快捷键打开（桌面端 Firefox 使用 `sidebar_action`，无需声明该权限）；
 - `https://www.bilibili.com/*`、`https://www.youtube.com/*`：在受支持的 B 站与 YouTube 视频页（含 B 站稍后再看、播单与活动页，及 YouTube Shorts 与直播回放页）注入文摘入口、播放器增强按钮与阅读面板；
 - `https://api.bilibili.com/*`：抓取视频元数据、字幕轨列表与字幕正文、热门评论，在你主动请求时按需只读查询个人稍后再看与收藏夹/订阅合集元数据，以及在你主动点击「移出稍后再看」按钮时移除当前视频；
@@ -147,7 +149,7 @@ BiliScript 使用浏览器扩展存储，不使用任何云端服务：
 - `https://api.deepseek.com/*`、`https://api-inference.modelscope.cn/*`、`https://api.siliconflow.cn/*`、`https://token.sensenova.cn/*`、`https://developer.amd.com.cn/*`、`https://opencode.ai/*`、`https://api.openai.com/*`、`https://generativelanguage.googleapis.com/*`、`https://api.kimi.com/*`、`https://open.bigmodel.cn/*`、`https://coding.dashscope.aliyuncs.com/*`、`https://dashscope.aliyuncs.com/*`、`https://api.stepfun.com/*`、`https://token-plan-cn.xiaomimimo.com/*`、`https://api.xiaomimimo.com/*`、`https://api.minimaxi.com/*`、`https://openrouter.ai/*`：官方 AI 平台接口域名，随扩展声明为常驻主机权限，仅在你选择并配置对应平台、触发总结、对话、拉取模型、原生联网或对应语音转写时实际通信；
 - `https://api.groq.com/*`、`https://asr.tencentcloudapi.com/*`、`https://asr.cloud.tencent.com/*`、`https://*.oss-cn-beijing.aliyuncs.com/*`、`https://*.oss-cn-wulanchabu.aliyuncs.com/*`、`https://member.bilibili.com/*`、`https://jssz-boss.biliapi.net/*`：官方语音转写平台及音频分发域名，随扩展声明为常驻主机权限，仅在你选择对应转写平台并触发转写、测试或模型拉取时通信；必剪请求不携带登录 Cookie 或 API Key；
 - `https://www.modelscope.cn/*`、`https://*.modelscope.cn/*`、`https://hf-mirror.com/*`、`https://huggingface.co/*`、`https://*.hf.co/*`、`https://*.huggingface.co/*`：离线语音与画面字幕模型下载源，随扩展声明为常驻主机权限，仅在你点击下载或切换下载源时通信；
-- 其余自定义中转域名与本机地址（`http://*/*`、`https://*/*`、`ws://*/*`、`wss://*/*`）：保留为可选主机权限，仅在配置自定义端点、本地服务（如 llama.cpp / 本地 Whisper）、本机 Agent 桥接或本地字幕服务时按需申请；自定义域在保存、测试或拉取模型时通过扩展弹窗 `permission-grant.html` 授权，本机与自定义地址不常驻。
+- 其余自定义中转域名、流式端点域名与本机地址（`http://*/*`、`https://*/*`、`ws://*/*`、`wss://*/*`）：保留为可选主机权限，仅在配置自定义端点、本地服务（如 llama.cpp / 本地 Whisper / 自定义流式端点）、本机 Agent 桥接或本地字幕服务时按需申请；流式平台按其目标域成对申请 HTTPS 与 WSS 权限，自定义域在保存、测试或拉取模型时通过扩展弹窗 `permission-grant.html` 授权，本机与自定义地址不常驻。
 
 BiliScript 不会利用上述权限监控你的一般浏览行为。
 

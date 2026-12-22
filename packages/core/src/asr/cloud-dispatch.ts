@@ -44,6 +44,11 @@ export function createCloudAsrTranscriber(
           detail: "builtin-offline unsupported in cloud dispatcher",
           kind: "no-asr-config"
         });
+      case "custom-streaming":
+        throw makeAsrTranscriptionError("自定义流式端点仅支持直播字幕", {
+          detail: "custom-streaming unsupported in batch dispatcher",
+          kind: "no-asr-config"
+        });
       default: {
         const _exhaustive: never = args.provider.type;
         return _exhaustive;

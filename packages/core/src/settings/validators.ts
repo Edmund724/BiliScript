@@ -364,6 +364,17 @@ export function shouldAutoTranscribeOnDemand(mode: unknown): boolean {
 
 export const normalizeWebSearchEnabled = BOOL_TRUE;
 
+export const LIVE_CAPTION_LOCAL_PLATFORM_ID = "local-sensevoice" as const;
+
+export function normalizeLiveCaptionPlatformId(value: unknown): string {
+  const trimmed = toString(value).trim().slice(0, 128);
+  return trimmed || LIVE_CAPTION_LOCAL_PLATFORM_ID;
+}
+
+export function normalizeLiveCaptionCloudConfirmedProviderId(value: unknown): string {
+  return toString(value).trim().slice(0, 128);
+}
+
 export const normalizeSearchPresetsAutoActivated = BOOL_FALSE;
 
 export { normalizeWebSearchMaxToolCalls } from "./search-mode.js";

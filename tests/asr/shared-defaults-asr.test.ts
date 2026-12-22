@@ -358,7 +358,8 @@ describe("ASR_PROVIDER_PRESETS 排序、默认与文案契约", () => {
       DEEPSEEK_ASR_PRESET_ID,
       "bcut-asr",
       "local-whisper",
-      "custom"
+      "custom",
+      "custom-streaming"
     ]);
     expect(PROVIDER_FAMILY_ROWS.asr.editor.defaultPresetId(ASR_PROVIDER_PRESETS)).toBe(BAILIAN_ASR_PRESET_ID);
 

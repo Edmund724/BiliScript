@@ -21,6 +21,7 @@ function available(provider: Provider, offlineAvailable: boolean): boolean {
       return Boolean(provider.model && (provider.presetId === "local-whisper" || provider.apiKey.trim()));
     case "dashscope-paraformer":
     case "deepseek-asr": return Boolean(provider.apiKey.trim());
+    case "custom-streaming": return false;
     default: {
       const _exhaustive: never = provider.type;
       return _exhaustive;
@@ -60,6 +61,9 @@ export function describeDictation(provider: AsrProvider) {
     case "dashscope-paraformer":
     case "openai-transcriptions":
       notice = `录音将发送至${name}（${origin}）转写，可能产生费用。`;
+      break;
+    case "custom-streaming":
+      notice = "自定义流式端点仅支持直播字幕，不能用于批量转写。";
       break;
     default: {
       const _exhaustive: never = type;

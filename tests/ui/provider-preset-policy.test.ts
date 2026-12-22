@@ -125,7 +125,11 @@ describe("provider-preset-policy：预设策略、凭据打包与权限源单源
         presetId: TENCENT_ASR_PRESET_ID,
         type: "tencent-asr"
       })
-    ).toEqual([TENCENT_ASR_BASE_URL, "https://asr.cloud.tencent.com/*"]);
+    ).toEqual([
+      TENCENT_ASR_BASE_URL,
+      "https://asr.cloud.tencent.com/*",
+      "wss://asr.cloud.tencent.com/*"
+    ]);
 
     expect(
       resolveProviderPermissionOrigins("asr", {

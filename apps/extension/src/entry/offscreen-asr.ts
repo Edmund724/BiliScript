@@ -70,7 +70,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-type CloudAsrProviderType = Exclude<AsrProviderType, "builtin-offline">;
+type CloudAsrProviderType = Exclude<AsrProviderType, "builtin-offline" | "custom-streaming">;
 
 const offscreenAsrHttpPort = createBrowserHttpStreamPort();
 
@@ -91,7 +91,7 @@ function getAsrAdapter(
   type: string,
   options?: { isolatedProbe?: boolean }
 ): AsrAdapterFn | undefined {
-  if (!isAsrProviderType(type) || type === "builtin-offline") {
+  if (!isAsrProviderType(type) || type === "builtin-offline" || type === "custom-streaming") {
     return undefined;
   }
   if (type === "tencent-asr" && options?.isolatedProbe) {
@@ -279,7 +279,11 @@ export async function handleDictation(
       return { ok: true, text: await dictateOffline(engine, pcm, signal) };
     }
     if (provider.type === "tencent-asr") setTencentFlashExhaustedMonthMemory(tencentFlashExhaustedMonth);
-    const result = await ASR_ADAPTERS[provider.type](args);
+    const adapter = getAsrAdapter(provider.type);
+    if (!adapter) {
+      return { ok: false, error: "语音识别服务不可用，请检查语音识别设置。" };
+    }
+    const result = await adapter(args);
     return { ok: true, text: dictationText(result) };
   } catch (error) {
     return { ok: false, error: dictationFailure(error) };

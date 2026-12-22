@@ -496,6 +496,8 @@ function resolveSettingsTargetAction(
       return (mod) => mod.openAgentAddressSettings();
     case "about":
       return (mod) => mod.openAboutSettings();
+    case "asr-settings":
+      return (mod) => mod.openAsrSettings();
     case "asr":
     case undefined:
       return null;

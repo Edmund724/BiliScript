@@ -492,7 +492,15 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
       if (mounted !== ctx || !ctx.host.isConnected) return;
       applyScalarStorageChanges(ctx.elements, changes, key => syncScalarSummary(ctx, key));
       if (ctx.settings) {
-        for (const key of ["shortcuts", "chatHistoryMaxCount", "videoCacheMaxMb", "agentBridgeUrl", "enableAgentBridge"] as const) {
+        for (const key of [
+          "shortcuts",
+          "chatHistoryMaxCount",
+          "videoCacheMaxMb",
+          "agentBridgeUrl",
+          "enableAgentBridge",
+          "liveCaptionPlatformId",
+          "liveCaptionCloudConfirmedProviderId"
+        ] as const) {
           if (changes[key]) {
             ctx.settings = { ...ctx.settings, [key]: normalizeSettingField(key, changes[key].newValue) };
           }
@@ -518,6 +526,26 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
       if (changes.asrSiliconFlowPreBillingDismissed) {
         ctx.providerHost?.syncAsrBillingNotice({
           asrSiliconFlowPreBillingDismissed: changes.asrSiliconFlowPreBillingDismissed.newValue === true
+        });
+      }
+      if (changes.liveCaptionPlatformId || changes.liveCaptionCloudConfirmedProviderId) {
+        ctx.providerHost?.syncLiveCaptionPlatform({
+          ...(changes.liveCaptionPlatformId
+            ? {
+                liveCaptionPlatformId: normalizeSettingField(
+                  "liveCaptionPlatformId",
+                  changes.liveCaptionPlatformId.newValue
+                )
+              }
+            : {}),
+          ...(changes.liveCaptionCloudConfirmedProviderId
+            ? {
+                liveCaptionCloudConfirmedProviderId: normalizeSettingField(
+                  "liveCaptionCloudConfirmedProviderId",
+                  changes.liveCaptionCloudConfirmedProviderId.newValue
+                )
+              }
+            : {})
         });
       }
       if (
@@ -547,6 +575,8 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
         "activeAsrProviderId",
         "asrSiliconFlowPreBillingDismissed",
         "asrSiliconFlowPaidConfirmed",
+        "liveCaptionPlatformId",
+        "liveCaptionCloudConfirmedProviderId",
         SEARCH_PROVIDERS_STORAGE,
         LIVE_PROVIDERS_STORAGE,
         ...AI_MODEL_EXTERNAL_SYNC_KEYS
@@ -802,6 +832,10 @@ export async function openSettingsSection(section?: string): Promise<void> {
     return;
   }
   const target = resolveSettingsUiTarget(normalized);
+  if (target === "asr-settings") {
+    navigator.focusSettingsView("voice-search-live", { segment: "asr" });
+    return;
+  }
   if (target === "asr" || target === "tts" || target === "live") {
     navigator.focusSettingsView("voice-search-live", { segment: target });
     return;
@@ -834,6 +868,13 @@ export function openLiveSettings(target: LiveSettingsTarget): Promise<void> {
     return Promise.resolve();
   }
   return navigator.openSettingsTarget(target);
+}
+
+export function openAsrSettings(): Promise<void> {
+  if (!resolveSettingsCapabilities().asrAvailable) {
+    return Promise.resolve();
+  }
+  return navigator.openSettingsTarget("asr-settings");
 }
 
 export function openAppearanceSettings(): Promise<void> {

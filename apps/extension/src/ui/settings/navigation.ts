@@ -945,7 +945,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     if ((target === "live" || target === "gemini-key") && !isVoiceSearchLiveSegmentAllowed("live")) {
       return;
     }
-    if (target === "asr" && !isVoiceSearchLiveSegmentAllowed("asr")) {
+    if ((target === "asr" || target === "asr-settings") && !isVoiceSearchLiveSegmentAllowed("asr")) {
       return;
     }
     if (target === "tts" && !isVoiceSearchLiveSegmentAllowed("tts")) {
@@ -986,7 +986,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
                   : "voice-search-live";
 
     const segment: VoiceSearchLiveSegment | undefined =
-      target === "asr"
+      target === "asr" || target === "asr-settings"
         ? "asr"
         : target === "tts"
           ? "tts"
@@ -1018,7 +1018,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
           ? current.host.querySelector<HTMLElement>(
               `.biliscript-set-group[data-settings-section="note-export"] .biliscript-set-h`
             )
-          : target === "asr"
+          : target === "asr" || target === "asr-settings"
             ? current.host.querySelector<HTMLElement>(
                 `.biliscript-set-group[data-settings-section="asr"] .biliscript-set-h`
               )

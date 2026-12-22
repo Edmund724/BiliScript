@@ -43,9 +43,12 @@ export function createProviderTransactions(deps: ProviderTransactionsDeps): Prov
     families: deps.families,
     ...(deps.rerender ? { rerender: deps.rerender } : {}),
     async prepareSave(kind, upsert) {
-      if (!deps.families[kind]?.optionalHostPermission || !upsert.baseUrl) return { ok: true };
+      if (!deps.families[kind]?.optionalHostPermission || (!upsert.baseUrl && !upsert.streamingUrl)) {
+        return { ok: true };
+      }
       return deps.requestOrigins(resolveProviderPermissionOrigins(kind, {
-        baseUrl: upsert.baseUrl,
+        baseUrl: upsert.baseUrl || "",
+        ...(upsert.streamingUrl !== undefined ? { streamingUrl: upsert.streamingUrl } : {}),
         ...(upsert.model !== undefined ? { model: upsert.model } : {}),
         ...(upsert.presetId !== undefined ? { presetId: upsert.presetId } : {}),
         ...(upsert.type !== undefined ? { type: upsert.type } : {})

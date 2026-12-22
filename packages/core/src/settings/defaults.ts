@@ -98,6 +98,8 @@ export interface KnownSettings {
   asrLanguage: string;
   asrSiliconFlowPreBillingDismissed: boolean;
   asrSiliconFlowPaidConfirmed: boolean;
+  liveCaptionPlatformId: string;
+  liveCaptionCloudConfirmedProviderId: string;
   activeSearchProviderId: string;
   webSearchEnabled: boolean;
   webSearchMaxToolCalls: number;
@@ -199,6 +201,8 @@ export const DEFAULT_SETTINGS: Settings = {
   asrLanguage: "auto",
   asrSiliconFlowPreBillingDismissed: false,
   asrSiliconFlowPaidConfirmed: false,
+  liveCaptionPlatformId: "local-sensevoice",
+  liveCaptionCloudConfirmedProviderId: "",
   activeSearchProviderId: "",
   webSearchEnabled: true,
   webSearchMaxToolCalls: 5,

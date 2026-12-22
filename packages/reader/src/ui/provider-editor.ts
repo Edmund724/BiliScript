@@ -1,4 +1,7 @@
-import { resolveAsrPresetModelAnnotation } from "@biliscript/core/settings/presets";
+import {
+  normalizeAsrStreamingLanguage,
+  resolveAsrPresetModelAnnotation
+} from "@biliscript/core/settings/presets";
 import { activeById } from "../shared/active-host.js";
 import { isElementNode } from "../shared/cross-doc.js";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
@@ -74,6 +77,14 @@ function buildDialogHtml(session: ProviderEditorSession): string {
   const isSearch = session.kind === "search";
   const title = editorTitle(session.kind, Boolean(item?.id));
   const linkedCredential = session.currentLinkedCredential();
+  const activePreset = PROVIDER_FAMILY_ROWS[session.kind].resolvePreset(
+    session.presets,
+    session.draft.presetId
+  );
+  const streamingTest =
+    session.kind === "asr" &&
+    resolveProviderPresetPolicy("asr", activePreset).asrStreaming !== "none";
+  const testLabel = streamingTest ? "测试连接" : "测试";
 
   return `
     <div class="provider-editor-mask" data-provider-editor-action="close"></div>
@@ -89,6 +100,9 @@ function buildDialogHtml(session: ProviderEditorSession): string {
           ${isAi ? `\n        ${blocks.protocol}` : ""}
           ${blocks.name}
           ${blocks.baseUrl}
+          ${isAsr
+            ? `\n          ${blocks.streamingUrl}\n          ${blocks.streamingModel}\n          ${blocks.streamingLanguage}\n          ${blocks.streamingProtocol}`
+            : ""}
           ${blocks.apiKey}
           ${isAsr ? `\n          ${blocks.tencentSecretId}\n          ${blocks.tencentSecretKey}\n          ${blocks.tencentAppId}` : ""}
           ${isAi
@@ -123,7 +137,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
         ${linkedCredentialHtml(linkedCredential)}
         ${blocks.presetNote}
         <div class="provider-editor-testrow">
-          <button type="button" class="provider-editor-test" data-provider-editor-action="test">测试</button>
+          <button type="button" class="provider-editor-test" data-provider-editor-action="test">${testLabel}</button>
         </div>`}
         </div>
         <p class="provider-editor-status" role="status" aria-live="polite" hidden></p>
@@ -212,6 +226,20 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           if (family.editor.modelSource === "input") {
             current.model = nextPolicy.normalizeModel(next.model || "");
           }
+          if (nextPolicy.asrStreaming === "none") {
+            current.streamingUrl = "";
+            current.streamingModel = "";
+            current.streamingLanguage = "";
+            current.streamingProtocol = "";
+          } else {
+            current.streamingUrl = next.streamingUrl || "";
+            current.streamingModel = next.streamingModel || "";
+            current.streamingLanguage = normalizeAsrStreamingLanguage(next.streamingLanguage);
+            current.streamingProtocol =
+              nextPolicy.asrStreaming === "custom"
+                ? "openai-realtime"
+                : next.streamingProtocol || "";
+          }
           const currentName = current.name.trim();
           if (!currentName || (previous && currentName === previous.name)) {
             current.name = next.name || "";
@@ -289,6 +317,41 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
     });
   }
 
+  const streamingLanguageSelect = dialog.querySelector<HTMLSelectElement>(".provider-editor-streaming-language");
+  if (streamingLanguageSelect) {
+    initCustomSelect(
+      streamingLanguageSelect,
+      "custom-select-wrapper provider-editor-streaming-language-wrapper"
+    );
+    streamingLanguageSelect.addEventListener("change", () => {
+      session.applyDraft((draft) => {
+        draft.streamingLanguage = normalizeAsrStreamingLanguage(streamingLanguageSelect.value);
+      });
+      session.clearStatus();
+    });
+  }
+
+  const streamingProtocolSelect = dialog.querySelector<HTMLSelectElement>(".provider-editor-streaming-protocol");
+  if (streamingProtocolSelect) {
+    initCustomSelect(
+      streamingProtocolSelect,
+      "custom-select-wrapper provider-editor-streaming-protocol-wrapper"
+    );
+    streamingProtocolSelect.addEventListener("change", () => {
+      session.applyDraft(
+        (draft) => {
+          draft.streamingProtocol =
+            streamingProtocolSelect.value === "pcm-json" ? "pcm-json" : "openai-realtime";
+        },
+        {
+          project: true,
+          revalidate: "all",
+          clearStatusWhenIdle: true
+        }
+      );
+    });
+  }
+
   const tencentEngineSelect = dialog.querySelector<HTMLSelectElement>(".provider-editor-tencent-engine");
   if (tencentEngineSelect) {
     initCustomSelect(tencentEngineSelect, "custom-select-wrapper provider-editor-tencent-engine-wrapper");
@@ -313,9 +376,13 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
         ? "tencentSecretId"
         : field.key === "secretKey"
           ? "tencentSecretKey"
-          : field.key !== "name" && field.key !== "appId"
-            ? field.key
-            : null;
+          : field.key === "streamingUrl"
+            ? "streamingUrl"
+            : field.key === "streamingModel"
+              ? "streamingModel"
+              : field.key !== "name" && field.key !== "appId"
+                ? field.key
+                : null;
     input?.addEventListener("input", () => {
       session.applyDraft(
         (draft) => {
@@ -324,12 +391,13 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
         {
           project:
             field.key === "baseUrl" ||
+            field.key === "streamingUrl" ||
             isCredentialInput ||
             (session.kind === "asr" && field.key === "model"),
           linkedCredential: field.key === "baseUrl",
           catalogMeta: field.key === "baseUrl",
           revalidate: revalidateField,
-          reconfirm: field.key === "baseUrl" || isCredentialInput,
+          reconfirm: field.key === "baseUrl" || field.key === "streamingUrl" || isCredentialInput,
           resetModelTests: session.kind === "ai" && (field.key === "baseUrl" || field.key === "apiKey")
         }
       );

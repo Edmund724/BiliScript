@@ -12,6 +12,7 @@ export function resolveProviderPermissionOrigins(
     case "asr":
       return resolveAsrPermissionOrigins({
         baseUrl: target.baseUrl,
+        ...(target.streamingUrl !== undefined ? { streamingUrl: target.streamingUrl } : {}),
         ...(target.presetId !== undefined ? { presetId: target.presetId } : {}),
         ...(target.type !== undefined ? { type: target.type } : {}),
         ...(target.includeTencentFlash !== undefined

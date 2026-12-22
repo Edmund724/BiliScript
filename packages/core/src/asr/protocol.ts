@@ -478,6 +478,11 @@ export type AsrProbeTask = {
   model?: string;
   apiKey?: string;
   language?: string;
+  streaming?: boolean;
+  streamingUrl?: string;
+  streamingModel?: string;
+  streamingLanguage?: string;
+  streamingProtocol?: string;
 };
 
 export type AsrProbeOutcome =

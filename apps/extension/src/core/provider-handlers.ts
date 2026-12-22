@@ -126,6 +126,8 @@ export interface AsrRuntimeConfigSettings {
   asrAutoFallback?: AsrAutoFallbackMode | boolean;
   asrSiliconFlowPreBillingDismissed?: boolean;
   asrSiliconFlowPaidConfirmed?: boolean;
+  liveCaptionPlatformId?: string;
+  liveCaptionCloudConfirmedProviderId?: string;
 }
 
 export interface AsrAiCredentialStoreSnapshot {
@@ -151,6 +153,8 @@ export interface ResolvedAsrRuntimeSnapshot {
   asrAutoFallback: AsrAutoFallbackMode;
   asrSiliconFlowPreBillingDismissed: boolean;
   asrSiliconFlowPaidConfirmed: boolean;
+  liveCaptionPlatformId?: string;
+  liveCaptionCloudConfirmedProviderId?: string;
   tencentFlashExhaustedMonth?: string;
 }
 
@@ -174,7 +178,7 @@ export function enrichAsrProvidersWithAiCredential(
 }
 
 export function resolveAsrProviderPermissionOrigins(
-  provider: Pick<AsrProvider, "baseUrl" | "presetId" | "type" | "apiKey"> | null | undefined,
+  provider: Pick<AsrProvider, "baseUrl" | "streamingUrl" | "presetId" | "type" | "apiKey"> | null | undefined,
   apiKey?: string
 ): string[] {
   if (!provider) {
@@ -182,6 +186,7 @@ export function resolveAsrProviderPermissionOrigins(
   }
   return resolveAsrPermissionOrigins({
     baseUrl: provider.baseUrl,
+    ...(provider.streamingUrl ? { streamingUrl: provider.streamingUrl } : {}),
     presetId: provider.presetId,
     type: provider.type,
     includeTencentFlash:
@@ -223,6 +228,12 @@ export async function resolveAsrRuntimeSnapshot(
     asrAutoFallback: normalizeAsrAutoFallback(settings.asrAutoFallback),
     asrSiliconFlowPreBillingDismissed: settings.asrSiliconFlowPreBillingDismissed === true,
     asrSiliconFlowPaidConfirmed: settings.asrSiliconFlowPaidConfirmed === true,
+    ...(settings.liveCaptionPlatformId !== undefined
+      ? { liveCaptionPlatformId: settings.liveCaptionPlatformId }
+      : {}),
+    ...(settings.liveCaptionCloudConfirmedProviderId !== undefined
+      ? { liveCaptionCloudConfirmedProviderId: settings.liveCaptionCloudConfirmedProviderId }
+      : {}),
     ...(tencentFlashExhaustedMonth ? { tencentFlashExhaustedMonth } : {})
   };
 }

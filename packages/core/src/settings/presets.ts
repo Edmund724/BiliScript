@@ -24,6 +24,12 @@ export interface AsrProviderPreset {
   credentialMode?: AsrCredentialMode;
   modelOptions?: readonly string[];
   modelAnnotations?: Readonly<Record<string, AsrPresetModelAnnotation>>;
+  streamingUrl?: string;
+  streamingModel?: string;
+  streamingLanguage?: string;
+  streamingProtocol?: string;
+  supportsBatch?: boolean;
+  supportsStreaming?: boolean;
 }
 
 export const SILICONFLOW_ASR_PRESET_ID = "siliconflow-sensevoice" as const;
@@ -52,8 +58,12 @@ export const BAILIAN_FREE_QUOTA_URL =
   "https://bailian.console.aliyun.com/cn-beijing/costing-balance/free-quota?model=paraformer" as const;
 export const BAILIAN_EXTRA_PERMISSION_ORIGINS = [
   "https://*.oss-cn-beijing.aliyuncs.com/*",
-  "https://*.oss-cn-wulanchabu.aliyuncs.com/*"
+  "https://*.oss-cn-wulanchabu.aliyuncs.com/*",
+  "https://dashscope.aliyuncs.com/*",
+  "wss://dashscope.aliyuncs.com/*"
 ] as const;
+export const BAILIAN_ASR_REALTIME_URL = "wss://dashscope.aliyuncs.com/api-ws/v1/inference" as const;
+export const BAILIAN_ASR_REALTIME_DEFAULT_MODEL = "paraformer-realtime-v2" as const;
 export const GROQ_ASR_PRESET_ID = "groq-whisper" as const;
 export const GROQ_ASR_BASE_URL = "https://api.groq.com/openai/v1" as const;
 export const GROQ_API_KEY_URL = "https://console.groq.com/keys" as const;
@@ -62,8 +72,11 @@ export const TENCENT_ASR_DEFAULT_HOST = "asr.tencentcloudapi.com" as const;
 export const TENCENT_ASR_FLASH_HOST = "asr.cloud.tencent.com" as const;
 export const TENCENT_ASR_BASE_URL = `https://${TENCENT_ASR_DEFAULT_HOST}` as const;
 export const TENCENT_ASR_FLASH_BASE_URL = `https://${TENCENT_ASR_FLASH_HOST}` as const;
+export const TENCENT_ASR_REALTIME_URL = `wss://${TENCENT_ASR_FLASH_HOST}/asr/v2` as const;
+export const TENCENT_ASR_REALTIME_DEFAULT_ENGINE = "16k_zh" as const;
 export const TENCENT_EXTRA_PERMISSION_ORIGINS = [
-  `https://${TENCENT_ASR_FLASH_HOST}/*`
+  `https://${TENCENT_ASR_FLASH_HOST}/*`,
+  `wss://${TENCENT_ASR_FLASH_HOST}/*`
 ] as const;
 export const TENCENT_API_KEY_URL = "https://console.cloud.tencent.com/cam/capi" as const;
 export const TENCENT_ASR_GUIDE_URL = "https://edmund724.github.io/BiliScript/docs/tencent-asr.html" as const;
@@ -104,6 +117,27 @@ export type TencentAsrEngineSetting = typeof TENCENT_ASR_AUTO_ENGINE | TencentAs
 export const OPENROUTER_ASR_PRESET_ID = "openrouter-asr" as const;
 export const OPENROUTER_ASR_BASE_URL = "https://openrouter.ai/api/v1" as const;
 export const OPENROUTER_API_KEY_URL = "https://openrouter.ai/keys" as const;
+export const CUSTOM_STREAMING_ASR_PRESET_ID = "custom-streaming" as const;
+export const CUSTOM_STREAMING_ASR_NAME = "自定义流式端点" as const;
+export const ASR_STREAMING_LANGUAGE_OPTIONS = [
+  { value: "auto", label: "自动" },
+  { value: "zh", label: "中文" },
+  { value: "en", label: "English" }
+] as const;
+export type AsrStreamingLanguage = (typeof ASR_STREAMING_LANGUAGE_OPTIONS)[number]["value"];
+export function normalizeAsrStreamingLanguage(value: unknown): AsrStreamingLanguage {
+  const lang = String(value || "").trim().toLowerCase();
+  return ASR_STREAMING_LANGUAGE_OPTIONS.find((option) => option.value === lang)?.value ?? "zh";
+}
+export const ASR_CUSTOM_STREAMING_PROTOCOL_OPTIONS = [
+  { value: "openai-realtime", label: "OpenAI Realtime transcription 兼容" },
+  { value: "pcm-json", label: "轻量 PCM + JSON" }
+] as const;
+export type AsrCustomStreamingProtocol = (typeof ASR_CUSTOM_STREAMING_PROTOCOL_OPTIONS)[number]["value"];
+export type AsrStreamingProtocol =
+  | "tencent-realtime"
+  | "bailian-realtime"
+  | AsrCustomStreamingProtocol;
 
 export const BAILIAN_ASR_CONCURRENCY = 3 as const;
 export const GROQ_ASR_CONCURRENCY = 2 as const;
@@ -130,6 +164,12 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     concurrency: BAILIAN_ASR_CONCURRENCY,
     credentialMode: "api-key",
     extraPermissionOrigins: BAILIAN_EXTRA_PERMISSION_ORIGINS,
+    streamingUrl: BAILIAN_ASR_REALTIME_URL,
+    streamingModel: BAILIAN_ASR_REALTIME_DEFAULT_MODEL,
+    streamingLanguage: "zh",
+    streamingProtocol: "bailian-realtime",
+    supportsBatch: true,
+    supportsStreaming: true,
     note: "国内直连，每月 10 小时免费额度。请使用华北2（北京）地域通用 API Key，并建议在控制台开启默认关闭的「免费额度用完即停」开关。"
   },
   {
@@ -168,6 +208,12 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     concurrency: TENCENT_ASR_CONCURRENCY,
     credentialMode: "tencent-secret-pair",
     extraPermissionOrigins: TENCENT_EXTRA_PERMISSION_ORIGINS,
+    streamingUrl: TENCENT_ASR_REALTIME_URL,
+    streamingModel: TENCENT_ASR_REALTIME_DEFAULT_ENGINE,
+    streamingLanguage: "zh",
+    streamingProtocol: "tencent-realtime",
+    supportsBatch: true,
+    supportsStreaming: true,
     note: "国内直连，每月 10 小时免费通用引擎（支持中/英/日/韩/粤等 20 种 16k 通用语种），无需自备 COS。"
   },
   {
@@ -241,6 +287,22 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     supportsTimestamps: true,
     language: "auto",
     note: "兼容 OpenAI transcriptions 协议的自定义端点。"
+  },
+  {
+    id: CUSTOM_STREAMING_ASR_PRESET_ID,
+    name: CUSTOM_STREAMING_ASR_NAME,
+    type: "custom-streaming",
+    baseUrl: "",
+    model: "",
+    supportsTimestamps: true,
+    requiresKey: false,
+    streamingUrl: "",
+    streamingModel: "",
+    streamingLanguage: "zh",
+    streamingProtocol: "openai-realtime",
+    supportsBatch: false,
+    supportsStreaming: true,
+    note: "兼容 OpenAI Realtime transcription 或轻量 PCM+JSON 协议的自定义 WebSocket 端点，仅用于直播字幕，费用由端点决定。"
   }
 ];
 

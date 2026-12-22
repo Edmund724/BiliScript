@@ -97,6 +97,15 @@
       }
     },
     {
+      "id": "liveCaption.platform",
+      "title": "直播字幕识别平台",
+      "aliases": ["直播字幕", "实时字幕", "流式识别", "字幕平台"],
+      "path": ["语音与联网搜索", "直播字幕"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "asr" }
+      }
+    },
+    {
       "id": "ocr.enabled",
       "title": "无字幕时优先识别画面文字",
       "aliases": ["OCR", "画面字幕", "画面文字", "识别画面", "本地识别"],

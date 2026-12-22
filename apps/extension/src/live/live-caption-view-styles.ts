@@ -121,11 +121,21 @@ export const captionStyles = `
   padding: .5em 1em;
   border-bottom: 1px solid var(--lc-hover);
 }
+.biliscript-live-caption-source {
+  padding: 2px 10px;
+  font-size: .78em;
+  opacity: .72;
+  text-align: left;
+  white-space: nowrap;
+}
 .biliscript-live-caption-notice {
   padding: 6px 12px;
   line-height: 1.6;
 }
-.biliscript-live-caption-stage .biliscript-live-caption-download {
+.biliscript-live-caption-notice[data-error=true] {
+  color: rgb(var(--biliscript-primitive-color-red-300-rgb, 252,165,165));
+}
+.biliscript-live-caption-stage :is(.biliscript-live-caption-download,.biliscript-live-caption-retry,.biliscript-live-caption-switch) {
   text-decoration: underline;
   text-underline-offset: 3px;
 }

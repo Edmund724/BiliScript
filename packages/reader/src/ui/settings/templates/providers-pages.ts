@@ -208,6 +208,19 @@ export function buildAsrPreferencesHtml(): string {
           </div>
         </section>
 
+        <section class="biliscript-set-group" data-settings-section="live-caption">
+          <div class="biliscript-set-h">直播字幕</div>
+          <div class="biliscript-set-card">
+            <div class="biliscript-set-row" data-setting-key="liveCaption.platform">
+              <label class="biliscript-set-label" for="${ids.liveCaptionPlatform}">识别平台</label>
+              <select id="${ids.liveCaptionPlatform}" class="biliscript-set-select" aria-describedby="${ids.liveCaptionPlatformHint}">
+                <option value="local-sensevoice">本地 SenseVoice</option>
+              </select>
+            </div>
+            <p id="${ids.liveCaptionPlatformHint}" class="biliscript-set-hint">音频仅在本机离线识别，不上传；首次使用需下载模型。</p>
+          </div>
+        </section>
+
         <section id="${ids.ocrPreferences}" class="biliscript-set-group" data-settings-section="ocr" hidden>
           <div class="biliscript-set-h">画面字幕（OCR）</div>
           <div id="${ids.ocrModelHost}" class="biliscript-set-card">

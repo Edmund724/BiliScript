@@ -7,6 +7,7 @@ import { sendRuntimeMessage } from "../shared/messaging.js";
 import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
 import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import { normalizeAsrProviderFields } from "@biliscript/core/asr/asr-provider-normalize";
+import { supportsStreamingAsrType } from "@biliscript/core/asr/streaming";
 import { asrProviderStore } from "./asr-provider-store.js";
 import { probeAsrProviderViaOffscreen, type AsrProbeResult } from "./offscreen-bridge.page.js";
 import { mergeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
@@ -15,9 +16,71 @@ import { clearTencentFlashExhaustedMonth } from "./tencent-flash-quota.js";
 export type { AsrProbeResult };
 
 export async function testAsrConnection(provider: unknown): Promise<AsrProbeResult> {
+  const rawObj = typeof provider === "object" && provider !== null ? provider : null;
+  const streamingTest =
+    rawObj !== null &&
+    "streaming" in rawObj &&
+    rawObj.streaming === true;
   const normalized = normalizeAsrProviderFields(provider);
   if (!normalized) {
     return { ok: false, error: "平台配置不完整或 type 非法" };
+  }
+  if (streamingTest) {
+    if (!supportsStreamingAsrType(normalized.type)) {
+      return { ok: false, error: "该平台不支持流式测试连接" };
+    }
+    const rawApiKey =
+      rawObj && "apiKey" in rawObj && typeof rawObj.apiKey === "string" ? rawObj.apiKey : undefined;
+    const rawId = rawObj && "id" in rawObj && typeof rawObj.id === "string" ? rawObj.id.trim() : "";
+    let apiKey = "";
+    if (normalized.type === "tencent-asr") {
+      const rawSecretId =
+        rawObj && "secretId" in rawObj && typeof rawObj.secretId === "string" ? rawObj.secretId : undefined;
+      const rawSecretKey =
+        rawObj && "secretKey" in rawObj && typeof rawObj.secretKey === "string" ? rawObj.secretKey : undefined;
+      const rawAppId =
+        rawObj && "appId" in rawObj && (typeof rawObj.appId === "string" || rawObj.appId === null)
+          ? rawObj.appId
+          : undefined;
+      let savedRaw = "";
+      if (rawId) {
+        try {
+          savedRaw = await asrProviderStore.getKey(rawId);
+        } catch {
+          savedRaw = "";
+        }
+      }
+      apiKey =
+        rawSecretId !== undefined || rawSecretKey !== undefined || rawAppId !== undefined
+          ? mergeTencentCredentials(
+              {
+                ...(rawSecretId !== undefined ? { secretId: rawSecretId } : {}),
+                ...(rawSecretKey !== undefined ? { secretKey: rawSecretKey } : {}),
+                ...(rawAppId !== undefined ? { appId: rawAppId } : {})
+              },
+              savedRaw
+            )
+          : mergeTencentCredentials(rawApiKey, savedRaw);
+    } else {
+      apiKey = await asrProviderStore.resolveDraftApiKey(rawApiKey, rawId);
+    }
+    if (normalized.type === "tencent-asr") {
+      await clearTencentFlashExhaustedMonth();
+    }
+    const streamingLanguage = normalized.streamingLanguage || "zh";
+    return probeAsrProviderViaOffscreen({
+      presetId: normalized.presetId,
+      type: normalized.type,
+      baseUrl: normalized.baseUrl,
+      model: normalized.model,
+      apiKey,
+      language: streamingLanguage,
+      streaming: true,
+      streamingUrl: normalized.streamingUrl || "",
+      streamingModel: normalized.streamingModel || "",
+      streamingLanguage,
+      streamingProtocol: normalized.streamingProtocol || ""
+    });
   }
   if (normalized.type === "builtin-offline") {
     let language = "auto";

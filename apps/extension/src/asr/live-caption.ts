@@ -5,10 +5,21 @@ import {
   DEFAULT_VAD_NEG_THRESHOLD, DEFAULT_VAD_SPEECH_THRESHOLD,
   VAD_FRAME_SAMPLES, VAD_SAMPLE_RATE, findLowestProbabilityValleyFrame
 } from "@biliscript/core/asr/vad-segmenter";
+import { normalizeLiveCaptionPlatformId } from "@biliscript/core/settings/validators";
+import { resolveAsrPermissionOrigins } from "./asr-origins.js";
+import { checkHostPermissionFromOffscreen } from "../core/host-permissions.js";
+import { getProviderStore, getSettingsSnapshot } from "../core/settings-snapshot.js";
 import { MAX_PENDING_CAPTION_PACKETS } from "./live-caption-protocol.js";
 import type { OfflineAsrEngine } from "./offline-asr-engine.js";
 import type { OffscreenOfflineAsrRuntime } from "./offscreen-offline-asr-runtime.js";
 import type { SileroVadRunner } from "./silero-vad.js";
+import { createStreamingAttempt, type StreamingAttempt, type StreamingConnection, type StreamingFailure } from "./streaming-client.js";
+import { createDriverForStreamingTarget, resolveLiveCaptionTarget, type StreamingTarget } from "./streaming-target.js";
+import {
+  LIVE_CAPTION_STREAMING_WS_RULE_ID,
+  clearStreamingWsAuthRule,
+  setStreamingWsAuthRule
+} from "./streaming-auth-rule.js";
 
 const MAX_WINDOW = 8 * VAD_SAMPLE_RATE;
 const PRE_ROLL = 4 * VAD_FRAME_SAMPLES;
@@ -138,7 +149,7 @@ async function listen(
   signal.addEventListener("abort", stop);
   port.onMessage.addListener(receive);
   try {
-    port.postMessage({ kind: "ready" });
+    port.postMessage({ kind: "ready", source: { kind: "local", label: "本地 SenseVoice" } });
     while (!signal.aborted) {
       if (failed) throw new Error("直播音频流中断");
       const packet = queue.shift();
@@ -157,16 +168,251 @@ async function listen(
   }
 }
 
-export async function runLiveCaption(
+const MAX_STREAMING_RECONNECTS = 2;
+const STREAMING_RECONNECT_DELAYS_MS = [400, 1000] as const;
+
+function delayWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function waitFailureOrAbort(
+  failed: Promise<StreamingFailure>,
+  signal: AbortSignal
+): Promise<StreamingFailure | null> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(null);
+      return;
+    }
+    const onAbort = () => resolve(null);
+    signal.addEventListener("abort", onAbort, { once: true });
+    void failed.then((failure) => {
+      signal.removeEventListener("abort", onAbort);
+      resolve(signal.aborted ? null : failure);
+    });
+  });
+}
+
+function waitReadyOrAbort(ready: Promise<void>, signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      resolve(false);
+      return;
+    }
+    const onAbort = () => resolve(false);
+    signal.addEventListener("abort", onAbort, { once: true });
+    void ready.then(
+      () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(!signal.aborted);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+function normalizeStreamingFailure(error: unknown): StreamingFailure {
+  if (error && typeof error === "object") {
+    const message =
+      "message" in error && typeof error.message === "string" && error.message
+        ? error.message
+        : "实时识别连接失败";
+    const retryable =
+      "retryable" in error && typeof error.retryable === "boolean" ? error.retryable : false;
+    return { message, retryable };
+  }
+  return { message: String(error || "实时识别连接失败"), retryable: false };
+}
+
+async function runStreamingLiveCaption(
+  port: chrome.runtime.Port,
+  signal: AbortSignal,
+  target: StreamingTarget,
+  sourceLabel: string
+): Promise<void> {
+  const queue: AudioPacket[] = [];
+  let wake: (() => void) | undefined;
+  let audioFailed = false;
+  const connectionRef: { current: StreamingConnection | null } = { current: null };
+  let ruleInstalled = false;
+  const lifetime = new AbortController();
+  const onOuterAbort = () => lifetime.abort();
+  signal.addEventListener("abort", onOuterAbort, { once: true });
+
+  const clearRule = async (): Promise<void> => {
+    if (!ruleInstalled) return;
+    ruleInstalled = false;
+    await clearStreamingWsAuthRule(LIVE_CAPTION_STREAMING_WS_RULE_ID).catch(() => {});
+  };
+
+  function receive(message: unknown) {
+    try {
+      if (queue.length >= MAX_PENDING_CAPTION_PACKETS) throw new Error("直播音频积压");
+      queue.push(decodePacket(message));
+    } catch {
+      audioFailed = true;
+    }
+    wake?.();
+  }
+  const stopWake = () => wake?.();
+
+  const pump = (async () => {
+    try {
+      while (!lifetime.signal.aborted) {
+        if (audioFailed) throw new Error("直播音频流中断");
+        const packet = queue.shift();
+        if (!packet) {
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+          wake = undefined;
+          continue;
+        }
+        if (connectionRef.current) {
+          const bytes = new Uint8Array(packet.pcm.buffer, packet.pcm.byteOffset, packet.pcm.byteLength);
+          connectionRef.current.sendAudio(bytes);
+        }
+        port.postMessage({ kind: "ack" });
+      }
+    } catch {
+      if (!lifetime.signal.aborted) {
+        lifetime.abort();
+        port.postMessage({ kind: "failed", message: "直播音频流中断", retryable: true, canSwitch: true });
+      }
+    }
+  })();
+
+  port.onMessage.addListener(receive);
+  lifetime.signal.addEventListener("abort", stopWake);
+  try {
+    if (!signal.aborted) {
+      port.postMessage({ kind: "status", text: `正在连接 ${sourceLabel}…` });
+    }
+    let retries = 0;
+    let sentReady = false;
+    while (!lifetime.signal.aborted) {
+      let attempt: StreamingAttempt | null = null;
+      if (retries > 0) {
+        port.postMessage({
+          kind: "status",
+          text: `连接已断开，正在重连（${retries}/${MAX_STREAMING_RECONNECTS}）…`
+        });
+        const delayIndex = Math.min(retries - 1, STREAMING_RECONNECT_DELAYS_MS.length - 1);
+        await delayWithAbort(STREAMING_RECONNECT_DELAYS_MS[delayIndex] ?? 1000, lifetime.signal);
+        if (lifetime.signal.aborted) break;
+      }
+      try {
+        const driver = await createDriverForStreamingTarget(target);
+        if (driver.authHeaderValue && driver.authHeaderName === "Authorization") {
+          await setStreamingWsAuthRule(LIVE_CAPTION_STREAMING_WS_RULE_ID, driver.url, driver.authHeaderValue);
+          ruleInstalled = true;
+        }
+        attempt = createStreamingAttempt(driver, {
+          onCaption: (text, final, id) => {
+            if (!lifetime.signal.aborted) {
+              port.postMessage({
+                kind: "caption",
+                text,
+                final,
+                ...(id ? { id } : {})
+              });
+            }
+          },
+          onStatus: (text) => {
+            if (!lifetime.signal.aborted) port.postMessage({ kind: "status", text });
+          }
+        });
+        connectionRef.current = attempt.connection;
+        const isReady = await waitReadyOrAbort(attempt.ready, lifetime.signal);
+        if (!isReady || lifetime.signal.aborted) break;
+        if (!sentReady) {
+          sentReady = true;
+          port.postMessage({
+            kind: "ready",
+            source: { kind: "streaming", label: sourceLabel, providerId: target.providerId }
+          });
+        } else {
+          port.postMessage({ kind: "status", text: "已重新连接" });
+        }
+        const failure = await waitFailureOrAbort(attempt.failed, lifetime.signal);
+        if (lifetime.signal.aborted || !failure) break;
+        connectionRef.current = null;
+        attempt.connection.close();
+        attempt = null;
+        await clearRule();
+        if (!failure.retryable) {
+          port.postMessage({ kind: "failed", message: failure.message, retryable: false, canSwitch: true });
+          return;
+        }
+        if (retries >= MAX_STREAMING_RECONNECTS) {
+          port.postMessage({
+            kind: "failed",
+            message: `${failure.message}（已自动重试 ${MAX_STREAMING_RECONNECTS} 次）`,
+            retryable: true,
+            canSwitch: true
+          });
+          return;
+        }
+        retries += 1;
+      } catch (error) {
+        if (lifetime.signal.aborted) break;
+        const failure = normalizeStreamingFailure(error);
+        if (attempt) {
+          connectionRef.current = null;
+          attempt.connection.close();
+        }
+        connectionRef.current = null;
+        await clearRule();
+        if (!failure.retryable) {
+          port.postMessage({ kind: "failed", message: failure.message, retryable: false, canSwitch: true });
+          return;
+        }
+        if (retries >= MAX_STREAMING_RECONNECTS) {
+          port.postMessage({
+            kind: "failed",
+            message: `${failure.message}（已自动重试 ${MAX_STREAMING_RECONNECTS} 次）`,
+            retryable: true,
+            canSwitch: true
+          });
+          return;
+        }
+        retries += 1;
+      }
+    }
+  } finally {
+    connectionRef.current?.close();
+    await clearRule();
+    lifetime.abort();
+    port.onMessage.removeListener(receive);
+    lifetime.signal.removeEventListener("abort", stopWake);
+    signal.removeEventListener("abort", onOuterAbort);
+    await pump.catch(() => {});
+  }
+}
+
+async function runLocalLiveCaption(
   port: chrome.runtime.Port,
   signal: AbortSignal,
   loadRuntime: () => Promise<OffscreenOfflineAsrRuntime>,
   loadVad: () => Promise<SileroVadRunner>
 ): Promise<void> {
-  const url = port.sender?.url;
-  if (!url?.startsWith("https://live.bilibili.com/") || !parseLiveRoomId(url)) {
-    throw new Error("直播间来源无效");
-  }
   const runtime = await loadRuntime();
   const engine = runtime.resolveEngine();
   if (!engine || !await engine.isModelInstalled()) {
@@ -186,4 +432,62 @@ export async function runLiveCaption(
   } finally {
     await scorer.dispose();
   }
+}
+
+export async function runLiveCaption(
+  port: chrome.runtime.Port,
+  signal: AbortSignal,
+  loadRuntime: () => Promise<OffscreenOfflineAsrRuntime>,
+  loadVad: () => Promise<SileroVadRunner>
+): Promise<void> {
+  const url = port.sender?.url;
+  if (!url?.startsWith("https://live.bilibili.com/") || !parseLiveRoomId(url)) {
+    throw new Error("直播间来源无效");
+  }
+  const settings = await getSettingsSnapshot();
+  const platformId = normalizeLiveCaptionPlatformId(settings.liveCaptionPlatformId);
+  if (platformId === "local-sensevoice") {
+    await runLocalLiveCaption(port, signal, loadRuntime, loadVad);
+    return;
+  }
+  const { providers, keys } = await getProviderStore("asr");
+  const resolved = resolveLiveCaptionTarget({
+    platformId,
+    providers,
+    keys,
+    cloudConfirmedProviderId: settings.liveCaptionCloudConfirmedProviderId
+  });
+  if (resolved.kind === "local") {
+    await runLocalLiveCaption(port, signal, loadRuntime, loadVad);
+    return;
+  }
+  if (resolved.kind === "failed") {
+    if (!signal.aborted) {
+      port.postMessage({
+        kind: "failed",
+        message: resolved.message,
+        retryable: resolved.retryable === true,
+        canSwitch: resolved.canSwitch
+      });
+    }
+    return;
+  }
+  const origins = resolveAsrPermissionOrigins({
+    type: resolved.target.type,
+    streamingUrl: resolved.target.streamingUrl
+  });
+  for (const origin of origins) {
+    const permission = await checkHostPermissionFromOffscreen(origin);
+    if (signal.aborted) return;
+    if (!permission.granted) {
+      port.postMessage({
+        kind: "failed",
+        message: "缺少访问实时识别服务的域名权限，请在语音识别设置中重新选择该平台以授权。",
+        retryable: false,
+        canSwitch: true
+      });
+      return;
+    }
+  }
+  await runStreamingLiveCaption(port, signal, resolved.target, resolved.sourceLabel);
 }

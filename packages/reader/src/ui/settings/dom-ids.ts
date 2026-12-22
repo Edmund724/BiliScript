@@ -100,6 +100,8 @@ export const SETTINGS_PANEL_DOM_IDS = {
   asrProvidersList: "asrProvidersList",
   asrProvidersEmpty: "asrProvidersEmpty",
   addAsrProviderBtn: "addAsrProviderBtn",
+  liveCaptionPlatform: "liveCaptionPlatform",
+  liveCaptionPlatformHint: "liveCaptionPlatformHint",
   asrAutoFallback: "asrAutoFallback",
   ocrPreferences: "ocrPreferences",
   ocrEnabled: "ocrEnabled",

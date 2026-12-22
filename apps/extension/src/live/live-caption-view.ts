@@ -48,7 +48,21 @@ function bindDrag(handle: HTMLElement, panel: HTMLElement, stage: HTMLElement, t
   });
 }
 
-export function createCaptionView(toggle: () => void, download: () => void, stop: () => void) {
+export interface CaptionViewShowOptions {
+  missing?: boolean;
+  source?: string;
+  retryable?: boolean;
+  canSwitch?: boolean;
+  error?: boolean;
+}
+
+export function createCaptionView(
+  toggle: () => void,
+  download: () => void,
+  stop: () => void,
+  retry: () => void,
+  switchPlatform: () => void
+) {
   const style = document.createElement("style");
   style.textContent = captionStyles;
   document.head.append(style);
@@ -65,6 +79,8 @@ export function createCaptionView(toggle: () => void, download: () => void, stop
   trigger.setAttribute("aria-pressed", "false");
   const options = element("div", "options");
   const panel = element("div", "overlay");
+  const source = element("div", "source");
+  source.hidden = true;
   const history = element("div", "history");
   const line = element("button", "text");
   line.type = "button";
@@ -76,9 +92,13 @@ export function createCaptionView(toggle: () => void, download: () => void, stop
   status.setAttribute("role", "status");
   const modelMiB = Math.round(SENSEVOICE_SMALL_INT8_SPEC.totalBytes / (1024 * 1024));
   const install = button("download", "下载模型（约 " + modelMiB + " MiB）", download);
+  const retryButton = button("retry", "重试", retry);
+  retryButton.hidden = true;
+  const switchButton = button("switch", "切换平台", switchPlatform);
+  switchButton.hidden = true;
   const dismiss = button("dismiss", "关闭", stop);
-  notice.append(status, install, dismiss);
-  panel.append(history, line, notice);
+  notice.append(status, install, retryButton, switchButton, dismiss);
+  panel.append(source, history, line, notice);
   stage.append(panel);
   const sizes = [["小", 0.85], ["中", 1], ["大", 1.3]] as const;
   for (const [name, factor] of sizes) {
@@ -115,9 +135,11 @@ export function createCaptionView(toggle: () => void, download: () => void, stop
   });
 
   const entries: { at: number; text: string }[] = [];
+  const finalizedIds = new Set<string>();
   let draft = "";
   let expiry: number | undefined;
   let expanded = false;
+  let sourceLabel = "";
 
   function render() {
     const now = performance.now();
@@ -134,13 +156,21 @@ export function createCaptionView(toggle: () => void, download: () => void, stop
     line.setAttribute("aria-expanded", String(expanded));
     line.hidden = !latest.length;
     words.textContent = expanded ? "返回实时字幕" : latest.join("\n");
-    panel.hidden = line.hidden && notice.hidden;
+    panel.hidden = line.hidden && notice.hidden && source.hidden;
   }
 
-  function show(message: string, missing = false) {
+  function show(message: string, options: CaptionViewShowOptions = {}) {
+    if (options.source !== undefined) {
+      sourceLabel = options.source;
+      source.textContent = sourceLabel;
+      source.hidden = !sourceLabel;
+    }
     notice.hidden = !message;
+    notice.dataset.error = options.error === true ? "true" : "false";
     status.textContent = message;
-    install.hidden = !missing;
+    install.hidden = options.missing !== true;
+    retryButton.hidden = options.retryable !== true;
+    switchButton.hidden = options.canSwitch !== true;
     render();
   }
 
@@ -157,8 +187,12 @@ export function createCaptionView(toggle: () => void, download: () => void, stop
 
   function clear() {
     entries.length = 0;
+    finalizedIds.clear();
     draft = "";
     expanded = false;
+    sourceLabel = "";
+    source.textContent = "";
+    source.hidden = true;
     show("");
   }
   clear();
@@ -171,9 +205,16 @@ export function createCaptionView(toggle: () => void, download: () => void, stop
     setActive(enabled: boolean) {
       trigger.setAttribute("aria-pressed", String(enabled));
     },
-    caption(text: string, final: boolean) {
-      if (text && final) entries.push({ at: performance.now(), text });
-      draft = final ? "" : text;
+    caption(text: string, final: boolean, id?: string) {
+      const captionId = typeof id === "string" && id ? id : "";
+      if (captionId && finalizedIds.has(captionId)) return;
+      if (final) {
+        if (captionId) finalizedIds.add(captionId);
+        if (text) entries.push({ at: performance.now(), text });
+        draft = "";
+      } else {
+        draft = text;
+      }
       show("");
     },
     dispose() {

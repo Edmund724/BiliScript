@@ -215,7 +215,12 @@ describe("腾讯云 ASR 双凭证表单与受限免费引擎选择", () => {
       type: "tencent-asr",
       baseUrl: TENCENT_ASR_BASE_URL,
       model: "16k_en",
-      apiKey: encodeTencentCredentials({ secretId: "AKID_NEW", secretKey: "KEY_NEW" })
+      apiKey: encodeTencentCredentials({ secretId: "AKID_NEW", secretKey: "KEY_NEW" }),
+      streaming: true,
+      streamingUrl: "wss://asr.cloud.tencent.com/asr/v2",
+      streamingModel: "16k_zh",
+      streamingLanguage: "zh",
+      streamingProtocol: "tencent-realtime"
     });
 
     fireClick(dialog.querySelector(".provider-editor-save"));

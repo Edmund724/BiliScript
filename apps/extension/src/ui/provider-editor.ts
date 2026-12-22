@@ -22,7 +22,20 @@ export type ProviderEditorOpenOptions = Omit<Options, "services">;
 const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbeIo>> = {
   asr: {
     fetchModels: listAsrModels,
-    probePlatform: ({ id, presetId, name, type, baseUrl, model, apiKey }) =>
+    probePlatform: ({
+      id,
+      presetId,
+      name,
+      type,
+      baseUrl,
+      model,
+      apiKey,
+      streaming,
+      streamingUrl,
+      streamingModel,
+      streamingLanguage,
+      streamingProtocol
+    }) =>
       testAsrConnection({
         id,
         presetId,
@@ -30,7 +43,16 @@ const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbeIo>> = 
         type: type || "openai-transcriptions",
         baseUrl,
         model,
-        ...(apiKey ? { apiKey } : {})
+        ...(apiKey ? { apiKey } : {}),
+        ...(streaming
+          ? {
+              streaming: true,
+              ...(streamingUrl !== undefined ? { streamingUrl } : {}),
+              ...(streamingModel !== undefined ? { streamingModel } : {}),
+              ...(streamingLanguage !== undefined ? { streamingLanguage } : {}),
+              ...(streamingProtocol !== undefined ? { streamingProtocol } : {})
+            }
+          : {})
       }),
     formatFailure: formatAsrProbeFailureMessage
   },

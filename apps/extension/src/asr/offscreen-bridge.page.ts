@@ -287,6 +287,11 @@ export interface AsrProbeInput {
   model: string;
   apiKey?: string;
   language?: string;
+  streaming?: boolean;
+  streamingUrl?: string;
+  streamingModel?: string;
+  streamingLanguage?: string;
+  streamingProtocol?: string;
 }
 
 const PROBE_DISCONNECTED_MESSAGE = "探针通道已断开（转写服务未就绪或已回收），请重试";

@@ -28,6 +28,7 @@ export type SettingsUiTarget =
   | "note-export"
   | "shortcuts"
   | "asr"
+  | "asr-settings"
   | "tts"
   | "agent"
   | "agent-address"
@@ -66,6 +67,7 @@ const SETTINGS_UI_TARGET_ALIASES: Readonly<Record<string, SettingsUiTarget>> = {
   display: "appearance",
   shortcuts: "shortcuts",
   asr: "asr",
+  "asr-settings": "asr-settings",
   tts: "tts",
   voice: "asr",
   live: "live",

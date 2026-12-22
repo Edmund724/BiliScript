@@ -15,7 +15,8 @@ const ASR_LABELS = {
   "openai-transcriptions": "OpenAI Transcriptions",
   "dashscope-paraformer": "阿里云百炼 Paraformer",
   "tencent-asr": "腾讯云 ASR",
-  "deepseek-asr": "DeepSeek ASR"
+  "deepseek-asr": "DeepSeek ASR",
+  "custom-streaming": "自定义流式端点"
 } satisfies Record<Exclude<AsrProviderType, "builtin-offline" | "bcut-asr">, string>;
 
 export const SETTINGS_OPTIONS = {

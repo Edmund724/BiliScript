@@ -20,7 +20,8 @@ import {
 import { getSettings } from "../core/runtime.js";
 import { isSmartSearchActive } from "@biliscript/core/settings/search-mode";
 import { state } from "@biliscript/reader/state/page-state";
-import { resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
+import { resolveActiveAsrProviderId, canUseProviderForLiveStreaming } from "@biliscript/core/asr/asr-provider-normalize";
+import { normalizeLiveCaptionPlatformId } from "@biliscript/core/settings/validators";
 import {
   SILICONFLOW_PRE_BILLING_NOTICE_TEXT,
   shouldShowSiliconFlowPreBillingNotice
@@ -49,7 +50,12 @@ import {
   resolveAiCredentialPlan,
   type AiCredentialLinkTarget
 } from "./ai-credential-link.js";
-import { closeConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
+import { closeConfirmDialog, confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
+import {
+  initCustomSelect,
+  rebuildCustomSelectOptions,
+  setCustomSelectValue
+} from "@biliscript/reader/ui/custom-select";
 import {
   animateFlip,
   cancelFlipAnimations,
@@ -72,6 +78,7 @@ import {
   type DeleteProviderResult,
   type ProviderFamilyTable
 } from "./provider-transaction.js";
+import { resolveProviderPermissionOrigins } from "./provider-preset-policy.js";
 import { SETTINGS_PANEL_DOM_IDS, type SettingsPanelDomId } from "./settings-panel-html.js";
 import { queryElementByIdIn } from "./settings/elements.js";
 
@@ -154,6 +161,7 @@ export interface ProviderSettingsHost {
   upsertProvider(kind: ProviderEditorKind, upsert: ProviderRowItem): Promise<MutationResult>;
   deleteProvider(kind: ProviderEditorKind, target: { id: string; baseUrl: string }): Promise<DeleteProviderResult>;
   syncAsrBillingNotice(settings?: Partial<Settings>): void;
+  syncLiveCaptionPlatform(settings?: Partial<Settings>): void;
   dispose(): void;
 }
 
@@ -210,6 +218,12 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   const asrBillingWarningText = hasFamily("asr") ? byId<HTMLElement>(ids.asrBillingWarningText) : null;
   const asrBillingWarningSwitchBtn = hasFamily("asr") ? byId<HTMLButtonElement>(ids.asrBillingWarningSwitchBtn) : null;
   const asrBillingWarningDismissBtn = hasFamily("asr") ? byId<HTMLButtonElement>(ids.asrBillingWarningDismissBtn) : null;
+  const liveCaptionPlatformSelect = hasFamily("asr")
+    ? byId<HTMLSelectElement>(ids.liveCaptionPlatform)
+    : null;
+  const liveCaptionPlatformHint = hasFamily("asr")
+    ? byId<HTMLElement>(ids.liveCaptionPlatformHint)
+    : null;
   const liveNodes = resolveFamilyNodes("live", ids.liveProvidersList, ids.liveProvidersEmpty, ids.addLiveProviderBtn);
   const searchNodes = resolveFamilyNodes(
     "search",
@@ -241,6 +255,8 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   let asrProviders: ProviderRowItem[] = [];
   let activeAsrId = "";
   let asrPreBillingDismissed = false;
+  let liveCaptionPlatformId = "local-sensevoice";
+  let liveCaptionCloudConfirmedProviderId = "";
   const now = options.now ?? Date.now;
   let searchProviders: ProviderRowItem[] = [];
   let activeSearchProviderId = "";
@@ -477,6 +493,144 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     asrBillingWarningBanner.hidden = !visible;
   }
 
+  function isCloudLiveCaptionProvider(provider: ProviderRowItem | null | undefined): boolean {
+    return provider?.type === "tencent-asr" || provider?.type === "dashscope-paraformer";
+  }
+
+  function liveCaptionHintText(providerId: string): string {
+    if (providerId === "local-sensevoice") {
+      return "音频仅在本机离线识别，不上传；首次使用需下载模型。";
+    }
+    const provider = asrProviders.find((item) => String(item.id || "").trim() === providerId) ?? null;
+    if (!provider || !canUseProviderForLiveStreaming(provider)) {
+      return "原选平台不存在或不支持流式识别，请重新选择。";
+    }
+    if (provider.type === "tencent-asr") {
+      return "音频将上传至腾讯云实时语音识别；每月 5 小时免费额度，超出按量计费。";
+    }
+    if (provider.type === "dashscope-paraformer") {
+      return "音频将上传至阿里云百炼实时语音识别；每月 10 小时免费额度，超出按量计费。";
+    }
+    return "音频将上传至该自定义流式端点，费用由端点决定。";
+  }
+
+  function syncLiveCaptionPlatformSelector(): void {
+    if (disposed || !liveCaptionPlatformSelect) return;
+    const options: Array<{ value: string; label: string }> = [
+      { value: "local-sensevoice", label: "本地 SenseVoice（本机离线）" }
+    ];
+    for (const provider of asrProviders) {
+      const id = String(provider.id || "").trim();
+      if (!id || !canUseProviderForLiveStreaming(provider)) continue;
+      const name = String(provider.name || provider.presetId || id);
+      const suffix = provider.type === "custom-streaming" ? "（自定义流式）" : "（云端流式）";
+      options.push({ value: id, label: `${name}${suffix}` });
+    }
+    const current = liveCaptionPlatformId || "local-sensevoice";
+    if (!options.some((option) => option.value === current)) {
+      options.push({ value: current, label: "原选平台（当前不可用）" });
+    }
+    const doc = liveCaptionPlatformSelect.ownerDocument;
+    liveCaptionPlatformSelect.innerHTML = "";
+    for (const option of options) {
+      const node = doc.createElement("option");
+      node.value = option.value;
+      node.textContent = option.label;
+      liveCaptionPlatformSelect.append(node);
+    }
+    rebuildCustomSelectOptions(liveCaptionPlatformSelect);
+    setCustomSelectValue(liveCaptionPlatformSelect, current);
+    if (liveCaptionPlatformHint) {
+      liveCaptionPlatformHint.textContent = liveCaptionHintText(current);
+    }
+  }
+
+  async function handleLiveCaptionPlatformChange(): Promise<void> {
+    if (disposed || !liveCaptionPlatformSelect) return;
+    const select = liveCaptionPlatformSelect;
+    const nextId = normalizeLiveCaptionPlatformId(select.value);
+    const prevId = liveCaptionPlatformId;
+    const prevConfirmed = liveCaptionCloudConfirmedProviderId;
+    if (nextId === prevId) {
+      setCustomSelectValue(select, prevId);
+      return;
+    }
+    const provider = asrProviders.find((item) => String(item.id || "").trim() === nextId) ?? null;
+    let nextConfirmed = prevConfirmed;
+    if (isCloudLiveCaptionProvider(provider) && prevConfirmed !== nextId) {
+      const name = String(provider?.name || provider?.presetId || nextId);
+      const confirmed = await confirmDialog({
+        title: "确认使用云端直播字幕",
+        message: `${liveCaptionHintText(nextId)} 确定将直播字幕识别切换为「${name}」吗？`,
+        confirmText: "确认使用"
+      });
+      if (disposed) return;
+      if (!confirmed) {
+        setCustomSelectValue(select, prevId);
+        return;
+      }
+      nextConfirmed = nextId;
+    }
+    if (provider) {
+      const origins = resolveProviderPermissionOrigins("asr", {
+        baseUrl: String(provider.baseUrl || ""),
+        ...(provider.streamingUrl ? { streamingUrl: provider.streamingUrl } : {}),
+        ...(provider.presetId ? { presetId: provider.presetId } : {}),
+        ...(provider.type ? { type: provider.type } : {}),
+        ...(provider.type === "tencent-asr"
+          ? { includeTencentFlash: Boolean(provider.tencentAppId) }
+          : {})
+      });
+      if (origins.length > 0) {
+        const permission = await requestProviderOriginsViaBackground(origins);
+        if (disposed) return;
+        if (!permission.ok) {
+          setCustomSelectValue(select, prevId);
+          reportStatus(permission.error || "未获得流式识别服务访问权限", true);
+          return;
+        }
+      }
+    }
+    liveCaptionPlatformId = nextId;
+    liveCaptionCloudConfirmedProviderId = nextConfirmed;
+    const payload: Partial<Settings> = {
+      liveCaptionPlatformId: nextId,
+      ...(nextConfirmed !== prevConfirmed
+        ? { liveCaptionCloudConfirmedProviderId: nextConfirmed }
+        : {})
+    };
+    state.patchSettings(payload);
+    syncLiveCaptionPlatformSelector();
+    try {
+      const response = await sendRuntimeMessage({ type: "save-settings", settings: payload });
+      if (disposed) return;
+      if (!response?.ok) {
+        throw new Error(readResponseError(response, "保存直播字幕平台失败"));
+      }
+    } catch (error) {
+      if (disposed) return;
+      liveCaptionPlatformId = prevId;
+      liveCaptionCloudConfirmedProviderId = prevConfirmed;
+      state.patchSettings({
+        liveCaptionPlatformId: prevId,
+        liveCaptionCloudConfirmedProviderId: prevConfirmed
+      });
+      syncLiveCaptionPlatformSelector();
+      reportStatus(readErrorMessage(error, "保存直播字幕平台失败"), true);
+    }
+  }
+
+  function syncLiveCaptionPlatform(settings?: Partial<Settings>): void {
+    if (disposed) return;
+    if (settings && settings.liveCaptionPlatformId !== undefined) {
+      liveCaptionPlatformId = normalizeLiveCaptionPlatformId(settings.liveCaptionPlatformId);
+    }
+    if (settings && settings.liveCaptionCloudConfirmedProviderId !== undefined) {
+      liveCaptionCloudConfirmedProviderId = String(settings.liveCaptionCloudConfirmedProviderId || "").trim();
+    }
+    syncLiveCaptionPlatformSelector();
+  }
+
   function renderAsrProviders(providers: ProviderRowItem[], rawActiveId?: string): void {
     if (disposed || !asrNodes) return;
     asrProviders = providers;
@@ -500,6 +654,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       activeAsrId = nextActiveId;
     }
     syncAsrBillingNotice();
+    syncLiveCaptionPlatformSelector();
     emitSummarySnapshot();
   }
 
@@ -1120,6 +1275,12 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   }
   if (asrNodes) {
     bindActiveRadioFamily("asr", asrNodes);
+    if (liveCaptionPlatformSelect) {
+      initCustomSelect(liveCaptionPlatformSelect, "custom-select-wrapper");
+      liveCaptionPlatformSelect.addEventListener("change", () => {
+        void handleLiveCaptionPlatformChange();
+      });
+    }
     asrBillingWarningSwitchBtn?.addEventListener("click", () => {
       void openEditor({ kind: "asr", providerId: "", presetId: BAILIAN_ASR_PRESET_ID });
     });
@@ -1214,6 +1375,11 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       if (hasFamily("asr")) {
         asrPreBillingDismissed = settings.asrSiliconFlowPreBillingDismissed === true;
         activeAsrId = typeof settings.activeAsrProviderId === "string" ? settings.activeAsrProviderId.trim() : "";
+        liveCaptionPlatformId = normalizeLiveCaptionPlatformId(settings.liveCaptionPlatformId);
+        liveCaptionCloudConfirmedProviderId =
+          typeof settings.liveCaptionCloudConfirmedProviderId === "string"
+            ? settings.liveCaptionCloudConfirmedProviderId.trim()
+            : "";
         renderAsrProviders(nextAsr, activeAsrId);
         await refreshConsumerCredentialForKind("asr");
         if (disposed || sessionGeneration !== generation) return;
@@ -1265,6 +1431,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     upsertProvider,
     deleteProvider,
     syncAsrBillingNotice,
+    syncLiveCaptionPlatform,
     dispose
   };
 }

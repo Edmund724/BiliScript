@@ -3,7 +3,13 @@ import {
   applyControlBarPlacement, observePlayerContainer, resolveControlBarPlacement
 } from "../bilibili/player-control-mount.js";
 import { isLiveRoomPage, parseLiveRoomId } from "../bilibili/video-id-shared.js";
-import { downloadCaptionModel, startLiveCaptionSession } from "./live-caption-session.js";
+import { openLiveCompanionSettings } from "./live-companion-session.js";
+import {
+  downloadCaptionModel,
+  startLiveCaptionSession,
+  type CaptionErrorOptions,
+  type CaptionSource
+} from "./live-caption-session.js";
 import { createCaptionView } from "./live-caption-view.js";
 
 function currentRoom(): string {
@@ -13,7 +19,7 @@ function currentRoom(): string {
 export function startLiveCaptions(): () => void {
   const lifetime = new AbortController();
   const { signal } = lifetime;
-  const view = createCaptionView(toggle, download, stop);
+  const view = createCaptionView(toggle, download, stop, retry, switchPlatform);
   let room = currentRoom();
   let video: HTMLVideoElement | null = null;
   let binding: AbortController | undefined;
@@ -21,6 +27,7 @@ export function startLiveCaptions(): () => void {
   let downloading: AbortController | undefined;
   let enabled = false;
   let notice = false;
+  let sourceLabel = "";
 
   function suspend() {
     session?.abort();
@@ -31,16 +38,21 @@ export function startLiveCaptions(): () => void {
   function stop() {
     enabled = false;
     notice = false;
+    sourceLabel = "";
     downloading?.abort();
     downloading = undefined;
     suspend();
     view.setActive(false);
   }
 
-  function notify(message: string, missing = false) {
+  function notify(
+    message: string,
+    options: { missing?: boolean; retryable?: boolean; canSwitch?: boolean; error?: boolean } = {}
+  ) {
+    const source = sourceLabel;
     stop();
     notice = true;
-    view.show(message, missing);
+    view.show(message, { ...options, ...(source ? { source } : {}) });
   }
 
   function download() {
@@ -53,8 +65,21 @@ export function startLiveCaptions(): () => void {
     }).then(() => {
       if (!task.aborted) notify("语音模型已就绪，请点击「字幕」开启。");
     }, (error: unknown) => {
-      if (!task.aborted) notify(error instanceof Error ? error.message : "语音模型下载失败，请重试。", true);
+      if (!task.aborted) notify(error instanceof Error ? error.message : "语音模型下载失败，请重试。", { missing: true });
     });
+  }
+
+  function retry() {
+    if (downloading || !notice || !room || room !== currentRoom()) return;
+    notice = false;
+    stop();
+    enabled = true;
+    view.setActive(true);
+    resume();
+  }
+
+  function switchPlatform() {
+    void openLiveCompanionSettings("asr-settings").catch(() => {});
   }
 
   function resume() {
@@ -65,28 +90,39 @@ export function startLiveCaptions(): () => void {
     }
     session = new AbortController();
     const task = session.signal;
-    view.show("正在加载本地语音模型…");
-    const fail = (message: string) => {
-      if (!task.aborted) notify(message);
+    view.show("正在启动直播字幕…");
+    const fail = (message: string, options?: CaptionErrorOptions) => {
+      if (task.aborted) return;
+      const canSwitch = options?.canSwitch !== false;
+      notify(message, {
+        retryable: options?.retryable === true || canSwitch,
+        canSwitch,
+        error: true
+      });
     };
     void startLiveCaptionSession(video, task, {
-      onReady() {
-        if (!task.aborted) view.show("正在等待语音…");
+      onReady(source: CaptionSource) {
+        if (task.aborted) return;
+        sourceLabel = source.label;
+        view.show("正在等待语音…", { source: source.label });
       },
-      onCaption(text, final) {
+      onStatus(text) {
+        if (!task.aborted) view.show(text);
+      },
+      onCaption(text, final, id) {
         if (task.aborted) return;
         if (currentRoom() !== room) {
           sync();
           return;
         }
-        view.caption(text, final);
+        view.caption(text, final, id);
       },
       onMissing() {
-        if (!task.aborted) notify("本地实时字幕需要语音模型。", true);
+        if (!task.aborted) notify("本地实时字幕需要语音模型。", { missing: true });
       },
       onRevoked: dispose,
       onError: fail
-    }).catch(() => fail("无法开启本地实时字幕，请重新播放直播后重试。"));
+    }).catch(() => fail("无法开启直播字幕，请重新播放直播后重试。"));
   }
 
   function toggle() {

@@ -3,6 +3,8 @@ import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { describeProviderFailure } from "./provider-feedback.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
+import { validateStreamingUrl } from "@biliscript/core/asr/streaming";
+import { normalizeAsrStreamingLanguage } from "@biliscript/core/settings/presets";
 import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
 import type { PanelModalShell } from "./focus-scope.js";
 import {
@@ -149,6 +151,11 @@ export interface PlatformProbeIo {
     model: string;
     apiKey?: string;
     requiresKey: boolean;
+    streaming?: boolean;
+    streamingUrl?: string;
+    streamingModel?: string;
+    streamingLanguage?: string;
+    streamingProtocol?: string;
   }) => Promise<{ ok?: boolean; message?: string; error?: string }>;
   readonly formatFailure: (error?: string) => string;
 }
@@ -187,6 +194,10 @@ const BUSY_CONTROL_SELECTOR = [
   ".provider-editor-protocol",
   ".provider-editor-name",
   ".provider-editor-baseurl",
+  ".provider-editor-streaming-url",
+  ".provider-editor-streaming-model",
+  ".provider-editor-streaming-language",
+  ".provider-editor-streaming-protocol",
   ".provider-editor-apikey",
   ".provider-editor-tencent-secret-id",
   ".provider-editor-tencent-secret-key",
@@ -216,7 +227,11 @@ export function draftsEqual(a: EditorDraftView, b: EditorDraftView): boolean {
     a.models.length === b.models.length &&
     a.models.every((model, index) => model === b.models[index]) &&
     Boolean(a.liveGeminiNativeSearch) === Boolean(b.liveGeminiNativeSearch) &&
-    String(a.voiceId || "") === String(b.voiceId || "")
+    String(a.voiceId || "") === String(b.voiceId || "") &&
+    String(a.streamingUrl || "") === String(b.streamingUrl || "") &&
+    String(a.streamingModel || "") === String(b.streamingModel || "") &&
+    String(a.streamingLanguage || "") === String(b.streamingLanguage || "") &&
+    String(a.streamingProtocol || "") === String(b.streamingProtocol || "")
   );
 }
 
@@ -244,6 +259,14 @@ export function buildInitialDraft(options: ProviderEditorOpenOptions): EditorDra
   const rawName = String(item?.name || "");
   const policy = resolveProviderPresetPolicy(options.kind, preset);
   const rawModel = isAi ? "" : String(item?.model ?? preset?.model ?? "");
+  const streamingActive = policy.asrStreaming !== "none";
+  const streamingProtocol = streamingActive
+    ? policy.asrStreaming === "custom"
+      ? item?.streamingProtocol === "pcm-json"
+        ? "pcm-json"
+        : "openai-realtime"
+      : String(preset?.streamingProtocol || "")
+    : "";
   return {
     presetId,
     name: isAi ? (rawName && rawName !== presetName ? rawName : "") : rawName || presetName,
@@ -256,7 +279,13 @@ export function buildInitialDraft(options: ProviderEditorOpenOptions): EditorDra
     models: isAi && Array.isArray(item?.models) ? item.models.map(String) : [],
     model: isAi ? "" : policy.normalizeModel(rawModel),
     liveGeminiNativeSearch: options.kind === "live" ? item?.liveGeminiNativeSearch === true : false,
-    voiceId: options.kind === "live" ? String(item?.voiceId || "") : ""
+    voiceId: options.kind === "live" ? String(item?.voiceId || "") : "",
+    streamingUrl: streamingActive ? String(item?.streamingUrl ?? preset?.streamingUrl ?? "") : "",
+    streamingModel: streamingActive ? String(item?.streamingModel ?? preset?.streamingModel ?? "") : "",
+    streamingLanguage: streamingActive
+      ? normalizeAsrStreamingLanguage(item?.streamingLanguage ?? preset?.streamingLanguage)
+      : "",
+    streamingProtocol
   };
 }
 
@@ -271,6 +300,10 @@ export function linkedCredentialInnerHtml(linkedCredential: LinkedCredentialActi
 
 const FIELD_ERROR_META: Readonly<Record<EditorFieldKey, { errorId: string; selector: string }>> = {
   baseUrl: { errorId: "provider-editor-error-baseurl", selector: ".provider-editor-baseurl" },
+  streamingUrl: {
+    errorId: "provider-editor-error-streaming-url",
+    selector: ".provider-editor-streaming-url"
+  },
   apiKey: { errorId: "provider-editor-error-apikey", selector: ".provider-editor-apikey" },
   tencentSecretId: {
     errorId: "provider-editor-error-tencent-secret-id",
@@ -279,6 +312,10 @@ const FIELD_ERROR_META: Readonly<Record<EditorFieldKey, { errorId: string; selec
   tencentSecretKey: {
     errorId: "provider-editor-error-tencent-secret-key",
     selector: ".provider-editor-tencent-secret-key"
+  },
+  streamingModel: {
+    errorId: "provider-editor-error-streaming-model",
+    selector: ".provider-editor-streaming-model"
   },
   model: { errorId: "provider-editor-error-model", selector: ".provider-editor-model" },
   models: { errorId: "provider-editor-error-models", selector: '[data-provider-editor-action="add-model"]' }
@@ -294,6 +331,7 @@ export class ProviderEditorSession {
   private readonly onDelete: ProviderEditorDelete | null;
   private readonly editingId: string;
   private readonly openBaseUrl: string;
+  private readonly openStreamingUrl: string;
   private readonly openPresetId: string;
   private readonly hasSavedKey: boolean;
   private readonly firstSetup: boolean;
@@ -332,6 +370,7 @@ export class ProviderEditorSession {
     this.onDelete = options.onDelete || null;
     this.editingId = String(options.item?.id || "");
     this.openBaseUrl = String(options.item?.baseUrl || "");
+    this.openStreamingUrl = String(options.item?.streamingUrl || "");
     this.draftState = options.initialDraft ? cloneDraft(options.initialDraft) : buildInitialDraft(options);
     this.openPresetId = String(options.item?.presetId || this.draftState.presetId || "");
     this.hasSavedKey = Boolean(options.item?.hasSavedKey);
@@ -520,10 +559,12 @@ export class ProviderEditorSession {
       let openOrigin = "";
       let currentOrigin = "";
       try {
-        openOrigin = this.openBaseUrl ? new URL(this.openBaseUrl).origin : "";
+        const openUrl = this.openBaseUrl || this.openStreamingUrl;
+        openOrigin = openUrl ? new URL(openUrl).origin : "";
       } catch {}
       try {
-        currentOrigin = this.draftState.baseUrl.trim() ? new URL(this.draftState.baseUrl.trim()).origin : "";
+        const currentUrl = this.draftState.baseUrl.trim() || String(this.draftState.streamingUrl || "").trim();
+        currentOrigin = currentUrl ? new URL(currentUrl).origin : "";
       } catch {}
       const originChanged = Boolean(openOrigin && currentOrigin && currentOrigin !== openOrigin);
       changed = presetChanged || originChanged;
@@ -553,6 +594,14 @@ export class ProviderEditorSession {
     applyFieldProjection(dialog, this.draftState, this.projectionContext());
     if (this.kind === "ai") {
       this.syncModelTestButtonsDisabled();
+    }
+    if (this.kind === "asr") {
+      const preset = PROVIDER_FAMILY_ROWS.asr.resolvePreset(this.presets, this.draftState.presetId);
+      const policy = resolveProviderPresetPolicy("asr", preset);
+      const testButton = dialog.querySelector<HTMLElement>(".provider-editor-test");
+      if (testButton) {
+        testButton.textContent = policy.asrStreaming !== "none" ? "测试连接" : "测试";
+      }
     }
   }
 
@@ -875,9 +924,11 @@ export class ProviderEditorSession {
       );
       return;
     }
+    const streamingMode = policy.asrStreaming;
+    const isStreamingTest = this.kind === "asr" && streamingMode !== "none";
     const baseUrl = policy.fixedBaseUrl ?? this.draftState.baseUrl.trim();
     const model = policy.normalizeModel(this.draftState.model, { trim: true });
-    if (!baseUrl) {
+    if (streamingMode !== "custom" && !baseUrl) {
       this.showStatus("请填写 API 地址", true);
       shakeFormTarget(this.resolveFieldControl("baseUrl"));
       this.focusField("baseUrl");
@@ -888,6 +939,42 @@ export class ProviderEditorSession {
       shakeFormTarget(this.resolveFieldControl("model"));
       this.focusField("model");
       return;
+    }
+    let streamingUrl = "";
+    let streamingModel = "";
+    let streamingLanguage = "";
+    let streamingProtocol = "";
+    if (isStreamingTest) {
+      streamingUrl =
+        streamingMode === "custom"
+          ? String(this.draftState.streamingUrl || "").trim()
+          : String(preset?.streamingUrl || this.draftState.streamingUrl || "").trim();
+      streamingModel = String(this.draftState.streamingModel ?? "").trim();
+      streamingLanguage = normalizeAsrStreamingLanguage(
+        this.draftState.streamingLanguage ?? preset?.streamingLanguage
+      );
+      streamingProtocol =
+        streamingMode === "custom"
+          ? this.draftState.streamingProtocol === "pcm-json"
+            ? "pcm-json"
+            : "openai-realtime"
+          : String(preset?.streamingProtocol || "");
+      if (streamingMode === "custom") {
+        const validation = validateStreamingUrl(streamingUrl);
+        if (!validation.ok || !validation.url) {
+          this.showStatus(validation.error || "WebSocket 地址无效", true);
+          shakeFormTarget(this.resolveFieldControl("streamingUrl"));
+          this.focusField("streamingUrl");
+          return;
+        }
+        streamingUrl = validation.url;
+        if (streamingProtocol === "openai-realtime" && !streamingModel) {
+          this.showStatus("请填写流式模型名", true);
+          shakeFormTarget(this.resolveFieldControl("streamingModel"));
+          this.focusField("streamingModel");
+          return;
+        }
+      }
     }
     const secretId = String(this.draftState.secretId || "").trim();
     const secretKey = String(this.draftState.secretKey || "").trim();
@@ -934,7 +1021,16 @@ export class ProviderEditorSession {
       baseUrl,
       model,
       ...(apiKey ? { apiKey } : {}),
-      requiresKey
+      requiresKey,
+      ...(isStreamingTest
+        ? {
+            streaming: true,
+            streamingUrl,
+            streamingModel,
+            streamingLanguage,
+            streamingProtocol
+          }
+        : {})
     };
     await this.runBusyAction(
       "test",
@@ -945,6 +1041,7 @@ export class ProviderEditorSession {
           ? {
               preflightOrigins: this.options.services.permissions.resolve(this.kind, {
                 baseUrl,
+                ...(streamingUrl ? { streamingUrl } : {}),
                 model,
                 ...(this.draftState.presetId ? { presetId: this.draftState.presetId } : {}),
                 ...(preset?.type ? { type: preset.type } : {})
@@ -1341,6 +1438,27 @@ export class ProviderEditorSession {
     const reconfirm = this.resolveKeyReconfirm();
     const apiKey = packProviderCredentialDraft(policy, this.draftState, this.baselineDraft.appId);
     const model = policy.normalizeModel(this.draftState.model, { trim: true });
+    const streamingMode = policy.asrStreaming;
+    const customStreamingUrl =
+      streamingMode === "custom" ? validateStreamingUrl(this.draftState.streamingUrl ?? "").url ?? "" : "";
+    const streamingUrl =
+      streamingMode === "custom"
+        ? customStreamingUrl
+        : streamingMode === "preset"
+          ? String(preset?.streamingUrl || "")
+          : "";
+    const streamingModel = String(this.draftState.streamingModel ?? "").trim();
+    const streamingLanguage = normalizeAsrStreamingLanguage(
+      this.draftState.streamingLanguage ?? preset?.streamingLanguage
+    );
+    const streamingProtocol =
+      streamingMode === "custom"
+        ? this.draftState.streamingProtocol === "pcm-json"
+          ? "pcm-json"
+          : "openai-realtime"
+        : streamingMode === "preset"
+          ? String(preset?.streamingProtocol || "")
+          : "";
     return family.editor.serializeUpsert({
       id: this.editingId,
       preset,
@@ -1352,7 +1470,15 @@ export class ProviderEditorSession {
       model,
       liveGeminiNativeSearch: this.draftState.liveGeminiNativeSearch === true,
       voiceId: String(this.draftState.voiceId || "").trim(),
-      protocol: normalizeProtocolValue(this.draftState.protocol)
+      protocol: normalizeProtocolValue(this.draftState.protocol),
+      ...(streamingMode !== "none"
+        ? {
+            streamingUrl,
+            streamingModel,
+            streamingLanguage,
+            streamingProtocol
+          }
+        : {})
     });
   }
 
