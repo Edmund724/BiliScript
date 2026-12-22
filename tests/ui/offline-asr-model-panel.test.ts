@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   OCR_MODEL_ID,
@@ -307,6 +309,83 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       op: "download",
       sourceId: "huggingface"
     });
+
+    controller.dispose();
+  });
+
+  it("下载源使用有圆角的自定义下拉而非原生 select，改选后同步选中值与后续下载源", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const requestOrigins = vi.fn(async () => ({ ok: true }));
+    const sentOps: OfflineAsrModelMessage[] = [];
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
+      sentOps.push(msg);
+      if (msg.op === "download") {
+        return {
+          ok: true,
+          status: makeSnapshot({
+            phase: "downloading",
+            sourceId: msg.sourceId ?? "modelscope",
+            downloadedBytes: 0,
+            progress: 0
+          })
+        };
+      }
+      return { ok: true, status: makeSnapshot() };
+    });
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      requestOrigins,
+      sendModelOp,
+      connectProgressPort: () => null
+    });
+
+    const select = controller.element.querySelector<HTMLSelectElement>("select")!;
+    const wrapper = select.closest<HTMLElement>(".custom-select-wrapper")!;
+    expect(wrapper).not.toBeNull();
+    expect(select.dataset.customSelectInitialized).toBe("1");
+    expect(select.style.display).toBe("none");
+    const trigger = wrapper.querySelector<HTMLButtonElement>(".custom-select-trigger")!;
+    const dropdown = wrapper.querySelector<HTMLElement>(".custom-select-dropdown")!;
+    expect(trigger.getAttribute("aria-haspopup")).toBe("listbox");
+    expect(trigger.querySelector(".custom-select-value")?.textContent).toBe("ModelScope（国内直连）");
+    expect(dropdown.hidden).toBe(true);
+
+    trigger.click();
+    expect(dropdown.hidden).toBe(false);
+    const options = [...dropdown.querySelectorAll<HTMLElement>(".custom-select-option")];
+    expect(options.map((option) => option.dataset.value)).toEqual(["modelscope", "hf-mirror", "huggingface"]);
+    options[1]!.click();
+    expect(select.value).toBe("hf-mirror");
+    expect(trigger.querySelector(".custom-select-value")?.textContent).toBe("HF 镜像（hf-mirror.com）");
+    expect(dropdown.hidden).toBe(true);
+
+    const primaryBtn = controller.element.querySelector<HTMLButtonElement>("button.add-property-btn")!;
+    primaryBtn.click();
+    await vi.waitFor(() => {
+      expect(sentOps.some((msg) => msg.op === "download" && msg.sourceId === "hf-mirror")).toBe(true);
+    });
+    expect(trigger.disabled).toBe(true);
+
+    await vi.waitFor(() => {
+      const insertedFiles = vi
+        .mocked(chrome.runtime.sendMessage)
+        .mock.calls.flatMap(([message]) => {
+          const payload = message as { type?: string; files?: string[] };
+          return payload?.type === "content-style-insert" && Array.isArray(payload.files)
+            ? payload.files
+            : [];
+        });
+      expect(insertedFiles).toContain("entry/styles/custom-select.css");
+    });
+    const customSelectCss = readFileSync(
+      join(process.cwd(), "packages/reader/src/styles/custom-select.css"),
+      "utf8"
+    );
+    expect(customSelectCss).toMatch(
+      /#biliscript-reading-view \.custom-select-trigger\s*\{[^}]*border-radius:\s*var\(--select-trigger-radius,/
+    );
 
     controller.dispose();
   });

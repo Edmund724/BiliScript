@@ -106,6 +106,30 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     ui.dispose();
   });
 
+  it("已有总结时策略使用自定义下拉而非原生 select，选中与重置同步显示", () => {
+    const { triggerBtn, popoverEl, ui } = mountBatchUi();
+    triggerBtn.click();
+
+    const policyEl = popoverEl.querySelector<HTMLSelectElement>('[data-batch-field="existingSummaryPolicy"]')!;
+    const wrapper = policyEl.closest<HTMLElement>(".custom-select-wrapper")!;
+    expect(wrapper).not.toBeNull();
+    expect(policyEl.dataset.customSelectInitialized).toBe("1");
+    expect(policyEl.style.display).toBe("none");
+    const trigger = wrapper.querySelector<HTMLButtonElement>(".custom-select-trigger")!;
+    expect(trigger.querySelector(".custom-select-value")?.textContent).toBe("跳过");
+
+    trigger.click();
+    const option = wrapper.querySelector<HTMLElement>('.custom-select-option[data-value="regenerate"]')!;
+    option.click();
+    expect(policyEl.value).toBe("regenerate");
+    expect(trigger.querySelector(".custom-select-value")?.textContent).toBe("重新生成（保留旧对话）");
+
+    popoverEl.querySelector<HTMLButtonElement>('[data-batch-form-action="reset"]')!.click();
+    expect(policyEl.value).toBe("skip");
+    expect(trigger.querySelector(".custom-select-value")?.textContent).toBe("跳过");
+    ui.dispose();
+  });
+
   it("运行和暂停时只显示进度与阶段，结束后在可跳转的汇总清单中显示片名", () => {
     const { triggerBtn, barEl, callbacks, ui } = mountBatchUi();
     const status = () => barEl.querySelector<HTMLElement>('[role="status"]')!;

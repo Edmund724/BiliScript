@@ -248,6 +248,77 @@ describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
     controller.dispose();
   });
 
+  it("MCP 编辑器中的传输协议与 JSON 导入模式均使用自定义下拉而非原生 select", async () => {
+    const { storage } = createMemoryStorage();
+    const hostClient: AgentBridgeHostClient = {
+      getCapabilities: vi.fn(),
+      getMcpConfig: vi.fn(async () => makeSnapshot({ servers: [], statuses: [] })),
+      importMcpConfig: vi.fn(),
+      upsertMcpServer: vi.fn(),
+      deleteMcpServer: vi.fn(),
+      toggleMcpServer: vi.fn(),
+      checkMcpHealth: vi.fn(),
+      listMcpTools: vi.fn(async () => ({ tools: [], servers: [] })),
+      callMcpTool: vi.fn(),
+      fetchExternalWebPage: vi.fn(),
+      fetchPublicVideoSubtitles: vi.fn()
+    };
+
+    const resolveEditors = async (
+      open: (els: AgentMcpSettingsElements, controller: ReturnType<typeof bindAgentMcpSettings>) => void
+    ) => {
+      document.body.innerHTML = "";
+      const els = mountSettingsDom();
+      const controller = bindAgentMcpSettings(els, {
+        hostClient,
+        localStorage: storage,
+        onStatus: () => {}
+      });
+      controller.setBridgeConnected(true);
+      await flushMicrotasks();
+      open(els, controller);
+      for (const select of els.agentMcpEditorHost.querySelectorAll<HTMLSelectElement>("select")) {
+        const wrapper = select.closest<HTMLElement>(".custom-select-wrapper");
+        expect(wrapper, `MCP 编辑器仍有未接管的原生 select（${select.className}）`).not.toBeNull();
+        expect(select.dataset.customSelectInitialized).toBe("1");
+        expect(select.style.display).toBe("none");
+        expect(wrapper!.querySelector(".custom-select-trigger")).not.toBeNull();
+      }
+      controller.dispose();
+    };
+
+    await resolveEditors((els) => {
+      els.agentMcpAddBtn.click();
+      const selects = els.agentMcpEditorHost.querySelectorAll<HTMLSelectElement>("select");
+      expect(selects).toHaveLength(1);
+      const wrapper = selects[0]!.closest<HTMLElement>(".custom-select-wrapper")!;
+      const trigger = wrapper.querySelector<HTMLButtonElement>(".custom-select-trigger")!;
+      expect(trigger.querySelector(".custom-select-value")?.textContent).toBe("stdio 本地进程");
+      trigger.click();
+      wrapper.querySelector<HTMLElement>('.custom-select-option[data-value="http"]')!.click();
+      expect(selects[0]!.value).toBe("http");
+      expect(
+        els.agentMcpEditorHost
+          .querySelector<HTMLSelectElement>(".biliscript-agent-mcp-transport-select")!
+          .closest<HTMLElement>(".custom-select-wrapper")!
+          .querySelector(".custom-select-value")?.textContent
+      ).toBe("Streamable HTTP");
+    });
+
+    await resolveEditors((els) => {
+      els.agentMcpImportJsonBtn.click();
+      const selects = els.agentMcpEditorHost.querySelectorAll<HTMLSelectElement>("select");
+      expect(selects).toHaveLength(1);
+      const wrapper = selects[0]!.closest<HTMLElement>(".custom-select-wrapper")!;
+      const trigger = wrapper.querySelector<HTMLButtonElement>(".custom-select-trigger")!;
+      expect(trigger.querySelector(".custom-select-value")?.textContent).toBe("覆盖保存");
+      trigger.click();
+      wrapper.querySelector<HTMLElement>('.custom-select-option[data-value="merge"]')!.click();
+      expect(selects[0]!.value).toBe("merge");
+      expect(trigger.querySelector(".custom-select-value")?.textContent).toBe("合并导入");
+    });
+  });
+
   it("对话输入栏 MCP 弹层展示离线引导、服务勾选、工具数与超 12 工具网关提示", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);

@@ -11,6 +11,7 @@ import { ids } from "../shared/dom-ids.js";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { isElementNode } from "../shared/cross-doc.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
+import { initCustomSelect, setCustomSelectValue } from "../ui/custom-select.js";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 
 export function buildChatBatchMenuItemHtml(): string {
@@ -46,14 +47,14 @@ export function buildChatBatchPopoverHtml(): string {
             <input class="chat-batch-input chat-batch-input-mono" data-batch-field="stopBvid" type="text" autocomplete="off" spellcheck="false" placeholder="留空跑完列表" />
           </label>
         </div>
-        <label class="chat-batch-field">
+        <div class="chat-batch-field">
           <span class="chat-batch-label">已有总结时</span>
-          <select class="chat-batch-input" data-batch-field="existingSummaryPolicy">
+          <select class="chat-batch-input" data-batch-field="existingSummaryPolicy" aria-label="已有总结时">
             <option value="skip">跳过</option>
             <option value="regenerate">重新生成（保留旧对话）</option>
             <option value="overwrite">覆盖（删除旧总结对话后重新生成）</option>
           </select>
-        </label>
+        </div>
         <div class="chat-batch-options">
           <label class="chat-batch-check">
             <input type="checkbox" data-batch-field="skipNoSubtitle" />
@@ -253,7 +254,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     if (promptEl) promptEl.value = deps.getDefaultPrompt();
     if (maxCountEl) maxCountEl.value = "";
     if (stopBvidEl) stopBvidEl.value = "";
-    if (existingSummaryPolicyEl) existingSummaryPolicyEl.value = "skip";
+    if (existingSummaryPolicyEl) setCustomSelectValue(existingSummaryPolicyEl, "skip");
     if (skipNoSubtitleEl) skipNoSubtitleEl.checked = false;
     setError(null);
   }
@@ -359,6 +360,9 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
 
     const form = deps.popoverEl?.querySelector<HTMLFormElement>(".chat-batch-form");
     form?.addEventListener("submit", handleFormSubmit, { signal });
+
+    const existingSummaryPolicyEl = getField<HTMLSelectElement>("existingSummaryPolicy");
+    if (existingSummaryPolicyEl) initCustomSelect(existingSummaryPolicyEl, "custom-select-wrapper");
 
     const promptEl = getField<HTMLTextAreaElement>("prompt");
     promptEl?.addEventListener(

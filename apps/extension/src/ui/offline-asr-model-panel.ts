@@ -22,7 +22,12 @@ import { testAsrConnection, type AsrProbeResult } from "../asr/provider-test.js"
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
-import { ensureOfflineAsrStyles } from "../shared/style-injector.js";
+import { ensureCustomSelectStyles, ensureOfflineAsrStyles } from "../shared/style-injector.js";
+import {
+  initCustomSelect,
+  setCustomSelectState,
+  setCustomSelectValue
+} from "@biliscript/reader/ui/custom-select";
 
 export interface OfflineAsrModelPanelOptions {
   readonly container: HTMLElement;
@@ -134,6 +139,7 @@ export function mountOfflineAsrModelPanel(
   };
 
   ensureOfflineAsrStyles();
+  ensureCustomSelectStyles();
 
   const section = mk("section", isOcr ? "offline-ocr-model" : "biliscript-set-group");
   section.dataset.settingsSection = isOcr ? "offline-ocr-model" : "offline-asr-model";
@@ -162,6 +168,7 @@ export function mountOfflineAsrModelPanel(
   sourceSelect.value = spec.defaultSource;
   const sourceRow = mk("div", "biliscript-set-row");
   sourceRow.append(mk("span", "biliscript-set-label", "下载源"), sourceSelect);
+  initCustomSelect(sourceSelect, "custom-select-wrapper");
 
   const progressLabel = mk("span");
   const progressPercent = mk("span");
@@ -325,7 +332,7 @@ export function mountOfflineAsrModelPanel(
     backendValue.textContent = formatBackend(snapshot);
     backendValue.dataset.backend =
       snapshot.activeBackend ?? (typeof snapshot.wasmThreads === "number" ? "wasm" : "pending");
-    sourceSelect.value = selectedSource;
+    setCustomSelectValue(sourceSelect, selectedSource);
 
     const percent = Math.round(Math.max(0, Math.min(1, snapshot.progress)) * 100);
     progressTrack.setAttribute("aria-valuenow", String(percent));
@@ -360,7 +367,7 @@ export function mountOfflineAsrModelPanel(
           ? `未下载 · ${formatSize(spec.totalBytes)}`
           : `未下载（约 ${Math.round(spec.totalBytes / (1024 * 1024))} MB）`;
         sourceRow.hidden = false;
-        sourceSelect.disabled = busy;
+        setCustomSelectState(sourceSelect, { disabled: busy });
         progressRow.hidden = true;
         primaryBtn.textContent = busy
           ? "请求权限…"
@@ -371,7 +378,7 @@ export function mountOfflineAsrModelPanel(
       case "downloading": {
         statusBadge.textContent = "下载中";
         sourceRow.hidden = false;
-        sourceSelect.disabled = true;
+        setCustomSelectState(sourceSelect, { disabled: true });
         progressRow.hidden = false;
         const speedText = formatSpeed(snapshot.speedBytesPerSec);
         const bytesText = `${formatSize(snapshot.downloadedBytes)} / ${formatSize(snapshot.totalBytes)}`;
@@ -382,7 +389,7 @@ export function mountOfflineAsrModelPanel(
       case "verifying":
         statusBadge.textContent = "校验中";
         sourceRow.hidden = false;
-        sourceSelect.disabled = true;
+        setCustomSelectState(sourceSelect, { disabled: true });
         progressRow.hidden = false;
         progressLabel.textContent = "校验文件完整性…";
         primaryBtn.textContent = "校验中…";
@@ -391,7 +398,7 @@ export function mountOfflineAsrModelPanel(
       case "ready":
         statusBadge.textContent = `已就绪 · ${formatSize(snapshot.installedBytes || spec.totalBytes)}`;
         sourceRow.hidden = true;
-        sourceSelect.disabled = false;
+        setCustomSelectState(sourceSelect, { disabled: false });
         progressRow.hidden = true;
         primaryBtn.textContent = busyOp === "delete" ? "删除中…" : "删除本地模型";
         primaryBtn.dataset.tone = "danger";
@@ -401,7 +408,7 @@ export function mountOfflineAsrModelPanel(
       case "error": {
         statusBadge.textContent = "下载失败";
         sourceRow.hidden = false;
-        sourceSelect.disabled = busy;
+        setCustomSelectState(sourceSelect, { disabled: busy });
         progressRow.hidden = true;
         primaryBtn.textContent = busy
           ? "重试中…"

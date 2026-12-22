@@ -11,7 +11,7 @@ import type {
   RedactedMcpServerConfig
 } from "../agent-bridge/host-protocol.js";
 import { bumpChatMcpConfigRevision } from "../chat/mcp-prefs.js";
-import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { isTagElement, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
@@ -24,6 +24,7 @@ import {
   type FormErrorSlotController
 } from "@biliscript/reader/ui/form-error-feedback";
 import { syncToggleSwitch } from "@biliscript/reader/ui/toggle-switch";
+import { initCustomSelect, setCustomSelectState } from "@biliscript/reader/ui/custom-select";
 
 export interface AgentMcpSettingsElements {
   agentMcpSection: HTMLElement;
@@ -255,7 +256,11 @@ export function bindAgentMcpSettings(
         "input, textarea, select, button"
       )
       .forEach((control) => {
-        control.disabled = isBusy;
+        if (isTagElement(control, "select") && control.dataset.customSelectInitialized === "1") {
+          setCustomSelectState(control, { disabled: isBusy });
+        } else {
+          control.disabled = isBusy;
+        }
       });
     syncButtonBusyAttr(
       elements.agentMcpEditorHost.querySelector<HTMLButtonElement>('[data-mcp-action="save-server"]'),
@@ -684,13 +689,14 @@ export function bindAgentMcpSettings(
     });
     nameField.append(nameLabel, nameInput);
 
-    const transportField = doc.createElement("label");
+    const transportField = doc.createElement("div");
     transportField.className = "biliscript-slash-skill-field";
     const transportLabel = doc.createElement("span");
     transportLabel.className = "biliscript-slash-skill-field-label";
     transportLabel.textContent = "传输协议";
     const transportSelect = doc.createElement("select");
     transportSelect.className = "biliscript-set-select biliscript-agent-mcp-transport-select";
+    transportSelect.setAttribute("aria-label", "传输协议");
     transportSelect.disabled = busy;
     for (const [value, label] of [
       ["stdio", "stdio 本地进程"],
@@ -711,6 +717,8 @@ export function bindAgentMcpSettings(
       }
     });
     transportField.append(transportLabel, transportSelect);
+    initCustomSelect(transportSelect, "custom-select-wrapper");
+    setCustomSelectState(transportSelect, { disabled: busy });
     topGrid.append(nameField, transportField);
     box.appendChild(topGrid);
 
@@ -963,6 +971,8 @@ export function bindAgentMcpSettings(
 
     actions.append(cancelBtn, saveBtn);
     footer.append(modeSelect, actions);
+    initCustomSelect(modeSelect, "custom-select-wrapper");
+    setCustomSelectState(modeSelect, { disabled: busy });
     box.appendChild(footer);
 
     box.addEventListener("keydown", (event) => {

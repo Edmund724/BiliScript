@@ -4,6 +4,7 @@ import {
 import { state } from "@biliscript/reader/state/page-state";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { initCustomSelect, rebuildCustomSelectOptions } from "@biliscript/reader/ui/custom-select";
+import { isTagElement } from "@biliscript/reader/shared/cross-doc";
 import { createDefaultSpeechEngine, type ChatSpeechVoice } from "../chat/chat-speech.js";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import { previewCloud, ttsSettingsRequest } from "./playback.js";
@@ -37,6 +38,9 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
     field.setAttribute("autocomplete", "off");
     container.append(caption, field);
     card.append(container);
+    if (tag === "select" && isTagElement(field, "select")) {
+      initCustomSelect(field);
+    }
     return { container, caption, field };
   }
 
