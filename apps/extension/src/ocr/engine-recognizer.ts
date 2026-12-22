@@ -1,4 +1,4 @@
-import type { OnnxRuntimeManager } from "../asr/onnx-runtime-manager.js";
+import type { OnnxRuntimeManager, OnnxTensorLike } from "../asr/onnx-runtime-manager.js";
 import { OCR_DETECTOR_ID, OCR_RECOGNIZER_ID } from "../asr/offline-model-registry.js";
 
 export const IMAGE_WIDTH = 640;
@@ -6,6 +6,7 @@ export const IMAGE_HEIGHT = 352;
 export const CONFIDENCE = 0.9;
 const LINE_HEIGHT = 48;
 const MAX_LINE_WIDTH = 3200;
+const MAX_INPUT_SHAPES = 16;
 const MAX_CACHED_LINES = 12;
 const MIN_CACHE_SCORE = 0.95;
 const BLOCK_BYTES = 32 * 4;
@@ -48,10 +49,9 @@ function channel(mean: number, std: number) {
 const detectorChannels = [channel(0.485, 0.229), channel(0.456, 0.224), channel(0.406, 0.225)] as const;
 const glyph = channel(0.5, 0.5);
 
-function pixels({ data, width, height: rows }: ImageData, stride: number, detect: boolean) {
+function writePixels(values: Float32Array, { data, width, height: rows }: ImageData, stride: number, detect: boolean) {
   const [blue, green, red] = detect ? detectorChannels : [glyph, glyph, glyph] as const;
   const plane = stride * rows;
-  const values = new Float32Array(3 * plane);
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4;
@@ -60,8 +60,14 @@ function pixels({ data, width, height: rows }: ImageData, stride: number, detect
       values[j + plane] = Number(green[Number(data[i + 1])]);
       values[j + 2 * plane] = Number(red[Number(data[i])]);
     }
+    if (width < stride) {
+      const end = (y + 1) * stride;
+      const start = y * stride + width;
+      values.fill(0, start, end);
+      values.fill(0, plane + start, plane + end);
+      values.fill(0, 2 * plane + start, 2 * plane + end);
+    }
   }
-  return values;
 }
 
 function components(probability: Float32Array, top: number, rows: number, bounds: Box | null, queue: Int32Array) {
@@ -162,6 +168,8 @@ export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, s
   const surface = context(1, 1);
   const { canvas } = surface;
   const queue = new Int32Array(IMAGE_WIDTH * IMAGE_HEIGHT);
+  const inputBuffer = new Float32Array(3 * Math.max(IMAGE_WIDTH * IMAGE_HEIGHT, MAX_LINE_WIDTH * LINE_HEIGHT));
+  const inputs: OnnxTensorLike[] = [];
   const recent: (Reading & { data: Uint8ClampedArray })[] = [];
   let drawn: VideoFrame | undefined;
 
@@ -178,20 +186,23 @@ export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, s
       modelSource: model[kind]
     });
     signal.throwIfAborted();
-    const values = pixels(image, stride, detecting);
-    const input = await runtime.createTensor("float32", values, [1, 3, image.height, stride]);
+    const { height } = image;
+    let input = inputs.find(t => t.dims[2] === height && t.dims[3] === stride);
+    if (!input) {
+      const view = inputBuffer.subarray(0, 3 * height * stride);
+      input = await runtime.createTensor("float32", view, [1, 3, height, stride]);
+      if (inputs.length === MAX_INPUT_SHAPES) inputs.shift()?.dispose();
+      inputs.push(input);
+    }
+    writePixels(inputBuffer, image, stride, detecting);
+    const outputs = await session.run({ x: input });
     try {
-      const outputs = await session.run({ x: input });
-      try {
-        signal.throwIfAborted();
-        const [output] = Object.values(outputs);
-        if (!(output?.data instanceof Float32Array)) throw new Error("OCR 模型输出异常，请重新下载模型");
-        return unpack(output.data, output.dims);
-      } finally {
-        for (const output of Object.values(outputs)) output.dispose();
-      }
+      signal.throwIfAborted();
+      const [output] = Object.values(outputs);
+      if (!(output?.data instanceof Float32Array)) throw new Error("OCR 模型输出异常，请重新下载模型");
+      return unpack(output.data, output.dims);
     } finally {
-      input.dispose();
+      for (const output of Object.values(outputs)) output.dispose();
     }
   }
 
@@ -233,7 +244,12 @@ export function createRecognizer(runtime: OnnxRuntimeManager, model: OcrModel, s
     return { box, ...result };
   }
 
-  return { detect, recognize };
+  function dispose() {
+    for (const input of inputs) input.dispose();
+    inputs.length = 0;
+  }
+
+  return { detect, recognize, dispose };
 }
 
 export type Recognizer = ReturnType<typeof createRecognizer>;

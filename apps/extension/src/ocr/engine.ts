@@ -41,7 +41,13 @@ function createCropReader() {
   };
 }
 
-async function edges(frame: VideoFrame, focus: Box, readCrop: ReturnType<typeof createCropReader> | undefined) {
+interface EdgeBuffers {
+  readCrop: ReturnType<typeof createCropReader> | undefined;
+  pixels: Uint8Array;
+  mask: Uint8Array | undefined;
+}
+
+async function edges(frame: VideoFrame, focus: Box, buffers: EdgeBuffers) {
   const visible = frame.visibleRect;
   const format = frame.format;
   const bgr = format === "BGRX" || format === "BGRA";
@@ -59,8 +65,12 @@ async function edges(frame: VideoFrame, focus: Box, readCrop: ReturnType<typeof 
   };
   const step = Math.max(1, Math.round(sx));
   if (rect.width <= 2 * step || rect.height <= 2 * step) throw new Error("OCR 字幕框过小，请扩大选区后重试");
-  const rgba = format === "BGRX" ? readCrop?.(frame, visible, rect) : null;
-  const pixels = rgba ?? new Uint8Array(frame.allocationSize({ rect }));
+  const rgba = format === "BGRX" ? buffers.readCrop?.(frame, visible, rect) : null;
+  if (!rgba) {
+    const size = frame.allocationSize({ rect });
+    if (buffers.pixels.length < size) buffers.pixels = new Uint8Array(size);
+  }
+  const pixels = rgba ?? buffers.pixels;
   const layout = rgba ? { offset: 0, stride: rect.width * 4 } : (await frame.copyTo(pixels, { rect }))[0];
   if (!layout) throw new Error("读取视频亮度失败，请更换清晰度后重试");
   let { offset, stride } = layout;
@@ -78,7 +88,9 @@ async function edges(frame: VideoFrame, focus: Box, readCrop: ReturnType<typeof 
     offset = 0;
     stride = rect.width;
   }
-  const mask = new Uint8Array(Math.ceil(rect.width / step) * Math.ceil(rect.height / step));
+  const length = Math.ceil(rect.width / step) * Math.ceil(rect.height / step);
+  if (buffers.mask?.length !== length) buffers.mask = new Uint8Array(length);
+  const mask = buffers.mask;
   let j = 0;
   for (let r = step; r < rect.height - step; r += step) {
     for (let c = step; c < rect.width - step; c += step) {
@@ -88,6 +100,7 @@ async function edges(frame: VideoFrame, focus: Box, readCrop: ReturnType<typeof 
         Math.abs(Number(pixels[i - dy]) - Number(pixels[i + dy])) > 70);
     }
   }
+  mask.fill(0, j);
   return mask;
 }
 
@@ -120,12 +133,13 @@ function trackRegion(reader: FrameReader, area: Region, from: number, to: number
   const ticks: (Reading[] | null)[] = [];
   const readCrop = typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
     ? createCropReader() : undefined;
+  const buffers: EdgeBuffers = { readCrop, pixels: new Uint8Array(0), mask: undefined };
   let anchor: Uint8Array | undefined;
   let last = from;
   let confirm = false;
   async function visit(frame: VideoFrame, time: number) {
     if (time < from || time >= to) return;
-    const mask = await edges(frame, area.focus, readCrop);
+    const mask = await edges(frame, area.focus, buffers);
     const change = !anchor || changed(mask, anchor);
     const delay = time - last;
     if (change) {
@@ -136,6 +150,7 @@ function trackRegion(reader: FrameReader, area: Region, from: number, to: number
       ticks.push(null);
       return;
     }
+    buffers.mask = anchor;
     anchor = mask;
     last = time;
     const index = ticks.push(null) - 1;
@@ -242,9 +257,9 @@ export async function scanOcr(options: ScanOptions): Promise<OcrLine[] | null> {
     local ??= createRecognizer(options.runtime, options.model, signal);
     receive(area ? await readRegion(local, frame, area, change) : await probe(local, frame));
   };
-  if (typeof __BILISCRIPT_TARGET__ !== "string") return scan(options, serial);
-  const pool = createOcrWorkers(options.model, signal, serial);
+  const pool = typeof __BILISCRIPT_TARGET__ === "string" ? createOcrWorkers(options.model, signal, serial) : undefined;
   try {
+    if (!pool) return await scan(options, serial);
     return await scan({
       ...options,
       async read(times, visit) {
@@ -253,7 +268,8 @@ export async function scanOcr(options: ScanOptions): Promise<OcrLine[] | null> {
       }
     }, pool.submit);
   } finally {
-    pool.dispose();
+    pool?.dispose();
+    local?.dispose();
   }
 }
 
