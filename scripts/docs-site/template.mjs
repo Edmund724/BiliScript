@@ -506,17 +506,17 @@ function renderInteractiveWorkbench(img) {
                 <div class="wb-composer-wrap">
                   <div class="wb-model-popover" id="wb-model-popover" hidden>
                     <div class="wb-model-group-label">ModelScope</div>
-                    <button type="button" class="wb-model-option" data-wb-model="ModelScope·DeepSeek-V4.1-Flash-1017" aria-selected="true">
+                    <button type="button" class="wb-model-option" data-wb-model="ModelScope/DeepSeek-V4.1-Flash-1017" aria-selected="true">
                       <span>DeepSeek-V4.1-Flash-1017</span>
                       ${ICONS.check}
                     </button>
                     <div class="wb-model-group-label">Gemini</div>
-                    <button type="button" class="wb-model-option" data-wb-model="Gemini·gemini-4-neon" aria-selected="false">
+                    <button type="button" class="wb-model-option" data-wb-model="Gemini/gemini-4-neon" aria-selected="false">
                       <span>gemini-4-neon</span>
                       ${ICONS.check}
                     </button>
                     <div class="wb-model-group-label">DeepSeek</div>
-                    <button type="button" class="wb-model-option" data-wb-model="DeepSeek·deepseek-flash" aria-selected="false">
+                    <button type="button" class="wb-model-option" data-wb-model="DeepSeek/deepseek-flash" aria-selected="false">
                       <span>deepseek-flash</span>
                       ${ICONS.check}
                     </button>
@@ -541,7 +541,7 @@ function renderInteractiveWorkbench(img) {
                     <div class="wb-composer-bar">
                       <span class="wb-plus-dot" aria-hidden="true">${ICONS.plus}</span>
                       <button type="button" class="wb-model-chip" id="wb-model-trigger" aria-expanded="false" aria-controls="wb-model-popover">
-                        <span class="wb-model-chip-model" id="wb-model-label">ModelScope·DeepSeek-V4.1-Flash-1017</span>
+                        <span class="wb-model-chip-model" id="wb-model-label">ModelScope/DeepSeek-V4.1-Flash-1017</span>
                         <span class="wb-model-chip-level" id="wb-model-level">Max</span>
                         ${ICONS.chevronDown}
                       </button>

@@ -145,7 +145,7 @@ private fun ChatModelLabel(platform: String, model: String, modifier: Modifier) 
         modifier = modifier,
         content = {
             Text(
-                text = if (platform.isEmpty()) "" else "$platform·",
+                text = if (platform.isEmpty()) "" else "$platform/",
                 style = style,
                 color = color,
                 maxLines = 1,

@@ -894,7 +894,7 @@ try {
   results.aiProjection = aiProjection;
   check(
     "B1.1-默认徽标与模型投影指向生效默认平台",
-    aiProjection.summary.includes("概览与解释将使用 AI Alpha · model-alpha") &&
+    aiProjection.summary.includes("概览与解释将使用 AI Alpha / model-alpha") &&
       !aiProjection.summary.includes("回落") &&
       aiProjection.alphaBadge === "默认" &&
       aiProjection.alphaModel === "model-alpha" &&
@@ -906,7 +906,7 @@ try {
     aiProjection.firstOption === "跟随 AI 默认平台" &&
       aiProjection.followHintHidden === false &&
       aiProjection.followHintState === "follow" &&
-      aiProjection.followHint === "当前 AI Alpha · model-alpha",
+      aiProjection.followHint === "当前 AI Alpha / model-alpha",
     {
       firstOption: aiProjection.firstOption,
       followHint: aiProjection.followHint,
@@ -916,7 +916,7 @@ try {
   );
   check(
     "B1.3-对话另选单独成行且不改变默认",
-    !aiProjection.chatLineHidden && aiProjection.chatLine.includes("对话当前使用 AI Beta · model-beta") && aiProjection.summary.includes("AI Alpha"),
+    !aiProjection.chatLineHidden && aiProjection.chatLine.includes("对话当前使用 AI Beta / model-beta") && aiProjection.summary.includes("AI Alpha"),
     { chatLine: aiProjection.chatLine, hidden: aiProjection.chatLineHidden, summary: aiProjection.summary }
   );
   await screenshot(page.cdp, path.join(OUT_DIR, "01-ai-projection.png"));
@@ -966,7 +966,7 @@ try {
   results.fallbackProjection = fallbackProjection;
   check(
     "B1.6-默认平台删除后显示真实回落",
-    fallbackProjection.summary.includes("已回落至 AI Beta · model-beta") &&
+    fallbackProjection.summary.includes("已回落至 AI Beta / model-beta") &&
       fallbackProjection.betaBadge === "默认" &&
       fallbackProjection.chatLineHidden === true,
     fallbackProjection

@@ -39,7 +39,7 @@ export function formatProviderModelLabel(providerLabel: string, model: string): 
   if (!modelName) {
     return "";
   }
-  return platform ? `${platform}·${modelName}` : modelName;
+  return platform ? `${platform}/${modelName}` : modelName;
 }
 
 export function normalizeProviderModels(

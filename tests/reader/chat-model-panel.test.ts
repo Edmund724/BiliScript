@@ -214,7 +214,7 @@ describe("reload 与持久化状态水合", () => {
     expect(modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p3", "模型三"));
     expect(chatSessionState.selectedModelValue).toBe(buildModelOptionValue("p3", "模型三"));
     expect(chip.dataset.selectedValue).toBe(buildModelOptionValue("p3", "模型三"));
-    expect(chipModel.textContent).toBe("模型三·模型三");
+    expect(chipModel.textContent).toBe("模型三/模型三");
     expect(chipLevel.textContent).toBe("轻度");
   });
 
@@ -416,7 +416,7 @@ describe("renderChip", () => {
 
     modelPanel.renderChip();
 
-    expect(chipModel.textContent).toBe("平台一·m1a");
+    expect(chipModel.textContent).toBe("平台一/m1a");
     expect(chipLevel.textContent).toBe("关闭");
     expect(chip.disabled).toBe(false);
   });
@@ -436,7 +436,7 @@ describe("renderChip", () => {
 
     modelPanel.renderChip();
 
-    expect(chipModel.textContent).toBe("平台一·m1a");
+    expect(chipModel.textContent).toBe("平台一/m1a");
     expect(chipLevel.textContent).toBe("高");
   });
 
@@ -520,7 +520,7 @@ describe("renderPanel", () => {
     expect(chatSessionState.selectedModelValue).toBe(`p2${SEP}m2`);
     expect(chip.dataset.selectedValue).toBe(`p2${SEP}m2`);
     expect(onSelect).toHaveBeenCalledWith(`p2${SEP}m2`);
-    expect(chipModel.textContent).toBe("平台二·m2");
+    expect(chipModel.textContent).toBe("平台二/m2");
     expect(storage.set).toHaveBeenCalledWith({ [SELECTED_PROVIDER_KEY]: `p2${SEP}m2` });
     expect(sendRuntimeMessageMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "save-settings" })
@@ -627,7 +627,7 @@ describe("renderPanel", () => {
     await modelPanel.reload();
     expect(modelPanel.isFollowingDefault()).toBe(true);
     expect(modelPanel.getSelectedValue()).toBe(buildModelOptionValue("p2", "m2"));
-    expect(chipModel.textContent).toBe("平台二·m2");
+    expect(chipModel.textContent).toBe("平台二/m2");
     expect(storage.set).not.toHaveBeenCalled();
 
     modelPanel.renderPanel();
@@ -1230,13 +1230,13 @@ describe("模型名显示：集合站的 org 前缀只在显示层剥掉", () =>
     );
   }
 
-  it("chip：命名空间 id 只显示裸名（平台名·裸名，不再带 org/）", () => {
+  it("chip：命名空间 id 只显示裸名（平台名/裸名，不再带 org/）", () => {
     const { chipModel, modelPanel } = makeHarness({ seedProviders: false });
     seedNamespacedProviders();
 
     modelPanel.renderChip();
 
-    expect(chipModel.textContent).toBe("ModelScope·DeepSeek-V4.1-Flash");
+    expect(chipModel.textContent).toBe("ModelScope/DeepSeek-V4.1-Flash");
   });
 
   it("chip：无斜杠裸名与尾斜杠 id 原样显示（不误伤、不剥成空串）", () => {
@@ -1245,10 +1245,10 @@ describe("模型名显示：集合站的 org 前缀只在显示层剥掉", () =>
     modelPanel.renderChip();
 
     modelPanel.selectValue(`siliconflow${SEP}glm-4.6`);
-    expect(chipModel.textContent).toBe("硅基流动·glm-4.6");
+    expect(chipModel.textContent).toBe("硅基流动/glm-4.6");
 
     modelPanel.selectValue(`siliconflow${SEP}org/`);
-    expect(chipModel.textContent).toBe("硅基流动·org/");
+    expect(chipModel.textContent).toBe("硅基流动/org/");
   });
 
   it("弹层列表条目同样剥前缀，data-value 仍是完整复合值", () => {

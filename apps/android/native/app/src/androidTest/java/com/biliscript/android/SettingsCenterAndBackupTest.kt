@@ -370,7 +370,7 @@ class SettingsCenterAndBackupTest {
     fun longDefaultModelDoesNotOverlapItsTitleOrHintOnCompactScreens() = runBlocking {
         withIsolatedEnvironment { _, _, store ->
             val model = "deepseek-ai/DeepSeek-V3.2-Speciale"
-            val displayLabel = "Demo·DeepSeek-V3.2-Speciale"
+            val displayLabel = "Demo/DeepSeek-V3.2-Speciale"
             store.saveProviders(
                 ProviderFamily.AI,
                 listOf(

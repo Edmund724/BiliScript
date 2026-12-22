@@ -901,7 +901,7 @@ try {
       versionVisible: version.width > 0 && version.left >= box.left && version.right <= box.right + 1
     };
   })()`);
-  check("A3-长模型名保留平台与版本", chip.text === "ModelScope·DeepSeek-Long-Context-Preview-v4.1-flash" &&
+  check("A3-长模型名保留平台与版本", chip.text === "ModelScope/DeepSeek-Long-Context-Preview-v4.1-flash" &&
     chip.clippedStart && chip.versionVisible, chip);
   await screenshot(page.cdp, path.join(OUT_DIR, "04-chat-draft-restored.png"));
 

@@ -146,7 +146,7 @@ internal fun AiProvidersSettingsPanel(
                 selectedComposite.isNotBlank() -> {
                     val provider = enabledChatProviders.firstOrNull { it.id == settings.defaultModel }
                     val providerName = provider?.name?.ifBlank { settings.defaultModel } ?: settings.defaultModel
-                    "$providerName·${provider?.modelLabel(settings.defaultAiModel) ?: settings.defaultAiModel}"
+                    "$providerName/${provider?.modelLabel(settings.defaultAiModel) ?: settings.defaultAiModel}"
                 }
                 enabledChatProviders.isEmpty() -> "请先启用 AI 平台"
                 else -> "未选择模型"
