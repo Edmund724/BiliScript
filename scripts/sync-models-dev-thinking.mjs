@@ -740,7 +740,7 @@ function compileFacts(api, aliases, redirects, overrides, offDeclarations) {
 
 function resolveAlias(api, alias, rowsByProvider, registerValueset) {
   if (!UPSTREAM_PROVIDERS.some(({ id }) => id === alias.provider)) {
-    fail(`别名表 ${alias.provider}/${alias.localId}: provider 不是 12 家上游之一（请求侧不会出现这个键）。`);
+    fail(`别名表 ${alias.provider}/${alias.localId}: provider 未登记为上游，请检查预设与目录映射。`);
   }
   const slash = alias.upstream.indexOf("/");
   if (slash <= 0 || slash === alias.upstream.length - 1) {
@@ -877,7 +877,7 @@ function renderModule({ source, contentHash, facts }) {
 //
 // 来源：${source}（构建期抓取；上游无版本号，溯源靠 source + contentHash）
 // 生成：pnpm catalog:sync:thinking（scripts/sync-models-dev-thinking.mjs）
-// 口径：12 个上游 provider 的 reasoning 模型 → 归一值集常量表 VALUESETS + 指派表
+// 口径：${facts.coverage.length} 个上游 provider 的 reasoning 模型 → 归一值集常量表 VALUESETS + 指派表
 //       ASSIGNMENTS。值集按结构去重；指派只回答「属于哪个值集」，线格式（怎么落请求体）
 //       是 adapter 与 ai/thinking-wire-map.ts 的职责。${facts.counts.withOptions} 个模型直接有
 //       reasoning_options（取值序 19 号票：值集覆盖表 > canonical_model_id（13 号票 canonical

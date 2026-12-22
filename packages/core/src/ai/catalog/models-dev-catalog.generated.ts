@@ -2,7 +2,7 @@
 //
 // 来源：https://models.dev/api.json（构建期抓取；上游没有版本号，溯源靠下面的 source + contentHash）
 // 生成：pnpm catalog:sync:upstream（scripts/sync-models-dev-catalog.mjs）
-// 口径：13 个上游 provider / 630 个模型，每个模型只保留
+// 口径：14 个上游 provider / 671 个模型，每个模型只保留
 //       id / name / reasoning / input / contextWindow / maxTokens（input ← modalities.input，逐字照搬全部取值）。
 //
 // 刻意不带的字段（01 号票非目标，留给 02/09/10 号票）：reasoning_options /
@@ -32,7 +32,7 @@ export interface CatalogModelMeta {
 // 不含 api.json 里其余 provider；据此判断「上游这份目录是否还是同一份」。
 export const UPSTREAM_CATALOG_SOURCE = {
   source: "https://models.dev/api.json",
-  contentHash: "sha256:a037445757e36ed3ef5783e0f2f3f2d754349563cfc39b28d5809db0104b40d9",
+  contentHash: "sha256:d92d782cd22514468952aa223b936654682a9bb580d9120bafac7cffb8035081",
   upstreams: [
     { id: "deepseek", doc: "https://api-docs.deepseek.com/quick_start/pricing", models: 4 },
     { id: "alibaba-cn", doc: "https://www.alibabacloud.com/help/en/model-studio/models", models: 76 },
@@ -47,6 +47,7 @@ export const UPSTREAM_CATALOG_SOURCE = {
     { id: "sensenova", doc: "https://platform.sensenova.cn/docs", models: 7 },
     { id: "minimax-cn", doc: "https://platform.minimax.cn/docs/guides/quickstart-preparation", models: 11 },
     { id: "google", doc: "https://ai.google.dev/gemini-api/docs/models", models: 37 },
+    { id: "openai", doc: "https://platform.openai.com/docs/models", models: 41 },
   ]
 } as const;
 
@@ -706,6 +707,49 @@ export const UPSTREAM_CATALOG: Readonly<Record<string, Readonly<Record<string, C
     "gemini-flash-latest": { id: "gemini-flash-latest", name: "Gemini Flash Latest", reasoning: true, input: ["text", "image", "video", "audio", "pdf"], contextWindow: 1048576, maxTokens: 65536 },
     "gemini-4-neon": { id: "gemini-4-neon", name: "Gemini 4 Neon", reasoning: true, input: ["text", "image", "video", "audio", "pdf"], contextWindow: 1048576, maxTokens: 65536 },
     "gemini-2.5-pro-preview-tts": { id: "gemini-2.5-pro-preview-tts", name: "Gemini 2.5 Pro Preview TTS", reasoning: false, input: ["text"], contextWindow: 8192, maxTokens: 16384 },
+  },
+  "openai": {
+    "gpt-5.6-luna": { id: "gpt-5.6-luna", name: "GPT-5.6 Luna", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-5.2-pro": { id: "gpt-5.2-pro", name: "GPT-5.2 Pro", reasoning: true, input: ["text", "image"], contextWindow: 400000, maxTokens: 128000 },
+    "gpt-6.1-terra-healthcare": { id: "gpt-6.1-terra-healthcare", name: "GPT-6.1 Terra Healthcare", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-4o-mini": { id: "gpt-4o-mini", name: "GPT-4o mini", reasoning: false, input: ["text", "image", "pdf"], contextWindow: 128000, maxTokens: 16384 },
+    "gpt-6-luna-healthcare": { id: "gpt-6-luna-healthcare", name: "GPT-6 Luna Healthcare", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-image-2": { id: "gpt-image-2", name: "gpt-image-2", reasoning: false, input: ["text", "image"], contextWindow: 0, maxTokens: 0 },
+    "gpt-5.1": { id: "gpt-5.1", name: "GPT-5.1", reasoning: true, input: ["text", "image"], contextWindow: 400000, maxTokens: 128000 },
+    "gpt-daybreak-blue-latest": { id: "gpt-daybreak-blue-latest", name: "Daybreak Blue", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-4.1-mini": { id: "gpt-4.1-mini", name: "GPT-4.1 mini", reasoning: false, input: ["text", "image", "pdf"], contextWindow: 1047576, maxTokens: 32768 },
+    "gpt-6.1-sol-healthcare": { id: "gpt-6.1-sol-healthcare", name: "GPT-6.1 Sol Healthcare", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-5.4": { id: "gpt-5.4", name: "GPT-5.4", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "text-embedding-3-small": { id: "text-embedding-3-small", name: "text-embedding-3-small", reasoning: false, input: ["text"], contextWindow: 8191, maxTokens: 1536 },
+    "gpt-6.2-sol-healthcare": { id: "gpt-6.2-sol-healthcare", name: "GPT-6.2 Sol Healthcare", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-5.4-nano": { id: "gpt-5.4-nano", name: "GPT-5.4 nano", reasoning: true, input: ["text", "image"], contextWindow: 400000, maxTokens: 128000 },
+    "gpt-5.6-sol": { id: "gpt-5.6-sol", name: "GPT-5.6 Sol", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "text-embedding-3-large": { id: "text-embedding-3-large", name: "text-embedding-3-large", reasoning: false, input: ["text"], contextWindow: 8191, maxTokens: 3072 },
+    "gpt-5.5": { id: "gpt-5.5", name: "GPT-5.5", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-5.6-terra": { id: "gpt-5.6-terra", name: "GPT-5.6 Terra", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-6-astra": { id: "gpt-6-astra", name: "GPT-6 Astra", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-4o-2024-11-20": { id: "gpt-4o-2024-11-20", name: "GPT-4o (2024-11-20)", reasoning: false, input: ["text", "image"], contextWindow: 128000, maxTokens: 16384 },
+    "gpt-5.5-pro": { id: "gpt-5.5-pro", name: "GPT-5.5 Pro", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-4o": { id: "gpt-4o", name: "GPT-4o", reasoning: false, input: ["text", "image", "pdf"], contextWindow: 128000, maxTokens: 16384 },
+    "gpt-6.2-astra-healthcare": { id: "gpt-6.2-astra-healthcare", name: "GPT-6.2 Astra Healthcare", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-6.1-sol": { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-daybreak-red-latest": { id: "gpt-daybreak-red-latest", name: "Daybreak Red", reasoning: true, input: ["text", "image"], contextWindow: 400000, maxTokens: 128000 },
+    "gpt-5.4-mini": { id: "gpt-5.4-mini", name: "GPT-5.4 mini", reasoning: true, input: ["text", "image"], contextWindow: 400000, maxTokens: 128000 },
+    "gpt-6.2-astra": { id: "gpt-6.2-astra", name: "GPT-6.2 Astra", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "text-embedding-ada-002": { id: "text-embedding-ada-002", name: "text-embedding-ada-002", reasoning: false, input: ["text"], contextWindow: 8192, maxTokens: 1536 },
+    "gpt-6-luna": { id: "gpt-6-luna", name: "GPT-6 Luna", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-5.2": { id: "gpt-5.2", name: "GPT-5.2", reasoning: true, input: ["text", "image"], contextWindow: 400000, maxTokens: 128000 },
+    "gpt-6.1-terra": { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-6.3-astra": { id: "gpt-6.3-astra", name: "GPT-6.3 Astra", reasoning: true, input: ["text", "image", "pdf", "audio"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-6.2-sol": { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-5.3-codex": { id: "gpt-5.3-codex", name: "GPT-5.3 Codex", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 400000, maxTokens: 128000 },
+    "gpt-4.1": { id: "gpt-4.1", name: "GPT-4.1", reasoning: false, input: ["text", "image", "pdf"], contextWindow: 1047576, maxTokens: 32768 },
+    "gpt-5.6": { id: "gpt-5.6", name: "GPT-5.6", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-5.4-pro": { id: "gpt-5.4-pro", name: "GPT-5.4 Pro", reasoning: true, input: ["text", "image"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-6-sol": { id: "gpt-6-sol", name: "GPT-6 Sol", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-4o-2024-08-06": { id: "gpt-4o-2024-08-06", name: "GPT-4o (2024-08-06)", reasoning: false, input: ["text", "image"], contextWindow: 128000, maxTokens: 16384 },
+    "gpt-6.3-astra-healthcare": { id: "gpt-6.3-astra-healthcare", name: "GPT-6.3 Astra Healthcare", reasoning: true, input: ["text", "image", "pdf", "audio"], contextWindow: 1050000, maxTokens: 128000 },
+    "gpt-6-astra-healthcare": { id: "gpt-6-astra-healthcare", name: "GPT-6 Astra Healthcare", reasoning: true, input: ["text", "image", "pdf"], contextWindow: 1050000, maxTokens: 128000 },
   },
 };
 

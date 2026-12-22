@@ -9,8 +9,8 @@ const FIXTURE_API = "tests/fixtures/models-dev/check-api.json";
 const FIXTURE_PROFILES = "tests/fixtures/models-dev/check-profiles.ts";
 const FIXTURE_ALIASES = "tests/fixtures/models-dev/check-aliases.json";
 
-const FIXTURE_MODELS = 14;
-const FIXTURE_COUNTS = "14/12/10/2/6";
+const FIXTURE_MODELS = 15;
+const FIXTURE_COUNTS = "15/13/11/2/6";
 
 const REPO_CATALOG = "packages/core/src/ai/catalog/models-dev-catalog.generated.ts";
 const REPO_ASSIGNMENTS = "packages/core/src/ai/catalog/models-dev-thinking.generated.ts";
@@ -182,7 +182,7 @@ describe("catalog:check CLI（漂移）", () => {
     expect(run.stdout).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
     expect(run.stdout).toContain("exit: 0");
     expect(run.stdout).toContain("upstream-wins=3");
-    expect(run.stdout).toContain("upstream-new=1");
+    expect(run.stdout).toContain("upstream-new=2");
     expect(run.stdout).toContain("hand-only=2");
     expect(run.stdout).toMatch(/报告[:：] .*\.md/);
 
@@ -194,6 +194,7 @@ describe("catalog:check CLI（漂移）", () => {
   it("drift：字段变化 / 新增 / 移除 → 退出 1 + 逐家差异（stdout 摘要 + 报告明细）", () => {
     const drifted = writeVariant("drifted", (api) => {
       api["zhipuai"].models["glm-5.2"].limit.context = 131072;
+      api.openai.models["fx-gpt-reasoning"].limit.context = 123456;
       api["deepseek"].models["fx-new-reasoning"] = {
         id: "fx-new-reasoning",
         name: "FX New Reasoning",
@@ -220,13 +221,13 @@ describe("catalog:check CLI（漂移）", () => {
     expect(driftSection).toContain("deepseek/fx-new-reasoning");
     expect(driftSection).toContain("xiaomi/mimo-v2.5-pro");
     expect(driftSection).toContain("zhipuai/glm-5.2");
+    expect(driftSection).toContain("openai/fx-gpt-reasoning");
     expect(driftSection).toMatch(/contextWindow: (204800 → 131072|131072 → 204800)/);
     expect(run.report).toContain("先同步");
   });
 
-  it("13 家之外的 provider 变了不报漂移（口径 = 裁剪后的子集）", () => {
+  it("未登记的 provider 变了不报漂移（口径 = 裁剪后的子集）", () => {
     const unrelated = writeVariant("unrelated", (api) => {
-      api.openai.models["fx-gpt-reasoning"].limit.context = 123456;
       api["new-unlisted-provider"] = {
         id: "new-unlisted-provider",
         doc: "https://example.com",
@@ -327,6 +328,7 @@ describe("catalog:check CLI（上游 vs 手写分歧）", () => {
     const run = runCheck("new");
     const fresh = sectionOf(run.report, "## 3. upstream-new");
     expect(fresh).toContain("stepfun-step-plan/step-9-preview");
+    expect(fresh).toContain("openai/fx-gpt-reasoning");
     expect(fresh).toContain("last_updated 2026-09-20");
     expect(fresh).toContain("platform.stepfun.com");
     expect(fresh).not.toContain("modelscope/fx-scope-model");

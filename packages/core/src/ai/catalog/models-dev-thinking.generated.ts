@@ -2,9 +2,9 @@
 //
 // 来源：https://models.dev/api.json（构建期抓取；上游无版本号，溯源靠 source + contentHash）
 // 生成：pnpm catalog:sync:thinking（scripts/sync-models-dev-thinking.mjs）
-// 口径：12 个上游 provider 的 reasoning 模型 → 归一值集常量表 VALUESETS + 指派表
+// 口径：14 个上游 provider 的 reasoning 模型 → 归一值集常量表 VALUESETS + 指派表
 //       ASSIGNMENTS。值集按结构去重；指派只回答「属于哪个值集」，线格式（怎么落请求体）
-//       是 adapter 与 ai/thinking-wire-map.ts 的职责。466 个模型直接有
+//       是 adapter 与 ai/thinking-wire-map.ts 的职责。497 个模型直接有
 //       reasoning_options（取值序 19 号票：值集覆盖表 > canonical_model_id（13 号票 canonical
 //       优先：direct 非空时也先借 canonical_model_id 的词表，悬空才回落 direct）> direct；
 //       canonical 重定向表见 --report 的 canonical 优先节，值集覆盖表见 --report 的值集覆盖节；
@@ -64,17 +64,17 @@ export interface ThinkingModelFact {
 // 别名指向的 sha256（别名 reason 是文档，不进 hash）。同一份上游数据两次生成必然同值。
 export const UPSTREAM_THINKING_SOURCE = {
   source: "https://models.dev/api.json",
-  contentHash: "sha256:bf3d2342437a4deb6fb27ff00a7427294c3c25181ffb7738fd537d4218cdb5cd",
+  contentHash: "sha256:722074db3a8adc249a026db02b2b7ab64c309b468c4afa631f20942e498d71e3",
   counts: {
-    models: 630,
-    reasoning: 517,
-    withOptions: 466,
+    models: 671,
+    reasoning: 548,
+    withOptions: 497,
     gaps: 51,
     borrowed: 8,
     unknown: 43,
     effortSets: 32,
     valuesets: 46,
-    deprecated: 53,
+    deprecated: 58,
     aliases: 4
   }
 } as const;
@@ -631,6 +631,39 @@ export const ASSIGNMENTS: Readonly<Record<string, Readonly<Record<string, string
     "gemini-flash-latest": "low-medium-high",
     "gemini-4-neon": "low-medium-high-xhigh",
   },
+  "openai": {
+    "gpt-5.6-luna": "none-low-medium-high-xhigh-max",
+    "gpt-5.2-pro": "medium-high-xhigh",
+    "gpt-6.1-terra-healthcare": "none-low-medium-high-xhigh-max",
+    "gpt-6-luna-healthcare": "none-low-medium-high-xhigh-max",
+    "gpt-5.1": "none-low-medium-high",
+    "gpt-daybreak-blue-latest": "none-low-medium-high-xhigh-max",
+    "gpt-6.1-sol-healthcare": "low-medium-high-xhigh-max",
+    "gpt-5.4": "none-low-medium-high-xhigh",
+    "gpt-6.2-sol-healthcare": "low-medium-high-xhigh-max",
+    "gpt-5.4-nano": "none-low-medium-high-xhigh",
+    "gpt-5.6-sol": "none-low-medium-high-xhigh-max",
+    "gpt-5.5": "none-low-medium-high-xhigh",
+    "gpt-5.6-terra": "none-low-medium-high-xhigh-max",
+    "gpt-6-astra": "low-medium-high-xhigh-max",
+    "gpt-5.5-pro": "medium-high-xhigh",
+    "gpt-6.2-astra-healthcare": "low-medium-high-xhigh-max",
+    "gpt-6.1-sol": "low-medium-high-xhigh-max",
+    "gpt-daybreak-red-latest": "none-low-medium-high-xhigh-max",
+    "gpt-5.4-mini": "none-low-medium-high-xhigh",
+    "gpt-6.2-astra": "low-medium-high-xhigh-max",
+    "gpt-6-luna": "none-low-medium-high-xhigh-max",
+    "gpt-5.2": "none-low-medium-high-xhigh",
+    "gpt-6.1-terra": "none-low-medium-high-xhigh-max",
+    "gpt-6.3-astra": "low-medium-high-xhigh-max",
+    "gpt-6.2-sol": "low-medium-high-xhigh-max",
+    "gpt-5.3-codex": "none-low-medium-high-xhigh",
+    "gpt-5.6": "none-low-medium-high-xhigh-max",
+    "gpt-5.4-pro": "medium-high-xhigh",
+    "gpt-6-sol": "none-low-medium-high-xhigh-max",
+    "gpt-6.3-astra-healthcare": "low-medium-high-xhigh-max",
+    "gpt-6-astra-healthcare": "low-medium-high-xhigh-max",
+  },
 };
 
 // deprecated 模型（spec 裁定 12）：进表并标记，不删。
@@ -688,6 +721,11 @@ export const DEPRECATED_MODELS: readonly string[] = [
   "google/gemini-3.7-flash",
   "google/gemini-3.1-flash-image",
   "google/gemini-2.5-flash",
+  "openai/gpt-5.1",
+  "openai/gpt-daybreak-blue-latest",
+  "openai/gpt-5.4-nano",
+  "openai/gpt-daybreak-red-latest",
+  "openai/gpt-5.3-codex",
 ];
 
 // 别名表（spec 裁定 13：精确匹配 + 折叠大小写 + 别名表）。生成期已校验每条 upstream

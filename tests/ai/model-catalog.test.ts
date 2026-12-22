@@ -24,6 +24,7 @@ const EXPECTED_CATALOG_PROVIDERS: ReadonlyArray<readonly [string, string]> = [
   ["amd", "amd"],
   ["deepseek", "deepseek"],
   ["opencodego", "opencode-go"],
+  ["openai", "openai"],
   ["gemini", "google"],
   ["moonshot", "kimi-code-plan-cn"],
   ["zhipu", "zhipuai"],
@@ -51,12 +52,9 @@ function sourceFilesReferencing(pattern: RegExp): string[] {
 }
 
 describe("models.dev 上游目录产物（10 号票起的 UI 数据源）", () => {
-  it("13 家上游全在产物中且每家非空，preset 登记的 provider 全覆盖", () => {
+  it("产物覆盖所有登记的上游目录且每家非空", () => {
     const registered = new Set(EXPECTED_CATALOG_PROVIDERS.map(([, provider]) => provider));
-    expect(Object.keys(UPSTREAM_CATALOG).filter((id) => registered.has(id)).sort()).toEqual(
-      [...registered].sort()
-    );
-    expect(Object.keys(UPSTREAM_CATALOG)).toHaveLength(13);
+    expect(Object.keys(UPSTREAM_CATALOG).sort()).toEqual([...registered].sort());
     for (const provider of registered) {
       expect(Object.keys(UPSTREAM_CATALOG[provider] ?? {}).length, `${provider} 目录非空`).toBeGreaterThan(0);
     }
@@ -112,14 +110,14 @@ describe("preset → catalogProvider（单源 = core/presets.ts）", () => {
     );
   });
 
-  it("映射表 = spec 的 12 家（多一个少一个都要显式复核）", () => {
+  it("预设与上游目录的映射符合预期", () => {
     const mapped = PRESETS.filter((preset) => preset.catalogProvider).map(
       (preset) => `${preset.id} → ${preset.catalogProvider}`
     );
     expect(mapped).toEqual(EXPECTED_CATALOG_PROVIDERS.map(([preset, provider]) => `${preset} → ${provider}`));
   });
 
-  it("13 家 preset 全部命中目录（每家至少一条模型可查），ollama / custom 全 null", () => {
+  it("有目录的预设至少一条模型可查，ollama / custom 全 null", () => {
     for (const [presetId, providerId] of EXPECTED_CATALOG_PROVIDERS) {
       const preset = PRESETS.find((item) => item.id === presetId)!;
       expect(resolveCatalogProvider(presetId, preset.baseUrl), presetId).toBe(providerId);

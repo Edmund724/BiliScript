@@ -21,6 +21,7 @@ export const AI_PRESET_API_KEY_URLS = {
   minimax: "https://platform.minimax.cn/console/keys",
   mimo: "https://platform.xiaomimimo.com/#/console/api-keys",
   opencodego: "https://opencode.ai/console",
+  openai: "https://platform.openai.com/api-keys",
   openrouter: OPENROUTER_API_KEY_URL,
   stepfun: "https://platform.stepfun.com/interface-key",
   modelscope: MODELSCOPE_API_KEY_URL,
