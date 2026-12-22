@@ -144,6 +144,25 @@ pnpm --dir apps/android test:instrument -- --classes 'SubtitleAndQuoteExportTest
 pnpm --dir apps/android test:instrument -- --serial $serial --install
 ```
 
+#### 播放音频采集诊断
+
+调试包的 `PlaybackCaptureTest` 只在显式传入 `playbackProbe` 时运行。探针使用系统播放音频采集，按 UID 筛选。只输出样本数、均方根音量（RMS）和峰值，不读取麦克风或屏幕画面，不写音频文件，不连接识别服务。
+
+在默认模拟器验证受控音源。测试在系统授权界面确认本次采集，只采集测试目标应用自己的合成音，对照禁止捕获、正常播放、暂停和恢复。
+
+```powershell
+pnpm --dir apps/android build:instrument
+pnpm --dir apps/android test:instrument -- --install --classes 'PlaybackCaptureTest#controlledPlayback' --arg 'playbackProbe=tone'
+```
+
+官方客户端验证需要可操作系统授权界面的设备。先在已安装官方客户端的设备打开公开内容，核对设备序列号并设置 `$serial`。在系统提示中允许录音和本次播放音频采集，返回 B 站播放。客户端签名必须与应用内的可信客户端清单匹配。
+
+```powershell
+pnpm --dir apps/android test:instrument -- --serial $serial --install --classes 'PlaybackCaptureTest#trustedClient' --arg 'playbackProbe=tv.danmaku.bili'
+```
+
+默认采集 16 kHz 单声道 PCM16。追加 `--arg 'probeRate=48000'` 可对照 48 kHz。客户端用例观察 30 秒，每秒输出一行 `playbackProbe`，全程静音时失败。分别记录直播与点播，核对暂停、恢复、切换内容、播放器静音及系统音量为零时的读数。读到全零采样不能单独证明客户端禁止捕获。应先确认播放确实推进，再用合成音对照。
+
 #### Windows 无头模拟器稳定性与恢复
 
 - 脚本以 `-no-window -gpu host` 启动模拟器。长时间运行出现启动 ANR 时，检查图形后端是否回退到 CPU 软渲染（`swiftshader` / `lavapipe`）。
