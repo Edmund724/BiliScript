@@ -17,7 +17,7 @@ export const THINKING_LEVEL_LABELS = {
   medium: "中",
   high: "高",
   xhigh: "极高",
-  max: "Max"
+  max: "最高"
 } as const satisfies Record<ThinkingLevelValue, string>;
 
 const LEVEL_SET: ReadonlySet<string> = new Set<string>(AI_THINKING_LEVELS);

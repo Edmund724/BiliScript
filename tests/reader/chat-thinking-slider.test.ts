@@ -125,7 +125,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "Max",
+        label: "最高",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "max", effectiveLevel: "max" })
       })
     );
@@ -278,7 +278,7 @@ describe("05: 思考强度滑轨运行时几何与交互契约", () => {
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "Max",
+        label: "最高",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "max", effectiveLevel: "max" })
       })
     );

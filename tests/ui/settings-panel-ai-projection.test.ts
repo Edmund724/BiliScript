@@ -122,7 +122,7 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
     const host = await mountPanel();
     const select = host.querySelector<HTMLSelectElement>("#aiThinkingLevel")!;
     await waitForFast(() => expect(select.value).toBe("high"));
-    expect(Array.from(select.options, row => row.textContent)).toEqual(["默认", "关闭", "轻度", "高", "Max"]);
+    expect(Array.from(select.options, row => row.textContent)).toEqual(["默认", "关闭", "轻度", "高", "最高"]);
     const model = defaultModelSelect(host);
     model.value = `p2${String.fromCharCode(1)}qwen3.8-max`;
     model.dispatchEvent(new Event("change", { bubbles: true }));

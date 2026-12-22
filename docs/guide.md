@@ -18,7 +18,7 @@
 2. 确认接口协议（**OpenAI 兼容 / Anthropic / Gemini 原生**，切换协议时预设 Base URL 会自动联动）。
 3. 粘贴 API Key，点击模型名右侧箭头拉取可用模型（内置目录会自动标注上下文窗口及「思考」「图片」能力徽标），点击「测试」验证通过后自动保存。
 
-- **思考强度调节**：点击对话发送框底部的模型胶囊，可通过滑轨切换思考档位（`Default` / `Off` / `Minimal` 至 `Max`），扩展会自动转换为目标平台对应的请求参数。
+- **思考强度调节**：点击对话发送框底部的模型胶囊，可通过滑轨切换思考档位（`默认` / `关闭` / `极低` 至 `最高`），扩展会自动转换为目标平台对应的请求参数。
 - **免费方案（预设列表已置顶）**：
   - **ModelScope（魔搭）**：前往 [ModelScope 官网](https://modelscope.cn/) 注册登录，在用户页或 API 管理页创建 `ms-` 开头的 SDK Token（详见 [ModelScope API 文档](https://modelscope.cn/docs/intro/model-service)），每日签到赠送的免费积分即可满足日常总结与对话。
   - **SenseNova 商汤（免费）** / **AMD Radeon Cloud（免费）**：均提供免费 API 额度。

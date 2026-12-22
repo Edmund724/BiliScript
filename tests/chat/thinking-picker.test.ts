@@ -75,7 +75,7 @@ describe("聊天独立偏好", () => {
       ...realInput("openrouter", OPENROUTER_URL, "meta/muse-ember", "high"),
       chatThinkingLevel: "minimal"
     });
-    expect(labelsOf(view.entries)).toEqual(["跟随全局", "默认", "极低", "轻度", "中", "高", "极高", "Max"]);
+    expect(labelsOf(view.entries)).toEqual(["跟随全局", "默认", "极低", "轻度", "中", "高", "极高", "最高"]);
     expect(view.label).toBe("极低");
   });
 });
@@ -102,7 +102,7 @@ describe("thinkingPickerEntries", () => {
   it("可关 + 多档：默认 之后是 关闭 在首位的档位列表，顺序即可用集顺序；勾落在实发档", () => {
     const entries = thinkingPickerEntries(input(["off", "low", "high", "max"], "high", false, "high"));
     expect(levelsOf(entries)).toEqual(["default", "off", "low", "high", "max"]);
-    expect(labelsOf(entries)).toEqual(["默认", "关闭", "轻度", "高", "Max"]);
+    expect(labelsOf(entries)).toEqual(["默认", "关闭", "轻度", "高", "最高"]);
     expect(effectiveOf(entries)).toEqual(["high"]);
     expect(writesOf(entries)).toEqual(["default", "off", "low", "max"]);
   });

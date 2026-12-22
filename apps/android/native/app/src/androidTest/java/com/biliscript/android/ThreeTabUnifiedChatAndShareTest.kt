@@ -283,7 +283,7 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithTag("chat_thinking_option_inherit").assertDoesNotExist()
             composeRule.onNodeWithTag("chat_thinking_option_low").assertIsSelected()
             composeRule.onNodeWithTag("chat_thinking_option_medium").assertDoesNotExist()
-            composeRule.onNodeWithTag("chat_thinking_option_max").assertTextContains("Max").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_thinking_option_max").assertTextContains("最高").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_thinking_option_high").performClick()
             composeRule.waitUntil(5000) { store.settings.value.chatThinkingLevel == "high" }
             waitForThinkingText("高")

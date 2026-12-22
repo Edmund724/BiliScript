@@ -447,7 +447,7 @@ describe("renderChip", () => {
     ["medium", "中"],
     ["high", "高"],
     ["xhigh", "极高"],
-    ["max", "Max"]
+    ["max", "最高"]
   ] as const)("7 档标签表：%s → %s", (level, label) => {
     chatSessionStateForTests.aiThinkingLevel = level;
     const { chipLevel, modelPanel } = makeHarness();
@@ -894,7 +894,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
     );
 
     expect(renderedLevels(thinkingToggle)).toEqual(["default", "off", "low", "high", "max"]);
-    expect(renderedLabels(thinkingToggle)).toEqual(["默认", "关闭", "轻度", "高", "Max"]);
+    expect(renderedLabels(thinkingToggle)).toEqual(["默认", "关闭", "轻度", "高", "最高"]);
     buttons(thinkingToggle).forEach((btn) => {
       const effective = btn.dataset.level === "high";
       expect(btn.classList.contains("is-active"), btn.dataset.level).toBe(effective);
@@ -1003,7 +1003,7 @@ describe("renderThinkingPicker（内联思考强度滑块与 Default ↻ 重置�
 
     modelPanel.renderThinkingPicker(
       view({
-        label: "Max",
+        label: "最高",
         entries: thinkingPickerEntries({ availableLevels: ["off", "low", "high", "max"], switchOnly: false, requestedLevel: "max", effectiveLevel: "max" })
       })
     );

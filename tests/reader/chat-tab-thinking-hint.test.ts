@@ -361,8 +361,8 @@ describe("内联思考强度滑块端到端走查", () => {
     expect(chatSessionState.aiThinkingLevel).toBe("max");
     expect(storageSet).not.toHaveBeenCalled();
     expect(settingsPayload).toEqual({ chatThinkingLevel: "max" });
-    expect(chipLevel.textContent).toBe("Max");
-    expect((document.getElementById(ids.readingChatThinkingRowValue) as HTMLElement).textContent).toBe("Max");
+    expect(chipLevel.textContent).toBe("最高");
+    expect((document.getElementById(ids.readingChatThinkingRowValue) as HTMLElement).textContent).toBe("最高");
     expect(panel.hidden).toBe(false);
     expect(requireThinkingBtn("max").classList.contains("is-active")).toBe(true);
     snap("2 点 Max 选档（面板保持打开）");
@@ -380,7 +380,7 @@ describe("内联思考强度滑块端到端走查", () => {
     expect((document.getElementById(ids.readingChatThinkingRowValue) as HTMLElement).textContent).toBe("极高");
     expect(effectiveThinkingLevels()).toEqual(["xhigh"]);
     expect(hint.hidden).toBe(false);
-    expect(hint.textContent).toBe("当前模型不支持「Max」，已使用「极高」");
+    expect(hint.textContent).toBe("当前模型不支持「最高」，已使用「极高」");
     snap("3 换模型（保持打开并 clamp 到 xhigh）");
 
     expect(steps).toHaveLength(4);
@@ -421,7 +421,7 @@ describe("D1=A2 本仓补声明端到端走查（glm-5.2 的 Off 由平台形状
     }
 
     expect(renderedThinkingLevels()).toEqual(["default", "off", "high", "max"]);
-    expect(renderedThinkingLabels()).toEqual(["默认", "关闭", "高", "Max"]);
+    expect(renderedThinkingLabels()).toEqual(["默认", "关闭", "高", "最高"]);
     expect(effectiveThinkingLevels()).toEqual(["off"]);
     expect(getHint().hidden).toBe(true);
     snap("1 zhipu/glm-5.2（目录内·原生）");
@@ -429,7 +429,7 @@ describe("D1=A2 本仓补声明端到端走查（glm-5.2 的 Off 由平台形状
     clickThinking("max");
     expect(effectiveThinkingLevels()).toEqual(["max"]);
     expect(chatSessionState.aiThinkingLevel).toBe("max");
-    expect(chipLevel.textContent).toBe("Max");
+    expect(chipLevel.textContent).toBe("最高");
     clickThinking("off");
     expect(effectiveThinkingLevels()).toEqual(["off"]);
     expect(chatSessionState.aiThinkingLevel).toBe("off");
