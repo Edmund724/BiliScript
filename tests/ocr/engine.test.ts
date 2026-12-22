@@ -33,6 +33,7 @@ describe("画面字幕定位与合句", () => {
       [...a, ...line("另一句话", 80)], [...b, ...line("又一句话", 80)], [...c, ...line("还有一句", 80)]
     ];
     expect(canInherit([a, [], b, [], [], c], region)).toBe(true);
+    expect(canInherit([a, [], b, [], [], line("第三句话", 264, 0.7)], region)).toBe(false);
     expect(canInherit([a, a, a, a, a, a], region)).toBe(false);
     expect(canInherit([a, b, c, [], [], []], region)).toBe(false);
     expect(canInherit(both, region)).toBe(false);

@@ -98,7 +98,7 @@ export function matchesRegion(current: Pick<Region, "center" | "centerY" | "heig
 }
 
 export function canInherit(samples: Reading[][], previous: Region): boolean {
-  const candidates = candidatesFor(samples);
+  const candidates = candidatesFor(samples.map(lines => lines.filter(line => line.score >= CONFIDENCE)));
   const best = candidates[0];
   if (!best || best.distinct < 3 || best.first > 1 || best.last < samples.length - 2) return false;
   return matchesRegion(best, previous) &&

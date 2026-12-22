@@ -34,6 +34,7 @@ async function scan(packed) {
     ortLoader: () => import("/ort.wasm.bundle.min.mjs"), getWasmPaths: () => location.origin + "/"
   });
   const inferenceCounts = {};
+  const calls = [];
   const measured = {
     ...runtime,
     async acquireSession(config) {
@@ -42,6 +43,7 @@ async function scan(packed) {
         ...session,
         run(feeds) {
           const height = feeds[session.inputNames[0]].dims[2];
+          if (height === 352) calls.at(-1).full++;
           const key = session.modelId + "/" + height;
           inferenceCounts[key] = (inferenceCounts[key] ?? 0) + 1;
           return session.run(feeds);
@@ -65,7 +67,6 @@ async function scan(packed) {
     await frame.copyTo(pixels, { format });
     return new VideoFrame(pixels, { format, codedWidth, codedHeight, timestamp: frame.timestamp });
   }
-  const calls = [];
   const choices = [];
   const preview = [];
   try {
@@ -79,7 +80,7 @@ async function scan(packed) {
     const lines = await scanOcr({
       model, runtime: measured, signal: new AbortController().signal, duration: 90, target: "detect",
       async read(times, visit) {
-        calls.push({ start: times[0], count: times.length });
+        calls.push({ start: times[0], count: times.length, full: 0 });
         const offset = Math.floor(times[0] / 30) * 30;
         let index = 0;
         for await (const sample of sinks[offset / 30].samplesAtTimestamps(times.map(t => t - offset))) {
@@ -146,7 +147,11 @@ try {
       browser: ctx.browser.version.Browser, ...result, frames, expected, matched
     }, null, 2));
     console.log({ out, frames, formats: result.formats, choices, lines: lines?.length, matched, previewMatches, elapsedMs, inferenceCounts });
-    if (!previewMatches || frames[1] >= frames[0] || choices.length !== 1 || choices[0] !== 60 ||
+    const stable = calls.find(call => call.start >= 30);
+    const covered = calls.filter(call => call.start >= 60);
+    if (!previewMatches || frames[1] >= frames[0] || stable?.full !== 0 ||
+        covered[0]?.full !== 0 || !covered.some(call => call.full === 12) ||
+        choices.length !== 1 || choices[0] !== 60 ||
         matched !== expected.length || lines?.length !== matched) process.exitCode = 1;
   });
 } finally {

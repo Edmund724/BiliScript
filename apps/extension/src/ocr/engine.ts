@@ -153,6 +153,15 @@ interface WindowResult {
   region?: Region;
 }
 
+async function sampleRegions(options: ScanOptions, reader: FrameReader, times: number[], area: Region | null) {
+  const samples: Reading[][] = [];
+  await readAll(options, times, frame => {
+    const index = samples.push([]) - 1;
+    return reader(frame, area, false, lines => { samples[index] = lines; });
+  });
+  return samples;
+}
+
 async function inspectWindow(
   options: ScanOptions, reader: FrameReader, from: number, to: number, previous: Region | undefined
 ): Promise<WindowResult | null> {
@@ -161,26 +170,21 @@ async function inspectWindow(
     return from + (to - from < 3 ? offset : Math.floor(offset * 4) / 4);
   });
   if (from > 0 || options.target !== "choose") {
-    const readings = new Map<number, Reading[]>();
-    const collect = (points: number[]) => readAll(options, points, (frame, time) =>
-      reader(frame, null, false, lines => readings.set(time, lines)));
-    const samplesAt = (points: number[]) => points.map(t => readings.get(t) ?? []);
     if (previous && to - from >= 3) {
       const check = times.filter((_, i) => Math.min(i, times.length - 1 - i) % 2 === 0);
-      await collect(check);
-      if (canInherit(samplesAt(check), previous)) {
+      const local = await sampleRegions(options, reader, check, previous);
+      if (canInherit(local, previous)) {
         const lines = await scanWindow(options, reader, from, to, previous, times);
         if (lines.length) return { lines, region: previous };
       }
     }
-    await collect(times.filter(t => !readings.has(t)));
-    const samples = samplesAt(times);
+    const samples = await sampleRegions(options, reader, times, null);
     let area = locate(samples);
     if (area === "miss" && to - from >= 3) return null;
     if (area === "uncertain" && previous && to - from >= 3) {
       const extra = times.map(t => t + (to - from) * 0.4 / times.length);
-      await collect(extra);
-      const confirmed = locate(samplesAt([...readings.keys()].sort((a, b) => a - b)));
+      const additional = await sampleRegions(options, reader, extra, null);
+      const confirmed = locate(samples.flatMap((lines, i) => [lines, additional[i] ?? []]));
       if (typeof confirmed !== "string" && confirmed.kind === "automatic" && matchesRegion(confirmed, previous)) {
         area = previous;
       }
@@ -256,11 +260,7 @@ async function scan(options: ScanOptions, reader: FrameReader): Promise<OcrLine[
     signal.throwIfAborted();
     if (from === 0 && lines === null && duration >= 60) {
       const times = Array.from({ length: 12 }, (_, i) => to + (duration - to) * (i + 0.5) / 12);
-      const samples: Reading[][] = [];
-      await readAll(options, times, frame => {
-        const index = samples.push([]) - 1;
-        return reader(frame, null, false, lines => { samples[index] = lines; });
-      });
+      const samples = await sampleRegions(options, reader, times, null);
       if (locate(samples) === "miss") return null;
     }
     if (lines !== null) allMissed = false;
