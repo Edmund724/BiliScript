@@ -2,7 +2,6 @@ import { getRuntimeVideoElement } from "./video-probe.js";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
 import { ensureVolumeBoostStyles, removeVolumeBoostStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
-import { renderPlayerIcon } from "@biliscript/reader/ui/icon-svg";
 
 const ENHANCED_ATTR = "data-biliscript-volume-enhanced";
 const OPEN_ATTR = "data-biliscript-volume-open";
@@ -12,7 +11,6 @@ export const LAST_VOLUME_STORAGE_KEY = "biliscript_last_volume_v1";
 
 export const VOLUME_BOOST_MIN = 0;
 export const VOLUME_BOOST_MAX = 200;
-export const VOLUME_BOOST_STEP = 5;
 
 const VOD_HOST_SELECTOR = ".bpx-player-ctrl-volume";
 const LIVE_HOST_SELECTOR = "#live-player .control-area .volume";
@@ -30,8 +28,6 @@ interface HostBinding {
   popover: HTMLElement;
   valueEl: HTMLElement;
   sliderEl: HTMLInputElement;
-  decreaseBtn: HTMLButtonElement;
-  increaseBtn: HTMLButtonElement;
   scope: DisposableContext;
   openScope: DisposableContext | null;
   closeTimer: number;
@@ -365,7 +361,6 @@ function forceClosePopover(binding: HostBinding): void {
   binding.isDraggingSlider = false;
   binding.isKeyboardFocus = false;
   binding.pointerFocusPending = false;
-  binding.popover.removeAttribute("data-dragging");
   setPopoverOpen(binding, false);
 }
 
@@ -430,21 +425,17 @@ function schedulePopoverClose(binding: HostBinding): void {
 }
 
 function updateBinding(binding: HostBinding, percent: number): void {
-  const formatted = `${percent}%`;
-  if (binding.valueEl.textContent !== formatted) {
-    binding.valueEl.textContent = formatted;
+  const label = String(percent);
+  if (binding.valueEl.textContent !== label) {
+    binding.valueEl.textContent = label;
   }
-  binding.valueEl.setAttribute("data-active", percent > 100 ? "true" : "false");
 
   const sliderStr = String(percent);
   if (binding.sliderEl.value !== sliderStr) {
     binding.sliderEl.value = sliderStr;
   }
-  binding.sliderEl.setAttribute("aria-valuetext", formatted);
+  binding.sliderEl.setAttribute("aria-valuetext", `${percent}%`);
   binding.sliderEl.style.setProperty("--control-value", sliderStr);
-
-  binding.decreaseBtn.disabled = percent <= VOLUME_BOOST_MIN;
-  binding.increaseBtn.disabled = percent >= VOLUME_BOOST_MAX;
 }
 
 function updateAllBindings(): void {
@@ -458,8 +449,6 @@ function createPopoverDom(): {
   popover: HTMLElement;
   valueEl: HTMLElement;
   sliderEl: HTMLInputElement;
-  decreaseBtn: HTMLButtonElement;
-  increaseBtn: HTMLButtonElement;
 } {
   const popover = document.createElement("div");
   popover.className = POPOVER_CLASS;
@@ -467,25 +456,13 @@ function createPopoverDom(): {
   popover.setAttribute("aria-label", "音量控制");
   popover.setAttribute("data-open", "false");
 
-  const titleEl = document.createElement("div");
-  titleEl.className = "biliscript-volume-title";
-  titleEl.textContent = "音量";
-  popover.appendChild(titleEl);
-
   const valueEl = document.createElement("div");
   valueEl.className = "biliscript-volume-value";
-  valueEl.textContent = "100%";
+  valueEl.textContent = "100";
   popover.appendChild(valueEl);
 
-  const sliderRow = document.createElement("div");
-  sliderRow.className = "biliscript-volume-slider-row";
-
-  const decreaseBtn = document.createElement("button");
-  decreaseBtn.type = "button";
-  decreaseBtn.className = "biliscript-volume-step";
-  decreaseBtn.dataset.volumeStep = String(-VOLUME_BOOST_STEP);
-  decreaseBtn.setAttribute("aria-label", `降低音量 ${VOLUME_BOOST_STEP}%`);
-  decreaseBtn.innerHTML = renderPlayerIcon("minimize", { size: 24, strokeWidth: 2 });
+  const sliderWrap = document.createElement("div");
+  sliderWrap.className = "biliscript-volume-slider-wrap";
 
   const sliderEl = document.createElement("input");
   sliderEl.type = "range";
@@ -496,18 +473,12 @@ function createPopoverDom(): {
   sliderEl.value = "100";
   sliderEl.setAttribute("aria-label", "音量");
   sliderEl.setAttribute("aria-valuetext", "100%");
+  sliderEl.setAttribute("aria-orientation", "vertical");
 
-  const increaseBtn = document.createElement("button");
-  increaseBtn.type = "button";
-  increaseBtn.className = "biliscript-volume-step";
-  increaseBtn.dataset.volumeStep = String(VOLUME_BOOST_STEP);
-  increaseBtn.setAttribute("aria-label", `提高音量 ${VOLUME_BOOST_STEP}%`);
-  increaseBtn.innerHTML = renderPlayerIcon("plus", { size: 24, strokeWidth: 2 });
+  sliderWrap.appendChild(sliderEl);
+  popover.appendChild(sliderWrap);
 
-  sliderRow.append(decreaseBtn, sliderEl, increaseBtn);
-  popover.appendChild(sliderRow);
-
-  return { popover, valueEl, sliderEl, decreaseBtn, increaseBtn };
+  return { popover, valueEl, sliderEl };
 }
 
 function bindHost(host: HTMLElement): HostBinding | null {
@@ -525,14 +496,12 @@ function bindHost(host: HTMLElement): HostBinding | null {
   ensureVolumeBoostStyles();
 
   const scope = runtimeScope.createChild();
-  const { popover, valueEl, sliderEl, decreaseBtn, increaseBtn } = createPopoverDom();
+  const { popover, valueEl, sliderEl } = createPopoverDom();
   const binding: HostBinding = {
     host,
     popover,
     valueEl,
     sliderEl,
-    decreaseBtn,
-    increaseBtn,
     scope,
     openScope: null,
     closeTimer: 0,
@@ -642,7 +611,6 @@ function bindHost(host: HTMLElement): HostBinding | null {
     binding.pointerFocusPending = false;
     if (!binding.isDraggingSlider) return;
     binding.isDraggingSlider = false;
-    binding.popover.removeAttribute("data-dragging");
     if (!binding.isPointerInside) {
       schedulePopoverClose(binding);
     }
@@ -650,7 +618,6 @@ function bindHost(host: HTMLElement): HostBinding | null {
 
   scope.addListener(sliderEl, "pointerdown", (e: Event) => {
     binding.isDraggingSlider = true;
-    binding.popover.setAttribute("data-dragging", "true");
     clearCloseTimer(binding);
     if (
       typeof sliderEl.setPointerCapture === "function" &&
@@ -672,16 +639,6 @@ function bindHost(host: HTMLElement): HostBinding | null {
 
   scope.addListener(sliderEl, "input", () => {
     applyUserVolume(Number(sliderEl.value));
-  });
-
-  scope.addListener(decreaseBtn, "click", (e: Event) => {
-    e.stopPropagation();
-    applyUserVolume(getEffectivePercent(getVideo()) - VOLUME_BOOST_STEP);
-  });
-
-  scope.addListener(increaseBtn, "click", (e: Event) => {
-    e.stopPropagation();
-    applyUserVolume(getEffectivePercent(getVideo()) + VOLUME_BOOST_STEP);
   });
 
   hostBindings.set(host, binding);
