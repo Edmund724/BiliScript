@@ -165,13 +165,15 @@ internal fun SettingsEntryRow(
     modifier: Modifier = Modifier,
     statusText: String = "",
     enabled: Boolean = true,
-    testTag: String? = null
+    testTag: String? = null,
+    searchKey: String? = null
 ) {
     val colors = BiliScriptTheme.colors
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
+            .then(if (searchKey != null) Modifier.settingsSearchAnchor(searchKey) else Modifier)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = BiliScriptSpacing.group, vertical = BiliScriptSpacing.item),
@@ -243,6 +245,7 @@ internal fun SettingsCollapsibleCard(
     modified: Boolean = false,
     initialExpanded: Boolean = false,
     triggerTestTag: String? = null,
+    searchKey: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -261,6 +264,7 @@ internal fun SettingsCollapsibleCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
+                .then(if (searchKey != null) Modifier.settingsSearchAnchor(searchKey) else Modifier)
                 .then(if (triggerTestTag != null) Modifier.testTag(triggerTestTag) else Modifier)
                 .semantics {
                     stateDescription = if (expanded) "已展开" else "已折叠"
@@ -329,7 +333,8 @@ internal fun SettingsToggleRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     enabled: Boolean = true,
-    testTag: String? = null
+    testTag: String? = null,
+    searchKey: String? = null
 ) {
     val colors = BiliScriptTheme.colors
     val haptic = LocalHapticFeedback.current
@@ -338,6 +343,7 @@ internal fun SettingsToggleRow(
             .fillMaxWidth()
             .heightIn(min = BiliScriptTouchMin)
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
+            .then(if (searchKey != null) Modifier.settingsSearchAnchor(searchKey) else Modifier)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clickable(enabled = enabled, role = Role.Switch) {
                 haptic.performToggleFeedback(!checked)
@@ -382,7 +388,8 @@ internal fun <T> SettingsPickerRow(
     valueBelowTitle: String? = null,
     subtitle: String? = null,
     enabled: Boolean = true,
-    testTag: String? = null
+    testTag: String? = null,
+    searchKey: String? = null
 ) {
     val colors = BiliScriptTheme.colors
     var expanded by remember { mutableStateOf(false) }
@@ -393,6 +400,7 @@ internal fun <T> SettingsPickerRow(
             .fillMaxWidth()
             .heightIn(min = BiliScriptTouchMin)
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
+            .then(if (searchKey != null) Modifier.settingsSearchAnchor(searchKey) else Modifier)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clickable(enabled = enabled, role = Role.Button) { expanded = true }
             .padding(vertical = BiliScriptSpacing.detail),
@@ -609,7 +617,8 @@ internal fun SettingsTextField(
     isSecret: Boolean = false,
     secretVisible: Boolean = false,
     onToggleSecretVisible: (() -> Unit)? = null,
-    fieldTestTag: String? = null
+    fieldTestTag: String? = null,
+    searchKey: String? = null
 ) {
     val colors = BiliScriptTheme.colors
     val textStyle: TextStyle = if (monospace) {
@@ -618,7 +627,11 @@ internal fun SettingsTextField(
         MaterialTheme.typography.bodyMedium
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (searchKey != null) Modifier.settingsSearchAnchor(searchKey) else Modifier)
+    ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,

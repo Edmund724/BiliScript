@@ -23,6 +23,7 @@ export function buildAboutPageHtml(): string {
             target="_blank"
             rel="noopener noreferrer"
             data-about-link="${escapeHtml(link.id)}"
+            data-search-ignore="true"
           >
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">${escapeHtml(link.label)}</span>
@@ -70,6 +71,7 @@ export function buildAboutPageHtml(): string {
             <button
               id="${ids.aboutCopyVersionBtn}"
               type="button"
+              data-setting-key="about.copyVersion"
               class="biliscript-about-version-btn"
               title="点击复制版本与环境信息"
               aria-label="复制版本与环境信息"
@@ -83,6 +85,7 @@ export function buildAboutPageHtml(): string {
             <button
               id="${ids.aboutCheckUpdateBtn}"
               type="button"
+              data-setting-key="about.checkUpdate"
               class="biliscript-agent-bridge-secondary biliscript-about-check-btn"
             >检查更新</button>
           </div>
@@ -109,6 +112,7 @@ ${linksHtml}
           <button
             id="${ids.aboutLicenseToggle}"
             type="button"
+            data-setting-key="about.license"
             class="biliscript-set-row biliscript-collapsible-trigger"
             aria-expanded="false"
             aria-controls="${ids.aboutLicenseBody}"
@@ -130,7 +134,7 @@ ${linksHtml}
             inert
           >
             <div class="biliscript-collapsible-inner">
-              <div class="biliscript-collapsible-content biliscript-about-license-content">
+              <div class="biliscript-collapsible-content biliscript-about-license-content" data-search-ignore="true">
                 <div class="biliscript-about-subheading">开源致谢</div>
                 <ul class="biliscript-about-attributions">
 ${attributionsHtml}

@@ -6,6 +6,7 @@ import {
   buildSettingsNavBarHtml,
   buildSettingsRootViewHtml
 } from "./settings/templates/shell-and-root.js";
+import { buildSettingsSearchHtml } from "./settings/templates/shell-and-root.js";
 import { buildAboutPageHtml } from "./settings/templates/about-page.js";
 import { buildSystemPagesHtml } from "./settings/templates/system-pages.js";
 
@@ -20,6 +21,7 @@ export function buildSettingsHtml(
     [
       buildSettingsNavBarHtml(),
       buildSettingsRootViewHtml(),
+      buildSettingsSearchHtml(),
       buildProvidersPagesHtml(),
       buildContentPagesHtml(),
       buildSystemPagesHtml(shortcuts, buildChatDisplayRow),

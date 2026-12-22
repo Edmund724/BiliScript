@@ -1,0 +1,1147 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "system.credentialTransfer",
+      "title": "凭据迁移",
+      "aliases": ["二维码", "API Key", "Android", "导入凭据", "发送密钥", "迁移"],
+      "path": ["设置", "系统与外部协同"],
+      "platforms": {
+        "extension": { "view": "root" }
+      }
+    },
+    {
+      "id": "system.onboarding",
+      "title": "新手引导 / 快速上手",
+      "aliases": ["新手引导", "快速上手", "引导", "教程"],
+      "path": ["设置", "系统与外部协同"],
+      "platforms": {
+        "extension": { "view": "root" }
+      }
+    },
+    {
+      "id": "transfer.receive",
+      "title": "接收 API Key",
+      "aliases": ["凭据迁移", "接收凭据", "扫描迁移二维码", "二维码", "API Key"],
+      "path": ["凭据迁移"],
+      "platforms": {
+        "android": { "section": "transfer" }
+      }
+    },
+    {
+      "id": "ai.addProvider",
+      "title": "添加 AI 平台",
+      "aliases": ["添加平台", "新建平台", "AI 平台", "模型平台"],
+      "path": ["AI 模型平台", "已配置平台"],
+      "platforms": {
+        "extension": { "view": "ai-providers" },
+        "android": { "section": "ai", "path": ["AI 模型平台", "AI 平台"] }
+      }
+    },
+    {
+      "id": "ai.defaultModel",
+      "title": "默认对话模型",
+      "aliases": ["概览模型", "解释模型", "默认模型", "模型选择", "default model"],
+      "path": ["AI 模型平台", "默认模型与用量"],
+      "platforms": {
+        "extension": { "view": "ai-providers", "title": "概览与解释模型" },
+        "android": { "section": "ai" }
+      }
+    },
+    {
+      "id": "ai.thinkingLevel",
+      "title": "全局思考强度",
+      "aliases": ["思考", "思考强度", "推理强度", "thinking"],
+      "path": ["AI 模型平台", "默认模型与用量"],
+      "platforms": {
+        "extension": { "view": "ai-providers" },
+        "android": { "section": "ai", "title": "思考强度" }
+      }
+    },
+    {
+      "id": "ai.costGuard",
+      "title": "分析长视频用量较大时先确认",
+      "aliases": ["用量提醒", "费用确认", "成本护栏", "长视频", "token", "用量"],
+      "path": ["AI 模型平台", "默认模型与用量"],
+      "platforms": {
+        "extension": { "view": "ai-providers" },
+        "android": { "section": "ai", "title": "长视频用量较高时提醒我" }
+      }
+    },
+    {
+      "id": "asr.addProvider",
+      "title": "添加语音转写平台",
+      "aliases": ["添加平台", "语音识别平台", "语音转写", "ASR"],
+      "path": ["语音与联网搜索", "语音转写平台"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "asr" },
+        "android": { "section": "voice_search", "segment": "asr", "path": ["语音与联网搜索", "语音识别平台"] }
+      }
+    },
+    {
+      "id": "asr.autoFallback",
+      "title": "无字幕语音转写",
+      "aliases": ["自动转写", "按需转写", "转写策略", "无字幕"],
+      "path": ["语音与联网搜索", "转写策略"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "asr" }
+      }
+    },
+    {
+      "id": "asr.offlineModel",
+      "title": "离线语音转写模型",
+      "aliases": ["离线模型", "本地模型", "下载模型", "离线转写", "离线语音"],
+      "path": ["语音与联网搜索", "离线模型"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "asr" }
+      }
+    },
+    {
+      "id": "ocr.enabled",
+      "title": "无字幕时优先识别画面文字",
+      "aliases": ["OCR", "画面字幕", "画面文字", "识别画面", "本地识别"],
+      "path": ["语音与联网搜索", "画面字幕（OCR）"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "ocr" }
+      }
+    },
+    {
+      "id": "asr.defaultProvider",
+      "title": "默认语音转写平台",
+      "aliases": ["语音识别平台", "默认平台", "转写平台"],
+      "path": ["语音与联网搜索", "转写策略"],
+      "platforms": {
+        "android": { "section": "voice_search", "segment": "asr" }
+      }
+    },
+    {
+      "id": "asr.language",
+      "title": "语音识别语种",
+      "aliases": ["识别语言", "转写语言", "语种", "识别语种"],
+      "path": ["语音与联网搜索", "转写策略"],
+      "platforms": {
+        "android": { "section": "voice_search", "segment": "asr" }
+      }
+    },
+    {
+      "id": "search.addProvider",
+      "title": "添加搜索平台",
+      "aliases": ["添加平台", "联网搜索", "搜索平台", "search provider"],
+      "path": ["语音与联网搜索", "搜索平台"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "search" },
+        "android": { "section": "voice_search", "segment": "search" }
+      }
+    },
+    {
+      "id": "search.resetOrder",
+      "title": "恢复默认顺序",
+      "aliases": ["搜索顺序", "重置搜索平台", "排序", "平台顺序"],
+      "path": ["语音与联网搜索", "搜索平台"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "search" }
+      }
+    },
+    {
+      "id": "search.allowPaid",
+      "title": "允许使用付费搜索平台",
+      "aliases": ["付费搜索", "搜索额度", "付费平台"],
+      "path": ["语音与联网搜索", "搜索策略"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "search", "title": "允许智能搜索使用付费平台" },
+        "android": { "section": "voice_search", "segment": "search" }
+      }
+    },
+    {
+      "id": "search.maxToolCalls",
+      "title": "单轮搜索次数上限",
+      "aliases": ["搜索次数", "搜索上限", "工具调用", "最大搜索"],
+      "path": ["语音与联网搜索", "搜索策略"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "search" }
+      }
+    },
+    {
+      "id": "search.enabled",
+      "title": "启用联网搜索",
+      "aliases": ["联网搜索", "网络搜索", "实时资料", "web search"],
+      "path": ["语音与联网搜索", "搜索策略"],
+      "platforms": {
+        "android": { "section": "voice_search", "segment": "search" }
+      }
+    },
+    {
+      "id": "search.defaultProvider",
+      "title": "默认搜索平台",
+      "aliases": ["搜索平台", "默认平台"],
+      "path": ["语音与联网搜索", "搜索策略"],
+      "platforms": {
+        "android": { "section": "voice_search", "segment": "search" }
+      }
+    },
+    {
+      "id": "live.addProvider",
+      "title": "添加实时伴看平台",
+      "aliases": ["伴看平台", "添加平台", "实时伴看", "live"],
+      "path": ["语音与联网搜索", "实时伴看平台"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+      }
+    },
+    {
+      "id": "live.voiceVolume",
+      "title": "伴看音量",
+      "aliases": ["音量", "伴看声音", "实时伴看音量"],
+      "path": ["语音与联网搜索", "伴看语音与画面"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+      }
+    },
+    {
+      "id": "live.voiceSpeed",
+      "title": "伴看语速",
+      "aliases": ["语速", "伴看速度", "实时伴看语速"],
+      "path": ["语音与联网搜索", "伴看语音与画面"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+      }
+    },
+    {
+      "id": "live.shareVideoAudio",
+      "title": "分享视频声音",
+      "aliases": ["视频原声", "共享声音", "伴看声音"],
+      "path": ["语音与联网搜索", "伴看语音与画面"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+      }
+    },
+    {
+      "id": "live.voicePriority",
+      "title": "语音优先",
+      "aliases": ["降低视频音量", "播报优先", "伴看语音"],
+      "path": ["语音与联网搜索", "伴看语音与画面"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+      }
+    },
+    {
+      "id": "live.lowBandwidth",
+      "title": "低带宽画面采集",
+      "aliases": ["低带宽", "画面采集", "省流量", "画面"],
+      "path": ["语音与联网搜索", "伴看语音与画面"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+      }
+    },
+    {
+      "id": "live.roomPermission",
+      "title": "直播字幕与伴看",
+      "aliases": ["直播间", "授权直播间", "伴看权限", "B 站直播间"],
+      "path": ["语音与联网搜索", "B 站直播间"],
+      "platforms": {
+        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+      }
+    },
+    {
+      "id": "overview.autoGenerate",
+      "title": "进入视频自动生成概览",
+      "aliases": ["自动概览", "自动总结", "自动生成", "视频概览"],
+      "path": ["概览、对话与快捷指令", "视频概览"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" },
+        "android": { "section": "overview_chat", "title": "打开视频时自动总结", "path": ["视频总结", "应用内总结"] }
+      }
+    },
+    {
+      "id": "overview.aiSummary",
+      "title": "AI 生成全片简介",
+      "aliases": ["全片简介", "视频简介", "AI 摘要", "总结", "简介"],
+      "path": ["概览、对话与快捷指令", "视频概览"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" }
+      }
+    },
+    {
+      "id": "overview.aiChapters",
+      "title": "AI 生成章节与小结",
+      "aliases": ["章节", "小结", "AI 章节", "章节小结"],
+      "path": ["概览、对话与快捷指令", "视频概览"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" }
+      }
+    },
+    {
+      "id": "overview.includeComments",
+      "title": "开始对话时附带评论",
+      "aliases": ["评论", "热门评论", "高赞评论", "参考评论"],
+      "path": ["概览、对话与快捷指令", "AI 对话"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" },
+        "android": { "section": "overview_chat", "title": "参考热门评论", "path": ["视频总结", "应用内总结"] }
+      }
+    },
+    {
+      "id": "overview.includeDanmaku",
+      "title": "开始对话时附带弹幕",
+      "aliases": ["弹幕", "参考弹幕"],
+      "path": ["概览、对话与快捷指令", "AI 对话"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" },
+        "android": { "section": "overview_chat", "title": "参考弹幕", "path": ["视频总结", "应用内总结"] }
+      }
+    },
+    {
+      "id": "overview.videoOpenMode",
+      "title": "视频打开方式",
+      "aliases": ["打开视频", "打开方式", "内置浏览器", "外部应用"],
+      "path": ["视频总结", "打开视频"],
+      "platforms": {
+        "android": { "section": "overview_chat" }
+      }
+    },
+    {
+      "id": "overview.videoDelivery",
+      "title": "交付方式",
+      "aliases": ["打开视频", "交付", "应用内", "外部浏览器"],
+      "path": ["视频总结", "打开视频"],
+      "platforms": {
+        "android": { "section": "overview_chat" }
+      }
+    },
+    {
+      "id": "overview.videoTarget",
+      "title": "目标应用",
+      "aliases": ["打开视频", "外部应用", "目标应用", "应用"],
+      "path": ["视频总结", "打开视频"],
+      "platforms": {
+        "android": { "section": "overview_chat" }
+      }
+    },
+    {
+      "id": "ai.customSystemPrompt",
+      "title": "自定义系统提示词",
+      "aliases": ["系统提示词", "提示词", "system prompt", "prompt"],
+      "path": ["概览、对话与快捷指令", "自定义系统提示词"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" }
+      }
+    },
+    {
+      "id": "ai.customSystemPromptReset",
+      "title": "恢复默认系统提示词",
+      "aliases": ["重置提示词", "系统提示词默认", "恢复默认"],
+      "path": ["概览、对话与快捷指令", "自定义系统提示词"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" }
+      }
+    },
+    {
+      "id": "ai.slashSkillAdd",
+      "title": "添加对话快捷指令",
+      "aliases": ["快捷指令", "斜杠指令", "slash", "添加指令", "命令"],
+      "path": ["概览、对话与快捷指令", "对话快捷指令"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" }
+      }
+    },
+    {
+      "id": "subtitle.translateSource",
+      "title": "翻译来源",
+      "aliases": ["字幕翻译", "翻译平台", "翻译来源", "translate"],
+      "path": ["字幕翻译与导出", "字幕翻译"],
+      "platforms": {
+        "extension": { "view": "subtitle" },
+        "android": { "section": "subtitle", "title": "字幕翻译平台" }
+      }
+    },
+    {
+      "id": "subtitle.translateModel",
+      "title": "翻译模型",
+      "aliases": ["字幕模型", "翻译", "模型"],
+      "path": ["字幕翻译与导出", "字幕翻译"],
+      "platforms": {
+        "extension": { "view": "subtitle" },
+        "android": { "section": "subtitle" }
+      }
+    },
+    {
+      "id": "subtitle.siliconflowKey",
+      "title": "硅基流动 Key",
+      "aliases": ["硅基流动", "SiliconFlow", "API Key", "密钥"],
+      "path": ["字幕翻译与导出", "字幕翻译"],
+      "platforms": {
+        "extension": { "view": "subtitle" }
+      }
+    },
+    {
+      "id": "subtitle.bilingualOrder",
+      "title": "双语上下顺序",
+      "aliases": ["双语", "原文在上", "译文在上", "字幕顺序"],
+      "path": ["字幕翻译与导出", "字幕翻译"],
+      "platforms": {
+        "extension": { "view": "subtitle" }
+      }
+    },
+    {
+      "id": "subtitle.glossary",
+      "title": "翻译术语表",
+      "aliases": ["术语表", "词汇表", "glossary"],
+      "path": ["字幕翻译与导出", "字幕翻译"],
+      "platforms": {
+        "extension": { "view": "subtitle" }
+      }
+    },
+    {
+      "id": "subtitle.segmentation",
+      "title": "断句方式",
+      "aliases": ["字幕断句", "断句", "分段"],
+      "path": ["字幕翻译与导出", "字幕断句"],
+      "platforms": {
+        "extension": { "view": "subtitle" }
+      }
+    },
+    {
+      "id": "subtitle.exportFormat",
+      "title": "下载格式",
+      "aliases": ["字幕导出", "导出格式", "SRT", "ASS", "VTT"],
+      "path": ["字幕翻译与导出", "字幕导出"],
+      "platforms": {
+        "extension": { "view": "subtitle" },
+        "android": { "section": "subtitle", "title": "默认字幕导出格式" }
+      }
+    },
+    {
+      "id": "subtitle.exportIncludeDate",
+      "title": "导出文件名包含日期",
+      "aliases": ["文件名日期", "字幕文件名", "日期"],
+      "path": ["字幕翻译与导出", "字幕导出"],
+      "platforms": {
+        "extension": { "view": "subtitle" }
+      }
+    },
+    {
+      "id": "subtitle.includeTimestamp",
+      "title": "导出与复制纯文本字幕保留时间戳",
+      "aliases": ["时间戳", "纯文本字幕", "复制字幕"],
+      "path": ["字幕翻译与导出", "字幕导出"],
+      "platforms": {
+        "extension": { "view": "subtitle" }
+      }
+    },
+    {
+      "id": "subtitle.targetLang",
+      "title": "默认翻译语言",
+      "aliases": ["翻译语言", "目标语言", "语言", "译成"],
+      "path": ["字幕翻译与导出", "字幕翻译"],
+      "platforms": {
+        "android": { "section": "subtitle" }
+      }
+    },
+    {
+      "id": "notes.promptPreset",
+      "title": "视频笔记预设",
+      "aliases": ["笔记预设", "笔记提示词", "预设"],
+      "path": ["视频笔记", "笔记生成"],
+      "platforms": {
+        "extension": { "view": "notes" }
+      }
+    },
+    {
+      "id": "notes.customPrompt",
+      "title": "自定义笔记提示词",
+      "aliases": ["笔记提示词", "自定义提示词", "笔记自定义"],
+      "path": ["视频笔记", "笔记生成"],
+      "platforms": {
+        "extension": { "view": "notes" }
+      }
+    },
+    {
+      "id": "notes.autoExport",
+      "title": "生成完成后自动导出笔记",
+      "aliases": ["自动导出", "自动导出笔记", "导出笔记"],
+      "path": ["视频笔记", "笔记生成"],
+      "platforms": {
+        "extension": { "view": "notes" }
+      }
+    },
+    {
+      "id": "notes.includeKeyframes",
+      "title": "导出笔记内嵌关键画面截图",
+      "aliases": ["关键帧", "截图", "关键画面", "图文笔记"],
+      "path": ["视频笔记", "笔记生成"],
+      "platforms": {
+        "extension": { "view": "notes" }
+      }
+    },
+    {
+      "id": "notes.exportTarget",
+      "title": "笔记导出目标",
+      "aliases": ["导出目标", "Obsidian", "下载 markdown", "导出"],
+      "path": ["视频笔记", "模板与导出"],
+      "platforms": {
+        "extension": { "view": "notes" }
+      }
+    },
+    {
+      "id": "notes.downloadSubdir",
+      "title": "下载子目录",
+      "aliases": ["下载目录", "子目录", "导出目录"],
+      "path": ["视频笔记", "模板与导出"],
+      "platforms": {
+        "extension": { "view": "notes" }
+      }
+    },
+    {
+      "id": "notes.obsidianVault",
+      "title": "Obsidian Vault",
+      "aliases": ["Obsidian 库", "仓库", "vault", "知识库"],
+      "path": ["视频笔记", "模板与导出"],
+      "platforms": {
+        "extension": { "view": "notes" }
+      }
+    },
+    {
+      "id": "notes.obsidianFolder",
+      "title": "Obsidian 文件夹",
+      "aliases": ["Obsidian 目录", "文件夹"],
+      "path": ["视频笔记", "模板与导出"],
+      "platforms": {
+        "extension": { "view": "notes" }
+      }
+    },
+    {
+      "id": "notes.includeDateInFilename",
+      "title": "导出文件名包含日期",
+      "aliases": ["文件名日期", "笔记文件名", "日期"],
+      "path": ["视频笔记", "模板与导出"],
+      "platforms": {
+        "extension": { "view": "notes" }
+      }
+    },
+    {
+      "id": "notes.exportTemplate",
+      "title": "自定义导出模板",
+      "aliases": ["导出模板", "笔记模板", "模板", "template"],
+      "path": ["视频笔记", "模板与导出"],
+      "platforms": {
+        "extension": { "view": "notes" }
+      }
+    },
+    {
+      "id": "notes.resetTemplate",
+      "title": "恢复默认模板",
+      "aliases": ["重置模板", "导出模板默认", "恢复默认"],
+      "path": ["视频笔记", "模板与导出"],
+      "platforms": {
+        "extension": { "view": "notes" }
+      }
+    },
+    {
+      "id": "tts.platform",
+      "title": "朗读平台",
+      "aliases": ["语音合成", "TTS", "朗读引擎", "系统语音"],
+      "path": ["语音合成", "朗读设置"],
+      "platforms": {
+        "extension": { "view": "tts" },
+        "android": { "section": "tts", "path": ["语音合成", "朗读"] }
+      }
+    },
+    {
+      "id": "tts.preset",
+      "title": "平台预设",
+      "aliases": ["TTS 预设", "朗读预设", "预设"],
+      "path": ["语音合成", "朗读设置"],
+      "platforms": {
+        "extension": { "view": "tts" }
+      }
+    },
+    {
+      "id": "tts.name",
+      "title": "名称",
+      "aliases": ["平台名称", "朗读平台名称"],
+      "path": ["语音合成", "朗读设置"],
+      "platforms": {
+        "extension": { "view": "tts" }
+      }
+    },
+    {
+      "id": "tts.voice",
+      "title": "音色",
+      "aliases": ["朗读音色", "声音", "系统音色", "voice"],
+      "path": ["语音合成", "朗读设置"],
+      "platforms": {
+        "extension": { "view": "tts" },
+        "android": { "section": "tts", "title": "系统音色", "path": ["语音合成", "朗读"] }
+      }
+    },
+    {
+      "id": "tts.customVoice",
+      "title": "自定义音色",
+      "aliases": ["音色", "voice", "模型音色"],
+      "path": ["语音合成", "朗读设置"],
+      "platforms": {
+        "extension": { "view": "tts" }
+      }
+    },
+    {
+      "id": "tts.model",
+      "title": "模型",
+      "aliases": ["TTS 模型", "语音模型", "模型名称"],
+      "path": ["语音合成", "朗读设置"],
+      "platforms": {
+        "extension": { "view": "tts" }
+      }
+    },
+    {
+      "id": "tts.endpoint",
+      "title": "接口地址",
+      "aliases": ["资源区域", "业务空间 ID", "Base URL", "Endpoint", "地址"],
+      "path": ["语音合成", "朗读设置"],
+      "platforms": {
+        "extension": { "view": "tts" }
+      }
+    },
+    {
+      "id": "tts.apiKey",
+      "title": "API Key",
+      "aliases": ["密钥", "Key", "语音平台密钥"],
+      "path": ["语音合成", "朗读设置"],
+      "platforms": {
+        "extension": { "view": "tts" }
+      }
+    },
+    {
+      "id": "tts.rate",
+      "title": "语速",
+      "aliases": ["朗读语速", "语速调节", "speed"],
+      "path": ["语音合成", "朗读设置"],
+      "platforms": {
+        "extension": { "view": "tts" },
+        "android": { "section": "tts", "path": ["语音合成", "朗读"] }
+      }
+    },
+    {
+      "id": "tts.volume",
+      "title": "音量",
+      "aliases": ["朗读音量", "音量大小", "volume"],
+      "path": ["语音合成", "朗读"],
+      "platforms": {
+        "android": { "section": "tts" }
+      }
+    },
+    {
+      "id": "tts.preview",
+      "title": "试听",
+      "aliases": ["朗读试听", "预览", "停止试听"],
+      "path": ["语音合成", "朗读设置"],
+      "platforms": {
+        "extension": { "view": "tts" },
+        "android": { "section": "tts", "path": ["语音合成", "朗读"] }
+      }
+    },
+    {
+      "id": "tts.addProvider",
+      "title": "添加朗读平台",
+      "aliases": ["添加平台", "新增朗读平台", "朗读平台"],
+      "path": ["语音合成", "云端平台"],
+      "platforms": {
+        "android": { "section": "tts" }
+      }
+    },
+    {
+      "id": "appearance.theme",
+      "title": "外观主题",
+      "aliases": ["主题", "明暗", "深色", "浅色", "跟随系统", "theme", "dark", "light"],
+      "path": ["外观、朗读与播放器", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance" },
+        "android": { "section": "appearance", "title": "明暗模式", "path": ["外观与排版", "主题与色板"] }
+      }
+    },
+    {
+      "id": "appearance.palette",
+      "title": "外观色板",
+      "aliases": ["色板", "配色", "主题色", "palette", "flyme", "editorial"],
+      "path": ["外观、朗读与播放器", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance" },
+        "android": { "section": "appearance", "path": ["外观与排版", "主题与色板"] }
+      }
+    },
+    {
+      "id": "appearance.chatInputGlow",
+      "title": "AI 对话输入框光晕",
+      "aliases": ["输入框光晕", "光晕", "发光"],
+      "path": ["外观、朗读与播放器", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance" }
+      }
+    },
+    {
+      "id": "appearance.reduceTransparency",
+      "title": "减弱透明效果",
+      "aliases": ["透明度", "透明", "毛玻璃", "玻璃"],
+      "path": ["外观、朗读与播放器", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance" }
+      }
+    },
+    {
+      "id": "appearance.sidePanel",
+      "title": "浏览器侧边栏模式",
+      "aliases": ["侧边栏", "侧栏", "split", "side panel"],
+      "path": ["外观、朗读与播放器", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance", "capability": "sidePanel" }
+      }
+    },
+    {
+      "id": "appearance.headerThemeBtn",
+      "title": "主题切换",
+      "aliases": ["右上角按钮", "顶部按钮", "切换主题", "主题按钮"],
+      "path": ["外观、朗读与播放器", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance" }
+      }
+    },
+    {
+      "id": "appearance.headerDetachBtn",
+      "title": "独立窗口",
+      "aliases": ["右上角按钮", "独立按钮", "detach", "独立窗口按钮"],
+      "path": ["外观、朗读与播放器", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance" }
+      }
+    },
+    {
+      "id": "appearance.fontSizeScale",
+      "title": "文摘面板字体大小",
+      "aliases": ["字号", "字号缩放", "字体大小", "字体", "font size"],
+      "path": ["外观、朗读与播放器", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance" },
+        "android": { "section": "appearance", "title": "阅读字号缩放", "path": ["外观与排版", "阅读字号"] }
+      }
+    },
+    {
+      "id": "appearance.detachedWindowMode",
+      "title": "独立窗口模式",
+      "aliases": ["画中画", "置顶画中画", "普通窗口", "独立窗口"],
+      "path": ["外观、朗读与播放器", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance" }
+      }
+    },
+    {
+      "id": "companion.ball",
+      "title": "伴读悬浮球",
+      "aliases": ["悬浮球", "悬浮窗", "伴读", "快捷伴读"],
+      "path": ["外观与排版", "快捷伴读"],
+      "platforms": {
+        "android": { "section": "appearance" }
+      }
+    },
+    {
+      "id": "companion.autoDetect",
+      "title": "自动识别播放",
+      "aliases": ["悬浮球", "自动识别", "通知使用权", "悬浮窗"],
+      "path": ["外观与排版", "快捷伴读"],
+      "platforms": {
+        "android": { "section": "appearance" }
+      }
+    },
+    {
+      "id": "appearance.chatLineHeight",
+      "title": "对话行高",
+      "aliases": ["行高", "聊天行高", "阅读行高"],
+      "path": ["外观、朗读与播放器", "阅读与朗读"],
+      "platforms": {
+        "extension": { "view": "appearance" }
+      }
+    },
+    {
+      "id": "appearance.chatParagraphSpacing",
+      "title": "对话段落间距",
+      "aliases": ["段落间距", "段距", "间距"],
+      "path": ["外观、朗读与播放器", "阅读与朗读"],
+      "platforms": {
+        "extension": { "view": "appearance" }
+      }
+    },
+    {
+      "id": "appearance.speechVolume",
+      "title": "朗读音量",
+      "aliases": ["语音音量", "朗读声音", "音量", "volume"],
+      "path": ["外观、朗读与播放器", "阅读与朗读"],
+      "platforms": {
+        "extension": { "view": "appearance", "capability": "tts" }
+      }
+    },
+    {
+      "id": "player.autoOpenReader",
+      "title": "进入视频页自动展开文摘面板",
+      "aliases": ["自动展开", "文摘面板", "自动打开", "侧边栏", "面板"],
+      "path": ["外观、朗读与播放器", "播放器交互"],
+      "platforms": {
+        "extension": { "view": "appearance" }
+      }
+    },
+    {
+      "id": "player.timestampSeekAutoPlay",
+      "title": "点击时间轴跳转后自动播放",
+      "aliases": ["时间轴", "自动播放", "跳转播放"],
+      "path": ["外观、朗读与播放器", "播放器交互"],
+      "platforms": {
+        "extension": { "view": "appearance" }
+      }
+    },
+    {
+      "id": "player.showReaderButton",
+      "title": "显示文摘按钮",
+      "aliases": ["显示按钮", "文摘按钮", "视频页按钮", "文摘"],
+      "path": ["外观、朗读与播放器", "播放器交互"],
+      "platforms": {
+        "extension": { "view": "appearance" }
+      }
+    },
+    {
+      "id": "player.aiQuickAction",
+      "title": "显示 AI 快捷按钮",
+      "aliases": ["显示按钮", "AI 按钮", "快捷按钮", "播放器按钮"],
+      "path": ["外观、朗读与播放器", "播放器交互"],
+      "platforms": {
+        "extension": { "view": "appearance", "capability": "playerAiQuickAction" }
+      }
+    },
+    {
+      "id": "player.liveQuickAction",
+      "title": "显示伴看快捷按钮",
+      "aliases": ["显示按钮", "伴看按钮", "实时伴看", "播放器按钮"],
+      "path": ["外观、朗读与播放器", "播放器交互"],
+      "platforms": {
+        "extension": { "view": "appearance", "capability": "live" }
+      }
+    },
+    {
+      "id": "player.watchLaterRemove",
+      "title": "显示稍后再看移除按钮",
+      "aliases": ["显示按钮", "稍后再看", "移除按钮", "播放器按钮"],
+      "path": ["外观、朗读与播放器", "播放器交互"],
+      "platforms": {
+        "extension": { "view": "appearance", "capability": "watchLaterRemove" }
+      }
+    },
+    {
+      "id": "player.aiActionMode",
+      "title": "AI 按钮点击动作",
+      "aliases": ["AI 按钮", "点击动作", "总结", "笔记", "概览"],
+      "path": ["外观、朗读与播放器", "播放器交互"],
+      "platforms": {
+        "extension": { "view": "appearance", "capability": "playerAiQuickAction" }
+      }
+    },
+    {
+      "id": "player.aiQuickPrompt",
+      "title": "AI 快捷提示词",
+      "aliases": ["快捷提示词", "AI 提示词", "播放器提示词", "提示词"],
+      "path": ["外观、朗读与播放器", "播放器交互"],
+      "platforms": {
+        "extension": { "view": "appearance", "capability": "playerAiQuickAction" }
+      }
+    },
+    {
+      "id": "player.extraPlaybackRates",
+      "title": "倍速面板",
+      "aliases": ["倍速", "播放速度", "增强播放"],
+      "path": ["外观、朗读与播放器", "播放器交互"],
+      "platforms": {
+        "extension": { "view": "appearance", "capability": "extraPlaybackRates" }
+      }
+    },
+    {
+      "id": "player.enhancedSubtitles",
+      "title": "字幕与翻译",
+      "aliases": ["播放器字幕", "双语字幕", "字幕增强", "播放器"],
+      "path": ["外观、朗读与播放器", "播放器交互"],
+      "platforms": {
+        "extension": { "view": "appearance", "capability": "enhancedSubtitles" }
+      }
+    },
+    {
+      "id": "storage.chatHistoryMax",
+      "title": "保留聊天记录",
+      "aliases": ["聊天记录", "历史会话", "会话保留", "记录上限"],
+      "path": ["快捷键、数据与外部连接", "聊天记录与视频缓存"],
+      "platforms": {
+        "extension": { "view": "system" },
+        "android": { "section": "storage", "title": "历史会话保留上限", "path": ["存储与备份", "存储与缓存"] }
+      }
+    },
+    {
+      "id": "storage.cacheMax",
+      "title": "视频缓存上限",
+      "aliases": ["缓存", "缓存上限", "视频缓存", "存储上限"],
+      "path": ["快捷键、数据与外部连接", "聊天记录与视频缓存"],
+      "platforms": {
+        "extension": { "view": "system" },
+        "android": { "section": "storage", "path": ["存储与备份", "存储与缓存"] }
+      }
+    },
+    {
+      "id": "storage.clearCache",
+      "title": "清空视频缓存",
+      "aliases": ["清理缓存", "清除缓存", "缓存清理"],
+      "path": ["存储与备份", "存储与缓存"],
+      "platforms": {
+        "android": { "section": "storage" }
+      }
+    },
+    {
+      "id": "system.debugLogs",
+      "title": "启用调试日志",
+      "aliases": ["调试日志", "日志", "debug"],
+      "path": ["快捷键、数据与外部连接", "高级设置"],
+      "platforms": {
+        "extension": { "view": "system" }
+      }
+    },
+    {
+      "id": "backup.includeSecrets",
+      "title": "包含 API Key",
+      "aliases": ["配置备份", "导出密钥", "API 密钥", "备份密钥"],
+      "path": ["快捷键、数据与外部连接", "配置备份与迁移"],
+      "platforms": {
+        "extension": { "view": "system" }
+      }
+    },
+    {
+      "id": "backup.export",
+      "title": "导出配置",
+      "aliases": ["配置备份", "备份", "导出 JSON", "导出"],
+      "path": ["快捷键、数据与外部连接", "配置备份与迁移"],
+      "platforms": {
+        "extension": { "view": "system" }
+      }
+    },
+    {
+      "id": "backup.import",
+      "title": "导入配置",
+      "aliases": ["配置备份", "备份", "导入 JSON", "恢复配置"],
+      "path": ["快捷键、数据与外部连接", "配置备份与迁移"],
+      "platforms": {
+        "extension": { "view": "system" },
+        "android": { "section": "storage", "title": "导入配置 JSON", "path": ["存储与备份", "配置备份与迁移"] }
+      }
+    },
+    {
+      "id": "backup.share",
+      "title": "分享脱敏配置 JSON",
+      "aliases": ["配置备份", "分享配置", "脱敏备份", "导出配置", "备份"],
+      "path": ["存储与备份", "配置备份与迁移"],
+      "platforms": {
+        "android": { "section": "storage" }
+      }
+    },
+    {
+      "id": "backup.saveLocal",
+      "title": "另存到本地",
+      "aliases": ["配置备份", "保存配置", "导出文件", "存储备份", "备份"],
+      "path": ["存储与备份", "配置备份与迁移"],
+      "platforms": {
+        "android": { "section": "storage" }
+      }
+    },
+    {
+      "id": "shortcuts.toggleReader",
+      "title": "展开或收起文摘侧边栏",
+      "aliases": ["快捷键", "展开侧边栏", "收起侧边栏", "文摘"],
+      "path": ["快捷键", "全局入口"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.generateOverview",
+      "title": "展开并生成视频概览",
+      "aliases": ["快捷键", "生成概览", "视频概览"],
+      "path": ["快捷键", "全局入口"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.commandPalette",
+      "title": "打开或关闭命令面板",
+      "aliases": ["快捷键", "命令面板", "指令面板"],
+      "path": ["快捷键", "阅读器导航"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.subtitleSearch",
+      "title": "聚焦字幕搜索框",
+      "aliases": ["快捷键", "字幕搜索", "搜索字幕"],
+      "path": ["快捷键", "阅读器导航"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.toggleSubtitleLoop",
+      "title": "复读当前句 / 退出复读",
+      "aliases": ["快捷键", "复读", "单句循环", "循环字幕"],
+      "path": ["快捷键", "阅读器导航"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.openSettings",
+      "title": "打开或关闭设置",
+      "aliases": ["快捷键", "设置"],
+      "path": ["快捷键", "阅读器导航"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.toggleTheme",
+      "title": "切换浅色/深色主题",
+      "aliases": ["快捷键", "切换主题", "明暗"],
+      "path": ["快捷键", "阅读器导航"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.toggleDetachedWindow",
+      "title": "切换独立窗口/停靠",
+      "aliases": ["快捷键", "独立窗口", "停靠", "detach"],
+      "path": ["快捷键", "阅读器导航"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.generateVideoNote",
+      "title": "生成视频笔记",
+      "aliases": ["快捷键", "生成笔记", "视频笔记"],
+      "path": ["快捷键", "笔记与摘要"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.copyNote",
+      "title": "复制模板笔记（Markdown）",
+      "aliases": ["快捷键", "复制笔记", "模板笔记"],
+      "path": ["快捷键", "笔记与摘要"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.downloadNote",
+      "title": "下载 Markdown 笔记",
+      "aliases": ["快捷键", "下载笔记", "markdown"],
+      "path": ["快捷键", "笔记与摘要"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.exportObsidian",
+      "title": "写入 Obsidian 笔记",
+      "aliases": ["快捷键", "Obsidian", "知识库", "导出笔记"],
+      "path": ["快捷键", "笔记与摘要"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "agent.enable",
+      "title": "启用本地 Agent 连接",
+      "aliases": ["本地 Agent", "Agent Bridge", "外部 Agent", "连接"],
+      "path": ["外部 Agent 与 MCP 连接", "本地 Agent 连接"],
+      "platforms": {
+        "extension": { "view": "agent", "capability": "agent" }
+      }
+    },
+    {
+      "id": "agent.connectBtn",
+      "title": "连接状态",
+      "aliases": ["去连接", "连接 Agent", "Agent 状态"],
+      "path": ["外部 Agent 与 MCP 连接", "本地 Agent 连接"],
+      "platforms": {
+        "extension": { "view": "agent", "capability": "agent" }
+      }
+    },
+    {
+      "id": "agent.addressBtn",
+      "title": "连接地址",
+      "aliases": ["Agent 地址", "本地地址", "URL", "地址"],
+      "path": ["外部 Agent 与 MCP 连接", "本地 Agent 连接"],
+      "platforms": {
+        "extension": { "view": "agent", "capability": "agent" }
+      }
+    },
+    {
+      "id": "agent.mcpRefresh",
+      "title": "刷新外部 MCP 服务",
+      "aliases": ["MCP", "刷新", "外部 MCP"],
+      "path": ["外部 Agent 与 MCP 连接", "外部 MCP 服务"],
+      "platforms": {
+        "extension": { "view": "agent", "capability": "agent" }
+      }
+    },
+    {
+      "id": "agent.mcpImport",
+      "title": "JSON 导入 MCP 服务",
+      "aliases": ["MCP", "导入", "JSON"],
+      "path": ["外部 Agent 与 MCP 连接", "外部 MCP 服务"],
+      "platforms": {
+        "extension": { "view": "agent", "capability": "agent" }
+      }
+    },
+    {
+      "id": "agent.mcpAdd",
+      "title": "添加外部 MCP 服务",
+      "aliases": ["MCP", "添加服务", "外部服务", "模型上下文协议"],
+      "path": ["外部 Agent 与 MCP 连接", "外部 MCP 服务"],
+      "platforms": {
+        "extension": { "view": "agent", "capability": "agent" }
+      }
+    },
+    {
+      "id": "about.checkUpdate",
+      "title": "检查更新",
+      "aliases": ["更新", "版本更新", "升级", "新版本", "检查更新"],
+      "path": ["设置", "关于"],
+      "platforms": {
+        "extension": { "view": "about" },
+        "android": { "section": "about", "path": ["数据与关于", "关于"] }
+      }
+    },
+    {
+      "id": "about.copyVersion",
+      "title": "复制版本与环境信息",
+      "aliases": ["版本", "版本号", "复制版本", "version"],
+      "path": ["设置", "关于"],
+      "platforms": {
+        "extension": { "view": "about" },
+        "android": { "section": "about", "title": "版本信息", "path": ["数据与关于", "关于"] }
+      }
+    },
+    {
+      "id": "about.license",
+      "title": "开源协议与致谢",
+      "aliases": ["MIT", "许可证", "致谢", "开源协议", "license"],
+      "path": ["设置", "关于"],
+      "platforms": {
+        "extension": { "view": "about" },
+        "android": { "section": "about", "path": ["数据与关于", "关于"] }
+      }
+    }
+  ]
+}

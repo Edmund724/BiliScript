@@ -14,6 +14,22 @@ export function buildSettingsNavBarHtml(): string {
         ${READING_HEADER_ICONS.back}
       </button>
       <span id="${ids.settingsTitle}" class="biliscript-settings-nav-title biliscript-subpage-nav-title">设置</span>
+      <button id="${ids.settingsSearchBtn}" type="button" class="biliscript-reading-icon-btn biliscript-settings-search-btn biliscript-subpage-nav-trailing" title="搜索设置" aria-label="搜索设置" data-search-ignore="true">
+        ${renderUiIcon("search", { size: 18 })}
+      </button>
+    </div>`;
+}
+
+export function buildSettingsSearchHtml(): string {
+  const ids = SETTINGS_PANEL_DOM_IDS;
+  return `    <div id="${ids.settingsSearchView}" class="biliscript-settings-view biliscript-settings-search-view" hidden>
+      <div class="biliscript-settings-search-bar">
+        <span class="biliscript-settings-search-icon" aria-hidden="true">${renderUiIcon("search", { size: 18 })}</span>
+        <input id="${ids.settingsSearchInput}" type="search" class="biliscript-settings-search-input" placeholder="搜索设置" aria-label="搜索设置" role="combobox" aria-autocomplete="list" aria-controls="${ids.settingsSearchResults}" autocomplete="off" spellcheck="false" enterkeyhint="search" />
+        <button id="${ids.settingsSearchCancelBtn}" type="button" class="biliscript-settings-search-cancel" data-search-ignore="true">取消</button>
+      </div>
+      <div id="${ids.settingsSearchResults}" class="biliscript-settings-search-results" role="listbox" aria-label="搜索结果" hidden></div>
+      <p id="${ids.settingsSearchEmpty}" class="biliscript-settings-search-empty" role="status" hidden></p>
     </div>`;
 }
 
@@ -25,7 +41,7 @@ export function buildSettingsRootViewHtml(): string {
       <section class="biliscript-set-group" data-settings-root-card="services">
         <div class="biliscript-set-h">模型与扩展服务</div>
         <div class="biliscript-set-card">
-          <button id="${ids.openAiProvidersBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+          <button id="${ids.openAiProvidersBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("sparkle")}
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">AI 模型平台</span>
@@ -36,7 +52,7 @@ export function buildSettingsRootViewHtml(): string {
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openVoiceSearchLiveBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+          <button id="${ids.openVoiceSearchLiveBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("audioLines")}
             <span class="biliscript-entry-copy">
               <span id="${ids.voiceSearchLiveLabel}" class="biliscript-set-label">语音、搜索与伴看</span>
@@ -47,7 +63,7 @@ export function buildSettingsRootViewHtml(): string {
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openTtsBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+          <button id="${ids.openTtsBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("speaker")}
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">语音合成</span>
@@ -61,7 +77,7 @@ export function buildSettingsRootViewHtml(): string {
       <section class="biliscript-set-group" data-settings-root-card="content">
         <div class="biliscript-set-h">内容与阅读体验</div>
         <div class="biliscript-set-card">
-          <button id="${ids.openAppearanceBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+          <button id="${ids.openAppearanceBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("palette")}
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">外观、朗读与播放器</span>
@@ -71,7 +87,7 @@ export function buildSettingsRootViewHtml(): string {
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openAiPromptBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+          <button id="${ids.openAiPromptBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("messageSquare")}
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">概览、对话与快捷指令</span>
@@ -81,7 +97,7 @@ export function buildSettingsRootViewHtml(): string {
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openSubtitleSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+          <button id="${ids.openSubtitleSettingsBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("captions")}
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">字幕翻译与导出</span>
@@ -91,7 +107,7 @@ export function buildSettingsRootViewHtml(): string {
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openNotesSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+          <button id="${ids.openNotesSettingsBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("notebookPen")}
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">视频笔记</span>
@@ -107,7 +123,7 @@ export function buildSettingsRootViewHtml(): string {
       <section class="biliscript-set-group" data-settings-root-card="system">
         <div class="biliscript-set-h">系统与外部协同</div>
         <div class="biliscript-set-card">
-          <button id="${ids.openSystemHubBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+          <button id="${ids.openSystemHubBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("slidersHorizontal")}
             <span class="biliscript-entry-copy">
               <span id="${ids.systemHubLabel}" class="biliscript-set-label">快捷键、数据与外部连接</span>
@@ -117,7 +133,7 @@ export function buildSettingsRootViewHtml(): string {
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openCredentialTransferBtn}" type="button" class="biliscript-set-row biliscript-action-entry-row biliscript-root-entry-row">
+          <button id="${ids.openCredentialTransferBtn}" data-setting-key="system.credentialTransfer" type="button" class="biliscript-set-row biliscript-action-entry-row biliscript-root-entry-row">
             ${rootIcon("lock")}
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">凭据迁移</span>
@@ -127,7 +143,7 @@ export function buildSettingsRootViewHtml(): string {
               ${EXTERNAL_LINK_SVG}
             </span>
           </button>
-          <button id="${ids.openOnboardingBtn}" type="button" class="biliscript-set-row biliscript-action-entry-row biliscript-root-entry-row">
+          <button id="${ids.openOnboardingBtn}" data-setting-key="system.onboarding" type="button" class="biliscript-set-row biliscript-action-entry-row biliscript-root-entry-row">
             ${rootIcon("compass")}
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">新手引导 / 快速上手</span>
@@ -137,7 +153,7 @@ export function buildSettingsRootViewHtml(): string {
               ${EXTERNAL_LINK_SVG}
             </span>
           </button>
-          <button id="${ids.openAboutSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+          <button id="${ids.openAboutSettingsBtn}" data-search-ignore="true" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
             ${rootIcon("info")}
             <span class="biliscript-entry-copy">
               <span class="biliscript-set-label">关于</span>

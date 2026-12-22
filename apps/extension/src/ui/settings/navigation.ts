@@ -26,6 +26,8 @@ import {
 import { resolveSettingsCapabilities, type SettingsCapabilities, type SettingsElements } from "./elements.js";
 import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript/reader/ui/segmented-control";
 import { bindSubpageScrollState, type SubpageScrollStateController } from "@biliscript/reader/ui/subpage-scroll-state";
+import type { ResolvedSettingsSearchEntry } from "@biliscript/core/settings/search";
+import { createSettingsSearchController, type SettingsSearchController } from "./search.js";
 
 export {
   SETTINGS_SUBPAGE_IDS,
@@ -145,6 +147,75 @@ function getSettingsViewDepth(view: SettingsViewId): number {
   if (view === "agent-address") return 3;
   return 1;
 }
+
+const SETTINGS_NAV_VIEWS: readonly SettingsViewId[] = [
+  "ai-providers",
+  "voice-search-live",
+  "ai-prompt",
+  "subtitle",
+  "notes",
+  "tts",
+  "appearance",
+  "system",
+  "shortcuts",
+  "agent",
+  "about",
+  "agent-address"
+];
+
+function isSettingsViewId(value: string | undefined): value is SettingsViewId {
+  if (value === "root" || value === "agent-address") return true;
+  return SETTINGS_SUBPAGE_IDS.some((id) => id === value);
+}
+
+function isVoiceSearchLiveSegmentValue(value: string | undefined): value is VoiceSearchLiveSegment {
+  return VOICE_SEARCH_LIVE_SEGMENTS.some((segment) => segment === value);
+}
+
+function querySettingAnchor(host: HTMLElement, key: string): HTMLElement | null {
+  const candidates = host.querySelectorAll<HTMLElement>("[data-setting-key]");
+  for (const candidate of candidates) {
+    if (candidate.dataset.settingKey === key) return candidate;
+  }
+  return null;
+}
+
+function isSettingAnchorHidden(anchor: HTMLElement): boolean {
+  let current: HTMLElement | null = anchor;
+  while (current) {
+    if (
+      current.classList.contains("biliscript-settings-view") ||
+      current.classList.contains("biliscript-settings-segment-panel")
+    ) {
+      return false;
+    }
+    if (current.hidden) return true;
+    current = current.parentElement;
+  }
+  return false;
+}
+
+function collectAvailableSettingKeys(host: HTMLElement): Set<string> {
+  const available = new Set<string>();
+  for (const anchor of host.querySelectorAll<HTMLElement>("[data-setting-key]")) {
+    const key = anchor.dataset.settingKey;
+    if (key && !isSettingAnchorHidden(anchor)) available.add(key);
+  }
+  return available;
+}
+
+const SEARCH_FOCUS_CONTAINER_SELECTOR = [
+  ".biliscript-set-row",
+  ".biliscript-toggle-row",
+  ".biliscript-set-check",
+  ".biliscript-shortcut-row",
+  ".biliscript-set-inline-input",
+  ".search-chain-footer-bar",
+  ".biliscript-set-actions",
+  ".biliscript-collapsible-content",
+  ".biliscript-set-card",
+  ".biliscript-set-group"
+].join(", ");
 
 function getScrollContainer(host: HTMLElement): HTMLElement {
   return host.closest<HTMLElement>(`#${ids.readingSettingsPanel}`) ?? host;
@@ -312,6 +383,44 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
   let boundScrollContainer: HTMLElement | null = null;
   let layoutObserver: ResizeObserver | null = null;
   let split = false;
+  let searchOpen = false;
+  let searchController: SettingsSearchController | null = null;
+  let searchReturnScrollTop = 0;
+  let searchHighlightTimer: ReturnType<typeof setTimeout> | null = null;
+  let searchHighlighted: HTMLElement | null = null;
+  let searchScrollTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function applySearchViewVisibility(elements: SettingsElements): void {
+    for (const key of SETTINGS_NAV_VIEWS) {
+      getViewElement(elements, key).hidden = searchOpen || key !== activeSettingsView;
+    }
+    elements.settingsSearchView.hidden = !searchOpen;
+    elements.settingsSearchBtn.hidden = searchOpen;
+    elements.settingsRootView.hidden = searchOpen ? !split : !split && activeSettingsView !== "root";
+  }
+
+  function clearSearchHighlight(): void {
+    if (searchHighlightTimer) {
+      clearTimeout(searchHighlightTimer);
+      searchHighlightTimer = null;
+    }
+    searchHighlighted?.classList.remove("is-search-highlight");
+    searchHighlighted?.removeAttribute("data-search-highlight");
+    searchHighlighted = null;
+  }
+
+  function highlightSearchTarget(target: HTMLElement): void {
+    clearSearchHighlight();
+    searchHighlighted = target;
+    target.classList.add("is-search-highlight");
+    target.setAttribute("data-search-highlight", "true");
+    searchHighlightTimer = setTimeout(() => {
+      searchHighlightTimer = null;
+      target.classList.remove("is-search-highlight");
+      target.removeAttribute("data-search-highlight");
+      if (searchHighlighted === target) searchHighlighted = null;
+    }, 1600);
+  }
 
   function syncNavigation(elements: SettingsElements, caps: SettingsCapabilities): void {
     const view = activeSettingsView;
@@ -321,6 +430,13 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     elements.resetBtn.hidden = root.hidden;
     root.querySelector("[aria-current]")?.removeAttribute("aria-current");
     if (split) getDefaultReturnButton(elements, "root", view)?.setAttribute("aria-current", "page");
+    if (searchOpen) {
+      root.hidden = !split;
+      elements.resetBtn.hidden = root.hidden;
+      elements.settingsTitle.textContent = "搜索设置";
+      elements.backBtn.setAttribute("aria-label", "退出搜索");
+      return;
+    }
     elements.settingsTitle.textContent = resolveViewTitle(view, caps);
     elements.backBtn.setAttribute(
       "aria-label",
@@ -418,6 +534,10 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
   ): void {
     const caps = resolveSettingsCapabilities();
     const scrollContainer = getScrollContainer(host);
+    if (searchOpen) {
+      searchOpen = false;
+      searchController?.reset();
+    }
     const requested = isSettingsViewAllowed(view) ? view : "root";
     const targetView = split && requested === "root" && !scrollContainer.hidden ? "ai-providers" : requested;
     const previousView = activeSettingsView;
@@ -458,25 +578,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       }
     }
 
-    const allViews: SettingsViewId[] = [
-      "ai-providers",
-      "voice-search-live",
-      "ai-prompt",
-      "subtitle",
-      "notes",
-      "tts",
-      "appearance",
-      "system",
-      "shortcuts",
-      "agent",
-      "about",
-      "agent-address"
-    ];
-    for (const key of allViews) {
-      getViewElement(elements, key).hidden = key !== targetView;
-    }
-
     activeSettingsView = targetView;
+    applySearchViewVisibility(elements);
 
     let resolvedSegment: VoiceSearchLiveSegment | undefined;
     if (targetView === "voice-search-live") {
@@ -629,18 +732,135 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     });
   }
 
+  function openSearch(): void {
+    const current = deps.getMounted();
+    if (!current) return;
+    const { host, elements } = current;
+    if (searchOpen) {
+      searchController?.focus();
+      return;
+    }
+    searchOpen = true;
+    searchReturnScrollTop = getScrollContainer(host).scrollTop;
+    searchController?.reset();
+    applySearchViewVisibility(elements);
+    syncNavigation(elements, resolveSettingsCapabilities());
+    getScrollContainer(host).scrollTop = 0;
+    searchController?.focus();
+  }
+
+  function closeSearch(options: { restoreScroll?: boolean; focusSearchButton?: boolean } = {}): void {
+    const current = deps.getMounted();
+    if (!current || !searchOpen) return;
+    const { host, elements } = current;
+    searchOpen = false;
+    searchController?.reset();
+    applySearchViewVisibility(elements);
+    syncNavigation(elements, resolveSettingsCapabilities());
+    const scrollContainer = getScrollContainer(host);
+    if (options.restoreScroll !== false) {
+      scrollContainer.scrollTop = searchReturnScrollTop;
+    }
+    if (options.focusSearchButton !== false) {
+      elements.settingsSearchBtn.focus({ preventScroll: true });
+    }
+    syncScrollHeaderState(scrollContainer);
+  }
+
+  function jumpToSearchResult(entry: ResolvedSettingsSearchEntry): void {
+    const current = deps.getMounted();
+    if (!current) return;
+    const { host, elements } = current;
+    const caps = resolveSettingsCapabilities();
+    if (searchOpen) {
+      searchOpen = false;
+      searchController?.reset();
+    }
+    const view = entry.meta.view;
+    if (!isSettingsViewId(view)) {
+      applySearchViewVisibility(elements);
+      syncNavigation(elements, caps);
+      return;
+    }
+    const segment = isVoiceSearchLiveSegmentValue(entry.meta.segment) ? entry.meta.segment : undefined;
+    if (view === "root") {
+      if (!split) {
+        navigateView(host, elements, "root", { focusOnEnter: false, animate: false });
+      } else {
+        applySearchViewVisibility(elements);
+        syncNavigation(elements, caps);
+      }
+    } else {
+      navigateView(host, elements, view, {
+        focusOnEnter: false,
+        animate: false,
+        ...(segment !== undefined ? { segment } : {})
+      });
+    }
+    const anchor = querySettingAnchor(host, entry.item.id);
+    if (!anchor || isSettingAnchorHidden(anchor)) {
+      const fallback = getViewElement(elements, activeSettingsView);
+      if (!fallback.hasAttribute("tabindex")) fallback.setAttribute("tabindex", "-1");
+      fallback.focus({ preventScroll: true });
+      return;
+    }
+    const collapsible = anchor.closest<HTMLElement>("[data-settings-collapsible]");
+    if (collapsible && collapsible.getAttribute("data-expanded") !== "true") {
+      collapsible.querySelector<HTMLButtonElement>(".biliscript-collapsible-trigger")?.click();
+    }
+    const details = anchor.closest<HTMLDetailsElement>("details");
+    if (details && !details.open) details.open = true;
+    highlightSearchTarget(anchor);
+    const scrollContainer = getScrollContainer(host);
+    const scrollTarget = (): void => {
+      anchor.scrollIntoView?.({ block: "center", behavior: "auto" });
+      syncScrollHeaderState(scrollContainer);
+    };
+    scrollTarget();
+    if (searchScrollTimer) clearTimeout(searchScrollTimer);
+    searchScrollTimer = setTimeout(() => {
+      searchScrollTimer = null;
+      scrollTarget();
+    }, 220);
+    const needsContainer = anchor.matches("input, select, textarea, :disabled");
+    const container = needsContainer ? anchor.closest<HTMLElement>(SEARCH_FOCUS_CONTAINER_SELECTOR) : null;
+    const focusTarget = container ?? anchor;
+    if (!focusTarget.hasAttribute("tabindex") && !focusTarget.matches("button, a, input, select, textarea")) {
+      focusTarget.setAttribute("tabindex", "-1");
+    }
+    focusTarget.focus({ preventScroll: true });
+  }
+
   function bindSettingsNavigation(host: HTMLElement, elements: SettingsElements): void {
     layoutObserver?.disconnect();
     split = false;
     activeSettingsView = "root";
     activeVoiceSearchLiveSegment = getDefaultVoiceSearchLiveSegment();
     navStack = [];
+    searchOpen = false;
+    clearSearchHighlight();
+    if (searchScrollTimer) {
+      clearTimeout(searchScrollTimer);
+      searchScrollTimer = null;
+    }
     scrollStateController?.destroy();
     scrollStateController = null;
     boundScrollContainer = null;
     ensureScrollStateBinding(getScrollContainer(host));
+    searchController?.dispose();
+    searchController = createSettingsSearchController({
+      elements,
+      resolveCapabilities: resolveSettingsCapabilities,
+      resolveAvailableIds: () => {
+        const mountedNow = deps.getMounted();
+        return mountedNow ? collectAvailableSettingKeys(mountedNow.host) : new Set<string>();
+      },
+      onSelect: (entry) => jumpToSearchResult(entry),
+      onExit: () => closeSearch()
+    });
     applyVoiceSearchLiveSegment(elements, activeVoiceSearchLiveSegment, { focusTab: false, notify: false });
     navigateView(host, elements, "root", { focusOnEnter: false, animate: false });
+    elements.settingsSearchBtn.addEventListener("click", openSearch);
 
     const win = host.ownerDocument.defaultView;
     if (win?.ResizeObserver) {
@@ -650,10 +870,11 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
         if (split === next) return;
         split = next;
         cancelNavTransition(host);
-        if (split && activeSettingsView === "root") {
+        if (split && activeSettingsView === "root" && !searchOpen) {
           navigateView(host, elements, "ai-providers", { focusOnEnter: false, animate: false });
           return;
         }
+        applySearchViewVisibility(elements);
         syncNavigation(elements, resolveSettingsCapabilities());
       });
       layoutObserver.observe(host);
@@ -689,6 +910,10 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
 
     unregisterBackInterceptor?.();
     unregisterBackInterceptor = registerReaderSettingsBackInterceptor(() => {
+      if (searchOpen) {
+        closeSearch();
+        return true;
+      }
       if (activeSettingsView === "root" || (split && getSettingsViewDepth(activeSettingsView) === 1)) return false;
       const frame: NavStackFrame = navStack.pop() ?? {
         view: "root",
@@ -704,11 +929,15 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
 
     unregisterCloseListener?.();
     unregisterCloseListener = registerReaderSettingsCloseListener(() => {
+      const shouldResetView = activeSettingsView !== "root" || searchOpen;
       navStack = [];
+      searchOpen = false;
+      searchController?.reset();
+      clearSearchHighlight();
       const scrollContainer = getScrollContainer(host);
       scrollContainer.scrollTop = 0;
       syncScrollHeaderState(scrollContainer);
-      if (activeSettingsView !== "root") {
+      if (shouldResetView) {
         navigateView(host, elements, "root", { focusOnEnter: false, animate: false });
       }
     });
@@ -867,6 +1096,14 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     activeSettingsView = "root";
     activeVoiceSearchLiveSegment = "asr";
     navStack = [];
+    searchOpen = false;
+    searchController?.dispose();
+    searchController = null;
+    clearSearchHighlight();
+    if (searchScrollTimer) {
+      clearTimeout(searchScrollTimer);
+      searchScrollTimer = null;
+    }
     unregisterBackInterceptor?.();
     unregisterBackInterceptor = null;
     unregisterCloseListener?.();

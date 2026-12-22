@@ -59,7 +59,8 @@ private fun SystemVoices(selected: String, onSelect: (String) -> Unit) {
     }
     SettingsPickerRow(
         "系统音色", listOf(SettingsOption("", "跟随系统")) + voices.map { SettingsOption(it, it) },
-        selected.takeIf { it in voices }.orEmpty(), onSelect, enabled = voices.isNotEmpty()
+        selected.takeIf { it in voices }.orEmpty(), onSelect, enabled = voices.isNotEmpty(),
+        searchKey = "tts.voice"
     )
 }
 
@@ -108,16 +109,19 @@ internal fun SpeechSettingsPanel(host: ReaderHost) {
         SettingsPickerRow(
             "朗读平台", listOf(SettingsOption("", "系统语音")) + rows.map {
                 SettingsOption(it.getString("id"), it.getString("name"), preset(it).getString("quota"))
-            }, active, { update(JSONObject().put("activeId", it)) }, enabled = !busy, testTag = "tts_active"
+            }, active, { update(JSONObject().put("activeId", it)) }, enabled = !busy, testTag = "tts_active",
+            searchKey = "tts.platform"
         )
         if (selected == null) SystemVoices(data.getString("voice")) { update(JSONObject().put("voice", it)) }
         SettingsPickerRow(
             "语速", listOf(.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0).map { SettingsOption(it, "$it×") },
-            data.getDouble("rate"), { update(JSONObject().put("rate", it)) }, enabled = !busy
+            data.getDouble("rate"), { update(JSONObject().put("rate", it)) }, enabled = !busy,
+            searchKey = "tts.rate"
         )
         SettingsPickerRow(
             "音量", (1..10).map { SettingsOption(it / 10.0, "${it * 10}%") }, data.getDouble("volume"),
-            { update(JSONObject().put("volume", it)) }, enabled = !busy
+            { update(JSONObject().put("volume", it)) }, enabled = !busy,
+            searchKey = "tts.volume"
         )
         val playing = speech.activeMessageId != null
         SettingsEntryRow(
@@ -126,7 +130,7 @@ internal fun SpeechSettingsPanel(host: ReaderHost) {
             selected?.let { "朗读文字会发送给所选平台。" + preset(it).getString("quota") }
                 ?: "由设备的语音引擎合成，部分音色需要联网。",
             { speech.toggle("preview", "欢迎使用文摘。这是当前的朗读音色。") },
-            enabled = !busy, testTag = "tts_preview"
+            enabled = !busy, testTag = "tts_preview", searchKey = "tts.preview"
         )
     }
     SettingsGroupCard("云端平台") {
@@ -137,7 +141,7 @@ internal fun SpeechSettingsPanel(host: ReaderHost) {
         }
         SettingsEntryRow(Icons.Outlined.Add, "添加朗读平台", "官方预设或自定义兼容接口", {
             adding = true
-        }, enabled = !busy, testTag = "tts_add")
+        }, enabled = !busy, testTag = "tts_add", searchKey = "tts.addProvider")
     }
     if (adding) SettingsOptionPickerDialog(
         "添加朗读平台",

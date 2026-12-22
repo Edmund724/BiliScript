@@ -94,12 +94,12 @@ export function buildShortcutsSubpageHtml(): string {
     const headerHtml = group.showResetAll
       ? `        <div class="biliscript-set-header-row">
           <div class="biliscript-set-h">${escapeHtml(group.title)}</div>
-          <button id="${ids.shortcutsResetAllBtn}" class="add-property-btn" type="button" hidden>全部恢复默认</button>
+          <button id="${ids.shortcutsResetAllBtn}" class="add-property-btn" type="button" data-search-ignore="true" hidden>全部恢复默认</button>
         </div>`
       : `        <div class="biliscript-set-h">${escapeHtml(group.title)}</div>`;
     const rowsHtml = group.items
       .map(
-        (item) => `          <div class="biliscript-set-row biliscript-shortcut-row" data-shortcut-action="${item.id}">
+        (item) => `          <div class="biliscript-set-row biliscript-shortcut-row" data-shortcut-action="${item.id}" data-setting-key="shortcuts.${item.id}">
             <span class="biliscript-set-label">${escapeHtml(item.label)}</span>
             <div class="biliscript-shortcut-controls">
               <button

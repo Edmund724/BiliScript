@@ -130,6 +130,11 @@ export function mountOfflineAsrModelPanel(
 
   const section = mk("section", isOcr ? "offline-ocr-model" : "biliscript-set-group");
   section.dataset.settingsSection = isOcr ? "offline-ocr-model" : "offline-asr-model";
+  if (isOcr) {
+    section.dataset.searchIgnore = "true";
+  } else {
+    section.dataset.settingKey = "asr.offlineModel";
+  }
 
   const statusBadge = mk("span", "biliscript-entry-summary-text offline-asr-status");
   statusBadge.setAttribute("role", "status");

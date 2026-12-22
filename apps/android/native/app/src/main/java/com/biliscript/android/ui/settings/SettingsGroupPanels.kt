@@ -38,7 +38,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,8 +76,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
-private const val VOICE_SEARCH_TAB_ASR = "asr"
-private const val VOICE_SEARCH_TAB_SEARCH = "search"
+internal const val VOICE_SEARCH_TAB_ASR = "asr"
+internal const val VOICE_SEARCH_TAB_SEARCH = "search"
 
 @Composable
 internal fun AiProvidersSettingsPanel(
@@ -138,7 +137,8 @@ internal fun AiProvidersSettingsPanel(
             onEditProvider = { id -> onEditProvider(ProviderFamily.AI, id) },
             onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.AI, presetId) },
             onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.AI, item) },
-            emptyHint = "添加 AI 平台后即可生成视频总结和提问。"
+            emptyHint = "添加 AI 平台后即可生成视频总结和提问。",
+            addSearchKey = "ai.addProvider"
         )
 
         SettingsGroupCard(title = "默认模型与用量") {
@@ -165,7 +165,8 @@ internal fun AiProvidersSettingsPanel(
                         onSelectDefaultChatModel(providerId, modelId)
                     }
                 },
-                testTag = "settings_default_model_picker"
+                testTag = "settings_default_model_picker",
+                searchKey = "ai.defaultModel"
             )
 
             if (thinking != null) {
@@ -181,7 +182,8 @@ internal fun AiProvidersSettingsPanel(
                             scope.launch { onUpdateSettings(JSONObject().put("aiThinkingLevel", level)) }
                         }
                     },
-                    testTag = "settings_thinking_level_picker"
+                    testTag = "settings_thinking_level_picker",
+                    searchKey = "ai.thinkingLevel"
                 )
             }
 
@@ -194,7 +196,8 @@ internal fun AiProvidersSettingsPanel(
                 onCheckedChange = { checked ->
                     scope.launch { onUpdateSettings(JSONObject().put("enableCostGuard", checked)) }
                 },
-                testTag = "settings_cost_guard_toggle"
+                testTag = "settings_cost_guard_toggle",
+                searchKey = "ai.costGuard"
             )
         }
     }
@@ -212,10 +215,11 @@ internal fun VoiceSearchSettingsPanel(
     onEditProvider: (ProviderFamily, String) -> Unit,
     onAddProviderFromPreset: (ProviderFamily, String) -> Unit,
     onDeleteProvider: (ProviderFamily, ProviderItem) -> Unit,
+    activeSegment: String = VOICE_SEARCH_TAB_ASR,
+    onSelectSegment: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
-    var activeSegment by rememberSaveable { mutableStateOf(VOICE_SEARCH_TAB_ASR) }
     val enabledAsrProviders = remember(asrProviders) {
         asrProviders.filter { it.enabled }
     }
@@ -265,7 +269,7 @@ internal fun VoiceSearchSettingsPanel(
                 BiliSegmentOption(VOICE_SEARCH_TAB_SEARCH, "联网搜索")
             ),
             selected = activeSegment,
-            onSelect = { activeSegment = it },
+            onSelect = onSelectSegment,
             backdropColor = colors.canvas,
             modifier = Modifier.testTag("settings_voice_search_segment")
         )
@@ -293,7 +297,8 @@ internal fun VoiceSearchSettingsPanel(
                         onEditProvider = { id -> onEditProvider(ProviderFamily.ASR, id) },
                         onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.ASR, presetId) },
                         onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.ASR, item) },
-                        emptyHint = "添加语音识别平台后，可转写无字幕视频。"
+                        emptyHint = "添加语音识别平台后，可转写无字幕视频。",
+                        addSearchKey = "asr.addProvider"
                     )
 
                     SettingsGroupCard(title = "转写策略") {
@@ -307,7 +312,8 @@ internal fun VoiceSearchSettingsPanel(
                             onSelect = { providerId ->
                                 onUpdateSettings(JSONObject().put("activeAsrProviderId", providerId))
                             },
-                            testTag = "settings_active_asr_picker"
+                            testTag = "settings_active_asr_picker",
+                            searchKey = "asr.defaultProvider"
                         )
                         SettingsDivider()
                         Text(
@@ -322,7 +328,9 @@ internal fun VoiceSearchSettingsPanel(
                             onSelect = { lang ->
                                 onUpdateSettings(JSONObject().put("asrLanguage", lang))
                             },
-                            modifier = Modifier.testTag("settings_asr_language_segment")
+                            modifier = Modifier
+                                .testTag("settings_asr_language_segment")
+                                .settingsSearchAnchor("asr.language")
                         )
                     }
                 } else {
@@ -337,7 +345,8 @@ internal fun VoiceSearchSettingsPanel(
                         onEditProvider = { id -> onEditProvider(ProviderFamily.SEARCH, id) },
                         onAddFromPreset = { presetId -> onAddProviderFromPreset(ProviderFamily.SEARCH, presetId) },
                         onDeleteProvider = { item -> onDeleteProvider(ProviderFamily.SEARCH, item) },
-                        emptyHint = "尚未配置搜索平台，可添加 Tavily、Exa 或 Firecrawl。"
+                        emptyHint = "尚未配置搜索平台，可添加 Tavily、Exa 或 Firecrawl。",
+                        addSearchKey = "search.addProvider"
                     )
 
                     SettingsGroupCard(title = "搜索策略") {
@@ -348,7 +357,8 @@ internal fun VoiceSearchSettingsPanel(
                             onCheckedChange = { checked ->
                                 onUpdateSettings(JSONObject().put("webSearchEnabled", checked))
                             },
-                            testTag = "settings_web_search_toggle"
+                            testTag = "settings_web_search_toggle",
+                            searchKey = "search.enabled"
                         )
 
                         AnimatedVisibility(
@@ -365,7 +375,8 @@ internal fun VoiceSearchSettingsPanel(
                                     onSelect = { providerId ->
                                         onUpdateSettings(JSONObject().put("activeSearchProviderId", providerId))
                                     },
-                                    testTag = "settings_active_search_picker"
+                                    testTag = "settings_active_search_picker",
+                                    searchKey = "search.defaultProvider"
                                 )
                                 SettingsDivider()
                                 SettingsToggleRow(
@@ -375,7 +386,8 @@ internal fun VoiceSearchSettingsPanel(
                                     onCheckedChange = { checked ->
                                         onUpdateSettings(JSONObject().put("allowPaidSearchProviders", checked))
                                     },
-                                    testTag = "settings_allow_paid_search_toggle"
+                                    testTag = "settings_allow_paid_search_toggle",
+                                    searchKey = "search.allowPaid"
                                 )
                             }
                         }
@@ -421,7 +433,9 @@ internal fun AppearanceSettingsPanel(
                 onSelect = { mode ->
                     onUpdateSettings(JSONObject().put("readerTheme", mode.wireValue))
                 },
-                modifier = Modifier.testTag("settings_theme_segment")
+                modifier = Modifier
+                    .testTag("settings_theme_segment")
+                    .settingsSearchAnchor("appearance.theme")
             )
 
             Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
@@ -441,7 +455,9 @@ internal fun AppearanceSettingsPanel(
                 onSelect = { palette ->
                     onUpdateSettings(JSONObject().put("readerPalette", palette.wireValue))
                 },
-                modifier = Modifier.testTag("settings_palette_segment")
+                modifier = Modifier
+                    .testTag("settings_palette_segment")
+                    .settingsSearchAnchor("appearance.palette")
             )
         }
 
@@ -450,7 +466,9 @@ internal fun AppearanceSettingsPanel(
         SettingsGroupCard(title = "阅读字号") {
             val canReset = localFontScale != ReaderFontScale.DEFAULT || settings.readerFontSizeScale != ReaderFontScale.DEFAULT
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsSearchAnchor("appearance.fontSizeScale"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -562,7 +580,8 @@ internal fun OverviewChatSettingsPanel(
                 onCheckedChange = { checked ->
                     scope.launch { onUpdateSettings(JSONObject().put("autoGenerateOverview", checked)) }
                 },
-                testTag = "settings_auto_overview_toggle"
+                testTag = "settings_auto_overview_toggle",
+                searchKey = "overview.autoGenerate"
             )
             SettingsDivider()
             SettingsToggleRow(
@@ -572,7 +591,8 @@ internal fun OverviewChatSettingsPanel(
                 onCheckedChange = { checked ->
                     scope.launch { onUpdateSettings(JSONObject().put("summaryIncludeComments", checked)) }
                 },
-                testTag = "settings_overview_comments_toggle"
+                testTag = "settings_overview_comments_toggle",
+                searchKey = "overview.includeComments"
             )
             Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             SettingsToggleRow(
@@ -582,7 +602,8 @@ internal fun OverviewChatSettingsPanel(
                 onCheckedChange = { checked ->
                     scope.launch { onUpdateSettings(JSONObject().put("summaryIncludeDanmaku", checked)) }
                 },
-                testTag = "settings_overview_danmaku_toggle"
+                testTag = "settings_overview_danmaku_toggle",
+                searchKey = "overview.includeDanmaku"
             )
         }
     }
@@ -666,7 +687,8 @@ internal fun SubtitleSettingsPanel(
                         }
                     }
                 },
-                testTag = "settings_translate_provider_picker"
+                testTag = "settings_translate_provider_picker",
+                searchKey = "subtitle.translateSource"
             )
 
             HorizontalDivider(
@@ -680,6 +702,7 @@ internal fun SubtitleSettingsPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = BiliScriptTouchMin)
+                        .settingsSearchAnchor("subtitle.translateModel")
                         .padding(vertical = BiliScriptSpacing.detail),
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item),
                     verticalAlignment = Alignment.CenterVertically
@@ -716,7 +739,8 @@ internal fun SubtitleSettingsPanel(
                     onSelect = { modelId ->
                         scope.launch { onUpdateSettings(JSONObject().put("subtitleTranslateModel", modelId)) }
                     },
-                    testTag = "settings_translate_model_picker"
+                    testTag = "settings_translate_model_picker",
+                    searchKey = "subtitle.translateModel"
                 )
             }
 
@@ -733,7 +757,8 @@ internal fun SubtitleSettingsPanel(
                 onSelect = { lang ->
                     scope.launch { onUpdateSettings(JSONObject().put("readerBilingualTargetLang", lang)) }
                 },
-                testTag = "settings_target_lang_picker"
+                testTag = "settings_target_lang_picker",
+                searchKey = "subtitle.targetLang"
             )
         }
 
@@ -750,7 +775,9 @@ internal fun SubtitleSettingsPanel(
                 onSelect = { format ->
                     scope.launch { onUpdateSettings(JSONObject().put("defaultSubtitleExportFormat", format)) }
                 },
-                modifier = Modifier.testTag("settings_subtitle_export_format_segment")
+                modifier = Modifier
+                    .testTag("settings_subtitle_export_format_segment")
+                    .settingsSearchAnchor("subtitle.exportFormat")
             )
         }
     }
@@ -803,7 +830,8 @@ internal fun StorageAccountSettingsPanel(
                     onUpdateSettings(JSONObject().put("videoCacheMaxMb", mb))
                 },
                 tabular = true,
-                tagPrefix = "settings_cache_mb"
+                tagPrefix = "settings_cache_mb",
+                modifier = Modifier.settingsSearchAnchor("storage.cacheMax")
             )
 
             SettingsDivider()
@@ -823,7 +851,8 @@ internal fun StorageAccountSettingsPanel(
                     onUpdateSettings(JSONObject().put("chatHistoryMaxCount", count))
                 },
                 tabular = true,
-                tagPrefix = "settings_chat_history"
+                tagPrefix = "settings_chat_history",
+                modifier = Modifier.settingsSearchAnchor("storage.chatHistoryMax")
             )
 
             SettingsDivider()
@@ -865,7 +894,9 @@ internal fun StorageAccountSettingsPanel(
                         modifier = Modifier.size(18.dp)
                     )
                 },
-                modifier = Modifier.testTag("settings_clear_cache_button")
+                modifier = Modifier
+                    .testTag("settings_clear_cache_button")
+                    .settingsSearchAnchor("storage.clearCache")
             )
             if (clearCacheFailed) {
                 Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
@@ -897,6 +928,7 @@ internal fun StorageAccountSettingsPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("settings_export_share_button")
+                    .settingsSearchAnchor("backup.share")
             )
             Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             Row(
@@ -917,6 +949,7 @@ internal fun StorageAccountSettingsPanel(
                     modifier = Modifier
                         .weight(1f)
                         .testTag("settings_export_saf_button")
+                        .settingsSearchAnchor("backup.saveLocal")
                 )
                 BiliSecondaryButton(
                     text = "导入配置 JSON",
@@ -932,6 +965,7 @@ internal fun StorageAccountSettingsPanel(
                     modifier = Modifier
                         .weight(1f)
                         .testTag("settings_import_button")
+                        .settingsSearchAnchor("backup.import")
                 )
             }
             if (backupFeedback != null) {

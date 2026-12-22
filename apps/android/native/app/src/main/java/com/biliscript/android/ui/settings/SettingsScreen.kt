@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -85,6 +86,7 @@ import com.biliscript.android.ui.theme.BiliScriptSpacing
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.android.ui.theme.BiliSubpageScaffold
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -118,6 +120,62 @@ internal fun SettingsScreen(
         mutableStateOf(SettingsSection.fromWireOrNull(route.initialGroup)?.wireKey)
     }
     val activeSection = SettingsSection.fromWireOrNull(activeSectionWire)
+    var voiceSearchSegmentWire by rememberSaveable { mutableStateOf(VOICE_SEARCH_TAB_ASR) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchReturnWire by rememberSaveable { mutableStateOf<String?>(null) }
+    val searchAnchorState = remember { SettingsSearchAnchorState() }
+    val searchIndex = remember(context) { runCatching { loadSettingsSearchIndex(context) }.getOrNull() }
+    val searchEntries = remember(searchIndex) {
+        searchIndex?.let { resolveSettingsSearchEntries(SettingsSearchPlatform.ANDROID, emptyMap(), it) }.orEmpty()
+    }
+    val searchHits = remember(searchQuery, searchEntries) {
+        searchSettingsEntries(searchEntries, searchQuery)
+    }
+
+    fun openSearch() {
+        if (searchOpen) return
+        searchReturnWire = activeSectionWire
+        searchQuery = ""
+        searchAnchorState.clear()
+        searchOpen = true
+    }
+
+    fun closeSearch() {
+        if (!searchOpen) return
+        searchQuery = ""
+        activeSectionWire = searchReturnWire
+        searchOpen = false
+        searchAnchorState.clear()
+    }
+
+    fun openSearchResult(hit: SettingsSearchHit) {
+        val section = SettingsSection.fromWireOrNull(hit.entry.meta.section) ?: return
+        activeSectionWire = section.wireKey
+        if (section == SettingsSection.VOICE_SEARCH) {
+            when (hit.entry.meta.segment) {
+                VOICE_SEARCH_TAB_ASR -> voiceSearchSegmentWire = VOICE_SEARCH_TAB_ASR
+                VOICE_SEARCH_TAB_SEARCH -> voiceSearchSegmentWire = VOICE_SEARCH_TAB_SEARCH
+            }
+        }
+        searchQuery = ""
+        searchOpen = false
+        searchAnchorState.navigateTo(hit.entry.item.id)
+    }
+
+    LaunchedEffect(searchAnchorState.landedToken) {
+        val token = searchAnchorState.landedToken
+        if (token < 0L || token != searchAnchorState.requestToken) return@LaunchedEffect
+        delay(1500)
+        if (searchAnchorState.requestToken == token) searchAnchorState.clear()
+    }
+    LaunchedEffect(searchAnchorState.requestToken) {
+        val token = searchAnchorState.requestToken
+        if (searchAnchorState.targetKey == null) return@LaunchedEffect
+        delay(3000)
+        if (searchAnchorState.requestToken == token) searchAnchorState.clear()
+    }
+
     val transfer = viewModel { TransferReceiver(store) }
     LaunchedEffect(transfer, activeSection == SettingsSection.TRANSFER) {
         if (activeSection != SettingsSection.TRANSFER) transfer.cancel()
@@ -363,7 +421,9 @@ internal fun SettingsScreen(
                     onAddProviderFromPreset = { family, presetId ->
                         onOpenProviderEditor(family.wireValue, "$PRESET_ROUTE_PREFIX$presetId")
                     },
-                    onDeleteProvider = ::deleteProvider
+                    onDeleteProvider = ::deleteProvider,
+                    activeSegment = voiceSearchSegmentWire,
+                    onSelectSegment = { voiceSearchSegmentWire = it }
                 )
                 SettingsSection.APPEARANCE -> AppearanceSettingsPanel(
                     settings = settings,
@@ -418,6 +478,7 @@ internal fun SettingsScreen(
         }
     }
 
+    CompositionLocalProvider(LocalSettingsSearchAnchorState provides searchAnchorState) {
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -433,9 +494,12 @@ internal fun SettingsScreen(
                 derivedStateOf { activeScrollState.value > 0 }
             }
 
-            val backToOverview = !isWide && activeSection != null
-            BackHandler(enabled = backToOverview) {
-                activeSectionWire = null
+            val backToOverview = !isWide && activeSection != null && !searchOpen
+            BackHandler(enabled = searchOpen || backToOverview) {
+                when {
+                    searchOpen -> closeSearch()
+                    else -> activeSectionWire = null
+                }
             }
 
             if (isWide) {
@@ -443,7 +507,14 @@ internal fun SettingsScreen(
                     SettingsTopBar(
                         title = "设置",
                         onBack = onBack,
-                        backTestTag = "settings_back_button"
+                        backTestTag = "settings_back_button",
+                        trailing = {
+                            if (searchOpen) {
+                                SettingsSearchCloseButton(onClick = ::closeSearch)
+                            } else {
+                                SettingsSearchButton(onClick = ::openSearch)
+                            }
+                        }
                     )
                     Row(
                         modifier = Modifier
@@ -452,65 +523,102 @@ internal fun SettingsScreen(
                     ) {
                         SettingsMasterRail(
                             selected = effectiveWideSection,
-                            onSelect = { activeSectionWire = it.wireKey },
+                            onSelect = { section ->
+                                if (searchOpen) {
+                                    searchQuery = ""
+                                    searchOpen = false
+                                    searchAnchorState.clear()
+                                }
+                                activeSectionWire = section.wireKey
+                            },
                             modifier = Modifier
                                 .width(240.dp)
                                 .fillMaxHeight()
                                 .testTag("settings_master_pane")
                         )
                         VerticalDivider(color = colors.border, thickness = 1.dp)
-                        detailPane(effectiveWideSection, Modifier.weight(1f), 0.dp)
+                        if (searchOpen) {
+                            SettingsSearchView(
+                                query = searchQuery,
+                                onQueryChange = { searchQuery = it },
+                                hits = searchHits,
+                                topPadding = BiliScriptSpacing.group,
+                                onSelect = ::openSearchResult,
+                                onClose = ::closeSearch,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        } else {
+                            detailPane(effectiveWideSection, Modifier.weight(1f), 0.dp)
+                        }
                     }
                 }
             } else {
                 BiliSubpageScaffold(
-                    title = activeSection?.title ?: "设置",
-                    isScrolled = activePaneScrolled,
+                    title = if (searchOpen) "搜索设置" else activeSection?.title ?: "设置",
+                    isScrolled = if (searchOpen) false else activePaneScrolled,
                     onBack = {
-                        if (backToOverview) {
-                            activeSectionWire = null
-                        } else {
-                            onBack()
+                        when {
+                            searchOpen -> closeSearch()
+                            backToOverview -> activeSectionWire = null
+                            else -> onBack()
                         }
                     },
-                    backButtonTestTag = "settings_back_button"
+                    backButtonTestTag = "settings_back_button",
+                    trailing = if (searchOpen) null else {
+                        { SettingsSearchButton(onClick = ::openSearch) }
+                    }
                 ) { topOverlayPadding ->
-                    AnimatedContent(
-                        targetState = activeSection,
-                        transitionSpec = {
-                            val enterDuration = 200
-                            val exitDuration = 180
-                            if (targetState != null && initialState == null) {
-                                (slideInHorizontally(animationSpec = tween(enterDuration)) { fullWidth -> fullWidth / 6 } +
-                                    fadeIn(animationSpec = tween(enterDuration))) togetherWith
-                                    (slideOutHorizontally(animationSpec = tween(exitDuration)) { fullWidth -> -fullWidth / 12 } +
-                                        fadeOut(animationSpec = tween(150)))
-                            } else if (targetState == null && initialState != null) {
-                                (slideInHorizontally(animationSpec = tween(enterDuration)) { fullWidth -> -fullWidth / 6 } +
-                                    fadeIn(animationSpec = tween(enterDuration))) togetherWith
-                                    (slideOutHorizontally(animationSpec = tween(exitDuration)) { fullWidth -> fullWidth / 12 } +
-                                        fadeOut(animationSpec = tween(150)))
+                    if (searchOpen) {
+                        SettingsSearchView(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            hits = searchHits,
+                            topPadding = topOverlayPadding + BiliScriptSpacing.group,
+                            onSelect = ::openSearchResult,
+                            onClose = ::closeSearch,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        AnimatedContent(
+                            targetState = activeSection,
+                            transitionSpec = {
+                                val enterDuration = 200
+                                val exitDuration = 180
+                                if (targetState != null && initialState == null) {
+                                    (slideInHorizontally(animationSpec = tween(enterDuration)) { fullWidth -> fullWidth / 6 } +
+                                        fadeIn(animationSpec = tween(enterDuration))) togetherWith
+                                        (slideOutHorizontally(animationSpec = tween(exitDuration)) { fullWidth -> -fullWidth / 12 } +
+                                            fadeOut(animationSpec = tween(150)))
+                                } else if (targetState == null && initialState != null) {
+                                    (slideInHorizontally(animationSpec = tween(enterDuration)) { fullWidth -> -fullWidth / 6 } +
+                                        fadeIn(animationSpec = tween(enterDuration))) togetherWith
+                                        (slideOutHorizontally(animationSpec = tween(exitDuration)) { fullWidth -> fullWidth / 12 } +
+                                            fadeOut(animationSpec = tween(150)))
+                                } else {
+                                    fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(150))
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            label = "settings_compact_navigation"
+                        ) { targetSection ->
+                            if (targetSection == null) {
+                                SettingsRootView(
+                                    statuses = statuses,
+                                    scrollState = rootScrollState,
+                                    topOverlayPadding = topOverlayPadding,
+                                    onOpenSection = { section -> activeSectionWire = section.wireKey }
+                                )
                             } else {
-                                fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(150))
+                                detailPane(targetSection, Modifier.fillMaxSize(), topOverlayPadding)
                             }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        label = "settings_compact_navigation"
-                    ) { targetSection ->
-                        if (targetSection == null) {
-                            SettingsRootView(
-                                statuses = statuses,
-                                scrollState = rootScrollState,
-                                topOverlayPadding = topOverlayPadding,
-                                onOpenSection = { section -> activeSectionWire = section.wireKey }
-                            )
-                        } else {
-                            detailPane(targetSection, Modifier.fillMaxSize(), topOverlayPadding)
                         }
                     }
                 }
             }
         }
+    }
     }
 
     pendingImport?.let { candidate ->

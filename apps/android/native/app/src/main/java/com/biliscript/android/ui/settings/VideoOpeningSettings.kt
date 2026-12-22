@@ -106,7 +106,8 @@ internal fun VideoOpeningSettings(store: ReaderStore) {
             options = VideoOpenMode.entries.map { SettingsOption(it, it.label) },
             selected = opening.mode,
             onSelect = { store.setVideoOpening(opening.copy(mode = it)) },
-            testTag = "settings_video_open_mode"
+            testTag = "settings_video_open_mode",
+            searchKey = "overview.videoOpenMode"
         )
         if (opening.mode != VideoOpenMode.SHARE) return@SettingsGroupCard
         SettingsDivider()
@@ -117,7 +118,8 @@ internal fun VideoOpeningSettings(store: ReaderStore) {
             onSelect = {
                 if (it != opening.delivery) store.setVideoOpening(opening.copy(delivery = it, target = null))
             },
-            testTag = "settings_video_delivery"
+            testTag = "settings_video_delivery",
+            searchKey = "overview.videoDelivery"
         )
         SettingsDivider()
         val apps = rememberVideoTargets(opening.delivery)
@@ -134,7 +136,8 @@ internal fun VideoOpeningSettings(store: ReaderStore) {
                 if (choice == null) store.setVideoOpening(opening.copy(target = null))
                 else pending = apps.firstOrNull { it.component == choice }
             },
-            testTag = "settings_video_target"
+            testTag = "settings_video_target",
+            searchKey = "overview.videoTarget"
         )
         pending?.let { app ->
             val action = when (opening.delivery) {

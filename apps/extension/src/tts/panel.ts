@@ -22,9 +22,10 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
   group.append(heading, card);
   host.replaceChildren(group);
 
-  function row<T extends "input" | "select">(tag: T, id: string, label: string) {
+  function row<T extends "input" | "select">(tag: T, id: string, label: string, settingKey?: string) {
     const container = doc.createElement("div");
     container.className = "biliscript-set-row";
+    if (settingKey) container.dataset.settingKey = settingKey;
     if (tag === "input") container.classList.add("biliscript-set-row-stack");
     const caption = doc.createElement("label");
     caption.className = "biliscript-set-label";
@@ -51,14 +52,14 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
     rebuildCustomSelectOptions(select);
   }
 
-  const platform = row("select", "ttsPlatform", "朗读平台").field;
-  const preset = row("select", "ttsPreset", "平台预设");
-  const name = row("input", "ttsName", "名称");
-  const endpoint = row("input", "ttsEndpoint", "接口地址");
-  const model = row("input", "ttsModel", "模型");
-  const voice = row("select", "ttsVoice", "音色");
-  const custom = row("input", "ttsCustomVoice", "音色");
-  const key = row("input", "ttsApiKey", "API Key");
+  const platform = row("select", "ttsPlatform", "朗读平台", "tts.platform").field;
+  const preset = row("select", "ttsPreset", "平台预设", "tts.preset");
+  const name = row("input", "ttsName", "名称", "tts.name");
+  const endpoint = row("input", "ttsEndpoint", "接口地址", "tts.endpoint");
+  const model = row("input", "ttsModel", "模型", "tts.model");
+  const voice = row("select", "ttsVoice", "音色", "tts.voice");
+  const custom = row("input", "ttsCustomVoice", "音色", "tts.customVoice");
+  const key = row("input", "ttsApiKey", "API Key", "tts.apiKey");
   key.field.type = "password";
   key.field.spellcheck = false;
   const keyLink = doc.createElement("a");
@@ -70,7 +71,7 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
   keyRow.className = "biliscript-set-inline-input";
   keyRow.append(key.field, keyLink);
   key.container.append(keyRow);
-  const rate = row("select", "ttsRate", "语速").field;
+  const rate = row("select", "ttsRate", "语速", "tts.rate").field;
   const hint = doc.createElement("p");
   hint.className = "biliscript-set-hint";
   const buttons = doc.createElement("div");
@@ -81,8 +82,9 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
   status.setAttribute("role", "status");
   group.append(hint, buttons, status);
 
-  function button(id: string, text: string) {
+  function button(id: string, text: string, settingKey?: string) {
     const btn = doc.createElement("button");
+    if (settingKey) btn.dataset.settingKey = settingKey; else btn.dataset.searchIgnore = "true";
     btn.type = "button";
     btn.className = "biliscript-reading-mini-btn";
     btn.textContent = text;
@@ -92,7 +94,7 @@ export function mountTtsPanel(host: HTMLElement, openVolume: () => Promise<void>
   }
 
   const volume = button("ttsVolume", "音量");
-  const preview = button("ttsPreview", "试听");
+  const preview = button("ttsPreview", "试听", "tts.preview");
   const remove = button("ttsDelete", "删除");
   const save = button("ttsSave", "保存并使用");
   let current: TtsState;

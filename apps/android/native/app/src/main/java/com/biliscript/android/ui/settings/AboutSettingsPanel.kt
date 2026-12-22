@@ -179,6 +179,7 @@ internal fun AboutSettingsPanel(
                     modifier = Modifier
                         .heightIn(min = 32.dp)
                         .testTag("settings_about_version")
+                        .settingsSearchAnchor("about.copyVersion")
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -215,7 +216,9 @@ internal fun AboutSettingsPanel(
                     text = if (updateResult is ReleaseCheckResultModel.Failure) "重新检查" else "检查更新",
                     onClick = ::runUpdateCheck,
                     busy = checkingUpdate,
-                    modifier = Modifier.testTag("settings_about_check_update")
+                    modifier = Modifier
+                        .testTag("settings_about_check_update")
+                        .settingsSearchAnchor("about.checkUpdate")
                 )
             }
 
@@ -295,7 +298,8 @@ internal fun AboutSettingsPanel(
             SettingsCollapsibleCard(
                 title = "开源协议与致谢",
                 statusText = "MIT",
-                triggerTestTag = "settings_about_license_collapsible"
+                triggerTestTag = "settings_about_license_collapsible",
+                searchKey = "about.license"
             ) {
                 if (info.attributions.isNotEmpty()) {
                     Text(

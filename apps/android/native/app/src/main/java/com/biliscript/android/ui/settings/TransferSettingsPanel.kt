@@ -203,7 +203,13 @@ internal fun TransferSettingsPanel(
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )
-                BiliPrimaryButton("接收 API Key", receiver::start, Modifier.fillMaxWidth())
+                BiliPrimaryButton(
+                    "接收 API Key",
+                    receiver::start,
+                    Modifier
+                        .fillMaxWidth()
+                        .settingsSearchAnchor("transfer.receive")
+                )
             }
             is TransferStep.Busy -> BiliPrimaryButton(step.label, {}, Modifier.fillMaxWidth(), busy = true)
             is TransferStep.Code -> {

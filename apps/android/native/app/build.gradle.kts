@@ -93,6 +93,9 @@ android {
         }
     }
 
+    sourceSets.getByName("main").assets.directories.add(
+        layout.buildDirectory.dir("generated/settingsSearchAssets").get().asFile.path
+    )
     defaultConfig {
         applicationId = "com.biliscript.android"
         minSdk = 29
@@ -229,8 +232,14 @@ val checkTypography = tasks.register("checkTypography") {
     }
 }
 
+val syncSettingsSearchIndex = tasks.register<Sync>("syncSettingsSearchIndex") {
+    from(workspace.resolve("packages/core/src/settings/search-index.json"))
+    rename { "settings-search-index.json" }
+    into(layout.buildDirectory.dir("generated/settingsSearchAssets"))
+}
+
 tasks.named("preBuild") {
-    dependsOn(bundleAndroidAssets, checkTypography)
+    dependsOn(syncSettingsSearchIndex, bundleAndroidAssets, checkTypography)
 }
 
 dependencies {

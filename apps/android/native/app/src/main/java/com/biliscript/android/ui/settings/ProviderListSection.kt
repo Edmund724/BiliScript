@@ -66,7 +66,8 @@ internal fun ProviderListSection(
     onAddFromPreset: (presetId: String) -> Unit,
     onDeleteProvider: (ProviderItem) -> Unit,
     modifier: Modifier = Modifier,
-    emptyHint: String = "暂未配置平台，点击右上角添加。"
+    emptyHint: String = "暂未配置平台，点击右上角添加。",
+    addSearchKey: String? = null
 ) {
     val colors = BiliScriptTheme.colors
     var showAddDialog by remember { mutableStateOf(false) }
@@ -94,7 +95,9 @@ internal fun ProviderListSection(
                         modifier = Modifier.size(16.dp)
                     )
                 },
-                modifier = Modifier.testTag("provider_add_${family.wireValue}")
+                modifier = Modifier
+                    .testTag("provider_add_${family.wireValue}")
+                    .then(if (addSearchKey != null) Modifier.settingsSearchAnchor(addSearchKey) else Modifier)
             )
         }
     ) {

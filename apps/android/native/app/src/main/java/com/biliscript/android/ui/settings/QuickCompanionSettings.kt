@@ -64,7 +64,8 @@ internal fun QuickCompanionSettings() {
             checked = mode != BallMode.OFF,
             onCheckedChange = { select(if (it) BallMode.SHARE else BallMode.OFF) },
             modifier = row,
-            testTag = "quick_companion_toggle"
+            testTag = "quick_companion_toggle",
+            searchKey = "companion.ball"
         )
         if (mode != BallMode.OFF) {
             SettingsRowDivider()
@@ -74,7 +75,8 @@ internal fun QuickCompanionSettings() {
                 checked = mode == BallMode.AUTO,
                 onCheckedChange = { select(if (it) BallMode.AUTO else BallMode.SHARE) },
                 modifier = row,
-                testTag = "quick_companion_auto"
+                testTag = "quick_companion_auto",
+                searchKey = "companion.autoDetect"
             )
         }
         if (Build.VERSION.SDK_INT >= 33 && activity != null) {

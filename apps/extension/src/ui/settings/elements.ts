@@ -13,6 +13,7 @@ export interface SettingsCapabilities {
   readonly agentAvailable: boolean;
   readonly playerQuickAiAvailable: boolean;
   readonly watchLaterRemoveAvailable: boolean;
+  readonly ttsAvailable: boolean;
 }
 
 export function resolveSettingsCapabilities(): SettingsCapabilities {
@@ -30,7 +31,8 @@ export function resolveSettingsCapabilities(): SettingsCapabilities {
     ocrAvailable: supportsLocalTrackSite(site),
     agentAvailable: siteCaps.supportsAgentBridge,
     playerQuickAiAvailable: siteCaps.supportsPlayerQuickAiButton,
-    watchLaterRemoveAvailable: runtimeCaps.hasEmbeddedPlayer && siteCaps.supportsWatchLaterRemoveButton
+    watchLaterRemoveAvailable: runtimeCaps.hasEmbeddedPlayer && siteCaps.supportsWatchLaterRemoveButton,
+    ttsAvailable: runtimeCaps.supportsTts
   };
 }
 
@@ -57,6 +59,12 @@ export function collectElements(host: HTMLElement) {
   return {
     backBtn: byIdIn<HTMLButtonElement>(dom.readingSettingsBackBtn),
     settingsTitle: byIdIn<HTMLElement>(dom.settingsTitle),
+    settingsSearchBtn: byIdIn<HTMLButtonElement>(dom.settingsSearchBtn),
+    settingsSearchView: byIdIn<HTMLElement>(dom.settingsSearchView),
+    settingsSearchInput: byIdIn<HTMLInputElement>(dom.settingsSearchInput),
+    settingsSearchCancelBtn: byIdIn<HTMLButtonElement>(dom.settingsSearchCancelBtn),
+    settingsSearchResults: byIdIn<HTMLElement>(dom.settingsSearchResults),
+    settingsSearchEmpty: byIdIn<HTMLElement>(dom.settingsSearchEmpty),
     settingsRootView: byIdIn<HTMLElement>(dom.settingsRootView),
     subpageAiProviders: byIdIn<HTMLElement>(dom.subpageAiProviders),
     subpageVoiceSearchLive: byIdIn<HTMLElement>(dom.subpageVoiceSearchLive),
