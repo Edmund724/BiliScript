@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
+import { BAILIAN_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import {
-  TTS_PRESETS, buildTtsRequest, decodeTtsAudio, normalizeTtsSettings, resolveTtsUrl, splitTtsText,
-  type TtsKind, type TtsProvider
+  TTS_PRESETS, buildTtsRequest, decodeTtsAudio, normalizeTtsSettings, resolveTtsCredential, resolveTtsUrl,
+  splitTtsText, type TtsCredentialSource, type TtsKind, type TtsProvider
 } from "@biliscript/core/shared/tts";
 
 function provider(kind: TtsKind): TtsProvider {
@@ -70,5 +71,42 @@ describe("跨端语音合成协议", () => {
     const sentence = "测".repeat(216) + "。";
     const chunks = splitTtsText(sentence + "字".repeat(219) + "🎧", "gemini");
     expect(chunks).toEqual([sentence, "字".repeat(219), "🎧"]);
+  });
+});
+
+function source(overrides: Partial<TtsCredentialSource> = {}): TtsCredentialSource {
+  return { presetId: "gemini", baseUrl: "https://generativelanguage.googleapis.com", enabled: true, key: "linked", ...overrides };
+}
+
+describe("跨端朗读凭据来源策略", () => {
+  it("显式密钥优先于官方链接", () => {
+    expect(resolveTtsCredential(provider("gemini"), { ai: [source()] }, "direct")).toBe("direct");
+  });
+
+  it("Sambert 先复用百炼官方 ASR 预设密钥，再回落 AI Qwen 链路", () => {
+    const sambert = provider("sambert");
+    expect(resolveTtsCredential(sambert, {
+      ai: [source({ presetId: "qwen", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", key: "qwen" })],
+      asr: [source({ presetId: BAILIAN_ASR_PRESET_ID, baseUrl: "https://dashscope.aliyuncs.com", key: "bailian" })]
+    })).toBe("bailian");
+    expect(resolveTtsCredential(sambert, {
+      ai: [source({ presetId: "qwen", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", key: "qwen" })],
+      asr: [source({ presetId: BAILIAN_ASR_PRESET_ID, baseUrl: "https://dashscope.aliyuncs.com.proxy.test", key: "proxy" })]
+    })).toBe("qwen");
+  });
+
+  it("官方预设同源链接，自定义 presetId 命中官方域名也不链接", () => {
+    const gemini = provider("gemini");
+    expect(resolveTtsCredential(gemini, { ai: [source()] })).toBe("linked");
+    expect(resolveTtsCredential(gemini, { ai: [source({ presetId: "custom" })] })).toBe("");
+  });
+
+  it("官方来源改址、未启用或无匹配时不链接", () => {
+    const gemini = provider("gemini");
+    expect(resolveTtsCredential(gemini, { ai: [source({ baseUrl: "https://generativelanguage.googleapis.com.example.com" })] })).toBe("");
+    expect(resolveTtsCredential(gemini, { ai: [source({ baseUrl: "https://generativelanguage.googleapis.com:444" })] })).toBe("");
+    expect(resolveTtsCredential(gemini, { ai: [source({ enabled: false })] })).toBe("");
+    expect(resolveTtsCredential(gemini, { ai: [] })).toBe("");
+    expect(resolveTtsCredential(provider("mimo"), { ai: [source({ presetId: "mimo", baseUrl: "https://token-plan-cn.xiaomimimo.com/v1" })] })).toBe("");
   });
 });

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TTS_PRESETS, type TtsProvider } from "@biliscript/core/shared/tts";
+import { BAILIAN_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import { attachTtsPort, interruptCloudSpeech } from "../../apps/extension/src/tts/background.js";
 import { getTtsPlayback } from "../../apps/extension/src/tts/playback.js";
 import { TTS_PORT, TTS_SETTINGS, type TtsReply } from "../../apps/extension/src/tts/protocol.js";
@@ -23,7 +24,7 @@ function setup() {
 
 afterEach(() => {
   interruptCloudSpeech();
-  invalidate(["aiProviders", "aiProviderKeys"]);
+  invalidate(["aiProviders", "aiProviderKeys", "asrProviders", "asrProviderKeys"]);
   vi.unstubAllGlobals();
 });
 
@@ -71,6 +72,30 @@ describe("语音平台授权边界", () => {
     invalidate(["aiProviders", "aiProviderKeys"]);
     expect(await resolveTtsKey({ provider: gemini, apiKey: "" })).toBe("official");
     expect(await resolveTtsKey({ provider, apiKey: "" })).toBe("");
+  });
+
+  it("Sambert 复用百炼官方 ASR 密钥，忽略自定义预设、未启用与改址记录", async () => {
+    const host = setup();
+    const sambert = { ...TTS_PRESETS.find(p => p.kind === "sambert")!, id: "sambert" };
+    const base = {
+      type: "dashscope-paraformer", name: "百炼", baseUrl: "https://dashscope.aliyuncs.com",
+      enabled: true, model: "paraformer-v2", supportsTimestamps: true
+    };
+    host.syncMap.set("asrProviders", [
+      { ...base, id: "custom", presetId: "custom" },
+      { ...base, id: "off", presetId: BAILIAN_ASR_PRESET_ID, enabled: false },
+      { ...base, id: "proxy", presetId: BAILIAN_ASR_PRESET_ID, baseUrl: "https://dashscope.aliyuncs.com.proxy.test" },
+      { ...base, id: "valid", presetId: BAILIAN_ASR_PRESET_ID }
+    ]);
+    host.map.set("asrProviderKeys", { custom: "custom", off: "disabled", proxy: "proxy", valid: "bailian" });
+    host.syncMap.set("aiProviders", [{
+      id: "qwen", presetId: "qwen", name: "Qwen", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      enabled: true
+    }]);
+    host.map.set("aiProviderKeys", { qwen: "qwen-key" });
+    invalidate(["aiProviders", "aiProviderKeys", "asrProviders", "asrProviderKeys"]);
+    expect(await resolveTtsKey({ provider: sambert, apiKey: "" })).toBe("bailian");
+    expect(await resolveTtsKey({ provider: sambert, apiKey: "direct" })).toBe("direct");
   });
 
   it("删除平台清除本机凭据并恢复系统朗读", async () => {

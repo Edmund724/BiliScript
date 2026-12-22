@@ -1,6 +1,6 @@
 import { base64ToBytes } from "./bytes.js";
 import { isRecord } from "./record.js";
-import { BAILIAN_API_KEY_URL } from "../settings/presets.js";
+import { BAILIAN_API_KEY_URL, BAILIAN_ASR_PRESET_ID, PRESETS, effectivePresetBaseUrl } from "../settings/presets.js";
 
 export type TtsKind = "mimo" | "sambert" | "gemini" | "azure" | "openai";
 
@@ -24,6 +24,19 @@ export interface TtsPreset extends Omit<TtsProvider, "id"> {
   quota: string;
   voices: readonly string[];
   keyUrl: string;
+}
+
+export interface TtsCredentialSource {
+  presetId: string;
+  baseUrl: string;
+  protocol?: string | undefined;
+  enabled: boolean;
+  key: string;
+}
+
+export interface TtsCredentialSources {
+  ai: readonly TtsCredentialSource[];
+  asr?: readonly TtsCredentialSource[];
 }
 
 export const TTS_PRESETS: readonly TtsPreset[] = [
@@ -112,6 +125,46 @@ export function resolveTtsUrl(p: TtsProvider): string {
   const preset = TTS_PRESETS.find(x => x.kind === p.kind);
   if (!preset || value !== preset.baseUrl) throw new Error("官方朗读平台地址无效，请重新添加平台。");
   return preset.baseUrl;
+}
+
+function officialTtsEndpoint(baseUrl: string, host: string): boolean {
+  try {
+    const url = new URL(baseUrl);
+    return url.protocol === "https:" && !url.username && !url.password && !url.port && url.hostname === host;
+  } catch {
+    return false;
+  }
+}
+
+function ttsEndpointHost(provider: TtsProvider): string {
+  try {
+    return new URL(resolveTtsUrl(provider)).hostname;
+  } catch {
+    return "";
+  }
+}
+
+export function resolveTtsCredential(
+  provider: TtsProvider,
+  sources: TtsCredentialSources,
+  directKey = ""
+): string {
+  if (directKey) return directKey;
+  if (provider.kind === "azure" || provider.kind === "openai") return "";
+  if (provider.kind === "sambert") {
+    const asr = (sources.asr ?? []).find(item =>
+      item.enabled && item.presetId === BAILIAN_ASR_PRESET_ID &&
+      officialTtsEndpoint(item.baseUrl, "dashscope.aliyuncs.com"));
+    if (asr?.key) return asr.key;
+  }
+  const presetId = provider.kind === "sambert" ? "qwen" : provider.kind;
+  const host = provider.kind === "sambert" ? "dashscope.aliyuncs.com" : ttsEndpointHost(provider);
+  if (!host) return "";
+  const preset = PRESETS.find(item => item.id === presetId);
+  const match = sources.ai.find(item =>
+    item.enabled && item.presetId === presetId &&
+    officialTtsEndpoint(effectivePresetBaseUrl(item, preset), host));
+  return match?.key ?? "";
 }
 
 export function validateTtsProvider(p: TtsProvider): void {

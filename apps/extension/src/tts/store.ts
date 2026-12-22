@@ -1,8 +1,8 @@
 import { isRecord } from "@biliscript/core/shared/record";
 import {
-  normalizeTtsSettings, resolveTtsUrl, validateTtsProvider, type TtsProvider, type TtsSettings
+  normalizeTtsSettings, resolveTtsCredential, validateTtsProvider,
+  type TtsCredentialSources, type TtsProvider, type TtsSettings
 } from "@biliscript/core/shared/tts";
-import { BAILIAN_ASR_PRESET_ID, PRESETS, effectivePresetBaseUrl } from "@biliscript/core/settings/presets";
 import { hasHostPermission, revokeOriginPermission, toPermissionMatchPattern } from "../core/host-permissions.js";
 import { getProviderStore } from "../core/settings-snapshot.js";
 import { playbackId, readTtsSettings, TTS_ACTIVE, TTS_SETTINGS, ttsOrigins, type TtsDraft, type TtsState, type TtsUpdate } from "./protocol.js";
@@ -27,31 +27,23 @@ function savedKey(keys: TtsKeys, provider: TtsProvider): string {
   return record?.endpoint === endpoint(provider) ? record.key : "";
 }
 
-function official(baseUrl: string, host: string) {
-  try {
-    const url = new URL(baseUrl);
-    return url.protocol === "https:" && !url.username && !url.password && !url.port && url.hostname === host;
-  } catch {
-    return false;
-  }
-}
-
-async function linkedKey(provider: TtsProvider): Promise<string> {
-  if (provider.kind === "azure" || provider.kind === "openai") return "";
-  if (provider.kind === "sambert") {
-    const asr = await getProviderStore("asr");
-    const match = asr.providers.find(p => p.enabled && p.presetId === BAILIAN_ASR_PRESET_ID &&
-      official(p.baseUrl, "dashscope.aliyuncs.com"));
-    const key = match && asr.keys[match.id];
-    if (key) return key;
-  }
-  const presetId = provider.kind === "sambert" ? "qwen" : provider.kind;
-  const host = provider.kind === "sambert" ? "dashscope.aliyuncs.com" : new URL(resolveTtsUrl(provider)).hostname;
-  const ai = await getProviderStore("ai");
-  const preset = PRESETS.find(item => item.id === presetId);
-  const match = ai.providers.find(p => p.enabled && p.presetId === presetId &&
-    official(effectivePresetBaseUrl(p, preset), host));
-  return match ? ai.keys[match.id] ?? "" : "";
+async function credentialSources(provider: TtsProvider): Promise<TtsCredentialSources> {
+  const [ai, asr] = await Promise.all([
+    getProviderStore("ai"),
+    provider.kind === "sambert" ? getProviderStore("asr") : Promise.resolve(undefined)
+  ]);
+  return {
+    ai: ai.providers.map(item => ({
+      presetId: item.presetId, baseUrl: item.baseUrl, protocol: item.protocol,
+      enabled: item.enabled, key: ai.keys[item.id] ?? ""
+    })),
+    ...(asr ? {
+      asr: asr.providers.map(item => ({
+        presetId: item.presetId, baseUrl: item.baseUrl,
+        enabled: item.enabled, key: asr.keys[item.id] ?? ""
+      }))
+    } : {})
+  };
 }
 
 export async function resolveTtsKey(draft: TtsDraft, keys?: TtsKeys): Promise<string> {
@@ -62,7 +54,8 @@ export async function resolveTtsKey(draft: TtsDraft, keys?: TtsKeys): Promise<st
       throw new Error("语音平台缺少域名权限，请在语音合成设置中重新保存并授权。");
     }
   }
-  const key = apiKey.trim() || savedKey(keys ?? await readKeys(), provider) || await linkedKey(provider);
+  const direct = apiKey.trim() || savedKey(keys ?? await readKeys(), provider);
+  const key = resolveTtsCredential(provider, await credentialSources(provider), direct);
   if (!key && provider.kind !== "openai") {
     throw new Error("当前语音平台没有可用的 API Key，请在语音合成设置中填写后重试。");
   }
