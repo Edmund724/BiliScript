@@ -115,11 +115,15 @@ describe("从画面字幕按需核对语音", () => {
     expect(reviewPictureSubtitles(ocr, speech, 4, "proofread", "token")).toEqual(ocr);
   });
 
-  it("离屏页拒绝混入网址、派生内容或乱序时间的缓存请求", () => {
-    const job = { kind: "speech", mode: "gaps", lines: picture, duration: 4, cached: [left, gap, right] };
+  it("离屏页拒绝缺少网址、派生内容或乱序时间的语音请求", () => {
+    const job = {
+      kind: "speech", mode: "gaps", lines: picture, duration: 4,
+      urls: ["https://upos-sz-mirrorcos.bilivideo.com/a.m4s"]
+    };
     expect(isSpeechStart(job)).toBe(true);
+    expect(isSpeechStart({ kind: "speech", mode: "gaps", lines: picture, duration: 4, cached: [left, gap, right] })).toBe(false);
     expect(isSpeechStart({ ...job, urls: ["https://invalid.test/"] })).toBe(false);
     expect(isSpeechStart({ ...job, lines: [{ ...left, speechReview: { speech: "语音" } }] })).toBe(false);
-    expect(isSpeechStart({ ...job, cached: [right, left] })).toBe(false);
+    expect(isSpeechStart({ ...job, lines: [right, left] })).toBe(false);
   });
 });
