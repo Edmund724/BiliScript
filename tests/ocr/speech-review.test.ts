@@ -27,6 +27,63 @@ describe("从画面字幕按需核对语音", () => {
     expect(reviewPictureSubtitles(picture, [left, repeated, right], 4, "proofread", "token")).toEqual(picture);
   });
 
+  it("不足一秒且前后口播都只近似对齐时，跳过短词和整段重复的候选", () => {
+    const before = { ...left, content: "大家预备" };
+    const after = { ...right, content: "继续向下" };
+    const repeat = { ...gap, content: "小李来，小李来" };
+    expect(reviewPictureSubtitles(picture, [before, gap, after], 4, "gaps", "token")).toEqual(picture);
+    expect(reviewPictureSubtitles(picture, [before, repeat, after], 4, "gaps", "token")).toEqual(picture);
+    expect(reviewPictureSubtitles(picture, [before, repeat, right], 4, "gaps", "token")).toEqual([
+      left, { ...repeat, from: 2, to: 2.375, speechReview: { speech: repeat.content } }, right
+    ]);
+  });
+
+  it("两侧近似匹配时，较长的空白仍可补回短回应", () => {
+    const next = { ...right, from: 3.125 };
+    const reply = { from: 2.1, to: 2.7, content: "有问题" };
+    const speech = [{ ...left, content: "大家预备" }, reply, { ...next, content: "继续向下" }];
+    expect(reviewPictureSubtitles([left, next], speech, 4, "gaps", "token")).toEqual([
+      left, { ...reply, speechReview: { speech: reply.content } }, next
+    ]);
+  });
+
+  it("保留短句里的连续数字和数字前的停顿，舍去紧贴下一句的标点后残字", () => {
+    const next = { ...right, from: 3.5 };
+    const speech = [left, { from: 2, to: 2.4, content: "还有" }, { from: 2.9, to: 3.2, content: "300" },
+      { from: 3.2, to: 3.3, content: "，" }, { from: 3.35, to: 3.45, content: "那" }, next];
+    expect(reviewPictureSubtitles([left, next], speech, 4, "gaps", "token")).toEqual([
+      left, { from: 2, to: 3.2, content: "还有300", speechReview: { speech: "还有300" } }, next
+    ]);
+  });
+
+  it("短停顿两侧的对白分开显示，时间不重叠", () => {
+    const next = { ...right, from: 3.5 };
+    const answer = { from: 2.8, to: 3.4, content: "行啊" };
+    expect(reviewPictureSubtitles([left, next], [left, gap, answer, next], 4, "gaps", "token")).toEqual([
+      left, { ...gap, to: 2.56, speechReview: { speech: gap.content } },
+      { ...answer, speechReview: { speech: answer.content } }, next
+    ]);
+  });
+
+  it("长句开头的单字后有停顿时保留原意", () => {
+    const next = { ...right, from: 4.75, to: 6 };
+    const speech = [left, { from: 2, to: 2.14, content: "要" }, { from: 2.7, to: 4.5, content: "记住这个条件" }, next];
+    expect(reviewPictureSubtitles([left, next], speech, 6, "gaps", "token")).toEqual([
+      left, { from: 2, to: 4.5, content: "要记住这个条件", speechReview: { speech: "要记住这个条件" } }, next
+    ]);
+  });
+
+  it("去掉句首停顿词时不裁掉紧贴下一句的否定词", () => {
+    const next = { ...right, from: 3.25 };
+    const speech = [left, { from: 2, to: 2.1, content: "嗯" }, { from: 2.1, to: 2.2, content: "，" },
+      { from: 2.2, to: 2.4, content: "看" }, { from: 2.4, to: 2.6, content: "到" },
+      { from: 2.6, to: 2.8, content: "了" }, { from: 2.8, to: 3, content: "，" },
+      { from: 3, to: 3.2, content: "不" }, next];
+    expect(reviewPictureSubtitles([left, next], speech, 4, "gaps", "token")).toEqual([
+      left, { from: 2.2, to: 3.2, content: "看到了，不", speechReview: { speech: "看到了，不" } }, next
+    ]);
+  });
+
   it("外语口播没有匹配的中文锚点时不插入语音", () => {
     const speech = [{ ...left, content: "get ready" }, gap, { ...right, content: "go on" }];
     expect(reviewPictureSubtitles(picture, speech, 4, "proofread", "token")).toEqual(picture);

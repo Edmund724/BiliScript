@@ -132,17 +132,24 @@ function correction(line: Piece, match: Match, speech: readonly Piece[], counts:
   return join(speech.slice(match.first, match.last + 1));
 }
 
+function spoken(from: number, to: number, content: string): SubtitleBodyItem {
+  return { from, to, content, speechReview: { speech: content } };
+}
+
 function fillGap(from: number, to: number, left: Match | undefined, right: Match | undefined, speech: readonly Piece[]) {
   const short = to - from < 1.5;
-  const first = Math.max(left ? left.last + 1 : 0, lowerBound(speech, from - (left ? 0.5 : 0.12)));
-  const stop = Math.min(right?.first ?? speech.length, lowerBound(speech, to + (right ? 0.5 : 0)));
   const result: SubtitleBodyItem[] = [];
   const parts: Piece[] = [];
   function flush() {
     let last = parts.length - 1;
     while (last >= 0 && !parts[last]?.key) last--;
-    const first = parts[0] && parts[0].from < from && !parts[1]?.key && last > 2 ? 2 : 0;
-    if (last > first + 2 && (parts[last]?.to ?? 0) > to && !parts[last - 1]?.key) last -= 2;
+    const lead = parts[0], trailing = parts[last];
+    if (!lead || !trailing) return;
+    const separator = parts[1];
+    const filler = last > 3 && separator && trailing.to - separator.to <= 1.5 && /^[呃嗯]$/.test(lead.key);
+    const first = last > 2 && !separator?.key && (lead.from < from || filler) ? 2 : 0;
+    const overhang = trailing.to > to || (trailing.to > to - 0.2 && !hasSignificantChange(trailing.key, ""));
+    if (last > first + 2 && !parts[last - 1]?.key && overhang) last -= 2;
     const head = parts[first];
     const tail = parts[last];
     if (!head || !tail) return;
@@ -150,16 +157,17 @@ function fillGap(from: number, to: number, left: Match | undefined, right: Match
     const end = Math.min(to, tail.to);
     const content = join(parts.slice(first, last + 1));
     const key = normalize(content);
-    if (end <= start || !chinese(key)) return;
+    if (end <= start || !chinese(key.replace(/\d+/g, "0"))) return;
+    if (to - from < 1 && left?.edits && right?.edits && (key.length < 4 || /^(.{3,})\1$/u.test(key))) return;
     if (short && (!left || !right) && end - start < 0.14) return;
     if (short && (left?.key.endsWith(key) || right?.key.startsWith(key)) && end - start < 0.2) return;
-    result.push({ from: start, to: end, content, speechReview: { speech: content } });
+    result.push(spoken(start, end, content));
   }
-  for (let i = first; i < stop; i++) {
-    const token = speech[i];
-    if (!token) continue;
+  for (const token of speech) {
     const head = parts[0], tail = parts.at(-1);
-    if (head && tail && (token.from - tail.to > 0.9 || token.from - head.from >= 7 || /[。！？!?]/u.test(tail.content))) {
+    const pause = to - token.from > 1.5 || /\d/.test(token.key) ? 0.9 : 0.4;
+    if (head && tail && (token.from - tail.to > pause ||
+      token.from - head.from >= 7 || /[。！？!?]/u.test(tail.content))) {
       flush();
       parts.length = 0;
     }
@@ -194,16 +202,18 @@ export function reviewPictureSubtitles(
   const result: SubtitleBodyItem[] = [];
   function supplement(from: number, to: number, left: Match | undefined, right: Match | undefined) {
     if (to - from < MIN_REVIEW_GAP || (!left && !right)) return;
-    if (timing === "token") {
-      result.push(...fillGap(from, to, left, right, speech));
+    const timed = timing === "token";
+    const start = timed ? from - (left ? 0.5 : 0.12) : from;
+    const end = timed && right ? to + 0.5 : to;
+    const first = Math.max(lowerBound(speech, start), left ? left.last + 1 : 0);
+    const stop = Math.min(lowerBound(speech, end), right?.first ?? speech.length);
+    const gap = speech.slice(first, stop);
+    if (timed) {
+      result.push(...fillGap(from, to, left, right, gap));
       return;
     }
-    const first = Math.max(lowerBound(speech, from), left ? left.last + 1 : 0);
-    const stop = Math.min(lowerBound(speech, to), right?.first ?? speech.length);
-    for (const sentence of speech.slice(first, stop)) {
-      if (sentence.to > to || !chinese(sentence.key)) continue;
-      const { from, to: end, content } = sentence;
-      result.push({ from, to: end, content, speechReview: { speech: content } });
+    for (const sentence of gap) {
+      if (sentence.to <= to && chinese(sentence.key)) result.push(spoken(sentence.from, sentence.to, sentence.content));
     }
   }
   let end = 0;

@@ -69,9 +69,44 @@ node eval/fusion/review.mjs $report $extra eval/out/fusion/extra/verified.json
 |---|---:|---:|---:|---:|---:|
 | A、B | 46 | 16 | 24 | 28 | 0 |
 | a360、b360 | 46 | 14 | 23 | 27 | 0 |
-| 新增中文 | 68 | 13 | 24 | 29 | 7 |
+| 新增中文 | 68 | 13 | 24 | 31 | 5 |
 
-新增组中，6 个编辑距离超过留空的案例来自新闻对话，1 个来自游戏。遮掉一行时，相邻自然空缺里补回的其他口播也会计入编辑距离。按需窗口在新闻片段实际生成 7 条补句。分段转写没有复现全文校对在游戏片段提出的换字建议。两种模式仍需人工核对。以上样本参与规则调试，不作为独立测试集。
+新增组中，5 个编辑距离超过留空的案例都来自[新闻对话](https://www.bilibili.com/video/BV17E411D75i/)。按需窗口在未遮挡的新闻片段生成 7 条补句。分段转写没有复现全文校对在游戏片段提出的换字建议。两种模式仍需人工核对。
+
+### 新闻、访谈和多人对话
+
+`capture.mjs --dialogue` 复用上面 5 段中文样片，另从 `eval/out/fusion/dialogue/` 读取 `dialogueClips` 中的 24 段 MP4，参数末尾可列出样片名筛选。采集保存 16 kHz 单声道浮点 PCM、固定切片和 Silero VAD 切片结果。VAD 用项目内置模型、短片合并和仓库切片器。两路顺序执行，模型预热条件不同，不对比耗时。
+
+将采集首行输出目录赋给 `$capture`。标注文件格式同 `verified.json`。可另加 `gapTruth` 对象，键为从 0 起的被遮行下标，值为前一行结束到后一行开始之间的完整画面字幕。没有完整标注时只比较单行。`--windows` 逐行遮挡后调用扩展的 `reviewWindows`，按重算的区间截取 PCM，再分别做两次识别。同片同区间复用结果，未复用整片词元。此处验证窗口与推理效果，音频取自整片解码，未模拟逐段媒体请求。
+
+```powershell
+node eval/fusion/capture.mjs $env:BILISCRIPT_SENSEVOICE_DIR --dialogue
+$labels = 'eval/out/fusion/dialogue/annotated.json'
+node eval/fusion/capture.mjs $env:BILISCRIPT_SENSEVOICE_DIR --windows $labels $capture
+# 将上一条的输出目录赋给 $windows
+node eval/fusion/dialogue.mjs $labels $windows
+node eval/fusion/dialogue.mjs $labels $capture
+```
+
+分批采集时可在标注文件后传多个目录，按顺序取首个匹配文件。回放需本地 Git 包含基准提交 `b453744e`。脚本检查原片摘要、标注行数、VAD 帧数、遮挡窗口、原轨和时间轴。每次生成独立 `report-*.json`。`filled` 统计补出非空文字的案例，`exact` 统计归一化后完全相同的案例。`better` 和 `worse` 分别统计编辑距离小于和大于被遮行字数的案例，前者包含完全一致。`lost` 为同种输入下基准补对而本组未补对的案例数。`gapEdits` 只供复核整个缺口，不改变单行评分。
+
+下表取 18 段视频的 210 条可核实短句，每次遮挡 1 条。新增 13 段计分视频包括[运动员访谈](https://www.bilibili.com/video/BV1eN4y1Z7Ts/)、[圆桌](https://www.bilibili.com/video/BV1kx411673q/)和[后台对话](https://www.bilibili.com/video/BV1nF411a7US/)。其余 11 段只检查自然缺口、时间轴和原轨。样本参与调试，存在片段重叠，不估算线上误补率。
+
+| 按需窗口 | 有补文 | 完全一致 | 优于留空 | 差于留空 | 编辑次数 |
+|---|---:|---:|---:|---:|---:|
+| 基准固定切片 `localBase` | 183 | 83 | 165 | 9 | 419 |
+| 基准 VAD 切片 `localSliced` | 179 | 85 | 163 | 8 | 424 |
+| 扩展固定切片 `localCurrent` | 180 | 89 | 166 | 6 | 400 |
+| 补文至少一半时间有人声 `localGate` | 173 | 86 | 160 | 6 | 418 |
+| 去掉人声附近以外的词元 `localTrim` | 176 | 84 | 163 | 6 | 416 |
+| VAD 切片 `localVad` | 178 | 90 | 163 | 7 | 414 |
+| 留空后用 VAD 重试 `localSecond` | 183 | 90 | 167 | 8 | 399 |
+| 基准与扩展均留空才重试 `localSelective` | 182 | 90 | 167 | 7 | 397 |
+| 仅保留两路完全一致的补文 `localAgreement` | 151 | 84 | 139 | 4 | 512 |
+
+过滤和裁词使用整片 Silero 分数，按 32 毫秒帧、分数至少 0.5 判人声，裁词时向两边各扩 96 毫秒。重试取整个目标缺口的第二路结果，属于离线对照。直接用 VAD 切片会失去固定切片补对的 5 条。扩展保留一次固定切片。缺口最后 1.5 秒按 0.4 秒停顿分句，其余部分和数字前保留 0.9 秒阈值。连续数字按一组判断中文占比，正文保留原数值。缺口不足 1 秒、两侧均只能近似匹配时跳过少于四字或连续重复两次且每次至少三字的候选。历史整句缓存仍只使用完整落在缺口内的句子。
+
+整片词元回放下，基准 85 条完全一致、9 条差于留空，扩展为 90 条和 7 条。原 68 条里基准差于留空的 7 例中，5 例同时包含相邻 OCR 漏句。用整段画面字幕复核这 5 例，编辑距离均低于留空。另两例为新闻口播和画面措辞不同、[游戏](https://www.bilibili.com/video/BV164XRYtEAA/)重复口播且专名识别错误，扩展均留空。7 例被遮行的人声帧占比约为 66% 至 100%。
 
 ## 读数
 
