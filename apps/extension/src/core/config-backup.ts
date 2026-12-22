@@ -73,11 +73,8 @@ import {
   collectPermissionMatchPatterns,
   type HostPermissionResult
 } from "./host-permissions.js";
-import {
-  mergeSettingsWithDefaults,
-  normalizeSettingsPatch,
-  stripUnsupportedRuntimeSettingsPatch
-} from "./settings-store.js";
+import { mergeSettingsWithDefaults, normalizeSettingsPatch } from "@biliscript/core/settings/schema";
+import { stripUnsupportedRuntimeSettingsPatch } from "./settings-store.js";
 
 export {
   CONFIG_BACKUP_APP,

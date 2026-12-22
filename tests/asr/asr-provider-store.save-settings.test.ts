@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { normalizeSettingsPatch } from "@biliscript/core/settings/schema";
 
 let syncSetMock: ReturnType<typeof vi.fn>;
 
@@ -44,7 +45,7 @@ describe("saveSettings ASR 默认项部分保存", () => {
   });
 
   it("payload 里的 asrProviders 被白名单剔除（写回走 asr-providers-save）", async () => {
-    const { normalizeSettingsPatch, saveSettings } = await loadModule();
+    const { saveSettings } = await loadModule();
     const input = {
       asrProviders: [
         { id: "p1", name: "P1", type: "openai-transcriptions", baseUrl: "https://x", model: "m", apiKey: "secret" }

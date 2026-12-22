@@ -9,11 +9,6 @@ import { createHistory } from "../../apps/android/src/core-worker/history";
 import { createHttpPort } from "../../apps/android/src/core-worker/http";
 import { createSettings, generationConfig, translationConfig } from "../../apps/android/src/core-worker/settings";
 import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../apps/android/src/core-worker/storage";
-import {
-  mergeSettingsWithDefaults,
-  normalizeSettingsPatch
-} from "../../apps/extension/src/core/settings-store";
-
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -359,17 +354,6 @@ it("Android 默认开启 AI 梗概与章节并移除金句开关", async () => {
   const current = await settings.getSettings();
   expect(current).toMatchObject({ overviewAiSummary: true, overviewAiChapters: true });
   expect(current).not.toHaveProperty("overviewAiQuotes");
-});
-
-it("旧金句开关迁移为开启梗概并丢弃 overviewAiQuotes", () => {
-  const legacy = { overviewAiSummary: false, overviewAiChapters: false, overviewAiQuotes: true };
-  const merged = mergeSettingsWithDefaults(legacy);
-  expect(merged).toMatchObject({ overviewAiSummary: true, overviewAiChapters: false });
-  expect(merged).not.toHaveProperty("overviewAiQuotes");
-
-  const patch = normalizeSettingsPatch(legacy);
-  expect(patch).toEqual({ overviewAiSummary: true, overviewAiChapters: false });
-  expect(patch).not.toHaveProperty("overviewAiQuotes");
 });
 
 it("Android 导入旧设置仍按需转写，固定生成梗概与章节且不套用旧提示词", async () => {

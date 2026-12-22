@@ -5,7 +5,7 @@ import { LIVE_PROVIDERS_STORAGE } from "../live/live-provider-store.js";
 import { SEARCH_PROVIDERS_STORAGE } from "../search/search-provider-store.js";
 import type { OverviewSetupErrorClass } from "@biliscript/core/settings/overview-setup-error";
 import { getSettings } from "../core/runtime.js";
-import { normalizeSettingField } from "../core/settings-store.js";
+import { normalizeSettingField } from "@biliscript/core/settings/schema";
 import { isReaderViewOpen, state } from "@biliscript/reader/state/page-state";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import {

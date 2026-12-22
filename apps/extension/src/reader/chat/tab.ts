@@ -1,6 +1,6 @@
 import { state } from "@biliscript/reader/state/page-state";
 import { toPermissionMatchPattern } from "../../core/host-permissions.js";
-import { normalizeSettingField } from "../../core/settings-store.js";
+import { normalizeSettingField } from "@biliscript/core/settings/schema";
 import { AI_PROVIDER_MODELS_LOCAL_KEY } from "@biliscript/core/settings/defaults";
 import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "@biliscript/reader/shared/active-host";

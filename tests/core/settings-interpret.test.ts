@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { normalizeSettings } from "../../apps/extension/src/core/settings-store.js";
+import { normalizeSettings } from "@biliscript/core/settings/schema";
 
 describe("同声传译字幕设置归一化", () => {
   it("默认中文自动模式，仅接受 14 种目标语言与三种显示模式", () => {

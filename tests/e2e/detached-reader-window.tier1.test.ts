@@ -1344,7 +1344,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
     it("T1-F22-04: detachedWindowMode is registered in SETTINGS_NORMALIZER_KEYS and not duplicated in passthrough", async () => {
       await bootHarness();
       const { SETTINGS_NORMALIZER_KEYS, SETTINGS_PASSTHROUGH_KEYS } = await import(
-        "../../apps/extension/src/core/settings-store.js"
+        "@biliscript/core/settings/schema"
       );
       expect(SETTINGS_NORMALIZER_KEYS).toContain("detachedWindowMode");
       expect(SETTINGS_PASSTHROUGH_KEYS).not.toContain("detachedWindowMode");

@@ -8,13 +8,13 @@ beforeEach(() => {
 
 describe("normalizeSettings：联网搜索标量", () => {
   it("activeSearchProviderId trim；null/undefined 归一为空串", async () => {
-    const { normalizeSettings } = await import("../../apps/extension/src/core/settings-store.js");
+    const { normalizeSettings } = await import("@biliscript/core/settings/schema");
     expect(normalizeSettings({ activeSearchProviderId: " search_1 " }).activeSearchProviderId).toBe("search_1");
     expect(normalizeSettings({ activeSearchProviderId: null }).activeSearchProviderId).toBe("");
   });
 
   it("webSearchEnabled 默认开启（缺失/非 false 回落 true，显式 false 保留关闭）", async () => {
-    const { normalizeSettings } = await import("../../apps/extension/src/core/settings-store.js");
+    const { normalizeSettings } = await import("@biliscript/core/settings/schema");
     expect(normalizeSettings({ webSearchEnabled: true }).webSearchEnabled).toBe(true);
     expect(normalizeSettings({ webSearchEnabled: false }).webSearchEnabled).toBe(false);
     expect(normalizeSettings({}).webSearchEnabled).toBe(true);
@@ -22,7 +22,7 @@ describe("normalizeSettings：联网搜索标量", () => {
   });
 
   it("webSearchMaxToolCalls 夹取 1–20，四舍五入取整，非法回落 5", async () => {
-    const { normalizeSettings } = await import("../../apps/extension/src/core/settings-store.js");
+    const { normalizeSettings } = await import("@biliscript/core/settings/schema");
     expect(normalizeSettings({ webSearchMaxToolCalls: 3 }).webSearchMaxToolCalls).toBe(3);
     expect(normalizeSettings({ webSearchMaxToolCalls: 0 }).webSearchMaxToolCalls).toBe(1);
     expect(normalizeSettings({ webSearchMaxToolCalls: 99 }).webSearchMaxToolCalls).toBe(20);

@@ -20,7 +20,7 @@ import {
   createReaderContextPayload
 } from "@biliscript/core/settings/context-payload";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { normalizeSettings } from "../../apps/extension/src/core/settings-store.js";
+import { normalizeSettings } from "@biliscript/core/settings/schema";
 import {
   exportConfigBackup,
   parseAndValidateConfigBackup,

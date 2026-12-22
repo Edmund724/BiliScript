@@ -24,9 +24,9 @@ function audit(stepsKeys: readonly string[], passthroughKeys: readonly string[],
 }
 
 async function readKeyList(name: string): Promise<string[]> {
-  const store = (await import("../../apps/extension/src/core/settings-store.js")) as unknown as Record<string, unknown>;
-  const value = store[name];
-  expect(Array.isArray(value), `${name} 应从 settings-store 导出为数组`).toBe(true);
+  const schema = (await import("@biliscript/core/settings/schema")) as unknown as Record<string, unknown>;
+  const value = schema[name];
+  expect(Array.isArray(value), `${name} 应从 core settings schema 导出为数组`).toBe(true);
   return value as string[];
 }
 

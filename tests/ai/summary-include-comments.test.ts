@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { normalizeSettings } from "../../apps/extension/src/core/settings-store.js";
+import { normalizeSettings } from "@biliscript/core/settings/schema";
 import {
   CONFIG_BACKUP_APP,
   CONFIG_BACKUP_SCHEMA_VERSION,
