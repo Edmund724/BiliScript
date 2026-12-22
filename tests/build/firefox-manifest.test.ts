@@ -30,11 +30,11 @@ const chromiumManifest = JSON.parse(readFileSync("apps/extension/public/manifest
 function expectedOfficialHttpsOriginsFromPresets(): string[] {
   const urls: string[] = [];
   for (const preset of PRESETS) {
-    if (preset.id === "custom" || preset.id === "openai") continue;
+    if (preset.id === "custom") continue;
     urls.push(preset.baseUrl, ...Object.values(preset.protocolBaseUrls ?? {}));
   }
   for (const preset of ASR_PROVIDER_PRESETS) {
-    if (preset.id === "custom" || preset.id === "bcut-asr") continue;
+    if (preset.id === "custom") continue;
     urls.push(preset.baseUrl, ...(preset.extraPermissionOrigins ?? []));
   }
   const patterns = new Set<string>();
@@ -60,7 +60,7 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     });
 
     const expectedPresetOrigins = expectedOfficialHttpsOriginsFromPresets();
-    expect(expectedPresetOrigins).toHaveLength(19);
+    expect(expectedPresetOrigins).toHaveLength(22);
     for (const origin of expectedPresetOrigins) {
       expect(derived.host_permissions).toContain(origin);
     }
@@ -71,23 +71,19 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(derived.host_permissions).toContain("https://asr.cloud.tencent.com/*");
     expect(derived.host_permissions).toContain("https://*.oss-cn-beijing.aliyuncs.com/*");
     expect(derived.host_permissions).toContain("https://*.oss-cn-wulanchabu.aliyuncs.com/*");
-    expect(derived.host_permissions).toHaveLength(30);
-    expect(new Set(derived.host_permissions).size).toBe(30);
+    expect(derived.host_permissions).toContain("https://api.openai.com/*");
+    expect(derived.host_permissions).toContain("https://member.bilibili.com/*");
+    expect(derived.host_permissions).toContain("https://jssz-boss.biliapi.net/*");
+    expect(derived.host_permissions).toContain("https://www.modelscope.cn/*");
+    expect(derived.host_permissions).toContain("https://huggingface.co/*");
+    expect(derived.host_permissions).toHaveLength(39);
+    expect(new Set(derived.host_permissions).size).toBe(39);
     expect(new Set(derived.host_permissions)).toEqual(
       new Set([...chromiumManifest.host_permissions, LIVE_MATCH_PATTERN, ...expectedPresetOrigins])
     );
     expect(derived.host_permissions).toContain(LIVE_MATCH_PATTERN);
-    expect(derived.host_permissions).not.toContain("https://api.openai.com/*");
     expect(derived.host_permissions).not.toContain("https://discovery-api.intern-ai.org.cn/*");
     expect(derived.host_permissions).not.toContain("ws://127.0.0.1/*");
-    expect(
-      derived.host_permissions.some(
-        (pattern) =>
-          pattern.includes("www.modelscope.cn") ||
-          pattern.includes("huggingface.co") ||
-          pattern.includes("hf.co")
-      )
-    ).toBe(false);
     const offlinePreset = ASR_PROVIDER_PRESETS.find((preset) => preset.type === "builtin-offline");
     expect(offlinePreset?.baseUrl).toBe("");
     expect(offlinePreset?.extraPermissionOrigins).toBeUndefined();
@@ -241,13 +237,13 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     });
   });
 
-  it("Firefox 扩展页仅允许同源脚本和 WASM，保留本地服务连接与模型下载的可选权限", () => {
+  it("Firefox 扩展页仅允许同源脚本和 WASM，模型下载源随双端清单常驻声明", () => {
     const chromiumCsp = (chromiumManifest as { content_security_policy?: { extension_pages?: string; sandbox?: string } })
       .content_security_policy;
     expect(chromiumCsp?.extension_pages).toBe("script-src 'self' 'wasm-unsafe-eval'; object-src 'self'");
     expect(chromiumCsp?.sandbox).toContain("sandbox allow-scripts");
-    expect(chromiumManifest.host_permissions).not.toContain("https://www.modelscope.cn/*");
-    expect(chromiumManifest.host_permissions).not.toContain("https://huggingface.co/*");
+    expect(chromiumManifest.host_permissions).toContain("https://www.modelscope.cn/*");
+    expect(chromiumManifest.host_permissions).toContain("https://huggingface.co/*");
 
     const derived = deriveFirefoxManifest(chromiumManifest, {
       presets: PRESETS,
@@ -266,8 +262,8 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     ).toEqual({ value: "credentialless" });
     expect("cross_origin_opener_policy" in derived).toBe(false);
     expect("cross_origin_embedder_policy" in derived).toBe(false);
-    expect(derived.host_permissions).not.toContain("https://www.modelscope.cn/*");
-    expect(derived.host_permissions).not.toContain("https://huggingface.co/*");
+    expect(derived.host_permissions).toContain("https://www.modelscope.cn/*");
+    expect(derived.host_permissions).toContain("https://huggingface.co/*");
   });
 
   it("双端清单仅在 optional_permissions 中声明 downloads，optional_host_permissions 声明 <all_urls>，常驻权限均不混入", () => {

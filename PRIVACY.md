@@ -88,7 +88,7 @@ BiliScript 是一个自带 API Key（bring-your-own-key）的浏览器扩展。�
 
 使用云端语音识别生成视频字幕时，扩展会将音频分片发送给你选用的平台。部分平台不提供句级时间戳，扩展会在本机使用随包提供的 Silero VAD 检测语音片段，检测器加载失败时改用音量阈值切分。「本地 Whisper」预设连接你在本机部署的转写服务。若不希望自动发送视频音频，请在「转写策略」中选择「从不自动」。
 
-Chrome、Edge 和桌面端 Firefox 的内置 SenseVoice 在本机转写，不向语音识别平台上传音频。首次使用需手动下载约 230 MiB 的模型，按需授权魔搭或 Hugging Face 及其分发域名。扩展校验文件后保存在本机，可在设置中删除。使用 AI 总结、翻译等功能时，转写文字仍按所选功能和平台的设置处理。
+Chrome、Edge 和桌面端 Firefox 的内置 SenseVoice 在本机转写，不向语音识别平台上传音频。首次使用需手动下载约 230 MiB 的模型；魔搭或 Hugging Face 及其分发域名为随包声明的常驻主机权限，仅在你点击下载或切换源时访问。扩展校验文件后保存在本机，可在设置中删除。使用 AI 总结、翻译等功能时，转写文字仍按所选功能和平台的设置处理。
 
 ### B 站直播字幕
 
@@ -138,13 +138,11 @@ BiliScript 使用浏览器扩展存储，不使用任何云端服务：
 - `https://index-translate.bilibili.com/*`：仅在启用内置免 Key 字幕翻译（`Index-Translate`）时发送待译字幕文本与目标语言指令，无账号凭据或用户 API Key 上传；
 - `https://*.hdslb.com/*`：获取托管在 B 站 CDN 上的字幕文件（字幕正文的 JSON 数据）；
 - `*.bilivideo.com`、`*.bilivideo.cn`、`*.akamaized.net` 用于从 B 站分发节点获取语音转写的音轨和画面字幕识别的视频流。
-- `https://api.tavily.com/*`、`https://api.firecrawl.dev/*`：内置免 Key 搜索服务域名，由扩展随包声明，仅在联网搜索开启且需要视频外检索时发送模型生成的查询词并取回结果；关闭联网搜索开关后不再发往该域；
-- `https://api.deepseek.com/*`：官方 DeepSeek 接口域名，由扩展随包声明，仅在你配置了官方 DeepSeek Key 并触发总结、对话、拉取模型、原生联网或 DeepSeek 语音转写时实际通信；
-- `https://api-inference.modelscope.cn/*`、`https://api.siliconflow.cn/*`：使用魔搭或硅基流动时请求模型或调用所选服务；
-- `https://api.exa.ai/*`：按需可选权限，仅在你为 Exa 配置了自己的 API Key 并授权后使用；
-- 其余 AI / ASR 平台域名（`http://*/*`、`https://*/*`）：
-  - **Chromium**：为可选权限，仅在你保存对应平台、或点模型名右侧箭头拉取该平台模型列表时弹窗申请，删除平台时自动回收；
-  - **桌面端 Firefox**：因浏览器手势机制限制，内置官方 HTTPS 预设平台域名在构建期随包声明为常驻主机权限（仅在你选用并触发请求时实际通信）；自定义中转域名与本地地址（如 llama.cpp / 本地 Whisper）仍为可选权限，在保存、测试或拉取模型时通过扩展弹窗 `permission-grant.html` 按需申请。
+- `https://api.tavily.com/*`、`https://api.firecrawl.dev/*`、`https://api.exa.ai/*`：内置免 Key 搜索与 Exa 平台域名，随扩展声明为常驻主机权限。前两者仅在联网搜索开启且需要视频外检索时发送模型生成的查询词并取回结果，关闭联网搜索开关后不再发往该域；Exa 仅在你配置了自己的 API Key 并选用时通信；
+- `https://api.deepseek.com/*`、`https://api-inference.modelscope.cn/*`、`https://api.siliconflow.cn/*`、`https://token.sensenova.cn/*`、`https://developer.amd.com.cn/*`、`https://opencode.ai/*`、`https://api.openai.com/*`、`https://generativelanguage.googleapis.com/*`、`https://api.kimi.com/*`、`https://open.bigmodel.cn/*`、`https://dashscope.aliyuncs.com/*`、`https://api.stepfun.com/*`、`https://api.xiaomimimo.com/*`、`https://api.minimaxi.com/*`、`https://openrouter.ai/*`：官方 AI 平台接口域名，随扩展声明为常驻主机权限，仅在你选择并配置对应平台、触发总结、对话、拉取模型、原生联网或对应语音转写时实际通信；
+- `https://api.groq.com/*`、`https://asr.tencentcloudapi.com/*`、`https://asr.cloud.tencent.com/*`、`https://*.oss-cn-beijing.aliyuncs.com/*`、`https://*.oss-cn-wulanchabu.aliyuncs.com/*`、`https://member.bilibili.com/*`、`https://jssz-boss.biliapi.net/*`：官方语音转写平台及音频分发域名，随扩展声明为常驻主机权限，仅在你选择对应转写平台并触发转写、测试或模型拉取时通信；必剪请求不携带登录 Cookie 或 API Key；
+- `https://www.modelscope.cn/*`、`https://*.modelscope.cn/*`、`https://huggingface.co/*`、`https://*.hf.co/*`、`https://*.huggingface.co/*`：离线语音与画面字幕模型下载源，随扩展声明为常驻主机权限，仅在你点击下载或切换下载源时通信；
+- 其余自定义中转域名与本机地址（`http://*/*`、`https://*/*`、`ws://*/*`、`wss://*/*`）：保留为可选主机权限，仅在配置自定义端点、本地服务（如 llama.cpp / 本地 Whisper）、本机 Agent 桥接或本地字幕服务时按需申请；自定义域在保存、测试或拉取模型时通过扩展弹窗 `permission-grant.html` 授权，本机与自定义地址不常驻。
 
 BiliScript 不会利用上述权限监控你的一般浏览行为。
 

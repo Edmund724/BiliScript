@@ -16,7 +16,7 @@ describe("manifest：ASR 音频 CDN 的最窄 host 权限（工单 04）", () =>
     expect(manifest.permissions).toContain("declarativeNetRequest");
   });
 
-  it("站内域、内置免 Key 搜索域与默认推荐平台域保持既有最窄集合（直播间与本机 Agent 权限按需申请）", () => {
+  it("站内域、搜索、官方 AI / ASR 预设与离线模型下载源均声明为常驻权限（本机与自定义域按需申请）", () => {
     expect(manifest.host_permissions).toEqual([
       "https://www.bilibili.com/*",
       "https://www.youtube.com/*",
@@ -28,9 +28,34 @@ describe("manifest：ASR 音频 CDN 的最窄 host 权限（工单 04）", () =>
       "https://*.akamaized.net/*",
       "https://api.tavily.com/*",
       "https://api.firecrawl.dev/*",
+      "https://api.exa.ai/*",
       "https://api.deepseek.com/*",
       "https://api-inference.modelscope.cn/*",
-      "https://api.siliconflow.cn/*"
+      "https://api.siliconflow.cn/*",
+      "https://token.sensenova.cn/*",
+      "https://developer.amd.com.cn/*",
+      "https://opencode.ai/*",
+      "https://api.openai.com/*",
+      "https://generativelanguage.googleapis.com/*",
+      "https://api.kimi.com/*",
+      "https://open.bigmodel.cn/*",
+      "https://dashscope.aliyuncs.com/*",
+      "https://api.stepfun.com/*",
+      "https://api.xiaomimimo.com/*",
+      "https://api.minimaxi.com/*",
+      "https://openrouter.ai/*",
+      "https://api.groq.com/*",
+      "https://asr.tencentcloudapi.com/*",
+      "https://asr.cloud.tencent.com/*",
+      "https://*.oss-cn-beijing.aliyuncs.com/*",
+      "https://*.oss-cn-wulanchabu.aliyuncs.com/*",
+      "https://member.bilibili.com/*",
+      "https://jssz-boss.biliapi.net/*",
+      "https://www.modelscope.cn/*",
+      "https://*.modelscope.cn/*",
+      "https://huggingface.co/*",
+      "https://*.hf.co/*",
+      "https://*.huggingface.co/*"
     ]);
   });
 });
