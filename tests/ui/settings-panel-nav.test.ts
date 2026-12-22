@@ -40,6 +40,7 @@ async function mountPanel(overrides: Record<string, BusResponder> = {}): Promise
 const ROOT_SUBPAGE_CASES = [
   { entryId: "openAiProvidersBtn", subpageId: "biliscriptSettingsSubpageAiProviders", title: "AI 模型平台" },
   { entryId: "openVoiceSearchLiveBtn", subpageId: "biliscriptSettingsSubpageVoiceSearchLive", title: "语音、搜索与伴看" },
+  { entryId: "openTtsBtn", subpageId: "biliscriptSettingsSubpageTts", title: "语音合成" },
   { entryId: "openAppearanceBtn", subpageId: "biliscriptSettingsSubpageAppearance", title: "外观、朗读与播放器" },
   { entryId: "openAiPromptBtn", subpageId: "biliscriptSettingsSubpageAiPrompt", title: "概览、对话与快捷指令" },
   { entryId: "openSubtitleSettingsBtn", subpageId: "biliscriptSettingsSubpageSubtitle", title: "字幕翻译与导出" },
@@ -59,7 +60,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!.hidden).toBe(false);
   });
 
-  it("首次渲染默认停在设置总览，3 张卡片共 10 行全实名入口（8 子页 + 凭据迁移和新手引导），无「进阶/高级」黑盒词", async () => {
+  it("首次渲染默认停在设置总览，3 张卡片共 11 行全实名入口（9 子页 + 凭据迁移和新手引导），无「进阶/高级」黑盒词", async () => {
     const host = await mountPanel();
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;
     const rootView = host.querySelector<HTMLElement>("#biliscriptSettingsRootView")!;
@@ -74,15 +75,16 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
       "内容与阅读体验",
       "系统与外部协同"
     ]);
-    expect(rootView.querySelectorAll(".biliscript-entry-row")).toHaveLength(8);
+    expect(rootView.querySelectorAll(".biliscript-entry-row")).toHaveLength(9);
     const rootRows = Array.from(rootView.querySelectorAll<HTMLElement>(".biliscript-root-entry-row"));
-    expect(rootRows).toHaveLength(10);
+    expect(rootRows).toHaveLength(11);
     expect(rootRows.every((row) => row.querySelector(".biliscript-entry-icon svg") !== null)).toBe(true);
     expect(rootRows.every((row) => (row.querySelector(".biliscript-entry-subtitle")?.textContent?.trim().length ?? 0) > 0)).toBe(true);
     const allRootLabels = rootRows.map((row) => row.querySelector(".biliscript-set-label")?.textContent?.trim());
     expect(allRootLabels).toEqual([
       "AI 模型平台",
       "语音、搜索与伴看",
+      "语音合成",
       "外观、朗读与播放器",
       "概览、对话与快捷指令",
       "字幕翻译与导出",
@@ -106,7 +108,7 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     expect(host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAgent")?.hidden).toBe(true);
   });
 
-  it("点击全部 7 个总览入口逐一进入对应子页，返回总览后恢复滚动与来源入口焦点", async () => {
+  it("点击全部总览入口逐一进入对应子页，返回总览后恢复滚动与来源入口焦点", async () => {
     const host = await mountPanel();
     const panelEl = document.getElementById("biliscript-reading-settings-panel")!;
     const title = host.querySelector<HTMLElement>("#biliscriptSettingsTitle")!;

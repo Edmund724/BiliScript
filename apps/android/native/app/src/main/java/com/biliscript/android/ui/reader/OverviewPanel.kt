@@ -23,6 +23,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.biliscript.android.ReaderHost
+import com.biliscript.android.ui.chat.speechTextFromMarkdown
+import com.biliscript.android.ui.chat.rememberChatSpeech
 import com.biliscript.android.ui.settings.SettingsSection
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
@@ -77,6 +80,7 @@ internal fun OverviewPanel(
     onCancelTask: (String) -> Unit,
     onJumpToBilibili: (Double) -> Unit,
     modifier: Modifier = Modifier,
+    speechHost: ReaderHost? = null,
     sourceChapters: List<OverviewChapter> = emptyList(),
     waitingForChat: Boolean = false,
     activeSubtitleTask: ActiveTaskItem? = null,
@@ -108,6 +112,7 @@ internal fun OverviewPanel(
         )
     }
 
+    val speech = rememberChatSpeech(overview ?: sourceChapters, host = speechHost)
     val isChainingAsr = chainingAsrForOverview && activeSubtitleTask != null
     val isBusy = activeOverviewTask != null || isChainingAsr
     val loading = isBusy && overview == null
@@ -196,8 +201,22 @@ internal fun OverviewPanel(
                 return@summary
             }
 
+            val readAll: @Composable () -> Unit = {
+                if (!isBusy) SpeechButton(speech, "overview", "朗读概览全文") {
+                    speechTextFromMarkdown(buildList {
+                        add(overview.summary)
+                        overview.chapters.ifEmpty { sourceChapters }.forEach {
+                            add(it.title)
+                            add(it.summary)
+                        }
+                        addAll(overview.communitySupplement)
+                    }.joinToString("\n"))
+                }
+            }
             if (overview.summary.isNotBlank()) {
-                OverviewIntro(overview.summary, overview.hasConclusion, streaming = false)
+                OverviewIntro(overview.summary, overview.hasConclusion, streaming = false, action = readAll)
+            } else {
+                Box(Modifier.align(Alignment.End)) { readAll() }
             }
         }
 
@@ -240,6 +259,9 @@ internal fun OverviewPanel(
                                 color = colors.textPrimary,
                                 modifier = Modifier.weight(1f)
                             )
+                            if (!isBusy) SpeechButton(speech, "chapter_$index", "朗读本章") {
+                                speechTextFromMarkdown(chapter.title + "\n" + chapter.summary)
+                            }
                         }
                         if (chapter.summary.isNotBlank()) {
                             OverviewText(chapter.summary, "chapter_$index", style = chapterStyle)
@@ -318,7 +340,7 @@ private fun OverviewProgress(
     val style = MaterialTheme.typography.bodyLarge
     Column(Modifier.fillMaxWidth().testTag("reader_overview_progress")) {
         if (text.isNotBlank()) {
-            OverviewIntro(text, preview?.hasConclusion == true, streaming = true, onCancel = onCancel)
+            OverviewIntro(text, preview?.hasConclusion == true, streaming = true) { OverviewStop(false, onCancel) }
             return@Column
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

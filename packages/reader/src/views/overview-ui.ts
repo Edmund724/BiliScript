@@ -8,6 +8,7 @@ import { normalizeChapterSource, type ChapterSource } from "@biliscript/core/sha
 import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 import { state } from "../state/page-state.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
+import { speechButton } from "../ui/speech-button.js";
 import { chapterBodyHtml } from "./overview-article.js";
 import { READING_RESET_ICON, READING_SHARE_ICON } from "../ui/reading-icons.js";
 
@@ -220,6 +221,7 @@ function chapterHtml(item: AnalysisChapter, withHours: boolean, loading: boolean
         ${timeHtml(from, withHours)}
         <span class="biliscript-reading-ov-chapter-title">${escapeHtml(item.title)}</span>
       </button>
+      ${speechButton("chapter")}
       ${descHtml}
       ${quote ? quoteHtml(quote, withHours) : ""}
     </article>

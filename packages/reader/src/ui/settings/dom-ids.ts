@@ -14,6 +14,8 @@ export const SETTINGS_PANEL_DOM_IDS = {
   subpageAiPrompt: "biliscriptSettingsSubpageAiPrompt",
   subpageSubtitle: "biliscriptSettingsSubpageSubtitle",
   subpageNotes: "biliscriptSettingsSubpageNotes",
+  subpageTts: "biliscriptSettingsSubpageTts",
+  openTtsBtn: "openTtsBtn",
   subpageAppearance: "biliscriptSettingsSubpageAppearance",
   subpageSystemHub: "biliscriptSettingsSubpageSystemHub",
   subpageShortcuts: "biliscriptSettingsSubpageShortcuts",

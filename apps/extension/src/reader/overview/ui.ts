@@ -40,6 +40,8 @@ import { dispatchNoteExport } from "../../notes/export-actions.js";
 import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import { getNoteExportActionVisual, syncNoteExportIconButton } from "@biliscript/reader/ui/note-export-visual";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { speechButton } from "@biliscript/reader/ui/speech-button";
+import { toggleReadingSpeech } from "../speech.js";
 import { flashCopyFailure, flashCopySuccess } from "@biliscript/reader/ui/copy-feedback";
 import { collapseBanner } from "@biliscript/reader/ui/banner-motion";
 import { bindScrollTopRecede, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
@@ -85,7 +87,14 @@ export { onReadingOverviewKeyDown };
 
 export function buildOverviewExportButtonHtml(): string {
   const visual = getNoteExportActionVisual(state.settings?.noteExportTarget);
-  return `<button id="${ids.readingOverviewExportBtn}" type="button" class="biliscript-reading-icon-btn" data-overview-action="export-note" data-note-target="${visual.target}" title="${visual.label}" aria-label="${visual.label}" hidden>${visual.icon}</button>`;
+  return `${speechButton("overview", "biliscript-reading-icon-btn")}<button id="${ids.readingOverviewExportBtn}" type="button" class="biliscript-reading-icon-btn" data-overview-action="export-note" data-note-target="${visual.target}" title="${visual.label}" aria-label="${visual.label}" hidden>${visual.icon}</button>`;
+}
+
+const OVERVIEW_SPEECH_CONTENT = ".biliscript-reading-ov-summary:not(.is-empty), .biliscript-reading-ov-chapter-title, .biliscript-reading-ov-chapter-desc:not(.is-missing), .biliscript-reading-ov-community-item";
+
+function readOverview(button: HTMLButtonElement, area: HTMLElement): void {
+  const content = area.querySelectorAll<HTMLElement>(OVERVIEW_SPEECH_CONTENT);
+  toggleReadingSpeech(button, Array.from(content, block => block.innerText || block.textContent).join("\n"));
 }
 
 export function syncOverviewExportButton(options: { visible?: boolean; target?: unknown } = {}): void {
@@ -164,6 +173,8 @@ export function bindReadingOverviewEvents(): void {
     withReader("overview click", (reader) => reader.onReadingOverviewClick(event));
   });
   const exportBtn = activeById(ids.readingOverviewExportBtn, "button");
+  const speech = activeById(ids.readingOverviewSpeechBtn, "button");
+  speech?.addEventListener("click", () => readOverview(speech, readingOverviewBody));
   exportBtn?.addEventListener("click", (event) => {
     withReader("overview export click", (reader) => reader.onReadingOverviewClick(event));
   });
@@ -268,6 +279,8 @@ export function renderReadingOverview(snapshot: ReaderOverviewSnapshot): void {
   bindScrollTopRecede(body);
   syncScrollTopRecedeState(body);
   syncOverviewExportButton({ visible: Boolean(snapshot.analysis) });
+  const speech = activeById(ids.readingOverviewSpeechBtn, "button");
+  if (speech) speech.hidden = !body.querySelector(OVERVIEW_SPEECH_CONTENT);
   syncReadingOverviewActiveChapter(undefined, true);
 }
 
@@ -508,6 +521,9 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
   hadSelectionOnOverviewPointerDown = false;
   const currentActions = actions || registeredActions;
   const eventTarget = isElementNode(event.target) ? event.target : null;
+  const speech = eventTarget?.closest<HTMLButtonElement>('button[data-speech-action="chapter"]');
+  const chapter = speech?.closest<HTMLElement>(".biliscript-reading-ov-chapter");
+  if (speech && chapter) return readOverview(speech, chapter);
   const target = eventTarget?.closest<HTMLElement>("[data-overview-action]");
   if (target) {
     const action = target.dataset.overviewAction || "";

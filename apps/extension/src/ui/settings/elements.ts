@@ -70,6 +70,8 @@ export function collectElements(host: HTMLElement) {
     subpageAiPrompt: byIdIn<HTMLElement>(dom.subpageAiPrompt),
     subpageSubtitle: byIdIn<HTMLElement>(dom.subpageSubtitle),
     subpageNotes: byIdIn<HTMLElement>(dom.subpageNotes),
+    subpageTts: byIdIn<HTMLElement>(dom.subpageTts),
+    openTtsBtn: byIdIn<HTMLButtonElement>(dom.openTtsBtn),
     subpageAppearance: byIdIn<HTMLElement>(dom.subpageAppearance),
     subpageSystemHub: byIdIn<HTMLElement>(dom.subpageSystemHub),
     subpageShortcuts: byIdIn<HTMLElement>(dom.subpageShortcuts),

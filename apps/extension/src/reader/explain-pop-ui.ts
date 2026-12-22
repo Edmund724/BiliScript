@@ -22,6 +22,8 @@ import {
   SUBTITLE_SUBTEXT_CLASS
 } from "@biliscript/reader/views/subtitle-item-dom";
 import { addSubtitleItemHighlight } from "./subtitle/highlights-ui.js";
+import { speechButton } from "@biliscript/reader/ui/speech-button";
+import { stopReadingSpeech, toggleReadingSpeech } from "./speech.js";
 
 export type SelectionToolbarAction =
   | "highlight"
@@ -49,6 +51,7 @@ interface PendingPlacementTarget {
 export function buildExplainPopHtml(): string {
   return `
             <div id="${ids.readingExplainPop}" class="biliscript-reading-explain-pop" role="toolbar" aria-label="划词快捷操作" hidden>
+              ${speechButton("selection", "biliscript-selection-pill-btn")}
               <button type="button" class="biliscript-selection-pill-btn" data-selection-action="highlight">高亮存笔记</button>
               <button type="button" class="biliscript-selection-pill-btn biliscript-reading-explain-btn" data-selection-action="explain">AI 解释</button>
               <button type="button" class="biliscript-selection-pill-btn" data-selection-action="quote-card">生成金句卡</button>
@@ -257,7 +260,7 @@ export function bindReadingExplainEvents(): void {
   const popover = createSelectionPopover<PendingPlacementTarget>({
     pop: readingExplainPop,
     container: popContainer,
-    fallbackWidth: 356,
+    fallbackWidth: 388,
     scrollTargets: [subtitleList, overviewBody, requireActiveById(ids.readingTabBodyOverview)],
     resolveTarget(selection) {
       if (state.reader.readingSettingsExpanded || !selection?.rangeCount) return null;
@@ -280,6 +283,7 @@ export function bindReadingExplainEvents(): void {
       readingExplainPop.dataset.itemIndex = snapshot.itemIndex;
     },
     onHide() {
+      stopReadingSpeech(readingExplainPop);
       clearFeedbackTimer();
       delete readingExplainPop.dataset.itemIndex;
       delete readingExplainPop.dataset.source;
@@ -301,6 +305,14 @@ export function bindReadingExplainEvents(): void {
   };
 
   readingExplainPop.addEventListener("click", (event) => {
+    const speech = isElementNode(event.target)
+      ? event.target.closest<HTMLButtonElement>('button[data-speech-action="selection"]')
+      : null;
+    if (speech) {
+      const selected = popover.getTarget()?.snapshot.selection;
+      if (selected) toggleReadingSpeech(speech, selected);
+      return;
+    }
     const btn = isElementNode(event.target)
       ? event.target.closest<HTMLButtonElement>(
           "[data-selection-action], .biliscript-reading-explain-btn"

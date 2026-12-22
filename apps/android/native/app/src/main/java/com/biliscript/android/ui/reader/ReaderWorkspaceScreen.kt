@@ -399,6 +399,7 @@ internal fun ReaderWorkspaceScreen(
             val currentSnapshot = matchedSnapshot ?: return@ReaderWorkspaceContent
             val clip = currentSnapshot.clip
             SubtitlePanel(
+                speechHost = store.host,
                 exporter = remember(store, settings.includeDateInFilename, settings.includeTimestampInBody) {
                     SubtitleExporter(store.host, settings.includeDateInFilename, settings.includeTimestampInBody)
                 },
@@ -453,6 +454,7 @@ internal fun ReaderWorkspaceScreen(
                     attachmentLoader = rememberTextAttachmentLoader(store, settings.options.textAttachments),
                     overview = {
                         OverviewPanel(
+                            speechHost = store.host,
                             overview = uiState.effectiveOverview,
                             sourceChapters = matchedSnapshot?.clip?.chapters.orEmpty(),
                             waitingForChat = uiState.waitingForChat,

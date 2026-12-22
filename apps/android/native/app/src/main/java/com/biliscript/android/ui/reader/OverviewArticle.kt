@@ -71,7 +71,7 @@ internal fun OverviewIntro(
     text: String,
     hasConclusion: Boolean,
     streaming: Boolean,
-    onCancel: (() -> Unit)? = null
+    action: @Composable () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
     val tag = if (streaming) "stream" else "summary"
@@ -79,7 +79,7 @@ internal fun OverviewIntro(
     if (!hasConclusion) {
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
             OverviewText(text, tag, Modifier.weight(1f), streaming)
-            if (onCancel != null) OverviewStop(false, onCancel)
+            action()
         }
         return
     }
@@ -107,9 +107,7 @@ internal fun OverviewIntro(
             }
             OverviewText(text, tag, streaming = streaming)
         }
-        if (onCancel != null) {
-            Box(Modifier.align(Alignment.TopEnd)) { OverviewStop(false, onCancel) }
-        }
+        Box(Modifier.align(Alignment.TopEnd)) { action() }
     }
 }
 
