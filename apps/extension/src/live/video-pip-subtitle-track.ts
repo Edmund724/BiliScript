@@ -38,6 +38,7 @@ export interface VideoPipSubtitleSettingsSnapshot {
 export interface VideoPipClipSubtitleSnapshot {
   subtitleFetchState: string;
   selectedSubtitleId: string;
+  selectedSubtitleLan?: string;
   subtitleBody: readonly SubtitleBodyItem[];
   secondarySubtitleBody: readonly SubtitleBodyItem[];
 }
@@ -79,6 +80,7 @@ interface VideoPipSubtitleCueSource {
   translationSkipped?: boolean;
   primaryItems: readonly SubtitleBodyItem[];
   secondaryItems: readonly SubtitleBodyItem[];
+  sourceLan: string;
   targetLang: LiveInterpretTargetLang;
   displayMode: InterpretSubtitleDisplayMode;
   displayOrder: BilingualDisplayOrder;
@@ -159,7 +161,11 @@ function formatVideoPipCueText(
   if (source.sessionKind === "native-single" || source.translationSkipped === true) {
     return original;
   }
-  const lines = resolveInterpretSubtitleLines(original, source.targetLang, source.displayMode);
+  const lines = resolveInterpretSubtitleLines(
+    source.sourceLan,
+    source.targetLang,
+    source.displayMode
+  );
   if (lines.showOriginal && lines.showTranslation) {
     if (translation) {
       return source.displayOrder === "translation-first"
@@ -800,12 +806,16 @@ export function createVideoPipSubtitleCoordinator(
         ? (snapshot?.displayMode ?? settings?.liveInterpretDisplayMode)
         : settings?.liveInterpretDisplayMode
     );
+    const resolvedSourceLan = String(
+      snapshot?.sourceLan || clip.selectedSubtitleLan || ""
+    ).trim();
     return {
       overlayActive,
       sessionKind,
       translationSkipped: controllerActive && snapshot?.translationSkipped === true,
       primaryItems,
       secondaryItems,
+      sourceLan: resolvedSourceLan,
       targetLang: resolvedTargetLang,
       displayMode: resolvedDisplayMode,
       displayOrder: settings?.bilingualDisplayOrder ?? "original-first"

@@ -32,54 +32,81 @@ afterEach(() => {
 });
 
 describe("同声传译字幕分行", () => {
-  it("自动模式按原文主要文字类别与目标语言决定行数，拉丁目标始终双语", () => {
-    expect(resolveInterpretSubtitleLines("Hello world", "zh", "auto")).toEqual({
+  it("自动模式按会话源语言与目标语言决定行数，拉丁目标始终双语", () => {
+    expect(resolveInterpretSubtitleLines("en-US", "zh", "auto")).toEqual({
       showOriginal: true,
       showTranslation: true
     });
-    expect(resolveInterpretSubtitleLines("你好，世界", "zh", "auto")).toEqual({
+    expect(resolveInterpretSubtitleLines("zh-CN", "zh", "auto")).toEqual({
       showOriginal: false,
       showTranslation: true
     });
-    expect(resolveInterpretSubtitleLines("こんにちは", "en", "auto")).toEqual({
+    expect(resolveInterpretSubtitleLines("en", "en", "auto")).toEqual({
       showOriginal: true,
       showTranslation: true
     });
-    expect(resolveInterpretSubtitleLines("你好", "en", "auto")).toEqual({
+    expect(resolveInterpretSubtitleLines("zh", "en", "auto")).toEqual({
       showOriginal: true,
+      showTranslation: true
+    });
+    expect(resolveInterpretSubtitleLines("ja-JP", "en", "auto")).toEqual({
+      showOriginal: true,
+      showTranslation: true
+    });
+    expect(resolveInterpretSubtitleLines("ja", "zh", "auto")).toEqual({
+      showOriginal: true,
+      showTranslation: true
+    });
+    expect(resolveInterpretSubtitleLines("asr-ja", "zh", "auto")).toEqual({
+      showOriginal: true,
+      showTranslation: true
+    });
+    expect(resolveInterpretSubtitleLines("zh", "ja", "auto")).toEqual({
+      showOriginal: false,
       showTranslation: true
     });
 
     ([
-      ["こんにちは", "ja"],
-      ["안녕하세요", "ko"],
-      ["Привет", "ru"],
-      ["Γειά σου", "el"]
-    ] as const).forEach(([text, target]) => {
-      expect(resolveInterpretSubtitleLines(text, target, "auto")).toEqual({
+      ["ja", "ja"],
+      ["ko", "ko"],
+      ["ru", "ru"],
+      ["el", "el"]
+    ] as const).forEach(([sourceLan, target]) => {
+      expect(resolveInterpretSubtitleLines(sourceLan, target, "auto")).toEqual({
         showOriginal: false,
         showTranslation: true
       });
     });
 
-    expect(resolveInterpretSubtitleLines("Hello", "ru", "auto").showOriginal).toBe(true);
-    expect(resolveInterpretSubtitleLines("Привет", "el", "auto").showOriginal).toBe(true);
-    expect(resolveInterpretSubtitleLines("日本語字幕です", "ja", "auto")).toEqual({
-      showOriginal: false,
+    expect(resolveInterpretSubtitleLines("en", "ru", "auto").showOriginal).toBe(true);
+    expect(resolveInterpretSubtitleLines("ru", "el", "auto").showOriginal).toBe(true);
+  });
+
+  it("未知源语言稳定保留原文，不随单句文本波动", () => {
+    expect(resolveInterpretSubtitleLines("", "zh", "auto")).toEqual({
+      showOriginal: true,
+      showTranslation: true
+    });
+    expect(resolveInterpretSubtitleLines("asr-auto", "ja", "auto")).toEqual({
+      showOriginal: true,
+      showTranslation: true
+    });
+    expect(resolveInterpretSubtitleLines(undefined, "ko", "auto")).toEqual({
+      showOriginal: true,
       showTranslation: true
     });
   });
 
   it("仅译文始终一行，双语始终两行", () => {
     ([
-      ["你好", "zh"],
-      ["Hello", "en"]
-    ] as const).forEach(([text, target]) => {
-      expect(resolveInterpretSubtitleLines(text, target, "translation")).toEqual({
+      ["zh", "zh"],
+      ["en", "en"]
+    ] as const).forEach(([sourceLan, target]) => {
+      expect(resolveInterpretSubtitleLines(sourceLan, target, "translation")).toEqual({
         showOriginal: false,
         showTranslation: true
       });
-      expect(resolveInterpretSubtitleLines(text, target, "bilingual")).toEqual({
+      expect(resolveInterpretSubtitleLines(sourceLan, target, "bilingual")).toEqual({
         showOriginal: true,
         showTranslation: true
       });
@@ -221,6 +248,146 @@ describe("同声传译字幕浮层", () => {
     expect(notice?.textContent).toBe("实时翻译已关闭");
     overlay.dispose();
     expect(playerHost.querySelector(".biliscript-interpret-notice")).toBeNull();
+  });
+
+  it("自动模式按会话源语言稳定原文显隐，日语假名/汉字交替及前缀增长不翻转", () => {
+    const overlay = createInterpretSubtitleOverlay({
+      getPlayerHost: () => playerHost,
+      getSourceLan: () => "ja-JP",
+      getTargetLang: () => "zh",
+      getDisplayMode: () => "auto"
+    });
+    const original = () => overlay.getElement()!.querySelector<HTMLElement>(".biliscript-interpret-subtitle-original")!;
+    const translation = () => overlay.getElement()!.querySelector<HTMLElement>(".biliscript-interpret-subtitle-translation")!;
+
+    overlay.setSubtitleCue("cue-1");
+    overlay.setSubtitle("こんにちは", "你好");
+    expect(original().hidden).toBe(false);
+    expect(translation().hidden).toBe(false);
+
+    overlay.setSubtitleCue("cue-2");
+    overlay.setSubtitle("日本語の字幕", "日语字幕");
+    expect(original().hidden).toBe(false);
+    expect(overlay.getElement()!.hidden).toBe(false);
+
+    overlay.setSubtitleCue("cue-2");
+    overlay.setSubtitle("日本語の字幕です", "日语字幕已完成");
+    expect(original().hidden).toBe(false);
+    expect(original().textContent).toBe("日本語の字幕です");
+    overlay.dispose();
+
+    const unknownSourceOverlay = createInterpretSubtitleOverlay({
+      getPlayerHost: () => playerHost,
+      getSourceLan: () => "",
+      getTargetLang: () => "zh",
+      getDisplayMode: () => "auto"
+    });
+    unknownSourceOverlay.setSubtitleCue("cue-a");
+    unknownSourceOverlay.setSubtitle("こんにちは", "你好");
+    const unknownOriginal = unknownSourceOverlay
+      .getElement()!
+      .querySelector<HTMLElement>(".biliscript-interpret-subtitle-original")!;
+    expect(unknownOriginal.hidden).toBe(false);
+    unknownSourceOverlay.setSubtitleCue("cue-b");
+    unknownSourceOverlay.setSubtitle("日本語の字幕", "日语字幕");
+    expect(unknownOriginal.hidden).toBe(false);
+    unknownSourceOverlay.dispose();
+  });
+
+  it("淡入仅在 cue 边界重放，同 cue 文本更新与样式中枢同步不重启动画", () => {
+    let fontScale = 100;
+    const overlay = createInterpretSubtitleOverlay({
+      getPlayerHost: () => playerHost,
+      getSourceLan: () => "en-US",
+      getTargetLang: () => "zh",
+      getDisplayMode: () => "bilingual",
+      getFontScale: () => fontScale,
+      getFadeTransition: () => true
+    });
+    overlay.setSubtitleCue("cue-1");
+    overlay.setSubtitle("Hello", "你好");
+    const root = overlay.getElement()!;
+    const original = root.querySelector<HTMLElement>(".biliscript-interpret-subtitle-original")!;
+    const translation = root.querySelector<HTMLElement>(".biliscript-interpret-subtitle-translation")!;
+    expect(root.classList.contains("is-fading-in")).toBe(true);
+
+    let reflowReads = 0;
+    Object.defineProperty(root, "offsetWidth", {
+      configurable: true,
+      get() {
+        reflowReads += 1;
+        return 320;
+      }
+    });
+
+    overlay.setSubtitleCue("cue-1");
+    overlay.setSubtitle("Hello world", "你好，世界");
+    expect(original.textContent).toBe("Hello world");
+    expect(translation.textContent).toBe("你好，世界");
+    expect(reflowReads).toBe(0);
+
+    overlay.setSubtitleCue("cue-2");
+    overlay.setSubtitle("Hello world", "你好，世界");
+    expect(reflowReads).toBe(1);
+    expect(root.classList.contains("is-fading-in")).toBe(true);
+
+    fontScale = 120;
+    overlay.syncAppearance();
+    expect(reflowReads).toBe(1);
+    expect(
+      overlay.getContainerElement()!.style.getPropertyValue("--biliscript-interpret-font-scale")
+    ).toBe("1.2");
+
+    overlay.setSubtitleCue("cue-3");
+    overlay.setSubtitle("Next line", "下一句");
+    expect(reflowReads).toBe(2);
+    overlay.dispose();
+  });
+
+  it("隐藏中的新 cue 在后续译文到达变为可见时淡入一次", () => {
+    const overlay = createInterpretSubtitleOverlay({
+      getPlayerHost: () => playerHost,
+      getSourceLan: () => "ja",
+      getTargetLang: () => "zh",
+      getDisplayMode: () => "translation",
+      getFadeTransition: () => true
+    });
+    overlay.setSubtitleCue("cue-1");
+    overlay.setSubtitle("こんにちは", "");
+    const root = overlay.getElement()!;
+    expect(root.hidden).toBe(true);
+
+    let reflowReads = 0;
+    Object.defineProperty(root, "offsetWidth", {
+      configurable: true,
+      get() {
+        reflowReads += 1;
+        return 320;
+      }
+    });
+
+    overlay.setSubtitleCue("cue-1");
+    overlay.setSubtitle("こんにちは", "你好");
+    expect(root.hidden).toBe(false);
+    expect(reflowReads).toBe(1);
+
+    overlay.setSubtitleCue("cue-1");
+    overlay.setSubtitle("こんにちはです", "你好呀");
+    expect(reflowReads).toBe(1);
+    overlay.dispose();
+  });
+
+  it("displayMode 快捷切换与 syncAppearance 不消费或重放淡入", () => {
+    const overlay = createOverlay("bilingual");
+    overlay.setSubtitleCue("cue-1");
+    overlay.setSubtitle("原文", "译文");
+    const root = overlay.getElement()!;
+    const original = root.querySelector<HTMLElement>(".biliscript-interpret-subtitle-original")!;
+
+    overlay.syncAppearance();
+    expect(original.hidden).toBe(false);
+    expect(root.classList.contains("is-fading-in")).toBe(false);
+    overlay.dispose();
   });
 
   it("dispose 清理 DOM 节点与状态", () => {

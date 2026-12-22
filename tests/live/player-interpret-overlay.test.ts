@@ -884,4 +884,123 @@ describe("播放器双语字幕叠层升级验收", () => {
     emitStorageChange({ aiProviders: { oldValue: [], newValue: [{ id: "deepseek" }] } }, "sync");
     await vi.waitFor(() => expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(6));
   });
+
+  it("9) 淡入按 cue 边界重放，同 cue 译文到达与样式同步不重启动画", async () => {
+    const { state, clipState } = await import("@biliscript/reader/state/page-state");
+    const { acceptSubtitle, acceptSecondarySubtitle } = await import(
+      "../../apps/extension/src/subtitle/commit.js"
+    );
+    const { createInterpretSubtitleOverlay } = await import(
+      "../../apps/extension/src/live/player-interpret.js"
+    );
+    const { createInterpretSessionController } = await import(
+      "../../apps/extension/src/live/interpret-session-controller.js"
+    );
+
+    const { container, video } = buildBiliPlayerDom({ controlsHidden: true });
+    const enTrack = {
+      id: "cc-en",
+      lan: "en-US",
+      lanDoc: "English",
+      subtitleUrl: "https://sub.test/en.json",
+      source: "player" as const
+    };
+    const zhTrack = {
+      id: "cc-zh",
+      lan: "zh-CN",
+      lanDoc: "中文（简体）",
+      subtitleUrl: "https://sub.test/zh.json",
+      source: "player" as const
+    };
+
+    state.setSettings({
+      ...DEFAULT_SETTINGS,
+      liveInterpretDisplayMode: "bilingual",
+      liveInterpretFadeTransition: true,
+      secondarySubtitleLang: "zh-CN"
+    });
+    clipState.setBvid("BV1fadeCue");
+    clipState.setCid("5005");
+    clipState.setSubtitles([enTrack, zhTrack]);
+    await acceptSubtitle({
+      body: [
+        { from: 0, to: 2, content: "First" },
+        { from: 2.5, to: 5, content: "Second" }
+      ],
+      selectedSubtitleId: enTrack.id,
+      selectedSubtitleUrl: enTrack.subtitleUrl,
+      selectedSubtitleLang: enTrack.lanDoc,
+      skipHotComments: true
+    });
+
+    const overlay = createInterpretSubtitleOverlay({
+      getPlayerHost: () => container,
+      getSourceLan: () => "en-US",
+      getTargetLang: () => "zh",
+      getDisplayMode: () => "bilingual",
+      getFadeTransition: () => true
+    });
+
+    const controller = createInterpretSessionController({
+      video: { getElement: () => video },
+      overlay: {
+        setSubtitleCue: overlay.setSubtitleCue,
+        setSubtitle: overlay.setSubtitle,
+        clear: overlay.unmount,
+        clearForSeek: overlay.clearForSeek,
+        setSessionGeneration: overlay.setSessionGeneration
+      },
+      media: {
+        loadNativeSecondaryTrack: async (target) => {
+          await acceptSecondarySubtitle({
+            body: [
+              { from: 0.6, to: 2.1, content: "第一句" },
+              { from: 2.6, to: 5.1, content: "第二句" }
+            ],
+            subtitleId: target.id,
+            subtitleUrl: target.url
+          });
+        }
+      }
+    });
+
+    video.currentTime = 0.2;
+    expect(await controller.applyMode("native-bilingual")).toBe(true);
+    const root = overlay.getElement()!;
+    const originalEl = root.querySelector<HTMLElement>(".biliscript-interpret-subtitle-original")!;
+    const translationEl = root.querySelector<HTMLElement>(
+      ".biliscript-interpret-subtitle-translation"
+    )!;
+    expect(root.hidden).toBe(false);
+    expect(root.classList.contains("is-fading-in")).toBe(true);
+    expect(originalEl.textContent).toBe("First");
+    expect(translationEl.hidden).toBe(true);
+
+    let reflowReads = 0;
+    Object.defineProperty(root, "offsetWidth", {
+      configurable: true,
+      get() {
+        reflowReads += 1;
+        return 320;
+      }
+    });
+
+    video.currentTime = 1.0;
+    video.dispatchEvent(new Event("timeupdate"));
+    await vi.waitFor(() => expect(translationEl.hidden).toBe(false));
+    expect(translationEl.textContent).toBe("第一句");
+    expect(reflowReads).toBe(0);
+
+    overlay.syncAppearance();
+    expect(reflowReads).toBe(0);
+
+    video.currentTime = 2.8;
+    video.dispatchEvent(new Event("timeupdate"));
+    expect(originalEl.textContent).toBe("Second");
+    expect(translationEl.textContent).toBe("第二句");
+    expect(reflowReads).toBe(1);
+
+    await controller.applyMode("off");
+    overlay.dispose();
+  });
 });
