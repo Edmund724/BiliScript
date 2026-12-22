@@ -23,6 +23,7 @@ const BLOCK_TAGS = new Set([
 
 export interface ChatSpeechSpeakOptions {
   voiceName?: string;
+  rate?: number;
   lang?: string;
   volume?: number;
   onEvent?: (event: ChatSpeechEvent) => void;
@@ -234,6 +235,7 @@ function createChromeSpeechEngine(): ChatSpeechEngine {
           text,
           ...(options.voiceName !== undefined ? { voiceName: options.voiceName } : {}),
           ...(options.lang !== undefined ? { lang: options.lang } : {}),
+          ...(options.rate !== undefined ? { rate: options.rate } : {}),
           ...(options.volume !== undefined ? { volume: options.volume } : {})
         });
       } catch (error) {
@@ -448,6 +450,7 @@ export function createWebSpeechEngine(
         if (typeof options.volume === "number" && Number.isFinite(options.volume)) {
           utterance.volume = Math.max(0, Math.min(1, options.volume));
         }
+        if (options.rate !== undefined) utterance.rate = options.rate;
         return utterance;
       }, options.onEvent);
     },
@@ -468,6 +471,40 @@ export function createDefaultSpeechEngine(deps: DefaultSpeechEngineDeps = {}): C
   let primaryEngine: ChatSpeechEngine | null = deps.chromeEngine ?? null;
   let fallbackWebEngine: ChatSpeechEngine | null = null;
   let useWebFallback = false;
+  let webPort: chrome.runtime.Port | null = null;
+
+  function releaseWebPort(): void {
+    const port = webPort;
+    webPort = null;
+    port?.disconnect();
+  }
+
+  function speakWeb(text: string, options: ChatSpeechSpeakOptions): void | Promise<void> {
+    const web = activateWebFallback();
+    if (deps.createWebEngine || typeof chrome === "undefined" || !chrome.runtime?.connect) {
+      return web.speak(text, options);
+    }
+    releaseWebPort();
+    const port = chrome.runtime.connect({ name: CHAT_SPEECH_PORT_NAME });
+    webPort = port;
+    const interrupt = () => {
+      if (webPort !== port) return;
+      releaseWebPort();
+      web.stop();
+      options.onEvent?.({ type: "interrupted" });
+    };
+    port.onMessage.addListener(interrupt);
+    port.onDisconnect.addListener(() => {
+      consumeRuntimeLastError();
+      interrupt();
+    });
+    port.postMessage({ type: "web-speak", requestId: 1 } satisfies ChatSpeechRequest);
+    return web.speak(text, { ...options, onEvent(event) {
+      if (webPort !== port) return;
+      if (["end", "error", "interrupted", "cancelled"].includes(event.type)) releaseWebPort();
+      options.onEvent?.(event);
+    } });
+  }
 
   const canConnectPort = (): boolean => (
     Boolean(deps.chromeEngine)
@@ -506,13 +543,13 @@ export function createDefaultSpeechEngine(deps: DefaultSpeechEngineDeps = {}): C
     },
     speak(text: string, options: ChatSpeechSpeakOptions): void | Promise<void> {
       if (useWebFallback || !canConnectPort()) {
-        return activateWebFallback().speak(text, options);
+        return speakWeb(text, options);
       }
       return getPrimaryEngine().speak(text, {
         ...options,
         onEvent: (event) => {
           if (!useWebFallback && event.type === "error" && isUnsupportedError(String(event.errorMessage || ""))) {
-            void activateWebFallback().speak(text, options);
+            void speakWeb(text, options);
             return;
           }
           options.onEvent?.(event);
@@ -521,12 +558,14 @@ export function createDefaultSpeechEngine(deps: DefaultSpeechEngineDeps = {}): C
     },
     stop(): void {
       if (useWebFallback) {
+        releaseWebPort();
         fallbackWebEngine?.stop();
       } else {
         primaryEngine?.stop();
       }
     },
     dispose(): void {
+      releaseWebPort();
       const primary = primaryEngine;
       const fallback = fallbackWebEngine;
       primaryEngine = null;
@@ -542,6 +581,11 @@ export function createDefaultSpeechEngine(deps: DefaultSpeechEngineDeps = {}): C
 }
 
 let defaultSpeechEngine: ChatSpeechEngine | null = null;
+let currentReading: { button: HTMLButtonElement; stop(): void } | null = null;
+
+export function stopReadingSpeech(scope?: HTMLElement): void {
+  if (!scope || scope.contains(currentReading?.button ?? null)) currentReading?.stop();
+}
 
 const TIMESTAMP_TOKEN = "\\b\\d{1,3}[:：]\\d{2}(?:[:：]\\d{2})?\\b";
 const RANGE_CONNECTOR = "\\s*(?:[-–—~～至到]|\\.{2,3}|…)\\s*";
@@ -671,7 +715,7 @@ type SpeechButtonState = "idle" | "loading" | "speaking";
 
 function setButtonSpeaking(button: HTMLButtonElement, state: SpeechButtonState): void {
   const active = state !== "idle";
-  const label = active ? "停止朗读" : "朗读回答";
+  const label = active ? "停止朗读" : button.dataset.speechLabel || "朗读回答";
   button.setAttribute("aria-label", label);
   button.setAttribute("title", label);
   button.setAttribute("aria-pressed", String(active));
@@ -690,7 +734,7 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
   const getBrowserLanguage = deps.getBrowserLanguage || (() => navigator.language || "zh-CN");
   const onError = deps.onError || (() => {});
   let generation = 0;
-  let active: { generation: number; messageId: string | HTMLButtonElement; button: HTMLButtonElement } | null = null;
+  let active: { generation: number; messageId: string | HTMLButtonElement; button: HTMLButtonElement; controller: AbortController } | null = null;
 
   function isActive(token: number): boolean {
     return active?.generation === token;
@@ -701,6 +745,8 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
     const current = active;
     active = null;
     if (current) {
+      if (currentReading?.stop === stop) currentReading = null;
+      current.controller.abort();
       setButtonSpeaking(current.button, "idle");
       try {
         engine.stop();
@@ -716,6 +762,8 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
     active = null;
     generation += 1;
     if (current) {
+      if (currentReading?.stop === stop) currentReading = null;
+      current.controller.abort();
       setButtonSpeaking(current.button, "idle");
     }
   }
@@ -735,7 +783,7 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
     voice: ChatSpeechVoice,
     lang: string,
     fallbackVoice?: ChatSpeechVoice,
-    options: { maxChunkChars?: number; volume?: number } = {}
+    options: { rate?: number; volume?: number } = {}
   ): void {
     if (!isActive(token)) {
       return;
@@ -766,6 +814,7 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
         ...(voice.voiceName !== undefined ? { voiceName: voice.voiceName } : {}),
         lang: voice.lang || lang,
         ...(volume !== undefined ? { volume } : {}),
+        ...(options.rate !== undefined ? { rate: options.rate } : {}),
         onEvent: (event) => {
           if (!isActive(token)) {
             return;
@@ -804,12 +853,44 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
     stop();
     const cleanText = (typeof source === "string" ? stripSpeechTimestamps(source) : speechTextFromElement(source)).trim();
     if (!cleanText) {
+      onError("没有可朗读的文字，请选择其他内容。");
       return;
     }
+    if (button.ownerDocument.querySelector('.chat-input-card:is([data-dictating="preparing"], [data-dictating="recording"])')) {
+      onError("正在使用麦克风，请先结束语音输入再朗读。");
+      return;
+    }
+    if (!deps.engine) {
+      stopReadingSpeech();
+      currentReading = { button, stop };
+    }
     const token = generation;
-    active = { generation: token, messageId, button };
+    const controller = new (button.ownerDocument.defaultView?.AbortController ?? AbortController)();
+    active = { generation: token, messageId, button, controller };
+    button.ownerDocument.defaultView?.addEventListener("pagehide", stop, { signal: controller.signal });
     setButtonSpeaking(button, "loading");
     try {
+      const tts = deps.engine ? null : await import("../tts/playback.js");
+      const playback = tts ? await tts.getTtsPlayback() : null;
+      if (!isActive(token)) return;
+      if (tts && playback?.cloud) {
+        const volume = options.volume ?? deps.getVolume?.();
+        try {
+          await tts.speakCloud(cleanText, {
+            providerId: playback.providerId,
+            signal: controller.signal,
+            ...(volume !== undefined ? { volume } : {}),
+            onStart: () => {
+              if (isActive(token)) setButtonSpeaking(button, "speaking");
+            }
+          });
+          finish(token);
+        } catch (error) {
+          if (error instanceof Error && error.name === "AbortError") finish(token);
+          else fail(token, (error instanceof Error ? error.message : "语音合成失败。") + "可在语音合成设置中切回系统语音。");
+        }
+        return;
+      }
       const voices = await engine.getVoices();
       if (!isActive(token)) {
         return;
@@ -818,10 +899,11 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
       const detectedLanguage = detectLanguage(cleanText);
       const requestedLanguage = detectedLanguage || browserLanguage;
       const localVoices = voices.filter((item) => item.remote === false);
-      const voice = matchVoice(voices, requestedLanguage)
+      const voice = (playback?.voice ? voices.find(v => v.voiceName === playback.voice) : undefined)
+        || matchVoice(voices, requestedLanguage)
         || matchVoice(voices, browserLanguage);
       if (!voice) {
-        fail(token, "当前设备未找到可用朗读语音");
+        fail(token, "当前设备未找到可用朗读语音，请安装系统音色或在语音合成设置中选择云端平台。");
         return;
       }
       const fallbackVoice = voice.remote === true
@@ -832,7 +914,8 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
         finish(token);
         return;
       }
-      speakChunk(token, chunks, 0, voice, requestedLanguage, fallbackVoice, options);
+      speakChunk(token, chunks, 0, voice, requestedLanguage, fallbackVoice,
+        playback ? { ...options, rate: playback.rate } : options);
     } catch {
       fail(token);
     }

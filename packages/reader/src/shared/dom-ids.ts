@@ -21,6 +21,7 @@ export const ids = {
   readingTabBodyOverview: "biliscript-reading-tabbody-overview",
   readingTabBodyChat: "biliscript-reading-tabbody-chat",
   readingOverviewBody: "biliscript-reading-overview-body",
+  readingOverviewSpeechBtn: "biliscript-reading-overview-speech-btn",
   readingOverviewExportBtn: "biliscript-reading-overview-export-btn",
   readingOverviewNativeVideoBar: "biliscript-reading-overview-native-video-bar",
   readingOverviewNativeVideoToggle: "biliscript-reading-overview-native-video-toggle",

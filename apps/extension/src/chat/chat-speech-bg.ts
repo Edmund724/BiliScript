@@ -1,4 +1,5 @@
 import { consumeRuntimeLastError } from "../shared/messaging.js";
+import { claimSystemSpeech } from "./speech-focus.js";
 import {
   CHAT_SPEECH_PORT_NAME,
   TTS_UNSUPPORTED_ERROR,
@@ -71,6 +72,7 @@ function parseChatSpeechRequest(value: unknown): ChatSpeechRequest | null {
   if (type === "get-voices") {
     return { type: "get-voices", requestId };
   }
+  if (type === "web-speak") return { type, requestId };
   if (type === "speak") {
     const text = "text" in value ? value.text : undefined;
     if (typeof text !== "string") {
@@ -79,33 +81,38 @@ function parseChatSpeechRequest(value: unknown): ChatSpeechRequest | null {
     const voiceName = "voiceName" in value && typeof value.voiceName === "string" ? value.voiceName : undefined;
     const lang = "lang" in value && typeof value.lang === "string" ? value.lang : undefined;
     const volume = "volume" in value && typeof value.volume === "number" ? value.volume : undefined;
+    const rate = "rate" in value && typeof value.rate === "number" && Number.isFinite(value.rate) ? value.rate : undefined;
     return {
       type: "speak",
       requestId,
       text,
       ...(voiceName !== undefined ? { voiceName } : {}),
       ...(lang !== undefined ? { lang } : {}),
+      ...(rate !== undefined ? { rate } : {}),
       ...(volume !== undefined ? { volume } : {})
     };
   }
   return null;
 }
 
-function speak(port: chrome.runtime.Port, request: Extract<ChatSpeechRequest, { type: "speak" }>): void {
+function interrupt(): void {
+  if (!activePort || activeRequestId === null) return;
+  post(activePort, { type: "event", requestId: activeRequestId, event: { type: "interrupted" } });
+  activePort = null;
+  activeRequestId = null;
+  stopChromeTts();
+}
+
+function speak(port: chrome.runtime.Port, request: Extract<ChatSpeechRequest, { type: "speak" | "web-speak" }>): void {
   const tts = getAvailableChromeTts();
-  if (!tts) {
+  if (!tts && request.type === "speak") {
     post(port, { type: "error", requestId: request.requestId, message: TTS_UNSUPPORTED_ERROR });
     return;
   }
-  if (activePort !== null && activeRequestId !== null && (activePort !== port || activeRequestId !== request.requestId)) {
-    post(activePort, {
-      type: "event",
-      requestId: activeRequestId,
-      event: { type: "interrupted" }
-    });
-  }
+  claimSystemSpeech(interrupt);
   activePort = port;
   activeRequestId = request.requestId;
+  if (request.type === "web-speak" || !tts) return;
   try {
     const clampedVolume =
       typeof request.volume === "number" && Number.isFinite(request.volume)
@@ -114,6 +121,7 @@ function speak(port: chrome.runtime.Port, request: Extract<ChatSpeechRequest, { 
     const result = tts.speak(request.text, {
       ...(request.voiceName !== undefined ? { voiceName: request.voiceName } : {}),
       ...(request.lang !== undefined ? { lang: request.lang } : {}),
+      ...(request.rate !== undefined ? { rate: request.rate } : {}),
       ...(clampedVolume !== undefined ? { volume: clampedVolume } : {}),
       onEvent: (event) => {
         if (activePort !== port || activeRequestId !== request.requestId) {
@@ -150,8 +158,8 @@ export function attachChatSpeechPort(port: chrome.runtime.Port): boolean {
         if (activePort === port) {
           activePort = null;
           activeRequestId = null;
+          stopChromeTts();
         }
-        stopChromeTts();
         return;
       case "get-voices": {
         const tts = getAvailableChromeTts();
@@ -165,6 +173,7 @@ export function attachChatSpeechPort(port: chrome.runtime.Port): boolean {
           .catch((error: unknown) => post(port, { type: "error", requestId: request.requestId, message: errorMessage(error) }));
         return;
       }
+      case "web-speak":
       case "speak":
         speak(port, request);
         return;

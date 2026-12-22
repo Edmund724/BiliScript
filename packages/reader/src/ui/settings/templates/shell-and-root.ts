@@ -47,6 +47,14 @@ export function buildSettingsRootViewHtml(): string {
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
+          <button id="${ids.openTtsBtn}" type="button" class="biliscript-set-row biliscript-entry-row biliscript-root-entry-row">
+            ${rootIcon("speaker")}
+            <span class="biliscript-entry-copy">
+              <span class="biliscript-set-label">语音合成</span>
+              <span class="biliscript-entry-subtitle">朗读平台 · 音色与语速</span>
+            </span>
+            <span class="biliscript-entry-summary">${CHEVRON_RIGHT_SVG}</span>
+          </button>
         </div>
       </section>
 

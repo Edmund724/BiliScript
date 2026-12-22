@@ -7,6 +7,7 @@ import { closeReaderSettingsMode } from "./settings-mode.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./chat/lazy-tab.js";
 import { ensureReaderDomain } from "./lazy-reader.js";
 import { onSubtitlePanelOpen } from "../ocr/task.js";
+import { stopReadingSpeech } from "./speech.js";
 
 export interface ActivateScriptTabOptions {
   consumeIntent?: boolean;
@@ -59,6 +60,7 @@ async function runActivation(
     noteDraftReturnTab = null;
   }
   closeReaderSettingsMode();
+  if (tab !== getReaderActiveScriptTab()) stopReadingSpeech();
   setReaderActiveScriptTab(tab);
   if (persist) {
     saveReaderScriptTab(tab);

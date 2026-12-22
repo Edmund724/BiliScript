@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -122,7 +121,7 @@ internal fun ChatPanel(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val conversationKey = dictationTarget?.conversationId
-    val speech = rememberChatSpeech(conversationKey, speechEngineFactory)
+    val speech = rememberChatSpeech(conversationKey, speechEngineFactory, dictationTarget?.host)
     var selectingMessageId by remember(conversationKey) { mutableStateOf<String?>(null) }
     var selectingBodyBounds by remember(conversationKey) { mutableStateOf<Rect?>(null) }
     var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -196,13 +195,6 @@ internal fun ChatPanel(
     if (!busy && input.draft.hasPayload) CtrlShortcut(KeyEvent.KEYCODE_ENTER, "发送提问", ::send)
     BackHandler(enabled = selectingMessageId != null) { exitSelection() }
 
-    val speechError = speech.errorMessage
-    LaunchedEffect(speechError) {
-        if (!speechError.isNullOrBlank()) {
-            Toast.makeText(context, speechError, Toast.LENGTH_SHORT).show()
-            speech.clearError()
-        }
-    }
     val activeSpeechId = speech.activeMessageId
     LaunchedEffect(displayMessages, activeSpeechId) {
         if (activeSpeechId != null && displayMessages.none { it.id == activeSpeechId }) {

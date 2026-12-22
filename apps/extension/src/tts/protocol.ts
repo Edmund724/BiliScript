@@ -1,0 +1,80 @@
+import { isRecord } from "@biliscript/core/shared/record";
+import { normalizeTtsSettings, resolveTtsUrl, TTS_PRESETS, type TtsProvider, type TtsSettings } from "@biliscript/core/shared/tts";
+
+export const TTS_PORT = "biliscript-tts";
+export const TTS_SETTINGS = "ttsSettings";
+export const TTS_ACTIVE = "ttsActiveProvider";
+export const TTS_SAMPLE = "欢迎使用语音朗读。点击朗读按钮，可以收听选中的文字。";
+
+export type TtsDraft = { provider: TtsProvider; apiKey: string };
+export type TtsUpdate =
+  | { action: "save"; rate: number; voice: string; draft?: TtsDraft }
+  | { action: "delete"; id: string };
+export type TtsCommand =
+  | TtsUpdate
+  | { action: "read" }
+  | { action: "speak"; text: string; providerId: string }
+  | { action: "sample"; draft: TtsDraft; rate: number };
+
+export interface TtsState {
+  settings: TtsSettings;
+  saved: string[];
+}
+
+export type TtsReply =
+  | { type: "state"; state: TtsState }
+  | { type: "audio"; data: string; rate: number }
+  | { type: "end" | "cancel" }
+  | { type: "error"; error: string };
+
+function isDraft(value: unknown): value is TtsDraft {
+  if (!isRecord(value) || typeof value.apiKey !== "string") return false;
+  const p = value.provider;
+  return isRecord(p) && typeof p.id === "string" && /^[a-z0-9-]{1,80}$/i.test(p.id) &&
+    TTS_PRESETS.some(item => item.kind === p.kind) && typeof p.name === "string" &&
+    typeof p.baseUrl === "string" && typeof p.model === "string" && typeof p.voice === "string";
+}
+
+export function isTtsCommand(raw: unknown): raw is TtsCommand {
+  if (!isRecord(raw)) return false;
+  if (raw.action === "read") return true;
+  if (raw.action === "delete") return typeof raw.id === "string";
+  if (raw.action === "speak") return typeof raw.text === "string" && typeof raw.providerId === "string";
+  if (typeof raw.rate !== "number" || !(raw.rate >= 0.5 && raw.rate <= 2)) return false;
+  if (raw.action === "sample") return isDraft(raw.draft);
+  return raw.action === "save" && typeof raw.voice === "string" && (!("draft" in raw) || isDraft(raw.draft));
+}
+
+export function parseTtsReply(raw: unknown): TtsReply | undefined {
+  if (!isRecord(raw)) return;
+  if (raw.type === "state" && isRecord(raw.state) && Array.isArray(raw.state.saved)) {
+    const settings = normalizeTtsSettings(raw.state.settings);
+    const saved = raw.state.saved.filter((id): id is string => typeof id === "string");
+    return { type: "state", state: { settings, saved } };
+  }
+  if (raw.type === "audio" && typeof raw.data === "string" && typeof raw.rate === "number") {
+    return { type: "audio", data: raw.data, rate: raw.rate };
+  }
+  if (raw.type === "error" && typeof raw.error === "string") return { type: "error", error: raw.error };
+  if (raw.type === "end" || raw.type === "cancel") return { type: raw.type };
+  return;
+}
+
+export async function readTtsSettings(): Promise<TtsSettings> {
+  const [data, local] = await Promise.all([
+    globalThis.chrome?.storage?.sync?.get?.([TTS_SETTINGS]),
+    globalThis.chrome?.storage?.local?.get?.([TTS_ACTIVE])
+  ]);
+  const settings = normalizeTtsSettings(data?.[TTS_SETTINGS]);
+  settings.activeId = settings.providers.find(p => playbackId(p) === local?.[TTS_ACTIVE])?.id ?? "";
+  return settings;
+}
+
+export function playbackId(provider: TtsProvider): string {
+  return JSON.stringify([provider.id, provider.kind, provider.baseUrl, provider.model, provider.voice]);
+}
+
+export function ttsOrigins(provider: TtsProvider): string[] {
+  const { origin } = new URL(resolveTtsUrl(provider));
+  return provider.kind === "sambert" ? [origin, origin.replace(/^wss:/, "https:")] : [origin];
+}

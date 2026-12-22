@@ -598,7 +598,7 @@ describe("主题：只剩明暗一轴", () => {
     expect(chatSubgroup.querySelector<HTMLInputElement>("#chatLineHeight")?.value).toBe("180");
     expect(chatSubgroup.querySelector<HTMLInputElement>("#chatParagraphSpacing")?.value).toBe("16");
     expect(chatSubgroup.querySelector<HTMLInputElement>("#speechVoiceVolume")?.value).toBe("70");
-    expect(chatSubgroup.querySelector('label[for="speechVoiceVolume"]')?.textContent).toBe("对话朗读音量");
+    expect(chatSubgroup.querySelector('label[for="speechVoiceVolume"]')?.textContent).toBe("朗读音量");
 
     expect(fontSlider).toBeTruthy();
     expect(fontSlider.value).toBe("110");

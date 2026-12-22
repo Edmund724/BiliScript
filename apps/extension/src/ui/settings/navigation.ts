@@ -76,6 +76,7 @@ function resolveViewTitle(view: SettingsViewId, caps: SettingsCapabilities = res
     case "ai-prompt": return "概览、对话与快捷指令";
     case "subtitle": return "字幕翻译与导出";
     case "notes": return "视频笔记";
+    case "tts": return "语音合成";
     case "appearance": return "外观、朗读与播放器";
     case "system": return resolveSystemHubTitle(caps);
     case "shortcuts": return "快捷键";
@@ -157,6 +158,7 @@ function getViewElement(elements: SettingsElements, view: SettingsViewId): HTMLE
     case "ai-prompt": return elements.subpageAiPrompt;
     case "subtitle": return elements.subpageSubtitle;
     case "notes": return elements.subpageNotes;
+    case "tts": return elements.subpageTts;
     case "appearance": return elements.subpageAppearance;
     case "system": return elements.subpageSystemHub;
     case "shortcuts": return elements.subpageShortcuts;
@@ -183,6 +185,7 @@ function getDefaultReturnButton(
       case "ai-prompt": return elements.openAiPromptBtn;
       case "subtitle": return elements.openSubtitleSettingsBtn;
       case "notes": return elements.openNotesSettingsBtn;
+      case "tts": return elements.openTtsBtn;
       case "appearance": return elements.openAppearanceBtn;
       case "system":
       case "shortcuts":
@@ -264,6 +267,7 @@ function buildCanonicalParentStack(elements: SettingsElements, targetView: Setti
     case "ai-prompt":
     case "subtitle":
     case "notes":
+    case "tts":
     case "appearance":
     case "system":
     case "about":
@@ -460,6 +464,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       "ai-prompt",
       "subtitle",
       "notes",
+      "tts",
       "appearance",
       "system",
       "shortcuts",
@@ -662,6 +667,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       [elements.openAiPromptBtn, "ai-prompt"],
       [elements.openSubtitleSettingsBtn, "subtitle"],
       [elements.openNotesSettingsBtn, "notes"],
+      [elements.openTtsBtn, "tts"],
       [elements.openAppearanceBtn, "appearance"],
       [elements.openSystemHubBtn, "system"],
       [elements.openShortcutsBtn, "shortcuts"],

@@ -401,6 +401,7 @@ declare namespace chrome {
     interface SpeakOptions {
       voiceName?: string;
       lang?: string;
+      rate?: number;
       volume?: number;
       onEvent?: (event: TtsEvent) => void;
     }

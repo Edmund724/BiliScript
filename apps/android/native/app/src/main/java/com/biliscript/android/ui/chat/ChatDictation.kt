@@ -146,6 +146,7 @@ internal class ChatDictation(
 
     fun press(onStarted: () -> Unit): DictationState.Recording? {
         val ready = state as? DictationState.Ready ?: return null
+        ChatSpeech.stopActive()
         val recording = DictationState.Recording(ready.platform)
         state = recording
         job = scope.launch {

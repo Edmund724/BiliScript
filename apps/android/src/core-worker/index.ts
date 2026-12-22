@@ -1,4 +1,5 @@
 import "./wintercg";
+import { prepareSpeech, speechSettings, synthesizeSpeech } from "./tts";
 import { buildAnkiExport, parseNativeWidgetBlock, type NativeWidgetKind } from "@biliscript/core/ai/native-widget-schema";
 import { renderSubtitleBatch, subtitleFileName } from "@biliscript/core/subtitle/export";
 import { decodeUtf8TextAttachment, TextAttachmentRejectError } from "@biliscript/core/shared/text-attachment-reader";
@@ -55,6 +56,15 @@ const biliscriptCore = {
   },
   abortGeneration,
   loadCommunity,
+  speechSettings(edit: Parameters<typeof speechSettings>[1]) {
+    return speechSettings(this.storage, edit);
+  },
+  prepareSpeech(text: string) {
+    return prepareSpeech(this.storage, text);
+  },
+  synthesizeSpeech(id: string, text: string) {
+    return synthesizeSpeech(this.storage, this.http, id, text);
+  },
   prepareDictation() {
     return prepareDictation(this.storage);
   },

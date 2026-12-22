@@ -61,6 +61,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.biliscript.android.ReaderHost
+import com.biliscript.android.ui.chat.rememberChatSpeech
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -256,6 +258,7 @@ internal fun SubtitlePanel(
     onOpenAuthLogin: () -> Unit,
     onRequestFullSheet: () -> Unit,
     modifier: Modifier = Modifier,
+    speechHost: ReaderHost? = null,
     secondaryLang: String? = null,
     videoOpening: VideoOpening = VideoOpening(),
     showTranslatedSubtitles: Boolean = false,
@@ -307,6 +310,7 @@ internal fun SubtitlePanel(
         clip.clipKey, clip.selectedSubtitleId, showingTranslation,
         stateSaver = Saver<Set<Int>, IntArray>(save = { it.toIntArray() }, restore = { it.toSet() })
     ) { mutableStateOf(emptySet()) }
+    val speech = rememberChatSpeech(listOf(clip.clipKey, clip.selectedSubtitleId, showingTranslation, selectedIndices), host = speechHost)
     var selectionAnchor by rememberSaveable(clip.clipKey, clip.selectedSubtitleId, showingTranslation) { mutableStateOf<Int?>(null) }
     var multiSelectMode by rememberSaveable(clip.clipKey, clip.selectedSubtitleId, showingTranslation) { mutableStateOf(false) }
     var actionNotice by remember(clip.clipKey) { mutableStateOf<String?>(null) }
@@ -1008,6 +1012,11 @@ internal fun SubtitlePanel(
                 }
                 SubtitleSelectionCapsule(
                     selectedCount = sortedSelection.size,
+                    read = {
+                        SpeechButton(speech, "subtitles", if (showingTranslation) "朗读选中译文" else "朗读选中字幕") {
+                            sortedSelection.mapNotNull { currentCues.getOrNull(it)?.content }.joinToString("\n")
+                        }
+                    },
                     multiSelectMode = multiSelectMode,
                     allHighlighted = allSelectedHighlighted,
                     onToggleHighlight = {
@@ -1229,6 +1238,7 @@ private fun highlightQueryMatches(
 @Composable
 private fun SubtitleSelectionCapsule(
     selectedCount: Int,
+    read: @Composable () -> Unit,
     multiSelectMode: Boolean,
     allHighlighted: Boolean,
     onToggleHighlight: () -> Unit,
@@ -1269,6 +1279,7 @@ private fun SubtitleSelectionCapsule(
                     modifier = Modifier.testTag("subtitle_selection_count")
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    read()
                     Row(
                         modifier = Modifier
                             .heightIn(min = BiliScriptTouchMin)

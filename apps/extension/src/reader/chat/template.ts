@@ -9,6 +9,7 @@ import { buildChatBatchBarHtml } from "@biliscript/reader/views/chat-batch-ui";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { speechButton } from "@biliscript/reader/ui/speech-button";
 import type { SiteId } from "@biliscript/reader/shared/site";
 
 export function buildChatTabBodyHtml(_site?: SiteId): string {
@@ -51,7 +52,8 @@ export function buildChatTabBodyHtml(_site?: SiteId): string {
         </section>
         ${buildChatBatchBarHtml()}
         ${buildChatMessagesHtml()}
-        <div id="${ids.readingChatSelectionPop}" class="chat-selection-quote-pop" role="toolbar" aria-label="引用追问" hidden>
+        <div id="${ids.readingChatSelectionPop}" class="chat-selection-quote-pop" role="toolbar" aria-label="划词快捷操作" hidden>
+          ${speechButton("selection", "chat-selection-quote-btn")}
           <button type="button" class="chat-selection-quote-btn" data-chat-quote-action="quote">
             ${renderUiIcon("cornerDownRight", { className: "chat-selection-quote-icon", size: 14 })}
             <span>引用追问</span>

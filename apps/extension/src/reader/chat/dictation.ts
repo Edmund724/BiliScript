@@ -5,6 +5,7 @@ import { prepareDictation, confirmDictation, transcribeDictation } from "../../a
 import { resolveActiveVideoUrl } from "../../shared/side-panel-runtime-hooks.js";
 import { recordDictation } from "../window/dictation-bridge.js";
 import { LIVE_BUSY, type CaptureUpdate } from "./dictation-capture.js";
+import { stopReadingSpeech } from "../speech.js";
 
 interface DictationDeps {
   input: HTMLTextAreaElement;
@@ -223,6 +224,7 @@ export function createChatDictation(deps: DictationDeps) {
       if (deps.isLive()) throw new Error(LIVE_BUSY);
       session.key = plan.key;
       session.limit = plan.maxSeconds;
+      stopReadingSpeech();
       deps.stopSpeech();
       show(session, "preparing", "正在请求麦克风…");
       session.finish = recordDictation(plan.maxSeconds, signal, event => update(session, event));

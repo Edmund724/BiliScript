@@ -1,6 +1,12 @@
 package com.biliscript.android.ui.chat
 
 import android.content.Context
+import android.os.Bundle
+import android.widget.Toast
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import com.biliscript.android.ReaderHost
+import com.biliscript.android.ui.theme.BiliConfirmDialog
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -24,7 +30,12 @@ internal interface ChatSpeechEngine {
     fun release()
 }
 
-internal class AndroidChatSpeechEngine(context: Context) : ChatSpeechEngine {
+internal class AndroidChatSpeechEngine(
+    context: Context,
+    private val rate: Float = 1f,
+    private val volume: Float = 1f,
+    private val voiceName: String = ""
+) : ChatSpeechEngine {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     private var ready = false
@@ -119,6 +130,9 @@ internal class AndroidChatSpeechEngine(context: Context) : ChatSpeechEngine {
             request.onError()
             return
         }
+        engine.setSpeechRate(rate)
+        if (voiceName.isNotBlank()) engine.voices?.firstOrNull { it.name == voiceName }?.let { engine.voice = it }
+        val options = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }
         currentDone = request.onDone
         currentError = request.onError
         lastUtteranceId = null
@@ -128,7 +142,7 @@ internal class AndroidChatSpeechEngine(context: Context) : ChatSpeechEngine {
             val id = "chat-$seq-$index"
             if (index == request.chunks.lastIndex) finalId = id
             val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            val result = engine.speak(chunk, queueMode, null, id)
+            val result = engine.speak(chunk, queueMode, options, id)
             if (result == TextToSpeech.ERROR) {
                 lastUtteranceId = null
                 val error = currentError
@@ -183,6 +197,11 @@ internal class ChatSpeech(private val engine: ChatSpeechEngine) {
     private var generation = 0
     private var released = false
 
+    companion object {
+        private var active: ChatSpeech? = null
+        fun stopActive() = active?.stop()
+    }
+
     fun toggle(messageId: String, text: String) {
         if (activeMessageId == messageId) stop() else speak(messageId, text)
     }
@@ -195,6 +214,8 @@ internal class ChatSpeech(private val engine: ChatSpeechEngine) {
             errorMessage = "当前设备无法朗读"
             return
         }
+        if (active !== this) stopActive()
+        active = this
         generation += 1
         val token = generation
         engine.stop()
@@ -204,11 +225,13 @@ internal class ChatSpeech(private val engine: ChatSpeechEngine) {
             chunks = splitSpeechText(clean),
             onDone = {
                 if (token == generation && !released) {
+                    if (active === this) active = null
                     activeMessageId = null
                 }
             },
             onError = {
                 if (token == generation && !released) {
+                    if (active === this) active = null
                     activeMessageId = null
                     errorMessage = "当前设备无法朗读"
                 }
@@ -217,6 +240,7 @@ internal class ChatSpeech(private val engine: ChatSpeechEngine) {
     }
 
     fun stop() {
+        if (active === this) active = null
         generation += 1
         activeMessageId = null
         if (!released) engine.stop()
@@ -228,6 +252,7 @@ internal class ChatSpeech(private val engine: ChatSpeechEngine) {
 
     fun release() {
         if (released) return
+        if (active === this) active = null
         released = true
         generation += 1
         activeMessageId = null
@@ -239,13 +264,33 @@ internal class ChatSpeech(private val engine: ChatSpeechEngine) {
 @Composable
 internal fun rememberChatSpeech(
     conversationKey: Any?,
-    engineFactory: ((Context) -> ChatSpeechEngine)? = null
+    engineFactory: ((Context) -> ChatSpeechEngine)? = null,
+    host: ReaderHost? = null
 ): ChatSpeech {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val factory by rememberUpdatedState(engineFactory)
-    val speech = remember(conversationKey) {
-        ChatSpeech(factory?.invoke(context) ?: AndroidChatSpeechEngine(context))
+    val scope = rememberCoroutineScope()
+    val engine = remember(conversationKey, host) {
+        factory?.invoke(context) ?: host?.let { ProviderSpeechEngine(context.applicationContext, it, scope) }
+            ?: AndroidChatSpeechEngine(context)
+    }
+    val speech = remember(engine) { ChatSpeech(engine) }
+    val speechError = speech.errorMessage
+    LaunchedEffect(speechError) {
+        if (!speechError.isNullOrBlank()) {
+            Toast.makeText(context, speechError, Toast.LENGTH_SHORT).show()
+            speech.clearError()
+        }
+    }
+    (engine as? ProviderSpeechEngine)?.fallback?.let { retry ->
+        BiliConfirmDialog(
+            title = "朗读中断",
+            message = retry.message + " 要改用系统语音从头朗读吗？",
+            confirmLabel = "系统朗读",
+            onConfirm = retry.useSystem,
+            onDismiss = speech::stop
+        )
     }
     DisposableEffect(speech, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->

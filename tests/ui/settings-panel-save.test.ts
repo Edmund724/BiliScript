@@ -340,7 +340,7 @@ describe("对话与伴看偏好同源读写", () => {
     }
     expect(host.querySelector<HTMLInputElement>("#liveShareVideoAudio")?.checked).toBe(false);
     expect(host.querySelector<HTMLInputElement>("#liveVoicePriority")?.checked).toBe(true);
-    expect(host.querySelector('label[for="speechVoiceVolume"]')?.textContent).toBe("对话朗读音量");
+    expect(host.querySelector('label[for="speechVoiceVolume"]')?.textContent).toBe("朗读音量");
     expect(host.querySelector('label[for="liveVoiceVolume"]')?.textContent).toBe("伴看音量");
     const liveSubpage = host.querySelector("#biliscriptSettingsSubpageLive");
     for (const id of ["liveVoiceVolume", "liveVoiceSpeed", "liveShareVideoAudio", "liveVoicePriority"]) {

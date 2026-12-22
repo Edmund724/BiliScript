@@ -69,7 +69,7 @@ export function hasWebSpeechApi(): boolean {
 }
 
 export function supportsTtsSpeech(): boolean {
-  return !isFirefoxRuntime() || hasWebSpeechApi();
+  return !isFirefoxRuntime() || hasWebSpeechApi() || typeof AudioContext === "function";
 }
 
 export function supportsLiveCompanion(): boolean {

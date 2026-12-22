@@ -3,6 +3,7 @@ import { SETTINGS_PANEL_DOM_IDS, type SettingsPanelDomId } from "./dom-ids.js";
 export const SETTINGS_SUBPAGE_IDS = [
   "ai-providers",
   "voice-search-live",
+  "tts",
   "ai-prompt",
   "subtitle",
   "notes",
@@ -41,6 +42,7 @@ export const SETTINGS_VIEW_DOM_IDS = {
   "ai-prompt": SETTINGS_PANEL_DOM_IDS.subpageAiPrompt,
   subtitle: SETTINGS_PANEL_DOM_IDS.subpageSubtitle,
   notes: SETTINGS_PANEL_DOM_IDS.subpageNotes,
+  tts: SETTINGS_PANEL_DOM_IDS.subpageTts,
   appearance: SETTINGS_PANEL_DOM_IDS.subpageAppearance,
   system: SETTINGS_PANEL_DOM_IDS.subpageSystemHub,
   shortcuts: SETTINGS_PANEL_DOM_IDS.subpageShortcuts,

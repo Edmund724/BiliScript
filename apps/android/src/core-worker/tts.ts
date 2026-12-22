@@ -1,0 +1,120 @@
+import {
+  TTS_PRESETS, buildTtsRequest, decodeTtsAudio, normalizeTtsSettings, splitTtsText, ttsError, validateTtsProvider,
+  type TtsProvider, type TtsSettings
+} from "@biliscript/core/shared/tts";
+import type { StoragePort } from "@biliscript/core/ports/storage";
+import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
+import { concatByteArrays } from "@biliscript/core/shared/bytes";
+import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
+import type { Providers } from "./providers";
+
+const STORAGE = "androidSpeech";
+const MAX_BYTES = 16 * 1024 * 1024;
+declare function __sambert(request: string): Promise<Uint8Array>;
+declare function __speechAudio(bytes: Uint8Array): void;
+
+type Saved = TtsSettings & { volume: number; keys: Record<string, string> };
+type Edit = {
+  provider?: TtsProvider;
+  apiKey?: string;
+  remove?: string;
+  activeId?: string;
+  rate?: number;
+  volume?: number;
+  voice?: string;
+};
+
+async function load(storage: StoragePort): Promise<Saved> {
+  const data = await storage.get("local", STORAGE) as Saved | undefined;
+  return { ...normalizeTtsSettings(data), volume: data?.volume ?? 1, keys: data?.keys ?? {} };
+}
+
+async function credential(storage: StoragePort, provider: TtsProvider, saved: Saved) {
+  const direct = saved.keys[provider.id];
+  if (direct) return direct;
+  const host = { sambert: "dashscope.aliyuncs.com", gemini: "generativelanguage.googleapis.com",
+    mimo: "api.xiaomimimo.com", azure: "", openai: "" }[provider.kind];
+  if (!host) return "";
+  const config = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as Providers | undefined;
+  return [...(config?.ai ?? []), ...(provider.kind === "sambert" ? config?.asr ?? [] : [])].find(row => {
+    if (!row.enabled || !row.apiKey) return false;
+    try {
+      return new URL(row.baseUrl).origin === "https://" + host;
+    } catch {
+      return false;
+    }
+  })?.apiKey ?? "";
+}
+
+export async function speechSettings(storage: StoragePort, edit: Edit) {
+  const saved = await load(storage);
+  if (edit.provider) {
+    const p = edit.provider;
+    const old = saved.providers.find(row => row.id === p.id);
+    if (p.id && !old) return { error: "朗读平台已删除，请重新添加。" };
+    p.id = old?.id ?? crypto.randomUUID();
+    try {
+      validateTtsProvider(p);
+    } catch (e) {
+      return { error: (e as Error).message };
+    }
+    if (p.kind === "openai" && !p.baseUrl.startsWith("https://")) return { error: "请输入 HTTPS 语音合成地址。" };
+    if (old && (p.kind !== old.kind || p.baseUrl !== old.baseUrl)) delete saved.keys[p.id];
+    if (edit.apiKey?.trim()) saved.keys[p.id] = edit.apiKey.trim();
+    if (p.kind !== "openai" && !(await credential(storage, p, saved))) {
+      return { error: "缺少可用凭据，请填写朗读平台的 API Key。" };
+    }
+    if (old) saved.providers[saved.providers.indexOf(old)] = p;
+    else saved.providers.push(p);
+  }
+  if (edit.remove) {
+    saved.providers = saved.providers.filter(row => row.id !== edit.remove);
+    delete saved.keys[edit.remove];
+    if (saved.activeId === edit.remove) saved.activeId = "";
+  }
+  if (edit.activeId !== undefined) saved.activeId = edit.activeId;
+  if (edit.rate !== undefined) saved.rate = edit.rate;
+  if (edit.voice !== undefined) saved.voice = edit.voice;
+  if (edit.volume !== undefined) saved.volume = Math.max(0, Math.min(1, edit.volume));
+  const settings = normalizeTtsSettings(saved);
+  if (Object.keys(edit).length) await storage.set("local", STORAGE, { ...settings, volume: saved.volume, keys: saved.keys });
+  return { ...settings, volume: saved.volume, presets: TTS_PRESETS,
+    providers: settings.providers.map(row => ({ ...row, hasKey: !!saved.keys[row.id] })) };
+}
+
+export async function prepareSpeech(storage: StoragePort, text: string) {
+  const saved = await load(storage);
+  const p = saved.providers.find(row => row.id === saved.activeId);
+  return { id: saved.activeId, rate: saved.rate, volume: saved.volume, voice: saved.voice,
+    chunks: p ? splitTtsText(text, p.kind) : [] };
+}
+
+export async function synthesizeSpeech(storage: StoragePort, http: HttpStreamPort, id: string, text: string) {
+  const saved = await load(storage);
+  const provider = saved.providers.find(p => p.id === id);
+  if (!provider || saved.activeId !== id) return "朗读平台已变更，请重新朗读。";
+  const key = await credential(storage, provider, saved);
+  if (!key && provider.kind !== "openai") return "请在语音合成设置中填写 API Key。";
+  const request = buildTtsRequest(provider, key, text, crypto.randomUUID());
+  if (request.format === "sambert") {
+    __speechAudio(await __sambert(JSON.stringify(request)));
+    return "";
+  }
+  const { url, headers, body, format } = request;
+  const response = await http.request({
+    url, headers, body, method: "POST", credentials: "omit", redirect: "error", timeoutMs: 45000
+  });
+  if (!response.ok) {
+    await response.cancel();
+    return ttsError(response.status);
+  }
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of response.stream) {
+    size += part.length;
+    if (size > MAX_BYTES) return "音频过长，请缩短朗读内容后重试。";
+    parts.push(part);
+  }
+  __speechAudio(decodeTtsAudio(format, concatByteArrays(parts)));
+  return "";
+}

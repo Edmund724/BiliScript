@@ -2,6 +2,7 @@ import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { ids } from "../shared/dom-ids.js";
 import { READING_CHEVRON_DOWN_ICON } from "../ui/reading-icons.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
+import { speechButton } from "../ui/speech-button.js";
 
 export function buildChatHistoryHtml(showClearAll: boolean): string {
   const navVariantClass = showClearAll
@@ -24,11 +25,12 @@ export function buildChatHistoryHtml(showClearAll: boolean): string {
 export function buildNoteDrawerHtml(actions: "clear" | "save"): string {
   return `
     <section id="${ids.readingChatNoteDraftDrawer}" class="chat-note-draft-drawer" role="region" aria-label="笔记草稿" hidden>
-      <div class="chat-note-draft-head biliscript-subpage-nav-bar biliscript-subpage-nav-bar--s0">
+      <div class="chat-note-draft-head biliscript-subpage-nav-bar">
         <button id="${ids.readingChatNoteDraftBackBtn}" type="button" class="biliscript-subpage-nav-btn biliscript-subpage-nav-leading" title="返回对话" aria-label="返回对话">
           ${renderUiIcon("arrowLeft")}
         </button>
         <span class="chat-note-draft-title biliscript-subpage-nav-title">笔记草稿</span>
+        ${speechButton("note", "biliscript-subpage-nav-btn")}
       </div>
       <div class="chat-note-draft-toolbar">
         <span id="${ids.readingChatNoteDraftCount}" class="chat-note-draft-count"></span>

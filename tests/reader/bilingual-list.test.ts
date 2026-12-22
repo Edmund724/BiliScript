@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { formatClock } from "@biliscript/core/shared/clock-text";
 import type { SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import type { ReadingSubtitleItem } from "../../apps/extension/src/subtitle/core.js";
 import type { TestState } from "./reader-test-env.js";
@@ -14,23 +12,6 @@ vi.mock("@biliscript/reader/subtitle/alignment", async (importOriginal) => {
 
 const SUBTEXT_SELECTOR = ".biliscript-reading-subtext";
 const MARK_SELECTOR = "mark.biliscript-reading-search-hit";
-
-function singleTrackItemHtml(item: ReadingSubtitleItem, withHours: boolean): string {
-  return `
-    <button
-      type="button"
-      class="biliscript-reading-item"
-      data-index="${item.index}"
-      data-subtitle-index="${item.index}"
-      data-seconds="${item.from}"
-    >
-      <span class="biliscript-reading-time">${escapeHtml(
-        formatClock(item.from, { hours: withHours ? "always" : "never" })
-      )}</span>
-      <span class="biliscript-reading-text">${escapeHtml(item.content)}</span>
-    </button>
-  `;
-}
 
 let state: TestState;
 let clipState: typeof import("@biliscript/reader/state/page-state").clipState;
@@ -180,29 +161,28 @@ afterEach(() => {
 });
 
 describe("06 双语列表：双语关零行为差", () => {
-  it("副轨就绪但双语关：条目 HTML 与单轨模板逐字节相同（两档 withHours + 转义）", () => {
+  it("副轨就绪但双语关：保留时间格式与原文转义，不显示副轨", () => {
     setBilingual(false);
     seedSecondaryReady(SECONDARY_MERGED);
 
-    const items: ReadingSubtitleItem[] = [
-      { index: 0, from: 0, to: 5, content: "普通句" },
-      { index: 3, from: 65, to: 70, content: "中途句" },
-      { index: 7, from: 3661, to: 3670, content: 'a<b>&"c"' }
-    ];
-    for (const item of items) {
-      expect(render.buildReadingSubtitleItemHtml(item, false)).toBe(singleTrackItemHtml(item, false));
-      expect(render.buildReadingSubtitleItemHtml(item, true)).toBe(singleTrackItemHtml(item, true));
-    }
-    expect(render.buildReadingSubtitleItemHtml(items[0], false)).not.toContain(SUBTEXT_SELECTOR);
+    const item = { index: 0, from: 65, to: 70, content: 'a<b>&"c"' };
+    const list = ensureList();
+    list.innerHTML = render.buildReadingSubtitleItemHtml(item, false);
+    expect(list.querySelector(".biliscript-reading-time")?.textContent).toBe("1:05");
+    expect(textSpan(0).textContent).toBe(item.content);
+    expect(subtextNodes()).toHaveLength(0);
+    list.innerHTML = render.buildReadingSubtitleItemHtml(item, true);
+    expect(list.querySelector(".biliscript-reading-time")?.textContent).toBe("0:01:05");
   });
 
-  it("双语关：渲染行只有「时间戳 + 主文」两个子节点，主文 span 恰一个文本节点", () => {
+  it("双语关：朗读按钮和时间戳独立于主文，不影响文本选择", () => {
     setBilingual(false);
     seedSecondaryReady(SECONDARY_MERGED);
     renderBody(MAIN_BODY);
 
     expect(subtextNodes().length).toBe(0);
-    expect(row(0).children.length).toBe(2);
+    expect(row(0).querySelector('button[aria-label="朗读原文"]')).not.toBeNull();
+    expect(row(0).querySelector('button[aria-label="朗读译文"]')).toBeNull();
     expect(row(0).querySelector(".biliscript-reading-time")?.nextElementSibling).toBe(textSpan(0));
     expect(textSpan(0).childNodes.length).toBe(1);
     expect(textSpan(0).textContent).toBe("第一句");

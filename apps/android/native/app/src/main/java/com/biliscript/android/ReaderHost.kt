@@ -122,6 +122,7 @@ internal class ReaderHost(
     private val jobs = SupervisorJob()
     private val scope = CoroutineScope(jobs + Dispatchers.Default)
     private val subtitleTasks = ConcurrentHashMap<String, SubtitleTask>()
+    private val speechRuntimes = speechRuntimes(application, storage)
     private val subtitleRuntimes = SubtitleTask.runtimes(application, storage)
     private var closed = false
     private val navigation = Mutex()
@@ -146,6 +147,15 @@ internal class ReaderHost(
         registerMobileCommands(application, storage, current, ::evaluate)
         registerHistoryCommands(runtimeAccess, current, ::evaluate)
         registerAuthCommands()
+        register("speechSettings") { args ->
+            evaluate(
+                "biliscriptCore.speechSettings(JSON.parse(__winterInput())).then(JSON.stringify)",
+                "无法访问语音合成设置，请重试。", args.getJSONObject(0).toString()
+            )
+        }
+        register("prepareSpeech") { args ->
+            evaluate("biliscriptCore.prepareSpeech(__winterInput()).then(JSON.stringify)", "无法读取朗读设置，请重试。", args.getString(0))
+        }
         register("prepareDictation") {
             evaluate("biliscriptCore.prepareDictation().then(JSON.stringify)", "无法读取语音输入设置，请重试。")
         }
@@ -225,6 +235,15 @@ internal class ReaderHost(
     suspend fun dispatch(method: String, args: JSONArray): String {
         val command = commands[method] ?: error("当前版本不支持此阅读器命令，请检查可用功能。")
         return command(args)
+    }
+
+    suspend fun synthesizeSpeech(id: String, text: String): ByteArray = http.fork().use { network ->
+        val task = SpeechTask(network)
+        val error = speechRuntimes.evaluate(
+            task, "biliscriptCore.synthesizeSpeech(...JSON.parse(__winterInput()))", JSONArray().put(id).put(text).toString()
+        )
+        if (error.isNotBlank()) throw SpeechFailure(error)
+        checkNotNull(task.result)
     }
 
     fun activeTask(clipKey: String): Pair<String, String?>? =
@@ -431,6 +450,7 @@ internal class ReaderHost(
             jobs.cancelAndJoin()
             subtitleTasks.clear()
             try {
+                speechRuntimes.close()
                 subtitleRuntimes.close()
                 runtime.close()
             } finally {

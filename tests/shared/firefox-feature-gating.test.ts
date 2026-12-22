@@ -177,7 +177,7 @@ describe("TTS 后台防御判空与界面门控", () => {
     ]);
   });
 
-  it("Firefox 缺少 speechSynthesis 时不挂载朗读按钮，具备 speechSynthesis 时与 Chromium 一样正常挂载", async () => {
+  it("Firefox 支持 Web Audio 或 Web Speech 时可使用朗读按钮", async () => {
     const { createChatStreamRenderer } = await import("@biliscript/reader/chat/chat-stream-render");
     const { createChatSpeechController } = await import("../../apps/extension/src/chat/chat-speech.js");
     const createRenderer = (scheme: "moz-extension" | "chrome-extension", withWebSpeech = false) => {
@@ -205,6 +205,9 @@ describe("TTS 后台防御判空与界面门控", () => {
     expect(firefoxMessages.querySelector(".chat-msg-speak-btn")).toBeNull();
     expect(firefoxMessages.querySelector(".chat-msg-regenerate-btn")).not.toBeNull();
 
+    vi.stubGlobal("AudioContext", class {});
+    expect(createChatSpeechController().actions.onSpeak).toBeTypeOf("function");
+
     const firefoxWebSpeechMessages = createRenderer("moz-extension", true);
     expect(firefoxWebSpeechMessages.querySelector(".chat-msg-speak-btn")).not.toBeNull();
 
@@ -212,7 +215,7 @@ describe("TTS 后台防御判空与界面门控", () => {
     expect(chromeMessages.querySelector(".chat-msg-speak-btn")).not.toBeNull();
   });
 
-  it("Firefox 缺少 speechSynthesis 时隐藏朗读音量控件，具备 speechSynthesis 时与 Chromium 一样展示", async () => {
+  it("Firefox 缺少系统语音与 Web Audio 时隐藏朗读音量控件", async () => {
     const uiRenderer = await import("../../apps/extension/src/ui/ui-renderer.js");
     stubRuntimeScheme("moz-extension");
     document.body.innerHTML = uiRenderer.buildUiHtml();

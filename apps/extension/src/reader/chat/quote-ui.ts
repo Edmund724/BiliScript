@@ -16,6 +16,7 @@ import {
 } from "@biliscript/reader/ui/composer-strip-motion";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { createSelectionPopover, elementFromNode } from "../selection-popover.js";
+import { stopReadingSpeech, toggleReadingSpeech } from "../speech.js";
 
 const DISALLOWED_SELECTION_SELECTOR = [
   ".chat-thought-chain",
@@ -162,7 +163,8 @@ export function createChatQuoteUi(deps: CreateChatQuoteUiDeps): ChatQuoteUi {
     ? createSelectionPopover({
         pop: selectionPop,
         container: selectionPop.parentElement ?? root,
-        fallbackWidth: 104,
+        fallbackWidth: 144,
+        onHide: () => stopReadingSpeech(selectionPop),
         scrollTargets: [messages],
         resolveTarget(selection) {
           if (
@@ -301,6 +303,14 @@ export function createChatQuoteUi(deps: CreateChatQuoteUiDeps): ChatQuoteUi {
   };
 
   const onPopClick = (event: MouseEvent): void => {
+    const speech = isElementNode(event.target)
+      ? event.target.closest<HTMLButtonElement>('button[data-speech-action="selection"]')
+      : null;
+    if (speech) {
+      const selection = popover?.getTarget()?.range.toString();
+      if (selection) toggleReadingSpeech(speech, selection);
+      return;
+    }
     const btn = isElementNode(event.target)
       ? event.target.closest<HTMLButtonElement>('[data-chat-quote-action="quote"]')
       : null;

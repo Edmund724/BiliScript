@@ -36,6 +36,12 @@ internal enum class SettingsSection(
         subtitle = "语音转写 · 联网搜索",
         category = SettingsCategory.SERVICES
     ),
+    SPEECH(
+        wireKey = "tts",
+        title = "语音合成",
+        subtitle = "朗读平台 · 音色 · 语速",
+        category = SettingsCategory.SERVICES
+    ),
     APPEARANCE(
         wireKey = "appearance",
         title = "外观与排版",
@@ -82,6 +88,7 @@ internal enum class SettingsSection(
                 null, "", "root" -> null
                 "ai", "model" -> AI_PROVIDERS
                 "voice_search", "asr", "search" -> VOICE_SEARCH
+                "tts" -> SPEECH
                 "appearance", "theme" -> APPEARANCE
                 "overview_chat", "overview" -> OVERVIEW_CHAT
                 "subtitle", "subtitles", "subtitle_asr", "translate" -> SUBTITLE

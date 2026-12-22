@@ -185,6 +185,7 @@ describe("组合根装配与懒加载边界", () => {
     expect(chatSessionState.contextData?.title).toContain("测试视频");
     const tools = document.querySelector(".biliscript-reading-tabs-tools")!;
     expect(Array.from(tools.children).map((node) => (node as HTMLElement).id)).toEqual([
+      ids.readingOverviewSpeechBtn,
       ids.readingOverviewExportBtn,
       ids.readingChatMoreBtn,
       ids.readingChatMoreMenu,
@@ -225,7 +226,7 @@ describe("组合根装配与懒加载边界", () => {
     expect(document.getElementById(ids.readingChatSpeechVolumeInput)).not.toBe(null);
     expect(document.getElementById(ids.readingChatSpeechVolumeResetBtn)).not.toBe(null);
     const volumeLabel = document.querySelector(`label[for="${ids.readingChatSpeechVolumeInput}"]`);
-    expect(volumeLabel?.textContent).toBe("对话朗读音量");
+    expect(volumeLabel?.textContent).toBe("朗读音量");
     const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
     expect(messages.querySelectorAll(".chat-center-error")).toHaveLength(0);
     expect(messages.querySelector(".chat-suggestions")).not.toBe(null);
@@ -1176,7 +1177,7 @@ describe("历史内容模式", () => {
     const noteModeGroup = noteDrawer.querySelector<HTMLElement>(".chat-note-draft-mode-group")!;
 
     expect(noteHead.classList.contains("biliscript-subpage-nav-bar")).toBe(true);
-    expect(noteHead.classList.contains("biliscript-subpage-nav-bar--s0")).toBe(true);
+    expect(noteHead.querySelector('button[aria-label="朗读笔记或选中文字"]')).not.toBeNull();
     expect(noteBackBtn.classList.contains("biliscript-subpage-nav-btn")).toBe(true);
     expect(noteBackBtn.innerHTML.trim()).toBe(expectedArrowLeft);
     expect(noteTitle.classList.contains("biliscript-subpage-nav-title")).toBe(true);

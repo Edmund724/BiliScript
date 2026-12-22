@@ -141,6 +141,54 @@ class SettingsCenterAndBackupTest {
         }
     }
 
+    @Test
+    fun speechPreviewRoutesOnlyToTheSelectedPlatformAndKeepsTheSecretPrivate() {
+        val marker = UUID.randomUUID().toString()
+        val received = java.util.concurrent.atomic.AtomicBoolean()
+        val wave = java.nio.ByteBuffer.allocate(8044).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .put("RIFF".toByteArray()).putInt(8036).put("WAVEfmt ".toByteArray()).putInt(16)
+            .putShort(1).putShort(1).putInt(8000).putInt(16000).putShort(2).putShort(16)
+            .put("data".toByteArray()).putInt(8000).array()
+        val audio = android.util.Base64.encodeToString(wave, android.util.Base64.NO_WRAP)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            check(request.url.host == "api.xiaomimimo.com" && request.header("Authorization") == "Bearer $marker")
+            val body = okio.Buffer().also { request.body!!.writeTo(it) }
+            check(JSONObject(body.readUtf8()).getJSONArray("messages").getJSONObject(0).getString("content").contains("朗读音色"))
+            received.set(true)
+            request.reply(200, """{"choices":[{"message":{"audio":{"data":"$audio"}}}]}""".toByteArray())
+        }.build()
+        withIsolatedEnvironment(NativeHttp(client)) { _, host, _ ->
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME, fontSizeScale = 100) {
+                    androidx.compose.foundation.layout.Column(
+                        Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())
+                    ) { com.biliscript.android.ui.settings.SpeechSettingsPanel(host) }
+                }
+            }
+            composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("tts_add").fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNodeWithTag("tts_add").performScrollTo().performClick()
+            composeRule.onNodeWithText("小米 MiMo").performClick()
+            composeRule.onNodeWithTag("tts_key").performScrollTo().performTextInput(marker)
+            composeRule.onNodeWithTag("tts_save").performClick()
+            composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("tts_save").fetchSemanticsNodes().isEmpty() }
+            suspend fun settings() = host.dispatch("speechSettings", JSONArray().put(JSONObject()))
+            val saved = runBlocking { settings() }
+            assertFalse(saved.contains(marker))
+            assertEquals("", JSONObject(saved).getString("activeId"))
+            composeRule.onNodeWithTag("tts_active").performScrollTo().performClick()
+            composeRule.onNode(hasText("小米 MiMo") and androidx.compose.ui.test.isSelectable()).performClick()
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("朗读文字会发送给所选平台", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("tts_preview").performScrollTo().performClick()
+            composeRule.waitUntil(15_000) { received.get() }
+            composeRule.waitUntil(10_000) { composeRule.onAllNodesWithText("试听").fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNodeWithText("朗读中断").assertDoesNotExist()
+            assertFalse(runBlocking { host.dispatch("exportSettings", JSONArray()) }.contains(marker))
+        }
+    }
+
     private fun startTransfer(): String {
         composeRule.onNodeWithText("接收 API Key").performClick()
         composeRule.waitUntil(5_000) {

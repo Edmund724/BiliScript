@@ -8,6 +8,7 @@ import {
   type MigratingFrameHandle,
 } from "../shared/cross-doc.js";
 import { secondaryAlignmentFor } from "../subtitle/alignment.js";
+import { speechButton } from "../ui/speech-button.js";
 import type { ReadingSubtitleItem } from "../subtitle/items.js";
 import {
   SUBTITLE_ITEM_CLASS,
@@ -88,8 +89,7 @@ function resolveReadingSubtext(item: ReadingSubtitleItem): ReadingSubtext | null
   return text ? { text, state: "ready" } : null;
 }
 
-function buildReadingSubtextHtml(item: ReadingSubtitleItem): string {
-  const subtext = resolveReadingSubtext(item);
+function buildReadingSubtextHtml(subtext: ReadingSubtext | null): string {
   if (!subtext) {
     return "";
   }
@@ -98,13 +98,17 @@ function buildReadingSubtextHtml(item: ReadingSubtitleItem): string {
   )}</span>`;
 }
 
+const speakOriginal = speechButton("original");
+const speakTranslation = speechButton("translation");
+
 export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHours: boolean) {
-  const subtextHtml = buildReadingSubtextHtml(item);
+  const subtext = resolveReadingSubtext(item);
+  const subtextHtml = buildReadingSubtextHtml(subtext);
+  const translatedSpeech = subtext?.state === "ready" ? speakTranslation : "";
   const mainHtml = escapeHtml(item.content);
   const editable = !isReaderTranscribing() && clipState.subtitles.some(track =>
     track.id === clipState.selectedSubtitleId && isLocalSubtitleOrigin(track.origin));
   const time = escapeHtml(formatClock(item.from, { hours: withHours ? "always" : "never" }));
-  const row = editable ? "div" : "button";
   const marker = item.ocrUncertain || item.reviewLabel
     ? `class="biliscript-ocr-uncertain" data-ocr-at="${item.from}" data-ocr-end="${item.to}"`
     : "";
@@ -113,22 +117,24 @@ export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHour
         <button type="button" class="biliscript-reading-time" aria-label="跳转到 ${time}">${time}</button>
         <button type="button" ${marker} data-edit-subtitle aria-label="${item.reviewLabel ?? "编辑"} ${time} 的字幕">${item.reviewLabel ?? (item.ocrUncertain ? "存疑" : "编辑")}</button>
       </span>`
-    : `<span class="biliscript-reading-time">${time}</span>`;
+    : `<button type="button" class="biliscript-reading-time" aria-label="跳转到 ${time}">${time}</button>`;
+  const translationFirst = state.settings.bilingualDisplayOrder === "translation-first";
   const textBodyHtml =
-    subtextHtml && state.settings.bilingualDisplayOrder === "translation-first"
+    subtextHtml && translationFirst
       ? `${subtextHtml}${mainHtml}`
       : `${mainHtml}${subtextHtml}`;
   return `
-    <${row}
-      ${editable ? "" : 'type="button"'}
+    <div
       class="${SUBTITLE_ITEM_CLASS}"
+      tabindex="-1"
       data-index="${item.index}"
       data-subtitle-index="${item.index}"
       data-seconds="${item.from}"
     >
       ${stamp}
       <span class="${SUBTITLE_TEXT_CLASS}">${textBodyHtml}</span>
-    </${row}>
+      <span class="biliscript-line-speech">${translationFirst ? translatedSpeech + speakOriginal : speakOriginal + translatedSpeech}</span>
+    </div>
   `;
 }
 

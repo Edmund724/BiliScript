@@ -55,6 +55,7 @@ import {
   type OfflineAsrModelPanelController
 } from "./offline-asr-model-panel.js";
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
+import { mountTtsPanel } from "../tts/panel.js";
 import { mountOcrModelPanel } from "../ocr/model-panel.js";
 import {
   createProviderSettingsHost,
@@ -160,6 +161,7 @@ interface MountedSettingsHost {
   liveRoomPermission?: LiveRoomPermissionSettingsController;
   offlineAsrModel?: OfflineAsrModelPanelController;
   ocrModel?: ReturnType<typeof mountOcrModelPanel>;
+  tts?: ReturnType<typeof mountTtsPanel>;
   dataRetention?: DataRetentionSettingsController;
   configBackup?: ConfigBackupSettingsController;
   shortcuts?: ShortcutsSettingsController;
@@ -210,6 +212,11 @@ const navigator = createSettingsNavigator({
     const ctx = mounted;
     if (!ctx) return;
     const { elements } = ctx;
+    ctx.tts?.dispose();
+    delete ctx.tts;
+    if (view === "tts") {
+      ctx.tts = mountTtsPanel(elements.subpageTts, () => navigator.openSettingsTarget("appearance"));
+    }
     if (view !== "shortcuts") {
       ctx.shortcuts?.cancelRecording({ restoreFocus: false });
     }
@@ -558,7 +565,7 @@ function teardownMountedHost(): void {
   prev.unwatchStorageSync?.();
   prev.unwatchLiveCredentialReady?.();
   for (const controller of [
-    prev.agentBridge, prev.agentMcp, prev.liveRoomPermission, prev.offlineAsrModel, prev.ocrModel,
+    prev.tts, prev.agentBridge, prev.agentMcp, prev.liveRoomPermission, prev.offlineAsrModel, prev.ocrModel,
     prev.dataRetention, prev.configBackup, prev.shortcuts, prev.slashSkills,
     prev.collapsibles, prev.aboutSettings, prev.providerHost
   ]) {

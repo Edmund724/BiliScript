@@ -96,7 +96,11 @@ Chrome、Edge 和桌面端 Firefox 的内置 SenseVoice 在本机转写，不向
 
 ### 语音朗读
 
-点击 AI 回答的朗读按钮时，Chromium 浏览器通过扩展 `tts` 接口、桌面端 Firefox 通过浏览器内置的 Web Speech API（`speechSynthesis`，无需 `tts` 扩展权限）调用系统与浏览器语音：扩展优先选择自然语音与在线语音，不可用或失败时回退到浏览器提供的本地语音，不下载语音模型。使用在线语音时，清理后的回答正文会由浏览器交给相应的在线朗读服务；可用音色由浏览器、设备及系统已安装的语言包决定。
+朗读默认使用系统语音。Chromium 使用扩展 `tts` 接口，桌面端 Firefox 使用 Web Speech API，Android 使用设备的文字转语音引擎。系统或浏览器提供的音色可能联网，扩展自动选择时优先使用自然语音和在线语音。使用在线音色时，文字由系统或浏览器交给相应的语音服务。BiliScript 不下载语音合成模型。
+
+选择云端合成后，点击朗读会将对应的概览、章节、笔记、选中文字、字幕、译文或 AI 回答分段发给所选平台。试听使用固定示例文字。合成音频仅供本次播放，不写入笔记、字幕或对话历史。停止后不再请求后续段落，已发送的部分可能产生费用。朗读不需要麦克风，不会自动发起语音输入。
+
+扩展可同步朗读平台的名称、接口、模型、音色和语速。选用云端平台的决定与独立密钥只保存在本机。Android 将朗读配置与独立密钥加密保存在本机。MiMo、百炼和 Gemini 可复用已启用的对应官方服务凭据。自定义接口只使用为其单独配置的密钥。请核对[朗读平台与额度说明](docs/guide.md#语音合成与朗读)。
 
 ### 手动检查更新（api.github.com）
 
@@ -130,7 +134,8 @@ BiliScript 使用浏览器扩展存储，不使用任何云端服务：
 - `tabs`：安装或更新时检查已打开标签页的网址，在支持的视频页加载扩展。打开侧边栏或使用本地 Agent 桥接时，定位对应的视频标签页以同步阅读内容、打开视频或跳转播放。首次安装或主动打开新手引导时显示扩展引导页；
 - `scripting`：在 B 站视频页注入并协调页面内 Digest 面板、联动播放器跳转、识别当前视频标签页；
 - `offscreen`（仅 Chromium）用于音视频解码、本机画面字幕识别与 AI / ASR 流式请求。Firefox 版本在后台 Event Page 中以隐藏 `iframe` 执行这些任务。
-- `tts`（仅 Chromium）：仅在用户点击朗读按钮后朗读 AI 回答，优先使用自然语音与在线语音，不可用或失败时回退到浏览器提供的本地语音（桌面端 Firefox 通过浏览器内置 Web Speech API 实现语音朗读，不声明该权限）；
+- `tts`（仅 Chromium）用于响应用户主动发起的系统语音朗读与试听。桌面端 Firefox 使用 Web Speech API，无需此权限。
+- 百炼 Sambert 通过离屏页连接北京地域的加密 WebSocket。扩展按需申请目标域的 HTTPS 和 WSS 权限，使用 `declarativeNetRequest` 在扩展发起握手时临时添加鉴权头。Azure 资源和自定义朗读接口按所填地址申请权限。
 - `declarativeNetRequest` 在语音转写和画面字幕识别期间为 B 站媒体分发请求设置临时 Referer / Origin，任务结束时清除。内置免 Key 字幕翻译使用此权限为 `index-translate.bilibili.com` 请求设置 `User-Agent` / `Origin`。
 - `sidePanel`（仅 Chromium）：用于提供 Chrome / Edge 浏览器原生侧边栏文摘模式，仅在受支持的 B 站与 YouTube 视频页启用并响应用户点击或快捷键打开（桌面端 Firefox 使用 `sidebar_action`，无需声明该权限）；
 - `https://www.bilibili.com/*`、`https://www.youtube.com/*`：在受支持的 B 站与 YouTube 视频页（含 B 站稍后再看、播单与活动页，及 YouTube Shorts 与直播回放页）注入文摘入口、播放器增强按钮与阅读面板；

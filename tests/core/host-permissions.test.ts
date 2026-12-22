@@ -463,6 +463,7 @@ describe("checkHostPermissionFromOffscreen / hasHostPermissionFromOffscreen（of
 });
 
 const HOST_PERMISSION_SW_IMPORTERS: Record<string, string> = {
+  "tts/store.ts": "SW 朗读平台保存与语音合成前的目标域授权检查",
   "core/provider-http.ts": "SW 代发接收端（handleProviderHttpRequest）",
   "core/host-permission-handlers.ts": "SW host 权限消息族处理器（check-provider-origin / request-provider-origins）",
   "live/live-session-tracker.ts": "SW 侧 Live 会话准备（liveSessionTracker.prepareFor 双 origin 权限预检）",

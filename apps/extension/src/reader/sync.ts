@@ -23,7 +23,8 @@ import { showSubtitleNotice } from "./subtitle/notice.js";
 import { readerPorts } from "./event-bus.js";
 import { findNearestSubtitleItem, syncTranscribeStatus } from "./subtitle/transcribe-banner.js";
 import { isReaderExplainCardOpen } from "./explain-card.js";
-import { closestSubtitleItem, findSubtitleItem, SUBTITLE_ITEM_CLASS } from "@biliscript/reader/views/subtitle-item-dom";
+import { closestSubtitleItem, findSubtitleItem, getMainLineText, getSubtextNode, isSubtextReady, SUBTITLE_ITEM_CLASS } from "@biliscript/reader/views/subtitle-item-dom";
+import { toggleReadingSpeech } from "./speech.js";
 import { isSubtitleClickOutsideAbLoop } from "./subtitle/loop.js";
 import { getActiveVideoPlayerController } from "./video-player-controller.js";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
@@ -422,6 +423,12 @@ export function onReadingSubtitleClick(event: MouseEvent) {
   hadSelectionOnPointerDown = false;
   const target = closestSubtitleItem(isElementNode(event.target) ? event.target : null);
   if (!target) {
+    return;
+  }
+  const button = isElementNode(event.target) ? event.target.closest<HTMLButtonElement>("button[data-speech-action]") : null;
+  if (button) {
+    if (button.dataset.speechAction === "original") toggleReadingSpeech(button, getMainLineText(target));
+    else if (isSubtextReady(target)) toggleReadingSpeech(button, getSubtextNode(target)?.textContent ?? "");
     return;
   }
   if (hadSelection || getActiveReaderWindow().getSelection()?.toString().trim()) {

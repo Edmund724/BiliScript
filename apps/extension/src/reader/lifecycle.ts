@@ -90,6 +90,7 @@ import {
 } from "./setup-resume.js";
 import { closeReaderExplainCard } from "./explain-card.js";
 import { unbindReadingExplainEvents } from "./explain-pop-ui.js";
+import { stopReadingSpeech } from "./speech.js";
 import { closeQuoteShareModal } from "@biliscript/reader/views/quote-share-modal";
 import { closeCommandPalette } from "./command-palette.js";
 import {
@@ -408,6 +409,7 @@ function warmUpReaderQuickPrompts() {
 export function handleReaderPresenterNotification(event: ReaderPresenterEvent): void {
   switch (event.kind) {
     case "reset":
+      stopReadingSpeech();
       clearSubtitleNotice();
       stopReadingViewSync();
       resetReaderScrollFollow();
@@ -716,6 +718,7 @@ export function beginClosingReadingView(
 }
 
 export function closeReadingView() {
+  stopReadingSpeech();
   disposeReaderPlayerSession("panel-close");
   const openerDoc = getOpenerDocument();
   let readingView = findReadingView();

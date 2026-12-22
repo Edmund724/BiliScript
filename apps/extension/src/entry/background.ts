@@ -112,6 +112,7 @@ import {
   OFFSCREEN_SENDER_REJECTION_MESSAGE,
   reapAllBiliMediaSessionRules
 } from "../core/offscreen-host.js";
+import { attachTtsPort } from "../tts/background.js";
 import { attachChatSpeechPort } from "../chat/chat-speech-bg.js";
 import {
   handleAsrDecodePrepare, handleAsrDecodeCleanup, handleOffscreenRequestClose, requestOfflineAsrModel
@@ -937,7 +938,7 @@ chrome.runtime.onConnect.addListener((port) => {
     port.onDisconnect.addListener(() => captionPorts.delete(port));
     return;
   }
-  if (attachChatSpeechPort(port)) {
+  if (attachChatSpeechPort(port) || attachTtsPort(port)) {
     return;
   }
   if (sidePanelController.attachPort(port)) {

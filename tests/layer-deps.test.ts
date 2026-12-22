@@ -33,6 +33,7 @@ const LAYERS = [
   "search",
   "side-panel",
   "subtitle",
+  "tts",
   "ui",
   "youtube",
   "entry"

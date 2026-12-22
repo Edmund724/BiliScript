@@ -81,9 +81,9 @@ export const CHAT_DISPLAY_SLIDER_SPECS: Readonly<{
   },
   speechVoiceVolume: {
     key: "speechVoiceVolume",
-    label: "对话朗读音量",
-    resetTitle: `恢复默认对话朗读音量 (${DEFAULT_SETTINGS.speechVoiceVolume}%)`,
-    resetAriaLabel: "恢复默认对话朗读音量",
+    label: "朗读音量",
+    resetTitle: `恢复默认朗读音量 (${DEFAULT_SETTINGS.speechVoiceVolume}%)`,
+    resetAriaLabel: "恢复默认朗读音量",
     min: 0,
     max: 100,
     step: 1,

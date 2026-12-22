@@ -301,7 +301,7 @@ describe("停止、切换与失败", () => {
 
     engine.getVoices = vi.fn(async () => []);
     await controller.toggle(button, "空语音测试");
-    expect(onError).toHaveBeenCalledWith("当前设备未找到可用朗读语音");
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining("请安装系统音色或在语音合成设置中选择云端平台"));
   });
 
   it("speechTextFromElement 跳过代码块操作栏（.biliscript-md-code-bar），不朗读语言与复制文案", () => {
@@ -437,10 +437,14 @@ describe("SW 朗读端口跨标签页抢占", () => {
     tabA.emitMessage({ type: "speak", requestId: 1, text: "标签页A朗读" });
     expect(tabA.sent).toEqual([]);
 
-    tabB.emitMessage({ type: "speak", requestId: 1, text: "标签页B朗读" });
+    tabB.emitMessage({ type: "speak", requestId: 1, text: "标签页B朗读", rate: 1.5 });
+    expect(chrome.tts.speak).toHaveBeenLastCalledWith("标签页B朗读", expect.objectContaining({ rate: 1.5 }));
     expect(tabA.sent).toEqual([
       { type: "event", requestId: 1, event: { type: "interrupted" } }
     ]);
+    const stops = vi.mocked(chrome.tts.stop).mock.calls.length;
+    tabA.emitMessage({ type: "stop" });
+    expect(chrome.tts.stop).toHaveBeenCalledTimes(stops);
 
     ttsCallbacks[1]?.({ type: "end" });
     expect(tabB.sent).toEqual([
@@ -634,7 +638,7 @@ describe("Web Speech 引擎与自适应回退", () => {
     expect(fake.synth.cancel).toHaveBeenCalledTimes(7);
   });
 
-  it("后台返回 TTS_UNSUPPORTED 时断开主端口并切换缓存 Web Speech 引擎；无 speechSynthesis 时走原有失败提示", async () => {
+  it("后台不支持原生 TTS 时使用 Web Speech，朗读结束和停止时均释放跨页面朗读占用", async () => {
     const fake = createFakeSynth([nativeVoice("Firefox Voice", "zh-CN", true)]);
     const disconnectSpies: Array<ReturnType<typeof vi.fn>> = [];
     const connectSpy = vi.fn(() => {
@@ -674,17 +678,19 @@ describe("Web Speech 引擎与自适应回退", () => {
 
     await controller.toggle(button, "Firefox 朗读测试");
     await vi.waitFor(() => expect(fake.synth.speak).toHaveBeenCalledTimes(1));
-    expect(connectSpy).toHaveBeenCalledTimes(1);
+    expect(connectSpy).toHaveBeenCalledTimes(2);
     expect(disconnectSpies[0]).toHaveBeenCalledTimes(1);
 
     const utterance = fake.spoken[0] as unknown as SpeechSynthesisUtterance;
     expect(utterance.voice).toMatchObject({ name: "Firefox Voice" });
     utterance.onend?.({} as SpeechSynthesisEvent);
+    expect(disconnectSpies[1]).toHaveBeenCalledTimes(1);
 
     await controller.toggle(button, "第二次朗读");
     await vi.waitFor(() => expect(fake.synth.speak).toHaveBeenCalledTimes(2));
-    expect(connectSpy).toHaveBeenCalledTimes(1);
+    expect(connectSpy).toHaveBeenCalledTimes(3);
     controller.stop();
+    expect(disconnectSpies[2]).toHaveBeenCalledTimes(1);
     engine.dispose?.();
     const cancelCountAfterDispose = (fake.synth.cancel as ReturnType<typeof vi.fn>).mock.calls.length;
     window.dispatchEvent(new Event("pagehide"));
@@ -702,8 +708,8 @@ describe("Web Speech 引擎与自适应回退", () => {
     await noSpeechController.toggle(noSpeechBtn, "无语音测试");
 
     expect(TTS_UNSUPPORTED_ERROR).toBe("TTS_UNSUPPORTED");
-    expect(disconnectSpies[1]).toHaveBeenCalledTimes(1);
-    expect(fallbackError).toHaveBeenCalledWith("当前设备未找到可用朗读语音");
+    expect(disconnectSpies[3]).toHaveBeenCalledTimes(1);
+    expect(fallbackError).toHaveBeenCalledWith(expect.stringContaining("请安装系统音色或在语音合成设置中选择云端平台"));
     expect(noSpeechBtn.getAttribute("aria-label")).toBe("朗读回答");
     noSpeechEngine.dispose?.();
   });

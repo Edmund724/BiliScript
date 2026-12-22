@@ -42,6 +42,7 @@ import {
   captureKeyedFlipSnapshot
 } from "@biliscript/reader/ui/flip-motion";
 import { hydrateMarkdownContent, renderMarkdownStripped } from "@biliscript/reader/ui/markdown";
+import { stopReadingSpeech, toggleReadingSpeech } from "../speech.js";
 import {
   cancelPanelOverlapTransition,
   cleanupClosingPanel,
@@ -154,6 +155,7 @@ function cloneFrames(list: readonly NoteKeyframeCandidate[] | undefined): NoteKe
 
 export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): ChatNoteDraftDrawerController {
   const { els } = deps;
+  const speech = els.drawer?.querySelector<HTMLButtonElement>('button[data-speech-action="note"]') ?? null;
   const runExport = deps.dispatchExport ?? dispatchNoteExport;
   const runCopyDraft = deps.copyDraft ?? copyNoteDraftMarkdown;
   const debounceMs = deps.saveDebounceMs ?? 350;
@@ -216,6 +218,10 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     }
     const dis = !has || busy;
     for (const btn of [els.clearBtn, els.copyBtn, els.exportBtn]) if (btn) btn.disabled = dis;
+    if (speech) {
+      if (!has) stopReadingSpeech(speech);
+      speech.disabled = !has;
+    }
   }
 
   function syncExportTarget(target?: unknown): void {
@@ -461,6 +467,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   }
 
   function handleDrawerClosed(restoreFocus: boolean): boolean {
+    if (speech) stopReadingSpeech(speech);
     cancelPreviewMotion();
     lastRenderedPreviewKey = "";
     const savePromise = dirty ? flushPendingSave() : null;
@@ -491,6 +498,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
       return;
     }
     const was = !drawer.hidden;
+    if (speech) stopReadingSpeech(speech);
     cancelPreviewMotion();
     lastRenderedPreviewKey = "";
     const savePromise = dirty ? flushPendingSave() : null;
@@ -582,7 +590,26 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
 
   const toggle = (e?: Event) => { e?.stopPropagation(); void (isOpen() ? close({ restoreFocus: true }) : open()); };
 
+  function readNote(): void {
+    if (!speech) return;
+    const { editorEl, previewEl } = els;
+    if (mode === "edit" && editorEl) {
+      const selected = editorEl.value.slice(editorEl.selectionStart, editorEl.selectionEnd).trim();
+      const body = resolveNodeDocument(editorEl).createElement("div");
+      body.innerHTML = renderMarkdownStripped(selected || editorEl.value, CHAT_MARKDOWN_OPTIONS);
+      toggleReadingSpeech(speech, body);
+      return;
+    }
+    if (!previewEl) return;
+    const selection = resolveNodeWindow(previewEl).getSelection();
+    const selected = selection && previewEl.contains(selection.anchorNode) && previewEl.contains(selection.focusNode)
+      ? selection.toString().trim() : "";
+    toggleReadingSpeech(speech, selected || previewEl);
+  }
+
   const bindings: Array<[EventTarget | null, string, EventListener]> = [
+    [speech, "mousedown", event => event.preventDefault()],
+    [speech, "click", readNote],
     [els.triggerBtn, "click", toggle],
     [els.backBtn, "click", () => void close({ restoreFocus: true })],
     [els.previewModeBtn, "click", () => void setMode("preview")],
