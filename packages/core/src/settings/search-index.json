@@ -236,10 +236,10 @@
     {
       "id": "live.roomPermission",
       "title": "直播字幕与伴看",
-      "aliases": ["直播间", "授权直播间", "伴看权限", "B 站直播间"],
+      "aliases": ["直播间", "授权直播间", "伴看权限", "B 站直播间", "直播字幕"],
       "path": ["语音与联网搜索", "B 站直播间"],
       "platforms": {
-        "extension": { "view": "voice-search-live", "segment": "live", "capability": "live" }
+        "extension": { "view": "voice-search-live", "segment": "asr", "capability": "live" }
       }
     },
     {
