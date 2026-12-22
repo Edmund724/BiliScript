@@ -1,5 +1,6 @@
 import { state, type State } from "../state/page-state.js";
 import { getRenderableSubtitleItems } from "../state/transcribing.js";
+import type { SpeechReview } from "@biliscript/core/shared/video-dto";
 
 export interface ReadingSubtitleItem {
   index: number;
@@ -7,6 +8,7 @@ export interface ReadingSubtitleItem {
   to: number;
   content: string;
   ocrUncertain?: boolean;
+  reviewLabel?: "校对" | "补句";
 }
 
 interface SubtitleBodyItemLike {
@@ -14,6 +16,7 @@ interface SubtitleBodyItemLike {
   to?: unknown;
   content?: unknown;
   ocrUncertain?: unknown;
+  speechReview?: SpeechReview;
 }
 
 const readingSubtitleItemsCache = new WeakMap<object, ReadingSubtitleItem[]>();
@@ -39,12 +42,16 @@ export function getRenderableReadingSubtitleItems(s: State = state): ReadingSubt
 
 function buildReadingSubtitleItems(body: readonly SubtitleBodyItemLike[]): ReadingSubtitleItem[] {
   return body
-    .map((item, index) => ({
-      index,
-      from: Number(item?.from || 0) || 0,
-      to: Number(item?.to || 0) || 0,
-      content: String(item?.content || "").trim(),
-      ...(item?.ocrUncertain === true ? { ocrUncertain: true } : {})
-    }))
+    .map((item, index): ReadingSubtitleItem => {
+      const review = item?.speechReview;
+      return {
+        index,
+        from: Number(item?.from || 0) || 0,
+        to: Number(item?.to || 0) || 0,
+        content: String(item?.content || "").trim(),
+        ...(item?.ocrUncertain === true ? { ocrUncertain: true } : {}),
+        ...(review && !review.confirmed ? { reviewLabel: review.picture ? "校对" : "补句" } : {})
+      };
+    })
     .filter((item) => item.content);
 }

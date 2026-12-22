@@ -1,4 +1,4 @@
-import type { DanmakuDigest, SubtitleBodyItem, SubtitleWord } from "@biliscript/core/shared/video-dto";
+import { readSpeechReview, type DanmakuDigest, type SubtitleBodyItem, type SubtitleWord } from "@biliscript/core/shared/video-dto";
 import type { SubtitleTrackKind } from "@biliscript/core/subtitle/track-selection-core";
 import { DANMAKU_DIGEST_CACHE_PREFIX } from "@biliscript/core/shared/danmaku-digest";
 import type { ChatToolCall, ConversationSummaryAnchor, ThinkingBlock } from "@biliscript/core/ai/types";
@@ -837,6 +837,8 @@ export function sanitizeMonolingualItems(items: readonly unknown[]): SubtitleBod
       content
     };
     if (raw.ocrUncertain === true) item.ocrUncertain = true;
+    const speechReview = readSpeechReview(raw.speechReview);
+    if (speechReview) item.speechReview = speechReview;
     if (Array.isArray(raw.words) && raw.words.length > 0) {
       const words: SubtitleWord[] = [];
       for (const rw of raw.words) {

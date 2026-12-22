@@ -1,19 +1,21 @@
 import { ensureRunActive, makeStaleRunError } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { fnv1a32 } from "@biliscript/core/shared/text-primitives";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/offline-asr-model";
 import type { SubtitleBodyItem, SubtitleTrack } from "@biliscript/core/shared/video-dto";
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { inferSubtitleLangFromItems } from "@biliscript/core/subtitle/selection";
-import { buildSubtitleSourceKey, isLocalSubtitleOrigin, localSourcePrefix, localTrackPrefix, type LocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
+import { buildSubtitleSourceKey, isLocalSubtitleOrigin, localSourcePrefix, localTrackPrefix, subtitleSourceKey, type LocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
 import { clipState, triggerSubtitleSessionBoundary } from "@biliscript/reader/state/page-state";
 import { notifyReaderPresenter } from "../reader/event-bus.js";
-import { loadRawSubtitleTrack, saveRawSubtitleTrack, type SubtitlePageRecord } from "../subtitle/cache.js";
+import { getSubtitlePageCacheRecord, loadRawSubtitleTrack, saveRawSubtitleTrack, type SubtitlePageRecord } from "../subtitle/cache.js";
+import { loadAsrProviderList } from "../asr/asr-setup.js";
 import { acceptSubtitle } from "../subtitle/commit.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
-import { supportsLocalTracks } from "./protocol.js";
+import { isReviewLines, supportsLocalTracks } from "./protocol.js";
 
 function localTrack(origin: LocalSubtitleOrigin, revision: string, lan: string): SubtitleTrack {
-  const lanDoc = origin === "ocr" ? "画面字幕" : "本地 SRT";
+  const lanDoc = { ocr: "画面字幕", srt: "本地 SRT", fusion: "画面＋语音" }[origin];
   return { id: localTrackPrefix(origin) + revision, lan, lanDoc, subtitleUrl: "", origin, source: origin };
 }
 
@@ -27,6 +29,23 @@ export function cachedLocalTracks(page: SubtitlePageRecord | null): SubtitleTrac
     tracks.push(localTrack(kind, trackKey.slice(localSourcePrefix(kind).length), lang || "und"));
   }
   return tracks;
+}
+
+export async function readLocalSpeech(bvid: string, cid: string, duration: number) {
+  const providers = (await loadAsrProviderList()).filter(p =>
+    p.type === "builtin-offline" && p.model === BUILTIN_OFFLINE_ASR_MODEL_ID);
+  if (!providers.length) return;
+  const page = await getSubtitlePageCacheRecord(bvid, cid, "bilibili");
+  if (!page) return;
+  for (const provider of providers) {
+    for (const lang of ["auto", "zh"]) {
+      const key = subtitleSourceKey({ kind: "asr", providerId: provider.id, model: provider.model, lang });
+      const cached = page.rawTracks[key];
+      if (cached?.kind !== "asr" || !validateSubtitleByDuration(cached.items, duration).ok) continue;
+      if (isReviewLines(cached.items, duration)) return cached.items;
+    }
+  }
+  return undefined;
 }
 
 export async function rememberSelectedTrack(runId: number): Promise<void> {
@@ -82,10 +101,18 @@ export async function saveLocalTrack(args: {
   if (!body.length || body.some((line) => !line.content.trim() || !(line.to > line.from))) {
     throw new Error("字幕内容或时间轴无效，请检查后重试。");
   }
-  const runId = clipState.fetchRunId;
-  const revision = fnv1a32(JSON.stringify(body.map(({ from, to, content }) => [from, to, content])));
-  const lan = origin === "ocr" ? "zh" : inferSubtitleLangFromItems(body) || "und";
-  const track = localTrack(origin, revision.toString(36), lan);
+  const { fetchRunId: runId, selectedSubtitleId } = clipState;
+  const digest = fnv1a32(JSON.stringify(origin === "fusion" ? body : body.map(({ from, to, content }) => [from, to, content]))).toString(36);
+  let revision = digest;
+  if (origin === "fusion") {
+    const prefix = localTrackPrefix("fusion");
+    const source = selectedSubtitleId.startsWith(prefix)
+      ? selectedSubtitleId.slice(prefix.length, selectedSubtitleId.lastIndexOf("-"))
+      : ["v1", selectedSubtitleId, BUILTIN_OFFLINE_ASR_MODEL_ID].join("-");
+    revision = source + "-" + digest;
+  }
+  const lan = origin === "srt" ? inferSubtitleLangFromItems(body) || "und" : "zh";
+  const track = localTrack(origin, revision, lan);
   const result = await saveRawSubtitleTrack({
     bvid,
     cid,
@@ -100,7 +127,7 @@ export async function saveLocalTrack(args: {
   const others = tracks.filter((item) => item.origin !== origin && item.origin !== "asr");
   const asr = tracks.filter((item) => item.origin === "asr");
   clipState.setSubtitles([...others, track, ...asr]);
-  if (!args.select) {
+  if (!args.select || selectedSubtitleId !== clipState.selectedSubtitleId) {
     notifyReaderPresenter({ kind: "rerender" });
     return;
   }

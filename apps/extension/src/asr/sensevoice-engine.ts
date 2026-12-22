@@ -323,6 +323,7 @@ export function createSenseVoiceEngine(deps: SenseVoiceEngineDeps = {}): Offline
 
     return {
       segments: decoded.segments,
+      tokens: decoded.tokens,
       text: decoded.text,
       backend: session.backend,
       durationSec

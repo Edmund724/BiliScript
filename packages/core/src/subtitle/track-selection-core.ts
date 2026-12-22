@@ -1,4 +1,4 @@
-import { normalizeSubtitleUrlForCache, isLocalSubtitleOrigin, localTrackPrefix, type LocalSubtitleOrigin } from "./source-key.js";
+import { normalizeSubtitleUrlForCache, isLocalSubtitleOrigin, LOCAL_SUBTITLE_ORIGINS, localTrackPrefix, type LocalSubtitleOrigin } from "./source-key.js";
 import type { SubtitleTrack, SubtitleTrackOrigin } from "../shared/video-dto.js";
 import type { SiteId } from "../shared/site.js";
 import { isYoutubeAutoTranslateTrackId } from "./youtube-tlang.js";
@@ -37,7 +37,7 @@ export function resolveSubtitleTrackOrigin(
   }
   const id = String(track?.id ?? "").trim();
   if (isLocalSubtitleOrigin(source)) return source;
-  for (const origin of ["ocr", "srt"] as const) {
+  for (const origin of LOCAL_SUBTITLE_ORIGINS) {
     if (id.startsWith(localTrackPrefix(origin))) return origin;
   }
   const lan = String(track?.lan ?? "").trim().toLowerCase();

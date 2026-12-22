@@ -1,4 +1,6 @@
 import { formatClock } from "@biliscript/core/shared/clock-text";
+import { BUILTIN_OFFLINE_ASR_MODEL_ID } from "@biliscript/core/settings/offline-asr-model";
+import type { ReviewMode } from "@biliscript/core/subtitle/speech-review";
 import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-validation";
 import { activeById } from "@biliscript/reader/shared/active-host";
 import { state } from "@biliscript/reader/state/page-state";
@@ -12,11 +14,12 @@ import { showSubtitleNotice } from "../reader/subtitle/notice.js";
 import { parseSrt } from "../subtitle/srt.js";
 import { mountOcrModelPanel } from "./model-panel.js";
 import { editLocalSubtitle } from "./subtitle-editor.js";
-import { answerOcr, clearOcrNotice, canUseLocalTracks, cancelOcr, ocrState, startOcr, watchOcr } from "./task.js";
+import { answerOcr, clearOcrNotice, canUseLocalTracks, canReviewSpeech, cancelOcr, ocrState, startOcr, watchOcr } from "./task.js";
 import type { OcrChoice, OcrRegion, OcrTarget } from "./protocol.js";
 
 let modelPanel: ReturnType<typeof mountOcrModelPanel> | undefined;
 let modelHost: HTMLElement | undefined;
+const localNotice = "字幕存于本机。概览和翻译可能按设置向 AI 服务发送文字。";
 
 function button(host: HTMLElement, text: string, click: () => void) {
   const node = host.ownerDocument.createElement("button");
@@ -85,7 +88,7 @@ function pickSrt(doc: Document) {
       const confirmed = await confirmDialog({
         title: replace ? "替换本地 SRT 字幕？" : "导入本地 SRT 字幕？",
         message: "共 " + body.length + " 条字幕。" + (replace ? "当前分 P 的旧 SRT 和校对内容将被覆盖。" : "") +
-          "字幕保存在本机缓存。自动概览、翻译等功能可能按现有设置将文字发送给 AI 服务。",
+          localNotice,
         confirmText: replace ? "替换" : "导入"
       });
       if (!confirmed) return;
@@ -102,12 +105,36 @@ function pickSrt(doc: Document) {
   input.click();
 }
 
+const actions = { gaps: "语音补缺", proofread: "全文校对" };
+
+async function requestReview(mode: ReviewMode) {
+  closeAllCustomSelects();
+  if (!canReviewSpeech()) return;
+  const { rawSubtitleBody, selectedSubtitleId, subtitles } = state.clip;
+  const replace = subtitles.some(track => track.origin === "fusion");
+  const scope = mode === "gaps" ? "核对空缺和存疑句。" : "核对整条音轨。";
+  const consent = await confirmDialog({
+    title: actions[mode],
+    message: scope + "本机转写，保留画面原轨，改字需确认。" +
+      (replace ? "将替换“画面＋语音”及其修改。" : "") + localNotice,
+    confirmText: replace ? "重新生成" : "开始"
+  });
+  if (consent && rawSubtitleBody === state.clip.rawSubtitleBody && selectedSubtitleId === state.clip.selectedSubtitleId) {
+    await startOcr(true, mode);
+  }
+}
+
 export function renderLocalTrackControls(container: HTMLElement) {
   container.replaceChildren();
   const { phase, active } = ocrState();
   const empty = container.id === "biliscript-reading-ocr-empty";
   container.hidden = !canUseLocalTracks() || (empty && active);
   if (container.hidden) return;
+  if (!empty && canReviewSpeech()) {
+    for (const mode of ["gaps", "proofread"] as const) {
+      button(container, actions[mode], () => { void requestReview(mode); }).disabled = active || isReaderTranscribing();
+    }
+  }
   if (!empty || phase.kind === "idle") {
     const exists = state.clip.subtitles.some(track => track.origin === "ocr");
     const control = button(container, exists ? "重新识别画面字幕" : "识别画面字幕", () => launch());
@@ -174,10 +201,11 @@ function showChoice(host: HTMLElement, choice: OcrChoice) {
 }
 
 export function renderOcrTask(container: HTMLElement) {
-  const { phase, active, preview } = ocrState();
+  const { phase, active, preview, mode } = ocrState();
   const doc = container.ownerDocument;
   container.classList.toggle("biliscript-ocr-pending", active && !state.clip.subtitleBody.length);
-  if (phase.kind === "missing" && modelHost?.parentElement === container) return;
+  if ((phase.kind === "missing" || (phase.kind === "speech" && phase.status === "missing")) &&
+    modelHost?.parentElement === container) return;
   if (phase.kind === "progress" && updateProgress(container, phase)) {
     if (preview) appendPreview(container, preview);
     return;
@@ -196,15 +224,35 @@ export function renderOcrTask(container: HTMLElement) {
   container.append(row);
   if (active && phase.kind !== "saving") button(row, "取消", cancelOcr).className = "biliscript-ocr-cancel";
   switch (phase.kind) {
-    case "starting": title.textContent = "正在定位画面字幕…"; break;
-    case "saving": title.textContent = "正在保存画面字幕…"; break;
+    case "speech": {
+      const action = actions[phase.mode];
+      if (phase.status === "missing") {
+        title.textContent = "请先下载本机语音模型，再开始" + action;
+        modelHost = doc.createElement("div");
+        container.append(modelHost);
+        modelPanel = mountOcrModelPanel(modelHost, BUILTIN_OFFLINE_ASR_MODEL_ID);
+        button(row, "开始" + action, () => { void requestReview(phase.mode); }).classList.add("biliscript-ocr-start");
+      } else if (phase.status === "saved") {
+        title.textContent = "已生成“画面＋语音”，点标记查看原文。";
+      } else if (phase.status === "unchanged") {
+        title.textContent = "没有可补充或校对的内容。";
+      } else {
+        title.textContent = phase.status === "cancelled" ? action + "已取消" :
+          action + "失败，请检查音轨和本机存储空间后重试。";
+        button(row, "重试", () => { void requestReview(phase.mode); });
+      }
+      button(row, "关闭", clearOcrNotice);
+      return;
+    }
+    case "starting": title.textContent = mode ? "正在准备" + actions[mode] + "…" : "正在定位画面字幕…"; break;
+    case "saving": title.textContent = mode ? "正在保存画面＋语音…" : "正在保存画面字幕…"; break;
     case "progress": {
       title.className = "biliscript-reading-asr-title";
-      title.textContent = "识别画面字幕";
+      title.textContent = mode ? actions[mode] : "识别画面字幕";
       const track = doc.createElement("div");
       track.className = "biliscript-reading-asr-track";
       track.setAttribute("role", "progressbar");
-      track.setAttribute("aria-label", "画面字幕识别进度");
+      track.setAttribute("aria-label", title.textContent + "进度");
       const fill = doc.createElement("div");
       fill.className = "biliscript-reading-asr-fill is-determinate";
       fill.dataset.determinate = "true";

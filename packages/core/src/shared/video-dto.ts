@@ -1,4 +1,6 @@
 import type { SiteId } from "./site.js";
+import { isRecord } from "./record.js";
+import type { LocalSubtitleOrigin } from "../subtitle/source-key.js";
 export type { Milliseconds, Seconds } from "./brand.js";
 
 export type SubtitleFetchState = "idle" | "loading" | "ready" | "error" | "empty";
@@ -32,7 +34,7 @@ export type NoSubtitleReason =
   | "asr-unknown"
   | "asr-empty";
 
-export type SubtitleTrackOrigin = "bilibili" | "youtube" | "asr" | "ocr" | "srt";
+export type SubtitleTrackOrigin = "bilibili" | "youtube" | "asr" | LocalSubtitleOrigin;
 
 export interface SubtitleTrack {
   id: string;
@@ -63,6 +65,21 @@ export interface SubtitleBodyItem {
   content: string;
   words?: SubtitleWord[];
   ocrUncertain?: boolean;
+  speechReview?: SpeechReview;
+}
+
+export interface SpeechReview {
+  speech: string;
+  picture?: string;
+  confirmed?: boolean;
+}
+
+export function readSpeechReview(value: unknown): SpeechReview | undefined {
+  if (!isRecord(value)) return;
+  const { speech, picture, confirmed } = value;
+  if (typeof speech !== "string" || !speech.trim()) return;
+  if (picture !== undefined && (typeof picture !== "string" || !picture.trim())) return;
+  return { speech, ...(picture ? { picture } : {}), ...(confirmed === true ? { confirmed } : {}) };
 }
 
 export type ChapterSource = "native" | "description";

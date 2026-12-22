@@ -105,13 +105,13 @@ export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHour
     track.id === clipState.selectedSubtitleId && isLocalSubtitleOrigin(track.origin));
   const time = escapeHtml(formatClock(item.from, { hours: withHours ? "always" : "never" }));
   const row = editable ? "div" : "button";
-  const marker = item.ocrUncertain
+  const marker = item.ocrUncertain || item.reviewLabel
     ? `class="biliscript-ocr-uncertain" data-ocr-at="${item.from}" data-ocr-end="${item.to}"`
     : "";
   const stamp = editable
     ? `<span class="biliscript-subtitle-actions">
         <button type="button" class="biliscript-reading-time" aria-label="跳转到 ${time}">${time}</button>
-        <button type="button" ${marker} data-edit-subtitle aria-label="编辑 ${time} 的字幕">${item.ocrUncertain ? "存疑" : "编辑"}</button>
+        <button type="button" ${marker} data-edit-subtitle aria-label="${item.reviewLabel ?? "编辑"} ${time} 的字幕">${item.reviewLabel ?? (item.ocrUncertain ? "存疑" : "编辑")}</button>
       </span>`
     : `<span class="biliscript-reading-time">${time}</span>`;
   const textBodyHtml =

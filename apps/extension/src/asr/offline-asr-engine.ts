@@ -1,4 +1,5 @@
 import type { OnnxBackend, OnnxWasmRuntimeInfo } from "./onnx-runtime-manager.js";
+import type { DecodedCtcToken } from "./sensevoice-decoder.js";
 
 export interface OfflineAsrSegment {
   readonly from: number;
@@ -13,6 +14,7 @@ export interface OfflineAsrTranscribeOptions {
 }
 
 export interface OfflineAsrTranscribeResult {
+  readonly tokens?: readonly DecodedCtcToken[];
   readonly segments: readonly OfflineAsrSegment[];
   readonly text: string;
   readonly backend: OnnxBackend;

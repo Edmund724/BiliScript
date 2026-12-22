@@ -27,10 +27,11 @@ export type TrackIdentity =
   | { kind: "track-translated"; sourceKey: unknown; targetLang: unknown };
 
 const ASR_VARIANT_ROOT = "asr";
-export type LocalSubtitleOrigin = "ocr" | "srt";
+export const LOCAL_SUBTITLE_ORIGINS = ["ocr", "srt", "fusion"] as const;
+export type LocalSubtitleOrigin = typeof LOCAL_SUBTITLE_ORIGINS[number];
 
 export function isLocalSubtitleOrigin(value: unknown): value is LocalSubtitleOrigin {
-  return value === "ocr" || value === "srt";
+  return LOCAL_SUBTITLE_ORIGINS.some(origin => origin === value);
 }
 
 export function localTrackPrefix(origin: LocalSubtitleOrigin): string {

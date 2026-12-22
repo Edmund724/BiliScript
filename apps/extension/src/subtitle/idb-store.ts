@@ -9,7 +9,7 @@ import {
 import type { SettledLiveTextToolRecord } from "../live/live-text-tool-records.js";
 import { normalizeSiteId } from "@biliscript/reader/shared/site";
 import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "@biliscript/core/shared/video-ref";
-import { isAsrVariantSourceKey, isLocalSubtitleOrigin, localSourcePrefix, localTrackPrefix } from "@biliscript/core/subtitle/source-key";
+import { isAsrVariantSourceKey, isLocalSubtitleOrigin, LOCAL_SUBTITLE_ORIGINS, localSourcePrefix, localTrackPrefix } from "@biliscript/core/subtitle/source-key";
 import {
   AI_ARTIFACTS_IDB_STORE,
   AI_ARTIFACTS_INDEX_BVID,
@@ -258,7 +258,7 @@ function replacedLocalRows(header: SubtitlePageHeaderRecord, row: SubtitleTrackR
 function hasStaleLocalSource(header: SubtitlePageHeaderRecord, row: SubtitleTrackRow): boolean {
   if (row.tier === "raw") return false;
   const source = row.tier === "translated" ? row.data.sourceTrackKey : row.data.trackKey;
-  return (source.startsWith(localSourcePrefix("ocr")) || source.startsWith(localSourcePrefix("srt"))) &&
+  return LOCAL_SUBTITLE_ORIGINS.some(origin => source.startsWith(localSourcePrefix(origin))) &&
     !(buildSubtitleTrackId(header.id, "raw", source) in header.trackIndex);
 }
 

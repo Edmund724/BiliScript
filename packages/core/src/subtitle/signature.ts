@@ -4,7 +4,7 @@ import { normalizeSubtitleUrlForCache } from "./source-key.js";
 import { buildSubtitleSourceKey } from "./source-key.js";
 import type { SubtitleTrack } from "../shared/video-dto.js";
 import type { SubtitleTrackCandidate } from "./selection.js";
-import type { SubtitleBodyItem } from "../shared/video-dto.js";
+import { readSpeechReview, type SubtitleBodyItem } from "../shared/video-dto.js";
 import type { SubtitleWord } from "../shared/video-dto.js";
 
 function parseOptionalFiniteNumber(value: unknown): number | null {
@@ -48,10 +48,12 @@ export function normalizeSubtitleItems(items: unknown): SubtitleBodyItem[] {
     const from = parseOptionalFiniteNumber(item.from) ?? 0;
     const to = parseOptionalFiniteNumber(item.to) ?? from;
     const words = Array.isArray(item.words) ? item.words.filter(isSubtitleWord) : undefined;
+    const speechReview = readSpeechReview(item.speechReview);
     normalized.push({
       from,
       to,
       content: item.content,
+      ...(speechReview ? { speechReview } : {}),
       ...(item.ocrUncertain === true ? { ocrUncertain: true } : {}),
       ...(words && words.length > 0 ? { words } : {})
     });

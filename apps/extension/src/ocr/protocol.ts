@@ -1,4 +1,5 @@
-import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
+import { readSpeechReview, type SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
+import type { ReviewMode } from "@biliscript/core/subtitle/speech-review";
 import type { SiteId } from "@biliscript/core/shared/site";
 import type { ClipState } from "@biliscript/reader/state/page-state";
 import { isRecord } from "@biliscript/core/shared/record";
@@ -28,6 +29,34 @@ export interface OcrStart {
   urls: string[];
   duration: number;
   target: OcrTarget;
+}
+
+export type SpeechStart = {
+  kind: "speech";
+  mode: ReviewMode;
+  duration: number;
+  lines: SubtitleBodyItem[];
+} & ({ urls: string[] } | { cached: SubtitleBodyItem[] });
+
+function isLine(line: unknown): line is SubtitleBodyItem {
+  return isRecord(line) && typeof line.content === "string" && Boolean(line.content.trim()) &&
+    typeof line.from === "number" && typeof line.to === "number" && Number.isFinite(line.to) &&
+    line.from >= 0 && line.to > line.from &&
+    (line.ocrUncertain === undefined || typeof line.ocrUncertain === "boolean") &&
+    (line.speechReview === undefined || Boolean(readSpeechReview(line.speechReview)));
+}
+
+export function isReviewLines(lines: unknown, duration: number): lines is SubtitleBodyItem[] {
+  return Array.isArray(lines) && lines.length > 0 && lines.every((line, i) =>
+    isLine(line) && !line.speechReview && line.from >= (lines[i - 1]?.to ?? 0) && line.to <= duration + 1.5);
+}
+
+export function isSpeechStart(value: unknown): value is SpeechStart {
+  if (!isRecord(value) || value.kind !== "speech" || (value.mode !== "gaps" && value.mode !== "proofread") ||
+    typeof value.duration !== "number" || !Number.isFinite(value.duration) || value.duration <= 0 ||
+    !isReviewLines(value.lines, value.duration)) return false;
+  if ("cached" in value) return !("urls" in value) && isReviewLines(value.cached, value.duration);
+  return Array.isArray(value.urls) && value.urls.length > 0 && value.urls.every(isOcrUrl);
 }
 
 export interface OcrChoice {
@@ -79,10 +108,7 @@ export function isOcrEvent(value: unknown): value is OcrEvent {
         value.images.length > 0 && value.images.every(src => typeof src === "string" && src.startsWith("data:image/jpeg;base64,"));
     case "preview":
     case "done":
-      return Array.isArray(value.lines) && value.lines.every(line => isRecord(line) &&
-        typeof line.content === "string" && typeof line.from === "number" && typeof line.to === "number" &&
-        line.from >= 0 && line.to > line.from &&
-        (line.ocrUncertain === undefined || typeof line.ocrUncertain === "boolean"));
+      return Array.isArray(value.lines) && value.lines.every(isLine);
     default: return false;
   }
 }

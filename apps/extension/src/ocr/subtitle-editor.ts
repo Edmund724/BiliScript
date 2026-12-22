@@ -12,7 +12,7 @@ export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: 
   const index = Number(trigger.closest<HTMLElement>("[data-subtitle-index]")?.dataset.subtitleIndex);
   const item = clipState.subtitleBody[index];
   if (!item || !isLocalSubtitleOrigin(origin)) return;
-  const lines = origin === "srt" ? raw.slice(index, index + 1) : raw.filter(line => line.to > item.from && line.from < item.to);
+  const lines = origin === "ocr" ? raw.filter(line => line.to > item.from && line.from < item.to) : raw.slice(index, index + 1);
   const focus = lines.find(line => line.ocrUncertain) ?? lines[0];
   if (!focus) return;
   const current = () => clipState.fetchRunId === fetchRunId && clipState.rawSubtitleBody === raw &&
@@ -67,7 +67,7 @@ export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: 
     input.value = line.content;
     input.setAttribute("aria-label", time.textContent + " 字幕");
     inputs.set(line, input);
-    if (line.ocrUncertain) {
+    if (line.ocrUncertain && origin === "ocr") {
       const review = doc.createElement("button");
       review.type = "button";
       review.textContent = "框选识别";
@@ -89,6 +89,27 @@ export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: 
       row.append(remove);
     }
     fields.append(row, input);
+    if (line.speechReview) {
+      const { picture, speech } = line.speechReview;
+      const showSource = (label: string, content: string) => {
+        const source = doc.createElement("div");
+        source.className = "biliscript-ocr-row";
+        const original = doc.createElement("span");
+        original.textContent = label + "　" + content;
+        const use = doc.createElement("button");
+        use.type = "button";
+        use.textContent = "采用" + label;
+        use.onclick = () => {
+          if (input.disabled) return;
+          input.value = content;
+          input.focus();
+        };
+        source.append(original, use);
+        fields.append(source);
+      };
+      if (picture) showSource("画面", picture);
+      showSource("语音", speech);
+    }
   }
   const error = doc.createElement("div");
   error.setAttribute("role", "alert");
@@ -104,8 +125,9 @@ export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: 
       if (!input) return [line];
       if (input.disabled) return [];
       const content = input.value.trim();
-      if (content === line.content && !(line === focus && line.ocrUncertain)) return [line];
-      return [{ from: line.from, to: line.to, content }];
+      const review = line.speechReview;
+      if (content === line.content && !(line === focus && line.ocrUncertain) && (!review || review.confirmed)) return [line];
+      return [{ from: line.from, to: line.to, content, ...(review ? { speechReview: { ...review, confirmed: true } } : {}) }];
     });
     if (!body.length || body.some(line => !line.content)) {
       error.textContent = "请至少保留一条字幕，正文不能为空。";
@@ -117,6 +139,7 @@ export function editLocalSubtitle(trigger: HTMLElement, rescan: (range: { from: 
     fields.inert = true;
     try {
       const { saveLocalTrack } = await import("./tracks.js");
+      if (!current()) throw new Error("字幕轨已变化");
       await saveLocalTrack({ bvid, cid, origin, body, select: true, remember: true });
       clearOcrNotice();
       close();

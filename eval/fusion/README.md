@@ -29,10 +29,49 @@ node eval/fusion/replay.mjs $run eval/out/fusion/speech.json
 | D | BV1yf4y1k7mN-16 | 0–32 | 无稳定对白字幕，保留独立语音轨 |
 
 - 从 `eval/out/ocr/input/` 读取视频、检测器和识别器，模型文件对照扩展清单校验。字典使用 `baseline/tiny.json`。通过仓库的无头 Edge 管道和回环服务加载扩展源码，使用跨源隔离页面、WebCodecs 和 ONNX Runtime Web。遇到需手动框选的区间时记录并跳过。没有启动扩展 Worker。
-- 从同一 MP4 按音频时间戳渲染 16 kHz 单声道 PCM。复用内置切片器、SenseVoice 引擎和字幕合并。评测在推理输出释放前额外取一次贪心 CTC 词元，用重叠区中点拼接词元，核对规范化后与合并文字相同。词元时间仅用于选取片段。
+- 从同一 MP4 按音频时间戳渲染 16 kHz 单声道 PCM。复用内置切片器、SenseVoice 引擎返回的 CTC 词元和字幕合并。用重叠区中点拼接词元，核对规范化后与合并文字相同。词元时间仅用于选取片段。
 - 整片和分段分别推理。分段对每个符合长度要求的 OCR 空白前后各扩 3 秒，合并重叠窗口后独立切片和转写。两种模式都完整解码原音频。报告的秒数为实际模型输入时长之和，包含切片重叠，不能推算耗时、流量和峰值内存。
 - 每次采集保存两路原文、分片、词元、框选请求和视频摘要。回放核验原片摘要，用 `baseline/`、`validation/` 的 `truth.tsv` 和 `boundaries.json` 重建画面标注。课堂依次拼接 B、E、G、P、U，演讲拼接 C、F、H、Q、V，跨界同句只算一次。课堂 30–32 秒需核对没有新增对白字幕，30 秒处前一句仍在显示。中文组按顺序检查每行起点偏差不超过 250 毫秒，行数或起点不对应时中止，避免错配。
 - 新目录中的 `review.md` 供逐句核对。`report.json` 包含原始匹配下标、时间、来源、校对候选和遮挡案例。数字和汉字数词保持区别。评分沿用[基线的规范化与编辑距离](../asr/common.mjs)，各片先独立计数再求和。同一视频的两档清晰度分别报告。
+
+## 扩展端补缺与校对
+
+在 B 站普通投稿的字幕轨菜单选中「画面字幕」，再选「语音补缺」或「全文校对」。仅在确认后生成独立的「画面＋语音」轨。补句标出语音来源，改字需逐句保存。再次从画面轨生成时会提示替换之前的派生轨。未安装语音模型时需用户主动下载。缺口密集时，合并后的处理时长可能接近整片。
+
+扩展测试使用临时配置和本机模型。Edge 用画面编辑器复现低清识别中的错字，验证缺模型、取消、分段补句、重新生成、手动改字、重载和原轨完整性。Firefox 核验整片识别、全文校对和媒体规则清理。
+
+```powershell
+$env:BILISCRIPT_SENSEVOICE_DIR = 'eval/audio/sensevoice'
+pnpm build
+pnpm harness:scenario ocr-subtitles -- --speech
+pnpm build:firefox
+pnpm smoke:firefox -- --core-only --ocr --speech
+```
+
+用 `capture.mjs` 的 `clips` 列表准备新增样片，放在 `eval/out/fusion/extra/<BV号>-<清晰度编号>.mp4`。时长单位为秒，均从开头截取。已有原始采集结果时可跳过采集。
+
+```powershell
+node eval/fusion/capture.mjs $env:BILISCRIPT_SENSEVOICE_DIR --extra
+$extra = (Get-ChildItem -Directory eval/out/fusion | Where-Object { Test-Path (Join-Path $_.FullName 'office.json') } | Sort-Object Name -Descending | Select-Object -First 1).FullName
+$report = (Get-ChildItem $run -Filter report.json -Recurse | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+node eval/fusion/review.mjs $report $extra eval/out/fusion/extra/verified.json
+```
+
+最后一个参数可省略。标注 JSON 按样片名索引，每项包含原片 `sha256` 和按 OCR 行顺序逐帧核验的 `truth` 字符串数组。断行重复、帧上没有完整单句或无法确认时填 `null`。无标注的样片只检查保留原轨、时间轴和语种隔离，不计分。
+
+`review-*.json` 用扩展源码回放。每例只遮掉一行，保留相邻自然空白，按整个缺口的输出计算编辑距离。短句按被遮行显示时长不超过 1.5 秒筛选。三列共用完整音轨的词元，`conservative` 和 `baseline` 分别用原算法的 1.5 秒和 0.5 秒门槛，`current` 使用扩展实现。自然缺口的 `partial` 来自按需窗口单独推理。局部转写的文字可能与整片不同。校对分别统计提出建议、全部采用后更好和更差的行数。
+
+### 短句回放结果
+
+下表统计归一化后与画面标注一致的短句数。初始两组使用相同视频。新增组取办公室短剧、新闻对话、游戏、物理科普和烹饪五段，按 OCR 行中间帧复核，136 行中有 16 行因字幕被拆分、重复或难以核实而排除。其余五段只检查原轨保留与语种隔离。
+
+| 样片 | 短句数 | 旧算法 1.5 秒 | 旧算法 0.5 秒 | 扩展实现 | 扩展编辑距离超过留空的案例 |
+|---|---:|---:|---:|---:|---:|
+| A、B | 46 | 16 | 24 | 28 | 0 |
+| a360、b360 | 46 | 14 | 23 | 27 | 0 |
+| 新增中文 | 68 | 13 | 24 | 29 | 7 |
+
+新增组中，6 个编辑距离超过留空的案例来自新闻对话，1 个来自游戏。遮掉一行时，相邻自然空缺里补回的其他口播也会计入编辑距离。按需窗口在新闻片段实际生成 7 条补句。分段转写没有复现全文校对在游戏片段提出的换字建议。两种模式仍需人工核对。以上样本参与规则调试，不作为独立测试集。
 
 ## 读数
 

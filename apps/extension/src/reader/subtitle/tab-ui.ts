@@ -86,6 +86,7 @@ import {
 import { beginReaderAsrSetupFlow } from "../setup-resume.js";
 import { requestReaderManualAsr } from "../../asr/asr-trigger.js";
 import { renderLocalTrackControls, renderOcrTask, reviewLocalLine } from "../../ocr/controls.js";
+import { cancelOcr, clearOcrNotice, ocrState } from "../../ocr/task.js";
 import { isLocalSubtitleOrigin } from "@biliscript/core/subtitle/source-key";
 import { loadLocalTrack, rememberSelectedTrack } from "../../ocr/tracks.js";
 import { playTrackSwitchAnimation } from "./track-switch-animation.js";
@@ -393,6 +394,13 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
       render();
       return;
     }
+    const review = ocrState();
+    if (review.mode && review.phase.kind === "saving") {
+      render();
+      return;
+    }
+    if (review.mode) cancelOcr();
+    if (review.mode || review.phase.kind === "speech") clearOcrNotice();
     const optionValue = select.value;
     switchInFlight = optionValue;
     const expectedRunId = state.clip.fetchRunId;

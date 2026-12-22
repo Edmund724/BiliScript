@@ -971,7 +971,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  #biliscript-reading-ocr-task:not(:has(.offline-ocr-model[data-phase="ready"])) .biliscript-ocr-start {
+  #biliscript-reading-ocr-task:not(:has([data-settings-section][data-phase="ready"])) .biliscript-ocr-start {
     display: none;
   }
 

@@ -42,7 +42,6 @@ function maskCases(plan, correct, truth, size) {
   const cases = [];
   for (let i = 0; i + size <= truth.length; i++) {
     const expected = text(truth.slice(i, i + size));
-    // 边界只取仍可见的左右两句。每句的匹配独立计算，遮掉的行不参与选词。
     const gap = plan.gap(plan.rows[i - 1], plan.rows[i + size]);
     const { plan: adjusted, delta } = correct(i, size);
     gap.calibrated = adjusted.gap(adjusted.rows[i - 1], adjusted.rows[i + size]).hybrid;

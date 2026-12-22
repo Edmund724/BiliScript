@@ -51,7 +51,7 @@ function distinctReadings(lines: Reading[]) {
   return [...best.values()];
 }
 
-function editDistance(a: string, b: string) {
+export function editDistance(a: string, b: string) {
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     let diagonal = i - 1;
@@ -65,7 +65,7 @@ function editDistance(a: string, b: string) {
   return Number(row[b.length]);
 }
 
-function hasSignificantChange(a: string, b: string) {
+export function hasSignificantChange(a: string, b: string) {
   const tokens = /[\p{N}.%+-]+|[a-z]+|[不没无未非否别勿莫]/gu;
   if (a.match(tokens)?.join("|") !== b.match(tokens)?.join("|")) return true;
   const numerals = /[零〇一二两三四五六七八九十百千万亿]+/gu;

@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { seedModel } from "../seed-offline-model.mjs";
 import path from "node:path";
 import { REPO_ROOT, attachPage, createWorkerSession, screenshot, waitFor, withBrowser, writeEvidence } from "../harness.mjs";
 
@@ -13,6 +13,7 @@ const importSrt = process.argv.includes("--srt");
 const missingModel = process.argv.includes("--missing");
 const profile = process.argv.includes("--profile");
 const download = process.argv.includes("--download");
+const speech = process.argv.includes("--speech");
 const modelOrigins = ["https://www.modelscope.cn/*","https://*.modelscope.cn/*"];
 const modelAccess = `chrome.permissions.contains({origins:${JSON.stringify(modelOrigins)}})`;
 evidence.site = emptySite ? "empty-fixture" : "live";
@@ -20,34 +21,6 @@ function check(name, pass) {
   evidence.checks.push({ name, pass });
   if (!pass) throw Error(name);
   console.log("PASS", name);
-}
-
-async function seedModel(worker) {
-  const modelId = "pp-ocrv6-tiny";
-  const files = [];
-  for (const name of ["det.onnx", "tiny.onnx", "tiny.yml"]) {
-    const bytes = await readFile(path.join(base, "input", name));
-    files.push({ name, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
-    await worker.evaluate(`(async () => {
-      const root = await navigator.storage.getDirectory();
-      const dir = await root.getDirectoryHandle("biliscript-offline-models", {create:true});
-      const model = await dir.getDirectoryHandle("${modelId}", {create:true});
-      const file = await model.getFileHandle("${name}", {create:true});
-      const stream = await file.createWritable();
-      await stream.write(Uint8Array.from(atob("${bytes.toString("base64")}"), c=>c.charCodeAt(0)));
-      await stream.close();
-      return true;
-    })()`);
-  }
-  const manifest = { version: 1, modelId, files, sourceId: "huggingface", totalBytes: files.reduce((n,f)=>n+f.bytes,0), installedAt: Date.now() };
-  await worker.evaluate(`(async () => {
-    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("biliscript-offline-models");
-    const model = await dir.getDirectoryHandle("${modelId}");
-    const stream = await (await model.getFileHandle("manifest.json", {create:true})).createWritable();
-    await stream.write(${JSON.stringify(JSON.stringify(manifest))});
-    await stream.close();
-    return true;
-  })()`);
 }
 
 async function installModel(cdp, worker) {
@@ -97,6 +70,7 @@ async function click(cdp, selector, label = "") {
     const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(node => !node.disabled &&
       node.getClientRects().length && node.textContent.includes(${JSON.stringify(label)}));
     if (!el) return null;
+    if (el.matches(".custom-select-option")) el.scrollIntoView({block:"nearest",behavior:"instant"});
     const view = el.closest("#biliscript-reading-view");
     if (view) await Promise.allSettled(view.getAnimations().map(a => a.finished));
     await new Promise(resolve => requestAnimationFrame(resolve));
@@ -182,6 +156,101 @@ async function captureProgress(cdp) {
   if (!clip) return;
   const {data} = await cdp.send("Page.captureScreenshot", {format:"png",clip,fromSurface:true});
   await writeFile(path.join(out,"progress.png"),Buffer.from(data,"base64"));
+}
+
+async function verifySpeech(cdp, worker, status, original) {
+  const picker = ".biliscript-reading-track-picker .custom-select-trigger";
+  const start = async (action, confirm = "开始") => {
+    await click(cdp, picker);
+    await click(cdp, "#biliscript-reading-ocr-menu button", action);
+    await click(cdp, ".confirm-dialog-confirm", confirm);
+  };
+  const selected = () => cdp.evaluate('document.querySelector("#biliscript-reading-subtitle-select")?.selectedOptions[0]?.textContent');
+  const permissions = await worker.evaluate(modelAccess);
+  const editor = ".biliscript-subtitle-editor";
+  const input = () => cdp.evaluate(`document.querySelector("${editor} textarea")?.value`);
+  const typoIndex = original.findIndex(l => l.text === "李白的生日是哪一天");
+  check("找到可复现低清画面错字的字幕", typoIndex >= 0);
+  const row = list + " [data-subtitle-index='" + typoIndex + "']";
+  const point = await cdp.evaluate(`(() => {
+    const el = document.querySelector("${row}");
+    el.scrollIntoView({block:"center",behavior:"instant"});
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+  await click(cdp, row + " [data-edit-subtitle]");
+  const typo = "李白的生白是哪一天";
+  await cdp.evaluate(`document.querySelector("${editor} textarea").select()`);
+  await cdp.send("Input.insertText", { text:typo });
+  await click(cdp, editor + " .confirm-dialog-confirm");
+  await waitFor("准备低清错字", () => cdp.evaluate(`document.querySelector("${row} .biliscript-reading-text")?.textContent === "${typo}"`));
+  original = original.map((line,i) => i === typoIndex ? {...line,text:typo} : line);
+  await start("语音补缺");
+  check("缺少语音模型时保留画面字幕并等待下载", await waitFor("语音模型提示", async () =>
+    (await status()).stage.includes("请先下载本机语音模型") && (await selected()).includes("画面字幕")));
+  check("模型下载权限保持原状", await worker.evaluate(modelAccess) === permissions);
+  check("未自动安装语音模型", await worker.evaluate(`(async()=>{
+    const root = await navigator.storage.getDirectory();
+    const models = await root.getDirectoryHandle("biliscript-offline-models");
+    const model = await models.getDirectoryHandle("sensevoice-small-int8").catch(()=>null);
+    return !model || !await model.getFileHandle("model_quant.onnx").catch(()=>null);
+  })()`));
+  await screenshot(cdp, path.join(out,"missing-speech.png"));
+  await click(cdp, task + " .biliscript-ocr-row button", "关闭");
+  await seedModel(worker, "sensevoice-small-int8");
+  await start("语音补缺");
+  await click(cdp, task + " button", "取消");
+  check("取消补缺保留画面轨", await waitFor("取消补缺", async () => (await status()).stage.includes("已取消") && (await selected()).includes("画面字幕")));
+  await start("语音补缺");
+  const gaps = await waitFor("分段补缺", async () => {
+    const s = await status();
+    return /已生成|未能|没有可/.test(s.stage) && s;
+  }, {timeoutMs: 240000});
+  evidence.gaps = gaps;
+  check("分段补缺生成带标记的独立轨", (await selected()).includes("画面＋语音") && gaps.lines > original.length &&
+    await cdp.evaluate(`!!document.querySelector('${list} [aria-label^="补句 "]')`));
+  await click(cdp, picker);
+  await click(cdp, ".custom-select-option", "画面字幕");
+  await waitFor("切回画面轨", async () => (await status()).lines === original.length && (await selected()).includes("画面字幕"));
+  await start("全文校对", "重新生成");
+  const started = Date.now();
+  const result = await waitFor("全文校对", async () => {
+    const s = await status();
+    if (/未能|请先|没有可|已生成/.test(s.stage)) return s;
+    return false;
+  }, {timeoutMs: 240000});
+  evidence.speech = { result, ms: Date.now() - started };
+  check("生成独立语音校对轨", (await selected()).includes("画面＋语音") && result.lines >= original.length);
+  const marker = list + ' [aria-label^="校对 "][data-ocr-at="' + original[typoIndex].from + '"]';
+  const index = await waitFor("标出差异", () => cdp.evaluate(`(() => {
+    const el = document.querySelector('${marker}');
+    el?.scrollIntoView({block:"center",behavior:"instant"});
+    return el?.closest("[data-subtitle-index]")?.dataset.subtitleIndex;
+  })()`));
+  await screenshot(cdp, path.join(out, "fusion.png"));
+  await click(cdp, marker);
+  const picture = await input();
+  await screenshot(cdp, path.join(out, "review.png"));
+  await click(cdp, editor + " button", "采用语音");
+  const changed = await input();
+  check("画面原文默认保留，可逐句采用语音", picture === typo && changed.includes("生日"));
+  await click(cdp, editor + " .confirm-dialog-confirm");
+  const saved = () => cdp.evaluate(`document.querySelector("${list} [data-subtitle-index='${index}'] .biliscript-reading-text")?.textContent`);
+  await waitFor("保存校对", async () => await saved() === changed);
+  const previous = await cdp.evaluate("performance.timeOrigin");
+  await cdp.send("Page.reload", {ignoreCache:true});
+  check("重载恢复校对轨和改字", await waitFor("恢复改字", async () => await cdp.evaluate("performance.timeOrigin !== " + previous) &&
+    (await selected())?.includes("画面＋语音") && await saved() === changed));
+  await click(cdp, picker);
+  await click(cdp, ".custom-select-option", "画面字幕");
+  check("画面原轨逐句不变", await waitFor("切回画面字幕", async () => {
+    if (!(await selected())?.includes("画面字幕")) return false;
+    const restored = await cdp.evaluate(`[...document.querySelectorAll("${list} .biliscript-reading-item")].map(row=>({
+      from:Number(row.dataset.seconds), text:row.lastElementChild.textContent.trim()
+    }))`);
+    return JSON.stringify(restored) === JSON.stringify(original);
+  }));
 }
 
 async function run(ctx) {
@@ -360,6 +429,7 @@ async function run(ctx) {
     });
     check("重载复用缓存", cached.lines > 0 && !cached.stage && cached.tracks.some(label=>label.includes("画面字幕")) &&
       await cdp.evaluate('document.querySelector("#biliscript-reading-subtitle-select").selectedOptions[0]?.textContent.includes("画面字幕")'));
+    if (speech) await verifySpeech(cdp, worker, status, lines);
     if (reviewLine) {
       const marker = ".biliscript-ocr-uncertain[data-ocr-at='278.3125']";
       const range = await waitFor("已缓存的存疑句", () => cdp.evaluate(`(() => {

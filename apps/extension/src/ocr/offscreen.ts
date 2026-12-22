@@ -2,7 +2,8 @@ import { Input, MP4, UrlSource, VideoSampleSink } from "mediabunny";
 import type { OnnxRuntimeManager } from "../asr/onnx-runtime-manager.js";
 import { safePostMessage } from "../shared/messaging.js";
 import { isRecord } from "@biliscript/core/shared/record";
-import { isRegion, isStart, type OcrRegion, type OcrEvent, type OcrStart } from "./protocol.js";
+import { isRegion, isStart, isSpeechStart, type OcrRegion, type OcrEvent, type OcrStart, type SpeechStart } from "./protocol.js";
+import type { OffscreenOfflineAsrRuntime } from "../asr/offscreen-offline-asr-runtime.js";
 import { loadOcrModel } from "./model.js";
 import { scanOcr } from "./engine.js";
 
@@ -81,7 +82,8 @@ export function attachOcr(
   port: chrome.runtime.Port,
   runtime: OnnxRuntimeManager,
   signal: AbortSignal,
-  withActivity: (run: () => Promise<void>) => Promise<void>
+  withActivity: (run: () => Promise<void>) => Promise<void>,
+  loadAsr: () => Promise<OffscreenOfflineAsrRuntime>
 ) {
   let started = false;
   let answer: ((region: OcrRegion | null) => void) | undefined;
@@ -90,7 +92,13 @@ export function attachOcr(
     safePostMessage(port, message);
   };
 
-  async function run(job: OcrStart) {
+  async function run(job: OcrStart | SpeechStart) {
+    if (job.kind === "speech") {
+      const { reviewSpeech } = await import("./speech.js");
+      const result = await reviewSpeech(job, signal, loadAsr, send);
+      send(result);
+      return;
+    }
     const model = await loadOcrModel();
     if (!model) return send({ kind: "missing" });
     const video = await openVideo(job, signal);
@@ -133,12 +141,12 @@ export function attachOcr(
     if (isRecord(message) && message.kind === "region" && answer && (message.region === null || isRegion(message.region))) {
       answer(message.region);
       answer = undefined;
-    } else if (!started && isStart(message)) {
+    } else if (!started && (isStart(message) || isSpeechStart(message))) {
       started = true;
       void withActivity(() => run(message)).catch(() => {
         if (!signal.aborted) send({ kind: "failed" });
       });
-    }
+    } else if (!started) send({ kind: "failed" });
   });
   send({ kind: "ready" });
 }

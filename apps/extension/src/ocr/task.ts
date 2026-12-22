@@ -3,23 +3,25 @@ import { prioritizeBiliMediaUrls } from "@biliscript/core/bilibili/media-cdn";
 import { canTriggerOnDemandAsrReason } from "@biliscript/core/settings/asr-failure-notice";
 import { shouldAutoTranscribeOnVideoOpen } from "@biliscript/core/settings/validators";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
+import type { ReviewMode } from "@biliscript/core/subtitle/speech-review";
 import { state } from "@biliscript/reader/state/page-state";
 import { isReadingSubtitleBodyVisible } from "@biliscript/reader/state/tab-state";
 import { isReaderTranscribing } from "@biliscript/reader/state/transcribing";
 import { buildPlayurlUrlForTarget } from "../asr/audio-source.js";
 import { OCR_MODEL_ID } from "../asr/offline-model-registry.js";
-import { isOfflineModelStatusSnapshot } from "../asr/offline-model-protocol.js";
+import { compareSpeech, modelReady, type ScanResult } from "./compare-speech.js";
 import { ASR_TASK_CLEANUP, ASR_TASK_PREPARE } from "../asr/protocol.js";
 import { contentFetchJson } from "../bilibili/content-transport.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { consumeRuntimeLastError, sendOffloadMessage, sendRuntimeMessage } from "../shared/messaging.js";
-import { OCR_PORT, isOcrEvent, isOcrUrl, supportsLocalTracks, supportsLocalTrackSite, type OcrChoice, type OcrRegion, type OcrStart, type OcrTarget } from "./protocol.js";
+import { consumeRuntimeLastError, sendOffloadMessage } from "../shared/messaging.js";
+import { OCR_PORT, isOcrEvent, isOcrUrl, supportsLocalTracks, supportsLocalTrackSite, type OcrChoice, type OcrRegion, type OcrStart, type OcrTarget, type SpeechStart } from "./protocol.js";
 
 type OcrOutcome = "done" | "skip" | "pass";
 type Phase =
   | { kind: "idle" | "cancelled" | "miss" | "starting" | "saving" }
   | { kind: "failed" | "missing"; target: OcrTarget }
   | { kind: "progress"; seconds: number; duration: number }
+  | { kind: "speech"; status: "missing" | "failed" | "cancelled" | "unchanged" | "saved"; mode: ReviewMode }
   | OcrChoice;
 
 interface Job {
@@ -27,6 +29,7 @@ interface Job {
   promise: Promise<OcrOutcome>;
   port?: chrome.runtime.Port;
   preview: SubtitleBodyItem[];
+  mode?: ReviewMode;
 }
 
 let active: Job | undefined;
@@ -43,7 +46,7 @@ function update(next: Phase) {
 }
 
 export function ocrState() {
-  return { phase, active: Boolean(active), preview: active?.preview };
+  return { phase, active: Boolean(active), preview: active?.preview, mode: active?.mode };
 }
 
 export function clearOcrNotice() {
@@ -59,9 +62,10 @@ export function canUseLocalTracks() {
 
 export function cancelOcr() {
   if (!active || phase.kind === "saving") return;
+  const { mode } = active;
   active.controller.abort();
   active = undefined;
-  update({ kind: "cancelled" });
+  update(mode ? { kind: "speech", mode, status: "cancelled" } : { kind: "cancelled" });
 }
 
 contentEventBus.on("clip:switch-start", () => {
@@ -110,8 +114,7 @@ async function sources(bvid: string, cid: string, signal: AbortSignal): Promise<
   return candidates.flatMap(item => item.urls.slice(0, 2));
 }
 
-type ScanResult = { kind: "done"; lines: SubtitleBodyItem[] } | { kind: "missing" | "miss" | "failed" };
-async function scan(job: Job, start: OcrStart): Promise<ScanResult> {
+async function scan(job: Job, start: OcrStart | SpeechStart): Promise<ScanResult> {
   const { signal } = job.controller;
   const prepared = await sendOffloadMessage({ type: "offload-task", taskType: ASR_TASK_PREPARE });
   if (!prepared.ok || !prepared.ruleId) return { kind: "failed" };
@@ -126,7 +129,7 @@ async function scan(job: Job, start: OcrStart): Promise<ScanResult> {
         resolve({ kind: "failed" });
       });
       port.onMessage.addListener(message => {
-        if (active !== job) return;
+        if (active !== job || job.port !== port) return;
         if (!isOcrEvent(message)) return resolve({ kind: "failed" });
         switch (message.kind) {
           case "ready": port.postMessage(start); break;
@@ -153,30 +156,34 @@ async function scan(job: Job, start: OcrStart): Promise<ScanResult> {
   }
 }
 
-async function run(job: Job, manual: boolean, target: OcrTarget): Promise<OcrOutcome> {
-  const { bvid, cid, selectedSubtitleId, videoDuration } = state.clip;
-  const raw = state.clip.rawSubtitleBody;
+async function scanPicture(job: Job, target: OcrTarget): Promise<ScanResult> {
+  const { bvid, cid, videoDuration } = state.clip;
   const { signal } = job.controller;
-  let end: Phase = { kind: "failed", target };
+  if (!await modelReady(OCR_MODEL_ID, signal)) return { kind: "missing" };
+  const urls = await sources(bvid, cid, signal);
+  signal.throwIfAborted();
+  return urls.length ? scan(job, { kind: "start", urls, duration: videoDuration, target }) : { kind: "failed" };
+}
+
+async function run(job: Job, manual: boolean, target: OcrTarget): Promise<OcrOutcome> {
+  const { bvid, cid, selectedSubtitleId, fetchRunId, videoDuration, rawSubtitleBody: raw } = state.clip;
+  const { mode, controller: { signal } } = job;
+  const current = () => !signal.aborted && state.clip.fetchRunId === fetchRunId && state.clip.bvid === bvid &&
+    state.clip.cid === cid && (!mode || (state.clip.selectedSubtitleId === selectedSubtitleId &&
+      state.clip.rawSubtitleBody === raw && canReviewSpeech()));
+  let end: Phase = mode ? { kind: "speech", mode, status: "failed" } : { kind: "failed", target };
   try {
     const reviewIndex = typeof target === "object"
       ? raw.findIndex(line => line.ocrUncertain && line.from === target.from && line.to === target.to)
       : -1;
     if (typeof target === "object" && reviewIndex < 0) return "skip";
-    const status = await sendRuntimeMessage({ type: "offline-asr-model", op: "status", modelId: OCR_MODEL_ID });
-    signal.throwIfAborted();
-    if (!status?.ok || !isOfflineModelStatusSnapshot(status.status)) return "skip";
-    if (status.status.phase !== "ready") {
-      end = { kind: "missing", target };
-      return "skip";
-    }
-    const urls = await sources(bvid, cid, signal);
-    signal.throwIfAborted();
-    if (!urls.length) return "skip";
-    const result = await scan(job, { kind: "start", urls, duration: videoDuration, target });
-    if (signal.aborted || state.clip.bvid !== bvid || state.clip.cid !== cid) return "skip";
+    const result = mode
+      ? await compareSpeech({ bvid, cid, lines: raw, duration: videoDuration, mode }, signal, start => scan(job, start))
+      : await scanPicture(job, target);
+    if (!current()) return "skip";
     if (result.kind !== "done") {
-      end = result.kind === "miss" ? { kind: "miss" } : { kind: result.kind, target };
+      end = mode ? { kind: "speech", mode, status: result.kind === "miss" ? "unchanged" : result.kind }
+        : result.kind === "miss" ? { kind: "miss" } : { kind: result.kind, target };
       return result.kind === "miss" && !manual ? "pass" : "skip";
     }
     const body = reviewIndex >= 0 ? [...raw.slice(0, reviewIndex), ...result.lines, ...raw.slice(reviewIndex + 1)] : result.lines;
@@ -186,29 +193,40 @@ async function run(job: Job, manual: boolean, target: OcrTarget): Promise<OcrOut
     }
     update({ kind: "saving" });
     const { saveLocalTrack } = await import("./tracks.js");
-    signal.throwIfAborted();
+    if (!current()) return "skip";
     const select = selectedSubtitleId === state.clip.selectedSubtitleId;
-    await saveLocalTrack({ origin: "ocr", bvid, cid, body, select, remember: manual && select });
-    end = { kind: "idle" };
+    await saveLocalTrack({ origin: mode ? "fusion" : "ocr", bvid, cid, body, select, remember: manual && select });
+    end = mode ? { kind: "speech", mode, status: "saved" } : { kind: "idle" };
     return "done";
   } catch {
     return "skip";
   } finally {
     if (active === job) {
       active = undefined;
-      update(end);
+      update(end.kind === "speech" && end.status !== "saved" && !current() ? { kind: "idle" } : end);
     }
   }
 }
 
-export function startOcr(manual: boolean, target: OcrTarget): Promise<OcrOutcome> {
+export function startOcr(manual: boolean, target: OcrTarget | ReviewMode): Promise<OcrOutcome> {
   if (active) return active.promise;
   if (isReaderTranscribing()) return Promise.resolve("skip");
+  const speech = target === "gaps" || target === "proofread";
+  if (speech && !canReviewSpeech()) return Promise.resolve("skip");
   const job: Job = { controller: new AbortController(), promise: Promise.resolve("skip"), preview: [] };
   active = job;
-  job.promise = run(job, manual, target);
+  if (speech) {
+    job.mode = target;
+    job.promise = run(job, true, "detect");
+  } else job.promise = run(job, manual, target);
   update({ kind: "starting" });
   return job.promise;
+}
+
+export function canReviewSpeech() {
+  const clip = state.clip;
+  return canUseLocalTracks() && clip.subtitleFetchState === "ready" && clip.videoDuration > 0 &&
+    clip.rawSubtitleBody.length > 0 && clip.subtitles.some(t => t.id === clip.selectedSubtitleId && t.origin === "ocr");
 }
 
 export async function beforeSpeech(trigger: "auto" | "on-demand"): Promise<OcrOutcome> {

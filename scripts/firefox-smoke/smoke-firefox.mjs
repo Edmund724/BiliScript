@@ -744,12 +744,13 @@ async function main(argv = process.argv.slice(2)) {
   if (args.has("--help") || args.has("-h")) {
     console.log(
       [
-        "Usage: node scripts/firefox-smoke/smoke-firefox.mjs [--headed] [--core-only] [--ocr]",
+        "Usage: node scripts/firefox-smoke/smoke-firefox.mjs [--headed] [--core-only] [--ocr [--speech]]",
         "",
         "Options:",
         "  --headed     Launch Firefox with a visible window (default: headless)",
         "  --core-only  Run only the core extension checks (skip detached-reader and YouTube checks)",
         "  --ocr        Also download the OCR model and scan a public Bilibili video in the temporary profile",
+        "  --speech     With --ocr, use local models and verify speech review (requires BILISCRIPT_SENSEVOICE_DIR)",
         "  -h, --help   Show this help message",
         "",
         "Environment:",
@@ -880,7 +881,7 @@ async function main(argv = process.argv.slice(2)) {
 
     if (args.has("--ocr") && allPassed) {
       const { checkOcr } = await import("./ocr.mjs");
-      evidence.ocr = await checkOcr(client, policyInfo, browserVersion, log);
+      evidence.ocr = await checkOcr(client, policyInfo, browserVersion, log, args.has("--speech"));
       writeEvidence(evidence);
     }
 

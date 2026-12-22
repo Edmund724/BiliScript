@@ -52,7 +52,7 @@ type VadScorerFactory = () => Promise<VadFrameScorer> | VadFrameScorer;
 
 export type StreamAsrAudioChunksOptions = StreamAsrAudioChunksBaseOptions &
   (
-    | { readonly mode: "fixed"; readonly plan: AudioChunkPlanInput }
+    | { readonly mode: "fixed"; readonly plan: AudioChunkPlanInput; readonly allowSilentWindow?: boolean }
     | { readonly mode: "retry"; readonly chunks: readonly AsrRetryChunk[] }
     | { readonly mode: "vad"; readonly createScorer?: VadScorerFactory; readonly mergeShortChunks?: boolean }
     | {
@@ -901,7 +901,7 @@ export async function streamAsrAudioChunks(
         vadBackend = await runVadStage(stream, options.createScorer, vadStartSample, false);
       } else if (!onFirstChunkProbe) {
         const durationSec = stream.buffer.end / SAMPLE_RATE;
-        if (stream.peak < SILENT_PEAK_THRESHOLD && durationSec > 0) {
+        if (stream.peak < SILENT_PEAK_THRESHOLD && durationSec > 0 && !(options.mode === "fixed" && options.allowSilentWindow)) {
           throw new Error(`音频解码失败：解码结果疑似静音（时长 ${durationSec}s、峰值幅度 ${stream.peak}）`);
         }
       }

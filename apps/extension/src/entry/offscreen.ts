@@ -430,7 +430,9 @@ chrome.runtime.onConnect.addListener((port) => {
     void (async () => {
       try {
         const [ocr, runtime] = await Promise.all([import("../ocr/offscreen.js"), onnxRuntimeManagerLoader.load()]);
-        if (!task.signal.aborted) ocr.attachOcr(port, runtime, task.signal, withRecognitionActivity);
+        if (!task.signal.aborted) {
+          ocr.attachOcr(port, runtime, task.signal, withRecognitionActivity, () => offlineAsrRuntimeLoader.load());
+        }
       } catch {
         safePostMessage(port, { kind: "failed" });
       }

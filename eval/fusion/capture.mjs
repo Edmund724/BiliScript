@@ -11,7 +11,14 @@ const model = process.argv[2];
 if (!model) throw new Error("请传入 SenseVoice 模型目录，详见 eval/fusion/README.md。");
 const data = join(REPO_ROOT, "eval/out/ocr");
 const out = join(REPO_ROOT, "eval/out/fusion", new Date().toISOString().replaceAll(":", "-"));
-const clips = [
+const extra = process.argv[3] === "--extra";
+const clips = extra ? [
+  ["office", "BV1WZ421y7Lk-64", 60], ["sales", "BV1iZ4y1V7oY-16", 60],
+  ["news", "BV17E411D75i-64", 60], ["game", "BV164XRYtEAA-64", 42],
+  ["interview", "BV1aX4y1H7Ev-64", 60], ["short", "BV13Q4y1c7k5-64", 16],
+  ["physics", "BV1eN4y1w7SS-64", 60], ["cooking", "BV1Rs411V7i9-80", 30],
+  ["english", "BV1jV4y177US-16", 60], ["comedy", "BV1hs411s7GU-64", 60]
+] : [
   ["A", "BV1FyHn6JE86-64", 30], ["B", "BV1mAam6tEL8-64", 152],
   ["C", "BV1sPqDBVEeq-64", 152], ["D", "BV1yf4y1k7mN-16", 32],
   ["a360", "BV1FyHn6JE86-16", 30], ["b360", "BV1mAam6tEL8-16", 152]
@@ -34,7 +41,7 @@ const files = new Map([
     export { scanOcr } from "./ocr/engine.ts";
     export { createOnnxRuntimeManager } from "./asr/onnx-runtime-manager.ts";
     export { createSenseVoiceEngine } from "./asr/sensevoice-engine.ts";
-    export { greedyDecodeCtcTokens } from "./asr/sensevoice-decoder.ts";
+    export { reviewWindows } from "@biliscript/core/subtitle/speech-review";
     export { buildChunkPlan } from "@biliscript/core/asr/chunker";
     export { streamAsrAudioChunks } from "@biliscript/core/asr/vad-pipeline";
     export { mergeChunkResults } from "@biliscript/core/asr/pipeline";
@@ -47,7 +54,7 @@ for (const name of ["ort.wasm.bundle.min.mjs", "ort-wasm-simd-threaded.mjs", "or
   files.set(name, await readFile(join(REPO_ROOT, "dist/entry/ort", name)));
 }
 
-async function scan(duration) {
+async function scan(duration, extra) {
   const api = await import("/scan.mjs");
   const bytes = async name => new Uint8Array(await (await fetch(name)).arrayBuffer());
   const runtime = api.createOnnxRuntimeManager({
@@ -55,12 +62,14 @@ async function scan(duration) {
   });
   const input = new api.Input({ source: new api.BufferSource(await bytes("/video")), formats: [api.MP4] });
   try {
-    const video = new api.VideoSampleSink(await input.getPrimaryVideoTrack());
+    const track = await input.getPrimaryVideoTrack();
+    const first = await track.getFirstTimestamp();
+    const video = new api.VideoSampleSink(track);
     const audio = new api.AudioBufferSink(await input.getPrimaryAudioTrack());
     const context = new OfflineAudioContext(1, 16000 * duration, 16000);
     let end = 0;
     for await (const { buffer, timestamp } of audio.buffers(0, duration)) {
-      if (Math.abs(timestamp - end) > 0.001) throw Error("音轨时间不连续，请检查样片。");
+      if (Math.abs(timestamp - end) > (end === 0 ? 0.1 : 0.001)) throw Error("音轨时间不连续，请检查样片。");
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(context.destination);
@@ -78,7 +87,7 @@ async function scan(duration) {
       },
       async read(times, visit) {
         let i = 0;
-        for await (const sample of video.samplesAtTimestamps(times)) {
+        for await (const sample of video.samplesAtTimestamps(times.map(t => Math.max(first, t)))) {
           if (!sample) throw Error("视频未覆盖评测区间，请检查样片。");
           const frame = sample.toVideoFrame();
           try {
@@ -93,29 +102,13 @@ async function scan(duration) {
       preview() {}, progress() {}
     });
 
-    const vocab = await (await fetch("/tokens.json")).json();
-    let decoded;
     const engine = api.createSenseVoiceEngine({
       store: {
         getStatus: async () => ({ installed: true }),
         readFileBytes: (_, name) => bytes(name),
         readFileText: async (_, name) => (await fetch(name)).text()
       },
-      runtimeManager: {
-        ...runtime,
-        async acquireSession(config) {
-          const session = await runtime.acquireSession(config);
-          return {
-            ...session,
-            async run(feeds) {
-              const outputs = await session.run(feeds);
-              const { data, dims } = outputs.ctc_logits;
-              decoded = api.greedyDecodeCtcTokens(data, dims.at(-2), dims.at(-1), vocab, outputs.encoder_out_lens?.data[0]);
-              return outputs;
-            }
-          };
-        }
-      }
+      runtimeManager: runtime
     });
     async function transcribe(fromSec, toSec) {
       const records = [];
@@ -124,8 +117,7 @@ async function scan(duration) {
         mode: "fixed", plan: api.buildChunkPlan("builtin-offline"), skipWavEncode: true, decodeSegment: async data => data,
         async onChunk({ index, startSec, durationSec, overlapLeadSec, pcm16k }) {
           startSec += fromSec;
-          decoded = [];
-          const { text, segments } = await engine.transcribeChunk(pcm16k, { language: "auto" });
+          const { text, segments, tokens: decoded } = await engine.transcribeChunk(pcm16k, { language: "auto" });
           records.push({
             index, startSec, durationSec, overlapLeadSec,
             result: { text, segments: segments.map(({ from, to, content }) => ({ start: from, end: to, text: content })) }
@@ -151,7 +143,7 @@ async function scan(duration) {
 
     const full = await transcribe(0, duration);
     const partial = [];
-    if (ocr?.length) {
+    if (ocr?.length && !extra) {
       for (const minimum of [0.5, 1.5, 2.5]) {
         const windows = [];
         for (let i = 0; i <= ocr.length; i++) {
@@ -169,7 +161,11 @@ async function scan(duration) {
         partial.push({ minimum, runs });
       }
     }
-    return { duration, runtime: runtime.getWasmRuntimeInfo(), choices, ocr: ocr ?? [], ...full, partial };
+    const gaps = [];
+    for (const window of api.reviewWindows(ocr ?? [], duration, "gaps")) {
+      gaps.push(await transcribe(window.from, window.to));
+    }
+    return { duration, runtime: runtime.getWasmRuntimeInfo(), choices, ocr: ocr ?? [], ...full, partial, gaps };
   } finally {
     input.dispose();
     await runtime.releaseAll();
@@ -196,10 +192,10 @@ try {
     await cdp.send("Page.navigate", { url: "http://127.0.0.1:" + server.address().port });
     await waitFor("评测页", () => cdp.evaluate('document.title === "Fusion"'));
     for (const [key, source, duration] of clips) {
-      const video = await readFile(join(data, "input", source + ".mp4"));
+      const video = await readFile(join(data, extra ? "../fusion/extra" : "input", source + ".mp4"));
       files.set("video", video);
       const sha256 = createHash("sha256").update(video).digest("hex");
-      const result = await cdp.evaluate(`(${scan})(${duration})`, { timeoutMs: 180000 });
+      const result = await cdp.evaluate(`(${scan})(${duration},${extra})`, { timeoutMs: 180000 });
       const record = { key, source, sha256, browser: ctx.browser.version.Browser, ...result };
       await writeFile(join(out, key + ".json"), JSON.stringify(record, null, 2), { flag: "wx" });
       console.log(key, { ocr: result.ocr.length, asr: result.asr.length, tokens: result.tokens.length, choices: result.choices });

@@ -9,7 +9,6 @@ function comparable(value) {
   return count >= 2 && count * 2 >= characters(value).length;
 }
 
-// ASR 一句可能横跨多个画面字幕。仅在本句附近找连续的 CTC 片段，保留原始词元下标。
 function matchLine(line, tokens) {
   const target = characters(line.content);
   if (!comparable(line.content)) return null;
