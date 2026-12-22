@@ -241,6 +241,7 @@ export function collectElements(host: HTMLElement) {
     ocrPreferences: byIdIn<HTMLElement>(dom.ocrPreferences),
     ocrEnabled: byIdIn<HTMLInputElement>(dom.ocrEnabled),
     ocrModelHost: byIdIn<HTMLElement>(dom.ocrModelHost),
+    liveRoomPreferences: byIdIn<HTMLElement>(dom.liveRoomPreferences),
     searchProvidersList: byIdIn<HTMLElement>(dom.searchProvidersList),
     searchProvidersEmpty: byIdIn<HTMLElement>(dom.searchProvidersEmpty),
     searchProvidersDanglingHint: byIdIn<HTMLElement>(dom.searchProvidersDanglingHint),

@@ -105,6 +105,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   ocrEnabled: "ocrEnabled",
   ocrModelHost: "ocrModelHost",
   ocrHint: "ocrHint",
+  liveRoomPreferences: "liveRoomPreferences",
   searchProvidersDanglingHint: "searchProvidersDanglingHint",
   searchProvidersList: "searchProvidersList",
   searchProvidersEmpty: "searchProvidersEmpty",

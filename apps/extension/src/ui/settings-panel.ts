@@ -334,6 +334,7 @@ function applySiteSettingsGating(
 
   setElementGated(elements.voiceSearchLiveTabAsr, !asrAvailable);
   setElementGated(elements.ocrPreferences, !capabilities.ocrAvailable);
+  setElementGated(elements.liveRoomPreferences, !liveAvailable);
   if (!asrAvailable) {
     elements.voiceSearchLivePanelAsr.hidden = true;
   }
@@ -602,15 +603,14 @@ function enterVoiceSearchLiveSegment(segment: VoiceSearchLiveSegment): void {
   const ctx = mounted;
   if (!ctx) return;
   const { capabilities, elements } = ctx;
-  if (segment === "live" && capabilities.liveAvailable) {
-    ctx.liveRoomPermission ??= bindLiveRoomPermissionSettings(
-      elements,
-      (text, isError) => setStatus(elements, text, isError)
-    );
-    void ctx.liveRoomPermission.refresh();
-  }
-
   if (segment === "asr" && capabilities.asrAvailable) {
+    if (capabilities.liveAvailable) {
+      ctx.liveRoomPermission ??= bindLiveRoomPermissionSettings(
+        elements,
+        (text, isError) => setStatus(elements, text, isError)
+      );
+      void ctx.liveRoomPermission.refresh();
+    }
     if (capabilities.ocrAvailable) {
       ctx.ocrModel?.dispose();
       ctx.ocrModel = mountOcrModelPanel(elements.ocrModelHost);
@@ -619,12 +619,9 @@ function enterVoiceSearchLiveSegment(segment: VoiceSearchLiveSegment): void {
       void ctx.offlineAsrModel.refresh();
       return;
     }
-    const asrPrefSection = elements.voiceSearchLivePanelAsr.querySelector(
-      '[data-settings-section="asr-preferences"]'
-    );
     ctx.offlineAsrModel = mountOfflineAsrModelPanel({
       container: elements.voiceSearchLivePanelAsr,
-      insertBefore: asrPrefSection,
+      insertBefore: elements.liveRoomPreferences,
       onStatus: (text, isError) => setStatus(elements, text, isError)
     });
     void ctx.offlineAsrModel.refresh();

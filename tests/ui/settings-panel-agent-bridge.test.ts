@@ -6,7 +6,7 @@ import {
   buildAgentBridgeMcpConfig
 } from "../../apps/extension/src/ui/agent-bridge-install-dialog.js";
 import { state } from "@biliscript/reader/state/page-state";
-import { openAgentSettings, openLiveSettings, renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
+import { openAgentSettings, openSettingsSection, renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
 let clipboardWrite: ReturnType<typeof vi.fn>;
@@ -690,7 +690,7 @@ describe("本地 Agent 设置", () => {
     });
   });
 
-  it("实时伴看设置页展示 B 站直播间权限状态并支持按需授权与撤销", async () => {
+  it("语音转写设置页展示 B 站直播间权限状态并支持按需授权与撤销", async () => {
     let granted = false;
     const { host, sent } = await mountPanel({
       "check-provider-origin": () => (granted ? { granted: true, status: "granted" } : { granted: false, status: "denied" }),
@@ -704,7 +704,7 @@ describe("本地 Agent 设置", () => {
       }
     });
 
-    await openLiveSettings("live");
+    await openSettingsSection("asr");
     const statusEl = host.querySelector<HTMLElement>("#liveRoomPermissionStatus")!;
     const btn = host.querySelector<HTMLButtonElement>("#liveRoomPermissionBtn")!;
     await waitForFast(() => expect(statusEl.textContent).toBe("未授权"));
