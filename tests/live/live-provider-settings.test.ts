@@ -81,6 +81,7 @@ async function mountPanel(overrides: Record<string, BusResponder<BusMessage>> = 
 
 async function openLiveGeminiEditor(view: HTMLElement): Promise<HTMLElement> {
   click(view.querySelector("#liveProvidersList .provider-row-edit"));
+  await vi.dynamicImportSettled();
   await vi.waitFor(() => expect(dialog()).not.toBeNull());
   return dialog()!;
 }
