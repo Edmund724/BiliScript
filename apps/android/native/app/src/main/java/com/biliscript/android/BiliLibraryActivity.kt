@@ -240,6 +240,9 @@ class BiliLibraryActivity : ComponentActivity() {
     private var browser: WebView? = null
     private val activeBrowser = mutableStateOf<WebView?>(null)
     private var loginHandedOff = false
+    private var loginMode = false
+    private var webDataCleared = false
+    private var webDataCleanupPending = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -254,6 +257,7 @@ class BiliLibraryActivity : ComponentActivity() {
         }
 
         val isLoginMode = mode == MODE_LOGIN
+        loginMode = isLoginMode
         val entry = if (isLoginMode) {
             intent.data?.takeIf(::loginAllowedPage) ?: Uri.parse(OFFICIAL_H5_LOGIN_URL)
         } else {
@@ -303,10 +307,11 @@ class BiliLibraryActivity : ComponentActivity() {
                     if (errorResponse.statusCode != 412 && errorResponse.statusCode != 429) return
                     val host = request.url.host.orEmpty()
                     if (host != "bilibili.com" && !host.endsWith(".bilibili.com")) return
+                    if (loginHandedOff) return
                     loginHandedOff = true
                     view.stopLoading()
                     setResult(RESULT_BILI_RISK)
-                    finish()
+                    if (isLoginMode) clearLibrary() else finish()
                 }
 
                 override fun onPageFinished(view: WebView, url: String?) {
@@ -339,7 +344,7 @@ class BiliLibraryActivity : ComponentActivity() {
                 if (activeWeb != null && activeWeb.canGoBack()) {
                     activeWeb.goBack()
                 } else {
-                    finish()
+                    closeBrowser()
                 }
             }
 
@@ -372,7 +377,7 @@ class BiliLibraryActivity : ComponentActivity() {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     BiliTouchIconButton(
-                                        onClick = { if (browser != null) finish() },
+                                        onClick = { closeBrowser() },
                                         contentDescription = "关闭",
                                         modifier = Modifier.testTag("library_close_button")
                                     ) {
@@ -482,6 +487,14 @@ class BiliLibraryActivity : ComponentActivity() {
         }
     }
 
+    private fun closeBrowser() {
+        if (loginMode && !loginHandedOff) {
+            clearLibrary()
+        } else {
+            finish()
+        }
+    }
+
     private fun clearLibrary() {
         val web = browser
         if (web != null) {
@@ -494,12 +507,25 @@ class BiliLibraryActivity : ComponentActivity() {
     }
 
     private fun wipeWebStorageAndFinish(resultOk: Boolean) {
+        wipeWebStorage {
+            if (resultOk) setResult(RESULT_OK)
+            finish()
+        }
+    }
+
+    private fun wipeWebStorage(onComplete: () -> Unit) {
+        if (webDataCleared) {
+            onComplete()
+            return
+        }
+        webDataCleared = true
+        webDataCleanupPending = true
         WebStorage.getInstance().deleteAllData()
         val cookies = CookieManager.getInstance()
         cookies.removeAllCookies {
             cookies.flush()
-            if (resultOk) setResult(RESULT_OK)
-            finish()
+            webDataCleanupPending = false
+            onComplete()
         }
     }
 
@@ -522,10 +548,13 @@ class BiliLibraryActivity : ComponentActivity() {
         destroyBrowser()
         super.onDestroy()
         activePickers--
+        if (loginMode && !webDataCleared && isFinishing && !isChangingConfigurations) {
+            wipeWebStorage {}
+        }
         if (!isFinishing || isChangingConfigurations || activePickers != 0) return
         // 等系统处理完 finish 的结果与销毁事务，若已重开片单则保留进程。
         Looper.myQueue().addIdleHandler {
-            if (activePickers == 0) Process.killProcess(Process.myPid())
+            if (activePickers == 0 && !webDataCleanupPending) Process.killProcess(Process.myPid())
             false
         }
     }

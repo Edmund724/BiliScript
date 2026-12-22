@@ -1,5 +1,6 @@
 package com.biliscript.android
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -265,6 +266,43 @@ class BiliAuthTest {
             assertEquals("https://i0.hdslb.com/face.png", auth.account.faceUrl)
             assertEquals(7788L, auth.account.mid)
             assertEquals(sessdata, credStore.read()?.sessdata)
+        }
+    }
+
+    @Test
+    fun webViewLoginRejectsExplicitlyUnauthenticatedCredentials() = runBlocking {
+        val db = newDatabase()
+        var navResponse = """{"code":-101,"message":"not logged in","data":{"isLogin":false}}"""
+        val client = scriptedClient { req ->
+            when (req.url.encodedPath) {
+                "/x/frontend/finger/spi" -> req.reply(
+                    200,
+                    """{"code":0,"data":{"b_3":"web_b3","b_4":"web_b4"}}""".toByteArray()
+                )
+                "/x/web-interface/nav" -> req.reply(200, navResponse.toByteArray())
+                else -> req.reply(404)
+            }
+        }
+        NativeStorage(context, db).use { storage ->
+            val credStore = BiliCredentialStore(storage)
+            val manager = BiliAuthManager(context, credStore, client)
+            val data = Intent()
+                .putExtra(EXTRA_RESULT_SESSDATA, "web%2Csess")
+                .putExtra(EXTRA_RESULT_BILI_JCT, "web_jct")
+                .putExtra(EXTRA_RESULT_DEDE_USER_ID, "1001")
+
+            val rejected = manager.completeWebViewLogin(data)
+            assertTrue(rejected.isFailure)
+            assertTrue(rejected.exceptionOrNull() is IllegalArgumentException)
+            assertNull(credStore.read())
+            assertEquals(AuthAccountState.Anonymous, manager.accountState.value)
+
+            navResponse = """{"code":0,"data":{"isLogin":true,"mid":1001,"uname":"web_user","face":"https://i0.hdslb.com/f.png"}}"""
+            val accepted = manager.completeWebViewLogin(data)
+            assertTrue(accepted.isSuccess)
+            assertEquals("web_user", accepted.getOrThrow().uname)
+            assertEquals("web%2Csess", credStore.read()?.sessdata)
+            assertEquals("web_b3", credStore.read()?.buvid3)
         }
     }
 

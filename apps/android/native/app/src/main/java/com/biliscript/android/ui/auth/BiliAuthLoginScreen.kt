@@ -74,6 +74,7 @@ import com.biliscript.android.auth.isSafeOfficialHttpsUrl
 import com.biliscript.android.auth.launchBiliAppScanner
 import com.biliscript.android.auth.saveQrBitmapToGallery
 import com.biliscript.android.auth.showLoginReturnNotification
+import com.biliscript.android.BILI_RISK_MESSAGE
 import com.biliscript.android.authLoginIntent
 import com.biliscript.android.biliClientPackages
 import com.biliscript.android.isTrustedBiliClient
@@ -164,7 +165,12 @@ internal fun BiliAuthLoginScreen(
     val webLoginLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == RESULT_BILI_RISK) authManager.requests.pause()
+        if (result.resultCode == RESULT_BILI_RISK) {
+            authManager.requests.pause()
+            actionNotice = BILI_RISK_MESSAGE
+            actionIsError = true
+            return@rememberLauncherForActivityResult
+        }
         val data = result.data
         if (result.resultCode != Activity.RESULT_OK || data == null) return@rememberLauncherForActivityResult
         webLoginBusy = true

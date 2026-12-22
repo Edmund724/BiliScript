@@ -409,7 +409,7 @@ internal class BiliAuthManager(
                 buvid4 = resultData.getStringExtra(EXTRA_RESULT_BUVID4)
                     ?.let(::sanitizeRawCredential)?.ifEmpty { null }
             )
-            completeLogin(creds, rejectIfUnauthenticated = false).second
+            completeLogin(creds, rejectIfUnauthenticated = true).second
         }.onFailure { if (it is CancellationException) throw it }
     }
 
