@@ -1,10 +1,47 @@
 import { describe, expect, it } from "vitest";
 import { assemble, joinWindow } from "../../apps/extension/src/ocr/engine-lines.js";
-import { canInherit, locate, manualRegion } from "../../apps/extension/src/ocr/engine-region.js";
+import { canInherit, learnLatinRows, locate, manualRegion, planRows, type Region } from "../../apps/extension/src/ocr/engine-region.js";
 
 const region = manualRegion({ x: 0.25, y: 0.75, width: 0.5, height: 0.0625 });
 const line = (text: string, y = 264, score = 0.98) =>
   [{ text, score, box: { x: 220, y, width: 200, height: 22 } }];
+
+describe("双语字幕分行", () => {
+  const area: Region = { ...region, kind: "automatic" };
+  const small = (text: string, y: number) => ({ text, score: 0.98, box: { x: 240, y, width: 160, height: 16 } });
+  const paired = (y: number) => [
+    [...line("打开CPU"), small("Open CPU", y)],
+    [...line("关闭GPU"), small("Close GPU", y + 1)],
+    [...line("重新启动"), small("Restart", y)]
+  ];
+
+  it.each([245, 289])("英文行位于 y=%i 时，先读混排主行，中文缺失、低分或换位时补读小字行", y => {
+    const latinRows = learnLatinRows(area, paired(y));
+    const english = small("Loading", y).box;
+    const chinese = line("正在加载AI");
+    const boxes = [english, chinese[0].box].sort((a, b) => a.y - b.y);
+    const plan = planRows({ ...area, latinRows }, boxes);
+    expect(plan.primary).toEqual([chinese[0].box]);
+    expect(plan.remaining(chinese)).toEqual([]);
+    expect(plan.remaining([])).toEqual([english]);
+    expect(plan.remaining(line("正在加载AI", 264, 0.7))).toEqual([english]);
+    expect(plan.remaining(line("正在加载AI", 250))).toEqual([english]);
+  });
+
+  it("手动框选、同一位置出现过汉字、重复水印或单帧分框都不跳行", () => {
+    const samples = paired(289);
+    expect(learnLatinRows(region, samples)).toEqual([]);
+    expect(learnLatinRows(area, [...samples, [small("AI 模型", 289)]])).toEqual([]);
+    expect(learnLatinRows(area, [samples[0], samples[0], samples[0]])).toEqual([]);
+    expect(learnLatinRows(area, [samples.flat()])).toEqual([]);
+  });
+
+  it("保留与英文同行高不同的第二行中文和移位后的候选框", () => {
+    const latinRows = learnLatinRows(area, paired(289));
+    const boxes = [line("第二行中文", 286)[0].box, small("下一句", 278).box];
+    expect(planRows({ ...area, latinRows }, boxes).primary).toEqual(boxes);
+  });
+});
 
 describe("画面字幕定位与合句", () => {
   it("区分空镜和固定水印", () => {

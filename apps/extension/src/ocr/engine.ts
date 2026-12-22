@@ -4,7 +4,7 @@ import { assemble, joinWindow, SAMPLE_SECONDS, type OcrLine } from "./engine-lin
 import { createRecognizer, IMAGE_HEIGHT, IMAGE_WIDTH, type Box, type OcrModel, type Reading } from "./engine-recognizer.js";
 import { createFirefoxWorkers } from "./firefox-workers.js";
 import {
-  canInherit, locate, manualRegion, matchesRegion, probe, readRegion, type Region, type RegionChange
+  canInherit, learnLatinRows, locate, manualRegion, matchesRegion, probe, readRegion, type Region, type RegionChange
 } from "./engine-region.js";
 
 interface ScanOptions {
@@ -172,9 +172,10 @@ async function inspectWindow(
   if (from > 0 || options.target !== "choose") {
     if (previous && to - from >= 3) {
       const check = times.filter((_, i) => Math.min(i, times.length - 1 - i) % 2 === 0);
-      const local = await sampleRegions(options, reader, check, previous);
+      const local = await sampleRegions(options, reader, check, { ...previous, collectRows: true });
       if (canInherit(local, previous)) {
-        const lines = await scanWindow(options, reader, from, to, previous, times);
+        const area = { ...previous, latinRows: learnLatinRows(previous, local) };
+        const lines = await scanWindow(options, reader, from, to, area, times);
         if (lines.length) return { lines, region: previous };
       }
     }
@@ -190,7 +191,8 @@ async function inspectWindow(
       }
     }
     if (typeof area !== "string" && (area.kind !== "change" || to - from >= 3)) {
-      const lines = await scanWindow(options, reader, from, to, area, times);
+      const scanArea = area.kind === "automatic" ? { ...area, latinRows: learnLatinRows(area, samples) } : area;
+      const lines = await scanWindow(options, reader, from, to, scanArea, times);
       if (lines.length) return { lines, region: area.kind === "change" ? area.after : area };
     }
     const candidate = samples.findIndex(lines => lines.some(line => line.text.length >= 2));
