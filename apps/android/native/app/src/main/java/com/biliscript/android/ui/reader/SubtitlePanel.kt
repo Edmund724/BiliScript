@@ -962,6 +962,7 @@ internal fun SubtitlePanel(
                                     multiSelectMode = multiSelectMode,
                                     tappedIndex = index
                                 )
+                                if (nextSel != selectedIndices) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                 selectedIndices = nextSel
                                 selectionAnchor = nextAnchor
                                 multiSelectMode = nextMulti
@@ -1049,7 +1050,10 @@ internal fun SubtitlePanel(
                             )
                         }
                     },
-                    onClearSelection = ::clearSelection,
+                    onClearSelection = {
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        clearSelection()
+                    },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = bottomOverlayPadding)

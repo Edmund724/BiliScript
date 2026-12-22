@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -58,7 +59,7 @@ class DiagramWidgetsTest {
         val live = mutableStateOf(true)
         val theme = mutableStateOf(ReaderThemeMode.LIGHT)
         val jumps = mutableListOf<Double>()
-        compose.setContent {
+        val haptics = compose.setContentRecordingHaptics {
             BiliScriptTheme(theme.value, ReaderPalette.EDITORIAL) {
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
                     MarkdownView(source.value, isStreaming = live.value, diagramSeekLimit = 130.0, onJumpToTime = { jumps.add(it) })
@@ -75,6 +76,7 @@ class DiagramWidgetsTest {
             swipeRight(startX = width * 0.45f, endX = width * 0.95f)
         }
         compose.onNodeWithText("请求").assertTextContains("4 次")
+        assertEquals(listOf(HapticFeedbackType.SegmentFrequentTick), haptics)
         compose.runOnIdle { source.value += "\n\n尾段" }
         compose.runOnIdle {
             live.value = false

@@ -951,6 +951,7 @@ class SubtitleAndQuoteExportTest {
         composeRule.waitForIdle()
         assertEquals(listOf(12.25), jumpedTimes)
         composeRule.onNodeWithTag("subtitle_selection_capsule").assertDoesNotExist()
+        val beforeSelection = haptics.size
 
         // Tap cue 0 body -> selects single line
         composeRule.onNodeWithTag("subtitle_cue_body_0").performClick()
@@ -967,6 +968,12 @@ class SubtitleAndQuoteExportTest {
         composeRule.onNodeWithTag("subtitle_cue_body_3").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("subtitle_selection_count").assertTextContains("已选 3 条", substring = true)
+        composeRule.onNodeWithTag("subtitle_cue_body_2").performClick()
+        composeRule.onNodeWithTag("subtitle_selection_count").assertTextContains("已选 2 条", substring = true)
+        composeRule.onNodeWithTag("subtitle_cue_body_2").performClick()
+        composeRule.onNodeWithTag("subtitle_selection_count").assertTextContains("已选 3 条", substring = true)
+        val tick = HapticFeedbackType.SegmentTick
+        assertEquals(listOf(tick, tick, HapticFeedbackType.LongPress, tick, tick, tick), haptics.drop(beforeSelection))
 
         // Highlight persists and displays accent vertical bar on cues 1, 2, 3
         composeRule.onNodeWithTag("subtitle_action_highlight").performClick()

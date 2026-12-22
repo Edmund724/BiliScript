@@ -35,7 +35,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -106,6 +108,7 @@ internal fun ChartWidgetCard(data: NativeChartData, seekLimit: Double?, onJumpTo
 @Composable
 private fun ChartPlot(data: NativeChartData, visible: Int, selected: MutableIntState, expanded: Boolean) {
     val colors = BiliScriptTheme.colors
+    val haptic = LocalHapticFeedback.current
     val height = if (expanded) 312.dp else 164.dp
     val axisStyle = tabularNumberStyle(MaterialTheme.typography.labelSmall)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
@@ -122,17 +125,21 @@ private fun ChartPlot(data: NativeChartData, visible: Int, selected: MutableIntS
             }
         }
         Column(Modifier.weight(1f)) {
-            fun select(x: Float, width: Int) {
+            fun nearestIndex(x: Float, width: Int): Int {
                 val fraction = x / width.coerceAtLeast(1)
-                selected.intValue = data.positions.indices.minBy { abs(data.positions[it] - fraction) }
+                return data.positions.indices.minBy { abs(data.positions[it] - fraction) }
             }
             Box(
                 Modifier.fillMaxWidth().height(height).testTag("diagram_chart_plot")
-                    .pointerInput(data) { detectTapGestures { select(it.x, size.width) } }
+                    .pointerInput(data) { detectTapGestures { selected.intValue = nearestIndex(it.x, size.width) } }
                     .pointerInput(data) {
                         detectHorizontalDragGestures { change, _ ->
                             change.consume()
-                            select(change.position.x, size.width)
+                            val next = nearestIndex(change.position.x, size.width)
+                            if (next != selected.intValue) {
+                                selected.intValue = next
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+                            }
                         }
                     }
                     .drawWithCache {

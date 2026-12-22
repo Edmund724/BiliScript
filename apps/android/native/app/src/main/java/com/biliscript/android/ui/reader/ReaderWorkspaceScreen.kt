@@ -1017,6 +1017,7 @@ private fun ReaderDivider(
     val widthPx = with(LocalDensity.current) { panesWidth.toPx() }
     val direction = if (rtl) -1f else 1f
     val currentFraction by rememberUpdatedState(fraction)
+    val haptic = LocalHapticFeedback.current
     val currentChange by rememberUpdatedState(onChange)
     var focused by remember { mutableStateOf(false) }
 
@@ -1029,7 +1030,12 @@ private fun ReaderDivider(
                     onDragStart = { live = currentFraction },
                     onHorizontalDrag = { change, amount ->
                         change.consume()
-                        live = (live + direction * amount / widthPx).coerceIn(limits)
+                        val next = (live + direction * amount / widthPx).coerceIn(limits)
+                        if (next == live) return@detectHorizontalDragGestures
+                        if (next == limits.start || next == limits.endInclusive) {
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
+                        live = next
                         currentChange(live)
                     }
                 )

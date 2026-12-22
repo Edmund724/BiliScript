@@ -375,7 +375,7 @@ class ThreeTabUnifiedChatAndShareTest {
     @Test
     fun chatHistoryFollowsCenterDragAndOpensOnShortFling() {
         withIsolatedStore { store, _ ->
-            composeRule.setContent {
+            val haptics = composeRule.setContentRecordingHaptics {
                 BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
                     AppNavHost(
                         store = store,
@@ -430,13 +430,16 @@ class ThreeTabUnifiedChatAndShareTest {
             }
             composeRule.mainClock.autoAdvance = true
             drawer.assertIsNotDisplayed()
+            assertTrue(haptics.isEmpty())
 
             chat.performTouchInput {
                 swipeRight(startX = centerX, endX = width * 0.78f, durationMillis = 100)
             }
             composeRule.onNodeWithTag("unified_chat_drawer_search").assertIsDisplayed()
+            assertEquals(listOf(HapticFeedbackType.GestureEnd), haptics)
             drawer.performTouchInput { swipeLeft() }
             drawer.assertIsNotDisplayed()
+            assertEquals(listOf(HapticFeedbackType.GestureEnd, HapticFeedbackType.GestureEnd), haptics)
         }
     }
 

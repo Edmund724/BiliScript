@@ -346,7 +346,7 @@ class ReaderShellAndShareTest {
         val snapshot = sampleSnapshot(multiPage = true)
         var latestFraction = 0.5f
 
-        composeRule.setContent {
+        val haptics = composeRule.setContentRecordingHaptics {
             var activeTab by remember { mutableStateOf(READER_TAB_SUBTITLES) }
             var fraction by remember { mutableFloatStateOf(0.5f) }
 
@@ -442,19 +442,24 @@ class ReaderShellAndShareTest {
         composeRule.onNodeWithTag("reader_pane_divider").performTouchInput {
             down(center)
             moveBy(Offset(200f, 0f))
+            moveBy(Offset(1200f, 0f))
+            moveBy(Offset(100f, 0f))
             up()
         }
         composeRule.waitForIdle()
+        assertEquals(listOf(HapticFeedbackType.SegmentTick), haptics)
         assertTrue("Expected splitFraction > 0.55 after right drag, got $latestFraction", latestFraction > 0.55f)
         assertTrue("Expected splitFraction <= $WIDE_SPLIT_MAX, got $latestFraction", latestFraction <= WIDE_SPLIT_MAX)
 
         composeRule.onNodeWithTag("reader_pane_divider").performTouchInput {
             down(center)
             moveBy(Offset(-1200f, 0f))
+            moveBy(Offset(-100f, 0f))
             up()
         }
         composeRule.waitForIdle()
         assertTrue(latestFraction >= WIDE_SPLIT_MIN)
+        assertEquals(listOf(HapticFeedbackType.SegmentTick, HapticFeedbackType.SegmentTick), haptics)
         composeRule.onNodeWithTag("reader_subtitle_search").assertWidthIsAtLeast(44.dp)
         composeRule.onNodeWithTag("subtitle_options_menu_button").assertWidthIsAtLeast(44.dp)
         val narrow = latestFraction

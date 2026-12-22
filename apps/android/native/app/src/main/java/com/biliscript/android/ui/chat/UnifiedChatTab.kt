@@ -68,7 +68,9 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -411,6 +413,7 @@ private fun ChatHistoryDrawer(
     val colors = BiliScriptTheme.colors
     val scrim = if (blurBackground) colors.scrim.copy(alpha = colors.scrim.alpha * 0.45f) else colors.scrim
     val flingThreshold = with(LocalDensity.current) { 400.dp.toPx() }
+    val haptic = LocalHapticFeedback.current
     var widthPx by remember { mutableIntStateOf(0) }
     var progress by remember { mutableFloatStateOf(if (open) 1f else 0f) }
     var settling by remember { mutableStateOf(false) }
@@ -418,7 +421,7 @@ private fun ChatHistoryDrawer(
         progress = (progress + delta / widthPx).coerceIn(0f, 1f)
     }
 
-    fun settle(expand: Boolean, velocity: Float) {
+    fun settle(expand: Boolean, velocity: Float, fromDrag: Boolean) {
         scope.launch {
             // 和拖动共用互斥锁，按下时由手势接管当前帧的位置。
             dragState.drag {
@@ -442,12 +445,13 @@ private fun ChatHistoryDrawer(
                     }
                 }
                 progress = target
+                if (fromDrag && expand != open) haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
                 onSettled(expand)
             }
         }
     }
 
-    val close = { settle(false, 0f) }
+    val close = { settle(false, 0f, fromDrag = false) }
     BackHandler(enabled = open, onBack = close)
     Box(
         modifier.fillMaxSize().draggable(
@@ -458,7 +462,7 @@ private fun ChatHistoryDrawer(
             startDragImmediately = settling,
             onDragStopped = { velocity ->
                 val expand = if (abs(velocity) >= flingThreshold) velocity > 0f else progress >= 0.5f
-                settle(expand, velocity)
+                settle(expand, velocity, fromDrag = true)
             }
         )
     ) {
@@ -469,7 +473,7 @@ private fun ChatHistoryDrawer(
             }
         } else Modifier
         Box(backdrop.semantics { if (open) hideFromAccessibility() }) {
-            content { settle(true, 0f) }
+            content { settle(true, 0f, fromDrag = false) }
         }
         val dismissScrim = if (open) {
             Modifier.clickable(
