@@ -90,6 +90,10 @@ function fireClick(node: Element | null) {
   node!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 }
 
+function fireClickWithDetail(node: Element | null, detail: number) {
+  node!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
+}
+
 function setFieldValue(input: HTMLInputElement, value: string) {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -654,6 +658,79 @@ describe("provider-editor：dirty 保护与关闭语义（拍板 Q6）", () => {
     confirmBtn = document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!;
     fireClick(confirmBtn);
     await waitForFast(() => expect(editorGone()).toBe(true));
+  });
+
+  it("dirty 确认框刚挂载时忽略双击/连点落在遮罩或取消键，保护期后正常取消与遮罩关闭，确认键仍可放弃更改", async () => {
+    const { host } = await mountPanel();
+    const { dialog } = await openEditor(host, "#addAiProviderBtn");
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://api.example.com/v1");
+
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      nowSpy.mockReturnValue(1_000_000);
+      fireClick(dialog.querySelector(".provider-editor-cancel"));
+      let confirmHost = document.querySelector<HTMLElement>(".confirm-dialog-host")!;
+      expect(confirmHost).not.toBeNull();
+
+      fireClickWithDetail(confirmHost.querySelector(".confirm-dialog-mask"), 2);
+      fireClickWithDetail(confirmHost.querySelector(".confirm-dialog-cancel"), 3);
+      expect(document.querySelector(".confirm-dialog-host")).toBe(confirmHost);
+      expect(editorGone()).toBe(false);
+      expect(isProviderEditorOpen()).toBe(true);
+
+      nowSpy.mockReturnValue(1_001_000);
+      fireClickWithDetail(document.querySelector(".confirm-dialog-cancel"), 2);
+      await waitForFast(() => expect(document.querySelector(".confirm-dialog-host")).toBeNull());
+      expect(editorGone()).toBe(false);
+      expect(isProviderEditorOpen()).toBe(true);
+
+      nowSpy.mockReturnValue(2_000_000);
+      fireClick(dialog.querySelector(".provider-editor-cancel"));
+      confirmHost = document.querySelector<HTMLElement>(".confirm-dialog-host")!;
+      expect(confirmHost).not.toBeNull();
+      fireClickWithDetail(confirmHost.querySelector(".confirm-dialog-mask"), 2);
+      expect(document.querySelector(".confirm-dialog-host")).toBe(confirmHost);
+
+      nowSpy.mockReturnValue(2_001_000);
+      fireClickWithDetail(confirmHost.querySelector(".confirm-dialog-mask"), 2);
+      await waitForFast(() => expect(document.querySelector(".confirm-dialog-host")).toBeNull());
+      expect(editorGone()).toBe(false);
+
+      nowSpy.mockReturnValue(3_000_000);
+      fireClick(dialog.querySelector(".provider-editor-cancel"));
+      fireClick(document.querySelector(".confirm-dialog-confirm"));
+      await waitForFast(() => expect(editorGone()).toBe(true));
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("dirty 确认框忽略重复 Enter/Space/Escape 激活，非 repeat Escape 正常取消且不关闭编辑器", async () => {
+    const { host } = await mountPanel();
+    const { dialog } = await openEditor(host, "#addAiProviderBtn");
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://api.example.com/v1");
+
+    fireClick(dialog.querySelector(".provider-editor-cancel"));
+    const confirmCancel = document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!;
+    expect(document.activeElement).toBe(confirmCancel);
+
+    const repeatEnter = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+    confirmCancel.dispatchEvent(repeatEnter);
+    expect(repeatEnter.defaultPrevented).toBe(true);
+    const repeatSpace = new KeyboardEvent("keydown", { key: " ", repeat: true, bubbles: true, cancelable: true });
+    confirmCancel.dispatchEvent(repeatSpace);
+    expect(repeatSpace.defaultPrevented).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat: true, bubbles: true, cancelable: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat: true, bubbles: true, cancelable: true }));
+    expect(document.querySelector(".confirm-dialog-host")).not.toBeNull();
+    expect(editorGone()).toBe(false);
+    expect(isProviderEditorOpen()).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await waitForFast(() => expect(document.querySelector(".confirm-dialog-host")).toBeNull());
+    expect(editorGone()).toBe(false);
+    expect(isProviderEditorOpen()).toBe(true);
   });
 
   it("无改动：取消直接关，不弹确认弹层", async () => {

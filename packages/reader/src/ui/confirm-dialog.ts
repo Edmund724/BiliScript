@@ -9,6 +9,7 @@ import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";
 
 const HOST_CONFIRM_PORTAL_ID = "biliscript-host-confirm-portal";
+const CANCEL_ACTIVATION_GUARD_MS = 400;
 
 export interface ConfirmDialogOptions {
   message: string;
@@ -27,6 +28,7 @@ interface ConfirmState {
   open: boolean;
   shell: PanelModalShell | null;
   portalCleanup: (() => void) | null;
+  activationCleanup: (() => void) | null;
   generation: number;
 }
 
@@ -34,6 +36,7 @@ const state: ConfirmState = {
   open: false,
   shell: null,
   portalCleanup: null,
+  activationCleanup: null,
   generation: 0
 };
 
@@ -111,14 +114,17 @@ function settle(generation: number, result: ConfirmDialogResult): void {
   state.open = false;
   const shell = state.shell;
   const portalCleanup = state.portalCleanup;
+  const activationCleanup = state.activationCleanup;
   state.shell = null;
   state.portalCleanup = null;
+  state.activationCleanup = null;
   const cb = resolvePending;
   resolvePending = () => {};
   try {
     shell?.dispose();
   } catch {
   } finally {
+    activationCleanup?.();
     portalCleanup?.();
     cb(result);
   }
@@ -147,6 +153,7 @@ function attachConfirmDialogShell(
   const title = options.title?.trim() || "请确认";
   const dialogId = `confirm-dialog-${++nextDialogId}`;
   const isHostPortal = portalCleanup !== null;
+  const mountedAt = Date.now();
   const shell = mountPanelModalShell({
     mountHost,
     hostClassName: "confirm-dialog-host",
@@ -170,6 +177,25 @@ function attachConfirmDialogShell(
   state.shell = shell;
   state.portalCleanup = portalCleanup;
 
+  const dialogDoc = shell.host.ownerDocument;
+  const onKeyDownCapture = (event: KeyboardEvent): void => {
+    if (!event.repeat) return;
+    if (
+      event.key !== "Enter" &&
+      event.key !== " " &&
+      event.key !== "Spacebar" &&
+      event.code !== "Space"
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  dialogDoc.addEventListener("keydown", onKeyDownCapture, true);
+  state.activationCleanup = () => {
+    safeRemoveListener(dialogDoc, "keydown", onKeyDownCapture, true);
+  };
+
   shell.host.addEventListener("click", (event) => {
     const action = isElementNode(event.target)
       ? event.target.closest<HTMLElement>("[data-confirm-dialog-action]")?.dataset.confirmDialogAction
@@ -181,6 +207,9 @@ function attachConfirmDialogShell(
       }
       settle(generation, "confirmed");
     } else if (action === "cancel") {
+      if (event.detail > 1 && Date.now() - mountedAt < CANCEL_ACTIVATION_GUARD_MS) {
+        return;
+      }
       settle(generation, "cancelled");
     }
   });

@@ -302,7 +302,7 @@ export function mountPanelModalShell(options: PanelModalShellOptions): PanelModa
   };
 
   const onDocumentKeyDownCapture = (event: KeyboardEvent): void => {
-    if (disposed || event.key !== "Escape" || !isTopLayer()) return;
+    if (disposed || event.repeat || event.key !== "Escape" || !isTopLayer()) return;
     event.preventDefault();
     event.stopPropagation();
     options.onRequestDismiss("escape");
