@@ -695,8 +695,7 @@ private fun AnnotatedString.Builder.appendMarkdownInlineRange(
         fontFeatureSettings = BiliType.TABULAR_NUMBERS
     )
     val linkSpanStyle = SpanStyle(
-        color = style.accentColor,
-        textDecoration = TextDecoration.Underline
+        color = style.accentColor
     )
     val inlineCodeSpanStyle = SpanStyle(
         color = style.codeTextColor,

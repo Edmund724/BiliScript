@@ -2066,16 +2066,12 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     cursor: pointer;
-    text-decoration: underline;
-    text-decoration-color: var(--biliscript-reader-accent-soft);
-    text-underline-offset: 2px;
-    transition: color 140ms ease-out, text-decoration-color 140ms ease-out;
+    transition: color 140ms ease-out;
   }
 
   .chat-timestamp-link:hover {
     background: transparent;
     color: var(--biliscript-reader-time-color);
-    text-decoration-color: var(--biliscript-reader-time-color);
   }
 
   .chat-timestamp-tooltip {
