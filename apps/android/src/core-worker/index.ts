@@ -1,4 +1,5 @@
 import "./wintercg";
+import { captionClose, captionMessage, openLiveCaption, sendCaptionAudio } from "./live-captions";
 import { prepareSpeech, speechSettings, synthesizeSpeech } from "./tts";
 import { buildAnkiExport, parseNativeWidgetBlock, type NativeWidgetKind } from "@biliscript/core/ai/native-widget-schema";
 import { renderSubtitleBatch, subtitleFileName } from "@biliscript/core/subtitle/export";
@@ -65,6 +66,12 @@ const biliscriptCore = {
   synthesizeSpeech(id: string, text: string) {
     return synthesizeSpeech(this.storage, this.http, id, text);
   },
+  openLiveCaption(id: string, mode: "stream" | "probe") {
+    return openLiveCaption(this.storage, id, mode);
+  },
+  captionClose,
+  captionMessage,
+  sendCaptionAudio,
   prepareDictation() {
     return prepareDictation(this.storage);
   },
