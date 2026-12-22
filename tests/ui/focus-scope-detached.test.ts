@@ -63,6 +63,15 @@ describe("ui 核心浮层、弹窗、主题与设置面板的独立宿主迁移"
     realm.doc.dispatchEvent(tabEvent);
     expect(realm.doc.activeElement).toBe(btnA);
 
+    const repeatEscEvent = new (realm.win as unknown as { KeyboardEvent: typeof KeyboardEvent }).KeyboardEvent("keydown", {
+      key: "Escape",
+      repeat: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    realm.doc.dispatchEvent(repeatEscEvent);
+    expect(onRequestDismiss).not.toHaveBeenCalled();
+
     const escEvent = new (realm.win as unknown as { KeyboardEvent: typeof KeyboardEvent }).KeyboardEvent("keydown", {
       key: "Escape",
       bubbles: true,

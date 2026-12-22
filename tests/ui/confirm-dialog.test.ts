@@ -5,6 +5,10 @@ function fireClick(el: Element) {
   el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 }
 
+function fireClickWithDetail(el: Element, detail: number) {
+  el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
+}
+
 function mountView() {
   document.body.innerHTML = `
     <div id="biliscript-reading-view">
@@ -119,6 +123,73 @@ describe("confirm-dialog：面板内二次确认弹层", () => {
     expect(document.querySelector(".confirm-dialog-host")).toBeNull();
 
     pending = confirmDialog({ message: "m3" });
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await expect(pending).resolves.toBe(false);
+    expect(isConfirmDialogOpen()).toBe(false);
+    expect(document.querySelector(".confirm-dialog-host")).toBeNull();
+  });
+
+  it("刚挂载的确认框忽略保护期内 detail>1 的遮罩/取消点击，保护期后取消、遮罩与确认键均正常", async () => {
+    mountView();
+    const { confirmDialog, isConfirmDialogOpen } = await loadDialog();
+    vi.useFakeTimers();
+    try {
+      let pending = confirmDialog({ message: "m" });
+      const host = document.querySelector<HTMLElement>(".confirm-dialog-host")!;
+      fireClickWithDetail(host.querySelector(".confirm-dialog-mask")!, 2);
+      fireClickWithDetail(host.querySelector(".confirm-dialog-cancel")!, 3);
+      expect(isConfirmDialogOpen()).toBe(true);
+      expect(document.querySelector(".confirm-dialog-host")).toBe(host);
+
+      vi.advanceTimersByTime(1000);
+      fireClickWithDetail(host.querySelector(".confirm-dialog-cancel")!, 2);
+      await expect(pending).resolves.toBe(false);
+      expect(document.querySelector(".confirm-dialog-host")).toBeNull();
+
+      pending = confirmDialog({ message: "m2" });
+      const maskHost = document.querySelector<HTMLElement>(".confirm-dialog-host")!;
+      fireClickWithDetail(maskHost.querySelector(".confirm-dialog-mask")!, 2);
+      expect(isConfirmDialogOpen()).toBe(true);
+      vi.advanceTimersByTime(1000);
+      fireClickWithDetail(maskHost.querySelector(".confirm-dialog-mask")!, 2);
+      await expect(pending).resolves.toBe(false);
+      expect(document.querySelector(".confirm-dialog-host")).toBeNull();
+
+      pending = confirmDialog({ message: "m3" });
+      fireClickWithDetail(document.querySelector(".confirm-dialog-cancel")!, 1);
+      await expect(pending).resolves.toBe(false);
+
+      pending = confirmDialog({ message: "m4" });
+      fireClickWithDetail(document.querySelector(".confirm-dialog-confirm")!, 2);
+      await expect(pending).resolves.toBe(true);
+      expect(document.querySelector(".confirm-dialog-host")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("重复 keydown（repeat: true）的 Enter/Space/Escape 不关闭确认框；非 repeat Escape 正常取消", async () => {
+    mountView();
+    const { confirmDialog, isConfirmDialogOpen } = await loadDialog();
+    const pending = confirmDialog({ message: "m" });
+    const cancel = document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!;
+    expect(document.activeElement).toBe(cancel);
+
+    const repeatEnter = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+    cancel.dispatchEvent(repeatEnter);
+    expect(repeatEnter.defaultPrevented).toBe(true);
+    const repeatSpace = new KeyboardEvent("keydown", { key: " ", repeat: true, bubbles: true, cancelable: true });
+    cancel.dispatchEvent(repeatSpace);
+    expect(repeatSpace.defaultPrevented).toBe(true);
+    const repeatDocumentEnter = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+    document.dispatchEvent(repeatDocumentEnter);
+    expect(repeatDocumentEnter.defaultPrevented).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat: true, bubbles: true, cancelable: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat: true, bubbles: true, cancelable: true }));
+    expect(isConfirmDialogOpen()).toBe(true);
+    expect(document.querySelector(".confirm-dialog-host")).not.toBeNull();
+
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     await expect(pending).resolves.toBe(false);
     expect(isConfirmDialogOpen()).toBe(false);
