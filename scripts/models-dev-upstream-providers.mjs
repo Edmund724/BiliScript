@@ -35,7 +35,8 @@ export const UPSTREAM_PRESET_ORDER = [
   "amd",
   "sensenova",
   "minimax",
-  "gemini"
+  "gemini",
+  "openai"
 ];
 
 export function readPresetCatalogProviders(presetsPath = path.join(rootDir, PRESETS_MODULE)) {
