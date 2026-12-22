@@ -378,7 +378,7 @@ class DomainAndThemeTest {
                             .put("body", JSONArray().put(JSONObject().put("from", 0).put("to", 2).put("content", "你好")))
                     )
             )
-        ) as ReaderUiEvent.AsrReady
+        ) as ReaderUiEvent.SubtitlesReady
         assertEquals("asr", asrReady.trackId)
         assertEquals("你好", asrReady.body.single().content)
 

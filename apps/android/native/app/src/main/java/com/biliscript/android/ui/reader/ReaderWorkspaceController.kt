@@ -3,6 +3,7 @@ package com.biliscript.android.ui.reader
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.VideoOpening
 import com.biliscript.android.model.ActiveTaskItem
+import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
@@ -62,6 +63,9 @@ internal data class PendingTranscription(
 )
 
 @Immutable
+internal data class SubtitleTaskError(val kind: SubtitleTaskKind, val message: String)
+
+@Immutable
 internal data class ReaderWorkspaceUiState(
     val session: ReaderSessionState = ReaderSessionState(),
     val matchedSnapshot: ReaderSnapshotModel? = null,
@@ -78,10 +82,10 @@ internal data class ReaderWorkspaceUiState(
     val showTranslatedSubtitles: Boolean = false,
     val effectiveOverview: OverviewAnalysisModel? = null,
     val activeTasks: List<ActiveTaskItem> = emptyList(),
-    val asrProgress: String = "",
-    val asrFraction: Double? = null,
+    val subtitleProgress: String = "",
+    val subtitleFraction: Double? = null,
     val asrPreview: AsrPreviewSnapshot? = null,
-    val asrError: String? = null,
+    val subtitleError: SubtitleTaskError? = null,
     val translationError: String? = null,
     val overviewError: String? = null,
     val overviewCostGuardMessage: String? = null,
@@ -103,8 +107,8 @@ internal data class ReaderWorkspaceUiState(
     val chainingAsrForOverview get() = pendingTranscription?.action is AfterTranscription.Overview
     val waitingForChat get() = pendingTranscription?.action is AfterTranscription.Question
 
-    val activeAsrTask: ActiveTaskItem?
-        get() = activeTasks.firstOrNull { it.kind == "asr" }
+    val activeSubtitleTask: ActiveTaskItem?
+        get() = activeTasks.firstOrNull { it.subtitleKind != null }
 
     val activeTranslationTask: ActiveTaskItem?
         get() = activeTasks.firstOrNull { it.kind == "translation" }
@@ -156,11 +160,11 @@ internal class ReaderWorkspaceController(
 
     private var liveOverview: OverviewAnalysisModel? = null
     private var activeTasks: List<ActiveTaskItem> = emptyList()
-    private var asrProgress: String = ""
-    private var asrFraction: Double? = null
+    private var subtitleProgress: String = ""
+    private var subtitleFraction: Double? = null
     private var asrPreview: AsrPreviewSnapshot? = null
-    private var asrError: String? = null
-    private var latestAsrRequestId: String? = null
+    private var subtitleError: SubtitleTaskError? = null
+    private var latestSubtitleTask: ActiveTaskItem? = null
 
     private var translationError: String? = null
     private var latestTranslationRequestId: String? = null
@@ -449,6 +453,7 @@ internal class ReaderWorkspaceController(
         if (effectiveSubtitles(current).isNotEmpty()) return false
         val provider = turn.draft.overrideProviderId ?: settings.defaultModel
         chat.error = when {
+            activeTasks.any { it.subtitleKind == SubtitleTaskKind.OCR } -> "正在识别画面字幕，请在识别完成后再提问。"
             !current.asrEligible -> "未获取到视频字幕，暂时无法提问。请在「字幕」页检查原因并重试。"
             store.aiProviders.value.none { it.id == provider && it.chatAvailable } ->
                 "请先设置可用的 AI 模型，再发送问题。"
@@ -463,54 +468,66 @@ internal class ReaderWorkspaceController(
         return true
     }
 
-    fun startAsr() = requestTranscription(null)
+    fun startSubtitleTask(kind: SubtitleTaskKind) = requestSubtitleTask(kind, null)
 
-    private fun requestTranscription(action: AfterTranscription?) {
+    private fun requestTranscription(action: AfterTranscription) = requestSubtitleTask(SubtitleTaskKind.ASR, action)
+
+    private fun requestSubtitleTask(kind: SubtitleTaskKind, action: AfterTranscription?) {
         val current = currentMatchedSnapshot() ?: return
         if (!current.asrEligible || effectiveSubtitles(current).isNotEmpty()) return
         val pending = pendingTranscription
         if (pending != null && (pending.requestId != null || pending.action != action)) return
-        val running = activeTasks.firstOrNull { it.kind == "asr" }
-        val requestId = running?.requestId ?: "asr-${UUID.randomUUID()}"
+        val running = activeTasks.firstOrNull { it.subtitleKind != null }
+        if (running != null && (action == null || running.subtitleKind != kind)) return
+        val requestId = running?.requestId ?: "${kind.wire}-${UUID.randomUUID()}"
         if (action != null) {
             pendingTranscription = PendingTranscription(current.clipKey, action, requestId)
             // 提问只请求一次回答，转写完成时不再附带触发自动总结。
             if (action !is AfterTranscription.Delivery) drafts.attemptedOverviews.add(current.clipKey)
         }
-        if (running != null) {
-            latestAsrRequestId = requestId
-            return publishState()
-        }
+        if (running != null) return publishState()
         onRequestNotificationPermission()
-        // Retrying or starting ASR clears only the previous ASR error without disturbing other panels.
-        asrError = null
-        asrPreview = null
-        asrFraction = null
-        asrProgress = "正在启动语音转写..."
-        latestAsrRequestId = requestId
-        val task = ActiveTaskItem(requestId = requestId, kind = "asr", progress = asrProgress)
-        activeTasks = activeTasks.filterNot { it.kind == "asr" } + task
+        val progress = when (kind) {
+            SubtitleTaskKind.ASR -> "正在启动语音转写…"
+            SubtitleTaskKind.OCR -> "正在启动画面字幕识别…"
+        }
+        val task = ActiveTaskItem(requestId = requestId, kind = kind.wire, progress = progress)
+        trackSubtitleTask(task)
+        activeTasks = activeTasks + task
         publishState()
         scope.launch {
-            store.startAsrTask(
+            store.startSubtitleTask(
+                kind = kind,
                 clipKey = current.clipKey,
                 requestId = requestId,
                 providerId = settings.activeAsrProviderId.takeIf { it.isNotBlank() },
                 language = settings.asrLanguage.takeIf { it.isNotBlank() }
             ).onFailure { error ->
                 if (error is CancellationException) throw error
-                if (currentMatchedSnapshot()?.clipKey == current.clipKey && latestAsrRequestId == requestId) {
+                if (currentMatchedSnapshot()?.clipKey == current.clipKey && latestSubtitleTask?.requestId == requestId) {
                     activeTasks = activeTasks.filterNot { it.requestId == requestId }
-                    asrProgress = ""
-                    asrFraction = null
+                    subtitleProgress = ""
+                    subtitleFraction = null
                     asrPreview = null
-                    asrError = error.message?.takeIf { it.isNotBlank() }
-                        ?: "无法启动语音转写，请在设置中检查语音识别平台配置。"
-                    finishTranscription(requestId, asrError)
+                    val message = error.message?.takeIf { it.isNotBlank() } ?: when (kind) {
+                        SubtitleTaskKind.ASR -> "无法启动语音转写，请在设置中检查语音识别平台配置。"
+                        SubtitleTaskKind.OCR -> "无法启动画面字幕识别，请重新打开视频后重试。"
+                    }
+                    subtitleError = SubtitleTaskError(kind, message)
+                    finishTranscription(requestId, message)
                     publishState()
                 }
             }
         }
+    }
+
+    private fun trackSubtitleTask(task: ActiveTaskItem) {
+        if (latestSubtitleTask?.requestId == task.requestId) return
+        latestSubtitleTask = task
+        subtitleProgress = task.progress
+        subtitleError = null
+        asrPreview = null
+        subtitleFraction = null
     }
 
     private fun finishTranscription(requestId: String, error: String?) {
@@ -527,8 +544,9 @@ internal class ReaderWorkspaceController(
         if (pending !== pendingTranscription || pending.requestId != null || setup == AsrSetup.CHECKING) return
         val current = currentMatchedSnapshot() ?: return
         if (current.clipKey != pending.clipKey || effectiveSubtitles(current).isNotEmpty()) return
-        if (current.asrEligible && setup == null) requestTranscription(pending.action)
-        else dismissDelivery(pending)
+        if (current.asrEligible && setup == null && activeTasks.none { it.subtitleKind == SubtitleTaskKind.OCR }) {
+            requestTranscription(pending.action)
+        } else dismissDelivery(pending)
     }
 
     fun dismissDelivery(pending: PendingTranscription) {
@@ -824,23 +842,21 @@ internal class ReaderWorkspaceController(
         if (current.clip.subtitleBody.isNotEmpty()) {
             loadedSubtitles = current.clip.subtitleBody
         }
-        val preservedNonAsrTasks = if (switchedClip) {
+        val preservedOtherTasks = if (switchedClip) {
             emptyList()
         } else {
             activeTasks.filter { existing ->
-                existing.kind != "asr" && current.activeTasks.none { incoming -> incoming.requestId == existing.requestId }
+                existing.subtitleKind == null && current.activeTasks.none { incoming -> incoming.requestId == existing.requestId }
             }
         }
-        activeTasks = current.activeTasks + preservedNonAsrTasks
+        activeTasks = current.activeTasks + preservedOtherTasks
         if (chatStream.value == null) {
             current.activeTasks.firstOrNull(session::matchesChat)?.let(chat.preview::replace)
         }
         if (overviewStream.value == null) {
             current.activeTasks.firstOrNull { it.kind == "overview" }?.let(overviewPreview::replace)
         }
-        current.activeTasks.firstOrNull { it.kind == "asr" }?.let { asrTask ->
-            if (latestAsrRequestId == null) latestAsrRequestId = asrTask.requestId
-        }
+        current.activeTasks.firstOrNull { it.subtitleKind != null }?.let(::trackSubtitleTask)
         current.activeTasks.firstOrNull { it.kind == "translation" }?.let { transTask ->
             if (latestTranslationRequestId == null) latestTranslationRequestId = transTask.requestId
         }
@@ -990,9 +1006,7 @@ internal class ReaderWorkspaceController(
                 val overview = incoming.firstOrNull { it.kind == "overview" }
                 val localOverview = activeTasks.firstOrNull { it.kind == "overview" }
                 activeTasks = if (overview == null && localOverview != null) incoming + localOverview else incoming
-                event.snapshot.activeTasks.firstOrNull { it.kind == "asr" }?.let { asrTask ->
-                    if (latestAsrRequestId == null) latestAsrRequestId = asrTask.requestId
-                }
+                event.snapshot.activeTasks.firstOrNull { it.subtitleKind != null }?.let(::trackSubtitleTask)
                 event.snapshot.activeTasks.firstOrNull { it.kind == "translation" }?.let { transTask ->
                     if (latestTranslationRequestId == null) latestTranslationRequestId = transTask.requestId
                 }
@@ -1018,30 +1032,27 @@ internal class ReaderWorkspaceController(
                 when {
                     task?.kind == "overview" -> return overviewPreview.progress(event.message)
                     task?.kind == "chat" -> return chat.preview.progress(event.message)
-                    else -> {
-                        val currentAsrId = latestAsrRequestId
-                        if (currentAsrId == null || event.requestId == currentAsrId) {
-                            asrProgress = event.message
-                            event.fraction?.let { asrFraction = it }
-                            event.asrPreview?.let { asrPreview = it }
-                        }
+                    event.requestId == latestSubtitleTask?.requestId -> {
+                        subtitleProgress = event.message
+                        event.fraction?.let { subtitleFraction = it }
+                        event.asrPreview?.let { asrPreview = it }
                     }
                 }
             }
-            is ReaderUiEvent.AsrReady -> {
-                val currentAsrId = latestAsrRequestId
-                if (currentAsrId != null && event.requestId != currentAsrId) {
+            is ReaderUiEvent.SubtitlesReady -> {
+                val currentSubtitleId = latestSubtitleTask?.requestId
+                if (currentSubtitleId != null && event.requestId != currentSubtitleId) {
                     return
                 }
                 loadedSubtitles = event.body
-                asrProgress = ""
-                asrFraction = null
+                subtitleProgress = ""
+                subtitleFraction = null
                 asrPreview = null
-                asrError = null
-                activeTasks = activeTasks.filterNot { it.requestId == event.requestId || it.kind == "asr" }
+                subtitleError = null
+                activeTasks = activeTasks.filterNot { it.requestId == event.requestId }
                 subtitleLoadJob?.cancel()
                 subtitleLoadJob = scope.launch {
-                    val result = store.loadSubtitles(clipKey, event.trackId ?: "asr")
+                    val result = store.loadSubtitles(clipKey, event.trackId)
                     if (currentMatchedSnapshot()?.clipKey != clipKey) return@launch
                     result.onSuccess { raw ->
                         applySubtitleTrack(raw, fallbackBody = loadedSubtitles)
@@ -1121,12 +1132,13 @@ internal class ReaderWorkspaceController(
                 fun matches(kind: String, latestId: String?) =
                     task?.kind == kind || requestId == latestId || requestId.startsWith("$kind-")
 
-                fun finishAsr() {
-                    if (latestAsrRequestId != null && requestId != latestAsrRequestId) return
-                    asrProgress = ""
-                    asrFraction = null
+                fun finishSubtitleTask() {
+                    if (requestId != latestSubtitleTask?.requestId) return
+                    val kind = latestSubtitleTask?.subtitleKind ?: return
+                    subtitleProgress = ""
+                    subtitleFraction = null
                     asrPreview = null
-                    if (failure != null) asrError = failure.error
+                    if (failure != null) subtitleError = SubtitleTaskError(kind, failure.error)
                     finishTranscription(requestId, failure?.error)
                 }
 
@@ -1155,15 +1167,15 @@ internal class ReaderWorkspaceController(
                             chat.fail(failure.error, failure.isCostGuardError)
                         }
                     }
-                    failure != null && matches("asr", latestAsrRequestId) -> finishAsr()
+                    task?.subtitleKind != null || requestId == latestSubtitleTask?.requestId ||
+                        SubtitleTaskKind.entries.any { requestId.startsWith("${it.wire}-") } -> finishSubtitleTask()
                     matches("translation", latestTranslationRequestId) -> {
                         if (latestTranslationRequestId == null || requestId == latestTranslationRequestId) {
                             if (failure != null) translationError = failure.error
                             secondarySubtitles = currentMatchedSnapshot()?.secondaryBody.orEmpty()
                         }
                     }
-                    failure == null -> finishAsr()
-                    else -> playerError = failure.error
+                    failure != null -> playerError = failure.error
                 }
             }
         }
@@ -1261,7 +1273,7 @@ internal class ReaderWorkspaceController(
         if (!session.skipAutoOverview && settings.autoGenerateOverview &&
             aiProviderConfigured == true &&
             overview == null &&
-            activeTasks.none { it.kind == "overview" || it.kind == "asr" } &&
+            activeTasks.none { it.kind == "overview" || it.subtitleKind != null } &&
             overviewError.isNullOrBlank() &&
             overviewCostGuardMessage.isNullOrBlank() &&
             subtitles.isNotEmpty() &&
@@ -1288,11 +1300,11 @@ internal class ReaderWorkspaceController(
 
         liveOverview = null
         activeTasks = emptyList()
-        asrProgress = ""
-        asrFraction = null
+        subtitleProgress = ""
+        subtitleFraction = null
         asrPreview = null
-        asrError = null
-        latestAsrRequestId = null
+        subtitleError = null
+        latestSubtitleTask = null
 
         translationError = null
         latestTranslationRequestId = null
@@ -1364,10 +1376,10 @@ internal class ReaderWorkspaceController(
             showTranslatedSubtitles = showTranslatedSubtitles,
             effectiveOverview = effectiveOverview(matched),
             activeTasks = activeTasks,
-            asrProgress = asrProgress,
-            asrFraction = asrFraction,
+            subtitleProgress = subtitleProgress,
+            subtitleFraction = subtitleFraction,
             asrPreview = asrPreview,
-            asrError = asrError,
+            subtitleError = subtitleError,
             translationError = translationError,
             overviewError = overviewError,
             overviewCostGuardMessage = overviewCostGuardMessage,

@@ -324,7 +324,7 @@ class OverviewPanelTest {
                 partialText = "初步结论：\$a^2 + b^2 = c^2\$\n\n```mermaid\ngraph LR\n  A --> B"
             )
         )
-        var activeAsrTask by mutableStateOf<ActiveTaskItem?>(null)
+        var activeSubtitleTask by mutableStateOf<ActiveTaskItem?>(null)
         var chainingAsr by mutableStateOf(false)
         var costGuard by mutableStateOf<String?>(null)
         var aiConfigured by mutableStateOf(true)
@@ -339,9 +339,9 @@ class OverviewPanelTest {
                     OverviewPanel(
                         overview = null,
                         activeOverviewTask = activeTask,
-                        activeAsrTask = activeAsrTask,
+                        activeSubtitleTask = activeSubtitleTask,
                         chainingAsrForOverview = chainingAsr,
-                        asrProgress = "正在语音转写第 1/3 段...",
+                        subtitleProgress = "正在语音转写第 1/3 段...",
                         errorMessage = null,
                         costGuardMessage = costGuard,
                         aiProviderConfigured = aiConfigured,
@@ -356,7 +356,7 @@ class OverviewPanelTest {
                         onCancelAsrChain = {
                             cancelledAsrChainCount++
                             chainingAsr = false
-                            activeAsrTask = null
+                            activeSubtitleTask = null
                         },
                         onJumpToBilibili = {},
                         onOpenAiSettings = { openAiSettingsCount++ }
@@ -374,7 +374,7 @@ class OverviewPanelTest {
         // On-demand ASR chaining displays ASR progress and cancels chain cleanly
         composeRule.runOnUiThread {
             activeTask = null
-            activeAsrTask = ActiveTaskItem(requestId = "asr-chain-1", kind = "asr", progress = "正在语音转写...")
+            activeSubtitleTask = ActiveTaskItem(requestId = "asr-chain-1", kind = "asr", progress = "正在语音转写...")
             chainingAsr = true
         }
         composeRule.waitForIdle()

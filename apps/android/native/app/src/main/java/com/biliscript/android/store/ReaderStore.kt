@@ -32,6 +32,7 @@ import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.ProviderTestResult
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderSnapshotModel
+import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.ReleaseCheckResultModel
@@ -377,19 +378,22 @@ internal class ReaderStore(
         host.dispatch("startTask", JSONArray().put(taskJson))
     }
 
-    suspend fun startAsrTask(
+    suspend fun startSubtitleTask(
+        kind: SubtitleTaskKind,
         clipKey: String,
         requestId: String,
         providerId: String? = null,
         language: String? = null
     ): Result<Unit> {
         val payload = JSONObject()
-            .put("kind", "asr")
+            .put("kind", kind.wire)
             .put("clipKey", clipKey)
             .put("requestId", requestId)
             .apply {
-                if (!providerId.isNullOrBlank()) put("providerId", providerId)
-                if (!language.isNullOrBlank()) put("language", language)
+                if (kind == SubtitleTaskKind.ASR) {
+                    if (!providerId.isNullOrBlank()) put("providerId", providerId)
+                    if (!language.isNullOrBlank()) put("language", language)
+                }
             }
         return startTask(payload)
     }

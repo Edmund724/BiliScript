@@ -3,6 +3,7 @@ package com.biliscript.android
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.model.HighlightItem
+import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderInput
 import com.biliscript.android.store.ReaderStore
@@ -294,8 +295,8 @@ class ReaderWorkspaceControllerTest {
             reader.updateChatDraft(draft)
             reader.sendChatMessage()
             withTimeout(20_000) { server.paused.await() }
-            reader.cancelTask(reader.state.value.activeAsrTask!!.requestId)
-            val stopped = withTimeout(15_000) { reader.state.first { it.activeAsrTask == null && !it.waitingForChat } }
+            reader.cancelTask(reader.state.value.activeSubtitleTask!!.requestId)
+            val stopped = withTimeout(15_000) { reader.state.first { it.activeSubtitleTask == null && !it.waitingForChat } }
             assertEquals(draft, stopped.currentChatDraft)
             assertTrue(stopped.chatMessages.isEmpty())
             server.pauseHost = null
@@ -384,14 +385,14 @@ class ReaderWorkspaceControllerTest {
             activeController.requestOverviewGeneration()
             withTimeout(30_000L) { attempt1Started.await() }
             val chaining = withTimeout(10_000L) {
-                activeController.state.first { it.chainingAsrForOverview && it.activeAsrTask != null }
+                activeController.state.first { it.chainingAsrForOverview && it.activeSubtitleTask != null }
             }
-            val firstAsrReqId = chaining.activeAsrTask!!.requestId
+            val firstAsrReqId = chaining.activeSubtitleTask!!.requestId
 
             // Cancelling ASR chain stops both ASR task and pending overview chain
             activeController.cancelAsrChainForOverview()
             withTimeout(15_000L) {
-                activeController.state.first { !it.chainingAsrForOverview && it.activeAsrTask == null }
+                activeController.state.first { !it.chainingAsrForOverview && it.activeSubtitleTask == null }
             }
 
             // Overview failure remains isolated when starting a fresh ASR attempt
@@ -408,14 +409,14 @@ class ReaderWorkspaceControllerTest {
                 activeController.state.first { it.overviewError == "概览失败应隔离" }
             }
 
-            activeController.startAsr()
+            activeController.startSubtitleTask(SubtitleTaskKind.ASR)
             withTimeout(30_000L) { attempt2Started.await() }
             val secondState = withTimeout(10_000L) {
                 activeController.state.first {
-                    it.activeAsrTask != null && it.activeAsrTask!!.requestId != firstAsrReqId
+                    it.activeSubtitleTask != null && it.activeSubtitleTask!!.requestId != firstAsrReqId
                 }
             }
-            val secondAsrReqId = secondState.activeAsrTask!!.requestId
+            val secondAsrReqId = secondState.activeSubtitleTask!!.requestId
 
             // Late failure from stale firstAsrReqId must be ignored while secondAsrReqId progresses
             host.publish(
@@ -438,9 +439,9 @@ class ReaderWorkspaceControllerTest {
                 )
             )
             val progressed = withTimeout(10_000L) {
-                activeController.state.first { it.asrProgress == "新转写进行中" }
+                activeController.state.first { it.subtitleProgress == "新转写进行中" }
             }
-            assertNull(progressed.asrError)
+            assertNull(progressed.subtitleError)
             assertEquals("概览失败应隔离", progressed.overviewError)
         } finally {
             callLatches.values.forEach { it.countDown() }

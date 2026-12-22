@@ -166,7 +166,7 @@ internal class AndroidKeepAlive(private val app: ReaderApplication) : KeepAliveP
             }
             if (observed(notice) || terminal?.type == "cancelled") return
             val result = when (terminal?.type) {
-                "asr-ready", "overview-ready", "chat" -> "已完成"
+                "asr-ready", "ocr-ready", "overview-ready", "chat" -> "已完成"
                 else -> "失败，请返回阅读器重试"
             }
             notifications.finish(notice, result)

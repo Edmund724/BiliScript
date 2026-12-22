@@ -61,7 +61,7 @@ internal fun AsrSetupPrompt(setup: AsrSetup, onOpenSettings: (SettingsSection) -
 internal enum class AsrSetup(val message: String) {
     CHECKING("正在检查语音转写设置…"),
     UNAVAILABLE("无法读取语音转写配置，请检查平台设置。"),
-    PLATFORM("未找到公开字幕。请先选择语音转写平台，按平台要求填写 ASR Key。"),
+    PLATFORM("未找到公开字幕。使用语音转写需选择平台，并按要求填写 ASR Key。"),
     KEY("语音转写平台缺少 ASR Key，请在设置中填写后再转写。"),
     DEEPSEEK("DeepSeek 语音转写共用官方 AI 密钥，请先在 AI 模型平台填写并启用。")
 }

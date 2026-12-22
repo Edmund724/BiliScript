@@ -104,6 +104,7 @@ import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.export.SubtitleExportPayload
 import kotlinx.coroutines.CancellationException
 import com.biliscript.android.model.ActiveTaskItem
+import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.Choice
 import com.biliscript.android.model.TranslationLanguageView
@@ -245,8 +246,8 @@ internal fun SubtitlePanel(
     cues: List<SubtitleCue>,
     secondaryCues: List<SubtitleCue>,
     subtitleLoading: Boolean,
-    activeAsrTask: ActiveTaskItem?,
-    asrProgress: String,
+    activeSubtitleTask: ActiveTaskItem?,
+    subtitleProgress: String,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     onSelectTrack: (String) -> Unit,
@@ -267,16 +268,15 @@ internal fun SubtitlePanel(
     onOpenAsrSettings: (SettingsSection) -> Unit = {},
     loggedIn: Boolean = false,
     onRetrySubtitles: () -> Unit = {},
-    asrFraction: Double? = null,
+    subtitleFraction: Double? = null,
     asrPreview: AsrPreviewSnapshot? = null,
-    asrError: String? = null,
+    subtitleError: SubtitleTaskError? = null,
     activeTranslationTask: ActiveTaskItem? = null,
     translationError: String? = null,
     highlights: List<HighlightItem> = emptyList(),
     onToggleTranslation: () -> Unit = {},
     onSelectTargetLanguage: (String) -> Unit = {},
-    onStartAsr: () -> Unit = {},
-    onRetryAsr: () -> Unit = onStartAsr,
+    onStartSubtitleTask: (SubtitleTaskKind) -> Unit = {},
     onSaveHighlights: (List<HighlightItem>) -> Unit = {},
     onQuoteToChat: (SubtitleQuoteDraft) -> Unit = {},
     onCopyText: ((String) -> Unit)? = null
@@ -295,8 +295,8 @@ internal fun SubtitlePanel(
     val targetLabel = languageView?.options?.firstOrNull { it.value == effectiveTargetLang }?.label
     val translatedCount = remember(secondaryCues) { secondaryCues.count { it.content.isNotBlank() } }
     val showingTranslation = showTranslatedSubtitles && activeTranslationTask == null && translatedCount > 0
-    val previewCues = remember(cues, activeAsrTask, asrPreview) {
-        if (cues.isEmpty() && activeAsrTask != null) asrPreview?.flattenedCues.orEmpty() else emptyList()
+    val previewCues = remember(cues, activeSubtitleTask, asrPreview) {
+        if (cues.isEmpty() && activeSubtitleTask != null) asrPreview?.flattenedCues.orEmpty() else emptyList()
     }
     val isStreamingPreview = cues.isEmpty() && previewCues.isNotEmpty()
     val currentCues = if (showingTranslation) secondaryCues else cues
@@ -439,9 +439,10 @@ internal fun SubtitlePanel(
     val isUpowerExclusive = clip.noSubtitleReason?.trim() == "upower-exclusive"
     val previewOnly = clip.noSubtitleReason == "bili-preview-only"
     val fetchFailed = clip.subtitleFetchState == "error" && cues.isEmpty()
-    val offerAsr = asrEligible && activeAsrTask == null && !subtitleLoading && !fetchFailed && cues.isEmpty()
+    val scanningVideo = activeSubtitleTask?.subtitleKind == SubtitleTaskKind.OCR
+    val offerRecognition = asrEligible && activeSubtitleTask == null && !subtitleLoading && !fetchFailed && cues.isEmpty()
     val busyTranslating = activeTranslationTask != null
-    val toolbarLocked = subtitleLoading || activeAsrTask != null
+    val toolbarLocked = subtitleLoading || activeSubtitleTask != null
 
     Column(
         modifier = modifier
@@ -460,8 +461,10 @@ internal fun SubtitlePanel(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val (statusLabel, statusTone) = when {
-                    activeAsrTask != null -> {
-                        val label = asrProgress.ifBlank { activeAsrTask.progress.ifBlank { "语音转写中" } }
+                    activeSubtitleTask != null -> {
+                        val label = subtitleProgress.ifBlank { activeSubtitleTask.progress }.ifBlank {
+                            if (scanningVideo) "正在识别画面字幕" else "语音转写中"
+                        }
                         val suffix = if (previewCues.isNotEmpty()) " · 预览 ${previewCues.size} 条" else ""
                         "$label$suffix" to BiliStatusTone.ACCENT
                     }
@@ -509,12 +512,12 @@ internal fun SubtitlePanel(
                     )
                 }
 
-                if (activeAsrTask != null) {
+                if (activeSubtitleTask != null) {
                     Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
                     BiliDangerButton(
                         text = "取消",
-                        onClick = { onCancelTask(activeAsrTask.requestId) },
-                        modifier = Modifier.testTag("subtitle_asr_cancel_button")
+                        onClick = { onCancelTask(activeSubtitleTask.requestId) },
+                        modifier = Modifier.testTag("subtitle_${activeSubtitleTask.kind}_cancel_button")
                     )
                 } else if (loginRequired && !subtitleLoading) {
                     Spacer(modifier = Modifier.width(BiliScriptSpacing.related))
@@ -526,14 +529,14 @@ internal fun SubtitlePanel(
                 }
             }
 
-            if (activeAsrTask != null) {
+            if (activeSubtitleTask != null) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("subtitle_asr_progress_bar"),
+                        .testTag("subtitle_${activeSubtitleTask.kind}_progress_bar"),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
-                    val progressFraction = asrFraction?.takeIf { it.isFinite() }?.toFloat()?.coerceIn(0f, 1f)
+                    val progressFraction = subtitleFraction?.takeIf { it.isFinite() }?.toFloat()?.coerceIn(0f, 1f)
                     if (progressFraction != null) {
                         LinearProgressIndicator(
                             progress = { progressFraction },
@@ -556,7 +559,9 @@ internal fun SubtitlePanel(
                     }
                     if (asrPreview != null) {
                         val completed = asrPreview.completedChunkIndices.size
-                        val chunkSummary = if (asrPreview.totalChunks != null && asrPreview.totalChunks > 0) {
+                        val chunkSummary = if (scanningVideo) {
+                            "已识别至 ${formatTimestampSeconds(asrPreview.coveredDurationSec)}"
+                        } else if (asrPreview.totalChunks != null && asrPreview.totalChunks > 0) {
                             "已转写 $completed/${asrPreview.totalChunks} 段 · 覆盖 ${formatTimestampSeconds(asrPreview.coveredDurationSec)}"
                         } else if (completed > 0) {
                             "已转写 $completed 段 · 覆盖 ${formatTimestampSeconds(asrPreview.coveredDurationSec)}"
@@ -574,28 +579,29 @@ internal fun SubtitlePanel(
                 }
             }
 
-            if (!asrError.isNullOrBlank()) {
+            if (subtitleError != null) {
+                val failedKind = subtitleError.kind
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(BiliScriptRadius.md))
                         .background(colors.dangerSoft)
                         .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail)
-                        .testTag("subtitle_asr_error_banner"),
+                        .testTag("subtitle_${failedKind.wire}_error_banner"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
                 ) {
                     Text(
-                        text = asrError,
+                        text = subtitleError.message,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.danger,
                         modifier = Modifier.weight(1f)
                     )
-                    if (offerAsr && asrSetup == null) {
+                    if (offerRecognition && (failedKind == SubtitleTaskKind.OCR || asrSetup == null)) {
                         BiliSecondaryButton(
-                            text = "重试转写",
-                            onClick = onRetryAsr,
-                            modifier = Modifier.testTag("subtitle_asr_retry_button")
+                            text = if (failedKind == SubtitleTaskKind.OCR) "重试识别" else "重试转写",
+                            onClick = { onStartSubtitleTask(failedKind) },
+                            modifier = Modifier.testTag("subtitle_${failedKind.wire}_retry_button")
                         )
                     }
                 }
@@ -763,7 +769,7 @@ internal fun SubtitlePanel(
                             preferEndAligned = true,
                             cornerRadius = if (colors.isEditorial) 14.dp else 18.dp
                         ) {
-                            if (cues.isNotEmpty() && !subtitleLoading && activeAsrTask == null) {
+                            if (cues.isNotEmpty() && !subtitleLoading && activeSubtitleTask == null) {
                                 DropdownMenuItem(
                                     text = { Text("复制字幕和提示词", color = colors.textPrimary) },
                                     onClick = {
@@ -890,13 +896,14 @@ internal fun SubtitlePanel(
                 if (displayCues.isEmpty()) {
                     item(key = "subtitle_empty_state") {
                         BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                            if (offerAsr && asrSetup != null) {
+                            if (offerRecognition && asrSetup != null) {
                                 AsrSetupPrompt(asrSetup, onOpenAsrSettings)
                                 return@BiliSurfaceCard
                             }
                             val emptyText = when {
                                 subtitleLoading -> "正在加载字幕内容..."
-                                activeAsrTask != null ->
+                                scanningVideo -> "正在本机识别视频画面中的中文字幕…"
+                                activeSubtitleTask != null ->
                                     "正在解析音频并等待首个转写片段..."
                                 isUpowerExclusive ->
                                     "该视频为充电专属内容，请在 B 站确认观看权限后重试。"
@@ -918,12 +925,29 @@ internal fun SubtitlePanel(
                             if (fetchFailed && !subtitleLoading && !(loginRequired && loggedIn)) {
                                 Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                 BiliPrimaryButton(text = "重试获取字幕", onClick = onRetrySubtitles)
-                            } else if (offerAsr && asrError.isNullOrBlank()) {
+                            } else if (offerRecognition && subtitleError?.kind != SubtitleTaskKind.ASR) {
                                 Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
                                 BiliPrimaryButton(
                                     text = "语音转写",
-                                    onClick = onStartAsr,
+                                    onClick = { onStartSubtitleTask(SubtitleTaskKind.ASR) },
                                     modifier = Modifier.testTag("subtitle_asr_start_button")
+                                )
+                            }
+                        }
+                    }
+                    if (offerRecognition && subtitleError?.kind != SubtitleTaskKind.OCR) {
+                        item(key = "subtitle_ocr") {
+                            BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "在本机识别画面中的中文字幕。首次使用需下载约 6.3 MB 模型，读取视频会消耗流量。",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary
+                                )
+                                Spacer(modifier = Modifier.height(BiliScriptSpacing.item))
+                                BiliSecondaryButton(
+                                    text = "识别画面字幕",
+                                    onClick = { onStartSubtitleTask(SubtitleTaskKind.OCR) },
+                                    modifier = Modifier.testTag("subtitle_ocr_start_button")
                                 )
                             }
                         }
@@ -932,7 +956,7 @@ internal fun SubtitlePanel(
                     if (isStreamingPreview) {
                         item(key = "asr_preview_banner") {
                             BiliStatusDot(
-                                label = "实时转写预览 · 完成后将自动切换至正式字幕轨",
+                                label = if (scanningVideo) "画面字幕预览" else "实时转写预览 · 完成后将自动切换至正式字幕轨",
                                 tone = BiliStatusTone.ACCENT,
                                 modifier = Modifier
                                     .padding(bottom = BiliScriptSpacing.detail)

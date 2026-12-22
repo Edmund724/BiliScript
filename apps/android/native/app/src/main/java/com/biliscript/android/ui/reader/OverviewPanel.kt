@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.biliscript.android.model.ActiveTaskItem
+import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.OverviewAnalysisModel
 import com.biliscript.android.model.OverviewChapter
 import com.biliscript.android.ui.navigation.formatTimestampSeconds
@@ -78,9 +79,9 @@ internal fun OverviewPanel(
     modifier: Modifier = Modifier,
     sourceChapters: List<OverviewChapter> = emptyList(),
     waitingForChat: Boolean = false,
-    activeAsrTask: ActiveTaskItem? = null,
+    activeSubtitleTask: ActiveTaskItem? = null,
     chainingAsrForOverview: Boolean = false,
-    asrProgress: String = "",
+    subtitleProgress: String = "",
     costGuardMessage: String? = null,
     aiProviderConfigured: Boolean = true,
     hasSubtitles: Boolean = true,
@@ -107,7 +108,7 @@ internal fun OverviewPanel(
         )
     }
 
-    val isChainingAsr = chainingAsrForOverview && activeAsrTask != null
+    val isChainingAsr = chainingAsrForOverview && activeSubtitleTask != null
     val isBusy = activeOverviewTask != null || isChainingAsr
     val loading = isBusy && overview == null
     val preview = if (loading) overviewStream?.collectAsState()?.value ?: activeOverviewTask else null
@@ -117,7 +118,8 @@ internal fun OverviewPanel(
     }
     val missingAiConfig = !aiProviderConfigured || isAiConfigMissingError(errorMessage)
     val resize = if (rememberBiliReducedMotionEnabled()) Modifier else Modifier.animateContentSize(tween(200))
-    val canGenerate = hasSubtitles || asrEligible
+    val scanningVideo = activeSubtitleTask?.subtitleKind == SubtitleTaskKind.OCR
+    val canGenerate = hasSubtitles || (asrEligible && !scanningVideo)
     val typography = MaterialTheme.typography
     val chapterStyle = typography.bodyMedium.copy(lineHeight = typography.bodyLarge.lineHeight)
     val summaryHeight = with(LocalDensity.current) { typography.bodyLarge.lineHeight.toDp() * SUMMARY_LINES }
@@ -131,11 +133,11 @@ internal fun OverviewPanel(
         ) summary@{
             if (waitingForChat && overview == null) return@summary
             if (loading) {
-                OverviewProgress(preview, isChainingAsr, asrProgress, cancel)
+                OverviewProgress(preview, isChainingAsr, subtitleProgress, cancel)
                 return@summary
             }
 
-            if (overview == null && !hasSubtitles && asrEligible && asrSetup != null && activeAsrTask == null) {
+            if (overview == null && !hasSubtitles && asrEligible && asrSetup != null && activeSubtitleTask == null) {
                 AsrSetupPrompt(asrSetup, onOpenAsrSettings)
                 return@summary
             }
@@ -169,6 +171,7 @@ internal fun OverviewPanel(
             if (overview == null) {
                 if (missingAiConfig || !costGuardMessage.isNullOrBlank()) return@summary
                 val description = when {
+                    scanningVideo -> "正在识别画面字幕，可在「字幕」页查看进度。"
                     !hasSubtitles && asrEligible -> "没有可用字幕。转写会将音频发送给所选平台，可能产生费用。"
                     !hasSubtitles -> "暂时无法获取字幕，请在「字幕」页查看原因。"
                     summaryIncludeComments && summaryIncludeDanmaku -> "总结将参考字幕、热门评论和弹幕。"
@@ -307,7 +310,7 @@ internal fun OverviewPanel(
 private fun OverviewProgress(
     preview: ActiveTaskItem?,
     isChainingAsr: Boolean,
-    asrProgress: String,
+    subtitleProgress: String,
     onCancel: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -333,7 +336,7 @@ private fun OverviewProgress(
                     )
                     Text(
                         text = if (isChainingAsr) {
-                            asrProgress.ifBlank { "正在转写视频…" }
+                            subtitleProgress.ifBlank { "正在转写视频…" }
                         } else {
                             preview?.progress.orEmpty().ifBlank { GENERATING_SUMMARY }
                                 .replaceFirst("正在生成概览…", GENERATING_SUMMARY)
